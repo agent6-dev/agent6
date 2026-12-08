@@ -327,11 +327,21 @@ def test_a_refresh_refused_with_an_oauth_error_needs_a_sign_in_and_keeps_the_fil
         ((503, b"upstream down"), "token refresh failed: HTTP 503: upstream down"),
         ((503, b"x" * 2_000), "token refresh failed: HTTP 503: xxx"),
         ((429, b"slow down"), "token refresh failed: HTTP 429: slow down"),
-        ((200, b"<html>"), "token refresh returned a non-JSON body"),
+        ((200, b"<html>"), "non-JSON response from http://127.0.0.1 token refresh (status 200)"),
         ((200, b'{"token_type": "Bearer"}'), "token refresh response carried no access_token"),
         ((302, b""), "token refresh redirected (HTTP 302)"),
-        ((200, b"[" * 100_000 + b"]" * 100_000), "token refresh returned a non-JSON body"),
+        (
+            (200, b"[" * 100_000 + b"]" * 100_000),
+            "unreadable JSON response from http://127.0.0.1 token refresh (status 200):"
+            " the value nests too deeply to parse",
+        ),
+        (
+            (200, b"[" * 5_000 + b"]" * 5_000),
+            "unreadable JSON response from http://127.0.0.1 token refresh (status 200):"
+            " the value is nested 5000 levels deep; the limit is 100",
+        ),
     ],
+    ids=["503", "503-long", "429", "html", "no-token", "302", "100000-deep", "5000-deep"],
 )
 def test_a_refresh_that_fails_otherwise_says_why_and_keeps_the_file(
     service: _Service, answer: tuple[int, bytes], reason: str

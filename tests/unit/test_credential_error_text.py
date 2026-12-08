@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -29,6 +30,78 @@ class _Resp:
         self.content = json.dumps(body).encode()
         self.text = text if text is not None else str(body)
         self.headers = httpx2.Headers(headers)
+
+
+class _Body:
+    """A 200 answer whose body is raw bytes."""
+
+    def __init__(self, content: bytes) -> None:
+        self.status_code = 200
+        self.content = content
+        self.text = content.decode()
+        self.headers = httpx2.Headers()
+
+
+_SIGN_IN_READS: dict[str, Callable[[], object]] = {
+    "exchange": lambda: oauth_protocol.exchange_code(
+        "https://l.example/t",
+        "c",
+        code="x",
+        verifier="v",
+        redirect_uri="r",
+        provider="work",
+        label="work",
+    ),
+    "refresh": lambda: oauth_protocol.refresh_grant(
+        "https://l.example/t", "c", "rt", provider="work", label="work"
+    ),
+    "device start": lambda: oauth_protocol.start_device_grant(
+        "https://l.example/d", "c", scopes=(), encoding="form", label="work"
+    ),
+    "credential exchange": lambda: oauth_exchange.run_exchange(
+        oauth_config.OAuthExchangeConfig(endpoint="https://x.example/exchange"), "it"
+    ),
+    "chatgpt device start": lambda: oauth_chatgpt.start_device_auth("https://auth.example", "c"),
+    "chatgpt device poll": lambda: oauth_chatgpt.poll_device_auth(
+        "https://auth.example", "c", oauth_chatgpt.DeviceAuth("D", "AB-12", 5), provider="alias"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("site", "source"),
+    [
+        ("exchange", "work token exchange"),
+        ("refresh", "work token refresh"),
+        ("device start", "work device sign-in"),
+        ("credential exchange", "credential exchange"),
+        ("chatgpt device start", "device sign-in"),
+        ("chatgpt device poll", "device sign-in"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (b"[" * 5000 + b"]" * 5000, ": the value is nested 5000 levels deep; the limit is 100"),
+        (b"AT-SECRET <html>", ""),
+    ],
+    ids=["5000-deep", "not-json"],
+)
+def test_a_sign_in_reply_that_is_no_usable_json_says_why_as_a_provider_reply_does(
+    monkeypatch: pytest.MonkeyPatch, site: str, source: str, body: bytes, why: str
+) -> None:
+    """A reply nested too deeply read `returned a non-JSON body` or `malformed`; no body rides."""
+
+    def post(*_a: object, **_kw: object) -> _Body:
+        return _Body(body)
+
+    for name in ("post_form", "post_json"):
+        monkeypatch.setattr(oauth_protocol, name, post)
+    monkeypatch.setattr(transport, "http_request", post)
+    with pytest.raises(provider_types.ProviderError) as refused:
+        _SIGN_IN_READS[site]()
+    what = "unreadable JSON" if why else "non-JSON"
+    assert str(refused.value) == f"{what} response from {source} (status 200){why}"
 
 
 def test_a_grant_whose_token_cannot_ride_a_header_is_refused_without_its_value() -> None:

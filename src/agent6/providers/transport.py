@@ -293,6 +293,23 @@ def error_excerpt(
     return redact(f"{title or phrase} (HTML page not shown)".lstrip())[:limit]
 
 
+def json_failure(source: str, status: int, exc: ValueError) -> str:
+    """Return why an answer's body is no usable JSON, in the words of every provider reply.
+
+    Args:
+        source: Who answered: an API's label, or a sign-in step.
+        status: The answer's HTTP status.
+        exc: What `json_input.loads` raised.
+
+    Returns:
+        `unreadable JSON response from <source> (status N): <why>` for JSON past
+        `json_input`'s limits; else `non-JSON response from <source> (status N)`.
+    """
+    if isinstance(exc, json_input.JSONLimitError):
+        return f"unreadable JSON response from {source} (status {status}): {exc}"
+    return f"non-JSON response from {source} (status {status})"
+
+
 def _tier_mismatch(route: kinds.ModelRoute, serving: kinds.Serving) -> str:
     """Return the refusal when the reported tier differs from a concrete request."""
     if serving.requested_tier not in (None, "auto") and serving.canonical_tier not in (
@@ -645,11 +662,7 @@ class ProviderCall:
             data: Any = json_input.loads(resp.content)
         except (json.JSONDecodeError, ValueError) as exc:
             # A gateway glitch; without a status the error is retryable.
-            what = (
-                f"unreadable JSON response from {self.api_label} (status {resp.status_code}): {exc}"
-                if isinstance(exc, json_input.JSONLimitError)
-                else f"non-JSON response from {self.api_label} (status {resp.status_code})"
-            )
+            what = json_failure(self.api_label, resp.status_code, exc)
             excerpt = error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))
             raise provider_types.ProviderError(f"{what}: {excerpt}") from exc
         if not isinstance(data, dict):

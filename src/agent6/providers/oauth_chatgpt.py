@@ -88,6 +88,11 @@ def start_device_auth(issuer: str, client_id: str) -> DeviceAuth | None:
         )
     try:
         data: Any = json_input.loads(resp.content)
+    except ValueError as exc:
+        raise provider_types.ProviderError(
+            transport.json_failure("device sign-in", resp.status_code, exc)
+        ) from exc
+    try:
         device_id = data["device_auth_id"]
         user_code = data["user_code"]
         interval = max(5.0, float(data.get("interval") or 5.0))
@@ -151,6 +156,11 @@ def poll_device_auth(
         if resp.status_code < 400:
             try:
                 data: Any = json_input.loads(resp.content)
+            except ValueError as exc:
+                raise provider_types.ProviderError(
+                    transport.json_failure("device sign-in", resp.status_code, exc)
+                ) from exc
+            try:
                 code = data["authorization_code"]
                 verifier = data["code_verifier"]
             except (ValueError, KeyError, TypeError) as exc:

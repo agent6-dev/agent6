@@ -120,7 +120,9 @@ def run_exchange(
     try:
         data: Any = json_input.loads(resp.content)
     except ValueError as exc:
-        raise provider_types.ProviderError("credential exchange returned a non-JSON body") from exc
+        raise provider_types.ProviderError(
+            transport.json_failure("credential exchange", resp.status_code, exc)
+        ) from exc
     token = data.get(exchange.access_token_field) if isinstance(data, dict) else None
     if not isinstance(token, str) or not oauth_protocol.header_safe(token):
         raise provider_types.ProviderError(

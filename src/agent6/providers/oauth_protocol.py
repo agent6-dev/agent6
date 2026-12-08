@@ -361,7 +361,7 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
         data: Any = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(
-            f"{label} token {operation} returned a non-JSON body"
+            transport.json_failure(f"{label} token {operation}", resp.status_code, exc)
         ) from exc
     access = data.get("access_token") if isinstance(data, dict) else None
     if not isinstance(access, str) or not access:
@@ -762,6 +762,11 @@ def start_device_grant(
         )
     try:
         data: Any = json_input.loads(resp.content)
+    except ValueError as exc:
+        raise provider_types.ProviderError(
+            transport.json_failure(f"{label} device sign-in", resp.status_code, exc)
+        ) from exc
+    try:
         uri = str(data["verification_uri"])
         complete = str(data.get("verification_uri_complete") or "")
         if parse.urlsplit(complete).scheme != "https":
