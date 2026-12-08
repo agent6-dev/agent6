@@ -568,6 +568,8 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
   Under `sandbox.network = "listed"` it finds the proxy there, with the same variables a command gets.
 - `host`: the machine's network.
 - A server is spawned on stdio or dialled at an operator-set `url`, outbound either way.
+    - on stateless HTTP a tool's listing can mark arguments (`x-mcp-header`), and a call sends each marked value in an `Mcp-Param-*` header as well, where a proxy on the way can read it
+    - a server that answers a header mismatch gets one fresh tool listing and the call once more
 
 #### The listed-hosts proxy
 
@@ -765,6 +767,8 @@ Limits:
     - The network step runs in a scratch repository in agent6's state base (`$XDG_STATE_HOME/agent6/fetch/`), which no jail reaches.
       There git reads the operator's global and system config and no key of the project's `.git/config`: a jailed command can write that file below `full` `sandbox.isolation`.
     - The project lends its object store and the remote's URL; the page shows that URL, and the fetch connects wherever it points with the operator's own credentials for that host.
+      That git runs on the host and reads those object files, and a jailed command can write them where it can write `.git`.
+      A file planted there can tell it that an object exists; to copy an object out of another repository it also needs a remote that sends a crafted pack, a link among the object files, and that object's id.
     - The transport is https, ssh or a local path, checked on the URL and again by git (`GIT_ALLOW_PROTOCOL`).
     - A fetch with no answer in 120 s is stopped, and a failure's reason carries no http(s) user or password.
 - One operator-only exception: `sessions prune --delete-squashed` force-deletes a run branch or chain ref the manifest confirms was squash-merged.
@@ -818,6 +822,7 @@ Limits:
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
     - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
+    - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
     - a clone holds its own copy of the repository's object files where an edit tool or a jailed command can write its `.git` (the table below)
     - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
