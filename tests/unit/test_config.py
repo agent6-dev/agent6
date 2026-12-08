@@ -984,6 +984,15 @@ def test_azure_requires_api_version_query(tmp_path: pathlib.Path) -> None:
         config_model.load_config(_write(tmp_path, body))
 
 
+def test_azure_reports_the_wrong_extra_query_type(tmp_path: pathlib.Path) -> None:
+    body = _with_openai_provider(
+        '[providers.a]\nbackend = "openai"\ndeployment = "azure"\n'
+        'base_url = "https://r.openai.azure.com"\nextra_query = 5'
+    )
+    with pytest.raises(validation.ConfigError, match="extra_query"):
+        config_model.load_config(_write(tmp_path, body))
+
+
 def test_azure_defaults_api_key_header(tmp_path: pathlib.Path) -> None:
     body = _with_openai_provider(
         '[providers.a]\nbackend = "openai"\ndeployment = "azure"\n'

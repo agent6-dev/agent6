@@ -346,7 +346,8 @@ class _ProviderBase(pydantic.BaseModel):
             data["base_url"] = default
         if not data.get("auth_style") and isinstance(fmt, str):
             data["auth_style"] = _default_auth_style(fmt, dep)
-        if dep == "azure" and "api-version" not in (data.get("extra_query") or {}):
+        extra_query = data.get("extra_query", {})
+        if dep == "azure" and isinstance(extra_query, dict) and "api-version" not in extra_query:
             raise ValueError("deployment 'azure' requires extra_query['api-version']")
         return data
 
