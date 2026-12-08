@@ -162,13 +162,13 @@ def closest_on_disk_region(file_text: str, old_string: str) -> tuple[int, str, f
         return None
     old_lines = old_string.splitlines() or [old_string]
     n = max(1, min(len(old_lines), len(file_lines)))
-    matcher = difflib.SequenceMatcher(autojunk=False)
-    matcher.set_seq2(old_string)
+    matcher = difflib.SequenceMatcher(autojunk=False)  # pyrefly: ignore[string-as-iterable]  # compares characters
+    matcher.set_seq2(old_string)  # pyrefly: ignore[string-as-iterable]  # compares characters
     best_ratio = -1.0
     best_idx = 0
     for i in range(0, len(file_lines) - n + 1):
         window = "\n".join(file_lines[i : i + n])
-        matcher.set_seq1(window)
+        matcher.set_seq1(window)  # pyrefly: ignore[string-as-iterable]  # compares characters
         # quick_ratio is a cheap upper bound; skip windows that cannot win.
         if matcher.quick_ratio() <= best_ratio:
             continue
