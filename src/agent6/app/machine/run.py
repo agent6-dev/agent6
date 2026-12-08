@@ -705,18 +705,6 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             # Refused before any worker.pid stamp: a stamped pid would read "started" and then
             # "running" forever in `machine status`.
             events = journal.read()
-            if events and isinstance(events[-1], machine_journal.MachineEnd):
-                end = events[-1]
-                rerun = shlex.join(
-                    ("agent6", "machine", "run", str(invoked_as or path), "--restart")
-                )
-                reporter.refuse(
-                    f"{spec.machine} already ended in {end.state!r}"
-                    f" ({end.status}: {end.reason})."
-                    f" Replay it with `agent6 machine replay {spec.machine}`,"
-                    f" or start a fresh run with `{rerun}`."
-                )
-                return 2
             if journal.exists():
                 try:
                     semantics.load_machine(journal.source_path)
@@ -725,6 +713,18 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                     return 2
                 except schema.MachineError:
                     pass  # a recorded file that differs from `path` fails the drift check below
+                if events and isinstance(events[-1], machine_journal.MachineEnd):
+                    end = events[-1]
+                    rerun = shlex.join(
+                        ("agent6", "machine", "run", str(invoked_as or path), "--restart")
+                    )
+                    reporter.refuse(
+                        f"{spec.machine} already ended in {end.state!r}"
+                        f" ({end.status}: {end.reason})."
+                        f" Replay it with `agent6 machine replay {spec.machine}`,"
+                        f" or start a fresh run with `{rerun}`."
+                    )
+                    return 2
                 # A live instance runs the bundle it recorded.
                 drift = machine_journal.bundle_drift(root, path)
                 if drift is not None:

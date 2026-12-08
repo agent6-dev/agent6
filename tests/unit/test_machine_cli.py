@@ -861,6 +861,24 @@ def test_an_instance_recorded_with_old_output_keys_names_archive_and_restart(
     assert "WAITING" in capsys.readouterr().out
 
 
+def test_a_rerun_of_an_ended_instance_recorded_with_old_output_keys_names_the_way_out(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ended-instance refusal named `machine replay`, which refuses such an instance."""
+    monkeypatch.chdir(tmp_path)
+    f = tmp_path / "tiny.asm.toml"
+    f.write_text(TINY, encoding="utf-8")
+    assert entry.main(["machine", "run", str(f)]) == 0
+    capsys.readouterr()
+    recorded = paths.state_dir(tmp_path) / "machines" / "tiny" / "machine.asm.toml"
+    end = 'reason = "routed"'
+    recorded.write_text(TINY.replace(end, end + '\ncapture = { stdout_json = "n" }'), "utf-8")
+    assert entry.main(["machine", "run", str(f)]) == 2
+    err = capsys.readouterr().err
+    assert "was recorded with `capture` or `output_schema`" in err, err
+    assert "machine replay" not in err, err
+
+
 def test_run_refuses_rerun_of_ended_instance(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
