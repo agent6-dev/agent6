@@ -706,6 +706,18 @@ class McpToolsSkipped(Event):
     )
 
 
+class AttachmentMetadata(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Identify an attachment without its binary content."""
+
+    source_path: str = pydantic.Field(description="The path the tool call requested.")
+    media_type: str = pydantic.Field(description="The attachment's media type.")
+    byte_size: int = pydantic.Field(description="The size of the original bytes.")
+    sha256: str = pydantic.Field(description="The SHA-256 digest of the original bytes.")
+    payload_omitted: Literal[True] = pydantic.Field(
+        description="Marks that the journal holds no payload."
+    )
+
+
 class MediaRefused(Event):
     """An attachment was refused by its tool or model route."""
 
@@ -719,7 +731,7 @@ class MediaRefused(Event):
         description="The model route that refused the attachment.",
     )
     text: str | None = pydantic.Field(default=None, description="The event's text.")
-    attachment: dict[str, Any] | None = pydantic.Field(
+    attachment: AttachmentMetadata | None = pydantic.Field(
         default=None,
         description="Attachment metadata without its binary content.",
     )
@@ -2028,7 +2040,7 @@ class ToolResult(Event):
         default=None,
         description="Whether an immediate operator stop ended the command.",
     )
-    attachment: dict[str, Any] | None = pydantic.Field(
+    attachment: AttachmentMetadata | None = pydantic.Field(
         default=None,
         description="Attachment metadata without its binary content.",
     )

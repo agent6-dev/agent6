@@ -60,6 +60,11 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 
 - `actor` (`str`): The calling role, optionally followed by a colon and detail.
 - `attachment` (`object`): Attachment metadata without its binary content.
+- `attachment.byte_size` (`int`): The size of the original bytes.
+- `attachment.media_type` (`str`): The attachment's media type.
+- `attachment.payload_omitted` (`Literal[True]`): Marks that the journal holds no payload.
+- `attachment.sha256` (`str`): The SHA-256 digest of the original bytes.
+- `attachment.source_path` (`str`): The path the tool call requested.
 - `attempt` (`int`): Retry attempt number.
 - `btw_id` (`str`): Side-question identifier.
 - `budget_remaining` (`float`): Remaining budget fraction; null without a finite cap.
@@ -587,7 +592,7 @@ Shared fields: `server`.
 
 An attachment was refused by its tool or model route.
 
-Shared fields: `reason`, `text` (optional), `attachment` (optional).
+Shared fields: `reason`, `text` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
 
 - `provider_tool_call_id` (`str`): The provider's tool-use identifier; empty for an image the operator sent.
 - `route` (`str, optional`): The model route that refused the attachment.
@@ -1305,7 +1310,7 @@ Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional)
 
 A dispatched tool returned its result or refusal.
 
-Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional).
+Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
 
 - `ok` (`bool`): Whether the handler returned a result; a command's failure is its exit_code.
 - `call_id` (`int, optional`): The tool call correlated with this event; null in a journal written before ids.

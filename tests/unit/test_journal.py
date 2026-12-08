@@ -174,6 +174,7 @@ def _writer_payloads() -> list[Any]:
         stderr_truncated=None,
     )
     setup = kinds.CommandResult(("make", "setup"), 0, "ok", "", 1.5)
+    image = kinds.MediaAttachment(b"pixels", "image/png", "page.png")
     resolution = review_records.FindingResolution(disposition="fixed", reason="done")
     panel = {"panel_id": "p1", "execution_id": "exec-1", "turn": 2, "trigger": "finish_session"}
     action = {"finding_id": "f1", "request_id": "r1", "source": "cli", "version": 2}
@@ -210,6 +211,14 @@ def _writer_payloads() -> list[Any]:
                     verdict, mode="json"
                 ),
             },
+        ),
+        (
+            journal.MediaRefused,
+            {"provider_tool_call_id": "t1", "reason": "too large", "attachment": image.metadata()},
+        ),
+        (
+            journal.ToolResult,
+            {"name": "read_file", "ok": True, "summary": "image", "attachment": image.metadata()},
         ),
         (journal.VerifyEnd, dataclasses.asdict(gate)),
         (
