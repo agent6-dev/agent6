@@ -140,10 +140,21 @@ def exec_policy(
         The policy, with command storage cleaned up on exit.
 
     Raises:
-        JailUnavailableError: The workspace is under a hidden path, the jail's HOME is refused
-            or cannot be created, or the worktree's `.git` pointer no longer names the recorded
-            git dir.
+        JailUnavailableError: The workspace is under a hidden path, an argument is not UTF-8
+            under the launcher, the jail's HOME is refused or cannot be created, or the
+            worktree's `.git` pointer no longer names the recorded git dir.
     """
+    if isolation != "none":
+        # The launcher reads the command from its JSON policy, which carries UTF-8 text only.
+        for index, arg in enumerate(argv):
+            try:
+                arg.encode("utf-8")
+            except UnicodeEncodeError:
+                typed = arg.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+                what = f"argument {index}" if index else "the command name"
+                raise jail.JailUnavailableError(
+                    f"{what} ({typed}) is not UTF-8: the sandbox launcher takes UTF-8 arguments"
+                ) from None
     # A run refuses this at its start; the config read for a live run can have the entry since.
     if (hidden := confine.check_workspace_outside_hidden_paths(cfg, cwd)) is not None:
         raise jail.JailUnavailableError(hidden)

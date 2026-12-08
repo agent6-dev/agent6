@@ -37,6 +37,26 @@ def test_exec_policy_command_temp(tmp_path: pathlib.Path, isolation: kinds.Isola
     assert not temp.exists()
 
 
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+def test_an_argument_not_in_utf8_is_refused_before_the_launcher(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The launcher refused the command's JSON with an escape error that named no argument."""
+    argv = ("printf", "%s\n", os.fsdecode(b"a\xffb"))
+    with (
+        pytest.raises(jail.JailUnavailableError, match=r"^argument 2 \(a\\xffb\) is not UTF-8"),
+        exec_cmds.exec_policy(tmp_path, config_model.Config(), isolation, argv),
+    ):
+        pass
+
+
+def test_an_unsandboxed_command_takes_an_argument_not_in_utf8(tmp_path: pathlib.Path) -> None:
+    """A command run without the launcher gets its bytes as given."""
+    argv = ("printf", "%s\n", os.fsdecode(b"a\xffb"))
+    with exec_cmds.exec_policy(tmp_path, config_model.Config(), "none", argv) as policy:
+        assert policy.argv == argv
+
+
 def test_exec_grants_the_skill_files_a_run_s_commands_reach(tmp_path: pathlib.Path) -> None:
     """`exec` built a jail without the skill folders its run's commands hold."""
     folder = tmp_path / "skills" / "demo"
