@@ -185,9 +185,15 @@ def _summarize_thinking_display(model: str) -> bool:
 
 
 def _thinking_reserve(thinking: object) -> int | None:
-    """Return the output tokens a request's thinking block reserves; None when thinking is off.
+    """Return the output tokens a request's thinking block reserves.
 
     Adaptive thinking carries no budget, so it reserves the deepest fixed one.
+
+    Args:
+        thinking: The request's `thinking` value.
+
+    Returns:
+        The budget to leave room for; None when the block leaves thinking off.
     """
     if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "adaptive"):
         return None
