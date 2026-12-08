@@ -1285,6 +1285,16 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("compaction.summarize_at_chars",),
             {},
         ),
+        (
+            '[git]\nauto_prune = true\ndirty_tree = "stash"\n',
+            ("git.auto_prune",),
+            {"git": {"dirty_tree": "stash"}},
+        ),
+        (
+            "[git]\nauto_stash_pop = true\nauto_merge = true\n",
+            ("git.auto_stash_pop",),
+            {"git": {"auto_merge": True}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(

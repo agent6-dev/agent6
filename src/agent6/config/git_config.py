@@ -364,17 +364,21 @@ class GitConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: `auto_stash_pop` without `dirty_tree = "stash"`, or `auto_prune` without
-                `auto_merge`.
+            pydantic.ValidationError: `auto_stash_pop` without `dirty_tree = "stash"`, or
+                `auto_prune` without `auto_merge`, refused at the key that requires the other.
         """
         if self.auto_stash_pop and self.dirty_tree != "stash":
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 'git.auto_stash_pop requires git.dirty_tree = "stash": with nothing stashed '
-                "pre-run there is nothing to restore at run end."
+                "pre-run there is nothing to restore at run end.",
+                "auto_stash_pop",
             )
         if self.auto_prune and not self.auto_merge:
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 "git.auto_prune requires git.auto_merge: pruning a run branch only makes "
-                "sense once it has been merged."
+                "sense once it has been merged.",
+                "auto_prune",
             )
         return self
