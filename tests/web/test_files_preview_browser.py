@@ -410,7 +410,10 @@ def test_an_html_preview_follows_the_theme_switch(
 def test_a_files_link_opens_the_html_preview_at_an_element(
     served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
 ) -> None:
-    """A link opened an HTML file as Source: it could name neither the Preview nor a card."""
+    """A link opened an HTML file as Source: it could name neither the Preview nor a card.
+
+    A link to an id the open page lacks also left it scrolled where it was.
+    """
     from playwright import sync_api
 
     repo, port = served
@@ -429,6 +432,11 @@ def test_a_files_link_opens_the_html_preview_at_an_element(
     body.evaluate("b => { b.dataset.opened = 'once'; }")
     page.evaluate("location.hash = location.hash.replace('card-8', 'card-3')")
     sync_api.expect(body.locator("#card-3:target")).to_have_count(1)
+    sync_api.expect(body).to_have_attribute("data-opened", "once")
+    # An id the open page lacks puts it at the top, as a fresh open does.
+    page.evaluate("location.hash = location.hash.replace('card-3', 'no-such-card')")
+    sync_api.expect(body.locator("#card-1")).to_be_in_viewport()
+    assert body.evaluate(shown) == [None, False]
     sync_api.expect(body).to_have_attribute("data-opened", "once")
     # The view buttons name the view in the address.
     page.get_by_role("button", name="Source", exact=True).click()

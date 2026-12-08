@@ -197,10 +197,13 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         } catch (e) { if (!closed) { toast(e.message, true); run.disabled = false; } }
       };
       // The browser scrolls to the element the fragment names, without reloading an open page;
-      // replace() adds no history entry of the frame's own for Back to stop at.
+      // replace() adds no history entry of the frame's own for Back to stop at. The bare `#` first
+      // scrolls to the top, where an id the page lacks leaves it, as on a first open.
       filesState.previewScroll = query => {
         if (query.get('view') !== 'preview' || query.has('line')) return false;
-        anchor = query.get('anchor') || ''; frame.contentWindow.location.replace(opened.url + '#' + encodeURIComponent(anchor));
+        anchor = query.get('anchor') || '';
+        const at = frame.contentWindow.location;
+        at.replace(opened.url + '#'); at.replace(opened.url + '#' + encodeURIComponent(anchor));
         return true;
       };
     }
