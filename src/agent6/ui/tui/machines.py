@@ -32,7 +32,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import budget, paths
+from agent6 import budget, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
@@ -41,7 +41,7 @@ from agent6.ui import keymap, notify, spawn
 from agent6.ui.tui import composer, forms, menubar, modals, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel import events as viewmodel_events
-from agent6.viewmodel import format
+from agent6.viewmodel import format, transcript
 from agent6.viewmodel.machine import state as machine_state
 
 _VERB_ACTIONS: dict[str, machine_state.MachineVerb] = {
@@ -82,7 +82,8 @@ def _discrete_log_line(evt: dict[str, object], *, in_flight: bool = False) -> ri
         args = json.dumps(viewmodel_events.call_args(evt), default=str)
         if len(args) > 80:
             args = args[:77] + "…"
-        return rich_text.Text(f"  ⚙ {evt.get('name', '')} {args}", style="yellow")
+        call = terminal.escape_unprintable(f"{evt.get('name', '')} {args}")
+        return rich_text.Text(f"  {transcript.CALL} {call}", style="yellow")
     if t == "tool.result":
         ok = viewmodel_events.tool_result_ok(evt.get("ok"))
         mark = "✓" if ok else "✗"

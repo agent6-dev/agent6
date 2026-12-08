@@ -471,6 +471,10 @@ def test_render_and_modals(tmp_path: pathlib.Path) -> None:
                 _ev(type="diff.updated", index=1, patch="--- a\n+++ b\n@@ [x] @@"),
             ):
                 app._handle_event(ev)
+                if ev["type"] == "model.thinking_delta":
+                    app._dash.render_heartbeat()
+                    body = app._dash.query_one("#stream-body", widgets.Static).content
+                    assert isinstance(body, rich_text.Text) and "· let me [check]" in body.plain
             app._tick()  # the coalesced repaint happens in the tick, not per event
             await pilot.pause()
 

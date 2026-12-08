@@ -47,7 +47,7 @@ from agent6.ui.tui import (
     theme,
 )
 from agent6.ui.tui import prompts as tui_prompts
-from agent6.viewmodel import format, tail, transcript_style
+from agent6.viewmodel import format, tail, transcript, transcript_style
 from agent6.viewmodel.session import records, state
 
 if TYPE_CHECKING:
@@ -617,10 +617,12 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         elif streaming:
             assert call is not None
             if call.streamed_thinking:
-                st.append("💭 ", style="bold")
-                st.append(call.streamed_thinking[-1200:] + "\n", style="dim")
+                st.append(f"{transcript.THINK} ", style="dim")
+                st.append(
+                    terminal.escape_unprintable(call.streamed_thinking[-1200:]) + "\n", style="dim"
+                )
             if call.streamed_text:
-                st.append(call.streamed_text[-1200:])
+                st.append(terminal.escape_unprintable(call.streamed_text[-1200:]))
         elif tui.dir_status[0] == "waiting":
             st.append(tui.waiting_label(), style="bold yellow")
         elif active and call is not None:

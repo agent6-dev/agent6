@@ -10,6 +10,7 @@ import pathlib
 import re
 import shlex
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -634,6 +635,34 @@ def test_watch_follows_a_live_machine_in_a_wait(
     t.join(timeout=5.0)
     assert result == [0]
     assert "WAITING" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tty", [False, True])
+def test_watch_rings_only_on_a_terminal(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tty: bool,
+) -> None:
+    """Only a terminal gets the bell before a new machine notice."""
+    monkeypatch.chdir(tmp_path)
+    _stalled_instance(tmp_path, parked=True)
+    inst = paths.state_dir(tmp_path) / "machines" / "tiny"
+    process.write_worker_pid(inst, os.getpid())
+
+    def notify_and_park(_delay: float) -> None:
+        machine_journal.MachineJournal(inst).append(
+            machine_journal.MachineNotify(
+                ts="t", state="route", level="warn", message="Choose\x07."
+            )
+        )
+        process.clear_worker_pid(inst)
+
+    monkeypatch.setattr(time, "sleep", notify_and_park)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
+    assert entry.main(["attach", "tiny"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert ("\a" if tty else "") + r"  [warn] route: Choose\x07." in lines
 
 
 def test_watch_exits_on_a_crashed_machine(

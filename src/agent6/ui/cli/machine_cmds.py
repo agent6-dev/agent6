@@ -17,7 +17,7 @@ import sys
 import time
 from typing import Any
 
-from agent6 import budget, json_input, paths
+from agent6 import budget, json_input, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
@@ -485,7 +485,9 @@ def _cmd_machine_watch(machine_id: str) -> int:  # noqa: PLR0911, PLR0912
                 print(f"  {t.line}", flush=True)
             for n in cursor.new_notifications(ms):
                 # The bell and a desktop notification, so an operator watching over ssh is alerted.
-                print(f"\a  🔔 [{n.level}] {n.state}: {n.message}", flush=True)
+                bell = "\a" if sys.stdout.isatty() else ""
+                message = terminal.escape_unprintable(f"[{n.level}] {n.state}: {n.message}")
+                print(f"{bell}  {message}", flush=True)
                 notify.desktop_notify(f"agent6: {ms.machine}", n.message)
             newest, switched = cursor.advance_log(root)
             if switched:

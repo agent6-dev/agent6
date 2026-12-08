@@ -398,7 +398,7 @@ def test_discrete_log_line_renders_tool_events_only() -> None:
     line = machmod._discrete_log_line(
         {"type": "tool.call", "name": "grep", "args_preview": {"q": "x"}}
     )
-    assert line is not None and "grep" in line.plain
+    assert line is not None and line.plain.startswith("  → grep ")
     # The verdict goes through tool_result_ok, never bool(): "False" is not a green tick.
     bad = machmod._discrete_log_line({"type": "tool.result", "ok": "False", "summary": "boom"})
     assert bad is not None and "✗" in bad.plain
