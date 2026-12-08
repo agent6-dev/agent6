@@ -125,7 +125,7 @@ def test_injected_transport_serves_setup_commands_and_verification(
             target, protocol_version=4, launcher_instance=session.target.launcher_instance
         )
         assert session._proc is transport
-        setup_result = dispatcher.run_setup(cfg.git.worktree.setup_command)
+        setup_result = dispatcher.run_setup(cfg.git.worktree.setup_argv)
         baseline = dispatcher.run_verify()
         ordinary = dispatcher.dispatch("run_command", {"argv": list(model)})
         verification = dispatcher.dispatch("run_verify_command", {})

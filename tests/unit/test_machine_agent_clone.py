@@ -261,7 +261,7 @@ def test_tool_clone_runs_setup_before_reading_environment(
     cfg = config_model.Config.model_validate(
         {"sandbox": {"run_commands": "allow"}}
     ).with_setup_command(("sh", "-c", command))
-    expected_setup = cfg.git.worktree.setup_command
+    expected_setup = cfg.git.worktree.setup_argv
     calls: list[tuple[str, ...]] = []
 
     def execute(policy: kinds.JailPolicy, **kwargs: object) -> kinds.CommandResult:
