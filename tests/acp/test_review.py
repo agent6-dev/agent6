@@ -362,6 +362,11 @@ def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
         if update["params"]["update"]["sessionUpdate"] == "available_commands_update"
     )
     assert "answer" in {c["name"] for c in commands}
+    _prompt(connection, current, "/answer question-7 pg sqlite")
+    assert any(
+        m.get("error", {}).get("message") == "question-7 has 1 question; 2 answers given"
+        for m in _messages(out)
+    )
     _prompt(connection, current, "/answer question-7 pg")
     assert not ran
     assert (

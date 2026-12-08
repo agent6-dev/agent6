@@ -488,6 +488,7 @@ depends_on = [
   "agent6.directive",  # the `/pin` line an editor is offered as a slash command
   "agent6.errors",  # a fault after the journal opened is a bug unless it is an operator error
   "agent6.evidence",
+  "agent6.grammar",
   "agent6.harness",
   "agent6.json_input",
   "agent6.kinds",

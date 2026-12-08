@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from typing import NoReturn, override
 
-from agent6 import review_records
+from agent6 import grammar, review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import ipc, process
 from agent6.ui.acp import model, prompt, rpc, session, updates
@@ -135,7 +135,8 @@ def _answer_reply(
     if len(answers) != len(prompt.questions):
         raise rpc.RpcError(
             rpc.INVALID_PARAMS,
-            f"{prompt.id} has {len(prompt.questions)} question(s); {len(answers)} answer(s) given",
+            f"{prompt.id} has {grammar.plural(len(prompt.questions), 'question')};"
+            f" {grammar.plural(len(answers), 'answer')} given",
         )
     if not ipc.write_question_answers(saved.session_dir, prompt.id, answers):
         raise rpc.RpcError(rpc.INVALID_PARAMS, ipc.ANSWERED_ELSEWHERE)
