@@ -5,7 +5,7 @@ For a measurement that opens only a journal and never starts a worker, use the [
 The harness refuses supplied sessions as worker inputs, including sessions from disposable checkouts.
 A saved session does not establish which files a new worker or its commands could access.
 There is no command to register or relocate a recording.
-Neither the keep comparison nor the cold-start comparison runs on recorded sessions.
+The harness runs neither comparison on recorded sessions.
 Neither experiment changes a product setting.
 
 ## Six-module task
@@ -170,10 +170,33 @@ All six passed the worker gate and all six groups, repeated the exact label, and
 The two settings did not separate on correctness, recall, resumed turns or rereads.
 Their total token ranges overlap.
 
-There is no live result on a long recorded session.
+The harness has no live result on a long recorded session.
 The worker accepts only the generated opening, since a supplied session does not establish its effective file access policy.
 The [tier-1 replay](compaction-steps.md) reads recorded requests without starting a worker.
 Neither it nor the offline retention counter can measure whether a resumed worker rereads a file or finishes correctly.
+
+## Keep settings on a longer live session
+
+A harness outside the tree recorded one live `chatgpt/gpt-6.1-terra` session at `medium` on a 24-stage task whose stage specs a script reveals one at a time.
+The operator stopped it as turn 21 began, with 7 stages done, about 55,000 characters of history and 24,627 tokens in the next request.
+The opening carries a steered label and a rule for every module: each `ValueError` message starts with its module's name.
+Each trial restored that session at its path, requested a summary restart through the session's compact marker and resumed to the end under one keep setting.
+Other settings kept their product defaults (adaptive thresholds, worker summary, elision gists on); `compaction_counts.measure` counted every trial.
+
+| Arm | n | Pass | Turns | Rereads (6 calls) | First worker input | Uncached input | Total tokens |
+| --- | ---: | ---: | --- | --- | --- | --- | --- |
+| `baseline` | 3 | 3 | 56..58 | 0..0 | 24,974..25,092 | 107,870..115,242 | 2,233,589..2,348,369 |
+| `no-operator` | 3 | 3 | 56..56 | 0..0 | 24,911..25,161 | 59,428..115,759 | 2,230,757..2,242,984 |
+| `chars-20000` | 3 | 0 | 56..60 | 0..3 | 9,653..9,707 | 84,221..100,021 | 1,375,041..1,742,632 |
+| `turns-1` | 3 | 2 | 57..98 | 2..3 | 4,704..4,972 | 94,262..128,048 | 1,642,228..4,582,361 |
+| `operator-only` | 3 | 2 | 57..61 | 0..2 | 4,734..4,825 | 52,645..100,676 | 1,233,976..1,840,342 |
+
+- Every run finished all 24 stages with the steered rule in every module and the label in its final text.
+  The five runs that did not pass ended with a text reply after a passing verify instead of `finish_session`.
+- `chars-20000` used 26 to 39% fewer total tokens than the `baseline` run of the same replicate; why it never called `finish_session` is not established.
+- `turns-1` and `operator-only` reread files after the restart in 5 of 6 runs; two `turns-1` runs took 94 and 98 turns.
+- `baseline` kept the whole history: its first worker request matched the request before the restart.
+  This session cannot separate the 80,000-character default from smaller caps.
 
 ## Cold resume with a lookup from an earlier turn
 
