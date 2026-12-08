@@ -39,7 +39,6 @@ _RUNNER = {"agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.polic
 _GITOXIDE = _VCS / "gitoxide"
 # The routed functions with no twin yet, by module: each refuses under `git.backend = "gitoxide"`.
 _MISSING: dict[str, tuple[str, ...]] = {
-    "agent6.vcs.commit_graph": ("commit_parents", "merged_commits"),
     "agent6.vcs.git.fetch": ("scratch_fetch", "clone_shallow"),
     "agent6.vcs.review": (
         "classify_line_origin",
