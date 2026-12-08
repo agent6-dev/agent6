@@ -34,6 +34,11 @@ DIRECT = "a sign-in dials the sign-in service directly and uses no proxy from th
 _QUOTED = 100
 
 
+def _quoted(url: str) -> str:
+    """Return a remote-named address quoted, cut to `_QUOTED` characters."""
+    return f"{url[:_QUOTED]!r}{'...' if len(url) > _QUOTED else ''}"
+
+
 class NoAnswerError(provider_types.ProviderError):
     """A remote-named address got no answer: its lookup, its connect or its wait failed."""
 
@@ -175,23 +180,21 @@ class Guard:
             A character other than printable ASCII, which a terminal could act on when the
             address is shown; else `credential_url_refusal`'s answer: not https, no host,
             userinfo, a fragment or a bad port. The loopback exception allows plain http to
-            this machine.
+            this machine. Either quotes at most `_QUOTED` characters of the address.
         """
         if any(not "!" <= ch <= "~" for ch in url):
-            cut = "..." if len(url) > _QUOTED else ""
-            return f"{field} {url[:_QUOTED]!r}{cut} holds a character other than printable ASCII"
+            return f"{field} {_quoted(url)} holds a character other than printable ASCII"
         refusal = oauth_config.credential_url_refusal(url, field=field)
-        if not refusal or not self.loopback:
-            return refusal
-        try:
-            parts = parse.urlsplit(url)
-        except ValueError:
-            return refusal
-        if parts.scheme != "http" or not self._excepted(parts):
-            return refusal
-        https = parse.urlunsplit(parts._replace(scheme="https"))
-        refusal = oauth_config.credential_url_refusal(https, field=field)
-        return refusal.replace(repr(https), repr(url), 1)
+        if refusal and self.loopback:
+            try:
+                parts = parse.urlsplit(url)
+            except ValueError:
+                parts = None
+            if parts is not None and parts.scheme == "http" and self._excepted(parts):
+                https = parse.urlunsplit(parts._replace(scheme="https"))
+                refusal = oauth_config.credential_url_refusal(https, field=field)
+                refusal = refusal.replace(repr(https), repr(url), 1)
+        return refusal.replace(repr(url), _quoted(url), 1)
 
     def request(
         self,

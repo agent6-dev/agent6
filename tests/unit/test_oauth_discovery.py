@@ -29,6 +29,7 @@ import pytest
 
 from agent6.mcp import challenge as challenge_header
 from agent6.providers import oauth_discovery, oauth_guard, oauth_protocol, provider_types, transport
+from agent6.ui.cli import mcp_sign_in_flow
 
 _PRM = "/.well-known/oauth-protected-resource"
 _ASM = "/.well-known/oauth-authorization-server"
@@ -679,6 +680,27 @@ def test_an_address_with_a_character_beyond_printable_ascii_is_refused(url: str)
     refusal = guard.refusal(url, field="authorization_endpoint")
     assert refusal == f"authorization_endpoint {url!r} holds a character other than printable ASCII"
     assert refusal.isprintable()
+
+
+@pytest.mark.parametrize(
+    ("server", "url", "why"),
+    [
+        ("https://mcp.example.com/mcp", "http://auth.example.com/", "is plain http off a loopback"),
+        ("https://mcp.example.com/mcp", "https://u@auth.example.com/", "carries userinfo"),
+        ("https://mcp.example.com/mcp", "https://auth.example.com:0/", "has an invalid port"),
+        ("https://mcp.example.com/mcp", "https://auth.example.com:99999/", "Port out of range"),
+        ("http://127.0.0.1:9/mcp", "http://127.0.0.1:9/#", "carries a fragment"),
+    ],
+)
+def test_a_long_refused_address_keeps_its_reason_on_the_line_shown(
+    server: str, url: str, why: str
+) -> None:
+    """A refusal quotes 100 characters of a remote-named address: a 300-character cap kept none."""
+    long = url + "a" * (400 - len(url))
+    guard = oauth_guard.Guard.for_server(server, trust_env=False)
+    refusal = guard.refusal(long, field="authorization_endpoint")
+    assert refusal.startswith(f"authorization_endpoint {long[:100]!r}...")
+    assert why in mcp_sign_in_flow.shown(refusal)
 
 
 def test_a_refused_address_is_no_no_answer() -> None:
