@@ -292,11 +292,12 @@ def _cmd_machine_status(machine_id: str) -> int:
         print(f"  pending wait: unreadable ({pending_note})")
     poked, poke_payload = journal.read_pending_poke()
     if poked:
-        print("  poke pending: " + ("bare" if poke_payload is None else repr(poke_payload)))
+        shown = "bare" if poke_payload is None else json.dumps(poke_payload, ensure_ascii=False)
+        print(f"  poke pending: {shown}")
     if snapshot is not None and snapshot.blackboard:
         print("  blackboard:")
         for key, value in snapshot.blackboard.items():
-            print(f"    {key} = {value!r}")
+            print(f"    {key} = {json.dumps(value, ensure_ascii=False)}")
     step_events = [e for e in events if isinstance(e, machine_journal.StepEvent)]
     if step_events:
         print("  recent steps:")

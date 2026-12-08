@@ -288,6 +288,36 @@ def test_status_names_a_poke_only_for_an_armed_wait(
     assert "waiting in" not in out
 
 
+def test_status_prints_the_blackboard_and_a_poke_as_json(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Status printed Python repr (`True`, `None`, single quotes) where reasons print JSON."""
+    monkeypatch.chdir(tmp_path)
+    f = tmp_path / "waiter.asm.toml"
+    extra = (
+        'secs = { type = "int", value = 3600 }\n'
+        'loud = { type = "bool", value = true }\n'
+        'who = { type = "str", value = "ops" }\n'
+        'tags = { type = "list[str]", value = ["a"] }\n'
+    )
+    # A branch first, so a snapshot holds the blackboard by the time the wait parks.
+    start = 'initial = "start"\n'
+    branch = '[states.start]\nkind = "branch"\nwhen = [ { else = true, goto = "poll" } ]\n\n'
+    body = WAITER_DELAYED.replace('secs = { type = "int", value = 3600 }\n', extra)
+    body = body.replace('initial = "poll"\n', start)
+    body = body.replace("[states.poll]", branch + "[states.poll]")
+    f.write_text(body, "utf-8")
+    assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
+    process.clear_worker_pid(root)
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", '{"k": null}']) == 0
+    capsys.readouterr()
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
+    out = capsys.readouterr().out
+    for line in ("loud = true", 'who = "ops"', 'tags = ["a"]', 'poke pending: {"k": null}'):
+        assert line in out, out
+
+
 def test_status_shows_a_pending_poke_until_it_is_acked(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -301,11 +331,11 @@ def test_status_shows_a_pending_poke_until_it_is_acked(
     assert entry.main(["machine", "poke", "waiter-delayed", "--message", "go"]) == 0
     capsys.readouterr()
     assert entry.main(["machine", "status", "waiter-delayed"]) == 0
-    assert "poke pending: 'go'" in capsys.readouterr().out
+    assert 'poke pending: "go"' in capsys.readouterr().out
     journal = machine_journal.MachineJournal(root)
     assert journal.take_signal() == (True, "go")  # claimed, the step not yet durable
     assert entry.main(["machine", "status", "waiter-delayed"]) == 0
-    assert "poke pending: 'go'" in capsys.readouterr().out
+    assert 'poke pending: "go"' in capsys.readouterr().out
     journal.ack_signal()
     assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     assert "poke pending" not in capsys.readouterr().out
