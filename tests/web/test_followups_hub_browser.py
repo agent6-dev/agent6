@@ -33,7 +33,7 @@ def test_machine_files_have_names_paths_and_aligned_run_buttons(
     page.goto(f"http://127.0.0.1:{port}/#/machines")
     rows = page.locator(".machine-files .item")
     expect(rows).to_have_count(2)
-    expect(rows.first.locator(".sub")).to_contain_text(str(tmp_path))
+    expect(rows.first.locator(".sub")).to_have_text("loop.asm.toml")
     assert (
         len(
             set(
