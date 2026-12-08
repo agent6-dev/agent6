@@ -17,6 +17,7 @@ from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config
 from agent6.config import model as config_model
+from agent6.sandbox import detect
 from agent6.sessions import event_log, layout
 from agent6.tools import operator_prompts
 
@@ -65,6 +66,8 @@ def _session_tools(
     mode: kinds.LoopMode = "run",
 ) -> session_runtime.SessionTools:
     """Build a session's tools the way a run does, its command session included."""
+    if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
+        pytest.skip("partial isolation requires Landlock")
     session_layout = layout.SessionLayout(root.parent / "state", "skills")
     session_layout.session_dir.mkdir(parents=True)
     approve = operator_prompts.ApprovalAnswer("yes", "frontend")
