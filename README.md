@@ -15,15 +15,15 @@ A coding agent with sandboxed commands, resumable sessions, and editable workflo
   </tr>
 </table>
 
-- **Safety by default:** commands run in a [sandbox](#security), and you set file and network access
-- **Web UI for desktop or mobile:** orchestrate agents, read diffs, edit files, commit, and fetch pull requests
-- **Several agents at once:** a run can start children in clones and keep working
-- **Review when you want it:** a panel of models reads the diff, and you set whether a blocking finding stops the merge
-- **A score you name:** a run can track a number from your own command, such as benchmark runtime
-- **Work you can check and pick up again:** sessions resume or fork from an earlier turn, and a result your verify command did not cover is marked unverified
+- **Sandbox:** commands run in a [sandbox](#security), and you set file and network access
+- **Web UI for desktop or mobile:** start and steer runs, read diffs, edit files, commit, and fetch pull requests
+- **Parallel runs:** a run can start children in clones and keep working
+- **Review:** a panel of models reads the diff, and you set whether a blocking finding stops the merge
+- **Metric:** a run can track a number from your own command, such as benchmark runtime
+- **Resume and verify:** sessions resume or fork from an earlier turn, and a result your verify command did not cover is marked unverified
 - **Workflows as state machines:** steps in [TOML][state-machines] that you write, or that agent6 drafts for you to review
-- **Your models:** hosted, local or a subscription, chosen per role
-- **Your project's rules:** it follows `AGENTS.md` and [SKILL.md packs][skills]; [MCP servers][mcp] stay off until you turn them on
+- **Models:** hosted, local or a subscription, chosen per role
+- **Project rules:** it follows `AGENTS.md` and [SKILL.md packs][skills]; [MCP servers][mcp] stay off until you turn them on
 - **Privacy:** no telemetry unless you [export it][telemetry], and no automatic updates
 
 Also available as a [streaming CLI][cli-demo] and through [ACP editor integration][acp].
