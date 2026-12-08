@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import dataclasses
 import ipaddress
-import socket
 import time
 from typing import TYPE_CHECKING, Any
 from urllib import parse
 
 import httpx2
 
+from agent6 import net_safety
 from agent6.sandbox import hosts
 from agent6.tools import http_body, results, schema, tool_errors
 
@@ -127,7 +127,7 @@ def check_url(url: str) -> Checked:
         literal = ipaddress.ip_address(host)
     except ValueError:
         return Checked(url=url, host=host)  # a name: resolved behind the gate
-    if not literal.is_global:
+    if not net_safety.is_public(literal):
         raise FetchRefusedError(f"{host} is not a public address")
     return Checked(url=url, host=host)
 
@@ -161,19 +161,9 @@ def fetch_url(checked: Checked) -> Fetched:
     parts = parse.urlsplit(checked.url)
     port = 443 if parts.port is None else parts.port
     try:
-        infos = socket.getaddrinfo(checked.host, port, proto=socket.IPPROTO_TCP)
-    except OSError as exc:
-        raise FetchRefusedError(f"{checked.host} does not resolve: {exc}") from exc
-    address = ""
-    for info in infos:
-        addr = ipaddress.ip_address(str(info[4][0]))
-        if not addr.is_global:
-            raise FetchRefusedError(
-                f"{checked.host} resolves to {addr}, which is not a public address"
-            )
-        address = address or str(addr)
-    if not address:
-        raise FetchRefusedError(f"{checked.host} resolves to nothing")
+        address = net_safety.resolve_public(checked.host, port)[0]
+    except net_safety.AddressRefusedError as exc:
+        raise FetchRefusedError(str(exc)) from exc
     literal = f"[{address}]" if ":" in address else address
     dialled = parts._replace(netloc=f"{literal}:{port}").geturl()
     try:
