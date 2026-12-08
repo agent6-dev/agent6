@@ -60,6 +60,23 @@ def test_logscreen_renders_structural_events(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+def test_logscreen_distinguishes_away_from_attached(tmp_path: pathlib.Path) -> None:
+    """A presence transition shows what changed, not just the event type twice."""
+    logs = tmp_path / "logs.jsonl"
+    states = ("no front-end or terminal attached; away mode wait", "a front-end is attached")
+    _write_log(logs, [{"type": "operator.presence", "presence": state} for state in states])
+
+    async def scenario() -> None:
+        app = _Host(logs)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            drawn = [line.text for line in app.screen._compositor.render_strips()]
+            for state in states:
+                assert any("operator.presence" in line and state in line for line in drawn)
+
+    asyncio.run(scenario())
+
+
 def test_logscreen_skips_streaming_deltas(tmp_path: pathlib.Path) -> None:
     # Thousands of model.thinking_delta events are live-stream noise, not audit-log lines.
     logs = tmp_path / "logs.jsonl"

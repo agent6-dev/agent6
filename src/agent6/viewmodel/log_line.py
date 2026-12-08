@@ -248,6 +248,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = transcript_text.web_search_body(event)
         case "skills.warning" | "pack.quarantined":
             salient = _cut(str(event.get("warning", "")), 160)
+        case "operator.presence":
+            salient = str(event.get("presence", ""))
         case "session.resume":
             salient = f"turn={event.get('turn')} messages={event.get('messages')}"
         case "budget.update":
