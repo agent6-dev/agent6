@@ -69,10 +69,12 @@ Four more updates ride the journal.
   The front end handles [finding actions](#review-findings) without sending their text to the model.
   `abort`, `exit` and `detach` are task text over ACP, not terminal commands.
   The editor cancels through `session/cancel`.
-- `usage_update` after each model call: the last call's whole prompt over the model's context window (the `ctx N%` rule), and the run's cumulative USD when it spent any and every call was priced (a plan-metered run carries none); nothing while the window is unknown
+- `usage_update` shows the last call's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
+  It includes cumulative USD when every call was priced, even at zero; a run metered only in plan points carries no cost.
 - `plan`: the run's task list, in the depth-first order every other surface shows it.
-  Each change of the task graph sends the complete list, an empty one included; so does the run's end, which clears the focus, and `session/load` replays them.
-    - the content is the task's title, and every entry is `medium` priority
+  The editor gets the complete list when the entries change, even to an empty list.
+  Clearing the focus at the run's end sends a plan only if the entries change; `session/load` replays those updates.
+    - the content is the task's title with its note in parentheses when present; every entry has `medium` priority
     - a pending task reads `pending`; a task in progress, or the one the worker is on, reads `in_progress`; a passed task reads `completed`
     - a failed task reads `pending` with ` (failed)` after its title, since ACP has no failed status
     - skipped and obsolete tasks are left out
