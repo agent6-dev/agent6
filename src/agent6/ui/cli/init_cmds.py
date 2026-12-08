@@ -184,14 +184,15 @@ def _cmd_init(
     # A scaffold path init leaves untouched is the operator's: excluded from the commit, reported.
     scaffold_all = (cwd / "AGENTS.md", cwd / ".gitignore")
     missing_before = tuple(p for p in scaffold_all if not p.exists())
-    if git_read.is_git_repo(cwd):
-        theirs = tuple(
-            p for p in scaffold_all if git_read.paths_dirty(cwd, (str(p.relative_to(cwd)),))
-        )
-    else:
-        theirs = tuple(p for p in scaffold_all if p.exists())
     try:
         try:
+            # agent6's first git call reads the config, so it sits under the same handler.
+            if git_read.is_git_repo(cwd):
+                theirs = tuple(
+                    p for p in scaffold_all if git_read.paths_dirty(cwd, (str(p.relative_to(cwd)),))
+                )
+            else:
+                theirs = tuple(p for p in scaffold_all if p.exists())
             rc = init_wizard.init_workspace(
                 cwd,
                 ecosystem=ecosystem,
