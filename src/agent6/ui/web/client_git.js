@@ -591,7 +591,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(subj);
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
-      actionable(row, (e) => e.shiftKey ? pickRange(c.sha) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
+      actionable(row, (e) => e.shiftKey ? pickRange(c.sha, c) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
       markCompared(row, c.sha, counted);
       graph.appendChild(row);
     });
@@ -958,9 +958,11 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   showBtn.onclick = () => { const refocus = keepFocus(); openSide(); refocus(); };
 
   // Shift+click or Shift+Enter on a row compares it with the anchor, which stays for the next
-  // pick. On the anchor itself, or with no anchor in the graph, the row opens.
-  const pickRange = (sha) => {
+  // pick. On the anchor itself, or with no anchor in the graph, the row opens. `row` is the
+  // clicked row's own commit: a refresh empties `commits` before the new rows replace the old.
+  const pickRange = (sha, row) => {
     const bySha = new Map(commits.map(c => [c.sha, c]));
+    if (row) bySha.set(sha, row);
     const shown = (s) => s === GIT_WORKTREE ? wt.files.length > 0 : bySha.has(s);
     if (!anchor || anchor === sha || !shown(anchor)) return sha === GIT_WORKTREE ? showWorktree() : showCommit(sha);
     const pick = (s) => s === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: s, label: shortLabel(bySha.get(s)) };

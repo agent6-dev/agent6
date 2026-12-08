@@ -290,6 +290,47 @@ def test_compare_scrolls_its_head_row_into_view_once(
     assert not errors
 
 
+def _hold_graph_pages(page: Page) -> list[Route]:
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/api/git/graph?*", hold)
+    return held
+
+
+def test_shift_click_during_a_refresh_compares_with_the_rows_own_commit(
+    open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int
+) -> None:
+    """A Shift+click while a refresh read the graph raised a page error and opened nothing.
+
+    The refresh had cleared the commits while their old rows stayed clickable.
+    """
+    from playwright import sync_api
+
+    page, errors = open_page(dirty_git_port)
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
+    root = page.locator(".gc-row", has_text="root commit")
+    sync_api.expect(root).to_be_visible()
+    held = _hold_graph_pages(page)
+    page.get_by_role("button", name="refresh", exact=True).click()
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held
+    root.click(modifiers=["Shift"])
+    sync_api.expect(page.locator(".gcmp-result")).to_contain_text(
+        "3 commits and uncommitted changes"
+    )
+    for route in held:
+        route.continue_()
+    page.unroute("**/api/git/graph?*")
+    sync_api.expect(root.locator(".gc-end")).to_have_text("base")
+    assert not errors
+
+
 def test_reopening_a_review_comparison_keeps_the_tree_identities(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:
