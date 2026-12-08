@@ -164,7 +164,7 @@ def _stub_preflight(
     *,
     sandbox: dict[str, object] | None = None,
 ) -> None:
-    def _load(_root: object, _explicit: object = None) -> layer_data.EffectiveConfig:
+    def _load(_root: object, _explicit: object = None, **_kw: object) -> layer_data.EffectiveConfig:
         # A real Config: the authoring execution materializes it as its overlay.
         cfg = config_model.Config.model_validate(
             {
