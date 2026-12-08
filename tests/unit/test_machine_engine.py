@@ -536,6 +536,19 @@ def test_a_tool_output_json_loads_refuses_halts_and_replays(
     assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
 
 
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_json_output_refuses_the_non_json_constants(
+    tmp_path: pathlib.Path, constant: str
+) -> None:
+    """A stored NaN rendered `NaN` in the run's reason while the snapshot wrote it as null."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="json", default="{}"))
+    spec = semantics.load_machine(f)
+    stdout = f'{{"k": [{constant}]}}'
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "failed"
+    assert f"{constant} is not a JSON value" in result.reason, result.reason
+
+
 def test_tool_nonzero_routes_to_failure(tmp_path: pathlib.Path) -> None:
     journal, f = _load(tmp_path, COUNTER)
     spec = semantics.load_machine(f)

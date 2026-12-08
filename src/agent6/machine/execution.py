@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime
 import json
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 from agent6.machine import contracts, predicate, schema, semantics
 from agent6.machine import journal as machine_journal
@@ -50,6 +50,15 @@ def _store_output(
     blackboard[variable] = value
 
 
+def _refuse_constant(constant: str) -> NoReturn:
+    """Refuse `NaN`, `Infinity` and `-Infinity`, which `json.loads` accepts and JSON lacks.
+
+    Raises:
+        ValueError: Always.
+    """
+    raise ValueError(f"{constant} is not a JSON value")
+
+
 def reduce(
     spec: schema.MachineSpec,
     state: schema.StateSpec,
@@ -78,7 +87,9 @@ def reduce(
         and tool_outcome(fact) == "ok"
     ):
         try:
-            value: Any = machine_journal.scrub_lone_surrogates(json.loads(fact.stdout))
+            value: Any = machine_journal.scrub_lone_surrogates(
+                json.loads(fact.stdout, parse_constant=_refuse_constant)
+            )
         except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
             raise contracts.StateRuntimeError(
                 f"tool stdout is not valid JSON for {state.output!r}: {exc}"
