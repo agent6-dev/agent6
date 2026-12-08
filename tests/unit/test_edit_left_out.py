@@ -16,10 +16,11 @@ from agent6 import budget
 from agent6.app import finalize, reporter
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.harness import loop_conversation, loop_snapshot, loop_state, run_chain
+from agent6.harness import loop_conversation, loop_snapshot, loop_state, run_chain, tool_effects
 from agent6.sessions import journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
+from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
@@ -157,6 +158,49 @@ def test_an_edit_to_a_start_untracked_file_says_so_in_its_tool_result(
         " commits leave it out."
     )
     assert [e["untracked"] for e in events if e["type"] == "checkpoint.left_out"] == [["notes.txt"]]
+
+
+def test_an_edit_whose_ignore_check_fails_says_so_and_the_run_goes_on(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The left-out check swallowed git's failure: an ignored edit went by without a word."""
+    repo = _repo(tmp_path)
+    for rel in ("data/rates.json", "notes.txt"):
+        (repo / rel).write_text("x\n", encoding="utf-8")
+    spawn = git_command.spawn
+
+    def refused(cwd: pathlib.Path, args: tuple[str, ...], *rest: Any, **kwargs: Any) -> Any:
+        if args[:1] == ("check-ignore",):
+            return ("git", *args), 128, b"", b"fatal: the ignore rules do not read"
+        return spawn(cwd, args, *rest, **kwargs)
+
+    monkeypatch.setattr(git_command, "spawn", refused)
+    logged: list[str] = []
+    events = _Events()
+    wf = test_harness._wf(repo, mode="run", events=events, logger=logged.append)
+    wf.chain = run_chain.RunChain(
+        repo,
+        ref="refs/agent6/t/head",
+        fallback_parent="HEAD",
+        untracked_at_start=frozenset({"notes.txt"}),
+    )
+    turn = loop_state.TurnState(
+        number=3, resp=test_harness._resp(""), assistant=loop_conversation.AssistantMessage((), ())
+    )
+    patch = results.PatchResult(
+        path="data/rates.json", bytes_written=4, files=(("data/rates.json", 2), ("notes.txt", 2))
+    )
+    assert tool_effects.left_out_note(wf, turn, patch) == (
+        "notes.txt was untracked when the run started: the edit is on disk, and this run's"
+        " commits leave it out."
+    )
+    assert [line for line in logged if "ignore check" in line] == [
+        "[agent6]   ignore check failed: git check-ignore -z --stdin failed:"
+        " fatal: the ignore rules do not read"
+    ]
+    (failed,) = [e for e in events.events if e["type"] == "checkpoint.failed"]
+    assert failed["turn"] == 3 and failed["commit_subject"] == ""
+    assert "the ignore rules do not read" in failed["error"]
 
 
 def test_a_memory_store_write_carries_no_note(tmp_path: pathlib.Path) -> None:

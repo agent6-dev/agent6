@@ -153,16 +153,17 @@ class RunChain:
 
         Returns:
             The paths git ignores, then the paths untracked when the run started; both
-            empty when the run never commits, and the first empty when git cannot say.
+            empty when the run never commits.
+
+        Raises:
+            GitError: git could not check the ignore rules.
+            OSError: The repository could not be read.
         """
         if self.ref is None or not self.per_turn:
             return (), ()
         untracked = tuple(p for p in paths if p in self.untracked_at_start)
         rest = tuple(p for p in paths if p not in self.untracked_at_start)
-        try:
-            kept = git_read.unignored(self.root, rest)
-        except (errors.GitError, OSError):
-            return (), untracked
+        kept = git_read.unignored(self.root, rest)
         return tuple(p for p in rest if p not in kept), untracked
 
     def tip(self) -> str:

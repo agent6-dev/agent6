@@ -12,7 +12,7 @@ import json
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-from agent6 import kinds, paths, task_text
+from agent6 import errors, kinds, paths, task_text
 from agent6.harness import finish_gates, loop_conversation, loop_state, memory_touch, nudges
 from agent6.harness.compaction import elision
 from agent6.harness.tasks import focus as dag_focus
@@ -65,13 +65,16 @@ def bounded_result(
 def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.ToolResult) -> str:
     """Return the sentence for an edit the run's commits leave out, and log the paths.
 
+    An ignore check git fails is logged as a failed checkpoint read, and the execution goes on.
+
     Args:
         wf: The harness driving the execution.
         turn: This turn's state.
         result: The dispatched tool's result.
 
     Returns:
-        One sentence per left-out path; "" when the commits hold every path written.
+        One sentence per left-out path; "" when the commits hold every path written. After a
+        failed ignore check, only the paths untracked when the run started.
     """
     if wf.mode != "run":
         return ""
@@ -83,9 +86,12 @@ def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.
     else:
         return ""
     # A write under a grant or the memory store has an absolute path, none of the repository's.
-    ignored, untracked = wf.chain.left_out(
-        tuple(p for p in written if not pathlib.PurePath(p).is_absolute())
-    )
+    rels = tuple(p for p in written if not pathlib.PurePath(p).is_absolute())
+    try:
+        ignored, untracked = wf.chain.left_out(rels)
+    except (errors.GitError, OSError) as exc:
+        wf.checkpoints.report_failure(exc, "", turn=turn.number, label="ignore check")
+        ignored, untracked = (), tuple(p for p in rels if p in wf.chain.untracked_at_start)
     if not (ignored or untracked):
         return ""
     wf.emit(
