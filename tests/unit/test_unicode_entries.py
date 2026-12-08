@@ -106,7 +106,7 @@ def test_a_tool_result_with_a_lone_surrogate_reaches_the_model_valid(
 
 def test_a_pair_split_across_two_deltas_is_one_character() -> None:
     """Each delta held half of a pair, so the reply held two lone surrogates a write refused."""
-    frames = [
+    frames: list[dict[str, Any]] = [
         {"choices": [{"index": 0, "delta": {"content": "done \ud83d"}}]},
         {"choices": [{"index": 0, "delta": {"content": "\ude00 here"}}]},
         {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
