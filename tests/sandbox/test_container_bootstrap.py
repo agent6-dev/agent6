@@ -61,6 +61,32 @@ def test_architecture_query_is_time_and_output_bounded(
         os.waitpid(int(pidfile.read_text()), os.WNOHANG)
 
 
+@pytest.mark.parametrize("runtime", [False, True])
+def test_architecture_query_flood_names_the_setting_of_its_prefix(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: bool
+) -> None:
+    """A flood names `container.runtime` for a discovered prefix and `container.exec` otherwise."""
+    monkeypatch.setattr(container, "MAX_QUERY_BYTES", 4096)
+    flood = (sys.executable, "-c", "import os; os.write(1, b'x' * 8192)")
+    discovery = container.discover(tmp_path, container.ContainerOptions(exec=flood))
+    if runtime:
+        discovery = dataclasses.replace(discovery, runtime=(sys.executable,))
+    setting = "container.runtime" if runtime else "container.exec"
+    with pytest.raises(
+        container.ContainerError, match=f"{setting} architecture query exceeded the output limit"
+    ):
+        container.prepare(discovery)
+
+
+def test_lifecycle_flood_names_its_own_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A start command's flood names `container.start`, not the runtime query."""
+    monkeypatch.setattr(container, "MAX_QUERY_BYTES", 4096)
+    flood = (sys.executable, "-c", "import os; os.write(1, b'x' * 8192)")
+    with pytest.raises(container.ContainerLifecycleError) as error:
+        container.run_lifecycle(flood, what="container.start")
+    assert str(error.value) == "container.start exceeded the output limit"
+
+
 def test_stalled_bootstrap_transfer_times_out_and_closes_transport(
     target: conftest.Target, monkeypatch: pytest.MonkeyPatch
 ) -> None:

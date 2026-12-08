@@ -190,7 +190,7 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
         raise ContainerRuntimeError(f"cannot run container.runtime {runtime!r}: {exc}") from exc
     assert proc.stdout is not None and proc.stderr is not None
     try:
-        output, errors = _capture_query(proc)
+        output, errors = _capture_query(proc, what="container.runtime query")
         if proc.returncode:
             reason = errors.decode("utf-8", errors="replace")[-2000:]
             raise ContainerRuntimeError(
@@ -217,7 +217,11 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
 
 
 def _capture_query(
-    proc: subprocess.Popen[bytes], timeout_s: float | None = None, *, stderr_tail: int = 0
+    proc: subprocess.Popen[bytes],
+    timeout_s: float | None = None,
+    *,
+    stderr_tail: int = 0,
+    what: str,
 ) -> tuple[bytearray, bytearray]:
     assert proc.stdout is not None and proc.stderr is not None
     buffers = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
@@ -244,7 +248,7 @@ def _capture_query(
                     continue
                 total += len(chunk)
                 if total > MAX_QUERY_BYTES:
-                    raise ContainerRuntimeError("container.runtime query exceeded the output limit")
+                    raise ContainerRuntimeError(f"{what} exceeded the output limit")
                 buffers[key.fd].extend(chunk)
         proc.wait(timeout=max(0, deadline - time.monotonic()))
     return buffers[proc.stdout.fileno()], buffers[proc.stderr.fileno()]
@@ -392,14 +396,14 @@ def run_lifecycle(argv: tuple[str, ...], *, what: str) -> None:
         raise ContainerLifecycleError(f"{what} {argv!r} did not start: {exc}") from exc
     assert proc.stdout is not None and proc.stderr is not None
     try:
-        _, errors = _capture_query(proc, LIFECYCLE_TIMEOUT_S)
+        _, errors = _capture_query(proc, LIFECYCLE_TIMEOUT_S, what=what)
         if proc.returncode:
             reason = errors.decode("utf-8", errors="replace")[-2000:]
             raise ContainerLifecycleError(f"{what} failed ({proc.returncode}): {reason}")
     except subprocess.TimeoutExpired as exc:
         raise ContainerLifecycleError(f"{what} timed out after {LIFECYCLE_TIMEOUT_S:.0f}s") from exc
     except ContainerRuntimeError as exc:
-        raise ContainerLifecycleError(f"{what}: {exc}") from exc
+        raise ContainerLifecycleError(str(exc)) from exc
     finally:
         proc.stdout.close()
         proc.stderr.close()
@@ -606,12 +610,13 @@ def _environment(
     return tuple(sorted(resolved.items()))
 
 
-def _architecture(prefix: tuple[str, ...], env: dict[str, str]) -> str:
+def _architecture(prefix: tuple[str, ...], env: dict[str, str], setting: str) -> str:
     """Ask the target for its `uname -m` through the exec prefix, with no stdin.
 
     Args:
         prefix: The exec prefix, its executable resolved.
         env: The curated host environment for the runtime client.
+        setting: The setting the prefix came from, for the errors.
 
     Returns:
         The target's machine name, stripped.
@@ -619,6 +624,7 @@ def _architecture(prefix: tuple[str, ...], env: dict[str, str]) -> str:
     Raises:
         ContainerError: The query did not start, failed, timed out or flooded.
     """
+    what = f"{setting} architecture query"
     try:
         proc = subprocess.Popen(
             (*prefix, "/bin/sh", "-c", "uname -m"),
@@ -630,20 +636,16 @@ def _architecture(prefix: tuple[str, ...], env: dict[str, str]) -> str:
             start_new_session=True,
         )
     except OSError as exc:
-        raise ContainerError(f"container architecture query did not start: {exc}") from exc
+        raise ContainerError(f"{what} did not start: {exc}") from exc
     assert proc.stdout is not None and proc.stderr is not None
     try:
-        output, errors = _capture_query(proc, stderr_tail=2000)
+        output, errors = _capture_query(proc, stderr_tail=2000, what=what)
         if proc.returncode:
             reason = errors.decode("utf-8", errors="replace")
-            raise ContainerError(
-                f"container architecture query failed ({proc.returncode}): {reason}"
-            )
+            raise ContainerError(f"{what} failed ({proc.returncode}): {reason}")
         return output.decode("utf-8", errors="replace").strip()
     except subprocess.TimeoutExpired as exc:
-        raise ContainerError(
-            f"container architecture query timed out after {QUERY_TIMEOUT_S:.0f}s"
-        ) from exc
+        raise ContainerError(f"{what} timed out after {QUERY_TIMEOUT_S:.0f}s") from exc
     finally:
         proc.stdout.close()
         proc.stderr.close()
@@ -689,7 +691,9 @@ def prepare(
         env = child_env.without_provider_keys(
             child_env.curated_env(desktop=False, passthrough=_RUNTIME_ENV)
         )
-        architecture = _architecture(prefix, env)
+        # A discovered prefix comes from container.runtime; a manual one is container.exec.
+        setting = "container.runtime" if discovery.runtime else "container.exec"
+        architecture = _architecture(prefix, env, setting)
         binary = container_install.launcher(architecture)
         proc = subprocess.Popen(
             (
