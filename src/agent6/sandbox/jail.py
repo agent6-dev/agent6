@@ -22,6 +22,7 @@ import resource
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -191,16 +192,53 @@ class SessionNetwork:
         netns_fd: The network namespace, open.
         holder_pid: The holder process, alive for the run: `/proc/<pid>/ns/*` is the
             only way `agent6 exec` and `agent6 forward` can name the namespaces.
+        listener: A TCP socket listening on 127.0.0.1 inside the network, made by the holder;
+            the agent process accepts on it from outside. None when none was asked for.
     """
 
     userns_fd: int
     netns_fd: int
     holder_pid: int
+    listener: socket.socket | None = None
     _holder: subprocess.Popen[bytes] | None = None
 
     @classmethod
-    def open(cls) -> SessionNetwork:
+    def open(cls, listen_port: int | None = None) -> SessionNetwork:
         """Start the holder and open its namespaces.
+
+        Args:
+            listen_port: A port the holder listens on at 127.0.0.1 inside the network, sending
+                the listener over a socket pair before it reports ready; None opens none.
+
+        Returns:
+            The network, with the holder waiting on its stdin.
+
+        Raises:
+            JailUnavailableError: The holder never reported ready, its namespaces could not
+                be opened, or the listener it sent is missing or not the one asked for.
+            JailBinaryError: The kernel refused to execute the launcher.
+        """
+        if listen_port is None:
+            return cls._open([])
+        ours, theirs = socket.socketpair()
+        with ours:
+            with theirs:
+                flags = ["--listen", str(listen_port), "--send-fd", str(theirs.fileno())]
+                net = cls._open(flags, pass_fds=(theirs.fileno(),))
+            try:
+                listener = _received_listener(ours, listen_port)
+            except JailUnavailableError:
+                net.close()
+                raise
+        return dataclasses.replace(net, listener=listener)
+
+    @classmethod
+    def _open(cls, flags: list[str], pass_fds: tuple[int, ...] = ()) -> SessionNetwork:
+        """Start the holder with `flags` and open its namespaces.
+
+        Args:
+            flags: The holder's flags after `--hold-netns`.
+            pass_fds: Descriptors the holder inherits.
 
         Returns:
             The network, with the holder waiting on its stdin.
@@ -214,11 +252,12 @@ class SessionNetwork:
         # Not `spawn_launcher`: nothing sweeps the holder, and `close` ends it through stdin.
         try:
             proc = subprocess.Popen(
-                [str(binary), "--hold-netns"],
+                [str(binary), "--hold-netns", *flags],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=_LAUNCHER_ENV,
+                pass_fds=pass_fds,
                 preexec_fn=die_with_parent(os.getpid(), sig=signal.SIGKILL),  # noqa: PLW1509
             )
         except OSError as exc:
@@ -290,6 +329,53 @@ class SessionNetwork:
         for fd in self.fds():
             with contextlib.suppress(OSError):
                 os.close(fd)
+        if self.listener is not None:
+            self.listener.close()
+
+
+def _received_listener(channel: socket.socket, port: int) -> socket.socket:
+    """Return the listener the holder sent, once it is a TCP socket listening on 127.0.0.1:port.
+
+    Args:
+        channel: Our end of the socket pair; the holder sent before reporting ready.
+        port: The port asked for.
+
+    Returns:
+        The listener, close-on-exec.
+
+    Raises:
+        JailUnavailableError: Nothing arrived, or what arrived is not that listener.
+    """
+    refused = JailUnavailableError(
+        "the session network could not be created: the holder sent no TCP socket"
+        f" listening on 127.0.0.1:{port}"
+    )
+    channel.settimeout(0)
+    # Not `socket.recv_fds`: it drops its flags, so the descriptor would arrive inheritable.
+    try:
+        _, ancillary, _, _ = channel.recvmsg(1, socket.CMSG_LEN(4), socket.MSG_CMSG_CLOEXEC)
+    except OSError as exc:
+        raise refused from exc
+    fds = [
+        int.from_bytes(data[:4], sys.byteorder, signed=True)
+        for level, kind, data in ancillary
+        if (level, kind) == (socket.SOL_SOCKET, socket.SCM_RIGHTS)
+    ]
+    if not fds:
+        raise refused
+    try:
+        listener = socket.socket(fileno=fds[0])
+    except OSError as exc:
+        os.close(fds[0])
+        raise refused from exc
+    if (
+        (listener.family, listener.type) != (socket.AF_INET, socket.SOCK_STREAM)
+        or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+        or listener.getsockname() != ("127.0.0.1", port)
+    ):
+        listener.close()
+        raise refused
+    return listener
 
 
 def network_join_args(

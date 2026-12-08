@@ -18,6 +18,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
+use std::net::{Ipv4Addr, TcpListener};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
@@ -158,7 +159,10 @@ fn die(msg: impl AsRef<str>) -> ! {
 /// stdin closes. It runs no child and confines nothing -- the run opens
 /// /proc/<pid>/ns/{user,net} once "ready" appears, and those descriptors are
 /// what keep the namespaces alive, so this process may exit immediately after.
-fn hold_netns() -> ! {
+/// With `--listen PORT --send-fd N` it first sends a listener on 127.0.0.1:PORT,
+/// made in the new network, over the inherited Unix socket N.
+fn hold_netns(args: &[String]) -> ! {
+    let listen = listen_args(args);
     let (uid, gid) = (getuid(), getgid());
     if let Err(e) = unshare(CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNET) {
         die(format!("session network: unshare failed: {e}"));
@@ -172,6 +176,13 @@ fn hold_netns() -> ! {
     if let Err(e) = bring_loopback_up() {
         die(format!("session network: loopback failed: {e}"));
     }
+    if let Some((port, channel)) = listen {
+        if let Err(e) = send_listener(port, channel) {
+            die(format!(
+                "session network: listener on 127.0.0.1:{port}: {e}"
+            ));
+        }
+    }
     println!("ready");
     if io::stdout().flush().is_err() {
         die("session network: could not report readiness");
@@ -179,6 +190,27 @@ fn hold_netns() -> ! {
     let mut sink = String::new();
     let _ = io::stdin().lock().read_line(&mut sink);
     std::process::exit(0);
+}
+
+/// `--listen PORT --send-fd N`, both or neither.
+fn listen_args(args: &[String]) -> Option<(u16, OwnedFd)> {
+    let port = args.iter().position(|a| a == "--listen").map(|i| {
+        args.get(i + 1)
+            .and_then(|n| n.parse::<u16>().ok())
+            .unwrap_or_else(|| die("--listen needs a port number"))
+    });
+    match (port, fd_arg(args, "--send-fd")) {
+        (Some(port), Some(fd)) => Some((port, unsafe { OwnedFd::from_raw_fd(fd) })),
+        (None, None) => None,
+        _ => die("--listen and --send-fd go together"),
+    }
+}
+
+/// Listen on 127.0.0.1:`port` and send the socket over `channel`; both close on return.
+/// The socket is close-on-exec, as std makes every socket.
+fn send_listener(port: u16, channel: OwnedFd) -> io::Result<()> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+    fdpass::send(channel.as_raw_fd(), &[listener.as_raw_fd()])
 }
 
 fn fd_arg(args: &[String], name: &str) -> Option<RawFd> {
@@ -210,7 +242,7 @@ fn main() {
         probe::installed().unwrap_or_else(|e| die(format!("installation: {e}")));
     }
     if args.iter().any(|a| a == "--hold-netns") {
-        hold_netns();
+        hold_netns(&args);
     }
     let userns_fd = fd_arg(&args, "--userns-fd");
     let netns_fd = fd_arg(&args, "--netns-fd");

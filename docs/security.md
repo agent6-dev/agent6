@@ -535,6 +535,8 @@ The run owns one session network.
 A holder process creates it, the run keeps it alive with an open descriptor on `/proc/<holder>/ns/{user,net}`, and every child that asks joins those.
 Entering a network namespace needs `CAP_SYS_ADMIN` in the user namespace that owns it, so a joiner enters that user namespace too.
 It still gets its own mount, PID, IPC, and UTS namespaces, so two members cannot see or signal each other.
+When asked, the holder also binds a TCP socket to `127.0.0.1` and a given port in that network and sends it to the agent process before it reports ready.
+The socket is close-on-exec in the holder and in the agent process, so no command holds it.
 
 Under `full` `sandbox.isolation`, the only level with namespaces:
 

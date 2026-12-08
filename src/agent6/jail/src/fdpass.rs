@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Eric Lesiuta
-//! Receive descriptors passed over a Unix socket (`SCM_RIGHTS`).
+//! Pass descriptors over a Unix socket (`SCM_RIGHTS`).
 
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
@@ -55,6 +55,33 @@ pub fn receive(socket: RawFd, max: usize) -> io::Result<Option<Vec<OwnedFd>>> {
     Ok(Some(fds))
 }
 
+/// Send `fds` in one message with a one-byte payload.
+pub fn send(socket: RawFd, fds: &[RawFd]) -> io::Result<()> {
+    let space = unsafe { libc::CMSG_SPACE(size_of_val(fds) as u32) } as usize;
+    let mut control = vec![0u64; space.div_ceil(size_of::<u64>())];
+    let mut payload = [0u8; 1];
+    let mut iov = libc::iovec {
+        iov_base: payload.as_mut_ptr().cast(),
+        iov_len: payload.len(),
+    };
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.as_mut_ptr().cast();
+    msg.msg_controllen = space as _;
+    unsafe {
+        let cmsg = libc::CMSG_FIRSTHDR(&msg);
+        (*cmsg).cmsg_level = libc::SOL_SOCKET;
+        (*cmsg).cmsg_type = libc::SCM_RIGHTS;
+        (*cmsg).cmsg_len = libc::CMSG_LEN(size_of_val(fds) as u32) as _;
+        std::ptr::copy_nonoverlapping(fds.as_ptr(), libc::CMSG_DATA(cmsg).cast(), fds.len());
+        if libc::sendmsg(socket, &msg, 0) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,29 +92,6 @@ mod tests {
         let rc = unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM, 0, pair.as_mut_ptr()) };
         assert_eq!(rc, 0, "{}", io::Error::last_os_error());
         unsafe { (OwnedFd::from_raw_fd(pair[0]), OwnedFd::from_raw_fd(pair[1])) }
-    }
-
-    fn send(socket: &OwnedFd, fds: &[RawFd]) {
-        let space = unsafe { libc::CMSG_SPACE(size_of_val(fds) as u32) } as usize;
-        let mut control = vec![0u64; space.div_ceil(size_of::<u64>())];
-        let mut payload = [0u8; 1];
-        let mut iov = libc::iovec {
-            iov_base: payload.as_mut_ptr().cast(),
-            iov_len: 1,
-        };
-        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control.as_mut_ptr().cast();
-        msg.msg_controllen = space as _;
-        unsafe {
-            let cmsg = libc::CMSG_FIRSTHDR(&msg);
-            (*cmsg).cmsg_level = libc::SOL_SOCKET;
-            (*cmsg).cmsg_type = libc::SCM_RIGHTS;
-            (*cmsg).cmsg_len = libc::CMSG_LEN(size_of_val(fds) as u32) as _;
-            std::ptr::copy_nonoverlapping(fds.as_ptr(), libc::CMSG_DATA(cmsg).cast(), fds.len());
-            assert_eq!(libc::sendmsg(socket.as_raw_fd(), &msg, 0), 1);
-        }
     }
 
     fn dev_null() -> OwnedFd {
@@ -105,9 +109,10 @@ mod tests {
         let (ours, theirs) = datagram_pair();
         let sent: Vec<_> = (0..3).map(|_| dev_null()).collect();
         send(
-            &theirs,
+            theirs.as_raw_fd(),
             &sent.iter().map(AsRawFd::as_raw_fd).collect::<Vec<_>>(),
-        );
+        )
+        .unwrap();
         let got = receive(ours.as_raw_fd(), 4).unwrap().unwrap();
         assert_eq!(got.len(), 3);
         for fd in &got {
@@ -121,9 +126,10 @@ mod tests {
         let (ours, theirs) = datagram_pair();
         let sent: Vec<_> = (0..5).map(|_| dev_null()).collect();
         send(
-            &theirs,
+            theirs.as_raw_fd(),
             &sent.iter().map(AsRawFd::as_raw_fd).collect::<Vec<_>>(),
-        );
+        )
+        .unwrap();
         assert!(receive(ours.as_raw_fd(), 4).unwrap().unwrap().is_empty());
     }
 }
