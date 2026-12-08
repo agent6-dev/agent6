@@ -275,10 +275,13 @@ def read_stdout(s: Session) -> None:
             continue
         try:
             msg = json_input.loads(raw.decode("utf-8", errors="replace"))
-        except ValueError:
-            s.lines.put(
-                {"type": "_agent6_error", "text": f"claude wrote a non-JSON line: {raw[:200]!r}"}
+        except ValueError as exc:
+            what = (
+                f"an unreadable JSON line: {exc}"
+                if isinstance(exc, json_input.JSONLimitError)
+                else "a non-JSON line"
             )
+            s.lines.put({"type": "_agent6_error", "text": f"claude wrote {what}: {raw[:200]!r}"})
             continue
         if not isinstance(msg, dict):
             continue

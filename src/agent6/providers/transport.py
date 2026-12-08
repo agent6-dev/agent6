@@ -642,11 +642,13 @@ class ProviderCall:
             data: Any = json_input.loads(resp.content)
         except (json.JSONDecodeError, ValueError) as exc:
             # A gateway glitch; without a status the error is retryable.
-            raise provider_types.ProviderError(
-                f"non-JSON response from {self.api_label} "
-                f"(status {resp.status_code}): "
-                f"{error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))}"
-            ) from exc
+            what = (
+                f"unreadable JSON response from {self.api_label} (status {resp.status_code}): {exc}"
+                if isinstance(exc, json_input.JSONLimitError)
+                else f"non-JSON response from {self.api_label} (status {resp.status_code})"
+            )
+            excerpt = error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))
+            raise provider_types.ProviderError(f"{what}: {excerpt}") from exc
         if not isinstance(data, dict):
             raise provider_types.ProviderError(
                 f"{self.api_label} returned a non-object JSON body "

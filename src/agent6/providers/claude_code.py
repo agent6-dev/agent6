@@ -94,12 +94,14 @@ def login_status(binary: str, *, timeout_s: float = 20.0) -> str | None:
         return f"`{binary} auth status --json` failed: {exc}"
     try:
         data = json_input.loads(proc.stdout.decode(errors="replace"))
-    except ValueError:
+    except ValueError as exc:
         tail = proc.stderr.decode(errors="replace").strip()[-400:]
-        return (
-            f"`{binary} auth status --json` returned no JSON (exit {proc.returncode}):"
-            f" {tail or 'no output'}"
+        what, why = (
+            ("unreadable JSON", str(exc))
+            if isinstance(exc, json_input.JSONLimitError)
+            else ("no JSON", tail or "no output")
         )
+        return f"`{binary} auth status --json` returned {what} (exit {proc.returncode}): {why}"
     if isinstance(data, dict) and data.get("loggedIn") is True:
         return None
     return (

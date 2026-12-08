@@ -239,7 +239,8 @@ def test_a_line_nested_deeply_is_an_error_and_the_reader_lives(
     binary, _cap = _install(tmp_path, {"turns": [[_round(tool_uses=[tool_use])]]})
     provider = _provider(binary)
     try:
-        with pytest.raises(provider_types.ProviderError, match="claude wrote a non-JSON line"):
+        unreadable = "claude wrote an unreadable JSON line: the value nests too deeply to parse"
+        with pytest.raises(provider_types.ProviderError, match=unreadable):
             provider.call(system="s", messages=USER0, tools=TOOLS)
     finally:
         provider.close()
@@ -1000,7 +1001,8 @@ def test_login_status_reads_a_reply_nested_deeply_as_no_json(tmp_path: pathlib.P
     stub.write_text(f'#!/bin/sh\nexec {sys.executable} -c "{script}"\n', encoding="utf-8")
     stub.chmod(0o755)
     remedy = claude_code.login_status(str(stub))
-    assert remedy == f"`{stub} auth status --json` returned no JSON (exit 0): no output"
+    unreadable = "returned unreadable JSON (exit 0): the value nests too deeply to parse"
+    assert remedy == f"`{stub} auth status --json` {unreadable}"
 
 
 def test_render_history_is_verbatim_for_one_message_and_labelled_after() -> None:

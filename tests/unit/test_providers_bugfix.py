@@ -89,7 +89,10 @@ def test_a_2xx_body_python_cannot_hold_is_a_retryable_provider_error() -> None:
     """A 2xx body nested 100,000 deep escaped the non-streaming call as RecursionError."""
     with provider_endpoint.serve(_DEEP) as (url, calls):
         provider = openai.OpenAIProvider(api_key="", model="m", base_url=url, auth_style="none")
-        with pytest.raises(provider_types.ProviderError, match="non-JSON response") as ei:
+        unreadable = (
+            "unreadable JSON response from OpenAI \\(status 200\\): the value nests too deeply"
+        )
+        with pytest.raises(provider_types.ProviderError, match=unreadable) as ei:
             provider.call(system="", messages=[{"role": "user", "content": "go"}])
     assert len(calls) == 1 and ei.value.status_code is None
 

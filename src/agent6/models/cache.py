@@ -597,7 +597,9 @@ def fetch_models_live(
     except (httpx2.HTTPError, ValueError, OSError, provider_types.ProviderError) as exc:
         if on_error is not None:
             reason = (
-                str(exc) if isinstance(exc, provider_types.ProviderError) else type(exc).__name__
+                str(exc)
+                if isinstance(exc, provider_types.ProviderError | json.JSONDecodeError)
+                else type(exc).__name__
             )
             on_error(f"{provider_name} model listing: {reason}")
         return None
