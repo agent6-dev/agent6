@@ -19,12 +19,14 @@ import tempfile
 from collections.abc import Collection, Sequence
 
 from agent6 import errors, kinds, terminal
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
 
+@backend.routed
 def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[str] = ()) -> None:
     """Stash the tracked files' uncommitted changes; untracked files stay in place.
 
@@ -66,6 +68,7 @@ def auto_stash_message(session_id: str) -> str:
 _DROPPED_SHA_RE = re.compile(r"^Dropped .*\(([0-9a-f]{7,64})\)", re.MULTILINE)
 
 
+@backend.routed
 def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
     """Apply the stash back onto the working tree by sha, dropping it on a clean apply.
 
@@ -151,8 +154,7 @@ def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
     Raises:
         OSError: The file cannot be read or written.
     """
-    listed = git_command.run(path, "rev-parse", "--git-path", "info/exclude").stdout.strip()
-    target = path / listed  # an absolute answer stands by itself
+    target = exclude_file(path)
     text = target.read_text(encoding="utf-8") if target.exists() else ""
     if pattern in {line.strip() for line in text.splitlines()}:
         return None
@@ -162,6 +164,24 @@ def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
     return target
 
 
+@backend.routed
+def exclude_file(path: pathlib.Path) -> pathlib.Path:
+    """Return the repository's own exclude file, `info/exclude` under its git dir.
+
+    Args:
+        path: The repository.
+
+    Returns:
+        The file's path; it may not exist yet.
+
+    Raises:
+        GitError: git could not name the git dir.
+    """
+    listed = git_command.run(path, "rev-parse", "--git-path", "info/exclude").stdout.strip()
+    return path / listed  # an absolute answer stands by itself
+
+
+@backend.routed
 def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:
     """Delete the branch with the safe delete, which git refuses unless it is reachable-merged.
 
@@ -175,6 +195,7 @@ def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:
     return git_command.run(path, "branch", "-d", branch, check=False).ok
 
 
+@backend.routed
 def force_delete_squash_merged_branch(path: pathlib.Path, branch: str) -> bool:
     """Force-delete a squash-merged run branch, the one sanctioned force-delete.
 
@@ -192,6 +213,7 @@ def force_delete_squash_merged_branch(path: pathlib.Path, branch: str) -> bool:
     return git_command.run(path, "branch", "-D", branch, check=False).ok
 
 
+@backend.routed
 def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = None) -> None:
     """Create the branch and check it out, or only check it out when it exists.
 
@@ -211,21 +233,25 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
         git_command.run(path, "checkout", "-b", name)
 
 
+@backend.routed
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
     """Point a ref at a sha with no checkout; the operator's branches use `create_branch_at`."""
     git_command.run(path, "update-ref", ref, sha)
 
 
+@backend.routed
 def delete_ref(path: pathlib.Path, ref: str) -> None:
     """Delete the ref; a missing one is a no-op."""
     git_command.run(path, "update-ref", "-d", ref, check=False)
 
 
+@backend.routed
 def checkout_detached(path: pathlib.Path, rev: str) -> None:
     """Check out the rev detached, in an agent6-owned clone, never the operator's checkout."""
     git_command.run(path, "checkout", "-q", "--detach", rev)
 
 
+@backend.routed
 def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
     """Add a linked worktree detached at the sha, a fork's own checkout.
 
@@ -241,6 +267,7 @@ def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
     git_command.run(path, "worktree", "add", "--detach", str(dest.absolute()), sha)
 
 
+@backend.routed
 def remove_worktree(path: pathlib.Path, dest: pathlib.Path) -> bool:
     """Delete a linked worktree of the repository and git's record of it.
 
@@ -287,24 +314,39 @@ def create_branch_at(path: pathlib.Path, name: str, sha: str) -> None:
     Raises:
         GitError: The branch exists pointing elsewhere; a branch is never moved.
     """
-    existing = git_command.run(
-        path, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False
-    )
-    if existing.ok and existing.stdout.strip():
-        if existing.stdout.strip() == sha:
+    existing = git_read.branch_tip_sha(path, name)
+    if existing:
+        if existing == sha:
             return
         raise errors.GitError(
-            f"branch {name!r} already exists at {existing.stdout.strip()[:12]}, not {sha[:12]}; "
+            f"branch {name!r} already exists at {existing[:12]}, not {sha[:12]}; "
             "refusing to move it"
         )
+    add_branch(path, name, sha)
+
+
+@backend.routed
+def add_branch(path: pathlib.Path, name: str, sha: str) -> None:
+    """Create a branch at a commit; git refuses a branch that exists.
+
+    Args:
+        path: The repository.
+        name: The branch.
+        sha: The commit it points at.
+
+    Raises:
+        GitError: The name is no valid branch name, or the branch exists.
+    """
     git_command.run(path, "branch", name, sha)
 
 
+@backend.routed
 def init_repo(path: pathlib.Path) -> None:
     """Initialize a repository at the path."""
     git_command.run(path, "init")
 
 
+@backend.routed
 def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
     """Clone one local repository into a destination.
 
@@ -326,6 +368,7 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
     )
 
 
+@backend.routed
 def commit_paths(
     path: pathlib.Path,
     message: str,
@@ -379,6 +422,7 @@ def stage_paths(path: pathlib.Path, paths: Sequence[str]) -> None:
     git_read.add_to_index(path, specs=[f":(literal){rel}" for rel in paths])
 
 
+@backend.routed
 def unstage_paths(path: pathlib.Path, paths: Sequence[str]) -> None:
     """Take these repo-relative paths out of the index; the working tree keeps its content.
 
@@ -389,6 +433,7 @@ def unstage_paths(path: pathlib.Path, paths: Sequence[str]) -> None:
     git_command.run(path, "restore", "--staged", "--", *paths, env_extra=git_read.LITERAL_PATHSPECS)
 
 
+@backend.routed
 def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
     """Restore one file's working-tree content from the index, dropping its unstaged edits.
 
@@ -449,6 +494,7 @@ def _check_required_filters(
                 raise errors.GitError(f"{reason}\n{note}")
 
 
+@backend.routed
 def commit_index(
     path: pathlib.Path, message: str, *, identity: git_read.CommitIdentity | None = None
 ) -> str:
@@ -474,6 +520,7 @@ def commit_index(
     return git_command.run(path, "rev-parse", "HEAD").stdout.strip()
 
 
+@backend.routed
 def switch_branch(path: pathlib.Path, name: str) -> None:
     """Switch the checkout to an existing branch; git refuses when local changes would be lost.
 
@@ -513,6 +560,7 @@ def _full_message(
     return f"{message}\n\n{trailer_lines}"
 
 
+@backend.routed
 def chain_commit(
     path: pathlib.Path,
     message: str,
@@ -615,6 +663,7 @@ class ChainMerge:
     notes: tuple[str, ...] = ()
 
 
+@backend.routed
 def chain_merge(
     path: pathlib.Path,
     merge_rev: str,
@@ -658,6 +707,7 @@ def chain_merge(
     return None if merged is None else merged.sha
 
 
+@backend.routed
 def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ...]:
     """Return the paths git cannot merge between two commits, moving nothing.
 
@@ -672,6 +722,7 @@ def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ..
     return _merge_tree(path, ours, theirs, merge_base=None).paths
 
 
+@backend.routed
 def chain_merge_with_markers(
     path: pathlib.Path,
     merge_rev: str,
@@ -783,6 +834,7 @@ def _chain_merge(
     return ChainMerge(merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes)
 
 
+@backend.routed
 def chain_continue_from(
     path: pathlib.Path,
     head: str,
@@ -833,12 +885,14 @@ def chain_continue_from(
     return sha
 
 
+@backend.routed
 def restore_child_trees(path: pathlib.Path, end: str, index: str) -> None:
     """Put a saved working tree and index over the fresh checkout without moving HEAD."""
     git_command.run(path, "read-tree", "--no-sparse-checkout", "-m", "-u", "HEAD", end)
     git_command.run(path, "read-tree", index or "HEAD")
 
 
+@backend.routed
 def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
     """Move the worktree's files from one tree to another through a temp index.
 
@@ -865,6 +919,7 @@ def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@backend.routed
 def tree_with_paths_from(path: pathlib.Path, tree: str, rev: str, paths: Sequence[str]) -> str:
     """Return a tree equal to `tree` with the given paths taken from a commit.
 
@@ -912,6 +967,7 @@ class MergeResult:
     left_behind: tuple[str, ...] = ()
 
 
+@backend.routed
 def mirror_session(
     path: pathlib.Path,
     clone: pathlib.Path,
@@ -941,6 +997,7 @@ def mirror_session(
     _fetch_local(path, clone, specs, sender=sender, update_head_ok=True)
 
 
+@backend.routed
 def fetch_session_refs(
     path: pathlib.Path, clone: pathlib.Path, session_id: str, *, sender: kinds.JailPolicy
 ) -> None:
@@ -957,6 +1014,7 @@ def fetch_session_refs(
         _fetch_local(path, clone, [f"{ref}:{ref}" for ref in refs], sender=sender)
 
 
+@backend.routed
 def fetch_branch(
     path: pathlib.Path,
     remote_path: pathlib.Path,
@@ -1105,6 +1163,7 @@ def _merged_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | N
     return _merge_tree(path, ours, theirs, merge_base)
 
 
+@backend.routed
 def holds_content(
     path: pathlib.Path, target: str, rev: str, *, merge_base: str | None = None
 ) -> bool:
@@ -1129,6 +1188,7 @@ def holds_content(
     return not merged.conflicted and merged.tree == git_read.tree_sha(path, target)
 
 
+@backend.routed
 def plumb_merge(
     path: pathlib.Path,
     target: str,
@@ -1194,6 +1254,7 @@ def plumb_merge(
     return MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
 
 
+@backend.routed
 def merge_commit(
     path: pathlib.Path,
     ours: str,
