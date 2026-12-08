@@ -282,7 +282,13 @@ v2 rules agent6 does not meet:
 `agent6 mcp serve` speaks MCP over stdio, so another agent (an editor's own, or a second agent6 with `[mcp.servers]`) can use agent6's jail and run state.
 The cwd's config decides everything: the sandbox the commands run in, and which tools exist at all.
 At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
-It answers `initialize` with the client's MCP revision when it is one of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, and with 2025-11-25 otherwise.
+
+At revision `2026-07-28`, a client can send `server/discover`, `tools/list` or `tools/call` without a handshake.
+Each request needs `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`.
+`server/discover` lists the supported revisions and capabilities; both discovery and the tool list return `ttlMs: 0` and `cacheScope: "private"`.
+An unsupported revision gets `-32022` with the requested and supported revisions; missing required metadata gets `-32602`.
+
+For a handshake client, `initialize` answers with the requested revision when it is one of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, and with 2025-11-25 otherwise.
 
 Five tools, of which a default config publishes two:
 

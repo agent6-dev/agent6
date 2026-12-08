@@ -38,7 +38,8 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, mcp_client, tool_errors
 from agent6.viewmodel import listing
 
-_SERVER_NAME = "agent6"
+_SERVER_INFO = {"name": "agent6", "version": __version__}
+_CAPABILITIES: dict[str, dict[str, Any]] = {"tools": {}}
 _INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid request"}
 _PARSE_ERROR = {"code": mcp_client.PARSE_ERROR, "message": "parse error"}
 # The client gets no path, type or text of a failure; the operator reads stderr.
@@ -68,10 +69,11 @@ def _tool_error(text: str) -> dict[str, Any]:
 class _RpcError(Exception):
     """A JSON-RPC level failure: a bad method or bad params, unlike a tool's isError result."""
 
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, *, data: dict[str, Any] | None = None) -> None:
         super().__init__(message)
-        self.code = code
-        self.message = message
+        self.error: dict[str, Any] = {"code": code, "message": message}
+        if data is not None:
+            self.error["data"] = data
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -208,6 +210,7 @@ class MCPServer:
         self._agent6_dir = paths.state_dir(self._root)
         self._stdin = stdin
         self._stdout = stdout
+        self._expects_meta = False
         # The same prepared command session a run has: one jail for the whole serving session.
         access = session_runtime.prepare_local_execution(config, self._root, isolation, name="mcp")
         try:
@@ -372,7 +375,7 @@ class MCPServer:
         try:
             return _response(req_id, result=self._route(method, params))
         except _RpcError as exc:
-            return _response(req_id, error={"code": exc.code, "message": exc.message})
+            return _response(req_id, error=exc.error)
         except Exception:
             # Broad: any escaping failure ends the process and breaks the pipe for every client.
             traceback.print_exc(file=sys.stderr)
@@ -383,16 +386,58 @@ class MCPServer:
 
         Args:
             method: The JSON-RPC method.
-            params: The request's params, read by `initialize` and `tools/call`.
+            params: The request's parameters, including its protocol metadata.
 
         Returns:
-            The handshake for `initialize`, the tools offered for `tools/list`, or the
-            tool's result for `tools/call`.
+            The method's result in the requested revision.
 
         Raises:
-            _RpcError: The method is unknown, or the call is malformed.
+            _RpcError: Invalid parameters or an unsupported revision or method.
         """
-        if method == "initialize":
+        raw_meta = params.get("_meta")
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
+        # Legacy clients can send unrelated metadata, such as a progressToken.
+        modern_fields = (protocol.VERSION, protocol.CLIENT_CAPABILITIES, protocol.CLIENT_INFO)
+        fields: dict[str, Any] = {}
+        if (
+            self._expects_meta
+            or method == "server/discover"
+            or not meta.keys().isdisjoint(modern_fields)
+        ):
+            if not isinstance(version := meta.get(protocol.VERSION), str):
+                raise _RpcError(
+                    mcp_client.INVALID_PARAMS, f"_meta requires a string {protocol.VERSION}"
+                )
+            if not isinstance(meta.get(protocol.CLIENT_CAPABILITIES), dict):
+                raise _RpcError(
+                    mcp_client.INVALID_PARAMS,
+                    f"_meta requires an object {protocol.CLIENT_CAPABILITIES}",
+                )
+            if version not in protocol.PROTOCOL_VERSIONS:
+                raise _RpcError(
+                    protocol.UNSUPPORTED_VERSION,
+                    "unsupported protocol version",
+                    data={"requested": version, "supported": protocol.PROTOCOL_VERSIONS},
+                )
+            if not protocol.stateless(version):
+                raise _RpcError(
+                    mcp_client.INVALID_PARAMS, f"protocol {version} requires initialize"
+                )
+            # Remember only the era, never a version or capability from a previous request.
+            self._expects_meta = True
+            fields = {
+                "resultType": "complete",
+                "_meta": {"io.modelcontextprotocol/serverInfo": _SERVER_INFO},
+            }
+            if method in ("tools/list", "server/discover"):
+                fields.update(ttlMs=0, cacheScope="private")
+            if method == "server/discover":
+                return {
+                    **fields,
+                    "supportedVersions": protocol.PROTOCOL_VERSIONS,
+                    "capabilities": _CAPABILITIES,
+                }
+        elif method == "initialize":
             # The client's version when it is one agent6 speaks, else the newest one it speaks.
             requested = params.get("protocolVersion")
             return {
@@ -401,13 +446,14 @@ class MCPServer:
                     if requested in protocol.HANDSHAKE_VERSIONS
                     else protocol.HANDSHAKE_VERSIONS[0]
                 ),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": _SERVER_NAME, "version": __version__},
+                "capabilities": _CAPABILITIES,
+                "serverInfo": _SERVER_INFO,
             }
-        if method == "ping":
+        elif method == "ping":
             return {}
         if method == "tools/list":
             return {
+                **fields,
                 "tools": [
                     {
                         "name": t.name,
@@ -418,7 +464,7 @@ class MCPServer:
                 ],
             }
         if method == "tools/call":
-            return self._call_tool(params)
+            return {**fields, **self._call_tool(params)}
         raise _RpcError(mcp_client.METHOD_NOT_FOUND, f"unknown method: {method!r}")
 
     def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
