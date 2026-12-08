@@ -243,9 +243,9 @@ def handle_command(
     Raises:
         RpcError: The command is invalid or its action was refused.
     """
-    command = text.split(maxsplit=1)[0]
-    if not command.startswith("/"):
+    if not text.startswith("/"):
         return False
+    command = text.split(maxsplit=1)[0]
     try:
         if (args := _parse(command, text)) is None:
             return False

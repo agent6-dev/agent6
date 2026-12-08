@@ -81,6 +81,7 @@ Four more updates ride the journal.
 `initialize` answers `promptCapabilities.image`: a `session/prompt` may carry `image` blocks.
 
 - the block's inline `data` is read; its `uri` is never opened
+- a prompt with images needs no text block
 - the images go with the task a first prompt starts, or with the instruction a later prompt resumes the run with, after the prompt's text
 - the limits and the refusals are the ones [every image has](usage.md#images-with-a-message); a refused image answers the request with a JSON-RPC error that names it
 - a prompt that is a directive (`/review`, `/parallel`) takes no image

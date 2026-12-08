@@ -8,6 +8,7 @@ stands in for the provider. Every frame is checked against that version's schema
 
 from __future__ import annotations
 
+import base64
 import collections
 import contextlib
 import http.server
@@ -25,6 +26,7 @@ from typing import Any, override
 import pytest
 
 from tests.acp import schema_check
+from tests.unit import test_operator_images
 
 Frame = dict[str, Any]
 _WAIT_S = 60.0
@@ -276,6 +278,22 @@ def test_a_stray_response_gets_no_reply(
     listed = editor.send("session/list", {})
     frames = editor.until(lambda frame: frame.get("id") == listed)
     assert [frame["id"] for frame in frames] == [listed]
+
+
+def test_a_prompt_of_only_an_image_reaches_the_provider(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """Slash-command dispatch tried to read a word from an image-only prompt."""
+    provider, connect = scripted
+    editor = connect(1)
+    session = _open(editor, tmp_path / "repo")
+    data = base64.b64encode(test_operator_images.png()).decode("ascii")
+    image = {"type": "image", "mimeType": "image/png", "data": data}
+    response = editor.reply_to(
+        editor.send("session/prompt", {"sessionId": session, "prompt": [image]})
+    )
+    assert response.get("result") == {"stopReason": "end_turn"}, response
+    assert f"data:image/png;base64,{data}" in provider.requests[0]
 
 
 def test_list_orders_runs_across_open_repositories_by_activity(
