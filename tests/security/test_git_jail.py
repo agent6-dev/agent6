@@ -377,3 +377,106 @@ def test_a_weaker_level_than_the_record_builds_no_jail(tmp_path: pathlib.Path) -
         jail.JailUnavailableError, match=r"'partial' and this command resolves 'none'"
     ):
         git_jail.for_checkout(checkout, _config("none"), _OPERATOR)
+
+
+def _record(checkout: pathlib.Path, level: str) -> None:
+    record = paths.git_exposure_record(checkout)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(f"{level}\n", encoding="utf-8")
+
+
+def test_the_lookup_takes_the_first_recorded_folder_at_or_above_a_path(
+    tmp_path: pathlib.Path, elsewhere: pathlib.Path
+) -> None:
+    """Each edge of "at or under": a path under it, a name that only starts with it, links.
+
+    A repository made inside the checkout is the checkout's: its commands made it. A link
+    out of the checkout keeps the checkout, so a path the model links elsewhere stays jailed.
+    """
+    checkout = _repo(tmp_path / "repo")
+    _record(checkout, "partial")
+    (checkout / "src" / "deep").mkdir(parents=True)
+    sibling = tmp_path / "repo-two"
+    sibling.mkdir()
+    nested = _repo(checkout / "vendor" / "lib")
+    into = tmp_path / "into"
+    into.symlink_to(checkout / "src")
+    out = checkout / "out"
+    out.symlink_to(elsewhere)
+
+    assert paths.recorded_checkout(checkout) == checkout
+    assert paths.recorded_checkout(checkout / "src" / "deep") == checkout
+    assert paths.recorded_checkout(sibling) is None
+    assert paths.recorded_checkout(nested) == checkout
+    assert paths.recorded_checkout(into) == checkout
+    assert paths.recorded_checkout(out) == checkout
+    assert paths.recorded_checkout(elsewhere) is None
+    # A recorded repository inside the checkout is its own.
+    _record(nested, "partial")
+    assert paths.recorded_checkout(nested / "x") == nested
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """Each call opened a launcher, or one stayed open past the process with its folder."""
+    monkeypatch.setattr(git_jail, "operator_config", lambda: _OPERATOR)
+    checkout = _repo(tmp_path / "repo")
+    _record(checkout, isolation)
+    config = _config(isolation, protect_git="off")
+    open_jail = git_jail.opener(config)
+
+    first = open_jail(checkout)
+    assert first is not None
+    assert open_jail(checkout) is first
+    assert git_jail.opener(_config(isolation, protect_git="off"))(checkout) is first
+    capped = {"isolation": isolation, "protect_git": "off", "memory_limit_mib": 3000}
+    other = git_jail.opener(config_model.Config.model_validate({"sandbox": capped}))(checkout)
+    assert other is not None and other is not first
+    ran = first.spawn(["git", "rev-parse", "--git-dir"], env={}, cwd=checkout)
+    out, _ = ran.communicate(timeout=30)
+    assert (ran.returncode, out.strip()) == (0, b".git")
+
+    git_jail.close_all()
+    assert not first.jail.folder.exists() and not other.jail.folder.exists()
+    with pytest.raises(jail.JailUnavailableError, match="closed"):
+        first.spawn(["true"], env={}, cwd=checkout)
+
+
+def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: pathlib.Path) -> None:
+    """A worktree's `.git` pointer is model-writable: the jail never takes its git dir from it."""
+    repo = _repo(tmp_path / "repo")
+    worktree = tmp_path / "wt"
+    _git(repo, "worktree", "add", "-q", str(worktree))
+    _record(worktree, "partial")
+
+    with pytest.raises(jail.JailUnavailableError, match="no repository git dir"):
+        git_jail.opener(_config("partial", protect_git="off"))(worktree)
+
+
+def test_the_operator_config_is_what_git_on_the_host_reads_with_no_repository(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jail's written config starts from the system and global entries, in git's order."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        "[user]\n\tname = Op\n[core]\n\tsafecrlf\n\tattributesFile = ~/attrs\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(_repo(tmp_path / "repo"))
+    _git(pathlib.Path.cwd(), "config", "user.email", "local@example.com")
+
+    read = git_jail.operator_config()
+
+    # The global entries come last; a system config, where the host has one, comes first.
+    assert read.entries[-3:] == (
+        ("user.name", "Op"),
+        ("core.safecrlf", None),
+        ("core.attributesfile", "~/attrs"),
+    )
+    assert ("user.email", "local@example.com") not in read.entries
+    assert read.attributes == home / "attrs"
+    assert read.ignore == pathlib.Path(os.environ["XDG_CONFIG_HOME"], "git", "ignore")

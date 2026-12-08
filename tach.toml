@@ -699,7 +699,8 @@ depends_on = ["agent6"]
 path = "agent6.tools"
 # The in-process handlers use graph intents, workspace grants and session records.
 # Dispatch and jailed command execution have separate entries below.
-depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.skills", "agent6.evidence", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy"]
+# git_jail reads the operator's git config on the host and serves agent6's git a spawner.
+depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.skills", "agent6.evidence", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
 
 [[modules]]
 path = "agent6.terminal"

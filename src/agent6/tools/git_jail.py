@@ -9,17 +9,23 @@ under agent6's state. A linked worktree's recorded git dir is the one more grant
 
 from __future__ import annotations
 
+import atexit
 import dataclasses
+import functools
 import os
 import pathlib
 import re
 import shutil
+import subprocess
 import tempfile
+import threading
+from collections.abc import Callable, Sequence
 
 from agent6 import kinds, paths
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_spawn
 from agent6.tools import policy
+from agent6.vcs.git import policy as git_policy
 
 # The operator's keys the written config carries, each safe there for the reason given.
 # Nothing else is copied: a URL with a token, a credential helper, an extra header, a signing
@@ -71,6 +77,188 @@ class GitJail:
     def close(self) -> None:
         """Remove the folder; it follows no link a jailed git left in it."""
         shutil.rmtree(self.folder, ignore_errors=True)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Open:
+    """One open git jail and the serving launcher that starts each git process in it.
+
+    Attributes:
+        jail: The jail's policy and folder.
+        spawner: The launcher.
+    """
+
+    jail: GitJail
+    spawner: jail_spawn.Spawner
+
+    def spawn(
+        self, argv: Sequence[str], *, env: dict[str, str], cwd: pathlib.Path
+    ) -> jail_spawn.SpawnedProcess:
+        """Start one command in the jail, its environment the jail's and then `env`.
+
+        Args:
+            argv: The command.
+            env: Variables set over the jail's environment.
+            cwd: The directory it runs in, entered inside the jail.
+
+        Returns:
+            The running command.
+
+        Raises:
+            JailUnavailableError: The launcher is gone.
+        """
+        merged = {**dict(self.jail.policy.env), **env}
+        return self.spawner.spawn(argv, env=tuple(merged.items()), cwd=cwd)
+
+    def close(self) -> None:
+        """Close the launcher, which kills what still runs, then remove the folder."""
+        self.spawner.close()
+        self.jail.close()
+
+
+# This process's open git jails: per checkout, each with the config it was built from.
+_opened: dict[pathlib.Path, list[tuple[config_model.Config, Open]]] = {}
+_opened_lock = threading.Lock()
+
+
+def opener(config: config_model.Config) -> Callable[[pathlib.Path], Open | None]:
+    """Return the function that opens a recorded checkout's git jail under a config.
+
+    The composition root hands it to the git package as `GitPolicy.jail`. A jail opens on the
+    first call for its checkout and an equal config, and stays open until the process ends.
+
+    Args:
+        config: The config of the process that runs git.
+
+    Returns:
+        The function: given a recorded checkout, its open jail, or None where the level is
+        `none` and git runs on the host.
+    """
+    return functools.partial(_open, config=config)
+
+
+def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Open | None:
+    """Return a recorded checkout's open git jail under a config, opening it on first use.
+
+    Args:
+        checkout: The checkout, resolved.
+        config: The config of the process that runs git.
+
+    Returns:
+        The jail; None where the level is `none`.
+
+    Raises:
+        JailUnavailableError: The checkout's `.git` is no directory, or the jail cannot open.
+    """
+    with _opened_lock:
+        for built, opened in _opened.get(checkout, ()):
+            if built is config or built == config:
+                return opened
+        # A linked worktree's `.git` names its git dir, and commands in the worktree can
+        # write that pointer: the jail needs the git dir agent6 recorded, never the pointer.
+        if not (checkout / ".git").is_dir():
+            raise jail.JailUnavailableError(
+                f"the .git of {checkout} is no directory, and this process holds no"
+                " repository git dir agent6 recorded for it"
+            )
+        made = for_checkout(checkout, config, operator_config())
+        if made is None:
+            return None
+        try:
+            spawner = jail_spawn.Spawner.open(made.policy)
+        except BaseException:
+            made.close()
+            raise
+        opened = Open(made, spawner)
+        _opened.setdefault(checkout, []).append((config, opened))
+        return opened
+
+
+@atexit.register
+def close_all() -> None:
+    """Close every git jail this process opened."""
+    with _opened_lock:
+        opened = [entry for entries in _opened.values() for _, entry in entries]
+        _opened.clear()
+    for entry in opened:
+        entry.close()
+
+
+# A forked child shares its parent's launchers and folders: they stay the parent's to close.
+os.register_at_fork(after_in_child=_opened.clear)
+
+
+@functools.cache
+def operator_config() -> OperatorGitConfig:
+    """Return the operator's git config as git on the host reads it with no repository.
+
+    Read once per process.
+
+    Returns:
+        The system entries, then the global ones, and the ignore and attributes files.
+
+    Raises:
+        JailUnavailableError: git on the host could not read it.
+    """
+    listed = _host_git("config", "--list", "--show-scope", "--includes", "-z")
+    if listed.returncode != 0:
+        raise jail.JailUnavailableError(f"git could not list your git config: {listed.stderr}")
+    entries: list[tuple[str, str | None]] = []
+    fields = listed.stdout.split("\0")
+    for scope, entry in zip(fields[::2], fields[1::2], strict=False):
+        if scope in ("system", "global"):
+            key, newline, value = entry.partition("\n")
+            entries.append((key, value if newline else None))
+    return OperatorGitConfig(
+        tuple(entries),
+        _named_file("core.excludesFile", "ignore"),
+        _named_file("core.attributesFile", "attributes"),
+    )
+
+
+def _named_file(key: str, name: str) -> pathlib.Path | None:
+    """Return the file a `core.*File` key names on the host, else git's default for it.
+
+    Args:
+        key: `core.excludesFile` or `core.attributesFile`.
+        name: The default's name under `$XDG_CONFIG_HOME/git`.
+
+    Returns:
+        The file, which may not exist; None where git reads none.
+
+    Raises:
+        JailUnavailableError: git on the host could not read the key.
+    """
+    found = _host_git("config", "--type=path", "--get", key)
+    if found.returncode == 0:
+        return pathlib.Path(found.stdout.removesuffix("\n"))
+    # git exits 1 for a key that is not set.
+    if found.returncode != 1:
+        raise jail.JailUnavailableError(f"git could not read {key}: {found.stderr}")
+    if config_home := os.environ.get("XDG_CONFIG_HOME"):
+        return pathlib.Path(config_home, "git", name)
+    if home := os.environ.get("HOME"):
+        return pathlib.Path(home, ".config", "git", name)
+    return None
+
+
+def _host_git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run one git config query on the host from `/`, where no repository's config applies.
+
+    Args:
+        *args: git's arguments.
+
+    Returns:
+        The finished process.
+
+    Raises:
+        JailUnavailableError: git did not start or gave no answer.
+    """
+    try:
+        argv = [git_policy.git(), *args]
+        return git_policy.fixed_query(argv, cwd=pathlib.Path("/"), timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise jail.JailUnavailableError(f"git could not read your git config: {exc}") from exc
 
 
 def for_checkout(

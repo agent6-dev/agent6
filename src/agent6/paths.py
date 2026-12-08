@@ -470,6 +470,25 @@ def git_exposure_record(checkout: pathlib.Path) -> pathlib.Path:
     return state_base() / repo_id(checkout) / "git-writable"
 
 
+def recorded_checkout(path: pathlib.Path) -> pathlib.Path | None:
+    """Return the checkout at or above a path whose `.git` access record exists.
+
+    The walk goes up from the path as written, then from its target: a link that leads out
+    of a recorded checkout and a link that leads into one both find that checkout.
+
+    Args:
+        path: The directory git runs in, or the repository it works on.
+
+    Returns:
+        The first folder with a record, resolved; None where no folder has one.
+    """
+    written, target = path.absolute(), path.resolve()
+    for folder in dict.fromkeys((written, *written.parents, target, *target.parents)):
+        if git_exposure_record(folder).exists():
+            return folder.resolve()
+    return None
+
+
 def repo_config_path(repo_root: pathlib.Path, *, allow_pack: bool = False) -> pathlib.Path:
     """Return the per-repo config file, `<state_dir>/config.toml`, out of the repo."""
     return state_dir(repo_root, allow_pack=allow_pack) / "config.toml"
