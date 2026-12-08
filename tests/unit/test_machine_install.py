@@ -501,3 +501,18 @@ def test_update_says_a_definition_that_no_longer_loads_is_not_valid(
     with pytest.raises(errors.OperatorError, match="not valid") as caught:
         machine_install.cmd_update("say", config_paths=())
     assert f"{machine}: not valid TOML" in str(caught.value)
+
+
+def test_update_carries_a_script_that_became_executable(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A script going 0644 to 0755 upstream read `unchanged`, and a command naming it failed."""
+    machine = _bundle(tmp_path / "src")
+    script = tmp_path / "src" / "scripts" / "say.py"
+    script.chmod(0o644)
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
+    script.chmod(0o755)
+    capsys.readouterr()
+    assert machine_install.cmd_update("say", config_paths=()) == 0
+    assert "  say  updated\n" in capsys.readouterr().out
+    assert os.access(_home("say") / "scripts" / "say.py", os.X_OK)

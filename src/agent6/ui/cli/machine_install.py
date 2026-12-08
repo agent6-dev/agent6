@@ -33,14 +33,17 @@ from agent6.viewmodel.machine import state as machine_state
 def bundle_digest(folder: pathlib.Path) -> str:
     """Return the digest of an installed bundle: each file but the install record, by path.
 
+    A command can name a script directly, so whether a file is executable is part of it.
+
     Args:
         folder: The installed machine's folder, or its staging copy.
 
     Returns:
-        The SHA-256 of one `<file digest>  <path>` line per file, in path order.
+        The SHA-256 of one `<file digest> <x or -> <path>` line per file, in path order.
     """
     lines = [
-        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {rel}\n"
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}"
+        f" {'x' if p.stat().st_mode & 0o111 else '-'} {rel}\n"
         for p in sorted(folder.rglob("*"), key=pathlib.PurePath.as_posix)
         if (rel := p.relative_to(folder).as_posix()) != installs.ORIGIN_FILE
         and p.is_file()
