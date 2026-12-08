@@ -922,7 +922,7 @@ def test_the_pointer_and_the_arrows_share_one_highlighted_row(
 
     page, errors = open_page(port)
     dialog = _open_switcher(page, port, _sessions(5))
-    options = dialog.get_by_role("gridcell")
+    options = dialog.locator("[role=gridcell][aria-selected]")  # a row's copy cell is no option
     options.nth(2).hover()
     expect(options.nth(2)).to_have_attribute("aria-selected", "true")
     page.keyboard.press("ArrowDown")
