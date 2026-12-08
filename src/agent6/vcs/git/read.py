@@ -1024,7 +1024,7 @@ def worktree_tree(path: pathlib.Path, seed: str | None, exclude: Collection[str]
     Raises:
         GitError: git could not stage or write the tree after its passes.
     """
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-", dir=git_command.temp_root(path)))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:
         if seed is not None:
@@ -1382,7 +1382,9 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
         GitError: git could not read the base or the worktree.
     """
     specs = [f":(top,exclude,literal){rel}" for rel in sorted(exclude)]
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-review-diff-"))
+    tmp = pathlib.Path(
+        tempfile.mkdtemp(prefix="agent6-review-diff-", dir=git_command.temp_root(path))
+    )
     try:
         index_copy = tmp / "index"
         real_index = pathlib.Path(

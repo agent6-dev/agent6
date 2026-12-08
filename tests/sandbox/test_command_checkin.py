@@ -29,6 +29,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_session
 from agent6.sessions import ipc
@@ -156,6 +157,7 @@ def test_the_verify_gate_is_never_handed_back(tmp_path: pathlib.Path) -> None:
             },
         }
     )
+    session_setup.apply_git_ops_policy(cfg)
     d = dispatch.ToolDispatcher(
         root=root,
         config=cfg,

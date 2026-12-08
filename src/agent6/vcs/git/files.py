@@ -363,7 +363,9 @@ def blame_rows(
     working = rev == git_history.WORKTREE
     args = ("--contents", "-") if working else ()
     revs = () if working else (rev,)
-    with tempfile.TemporaryDirectory(prefix="agent6-blame-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="agent6-blame-", dir=git_command.temp_root(path)
+    ) as tmp:
         if reason := _ignore_revs_copies(path, pathlib.Path(tmp), hide):
             raise errors.GitError(reason)
         gitdir = git_command.run(path, "rev-parse", "--absolute-git-dir").stdout.strip()

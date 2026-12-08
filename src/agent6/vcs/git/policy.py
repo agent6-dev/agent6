@@ -19,6 +19,7 @@ from collections.abc import Callable, Generator, Sequence
 from typing import Literal
 
 from agent6 import child_env, errors, terminal
+from agent6.vcs.git import jailed
 
 
 def git() -> str:
@@ -44,7 +45,7 @@ def git() -> str:
 GIT_FLOOR: tuple[int, int] = (2, 47)
 
 
-type Process = subprocess.Popen[bytes]
+type Process = subprocess.Popen[bytes] | jailed.Process
 
 
 def start(
@@ -54,19 +55,31 @@ def start(
     extra: dict[str, str] | None = None,
     stdin: bool = False,
     own_group: bool = False,
+    repo: pathlib.Path | None = None,
 ) -> Process:
     """Start one git process on pipes: the start of every git command agent6 runs.
+
+    It runs in the jail of a recorded checkout at or above `repo`, else on the host.
 
     Args:
         argv: The full argv, git's path first.
         cwd: The directory git runs in.
         extra: Environment entries this call adds to `git_environment`'s.
         stdin: Give git a pipe to read; otherwise it reads /dev/null.
-        own_group: Start git as the leader of a process group of its own.
+        own_group: On the host, start git as the leader of a process group of its own.
+        repo: The repository git works on; None means `cwd`.
 
     Returns:
         The process, its stdout and stderr on pipes.
+
+    Raises:
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
+        GitError: The jail cannot open or start git.
     """
+    found = jail_at(repo or cwd)
+    if found is not None:
+        env = git_environment(extra, in_jail=True)
+        return jailed.start(found, argv, cwd=cwd, env=env, stdin=stdin)
     return subprocess.Popen(
         argv,
         cwd=cwd,
@@ -80,22 +93,43 @@ def start(
 
 
 def fixed_query(
-    argv: Sequence[str], *, cwd: pathlib.Path | None = None, timeout: float
+    argv: Sequence[str],
+    *,
+    cwd: pathlib.Path | None = None,
+    timeout: float | None,
+    repo: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run one fixed git query to its end, where `start` would start it.
 
     Args:
         argv: The full argv, git's path first.
-        cwd: The directory git runs in; None keeps this process's.
-        timeout: Seconds before git is killed.
+        cwd: The directory git runs in; None keeps this process's on the host, and enters
+            `repo` in a jail.
+        timeout: Seconds before git is killed; None waits for its end.
+        repo: The repository git works on; None means `cwd`.
 
     Returns:
         The finished process, its output decoded as file names are.
 
     Raises:
         TimeoutExpired: git gave no answer in time and was killed.
-        OSError: git did not start.
+        OSError: git did not start on the host.
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
+        GitError: The jail cannot open or run git.
     """
+    where = repo or cwd
+    found = None if where is None else jail_at(where)
+    if found is not None:
+        env = git_environment(in_jail=True)
+        with jailed.start(found, argv, cwd=cwd or found.checkout, env=env, stdin=False) as proc:
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except BaseException:
+                proc.kill()
+                raise
+        # Decoded as the host's `run` below decodes.
+        text = [data.decode("utf-8", "surrogateescape") for data in (out, err)]
+        return subprocess.CompletedProcess(list(argv), proc.wait(), *text)
     return subprocess.run(
         argv,
         cwd=cwd,
@@ -107,6 +141,22 @@ def fixed_query(
         check=False,
         env=git_environment(),
     )
+
+
+def jail_at(repo: pathlib.Path) -> jailed.Found | None:
+    """Return the jail agent6's git runs in at or under a repository, or None for the host.
+
+    Args:
+        repo: The repository, or a directory in it.
+
+    Returns:
+        The recorded checkout and its open jail; None where git runs on the host.
+
+    Raises:
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
+        GitError: The jail cannot open.
+    """
+    return jailed.find(repo, current_policy().jail)
 
 
 @functools.cache
@@ -209,11 +259,14 @@ class GitPolicy:
             repository's `.git/config`: what Git LFS installed in the repository needs, and an
             RCE vector for a poisoned clone.
         backend: `git.backend`: the program agent6's own git operations run.
+        jail: Opens the jail of a checkout whose `.git` access record exists, for git at or
+            under it. None, for a process that loaded no config, refuses git there.
     """
 
     honor_repo_hooks: bool = False
     honor_repo_drivers: bool = False
     backend: Literal["git", "gitoxide"] = "git"
+    jail: jailed.Opener | None = None
 
 
 # The process's policy, set once at startup from `[git]`. Mutated, never rebound.
@@ -424,7 +477,7 @@ def _query(cwd: pathlib.Path, cause: str, *args: str) -> subprocess.CompletedPro
         GitError: git did not start, gave no answer or was killed.
     """
     try:
-        proc = fixed_query([git(), "-C", str(cwd), *args], timeout=10)
+        proc = fixed_query([git(), "-C", str(cwd), *args], timeout=10, repo=cwd)
     except subprocess.TimeoutExpired as exc:
         error = _refusal(cwd, cause, f"no answer within {exc.timeout:g}s")
         raise error from exc
@@ -604,21 +657,25 @@ def _git_dir_of(checkout: pathlib.Path) -> pathlib.Path | None:
     try:
         # A `.git` file, a linked worktree's or a submodule's: git reads it.
         argv = [git(), "rev-parse", "--resolve-git-dir", str(pointer)]
-        proc = fixed_query(argv, cwd=pathlib.Path("/"), timeout=10)
+        proc = fixed_query(argv, cwd=pathlib.Path("/"), timeout=10, repo=checkout)
     except (OSError, subprocess.SubprocessError):
         return None
     return pathlib.Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else None
 
 
-def git_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
+def git_environment(
+    extra: dict[str, str] | None = None, *, in_jail: bool = False
+) -> dict[str, str]:
     """Build Git's environment without shell overrides of its repository or command policy.
 
     Args:
         extra: Explicit agent6 settings, including temporary index paths.
+        in_jail: For git in a checkout's jail, whose policy sets the rest of the environment.
 
     Returns:
         The inherited environment with Git overrides and provider keys removed, the
         operator's pager set, replace refs and graft files off and `BLANK_ENV` empty.
+        In a jail, only the author and committer variables are inherited.
     """
     # Inherit only GIT_{ASKPASS,AUTHOR_*,COMMITTER_*,EDITOR,SSH,SSH_COMMAND,SSH_VARIANT,TRACE*}.
     allowed = {"GIT_ASKPASS", "GIT_EDITOR", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"}
@@ -629,6 +686,9 @@ def git_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
         or name in allowed
         or name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_TRACE"))
     }
+    if in_jail:
+        identity = ("GIT_AUTHOR_", "GIT_COMMITTER_")
+        inherited = {name: value for name, value in inherited.items() if name.startswith(identity)}
     # The operator's pager, never the repository's: GIT_PAGER outranks `core.pager` and
     # `pager.<cmd>`, which a jailed command can write into .git/config under `partial`.
     pager = os.environ.get("GIT_PAGER") or os.environ.get("PAGER") or "less"

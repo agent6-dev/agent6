@@ -109,6 +109,8 @@ def main() -> int:
     os.environ["AGENT6_CHILD"] = "1"
     os.environ["AGENT6_DETACHED_AWAY"] = launch.away
     os.chdir(launch.worktree)
+    # The clone is recorded when its commands could write its `.git`: git there needs its jail.
+    session_setup.defer_git_ops_policy(launch.worktree, (launch.config,))
     if not preflight.require_git_repo(launch.worktree):
         return 2
     budget = (

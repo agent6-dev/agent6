@@ -478,7 +478,9 @@ def worktree_files(path: pathlib.Path, base: str) -> tuple[ChangedFile, ...]:
     Raises:
         GitError: The base cannot be read.
     """
-    with tempfile.TemporaryDirectory(prefix="agent6-worktree-diff-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="agent6-worktree-diff-", dir=git_command.temp_root(path)
+    ) as tmp:
         index_copy = pathlib.Path(tmp) / "index"
         real_index = pathlib.Path(
             git_command.run(

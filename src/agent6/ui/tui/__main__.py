@@ -8,6 +8,7 @@ import argparse
 import pathlib
 import sys
 
+from agent6.app.session import setup as session_setup
 from agent6.config import validation
 
 
@@ -45,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError as e:
         print(f"agent6 tui: {e}", file=sys.stderr)
         return 3
+    # Started from the run's workspace: its git reads there run where `agent6` runs them.
+    session_setup.defer_git_ops_policy(pathlib.Path.cwd(), ())
     app.run_tui(session_dir, exit_on_end=args.exit_on_end)
     return 0
 

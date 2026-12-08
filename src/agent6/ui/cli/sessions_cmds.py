@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -92,28 +94,63 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
     ]
     if paths:
         probe_args.extend(["--", *paths])
-    probe = subprocess.run(
+    probe = git_policy.fixed_query(
         [git_policy.git(), *git_policy.git_hardening_flags(cwd), *probe_args],
-        env=git_policy.git_environment(),
         cwd=cwd,
-        check=False,
-        capture_output=True,
+        timeout=None,
     )
     if probe.returncode == 0:
         # A live run mid-work has uncommitted edits on the worktree: say so, not a bare silence.
         dirty = _dirty_worktree_note(cwd, manifest.run_branch)
         print(dirty if dirty else "(no changes)")
         return 0
-    pager = () if paginate else ("--no-pager",)
-    proc = subprocess.run(
-        [git_policy.git(), *pager, *git_policy.git_hardening_flags(cwd), *args],
-        cwd=cwd,
-        check=False,
-        env=git_policy.git_environment(),
-    )
-    if proc.returncode != 0 and (note := git_policy.unsupported_note()):
+    if git_policy.jail_at(cwd) is not None:
+        code = _diff_in_jail(cwd, args, paginate=paginate)
+    else:
+        pager = () if paginate else ("--no-pager",)
+        code = subprocess.run(
+            [git_policy.git(), *pager, *git_policy.git_hardening_flags(cwd), *args],
+            cwd=cwd,
+            check=False,
+            env=git_policy.git_environment(),
+        ).returncode
+    if code != 0 and (note := git_policy.unsupported_note()):
         print(note, file=sys.stderr)
-    return proc.returncode
+    return code
+
+
+def _diff_in_jail(cwd: pathlib.Path, args: list[str], *, paginate: bool) -> int:
+    """Run a diff in the checkout's git jail on pipes, and page its output on the host.
+
+    A jailed git has no terminal: colour is asked for by name, and agent6 starts the pager.
+
+    Args:
+        cwd: The checkout.
+        args: The `diff` subcommand and its arguments.
+        paginate: Page the output when stdout is a terminal, as git would.
+
+    Returns:
+        git's exit code.
+    """
+    terminal_out = sys.stdout.isatty()
+    color = ("--color=always",) if terminal_out else ()
+    argv = [git_policy.git(), *git_policy.git_hardening_flags(cwd), args[0], *color, *args[1:]]
+    proc = git_policy.start(argv, cwd)
+    out, err = proc.communicate()
+    sys.stderr.buffer.write(err)
+    sys.stderr.flush()
+    pager = os.environ.get("GIT_PAGER") or os.environ.get("PAGER") or "less"
+    if paginate and terminal_out:
+        try:
+            # git's own defaults for the pager it starts.
+            env = {"LESS": "FRX", "LV": "-c", **os.environ}
+            subprocess.run(shlex.split(pager), input=out, env=env, check=False)
+            return proc.wait()
+        except (ValueError, OSError) as exc:
+            print(f"[agent6] pager {pager!r} failed: {exc}", file=sys.stderr)
+    sys.stdout.buffer.write(out)
+    sys.stdout.flush()
+    return proc.wait()
 
 
 def _dirty_worktree_note(cwd: pathlib.Path, run_branch: object) -> str:

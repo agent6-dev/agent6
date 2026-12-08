@@ -12,6 +12,7 @@ import pytest
 from agent6 import evidence, kinds, paths
 from agent6.app import stamps
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import loop, run_chain
@@ -71,6 +72,7 @@ def _tools(
             "review": {"when": "never"},
         }
     )
+    session_setup.apply_git_ops_policy(cfg)
     return session_runtime.build_session_tools(
         cfg,
         cwd=pathlib.Path.cwd(),
@@ -207,6 +209,7 @@ def resumed(
             "review": {"when": "never"},
         }
     )
+    session_setup.apply_git_ops_policy(cfg)
     responses = iter(
         response
         for suffix in ("first", "resumed")

@@ -46,6 +46,13 @@ class UnreadableRepositoryError(GitError):
     """git answered that it cannot read a directory's repository: a broken pointer or config."""
 
 
+class GitJailMissingError(Exception):
+    """agent6's git reached a recorded checkout in a process that gave it no jail: a defect.
+
+    No `GitError`: a caller that reads git on a best-effort basis must not swallow it.
+    """
+
+
 def read_operator_file(path: pathlib.Path) -> str:
     """Read a file the operator named, the one reader for operator-supplied files.
 

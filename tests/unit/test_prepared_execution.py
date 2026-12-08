@@ -14,6 +14,7 @@ from agent6 import kinds
 from agent6.app import execution, stamps, worktree_setup
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, run_chain
@@ -55,6 +56,7 @@ def _tools(
     state = root.parent / (root.name + "-state")
     session_layout = layout.SessionLayout(state, "prepared")
     session_layout.session_dir.mkdir(parents=True, exist_ok=True)
+    session_setup.apply_git_ops_policy(cfg)
     return session_runtime.build_session_tools(
         cfg,
         cwd=root,
@@ -232,6 +234,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
     cfg = _config(isolation=isolation, network="auto").with_setup_command(
         ("sh", "-c", "printf setup >> sequence")
     )
+    session_setup.apply_git_ops_policy(cfg)
     prompts = operator_prompts.OperatorPrompts(session_dir=session_layout.session_dir)
     opened: list[jail_session.JailSession] = []
     accesses: list[command_tools.JailAccess] = []

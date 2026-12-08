@@ -566,7 +566,9 @@ def selection(
     """
     dirty_submodules: tuple[str, ...] = ()
     untracked_repositories: tuple[str, ...] = ()
-    with tempfile.TemporaryDirectory(prefix="agent6-review-") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="agent6-review-", dir=git_command.temp_root(repo)
+    ) as directory:
         tmp = pathlib.Path(directory)
         env = {"GIT_INDEX_FILE": str(tmp / "index")}
         if head_commit:

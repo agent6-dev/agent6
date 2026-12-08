@@ -283,7 +283,10 @@ def test_under_gitoxide_the_runner_refuses_to_start_git(
 def test_a_command_reads_its_git_policy_from_its_config_on_its_first_git_operation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The CLI's default policy loads the config once, at the first read, with its `[git]` keys."""
+    """The CLI's default policy loads the config once, at the first read, with its `[git]` keys.
+
+    It carries the config's git jails for a recorded checkout.
+    """
     (tmp_path / ".git").mkdir()
     config = paths.repo_config_path(tmp_path)
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -298,9 +301,11 @@ def test_a_command_reads_its_git_policy_from_its_config_on_its_first_git_operati
     monkeypatch.setattr(layer, "load_effective", counted)
     session_setup.defer_git_ops_policy(tmp_path, ())
     assert loads == []
-    assert git_policy.current_policy() == git_policy.GitPolicy(
+    policy = git_policy.current_policy()
+    assert dataclasses.replace(policy, jail=None) == git_policy.GitPolicy(
         honor_repo_hooks=True, backend="gitoxide"
     )
+    assert policy.jail is not None
     assert git_policy.current_policy().backend == "gitoxide"
     assert loads == [tmp_path]
 

@@ -795,8 +795,11 @@ Limits:
     - a jailed command there can plant a `filter.<n>.clean` plus a `.gitattributes`; agent6's own auto-commit (a temp-index `git add -A` on the host) blanks every driver the repo defines unless `git.run_repo_drivers` is set
     - Landlock cannot express the exclusion: a directory grant is recursive and stacked rulesets intersect, so denying `.git` means not granting the workspace root either
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
-- Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), it can make agent6's own git run a program on the host.
-  agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked.
+- Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
+  agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
+    - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
+    - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
+    - a process that set up no jail for its git refuses git there, naming the checkout; a linked worktree with a record gets no jail, so agent6's git there fails
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
   agent6 runs the sending side of an import under the sender's own jail, so an import brings only what the sender's commands could read.
   Your own `git` in such a checkout is your act: it follows that `.git` as git does.
@@ -1250,7 +1253,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 <details markdown="1">
 <summary>Allowed host-side subprocesses by module</summary>
 
-- `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy:
+- `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy, on the host or, at or under a checkout with a `.git` access record, in that checkout's jail through `sandbox/jail_spawn.py`:
     - the runner's commands (`vcs/git/command.py`)
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
@@ -1286,7 +1289,8 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `ui/cli/` helpers:
     - `connect_oauth.py`: the platform's URL opener (`xdg-open`, `open`) for a sign-in URL built from the operator's configuration, or from an MCP sign-in service's metadata after the guard's check ([MCP sign-in](#mcp-sign-in)), with the curated environment; never `$BROWSER`'s command template
     - `plan_watch.py`: `$EDITOR` for plan editing
-    - `sessions_cmds.py`: `git diff` for the `sessions diff` view, with argv from the run manifest the CLI wrote outside the jail
+    - `sessions_cmds.py`: `git diff` for the `sessions diff` view, with argv from the run manifest the CLI wrote outside the jail.
+      For a checkout with a `.git` access record, git runs in the checkout's jail and the operator's pager (`GIT_PAGER`, `PAGER`, else `less`) on the host
     - `history_cmds.py`: `rg` for history search
     - `live.py`: the fixed-argv `python -m agent6.ui.tui` co-process behind `run --tui`
     - `system_cmds.py`: `cp` / `rm` / `apparmor_parser` via sudo with fixed argv for `agent6 system apparmor`

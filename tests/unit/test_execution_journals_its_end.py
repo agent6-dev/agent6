@@ -163,10 +163,12 @@ def test_gate_setup_failure_closes_the_providers_it_already_built(
         prompts=mock.MagicMock(),
         ask_transcript_task=None,
     )
+    cfg = config_model.Config()
+    session_setup.apply_git_ops_policy(cfg)
 
     with pytest.raises(RuntimeError, match="gate setup failed"):
         execution.run_execution(
-            config_model.Config(),
+            cfg,
             layout,
             inputs,
             frontend=frontend,

@@ -20,6 +20,7 @@ import pytest
 from agent6 import errors, paths
 from agent6.app import reporter, role_providers
 from agent6.app.machine import agent, state_configs
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.machine import contracts
 from agent6.providers import provider_types
@@ -99,6 +100,8 @@ class _FakeChild:
 
 
 def _runner(origin: pathlib.Path, tmp_path: pathlib.Path):
+    # The machine's process, as `main` starts every command: its config's git jails deferred.
+    session_setup.defer_git_ops_policy(origin, ())
     return agent.build_machine_agent_runner(
         _OVERLAYS,
         origin,

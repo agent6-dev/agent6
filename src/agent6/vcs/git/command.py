@@ -12,6 +12,7 @@ import subprocess
 from collections.abc import Sequence
 
 from agent6 import errors, kinds
+from agent6.vcs.git import jailed
 from agent6.vcs.git import policy as git_policy
 
 # Local ops finish in well under a second; this fires only on a stuck filesystem or a held lock.
@@ -92,7 +93,7 @@ def spawn(
     index_lock = (repo or cwd) / ".git" / "index.lock"
     lock_preexisted = index_lock.exists()
     proc = git_policy.start(
-        full_argv, cwd, extra=extra, stdin=stdin_text is not None, own_group=own_group
+        full_argv, cwd, extra=extra, stdin=stdin_text is not None, own_group=own_group, repo=repo
     )
     try:
         # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
@@ -100,20 +101,12 @@ def spawn(
         out, err = proc.communicate(input=stdin_bytes, timeout=GIT_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
         # git's TERM handler unlinks its own lockfiles, so a lock left afterwards is another git's.
-        if own_group:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGTERM)
-        else:
-            proc.terminate()
+        _stop(proc, kill=False, own_group=own_group)
         try:
             proc.communicate(timeout=GIT_TERM_GRACE_S)
         except subprocess.TimeoutExpired:
             # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
-            if own_group:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-            else:
-                proc.kill()
+            _stop(proc, kill=True, own_group=own_group)
             proc.communicate()
             if "GIT_INDEX_FILE" not in extra and not lock_preexisted:
                 with contextlib.suppress(OSError):
@@ -122,7 +115,37 @@ def spawn(
             f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
             " (a stuck filesystem or a held .git/index.lock?)"
         ) from exc
-    return full_argv, proc.returncode, out, err
+    return full_argv, proc.wait(), out, err
+
+
+def _stop(proc: git_policy.Process, *, kill: bool, own_group: bool) -> None:
+    """Send git SIGTERM, or SIGKILL; with `own_group`, to the process group a host git leads."""
+    # A jailed git has no group here: the launcher ends what it left when it ends.
+    if own_group and not isinstance(proc, jailed.Process):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
+    elif kill:
+        proc.kill()
+    else:
+        proc.terminate()
+
+
+def temp_root(repo: pathlib.Path) -> pathlib.Path | None:
+    """Return where agent6 makes a temp folder its git at a repository reads or writes.
+
+    Args:
+        repo: The repository.
+
+    Returns:
+        The jail's own temp folder at or under a recorded checkout; None, `tempfile`'s
+        default, where git runs on the host.
+
+    Raises:
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
+        GitError: The jail cannot open.
+    """
+    found = git_policy.jail_at(repo)
+    return None if found is None else found.jail.temp
 
 
 def failure(

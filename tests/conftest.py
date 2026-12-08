@@ -20,6 +20,7 @@ from xdist import workermanage
 
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import tool_paths
 from agent6.sessions import lock
@@ -268,7 +269,7 @@ def build_dispatcher() -> Iterator[Callable[..., dispatch.ToolDispatcher]]:
     """Build dispatchers over a prepared local command session; teardown closes them all.
 
     `root`, `config` and `isolation` (default `none`) prepare the session; every other keyword
-    argument goes to `ToolDispatcher`.
+    argument goes to `ToolDispatcher`. agent6's git runs under the config's policy, as in a run.
     """
     built: list[dispatch.ToolDispatcher] = []
 
@@ -279,6 +280,7 @@ def build_dispatcher() -> Iterator[Callable[..., dispatch.ToolDispatcher]]:
         isolation: kinds.IsolationLevel = "none",
         **kwargs: Any,
     ) -> dispatch.ToolDispatcher:
+        session_setup.apply_git_ops_policy(config)
         access = session_runtime.prepare_local_execution(config, root, isolation)
         try:
             dispatcher = dispatch.ToolDispatcher(

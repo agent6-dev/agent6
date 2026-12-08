@@ -91,6 +91,11 @@ class Open:
     jail: GitJail
     spawner: jail_spawn.Spawner
 
+    @property
+    def temp(self) -> pathlib.Path:
+        """The jail's own temp folder, read-write inside it, where agent6 makes git's."""
+        return self.jail.folder / "tmp"
+
     def spawn(
         self, argv: Sequence[str], *, env: dict[str, str], cwd: pathlib.Path
     ) -> jail_spawn.SpawnedProcess:
@@ -148,23 +153,25 @@ def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Open | None
         The jail; None where the level is `none`.
 
     Raises:
-        JailUnavailableError: The checkout's `.git` is no directory, or the jail cannot open.
+        JailUnavailableError: The checkout's `.git` is there and no directory, or the jail
+            cannot open.
     """
     with _opened_lock:
         for built, opened in _opened.get(checkout, ()):
             if built is config or built == config:
                 return opened
-        # A linked worktree's `.git` names its git dir, and commands in the worktree can
-        # write that pointer: the jail needs the git dir agent6 recorded, never the pointer.
-        if not (checkout / ".git").is_dir():
-            raise jail.JailUnavailableError(
-                f"the .git of {checkout} is no directory, and this process holds no"
-                " repository git dir agent6 recorded for it"
-            )
         made = for_checkout(checkout, config, operator_config())
         if made is None:
             return None
         try:
+            # A linked worktree's `.git` names its git dir, and commands in the worktree can
+            # write that pointer: the jail needs the git dir agent6 recorded, never the pointer.
+            dot_git = checkout / ".git"
+            if dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
+                raise jail.JailUnavailableError(
+                    f"the .git of {checkout} is no directory, and this process holds no"
+                    " repository git dir agent6 recorded for it"
+                )
             spawner = jail_spawn.Spawner.open(made.policy)
         except BaseException:
             made.close()

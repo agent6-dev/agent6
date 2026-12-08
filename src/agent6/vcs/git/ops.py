@@ -977,7 +977,7 @@ def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
         to_rev: The tree to move it to.
     """
     _check_required_filters(path, git_read.tree_diff_paths(path, from_rev, to_rev), target=to_rev)
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-", dir=git_command.temp_root(path)))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:
         git_command.run(path, "read-tree", from_rev, env_extra=env)
@@ -1004,7 +1004,7 @@ def tree_with_paths_from(path: pathlib.Path, tree: str, rev: str, paths: Sequenc
     Returns:
         The tree sha.
     """
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-tree-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-tree-", dir=git_command.temp_root(path)))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:
         git_command.run(path, "read-tree", tree, env_extra=env)
@@ -1492,7 +1492,7 @@ def _lacking(path: pathlib.Path, entries: dict[str, str]) -> set[str]:
     }
     if not blobs:
         return lacking
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-compare-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-compare-", dir=git_command.temp_root(path)))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:
         git_command.run(
@@ -1521,7 +1521,7 @@ def _tree_with_entries(path: pathlib.Path, tree: str, entries: dict[str, str]) -
     Returns:
         The tree sha.
     """
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-tree-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-tree-", dir=git_command.temp_root(path)))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:
         git_command.run(path, "read-tree", tree, env_extra=env)

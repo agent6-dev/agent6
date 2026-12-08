@@ -169,6 +169,7 @@ Each entry is the package's docstring.
     - Main modules: `backend`, `commit_message`, `commit_graph`, `review`, `review_rule_reader`.
 - **[`vcs/git`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/vcs/git)**: agent6's own git: the hardened runner, its policy, reads, writes, diffs and snapshots.
     - Part of `vcs`: it imports `sandbox` and no layer above it.
+    - At or under a checkout with a `.git` access record, git starts in that checkout's jail (`jailed`), which the `GitPolicy.jail` the composition root hands over opens (`tools/git_jail.py`).
     - Main modules: `command`, `policy`, `ops`, `read`, `history`, `files`, `fetch`, `snapshots`.
 - **[`vcs/gitoxide`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/vcs/gitoxide)**: The gitoxide backend: the twins `git.backend = "gitoxide"` runs, over the helper program.
     - Part of `vcs`: it imports no layer above it.
@@ -305,8 +306,9 @@ flowchart TD
 
 ## Commits and the working tree
 
-- Per-turn commits go through `vcs/git/ops.py`, outside the jail, onto the run's detached chain `refs/agent6/<id>/head` (`harness/run_chain.py`, `harness/run_checkpoint.py`).
-- Git runs in the agent's own process, so the read-only bind of `.git` stops the worker without stopping the harness's commits.
+- Per-turn commits go through `vcs/git/ops.py`, outside the worker's jail, onto the run's detached chain `refs/agent6/<id>/head` (`harness/run_chain.py`, `harness/run_checkpoint.py`).
+- Git runs from the agent's own process, so the read-only bind of `.git` stops the worker without stopping the harness's commits.
+- Where the worker's commands can write `.git`, agent6's git runs in that checkout's own jail.
 - Each commit is staged through a temp index, so the operator's HEAD never moves during a run.
 - A turn the gate judged green commits as verified, and every other editing turn commits as a checkpoint.
 - `git.branch_per_run` also advances a visible `agent6/<id>` branch.

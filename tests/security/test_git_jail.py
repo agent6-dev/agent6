@@ -445,7 +445,10 @@ def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
 
 
 def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: pathlib.Path) -> None:
-    """A worktree's `.git` pointer is model-writable: the jail never takes its git dir from it."""
+    """A worktree's `.git` pointer is model-writable: the jail never takes its git dir from it.
+
+    With no sandbox, and none when its commands last ran, git there stays on the host.
+    """
     repo = _repo(tmp_path / "repo")
     worktree = tmp_path / "wt"
     _git(repo, "worktree", "add", "-q", str(worktree))
@@ -453,6 +456,8 @@ def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: path
 
     with pytest.raises(jail.JailUnavailableError, match="no repository git dir"):
         git_jail.opener(_config("partial", protect_git="off"))(worktree)
+    _record(worktree, "none")
+    assert git_jail.opener(_config("none"))(worktree) is None
 
 
 def test_the_operator_config_is_what_git_on_the_host_reads_with_no_repository(
