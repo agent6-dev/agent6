@@ -651,6 +651,19 @@ class _MCPServer:
                 text = text.replace(value, "<REDACTED>")
         return text
 
+    def _quoted(self, text: str) -> str:
+        """Return a peer's string redacted, then quoted and bounded.
+
+        Quoting first escapes a backslash or a newline, which a credential then no longer matches.
+
+        Args:
+            text: A string the peer sent.
+
+        Returns:
+            The string to show.
+        """
+        return _bounded_inline_text(repr(self._redact_secrets(text)))
+
     def _stderr_tail(self, *, settle: bool = False) -> str:
         """Return the redacted tail of stderr, after a short join of its drainer when asked."""
         if settle and self._stderr_reader is not None:
@@ -1192,9 +1205,13 @@ class _MCPServer:
         if self.version_setting not in ("auto", version):
             raise self._pin_refused([version])
         if version not in protocol.HANDSHAKE_VERSIONS:
-            answered = _bounded_inline_text(self._redact_secrets(repr(version)))
+            answered = (
+                f"protocol version {self._quoted(version)}"
+                if isinstance(version, str)
+                else "a protocol version that is not a string"
+            )
             raise MCPError(
-                f"server {self.name!r} answered protocol version {answered};"
+                f"server {self.name!r} answered {answered};"
                 f" agent6 speaks {', '.join(protocol.HANDSHAKE_VERSIONS)}"
             )
         self.protocol_version = version
@@ -1358,8 +1375,13 @@ class _MCPServer:
         ):
             if method == "tools/call" and result["resultType"] == "input_required":
                 return _continuation(self.name, result)
-            kind = _bounded_inline_text(self._redact_secrets(repr(result["resultType"])))
-            raise MCPError(f"server {self.name!r} {method} returned unsupported resultType {kind}")
+            kind = result["resultType"]
+            named = (
+                f"unsupported resultType {self._quoted(kind)}"
+                if isinstance(kind, str)
+                else "a resultType that is not a string"
+            )
+            raise MCPError(f"server {self.name!r} {method} returned {named}")
         return result
 
     def _stdio_response(

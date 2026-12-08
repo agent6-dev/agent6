@@ -23,7 +23,7 @@ from agent6.ui import mcp_server
 from tests import mcp_peer
 
 
-def _stdio_server(answer: str, seen: pathlib.Path) -> tuple[str, ...]:
+def _stdio_server(answer: object, seen: pathlib.Path) -> tuple[str, ...]:
     """Return the argv of a stdio server that records `initialize` and answers `answer`."""
     script = textwrap.dedent(
         f"""
@@ -94,6 +94,73 @@ def test_a_server_answering_a_version_the_client_does_not_speak_fails_to_start(
         assert "2025-11-25" in failure.error
     finally:
         mgr.close()
+
+
+# `repr` doubles a backslash and spells a newline `\n`: escaped first, a value passed redaction.
+_SECRETS = ["s3cr3t-value", "s3\\cr3t-value", "s3\ncr3t-value"]
+
+
+def _echoing_server(field: str, method: str) -> tuple[str, ...]:
+    """Return the argv of a stdio server that answers `method` with `field` set to its secret."""
+    script = textwrap.dedent(
+        f"""
+        import json, os, sys
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg:
+                continue
+            if msg["method"] == {method!r}:
+                result = {{{field!r}: os.environ["MCP_SECRET"], "capabilities": {{}}}}
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}))
+            else:
+                error = {{"code": -32601, "message": "Method not found"}}
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}))
+            sys.stdout.flush()
+        """
+    )
+    return (sys.executable, "-c", script)
+
+
+@pytest.mark.parametrize("secret", _SECRETS)
+def test_an_answered_version_echoing_a_passed_value_is_redacted(
+    monkeypatch: pytest.MonkeyPatch, secret: str
+) -> None:
+    """The redaction reads the raw string; the error quotes what it left."""
+    monkeypatch.setenv("MCP_SECRET", secret)
+    spec = mcp_client.MCPServerSpec(
+        "s", _echoing_server("protocolVersion", "initialize"), 10, 10, pass_env=("MCP_SECRET",)
+    )
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
+        (failure,) = mgr.failures
+    assert "cr3t" not in failure.error
+    assert "answered protocol version '<REDACTED>';" in failure.error
+
+
+@pytest.mark.parametrize("secret", _SECRETS)
+def test_a_result_type_echoing_a_passed_value_is_redacted(
+    monkeypatch: pytest.MonkeyPatch, secret: str
+) -> None:
+    """The stateless `resultType` diagnostic follows the same rule."""
+    monkeypatch.setenv("MCP_SECRET", secret)
+    spec = mcp_client.MCPServerSpec(
+        "s",
+        _echoing_server("resultType", "tools/list"),
+        10,
+        10,
+        pass_env=("MCP_SECRET",),
+        protocol_version=mcp_peer.MODERN,
+    )
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
+        (failure,) = mgr.failures
+    assert failure.error == "server 's' tools/list returned unsupported resultType '<REDACTED>'"
+
+
+def test_a_version_that_is_not_a_string_is_not_shown(tmp_path: pathlib.Path) -> None:
+    """Only a string is quoted; another JSON value is named as not a string."""
+    spec = mcp_client.MCPServerSpec("s", _stdio_server(["x"], tmp_path / "init.json"), 10, 10)
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
+        (failure,) = mgr.failures
+    assert "answered a protocol version that is not a string;" in failure.error
 
 
 def test_the_http_client_sends_the_agreed_version_after_initialize() -> None:
