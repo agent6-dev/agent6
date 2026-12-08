@@ -9,6 +9,7 @@ import subprocess
 
 import pytest
 
+from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
 from agent6.tools import verify_infer
 from agent6.ui.cli import init_wizard, prompt_cmds
@@ -24,6 +25,10 @@ def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     return repo
+
+
+def _texts(chain: tuple[tuple[str, str], ...]) -> str:
+    return "".join(text for _, text in chain)
 
 
 def _prompt_show(
@@ -51,7 +56,7 @@ def test_committed_agents_md_respects_hidden_paths_and_skips_symlinks(
     subprocess.run(["git", "commit", "-qm", "agents"], cwd=repo, check=True)
     agents.unlink()
     hide = (str(agents),) if kind == "hidden" else ()
-    assert verify_infer.read_agents_md(repo, hide, at="HEAD") == (
+    assert _texts(repo_context.agents_md_chain(repo, hide, at="HEAD")) == (
         _MARKER if kind == "regular" else ""
     )
 
@@ -64,7 +69,7 @@ def test_agents_md_linked_out_of_the_repo_stays_out_of_the_prompt(
     (tmp_path / "secret.txt").write_text(f"Verify: echo {_MARKER}\n", encoding="utf-8")
     (repo / "AGENTS.md").symlink_to("../secret.txt")
     assert _MARKER not in _prompt_show(capsys)
-    assert verify_infer.read_agents_md(repo) == ""
+    assert repo_context.agents_md_chain(repo) == ()
 
 
 def test_agents_md_linked_inside_the_repo_is_still_read(
@@ -76,7 +81,7 @@ def test_agents_md_linked_inside_the_repo_is_still_read(
     (repo / "docs" / "AGENTS.md").write_text(f"- {_MARKER}\n", encoding="utf-8")
     (repo / "AGENTS.md").symlink_to("docs/AGENTS.md")
     assert _MARKER in _prompt_show(capsys)
-    assert _MARKER in verify_infer.read_agents_md(repo)
+    assert _MARKER in _texts(repo_context.agents_md_chain(repo))
 
 
 @pytest.mark.parametrize("target", ["private/notes.md", ".git/description"])
@@ -95,7 +100,7 @@ def test_agents_md_linked_into_a_hidden_path_stays_out_of_the_prompt(
     cfg.write_text(f'[sandbox]\nhide_paths = ["{repo / "private"}"]\n', encoding="utf-8")
     assert _MARKER not in _prompt_show(capsys, (cfg,))
     hide = (str(repo / "private"),)
-    assert verify_infer.read_agents_md(repo, hide) == ""
+    assert repo_context.agents_md_chain(repo, hide) == ()
 
 
 def test_agents_md_linked_into_the_state_dir_stays_out_of_the_prompt(
@@ -121,7 +126,7 @@ def test_manifest_linked_out_of_the_repo_stays_out_of_the_inference_context(
     (repo / "docs").mkdir()
     (repo / "docs" / "go.mod").write_text("module inside\n", encoding="utf-8")
     (repo / "go.mod").symlink_to("docs/go.mod")
-    context = verify_infer.gather_repo_manifests(repo, "")
+    context = verify_infer.gather_repo_manifests(repo, ())
     assert _MARKER not in context and "module inside" in context
     # The `test:` target is the outside file's, so the Makefile signal does not match.
     assert (
@@ -161,5 +166,5 @@ def test_verify_inference_in_a_subdirectory_reads_a_link_inside_the_git_root(
     out.mkdir()
     (sub / "AGENTS.md").symlink_to("../real.md")
     (out / "AGENTS.md").symlink_to("../../secret.txt")
-    assert _MARKER in verify_infer.read_agents_md(sub, ())
-    assert verify_infer.read_agents_md(out, ()) == ""
+    assert _MARKER in _texts(repo_context.agents_md_chain(sub))
+    assert repo_context.agents_md_chain(out) == ()

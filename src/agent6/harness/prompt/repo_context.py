@@ -75,7 +75,11 @@ def review_rules(
 
 
 def read_agents_md(
-    base: pathlib.Path, directories: Iterable[pathlib.PurePath], hide: tuple[str, ...]
+    base: pathlib.Path,
+    directories: Iterable[pathlib.PurePath],
+    hide: tuple[str, ...],
+    *,
+    at: str | None = None,
 ) -> tuple[tuple[str, str], ...]:
     """Return the readable AGENTS.md files of the given directories, in their order.
 
@@ -85,13 +89,50 @@ def read_agents_md(
         base: The git root, or the run's working directory outside git.
         directories: The directories, relative to the base.
         hide: `[sandbox].hide_paths`.
+        at: Read this commit's copies, each only where the checkout's path passes the same
+            checks; None reads the checkout.
 
     Returns:
         (name, text) pairs, each name relative to the base.
+
+    Raises:
+        GitError: `at` cannot be read or git fails.
     """
     names = [(directory / "AGENTS.md").as_posix() for directory in directories]
-    read = [(name, path_safety.read_workspace_text(base, name, hide)) for name in names]
+    if at is None:
+        read = [(name, path_safety.read_workspace_text(base, name, hide)) for name in names]
+    else:
+        read = [(name, _read_at(base, at, name, hide)) for name in names]
     return tuple((name, text) for name, text in read if text)
+
+
+def _read_at(base: pathlib.Path, at: str, name: str, hide: tuple[str, ...]) -> str:
+    """Return a file's text at a commit, "" when the checkout's path is out of bounds."""
+    try:
+        path_safety.host_workspace(base, hide).resolve_read(name)
+    except (OSError, path_safety.ContainmentError):
+        return ""
+    return git_read.read_file_at(base, at, name)
+
+
+def agents_md_chain(
+    root: pathlib.Path, hide: tuple[str, ...] = (), *, at: str | None = None
+) -> tuple[tuple[str, str], ...]:
+    """Return the readable AGENTS.md files from the git root through `root`, root first.
+
+    Args:
+        root: The run's working directory.
+        hide: `[sandbox].hide_paths`.
+        at: Read this commit's copies; None reads the checkout.
+
+    Returns:
+        (name, text) pairs, each name relative to the git root.
+
+    Raises:
+        GitError: `at` cannot be read or git fails.
+    """
+    base, directories = ancestor_directories(root)
+    return read_agents_md(base, directories, hide, at=at)
 
 
 def _joined(start: pathlib.PurePath, sources: tuple[tuple[str, str], ...]) -> str:

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent6 import errors, kinds, terminal
 from agent6.harness import loop_conversation, nudges, run_chain
+from agent6.harness.prompt import repo_context
 from agent6.harness.verify import scope as verify_scope
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.sessions import journal
@@ -354,7 +355,7 @@ class VerifyGate:
             return
         inferred = verify_infer.infer_verify_command(
             self.chain.root,
-            verify_infer.read_agents_md(self.chain.root, self.hide),
+            repo_context.agents_md_chain(self.chain.root, self.hide),
             available=self.dispatcher.executable_available,
             llm_call=None,
             hide=self.hide,
@@ -372,7 +373,7 @@ class VerifyGate:
             return
         state.verify.adopted = inferred.argv
         cmd = " ".join(inferred.argv)
-        self.log(f"LOOP: verify adopted from {inferred.label}: {cmd}")
+        self.log(f"LOOP: verify adopted from {inferred.source}: {cmd}")
         self.emit(
             journal.VerifyInferred(
                 command=list(inferred.argv),

@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Infer a verify command for a run when none is configured.
 
-Cheapest source first: the `## Verify command` or `## Test` section of
-AGENTS.md or an inline `Verify:` line, then the repo's own files (a root
+Cheapest source first: the `## Verify command` or `## Test` section or an inline
+`Verify:` line of the AGENTS.md nearest the working directory, then the repo's own files (a root
 `verify.sh`, package.json, a Makefile target, a Python manifest, Cargo, go.mod,
 loose tests), then an injected LLM call over the manifests and AGENTS.md. A
 command whose first word is a bare name the jail PATH lacks is passed over for
@@ -21,11 +21,10 @@ import os
 import pathlib
 import re
 import shlex
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from agent6 import path_safety
-from agent6.vcs.git import read as git_read
 
 # A command line with any of these, or a leading assignment, is shell, wrapped in `sh -c`.
 _SHELL_META = re.compile(r"[|&;<>`$*]")
@@ -53,19 +52,15 @@ class InferredVerify:
 
     Attributes:
         argv: The command; empty when nothing was inferred.
-        source: Where it came from: "agents_md", "package.json", "Makefile:test", "llm", ...;
-            "none" when nothing was inferred.
+        source: Where it came from: an AGENTS.md relative to the git root ("AGENTS.md",
+            "packages/api/AGENTS.md"), "package.json", "Makefile:test", "llm", ...; "none" when
+            nothing was inferred.
         passed_over: Each source inference did not use, with the reason, as (source, why).
     """
 
     argv: tuple[str, ...]
     source: str
     passed_over: tuple[tuple[str, str], ...] = ()
-
-    @property
-    def label(self) -> str:
-        """The source name for notices; the journal keeps `source` as its token."""
-        return "AGENTS.md" if self.source == "agents_md" else self.source
 
 
 def passed_over_text(inferred: InferredVerify) -> str:
@@ -223,36 +218,22 @@ def _first_fenced_block(lines: list[str], start: int) -> list[str] | None:
     return None
 
 
-def read_agents_md(
-    repo_root: pathlib.Path, hide: tuple[str, ...] = (), *, at: str | None = None
-) -> str:
-    """Return AGENTS.md from the directory or a commit, "" when missing or out of bounds.
+def nearest_command(
+    chain: Sequence[tuple[str, str]], read: Callable[[str], tuple[str, ...] | None]
+) -> tuple[tuple[str, ...], str] | None:
+    """Return the command the AGENTS.md nearest the working directory states, with its name.
 
     Args:
-        repo_root: The directory whose AGENTS.md is read.
-        hide: The hidden paths.
-        at: Read this commit's copy instead of the checkout's; None reads the directory.
+        chain: The (name, text) chain, git root first.
+        read: The section reader: `verify_from_agents_md` or `setup_from_agents_md`.
 
     Returns:
-        The text, or "" when missing, hidden or outside the git root.
-
-    Raises:
-        GitError: A requested commit cannot be read or git fails.
+        The command and the file's name; None when no file in the chain states one.
     """
-    base, here = git_read.toplevel(repo_root), repo_root.resolve()
-    if base is None or not here.is_relative_to(base.resolve()):
-        return (
-            "" if at is not None else path_safety.read_workspace_text(repo_root, "AGENTS.md", hide)
-        )
-    root = base.resolve()
-    name = (here.relative_to(root) / "AGENTS.md").as_posix()
-    if at is None:
-        return path_safety.read_workspace_text(root, name, hide)
-    try:
-        path_safety.host_workspace(root, hide).resolve_read(name)
-    except (OSError, path_safety.ContainmentError):
-        return ""
-    return git_read.read_file_at(root, at, name)
+    for name, text in reversed(chain):
+        if (argv := read(text)) is not None:
+            return argv, name
+    return None
 
 
 def verify_from_agents_md(agents_md: str) -> tuple[str, ...] | None:
@@ -511,9 +492,13 @@ VERIFY_INFER_SYSTEM_PROMPT = (
 
 
 def gather_repo_manifests(
-    repo_root: pathlib.Path, agents_md: str, hide: tuple[str, ...] = (), *, cap: int = 4000
+    repo_root: pathlib.Path,
+    agents_md: Sequence[tuple[str, str]],
+    hide: tuple[str, ...] = (),
+    *,
+    cap: int = 4000,
 ) -> str:
-    """Return the clipped manifest files and AGENTS.md as the LLM call's context."""
+    """Return the clipped manifest files and the AGENTS.md chain as the LLM call's context."""
     parts: list[str] = []
     try:
         top: list[str] = sorted(
@@ -528,8 +513,9 @@ def gather_repo_manifests(
         text = path_safety.read_workspace_text(repo_root, name, hide)
         if text:
             parts.append(f'<file path="{name}">\n{text[:cap]}\n</file>')
-    if agents_md.strip():
-        parts.append(f"<AGENTS.md>\n{agents_md[:cap]}\n</AGENTS.md>")
+    for name, text in agents_md:
+        if text.strip():
+            parts.append(f'<AGENTS.md path="{name}">\n{text[:cap]}\n</AGENTS.md>')
     return "\n\n".join(parts)
 
 
@@ -551,7 +537,7 @@ def parse_llm_verify(text: str) -> tuple[str, ...] | None:
 
 def infer_verify_command(
     repo_root: pathlib.Path,
-    agents_md: str,
+    agents_md: Sequence[tuple[str, str]],
     *,
     available: Callable[[str], bool],
     llm_call: Callable[[str], str] | None = None,
@@ -566,7 +552,8 @@ def infer_verify_command(
 
     Args:
         repo_root: The repository.
-        agents_md: The AGENTS.md text.
+        agents_md: The AGENTS.md chain as (name, text), git root first; the nearest file
+            that states a command gives it.
         available: Executable lookup in the selected target; no host search is implicit.
         llm_call: Takes the gathered context and returns the model's text; None skips
             the LLM tier, as does a repo with no manifest and no AGENTS.md prose.
@@ -588,9 +575,9 @@ def infer_verify_command(
         passed.append((named_by, why))
         return False
 
-    argv = verify_from_agents_md(agents_md)
-    if argv is not None and runnable(argv, "AGENTS.md"):
-        return InferredVerify(argv, "agents_md", tuple(passed))
+    stated = nearest_command(agents_md, verify_from_agents_md)
+    if stated is not None and runnable(*stated):
+        return InferredVerify(*stated, tuple(passed))
     signals = repo_signals(repo_root, hide, available=available)
     for argv, source in signals:
         if runnable(argv, source):
@@ -602,7 +589,7 @@ def infer_verify_command(
                     if other in _ECOSYSTEM_SOURCES
                 ]
             return InferredVerify(argv, source, tuple(passed))
-    readable = bool(agents_md.strip()) or any(
+    readable = any(text.strip() for _, text in agents_md) or any(
         _present(repo_root, name, hide) for name in _MANIFEST_FILES
     )
     if llm_call is not None and readable:

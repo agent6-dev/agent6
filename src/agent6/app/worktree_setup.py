@@ -24,6 +24,7 @@ from typing import Protocol
 from agent6 import kinds
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
+from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import target_policy, tool_errors, verify_infer
@@ -53,21 +54,23 @@ def read_if_unset(
 
     Args:
         cfg: The session's config.
-        origin: The checkout whose AGENTS.md is read.
-        reporter: Receives the line naming the command read.
-        at: Read this commit's AGENTS.md instead of the checkout's copy.
+        origin: The checkout whose AGENTS.md chain is read.
+        reporter: Receives the line naming the command and the file it came from.
+        at: Read this commit's AGENTS.md files instead of the checkout's copies.
 
     Returns:
-        The config, its setup command set when the `## Setup command` block gives one.
+        The config, its setup command set from the `## Setup command` block of the AGENTS.md
+        nearest the origin that has one.
     """
     if cfg.git.worktree.setup_command:
         return cfg
-    agents_md = verify_infer.read_agents_md(origin, cfg.sandbox.hide_paths, at=at)
-    argv = verify_infer.setup_from_agents_md(agents_md)
-    if argv is None:
+    chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
+    stated = verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md)
+    if stated is None:
         return cfg
+    argv, name = stated
     reporter.note(
-        f"setup_command not set; read from AGENTS.md: {shlex.join(argv)}\n"
+        f"setup_command not set; read from {name}: {shlex.join(argv)}\n"
         "         (pin it with git.worktree.setup_command in your per-repo config)"
     )
     return cfg.with_setup_command(argv)
@@ -108,9 +111,11 @@ def origin_gate(cfg: config_model.Config, origin: pathlib.Path) -> tuple[str, ..
     if cfg.harness.verify.command or not cfg.harness.verify.infer:
         return cfg.harness.verify.command
     hide = cfg.sandbox.hide_paths
-    agents_md = verify_infer.read_agents_md(origin, hide)
     return verify_infer.infer_verify_command(
-        origin, agents_md, available=tool_paths.jail_resolves, hide=hide
+        origin,
+        repo_context.agents_md_chain(origin, hide),
+        available=tool_paths.jail_resolves,
+        hide=hide,
     ).argv
 
 
@@ -139,8 +144,8 @@ def gate_refusal(
     path = _gate_path(gate)
     if not path or cfg.sandbox.run_commands == "deny" or cfg.git.worktree.setup_command:
         return None
-    agents_md = verify_infer.read_agents_md(origin, cfg.sandbox.hide_paths, at=at)
-    if verify_infer.setup_from_agents_md(agents_md) is not None:
+    chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
+    if verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md) is not None:
         return None
     if path in git_read.tree_paths(origin, at or "HEAD"):
         return None

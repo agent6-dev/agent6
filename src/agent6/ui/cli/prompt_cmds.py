@@ -11,6 +11,7 @@ from typing import Literal
 from agent6 import paths
 from agent6.config import layer
 from agent6.harness.prompt import preview as prompt_preview
+from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
 from agent6.tools import verify_infer
 
@@ -42,7 +43,7 @@ def _cmd_prompt_show(
         hide = cfg.sandbox.hide_paths
         inferred = verify_infer.infer_verify_command(
             cwd,
-            verify_infer.read_agents_md(cwd, hide),
+            repo_context.agents_md_chain(cwd, hide),
             available=tool_paths.jail_resolves,
             llm_call=None,
             hide=hide,

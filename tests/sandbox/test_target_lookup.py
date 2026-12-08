@@ -111,16 +111,20 @@ def test_execute_only_lookup_is_indeterminate_not_missing(
         assert isinstance(result, kinds.CommandResult) and result.ok
         if readable_alternative:
             inferred = verify_infer.infer_verify_command(
-                tmp_path, "Verify: true", available=session.executable_available
+                tmp_path, (("AGENTS.md", "Verify: true"),), available=session.executable_available
             )
             assert inferred.argv == ("true",)
         else:
             with pytest.raises(jail.JailUnavailableError, match=r"execute-only.*indeterminate"):
                 verify_infer.infer_verify_command(
-                    tmp_path, "Verify: true", available=session.executable_available
+                    tmp_path,
+                    (("AGENTS.md", "Verify: true"),),
+                    available=session.executable_available,
                 )
         explicit = verify_infer.infer_verify_command(
-            tmp_path, "Verify: ./first/true", available=session.executable_available
+            tmp_path,
+            (("AGENTS.md", "Verify: ./first/true"),),
+            available=session.executable_available,
         )
         assert explicit.argv == ("./first/true",)
         result = session.run(explicit.argv, env=policy.env)
@@ -180,10 +184,10 @@ def test_unused_npm_lookup_cannot_block_verify_sh(
             with pytest.raises(
                 jail.JailUnavailableError, match=r"npm: execute-only.*indeterminate"
             ):
-                verify_infer.infer_verify_command(tmp_path, "", available=available)
+                verify_infer.infer_verify_command(tmp_path, (), available=available)
             assert lookups[-1] == "npm"
         else:
-            inferred = verify_infer.infer_verify_command(tmp_path, "", available=available)
+            inferred = verify_infer.infer_verify_command(tmp_path, (), available=available)
             assert (inferred.argv, inferred.source, inferred.passed_over) == (
                 expected,
                 "verify.sh",
@@ -211,12 +215,14 @@ def test_inference_rejects_builtin_only_direct_argv(tmp_path: pathlib.Path, scri
     try:
         assert not session.executable_available("npm")
         inferred = verify_infer.infer_verify_command(
-            tmp_path, "", available=session.executable_available
+            tmp_path, (), available=session.executable_available
         )
         assert not inferred.argv
         assert not session.executable_available(script.split(maxsplit=1)[0])
         wrapped = verify_infer.infer_verify_command(
-            tmp_path, f"Verify: sh -c '{script}'", available=session.executable_available
+            tmp_path,
+            (("AGENTS.md", f"Verify: sh -c '{script}'"),),
+            available=session.executable_available,
         )
         assert wrapped.argv == ("sh", "-c", script)
         result = session.run(wrapped.argv, env=policy.env)
@@ -298,7 +304,9 @@ def test_abnormal_lookup_refuses_inference(
     try:
         with pytest.raises(jail.JailUnavailableError, match="lookup"):
             verify_infer.infer_verify_command(
-                tmp_path, "Verify: target-tool check", available=session.executable_available
+                tmp_path,
+                (("AGENTS.md", "Verify: target-tool check"),),
+                available=session.executable_available,
             )
         assert len(outcomes) == 1
         assert not outcomes[0].exec_failed
@@ -363,7 +371,7 @@ def test_shell_builtin_inference_ignores_an_execute_only_namesake(
     try:
         with pytest.raises(jail.JailUnavailableError, match=r"cd: execute-only.*indeterminate"):
             verify_infer.infer_verify_command(
-                tmp_path, "Verify: cd .", available=session.executable_available
+                tmp_path, (("AGENTS.md", "Verify: cd ."),), available=session.executable_available
             )
         result = session.run(("sh", "-c", "cd ."), env=policy.env)
         assert isinstance(result, kinds.CommandResult)
@@ -371,11 +379,15 @@ def test_shell_builtin_inference_ignores_an_execute_only_namesake(
         if shell_mode == 0o111:
             with pytest.raises(jail.JailUnavailableError, match=r"sh: execute-only.*indeterminate"):
                 verify_infer.infer_verify_command(
-                    tmp_path, "Verify: sh -c 'cd .'", available=session.executable_available
+                    tmp_path,
+                    (("AGENTS.md", "Verify: sh -c 'cd .'"),),
+                    available=session.executable_available,
                 )
         else:
             inferred = verify_infer.infer_verify_command(
-                tmp_path, "Verify: sh -c 'cd .'", available=session.executable_available
+                tmp_path,
+                (("AGENTS.md", "Verify: sh -c 'cd .'"),),
+                available=session.executable_available,
             )
             if shell_mode is None:
                 assert result.exec_failed
@@ -396,7 +408,9 @@ def test_shell_wrapped_builtin_needs_a_shell_on_the_target_path(tmp_path: pathli
     session = jail_session.JailSession.open(policy)
     try:
         inferred = verify_infer.infer_verify_command(
-            tmp_path, "Verify: sh -c 'cd .'", available=session.executable_available
+            tmp_path,
+            (("AGENTS.md", "Verify: sh -c 'cd .'"),),
+            available=session.executable_available,
         )
         assert not inferred.argv
     finally:

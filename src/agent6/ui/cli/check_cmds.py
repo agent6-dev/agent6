@@ -14,6 +14,7 @@ from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
+from agent6.harness.prompt import repo_context
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common
@@ -233,7 +234,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         cwd, hide = pathlib.Path.cwd(), cfg.sandbox.hide_paths
         inferred = verify_infer.infer_verify_command(
             cwd,
-            verify_infer.read_agents_md(cwd, hide),
+            repo_context.agents_md_chain(cwd, hide),
             available=tool_paths.jail_resolves,
             llm_call=None,
             hide=hide,
@@ -241,7 +242,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         passed = verify_infer.passed_over_text(inferred)
         nothing = "nothing here a run can use" if passed else "nothing here to infer from"
         detail = (
-            f"unset; a run here infers {shlex.join(inferred.argv)} from {inferred.label}"
+            f"unset; a run here infers {shlex.join(inferred.argv)} from {inferred.source}"
             if inferred.argv
             else f"unset; {nothing} (a run asks the reviewer model over the"
             " manifests, else goes gateless)"

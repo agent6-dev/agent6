@@ -301,7 +301,8 @@ class VerifyConfig(pydantic.BaseModel):
         description=(
             'step-success command as argv, no shell (pipeline form: `["sh", "-c", "a && b"]`); '
             "explicit value: pinned gate; unset: inferred and printed per run; inference order: "
-            "AGENTS.md `## Verify command` block or inline `Verify:` line, root `verify.sh`, "
+            "`## Verify command` block or inline `Verify:` line of the AGENTS.md nearest the "
+            "working directory (git root through working directory), root `verify.sh`, "
             "repo manifests and loose `test_*.py` files, then a model call over those "
             "manifests; AGENTS.md commands joined with `&&`, one per line, no multiline `for` "
             "or `if`; commands with a first word absent from sandbox PATH skipped and named; "

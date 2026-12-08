@@ -279,7 +279,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
         if failure == "gate":
             raise RuntimeError("inference refused")
         inferred = verify_infer.infer_verify_command(
-            root, "Verify: printf gate >> sequence", available=available
+            root, (("AGENTS.md", "Verify: printf gate >> sequence"),), available=available
         )
         assert inferred.argv == ("sh", "-c", "printf gate >> sequence")
         return current.with_verify_command(inferred.argv)
@@ -542,17 +542,19 @@ def test_inference_uses_injected_executable_availability(
         (tmp_path / "package.json").write_text('{"scripts":{"test":"target-only check"}}')
     inferred = verify_infer.infer_verify_command(
         tmp_path,
-        md,
+        (("AGENTS.md", md),),
         available=lambda exe: exe == "target-only",
         llm_call=helper,
     )
     assert inferred.argv == ("target-only", "check")
     assert (
-        inferred.source == {"agents": "agents_md", "package": "package.json", "llm": "llm"}[source]
+        inferred.source == {"agents": "AGENTS.md", "package": "package.json", "llm": "llm"}[source]
     )
     monkeypatch.setattr(tool_paths, "jail_resolves", present)
     helper_calls.clear()
-    rejected = verify_infer.infer_verify_command(tmp_path, md, available=absent, llm_call=helper)
+    rejected = verify_infer.infer_verify_command(
+        tmp_path, (("AGENTS.md", md),), available=absent, llm_call=helper
+    )
     assert len(helper_calls) == 1
     assert not rejected.argv
     assert (

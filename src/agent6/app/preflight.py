@@ -23,6 +23,7 @@ from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config
+from agent6.harness.prompt import repo_context
 from agent6.models import pricing, validate
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
@@ -711,7 +712,7 @@ def infer_verify_if_unset(
             )
         return cfg
     hide = cfg.sandbox.hide_paths
-    agents_md = verify_infer.read_agents_md(cwd, hide)
+    agents_md = repo_context.agents_md_chain(cwd, hide)
 
     def _llm_call(context: str) -> str:
         inner = role_providers.build_role_provider(
@@ -756,7 +757,7 @@ def infer_verify_if_unset(
             )
         return cfg
     reporter.note(
-        f"verify command not set; inferred from {inferred.label}:"
+        f"verify command not set; inferred from {inferred.source}:"
         f" {shlex.join(inferred.argv)}\n         (this run only; pin it with"
         f" harness.verify.command in your per-repo config){passed_line}"
     )
