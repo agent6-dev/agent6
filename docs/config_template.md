@@ -548,6 +548,7 @@ The model chooses the arguments, so each call is approved like a command (`appro
 
 `agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
 agent6 speaks MCP revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05: it asks for 2025-11-25, and a server that answers another revision does not start.
+It answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
 `agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
 

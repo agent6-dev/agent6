@@ -4,8 +4,8 @@
 
 agent6 spawns each configured stdio server as a long-lived subprocess and speaks JSON-RPC 2.0
 over its pipes: `initialize`, `notifications/initialized`, `tools/list` and `tools/call`.
-Incoming notifications and server-initiated requests are dropped, and no other capability is
-advertised.
+It advertises no client capability, so it answers a server's `ping` with `{}` and any other
+request with -32601; a server's notifications, its logs included, are dropped.
 
 Threat model: a server is a jailed child by default (its own `[mcp.servers.<name>.sandbox]`
 policy; `unconfined = true` opts out) under a curated env that never carries the provider API
@@ -18,6 +18,7 @@ the dispatcher turns into a failed tool result.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -36,6 +37,9 @@ from agent6.tools import mcp_http
 # The protocol revisions agent6 speaks, newest first. The client asks for the first and accepts
 # any of them; `agent6 mcp serve` answers the client's own when it is listed, else the first.
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+# JSON-RPC's code for a method the receiver does not serve.
+METHOD_NOT_FOUND = -32601
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -206,6 +210,21 @@ def _spawn_server(
     return jail.spawn_in_jail(
         unconfined, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
+
+
+def _reply_to(request: dict[str, Any]) -> dict[str, Any]:
+    """Return agent6's response to a request a server sent: `ping` is the one it serves.
+
+    Args:
+        request: The server's request.
+
+    Returns:
+        An empty result for `ping`, else a method-not-found error.
+    """
+    if request.get("method") == "ping":
+        return {"jsonrpc": "2.0", "id": request["id"], "result": {}}
+    error = {"code": METHOD_NOT_FOUND, "message": "Method not found"}
+    return {"jsonrpc": "2.0", "id": request["id"], "error": error}
 
 
 def _result_of(
@@ -617,7 +636,7 @@ class _MCPServer:
             )
         if self.http is not None:
             self.http.protocol_version = version
-        self._notify("notifications/initialized", {})
+        self._send_one_way({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _request(
         self,
@@ -651,26 +670,23 @@ class _MCPServer:
         if self.http is not None:
             # HTTP pairs request and response itself: no pending slot, no reader thread.
             try:
-                response = self.http.send(payload, timeout_s=timeout_s)
-            except mcp_http.MCPSessionExpiredError:
-                # Retried once; the re-initialize carries no session id, so it cannot loop back.
-                # The tool list does not change.
-                self._initialize()
                 try:
-                    response = self.http.send(payload, timeout_s=timeout_s)
-                except mcp_http.MCPHttpError as exc:
-                    raise self._http_error(exc) from exc
+                    response = self.http.send(
+                        payload, timeout_s=timeout_s, on_message=self._answer_server
+                    )
+                except mcp_http.MCPSessionExpiredError:
+                    # Retried once; the re-initialize carries no session id, so it cannot loop
+                    # back. The tool list does not change.
+                    self._initialize()
+                    response = self.http.send(
+                        payload, timeout_s=timeout_s, on_message=self._answer_server
+                    )
             except mcp_http.MCPHttpError as exc:
                 raise self._http_error(exc) from exc
             if response is None:
                 raise MCPError(f"server {self.name!r} sent no response to {method}")
-            # The stdio reader's checks: a server-initiated request or a gateway can put someone
-            # else's message first, and taking it hands the model another call's answer.
-            if "method" in response:
-                raise MCPError(
-                    f"server {self.name!r} answered {method} with its own"
-                    f" {response['method']!r} request, not a response"
-                )
+            # The stdio reader's check: a gateway can put another request's answer first, and
+            # taking it hands the model another call's answer.
             if response.get("id") != req_id:
                 raise MCPError(
                     f"server {self.name!r} answered {method} with a response to"
@@ -709,24 +725,34 @@ class _MCPServer:
                 self._pending.pop(req_id, None)
         return _result_of(response, name=self.name, method=method, redact=self._redact_secrets)
 
-    def _notify(self, method: str, params: dict[str, Any]) -> None:
-        """Send a notification, which has no id and expects no response.
+    def _send_one_way(self, message: dict[str, Any]) -> None:
+        """Send a message that gets no response: a notification, or an answer to the server.
 
         Args:
-            method: The JSON-RPC method.
-            params: The parameters.
+            message: The JSON-RPC message.
 
         Raises:
             MCPError: The transport failed.
         """
-        payload = {"jsonrpc": "2.0", "method": method, "params": params}
         if self.http is not None:
             try:
-                self.http.send(payload, timeout_s=self.startup_timeout_s)
+                self.http.send(message, timeout_s=self.startup_timeout_s)
             except mcp_http.MCPHttpError as exc:
                 raise self._http_error(exc) from exc
             return
-        self._write_line(payload)
+        self._write_line(message)
+
+    def _answer_server(self, message: dict[str, Any]) -> None:
+        """Answer a request the server sent; drop a notification.
+
+        Args:
+            message: A JSON-RPC message carrying a `method`.
+
+        Raises:
+            MCPError: The answer could not be sent.
+        """
+        if "id" in message:
+            self._send_one_way(_reply_to(message))
 
     def _http_error(self, exc: mcp_http.MCPHttpError) -> MCPError:
         """Return a transport failure as the MCPError every caller handles, its text redacted."""
@@ -781,10 +807,14 @@ class _MCPServer:
                 continue
             if not isinstance(msg, dict):
                 continue
+            if "method" in msg:
+                # The server's own request, whose id can collide with one of ours, or a
+                # notification. A stdin that closed under the answer ends the server anyway.
+                with contextlib.suppress(MCPError):
+                    self._answer_server(msg)
+                continue
             req_id = msg.get("id")
-            # A message with an id and a "method" is a server-initiated request whose id can
-            # collide with one of ours; it and every notification are ignored.
-            if isinstance(req_id, int) and "method" not in msg:
+            if isinstance(req_id, int):
                 with self._pending_cv:
                     if req_id in self._pending:
                         self._pending[req_id] = msg

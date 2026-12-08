@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Requests and notifications a server sends before it answers the client's request."""
+
+from __future__ import annotations
+
+import json
+import sys
+import textwrap
+import threading
+import time
+from collections.abc import Callable, Iterator
+from http import server
+from typing import Any, override
+
+import pytest
+
+from agent6.tools import mcp_client, mcp_http
+
+# Called with the parsed request and the handler; it writes the whole HTTP response itself.
+_Answer = Callable[[dict[str, Any], server.BaseHTTPRequestHandler], None]
+
+
+def _event(message: dict[str, Any]) -> bytes:
+    return b"event: message\ndata: " + json.dumps(message).encode() + b"\n\n"
+
+
+def _start_stream(handler: server.BaseHTTPRequestHandler) -> None:
+    handler.send_response(200)
+    handler.send_header("content-type", "text/event-stream")
+    handler.end_headers()
+
+
+@pytest.fixture
+def http_server() -> Iterator[Callable[[_Answer], tuple[str, list[dict[str, Any]]]]]:
+    """Yield a starter for a loopback MCP server whose `tools/call` answer the test writes."""
+    servers: list[server.ThreadingHTTPServer] = []
+
+    def start(answer_call: _Answer) -> tuple[str, list[dict[str, Any]]]:
+        posted: list[dict[str, Any]] = []
+
+        class _Handler(server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                posted.append(request)
+                method = request.get("method")
+                if "method" not in request or "id" not in request:
+                    self.send_response(202)
+                    self.end_headers()
+                    return
+                if method == "tools/call":
+                    answer_call(request, self)
+                    return
+                if method == "initialize":
+                    result: dict[str, Any] = {"protocolVersion": "2025-11-25", "capabilities": {}}
+                else:
+                    result = {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}
+                body = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result})
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        httpd.daemon_threads = True
+        servers.append(httpd)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{httpd.server_port}/mcp", posted
+
+    yield start
+    for httpd in servers:
+        httpd.shutdown()
+
+
+def _manager(url: str) -> mcp_client.MCPManager:
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(),
+        startup_timeout_s=10.0,
+        call_timeout_s=5.0,
+        http=mcp_http.HttpTransport(name="s", url=url),
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    assert mgr.failures == ()
+    return mgr
+
+
+def _result(request: dict[str, Any], text: str) -> dict[str, Any]:
+    return {
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {"content": [{"type": "text", "text": text}]},
+    }
+
+
+def test_a_log_on_the_stream_does_not_fail_the_call(http_server: Any) -> None:
+    """A `notifications/message` before the answer is dropped; the call gets its answer.
+
+    The first SSE event was taken as the answer, so a server that logged during a call failed it.
+    """
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        log = {"level": "info", "data": "working on it"}
+        handler.wfile.write(
+            _event({"jsonrpc": "2.0", "method": "notifications/message", "params": log})
+        )
+        handler.wfile.write(_event(_result(request, "done")))
+
+    url, _posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "done"
+    finally:
+        mgr.close()
+
+
+def test_a_ping_on_the_stream_is_answered_before_the_answer_arrives(http_server: Any) -> None:
+    """A server that pings and waits for the reply gets it while its stream is still open.
+
+    Reading the whole body before looking at it left the server waiting on a reply the client
+    never sent, until the call timed out.
+    """
+    ponged = threading.Event()
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        handler.wfile.write(_event({"jsonrpc": "2.0", "id": "ping-1", "method": "ping"}))
+        handler.wfile.flush()
+        if ponged.wait(timeout=10.0):
+            handler.wfile.write(_event(_result(request, "after the pong")))
+
+    url, posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+
+        def watch() -> None:
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if {"jsonrpc": "2.0", "id": "ping-1", "result": {}} in posted:
+                    ponged.set()
+                    return
+                time.sleep(0.01)
+
+        threading.Thread(target=watch, daemon=True).start()
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "after the pong"
+    finally:
+        mgr.close()
+
+
+def test_a_request_the_client_does_not_serve_is_refused_not_taken_as_the_answer(
+    http_server: Any,
+) -> None:
+    """A server request for a method agent6 does not serve gets -32601, and the call goes on."""
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        ask = {"jsonrpc": "2.0", "id": 9, "method": "sampling/createMessage", "params": {}}
+        handler.wfile.write(_event(ask))
+        handler.wfile.write(_event(_result(request, "answered anyway")))
+
+    url, posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "answered anyway"
+    finally:
+        mgr.close()
+    (refusal,) = [m for m in posted if m.get("id") == 9]
+    assert refusal["error"]["code"] == -32601
+
+
+def test_a_priming_event_with_empty_data_is_skipped(http_server: Any) -> None:
+    """The spec has a server open its stream with an event id and empty data.
+
+    The first event's empty data was parsed as the answer and failed as invalid JSON.
+    """
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        handler.wfile.write(b"id: 1\ndata:\n\n")
+        handler.wfile.write(_event(_result(request, "primed")))
+
+    url, _posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "primed"
+    finally:
+        mgr.close()
+
+
+def test_the_call_returns_at_the_answer_while_the_stream_stays_open(http_server: Any) -> None:
+    """The answer ends the call, whether or not the server closes its stream after it.
+
+    Waiting for the end of the body turned a server that keeps its stream open into a timeout.
+    """
+    release = threading.Event()
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        handler.wfile.write(_event(_result(request, "kept open")))
+        handler.wfile.flush()
+        release.wait(timeout=10.0)
+
+    url, _posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        started = time.monotonic()
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "kept open"
+        assert time.monotonic() - started < 4.0
+    finally:
+        release.set()
+        mgr.close()
+
+
+def test_a_stdio_server_ping_is_answered() -> None:
+    """A stdio server that pings before it answers a call gets `{}` back, as the spec requires.
+
+    The reader dropped every server request, so this server waited until the call timed out.
+    """
+    script = textwrap.dedent(
+        """
+        import json, sys
+        def send(msg):
+            print(json.dumps(msg), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg or "method" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"protocolVersion": "2025-11-25", "capabilities": {}}})
+            elif msg["method"] == "tools/list":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}})
+            else:
+                send({"jsonrpc": "2.0", "id": "p", "method": "ping"})
+                pong = json.loads(sys.stdin.readline())
+                text = "pong" if pong == {"jsonrpc": "2.0", "id": "p", "result": {}} else repr(pong)
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"content": [{"type": "text", "text": text}]}})
+        """
+    )
+    mgr = mcp_client.MCPManager.start(
+        [
+            mcp_client.MCPServerSpec(
+                name="s",
+                command=(sys.executable, "-c", script),
+                startup_timeout_s=10.0,
+                call_timeout_s=5.0,
+            )
+        ]
+    )
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "pong"
+    finally:
+        mgr.close()

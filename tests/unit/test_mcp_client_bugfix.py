@@ -261,8 +261,13 @@ def test_tools_list_follows_pagination(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent6.tools import mcp_http
 
     def send(
-        _transport: mcp_http.HttpTransport, payload: dict[str, Any], *, timeout_s: float
+        _transport: mcp_http.HttpTransport,
+        payload: dict[str, Any],
+        *,
+        timeout_s: float,
+        on_message: object = None,
     ) -> dict[str, Any] | None:
+        del on_message
         del timeout_s
         method = payload["method"]
         if method == "notifications/initialized":
@@ -303,8 +308,13 @@ def test_tools_list_pagination_is_bounded(monkeypatch: pytest.MonkeyPatch) -> No
     pages = 0
 
     def send(
-        _transport: mcp_http.HttpTransport, payload: dict[str, Any], *, timeout_s: float
+        _transport: mcp_http.HttpTransport,
+        payload: dict[str, Any],
+        *,
+        timeout_s: float,
+        on_message: object = None,
     ) -> dict[str, Any] | None:
+        del on_message
         nonlocal pages
         del timeout_s
         method = payload["method"]

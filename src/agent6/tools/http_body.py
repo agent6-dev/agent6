@@ -11,7 +11,7 @@ timeout is per read; a server dribbling a byte at a time never trips it).
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Protocol
 
 
@@ -24,6 +24,37 @@ class _Response(Protocol):
 
 class BodyRefusedError(Exception):
     """The body was not read to the end; the message names why."""
+
+
+def iter_capped(
+    response: _Response, *, cap: int, deadline: float, timeout_s: float
+) -> Iterator[bytes]:
+    """Yield the raw body of a streamed response as it arrives, against a size cap and a deadline.
+
+    Args:
+        response: The streamed response.
+        cap: The most bytes accepted, counted across every chunk.
+        deadline: The `time.monotonic` instant after which the read is refused.
+        timeout_s: The seconds between the request and the deadline, named in the refusal.
+
+    Yields:
+        Each chunk, before the next one is read.
+
+    Raises:
+        BodyRefusedError: The body is compressed, passes the cap, or is still arriving at the
+            deadline.
+    """
+    encoding = response.headers.get("content-encoding", "")
+    if encoding.lower() not in ("", "identity"):
+        raise BodyRefusedError(f"refusing content-encoding {encoding!r}: only identity is read")
+    total = 0
+    for chunk in response.iter_raw():
+        total += len(chunk)
+        if total > cap:
+            raise BodyRefusedError(f"response is larger than {cap} bytes")
+        if time.monotonic() > deadline:
+            raise BodyRefusedError(f"response was still arriving after {timeout_s:g}s")
+        yield chunk
 
 
 def read_capped(response: _Response, *, cap: int, deadline: float, timeout_s: float) -> bytes:
@@ -42,14 +73,4 @@ def read_capped(response: _Response, *, cap: int, deadline: float, timeout_s: fl
         BodyRefusedError: The body is compressed, passes the cap, or is still arriving at the
             deadline.
     """
-    encoding = response.headers.get("content-encoding", "")
-    if encoding.lower() not in ("", "identity"):
-        raise BodyRefusedError(f"refusing content-encoding {encoding!r}: only identity is read")
-    body = bytearray()
-    for chunk in response.iter_raw():
-        body += chunk
-        if len(body) > cap:
-            raise BodyRefusedError(f"response is larger than {cap} bytes")
-        if time.monotonic() > deadline:
-            raise BodyRefusedError(f"response was still arriving after {timeout_s:g}s")
-    return bytes(body)
+    return b"".join(iter_capped(response, cap=cap, deadline=deadline, timeout_s=timeout_s))

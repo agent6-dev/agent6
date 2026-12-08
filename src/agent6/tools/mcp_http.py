@@ -6,16 +6,20 @@ The stdio transport has agent6 spawn the server and own its environment, lifetim
 confinement. A server that wants a browser, a device or a network of its own is run by the
 operator however they like, and agent6 only connects.
 
-One request, one response: JSON-RPC over POST, with the defences the `fetch` tool carries (no
-compression, a streamed cap, a total deadline) plus the stdio reader's id check.
+One POST per JSON-RPC message, with the defences the `fetch` tool carries (no compression, a
+streamed cap, a total deadline). A request's answer is one JSON body or an SSE stream, read as
+it arrives: the server's own requests and notifications may come before the response.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
+import re
 import time
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 import httpx2
@@ -125,8 +129,18 @@ class HttpTransport:
             headers["mcp-protocol-version"] = self.protocol_version
         return headers
 
-    def send(self, payload: dict[str, Any], *, timeout_s: float) -> dict[str, Any] | None:
-        """POST one JSON-RPC message and return the server's answer.
+    def send(
+        self,
+        payload: dict[str, Any],
+        *,
+        timeout_s: float,
+        on_message: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any] | None:
+        """POST one JSON-RPC message and return the response the server answers it with.
+
+        A server may send its own requests and notifications before the response; each goes to
+        `on_message` as it arrives, so a request the server waits on can be answered while its
+        stream is still open. Reading stops at the response.
 
         `trust_env` is off by default: an ambient `HTTP_PROXY` would otherwise capture this
         connection, loopback included, sending the bearer token to the proxy.
@@ -135,9 +149,35 @@ class HttpTransport:
         Args:
             payload: The JSON-RPC message.
             timeout_s: The total deadline for the request and its body.
+            on_message: Takes each request or notification the server sends first; None drops
+                them.
 
         Returns:
-            The response message, or None for a notification acknowledged with no body.
+            The first message that is neither a request nor a notification, or None when the
+            body carries none (an acknowledged notification).
+
+        Raises:
+            MCPSessionExpiredError: The server answered the session id with 404.
+            MCPHttpError: The server is unreachable, answered outside 2xx, or sent a body that
+                is compressed, too large, too slow or not JSON-RPC.
+        """
+        with contextlib.closing(self._messages(payload, timeout_s=timeout_s)) as messages:
+            for message in messages:
+                if "method" not in message:
+                    return message
+                if on_message is not None:
+                    on_message(message)
+        return None
+
+    def _messages(self, payload: dict[str, Any], *, timeout_s: float) -> Iterator[dict[str, Any]]:
+        """POST one message and yield each message of the answer as it arrives.
+
+        Args:
+            payload: The JSON-RPC message.
+            timeout_s: The total deadline for the request and its body.
+
+        Yields:
+            Each JSON-RPC message, in order.
 
         Raises:
             MCPSessionExpiredError: The server answered the session id with 404.
@@ -162,16 +202,15 @@ class HttpTransport:
                     raise MCPSessionExpiredError(
                         f"server {self.name!r} expired its session (HTTP 404)"
                     )
-                deadline = time.monotonic() + timeout_s
-                try:
-                    body = http_body.read_capped(
-                        response, cap=MAX_BODY_BYTES, deadline=deadline, timeout_s=timeout_s
-                    )
-                except http_body.BodyRefusedError as exc:
-                    raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
+                chunks = http_body.iter_capped(
+                    response,
+                    cap=MAX_BODY_BYTES,
+                    deadline=time.monotonic() + timeout_s,
+                    timeout_s=timeout_s,
+                )
                 if not 200 <= response.status_code < 300:
                     # A 3xx is no JSON-RPC answer either; the body's own words are kept, bounded.
-                    detail = body.decode("utf-8", errors="replace").strip()
+                    detail = b"".join(chunks).decode("utf-8", errors="replace").strip()
                     if len(detail) > _MAX_ERROR_DETAIL_CHARS:
                         detail = detail[:_MAX_ERROR_DETAIL_CHARS] + " …[agent6: truncated]"
                     suffix = f": {detail}" if detail else ""
@@ -182,33 +221,37 @@ class HttpTransport:
                 assigned = _clean_session_id(response.headers.get("mcp-session-id", ""))
                 if assigned:
                     self.session_id = assigned
+                content_type = response.headers.get("content-type", "").lower()
+                if content_type.startswith("text/event-stream"):
+                    for data in _sse_data(chunks):
+                        yield _parse(data, name=self.name)
+                    return
+                body = b"".join(chunks)
+                if body.strip():  # an accepted notification has no body
+                    yield _parse(body, name=self.name)
+        except http_body.BodyRefusedError as exc:
+            raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
             raise
         except Exception as exc:
             # Broad: httpx2.InvalidURL is no HTTPError. The type only: the text can quote a header.
             raise MCPHttpError(f"server {self.name!r} unreachable ({type(exc).__name__})") from None
-        if not body.strip():
-            return None  # an accepted notification
-        message = _parse(body, name=self.name)
-        return message
 
 
 def _parse(raw: bytes, *, name: str) -> dict[str, Any]:
-    """Return the JSON-RPC message in the body, whether it arrived bare or as SSE.
+    """Return the JSON-RPC message in one JSON body or one SSE event's data.
 
     Args:
-        raw: The response body.
+        raw: The bytes.
         name: The server's name, for the error message.
 
     Returns:
         The message, checked only to be a JSON object.
 
     Raises:
-        MCPHttpError: The body is not a JSON object, or an SSE stream without data.
+        MCPHttpError: The bytes are not a JSON object.
     """
-    text = raw.decode("utf-8", errors="replace").lstrip("﻿")
-    if text.lstrip().startswith(("event:", "data:", "id:", "retry:", ":")):
-        text = _sse_data(text, name=name)
+    text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     try:
         message = json.loads(text)
     except (json.JSONDecodeError, ValueError) as exc:
@@ -218,29 +261,48 @@ def _parse(raw: bytes, *, name: str) -> dict[str, Any]:
     return message
 
 
-def _sse_data(text: str, *, name: str) -> str:
-    """Return the `data` payload of the first SSE event carrying one.
+_LINE_END = re.compile(rb"\r\n|\r|\n")
 
-    An event may open with `id:` or `retry:`, carry `data` across several lines joined with
-    newlines, and end lines with CR, LF or CRLF. `str.splitlines()` is avoided: it also splits
-    on U+2028, U+2029 and U+0085, which are legal inside a JSON string.
+
+def _sse_data(chunks: Iterable[bytes]) -> Iterator[bytes]:
+    """Yield the `data` of each SSE event that carries some, as the event completes.
+
+    An event may hold `id:`, `event:`, `retry:` and comment lines, carry `data` across several
+    lines joined with newlines, and end lines with CR, LF or CRLF; a CRLF may straddle two
+    chunks. Bytes are split, never text: `str.splitlines()` also splits on U+2028, U+2029 and
+    U+0085, which are legal inside a JSON string. An event with empty data (a stream's priming
+    event) yields nothing, and one the stream cuts off before its blank line is dropped, as SSE
+    says.
 
     Args:
-        text: The decoded response body, an SSE stream.
-        name: The server's name, for the error message.
+        chunks: The stream's raw chunks.
 
-    Returns:
-        The payload, without the `data:` field names.
-
-    Raises:
-        MCPHttpError: No event carries data.
+    Yields:
+        Each event's data, without the `data:` field names.
     """
-    data: list[str] = []
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if line.startswith("data:"):
-            data.append(line[len("data:") :].removeprefix(" "))
-        elif not line.strip() and data:
-            break  # end of the first event that carried data
-    if not data:
-        raise MCPHttpError(f"server {name!r} sent an SSE response with no data")
-    return "\n".join(data)
+    line: list[bytes] = []
+    data: list[bytes] = []
+    after_cr = False
+    first = True
+    for chunk in chunks:
+        if not chunk:
+            continue
+        piece = chunk.removeprefix(b"\xef\xbb\xbf") if first else chunk
+        first = False
+        if after_cr:  # the LF of a CRLF whose CR ended the last chunk
+            piece = piece.removeprefix(b"\n")
+        after_cr = piece.endswith(b"\r")
+        head, *ends = _LINE_END.split(piece)
+        line.append(head)
+        for rest in ends:
+            text = b"".join(line)
+            line = [rest]
+            if text:
+                field, _, value = text.partition(b":")
+                if field == b"data":
+                    data.append(value.removeprefix(b" "))
+            elif data:
+                event = b"\n".join(data)
+                data = []
+                if event.strip():
+                    yield event
