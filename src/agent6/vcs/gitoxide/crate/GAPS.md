@@ -11,8 +11,8 @@ Policy modules (agent6's own rules over gix) are not gaps: they stay as long as 
 | `stage.rs` | 745 | staging and unstaging paths, committing the index, trees from indexes | `add`, `restore --staged`, `write-tree` over the shared index | `diff_b1a.py` |
 | `stash.rs` | 583 | push, list, apply and drop by id | any stash | `diff_b2.py` (stash 30) |
 | `combined.rs` | 563 | `git show <merge>`'s dense combined diff (`--cc`) | a combined diff | `diff_b2.py` (merge diffs 10) |
-| `stat.rs` | 254 | `git diff --stat` text at 80 columns | a `--stat` printer | `diff_e2.py` (stat) |
-| `diff.rs`, the patch printer | about 220 of 444 | patch text byte for byte as git prints it | a git-identical patch printer | `diff_b1a.py`, `diff_e2.py` |
+| `stat.rs` | 227 | `git diff --stat` text at 80 columns | a `--stat` printer | `diff_e2.py` (stat) |
+| `diff.rs`, the patch printer | about 280 of 500 | patch text byte for byte as git prints it | a git-identical patch printer | `diff_b1a.py`, `diff_e2.py` |
 | `blame.rs` | 614 | blame with `blame.ignoreRevsFile`, around gix-blame | an ignore list in gix-blame | `diff_b2.py` (blame 11) |
 | `search.rs` | 201 | `git grep -F` of a commit or the working tree, with agent6's limits | any grep | `diff_b2.py` (search 13) |
 | `objects.rs`, `fetch.rs` | 455 | a local fetch with no `git-upload-pack`: object walk, git's tree-name check, one pack | a fetch from a path that starts no git program | `diff_b1b.py` (fetch 22) |
@@ -34,7 +34,7 @@ A security fix to gitoxide's core: the one change worth offering upstream.
 
 ## Known gaps
 
-- Patch and combined-diff headers (`diff.rs`, `combined.rs`) print paths lossily and do not C-quote non-ASCII paths as git's `core.quotePath` does.
+- Patch, combined-diff and stat headers C-quote a path as git's default `core.quotePath = true` does; a repository that sets it to false still gets quoted paths.
 - gix's isolated open looks up `XDG_CONFIG_HOME` and `HOME` while it resolves config paths, then discards them.
 - A repository-local `core.excludesFile` is not honoured: only the request's excludes, `.gitignore` files and `info/exclude` apply.
 - A file an end-of-line, ident or encoding filter converts is held whole in memory by gix's filter pipeline.

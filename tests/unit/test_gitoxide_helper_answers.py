@@ -13,6 +13,8 @@ import pydantic
 import pytest
 
 from agent6 import errors
+from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
 
 pytestmark = pytest.mark.skipif(
@@ -121,3 +123,53 @@ def test_a_context_past_half_the_range_is_the_whole_file(same_second: pathlib.Pa
     assert (
         helper.run(root, "patch", _BYTES, base=b"HEAD~1", head=b"HEAD", context=2**32 - 1) == whole
     )
+
+
+def _names(root: pathlib.Path, *raw: bytes) -> None:
+    for name in raw:
+        pathlib.Path(os.fsdecode(root / os.fsdecode(name))).write_bytes(
+            b"".join(b"line %d\n" % i for i in range(12))
+        )
+
+
+def test_a_patch_quotes_each_name_as_git_does(same_second: pathlib.Path) -> None:
+    """A name that is not UTF-8 lost its byte, and a name with a space lost git's tab."""
+    root = same_second
+    _names(root, b"sp ace.txt", b"old\xe9.txt", b'q"uote.txt')
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "names")
+    base = _git(root, "rev-parse", "HEAD").strip()
+    (root / "sp ace.txt").write_text("changed\n", encoding="utf-8")
+    _git(root, "mv", os.fsdecode(b"old\xe9.txt"), os.fsdecode(b"new\xe9 x.txt"))
+    _names(root, b"caf\xe9.txt", b"uni\xc3\xa9.txt")
+    patches = {}
+    for backend in ("git", "gitoxide"):
+        with git_policy.use(git_policy.GitPolicy(backend=backend)):
+            patches[backend] = git_read.diff_since(root, base)
+    assert '"b/caf\\351.txt"' in patches["git"]
+    assert patches["gitoxide"] == patches["git"]
+
+
+def test_a_combined_diff_quotes_its_name_as_git_does(same_second: pathlib.Path) -> None:
+    """The combined diff of a merge printed a name that is not UTF-8 lossily."""
+    root = same_second
+    name = os.fsdecode(b"caf\xe9.txt")
+    _names(root, b"caf\xe9.txt")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    _git(root, "switch", "-qc", "other")
+    (root / name).write_text("other\n", encoding="utf-8")
+    _git(root, "commit", "-qam", "other")
+    _git(root, "switch", "-q", "main")
+    (root / name).write_text("main\n", encoding="utf-8")
+    _git(root, "commit", "-qam", "main")
+    subprocess.run(["git", "merge", "-q", "other"], cwd=root, capture_output=True, check=False)
+    (root / name).write_text("resolved\n", encoding="utf-8")
+    _git(root, "commit", "-qam", "merge")
+    sha = _git(root, "rev-parse", "HEAD").strip()
+    shown = {}
+    for backend in ("git", "gitoxide"):
+        with git_policy.use(git_policy.GitPolicy(backend=backend)):
+            shown[backend] = git_read.commit_diff(root, sha)
+    assert 'diff --cc "caf\\351.txt"' in shown["git"]
+    assert shown["gitoxide"] == shown["git"]

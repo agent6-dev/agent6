@@ -11,38 +11,10 @@ use crate::error::{OrFail, Result};
 
 const WIDTH: usize = 80;
 
-/// git's quote_c_style: None when the name needs no quoting.
-fn quoted(name: &BStr) -> Option<String> {
-    if !name
-        .iter()
-        .any(|b| *b < 0x20 || *b >= 0x7f || *b == b'"' || *b == b'\\')
-    {
-        return None;
-    }
-    let mut out = String::from("\"");
-    for b in name.iter() {
-        match b {
-            7 => out.push_str("\\a"),
-            8 => out.push_str("\\b"),
-            9 => out.push_str("\\t"),
-            10 => out.push_str("\\n"),
-            11 => out.push_str("\\v"),
-            12 => out.push_str("\\f"),
-            13 => out.push_str("\\r"),
-            b'"' => out.push_str("\\\""),
-            b'\\' => out.push_str("\\\\"),
-            b if *b < 0x20 || *b >= 0x7f => out.push_str(&format!("\\{b:03o}")),
-            b => out.push(*b as char),
-        }
-    }
-    out.push('"');
-    Some(out)
-}
-
 /// git's pprint_rename: the common leading directories and trailing part outside `{a => b}`.
 fn rename_name(a: &BStr, b: &BStr) -> String {
-    if quoted(a).is_some() || quoted(b).is_some() {
-        let q = |n: &BStr| quoted(n).unwrap_or_else(|| n.to_str_lossy().into_owned());
+    if diff::quoted(a).is_some() || diff::quoted(b).is_some() {
+        let q = |n: &BStr| diff::quoted(n).unwrap_or_else(|| n.to_str_lossy().into_owned());
         return format!("{} => {}", q(a), q(b));
     }
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -118,7 +90,8 @@ pub fn diff_stat(repo: &gix::Repository, changes: &[Change]) -> Result<String> {
         let name = if matches!(change.status, 'R' | 'C') && change.old_path != change.path {
             rename_name(change.old_path.as_bstr(), change.path.as_bstr())
         } else {
-            quoted(change.path.as_bstr()).unwrap_or_else(|| change.path.to_str_lossy().into_owned())
+            diff::quoted(change.path.as_bstr())
+                .unwrap_or_else(|| change.path.to_str_lossy().into_owned())
         };
         let size = |id: gix::ObjectId| -> Result<u64> {
             if id.is_null() {

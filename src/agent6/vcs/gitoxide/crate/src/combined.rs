@@ -11,7 +11,7 @@ use gix::bstr::{BString, ByteSlice, ByteVec};
 use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
 use gix::prelude::ObjectIdExt;
 
-use crate::diff::{Change, changes, is_binary};
+use crate::diff::{Change, changes, is_binary, quote_two};
 use crate::error::{OrFail, Result};
 
 const CONTEXT: u64 = 3;
@@ -445,7 +445,7 @@ fn header(
     mode_differs: bool,
     file_header: bool,
 ) {
-    out.push_str(format!("diff --cc {}\n", p.path));
+    out.push_str(format!("diff --cc {}\n", quote_two("", p.path.as_bstr())));
     let parents: Vec<String> = p
         .parents
         .iter()
@@ -484,12 +484,12 @@ fn header(
     if added {
         out.push_str("--- /dev/null\n");
     } else {
-        out.push_str(format!("--- a/{}\n", p.path));
+        out.push_str(format!("--- {}\n", quote_two("a/", p.path.as_bstr())));
     }
     if deleted {
         out.push_str("+++ /dev/null\n");
     } else {
-        out.push_str(format!("+++ b/{}\n", p.path));
+        out.push_str(format!("+++ {}\n", quote_two("b/", p.path.as_bstr())));
     }
 }
 

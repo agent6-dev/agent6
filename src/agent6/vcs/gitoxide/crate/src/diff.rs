@@ -322,11 +322,57 @@ fn short(repo: &gix::Repository, id: &ObjectId) -> String {
     }
 }
 
+/// git's quote_c_style: None when the name needs no quoting.
+pub(crate) fn quoted(name: &BStr) -> Option<String> {
+    if !name
+        .iter()
+        .any(|b| *b < 0x20 || *b >= 0x7f || *b == b'"' || *b == b'\\')
+    {
+        return None;
+    }
+    let mut out = String::from("\"");
+    for b in name.iter() {
+        match b {
+            7 => out.push_str("\\a"),
+            8 => out.push_str("\\b"),
+            9 => out.push_str("\\t"),
+            10 => out.push_str("\\n"),
+            11 => out.push_str("\\v"),
+            12 => out.push_str("\\f"),
+            13 => out.push_str("\\r"),
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b if *b < 0x20 || *b >= 0x7f => out.push_str(&format!("\\{b:03o}")),
+            b => out.push(*b as char),
+        }
+    }
+    out.push('"');
+    Some(out)
+}
+
+/// git's quote_two: the prefix and the name, the whole quoted when the name needs quoting.
+pub(crate) fn quote_two(prefix: &str, name: &BStr) -> String {
+    match quoted(name) {
+        Some(q) => format!("\"{prefix}{}", &q[1..]),
+        None => format!("{prefix}{}", name.to_str_lossy()),
+    }
+}
+
+/// A `---` or `+++` line: git ends a label holding a space with a tab.
+fn file_line(marker: &str, label: &str) -> String {
+    let tab = if label.contains(' ') { "\t" } else { "" };
+    format!("{marker} {label}{tab}\n")
+}
+
 /// One file's patch in git's format, its blobs read through `read`.
 pub fn file_patch(repo: &gix::Repository, change: &Change, context: u32) -> Result<BString> {
     let mut out = BString::default();
     let (a, b): (&BStr, &BStr) = (change.old_path.as_ref(), change.path.as_ref());
-    out.push_str(format!("diff --git a/{a} b/{b}\n"));
+    out.push_str(format!(
+        "diff --git {} {}\n",
+        quote_two("a/", a),
+        quote_two("b/", b)
+    ));
     match change.status {
         'A' => out.push_str(format!("new file mode {:o}\n", change.mode)),
         'D' => out.push_str(format!("deleted file mode {:o}\n", change.old_mode)),
@@ -337,7 +383,11 @@ pub fn file_patch(repo: &gix::Repository, change: &Change, context: u32) -> Resu
             } else {
                 "copy"
             };
-            out.push_str(format!("{word} from {a}\n{word} to {b}\n"));
+            out.push_str(format!(
+                "{word} from {}\n{word} to {}\n",
+                quote_two("", a),
+                quote_two("", b)
+            ));
         }
         _ => {}
     }
@@ -365,16 +415,17 @@ pub fn file_patch(repo: &gix::Repository, change: &Change, context: u32) -> Resu
     let a_name = if change.status == 'A' {
         "/dev/null".to_string()
     } else {
-        format!("a/{a}")
+        quote_two("a/", a)
     };
     let b_name = if change.status == 'D' {
         "/dev/null".to_string()
     } else {
-        format!("b/{b}")
+        quote_two("b/", b)
     };
     match (old, new) {
         (Some(old), Some(new)) if !is_binary(&old) && !is_binary(&new) => {
-            out.push_str(format!("--- {a_name}\n+++ {b_name}\n"));
+            out.push_str(file_line("---", &a_name));
+            out.push_str(file_line("+++", &b_name));
             out.extend_from_slice(&hunks_text(&old, &new, context));
         }
         _ => out.push_str(format!("Binary files {a_name} and {b_name} differ\n")),
