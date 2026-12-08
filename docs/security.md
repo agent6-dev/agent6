@@ -101,7 +101,7 @@ Tool entries show the journal's argument preview and result summary, up to 200 c
 Only visible text is searchable.
 The reader skips its own calls and results.
 A search also lists matching facts from the run's own memory store, which the prompt's index already names.
-Under `harness.memory = "off"`, only the bound session and its direct children are readable, by the parent recorded in each child manifest.
+Under `harness.memory = "off"`, only the run's own session and its direct children are readable: a child is a session whose manifest records that session as its parent.
 This restriction applies to lists, searches and reads by id, including origin ids; a search reads no memory facts.
 Keep credentials out of arguments, summaries and session speech.
 Other sessions in the project can read them.
