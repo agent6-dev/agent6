@@ -193,6 +193,7 @@ On an Ubuntu 26.04 host in `mcr.microsoft.com/devcontainers/base:ubuntu`, `sandb
 - `partial` under Docker 29.1.3, and `full` with both `--security-opt seccomp=unconfined` and `--security-opt apparmor=unconfined` (measured 2026-10-27)
 - `partial` under rootless Podman 5.7.0, and `full` with `--security-opt 'unmask=/proc/*'` (measured 2026-12-07, [known limitations](#known-limitations))
 - `partial` under rootful Podman 5.7.0, and `full` with `--security-opt apparmor=unconfined` (measured 2026-10-27)
+- Docker and rootful Podman mask `/proc` paths too, so `full` there also needs the `/proc` flag in the [known limitations](#known-limitations); that combination is not measured.
 
 On Ubuntu (`kernel.apparmor_restrict_unprivileged_userns = 1`), `full` under Docker or rootful Podman also needs `agent6 system apparmor install` on the host or that sysctl at 0; rootless Podman does not.
 Each `--security-opt` flag on this page turns off a protection of the container itself (its seccomp filter, AppArmor profile or `/proc` masks) for every process in it.
