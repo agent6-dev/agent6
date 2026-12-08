@@ -495,3 +495,24 @@ def test_raw_reasoning_shows_when_the_item_carries_no_summary() -> None:
     assert thinking == ["Read a.txt"]
     shown = [b["thinking"] for b in resp.raw["content"] if b["type"] == "thinking"]
     assert shown == ["Read a.txt first.", "Plan."]
+
+
+def test_an_html_error_page_without_a_content_type_reads_as_its_title() -> None:
+    """A CDN's error page printed its markup; its title is the short reason."""
+    page = (
+        "<!DOCTYPE html>\n<html><head><title>models.example | 524: A timeout occurred</title>"
+        "<style>body{margin:0}</style></head><body>" + "<div></div>" * 200 + "</body></html>"
+    )
+    reply = httpx2.Response(
+        status_code=524,
+        request=httpx2.Request("POST", f"{_BASE}/responses"),
+        content=page.encode("utf-8"),
+    )
+    with (
+        mock.patch("agent6.providers.transport.http_post", return_value=reply),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert str(exc.value) == (
+        "Responses API error 524: models.example | 524: A timeout occurred (HTML page not shown)"
+    )

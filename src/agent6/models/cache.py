@@ -589,7 +589,8 @@ def fetch_models_live(
                 if isinstance(error, dict) and isinstance(error.get("message"), str):
                     detail = error["message"]
             safe = provider_types.scrub_secret_values(detail, dict(exc.request.headers))
-            on_error(f"{provider_name} model listing: HTTP {resp.status_code}: {safe[:500]}")
+            excerpt = transport.error_excerpt(resp, safe)
+            on_error(f"{provider_name} model listing: HTTP {resp.status_code}: {excerpt}")
         return None
     except (httpx2.HTTPError, ValueError, OSError, provider_types.ProviderError) as exc:
         if on_error is not None:

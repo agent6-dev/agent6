@@ -578,3 +578,23 @@ def test_model_listing_transport_failure_does_not_print_wire_text() -> None:
     ):
         assert models_cache.fetch_models_live("work", entry, key, on_error=notices.append) is None
     assert len(notices) == 1 and key not in notices[0] and "RemoteProtocolError" in notices[0]
+
+
+def test_a_listing_refused_with_an_html_page_names_the_status_not_the_markup() -> None:
+    """A proxy's error page printed its markup into `agent6 model`."""
+    entry = provider_config.OpenAIProviderEntry(backend="openai", base_url="http://localhost:1/v1")
+    request = httpx2.Request("GET", "http://localhost:1/v1/models")
+    page = httpx2.Response(
+        502,
+        headers={"content-type": "text/html"},
+        content=b"<html><body><h1>502 Bad Gateway</h1><hr><center>nginx</center></body></html>",
+        request=request,
+    )
+    notices: list[str] = []
+    with mock.patch.object(
+        transport,
+        "http_request",
+        side_effect=httpx2.HTTPStatusError("bad gateway", request=request, response=page),
+    ):
+        assert models_cache.fetch_models_live("work", entry, None, on_error=notices.append) is None
+    assert notices == ["work model listing: HTTP 502: Bad Gateway (HTML page not shown)"]

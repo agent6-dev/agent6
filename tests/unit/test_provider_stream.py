@@ -338,6 +338,32 @@ def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> Non
     assert len(files) == 1
 
 
+def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -> None:
+    """A gateway's 504 page printed its markup into the run output."""
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    page = (
+        '<html>\n  <head>\n    <meta name="viewport" content="width=device-width" />\n'
+        "    <style global>body{font-family:Arial,Helvetica,sans-serif}</style>\n"
+        '  </head>\n  <body><div class="container"></div></body>\n</html>\n'
+    )
+    resp = _ErrorResponse(
+        status_code=504, body=page, headers={"content-type": "text/html; charset=UTF-8"}
+    )
+
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        pytest.raises(provider_types.ProviderError) as ei,
+    ):
+        call = _call(sink)
+        with call.recording():
+            call.run(_drain)
+
+    assert str(ei.value) == "OpenAI API error 504: Gateway Timeout (HTML page not shown)"
+    assert ei.value.status_code == 504
+    [transcript] = (tmp_path / "transcripts").glob("*.json")
+    assert json.loads(transcript.read_text(encoding="utf-8"))["response"]["body"] == page
+
+
 def test_http_error_body_read_stops_at_the_surfaced_prefix(tmp_path: pathlib.Path) -> None:
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
     resp = _ChunkedErrorResponse()

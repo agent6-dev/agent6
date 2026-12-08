@@ -59,6 +59,19 @@ def test_a_token_error_scrubs_the_whole_body_before_clipping() -> None:
     assert rt[:10] not in str(err) and "<REDACTED>" in str(err)
 
 
+def test_a_token_error_names_an_html_page_by_its_title() -> None:
+    """An issuer's HTML error page printed its markup into `agent6 connect`."""
+    page = "<html><head><title>Just a moment...</title></head><body>" + "x" * 500
+    err = oauth_protocol.token_error(
+        _Resp(503, {}, text=page, **{"content-type": "text/html"}),  # pyrefly: ignore[bad-argument-type]
+        operation="refresh",
+        provider="work",
+        label="work",
+        secrets=(),
+    )
+    assert str(err) == "work token refresh failed: HTTP 503: Just a moment... (HTML page not shown)"
+
+
 def test_a_redirect_line_shows_no_location(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Location can echo the credential anywhere: its query, its userinfo, its host."""
     location = "https://user:SECRETVALUE@SECRETVALUE.evil.example/?echo=Bearer%20SECRETVALUE"

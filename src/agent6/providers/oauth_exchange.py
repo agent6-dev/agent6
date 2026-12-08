@@ -109,9 +109,10 @@ def run_exchange(
             status_code=resp.status_code,
         )
     if resp.status_code >= 400:
+        body = oauth_protocol.scrub(resp.text, (issuer_token,))
         raise provider_types.ProviderError(
             f"credential exchange failed: HTTP {resp.status_code}: "
-            f"{oauth_protocol.scrub(resp.text, (issuer_token,))[:200]}",
+            f"{transport.error_excerpt(resp, body, limit=200)}",
             status_code=resp.status_code,
         )
     try:

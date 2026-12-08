@@ -19,6 +19,7 @@ class _Resp:
         self.status_code = status_code
         self._body = body
         self.text = body if isinstance(body, str) else json.dumps(body)
+        self.headers: dict[str, str] = {}
 
     def json(self) -> object:
         if isinstance(self._body, str):

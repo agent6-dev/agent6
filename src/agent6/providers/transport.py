@@ -12,7 +12,10 @@ parsing stay per provider through its hook fields.
 from __future__ import annotations
 
 import dataclasses
+import html
+import http
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 from urllib import parse
@@ -222,6 +225,37 @@ def envelope_detail(err: object) -> str:
         param = f" (param: {err['param']})" if err.get("param") else ""
         return f"{label}: {err.get('message') or err}{param}"
     return str(err)
+
+
+_HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+def error_excerpt(resp: httpx2.Response, text: str, *, limit: int = 500) -> str:
+    """Return an error body short enough for a message; an HTML page reads as its title.
+
+    A gateway's or a proxy's HTML page (a CDN's 504) is markup, not a reason; the
+    transcript keeps the page.
+
+    Args:
+        resp: The response, for its `content-type` and status.
+        text: Its body, secrets already scrubbed.
+        limit: The most characters kept.
+
+    Returns:
+        The body cut to `limit`; for an HTML page, its title or else the status phrase,
+        marked as a page not shown.
+    """
+    content_type = str(resp.headers.get("content-type") or "").lower()
+    sniffed = text.lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
+    if "html" not in content_type and not sniffed:
+        return text[:limit]
+    match = _HTML_TITLE.search(text)
+    title = " ".join(html.unescape(match.group(1)).split()) if match else ""
+    try:
+        phrase = http.HTTPStatus(resp.status_code).phrase
+    except ValueError:
+        phrase = ""
+    return f"{title or phrase} (HTML page not shown)".lstrip()[:limit]
 
 
 def _tier_mismatch(route: kinds.ModelRoute, serving: kinds.Serving) -> str:
@@ -496,7 +530,7 @@ class ProviderCall:
         if resp.status_code < 400:
             return None
         exc = provider_types.ProviderError(
-            f"{self.api_label} API error {resp.status_code}: {detail[:500]}",
+            f"{self.api_label} API error {resp.status_code}: {error_excerpt(resp, detail)}",
             status_code=resp.status_code,
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
@@ -575,7 +609,7 @@ class ProviderCall:
             raise provider_types.ProviderError(
                 f"non-JSON response from {self.api_label} "
                 f"(status {resp.status_code}): "
-                f"{self._safe_text(resp.text, headers)[:500]}"
+                f"{error_excerpt(resp, self._safe_text(resp.text, headers))}"
             ) from exc
         if not isinstance(data, dict):
             raise provider_types.ProviderError(

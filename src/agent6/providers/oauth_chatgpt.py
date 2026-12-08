@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx2
 
-from agent6.providers import oauth_profile, oauth_protocol, provider_types
+from agent6.providers import oauth_profile, oauth_protocol, provider_types, transport
 
 CHATGPT_ISSUER = "https://auth.openai.com"
 # The Codex CLI's public client registration; its redirect is pinned to localhost:1455.
@@ -81,7 +81,8 @@ def start_device_auth(issuer: str, client_id: str) -> DeviceAuth | None:
         return None
     if resp.status_code >= 400:
         raise provider_types.ProviderError(
-            f"device sign-in refused: HTTP {resp.status_code}: {resp.text[:200]}"
+            f"device sign-in refused: HTTP {resp.status_code}:"
+            f" {transport.error_excerpt(resp, resp.text, limit=200)}"
         )
     try:
         data: Any = resp.json()
@@ -174,10 +175,10 @@ def poll_device_auth(
             interval += 5.0
             sleep(interval)
             continue
+        body = oauth_protocol.scrub(resp.text, (device.device_auth_id, device.user_code))
         raise provider_types.ProviderError(
             "device sign-in failed: "
-            f"HTTP {resp.status_code}:"
-            f" {oauth_protocol.scrub(resp.text, (device.device_auth_id, device.user_code))[:200]}"
+            f"HTTP {resp.status_code}: {transport.error_excerpt(resp, body, limit=200)}"
         )
     raise provider_types.ProviderError(
         "device sign-in expired before the code was entered; run connect again"
