@@ -197,6 +197,7 @@ def carry_verify_verdict(
     Content identity carries a verdict across commits with the same tree. A snapshot without
     a tree observation requires its original clean commit. `baseline_ok` describes one gate's
     run on the base commit, so a resume that moved the base or changed the gate carries none.
+    A worktree git cannot read carries nothing and logs as a failed checkpoint read.
 
     Args:
         harness: The execution's harness.
@@ -210,10 +211,16 @@ def carry_verify_verdict(
     state.ok_tool_calls = snap.ok_tool_calls
     state.verify.final_verify_id = snap.final_verify_id
     if snap.verify_tree:
+        try:
+            tree = harness.chain.read_tree_ids()[0]
+        except (errors.GitError, OSError) as exc:
+            # Nothing carries onto a tree git cannot read, and no edit is known.
+            harness.checkpoints.report_failure(exc, "", turn=snap.next_turn, label="worktree read")
+            return
         # The verified tree is a fact either way; its verdict carries only onto the same tree.
         state.verify.command = tuple(snap.verify_command)
         state.verify.verify_tree = snap.verify_tree
-        if snap.verify_tree == harness.chain.tree_sha():
+        if snap.verify_tree == tree:
             state.verify.last_ok = snap.last_verify_ok
             state.verify.edited_since = snap.edited_since_verify
         else:
@@ -225,7 +232,8 @@ def carry_verify_verdict(
         if snap.head_sha != harness.chain.checkpoint_head_sha():
             return
         dirty = harness.chain.is_dirty()
-    except (errors.GitError, OSError):
+    except (errors.GitError, OSError) as exc:
+        harness.checkpoints.report_failure(exc, "", turn=snap.next_turn, label="worktree read")
         return
     if not dirty:
         state.verify.command = tuple(snap.verify_command)

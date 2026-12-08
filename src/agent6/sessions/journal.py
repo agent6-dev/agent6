@@ -268,7 +268,7 @@ class CheckpointCommitted(Event):
 
 
 class CheckpointFailed(Event):
-    """The checkpoint commit, or the worktree read it needs, failed."""
+    """The checkpoint commit, or a worktree read, failed."""
 
     TYPE: ClassVar[str] = "checkpoint.failed"
     turn: int = pydantic.Field(description="The execution's turn number.")

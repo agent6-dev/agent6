@@ -1375,8 +1375,8 @@ def test_a_resume_onto_another_tree_keeps_the_verified_tree_as_a_fact(
 ) -> None:
     """The verified tree and command carry without the verdict; the worker is told so."""
     repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    # A commit seeds the tree: in an unborn repository the read failed, and read as a change.
+    _git_repo(repo)
     (repo / "x.txt").write_text("hi\n", encoding="utf-8")
     ev = _EventCapture()
     wf = _wf(
@@ -1432,6 +1432,52 @@ def test_a_resume_onto_another_tree_keeps_the_verified_tree_as_a_fact(
         snap.model_copy(update={"verify_command": (), "last_verify_ok": None, "verify_tree": None}),
     )
     assert len(quiet.messages) == 1
+
+
+def test_a_resume_whose_tree_read_fails_reports_it_and_claims_no_edit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tree read that failed at resume read as an edit since the verified tree, silently."""
+    from agent6.vcs.git import read as git_read
+
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    logged: list[str] = []
+    ev = _EventCapture()
+    wf = _wf(
+        root=repo,
+        config=config_model.Config.model_validate({"harness": {"verify": {"command": ["true"]}}}),
+        events=ev,
+        logger=logged.append,
+    )
+    snap = loop_snapshot.SessionSnapshot.model_validate(
+        {
+            "system": "s",
+            "messages": [],
+            "tool_calls": 3,
+            "next_turn": 4,
+            "root_task_id": None,
+            "original_task": "t",
+            "verify_command": ("true",),
+            "last_verify_ok": True,
+            "edited_since_verify": False,
+            "verify_tree": "c" * 40,
+        }
+    )
+
+    def full(*_args: object, **_kwargs: object) -> str:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(git_read.tempfile, "mkdtemp", full)
+    state = loop_state.LoopState(original_task="t", tool_calls=0)
+    loop_resume.carry_verify_verdict(wf, state, snap)
+    assert state.verify.edited_since is False
+    assert state.verify.last_ok is None and state.verify.verify_tree is None
+    assert [line for line in logged if "worktree read" in line] == [
+        "[agent6]   worktree read failed: [Errno 28] No space left on device"
+    ]
+    (failed,) = [e for e in ev.events if e["type"] == "checkpoint.failed"]
+    assert failed["turn"] == 4 and failed["commit_subject"] == ""
 
 
 def test_a_baseline_verdict_carries_only_onto_the_base_it_describes(

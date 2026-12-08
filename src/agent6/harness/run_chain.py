@@ -239,18 +239,29 @@ class RunChain:
         return self.tree_ids()[0]
 
     def tree_ids(self) -> tuple[str, str]:
+        """Measure the working copy, or return empty ids when git cannot.
+
+        Returns:
+            The ids `read_tree_ids` returns; an empty id means no measurement.
+        """
+        try:
+            return self.read_tree_ids()
+        except (errors.GitError, OSError):
+            return "", ""
+
+    def read_tree_ids(self) -> tuple[str, str]:
         """Measure the working copy with the index that defines its tracked files.
 
         Returns:
             The working tree and, under model-controlled git, the staged tree used as its seed.
-            An empty id means no measurement.
+
+        Raises:
+            GitError: git could not read the worktree.
+            OSError: The repository could not be read.
         """
-        try:
-            staged = git_read.index_tree(self.root) if self.model_git else ""
-            seed = staged or self.checkpoint_head_sha() or self.fallback_parent
-            return git_read.worktree_tree(self.root, seed, self.excluded), staged
-        except (errors.GitError, OSError):
-            return "", ""
+        staged = git_read.index_tree(self.root) if self.model_git else ""
+        seed = staged or self.checkpoint_head_sha() or self.fallback_parent
+        return git_read.worktree_tree(self.root, seed, self.excluded), staged
 
     def checkpoint_head_sha(self) -> str:
         """Return the sha the per-turn checkpoint records.

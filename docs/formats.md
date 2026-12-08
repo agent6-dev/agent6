@@ -251,7 +251,7 @@ Shared fields: `turn`, `sha`, `task_id` (optional).
 
 ### checkpoint.failed
 
-The checkpoint commit, or the worktree read it needs, failed.
+The checkpoint commit, or a worktree read, failed.
 
 Shared fields: `turn`, `error`.
 
