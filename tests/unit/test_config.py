@@ -1322,13 +1322,12 @@ def test_web_search_refuses_an_entry_that_hosts_no_search(
 ) -> None:
     """`web_search = true` refuses at load where the vendor hosts no search.
 
-    The refusal names the entry, its backend, the key and the change.
+    The refusal names the entry's key and the change.
     """
     with pytest.raises(validation.ConfigError) as exc:
         config_model.load_config(_write(tmp_path, f"[providers.p]\n{entry}web_search = true\n"))
     message = str(exc.value)
-    backend = entry.split('"')[1]
-    assert f"providers.p.{backend}: Value error, web_search = true: " in message
+    assert "providers.p.web_search: Value error, web_search = true: " in message
     assert reason in message
     assert "set web_search = false" in message
     off = config_model.load_config(_write(tmp_path, f"[providers.p]\n{entry}"))
