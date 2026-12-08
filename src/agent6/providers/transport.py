@@ -245,7 +245,7 @@ def error_excerpt(resp: httpx2.Response, text: str, *, limit: int = 500) -> str:
         The body cut to `limit`; for an HTML page, its title or else the status phrase,
         marked as a page not shown.
     """
-    content_type = str(resp.headers.get("content-type") or "").lower()
+    content_type = (resp.headers.get("content-type") or "").lower()
     sniffed = text.lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
     if "html" not in content_type and not sniffed:
         return text[:limit]

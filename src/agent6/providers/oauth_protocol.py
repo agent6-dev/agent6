@@ -523,8 +523,8 @@ def revoke_tokens(
     if 300 <= resp.status_code < 400:
         return f"redirected (HTTP {resp.status_code}); not followed, so nothing was revoked"
     if resp.status_code >= 400:
-        body = scrub(resp.text, (token,))
-        return f"HTTP {resp.status_code}: {transport.error_excerpt(resp, body, limit=200)}"
+        echoed = scrub(resp.text, (token,))
+        return f"HTTP {resp.status_code}: {transport.error_excerpt(resp, echoed, limit=200)}"
     return None
 
 

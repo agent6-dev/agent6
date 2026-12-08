@@ -466,7 +466,7 @@ def test_an_open_responses_error_type_keeps_the_status_its_table_gives(
 
 def test_raw_reasoning_shows_when_the_item_carries_no_summary() -> None:
     """The spec's `response.reasoning.delta` and an item's raw `content` were never shown."""
-    raw = {
+    raw: dict[str, Any] = {
         "type": "reasoning",
         "id": "rs_1",
         "summary": [],
