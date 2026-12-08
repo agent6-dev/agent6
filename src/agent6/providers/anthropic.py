@@ -184,6 +184,19 @@ def _summarize_thinking_display(model: str) -> bool:
     return any(m in model for m in _SUMMARIZE_DISPLAY_MARKERS)
 
 
+def _thinking_reserve(thinking: object) -> int | None:
+    """Return the output tokens a request's thinking block reserves; None when thinking is off.
+
+    Adaptive thinking carries no budget, so it reserves the deepest fixed one.
+    """
+    if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "adaptive"):
+        return None
+    budget = thinking.get("budget_tokens")
+    if isinstance(budget, int) and not isinstance(budget, bool):
+        return budget
+    return _THINKING_BUDGET_TOKENS["high"]
+
+
 def strip_cache_control_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the messages with every `cache_control` marker removed, copy-on-write.
 
@@ -497,10 +510,6 @@ class AnthropicProvider:
                 f" not {level!r}",
                 fatal=True,
             )
-        if adaptive_thinking or thinking_budget is not None:
-            # Adaptive carries no budget, so it reserves the deepest fixed one as headroom.
-            reserve = thinking_budget or _THINKING_BUDGET_TOKENS["high"]
-            max_tokens = max(max_tokens, reserve + DEFAULT_MAX_TOKENS)
 
         body: dict[str, Any] = {
             "system": system_blocks,
@@ -520,20 +529,24 @@ class AnthropicProvider:
             body["output_config"] = {"effort": level}
         elif thinking_budget is not None:
             body["thinking"] = {"type": "enabled", "budget_tokens": thinking_budget}
-        else:
-            if level == "off":
-                body["thinking"] = {"type": "disabled"}
+        elif level == "off":
+            body["thinking"] = {"type": "disabled"}
+        if tool_payload:
+            body["tools"] = tool_payload
+        if tool_choice == "none":
+            body["tool_choice"] = {"type": tool_choice}
+        wire.merge_extra_body(body, self.extra_body)
+        # The block sent sets both, whether the effort or `extra_body.thinking` wrote it.
+        reserve = _thinking_reserve(body.get("thinking"))
+        if reserve is None:
             if (
                 temperature is not None
                 and "temperature" not in taken
                 and not self._omit_temperature[0]
             ):
                 body["temperature"] = temperature
-        if tool_payload:
-            body["tools"] = tool_payload
-        if tool_choice == "none":
-            body["tool_choice"] = {"type": tool_choice}
-        wire.merge_extra_body(body, self.extra_body)
+        elif "output_cap" not in taken:
+            body["max_tokens"] = max(max_tokens, reserve + DEFAULT_MAX_TOKENS)
         _check_budget(body, thinking_budget, level)
         betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
         return transport.ProviderCall(

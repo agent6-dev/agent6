@@ -123,6 +123,30 @@ def test_the_anthropic_body() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("effort", "extra_body", "budget"),
+    [
+        ("high", {}, 16384),
+        (None, {"thinking": {"type": "enabled", "budget_tokens": 4096}}, 4096),
+        ("high", {"thinking": {"type": "enabled", "budget_tokens": 16384}}, 16384),
+    ],
+)
+def test_the_anthropic_cap_and_temperature_follow_the_thinking_block_sent(
+    effort: str | None, extra_body: dict[str, Any], budget: int
+) -> None:
+    """`extra_body.thinking` sent `max_tokens` 1000 and a temperature, which the API refuses."""
+    provider = anthropic.AnthropicProvider(
+        api_key="k", model="claude-test", prompt_caching=False, effort=effort, extra_body=extra_body
+    )
+    assert _body(provider) == {
+        "system": [{"type": "text", "text": "s"}],
+        "messages": _MESSAGES,
+        "max_tokens": budget + anthropic.DEFAULT_MAX_TOKENS,
+        "model": "claude-test",
+        "thinking": {"type": "enabled", "budget_tokens": budget},
+    }
+
+
 def test_the_openai_body() -> None:
     """`extra_body.reasoning = { exclude = true }` beside the role's effort was refused mid-run."""
     base = _body(_openai({}))
