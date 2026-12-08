@@ -122,7 +122,7 @@ jobs:
           retention-days: 14
 
   macos-wheel:
-    name: build macOS wheel (both Linux launchers, for container isolation)
+    name: build macOS wheel
     needs: build
     runs-on: ubuntu-24.04
     steps:
