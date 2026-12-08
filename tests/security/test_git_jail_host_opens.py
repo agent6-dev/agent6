@@ -38,6 +38,15 @@ from agent6.vcs.git import read as git_read
 from tests.security import test_git_jail_routing as routing
 
 _LEVELS = routing._LEVELS
+elsewhere = routing.elsewhere
+
+
+@pytest.fixture(autouse=True)
+def _state_off_the_shared_tmp(
+    _isolate_state: None, elsewhere: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep agent6's state out of /tmp: `partial` grants it whole, and the suite's is there."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(elsewhere / "state"))
 
 
 @pytest.fixture
