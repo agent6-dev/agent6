@@ -42,6 +42,7 @@ def _run_args(**overrides: object) -> argparse.Namespace:
         "disable_sandbox": False,
         "auto_approve": False,
         "no_commands": False,
+        "images": [],
     }
     fields.update(overrides)
     return argparse.Namespace(**fields)

@@ -103,7 +103,7 @@ The model reads the file itself if needed.
 
 ## Images with a message
 
-The web composer and an editor over ACP send images with a task or an instruction, and `agent6 ask --image PATH` sends them with a question.
+The web composer and an editor over ACP send images with a task or an instruction, and `--image PATH` sends them with the task of `agent6 run` or `agent6 plan` or with an `agent6 ask` question.
 The model receives each as an image, as it does one `read_file` reads.
 
 - on the web, paste or drop an image on a composer, or press **Image**; an editor puts `image` blocks in its prompt; `agent6 ask --image shot.png "why is this button cut off?"` reads the file on your machine, repeatable
@@ -111,11 +111,11 @@ The model receives each as an image, as it does one `read_file` reads.
 - an image can be the whole message
 - anything else is refused with the reason and nothing is sent: an SVG, a PDF, an animation, an image whose bytes are not the type it was sent as
 - an image goes with the task of a run or a plan, with an `agent6 ask` question, with an instruction to a live session, and with the instruction that resumes an ended one
-- an answer to a question, `/btw` and every other directive, an `ask` started from the web, and a `/parallel` task take no image and say so
+- an answer to a question, `/btw` and every other directive, an `ask` started from the web, a `/parallel` or `--parallel` task, and `agent6 run` without a task take no image and say so
 - the message's text names each image, as `[image image/png, 34 KiB, sha256 1a2b3c4d5e6f]`; the journal, `sessions transcript` and every conversation view show that label
 - the bytes are stored in the session directory, outside the workspace ([security](security.md#images-an-operator-sends)); a resume reloads them, a fork copies them, and a workspace pack carries them with the rest of the session
 - when the model is not shown an image, its message gains a line that says why, and the conversation shows the same line: a model route without image input, a provider's rejection, a missing or changed file, an image older than the newest four of a request
-- the TUI and every CLI command other than `ask` send no image: name the file's path and the model reads it with `read_file`, from the workspace or from a folder in `sandbox.extra_read_paths`
+- the TUI and every CLI command other than `run`, `plan` and `ask` send no image: name the file's path and the model reads it with `read_file`, from the workspace or from a folder in `sandbox.extra_read_paths`
 
 ## Follow and steer a run
 

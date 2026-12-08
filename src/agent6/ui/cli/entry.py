@@ -251,6 +251,12 @@ def _dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR09
             "--parallel cannot combine with --standing (the children take no standing goal)."
         )
         return 2
+    if parallel and args.images:
+        common.error("--parallel cannot combine with --image (the children take no image).")
+        return 2
+    if args.images and not args.task:
+        common.error('--image needs a task to send the image with: agent6 run "TASK" --image PATH')
+        return 2
     seed_from, source_session_id, plan_task = getattr(args, "seed_from", ""), "", ""
     if not args.task and seed_from:
         # A plan id alone runs that plan; seeding the same text again would double it.
@@ -322,6 +328,7 @@ def _dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR09
         standing_goal=getattr(args, "standing", ""),
         pins=tuple(args.pins),
         model=getattr(args, "model", ""),
+        images=args.images,
     )
     # The TUI owns its screen: no prompt follows it.
     if args.tui:
@@ -459,6 +466,7 @@ def _dispatch_plan(args: argparse.Namespace) -> int:
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         preset=getattr(args, "preset", ""),
         model=getattr(args, "model", ""),
+        images=args.images,
     )
     # The TUI owns its screen; it does not prompt.
     if args.tui:
@@ -468,18 +476,15 @@ def _dispatch_plan(args: argparse.Namespace) -> int:
 
 def _dispatch_ask(args: argparse.Namespace) -> int:
     """Return the exit code of `agent6 ask`, one-shot or as a REPL."""
-    import shutil
-
     from agent6.app.session import setup as session_setup
     from agent6.ui.cli import ask, run, session_prompt
-    from agent6.viewmodel import listing
 
     if args.interactive and not session_prompt.prompting_is_possible():
         common.error("-i needs a TTY in the foreground process group; drop -i for a one-shot ask.")
         return 2
     # A REPL with -i, or with no question at an interactive foreground stdin; an image alone
     # is a question.
-    asked = bool(args.task or args.ask_images)
+    asked = bool(args.task or args.images)
     repl = args.interactive or (not asked and session_prompt.prompting_is_possible())
     if not asked and not repl:
         common.error(
@@ -500,29 +505,20 @@ def _dispatch_ask(args: argparse.Namespace) -> int:
         seeds = ask.seed_files(pathlib.Path.cwd(), args.ask_files)
         if seeds:
             prefix.append(seeds)
-    question, session_dir = args.task, None
-    if args.ask_images:
-        attached = ask.attach_images(pathlib.Path.cwd(), args.task, args.ask_images)
-        if attached is None:
-            return 2
-        session_dir, question = attached
-    rc = run._cmd_run(
+    return run._cmd_run(
         args.config,
-        question,
-        session_id=session_dir.name if session_dir is not None else "",
+        args.task,
         mode="ask",
         context="\n\n".join(prefix),
-        operator_task=question,
+        operator_task=args.task,
         interactive=repl,
         source_session_id=source_session_id,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         preset=getattr(args, "preset", ""),
         model=getattr(args, "model", ""),
+        images=args.images,
     )
-    if session_dir is not None and listing.is_session_husk(session_dir):
-        shutil.rmtree(session_dir, ignore_errors=True)  # the images of an ask that never started
-    return rc
 
 
 def _dispatch_attach(args: argparse.Namespace) -> int:

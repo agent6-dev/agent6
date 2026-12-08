@@ -10,17 +10,20 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import shutil
 import sys
 import time
+from collections.abc import Sequence
 
-from agent6 import directive, errors, kinds, portable
+from agent6 import directive, errors, kinds, paths, portable
 from agent6.app import frontend, preflight, run
 from agent6.app.parallel import children as app_children
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import event_log
+from agent6.sessions import event_log, id, ipc
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts, skill_tools
-from agent6.ui import btw, spawn, steer
+from agent6.ui import btw, operator_images, spawn, steer
 from agent6.ui.cli import (
     ask,
     common,
@@ -32,6 +35,7 @@ from agent6.ui.cli import (
     steer_tty,
 )
 from agent6.ui.cli import parallel as cli_parallel
+from agent6.viewmodel import listing
 
 
 def _skills_task_prefix(cfg: config_model.Config, names: tuple[str, ...]) -> tuple[str, str]:
@@ -255,7 +259,53 @@ def _compose_task(
     return ComposedTask(f"{seed.text}\n\n{task}" if task else seed.text, seed.source_session_id)
 
 
-def _cmd_run(
+def _attach_images(
+    mode: kinds.ResumableMode, session_id: str, words: str, image_paths: Sequence[pathlib.Path]
+) -> tuple[pathlib.Path, str] | None:
+    """Store the `--image` files in the new session's directory, where its start finds them.
+
+    Args:
+        mode: The session's mode, which names its bucket.
+        session_id: The new session's id; "" mints one.
+        words: The task as typed; "" for images alone.
+        image_paths: The `--image` files, in order.
+
+    Returns:
+        The session's directory and its task with a label per image; None after printing
+        why the images cannot be stored there.
+    """
+    try:
+        images = operator_images.read(image_paths)
+    except operator_images.ImageRefusedError as exc:
+        common.error(f"--image: {exc}")
+        return None
+    state = paths.state_dir(pathlib.Path.cwd())
+    if session_id:
+        try:
+            id.validate_explicit_session_id(session_id)
+        except id.SessionIdError as exc:
+            common.error(str(exc))
+            return None
+        if id.session_id_bucket(state, session_id) is not None:
+            common.error(
+                f"--session-id {session_id!r} already names a session; --image needs a new one"
+            )
+            return None
+    bucket = kinds.session_bucket(mode)
+    session_dir = sessions_layout.SessionLayout(
+        state, session_id or id.unused_session_id(state, bucket), subdir=bucket
+    ).session_dir
+    try:
+        message = operator_images.attach(session_dir, words, images)
+        ipc.write_launch_input(session_dir, message)
+    except OSError as exc:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        common.error(f"--image: cannot store the images in {session_dir}: {exc}")
+        return None
+    return session_dir, message.text
+
+
+def _cmd_run(  # noqa: PLR0911
     config_paths: tuple[pathlib.Path, ...],
     task: str,
     *,
@@ -278,6 +328,7 @@ def _cmd_run(
     standing_goal: str = "",
     pins: tuple[str, ...] = (),
     model: str = "",
+    images: Sequence[pathlib.Path] = (),
 ) -> int:
     """Adapt `agent6 run`, `plan` and `ask` argv and drive the lifecycle.
 
@@ -307,6 +358,7 @@ def _cmd_run(
         standing_goal: The `--standing` goal, or "".
         pins: The pinned session ids.
         model: The `--model` override.
+        images: The `--image` files, sent with the task.
 
     Returns:
         The exit code; 2 on a refusal.
@@ -316,65 +368,77 @@ def _cmd_run(
     # The git wall first, so a scratch dir does not clear every other wall before hitting it.
     if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
         return 2
-    effective = session_setup.load_session_config(
-        pathlib.Path.cwd(),
-        config_paths,
-        mode=mode,
-        preset=preset,
-        budget_overrides=budget_overrides,
-        sandbox_overrides=sandbox_overrides,
-        model=model,
-    )
-    cfg, explicit_leaves = effective.config, effective.explicit_leaves
-    if decompose:
-        cfg = cfg.with_decompose("on")
+    reserved: pathlib.Path | None = None
+    if images:
+        attached = _attach_images(mode, session_id, task, images)
+        if attached is None:
+            return 2
+        reserved, task = attached
+        operator_task, session_id = task, reserved.name
     try:
-        composed = _compose_task(task, cfg, skills=skills, seed_from=seed_from, context=context)
-    except errors.OperatorError as exc:
-        common.error(f"{exc}")
-        return 2
-    task = composed.text
-    source_session_id = composed.source_session_id or source_session_id
-    if (problem := common.steer_problem(task)) is not None:
-        common.error(problem)
-        return 2
-
-    # `--parallel` is a run that opens with a dispatch merged by rank; run mode only.
-    opening: directive.Segment | None = None
-    if parallel_spec and mode == "run":
-        # Depth 1: a child (AGENT6_CHILD) never dispatches work itself.
-        if os.environ.get("AGENT6_CHILD"):
-            common.refuse(
-                "--parallel is unavailable inside a child (parallel dispatch is depth 1)."
-            )
+        effective = session_setup.load_session_config(
+            pathlib.Path.cwd(),
+            config_paths,
+            mode=mode,
+            preset=preset,
+            budget_overrides=budget_overrides,
+            sandbox_overrides=sandbox_overrides,
+            model=model,
+        )
+        cfg, explicit_leaves = effective.config, effective.explicit_leaves
+        if decompose:
+            cfg = cfg.with_decompose("on")
+        try:
+            composed = _compose_task(task, cfg, skills=skills, seed_from=seed_from, context=context)
+        except errors.OperatorError as exc:
+            common.error(f"{exc}")
             return 2
-        # Before any session exists: a spec that cannot run names its reason here.
-        if (refusal := cli_parallel.spec_refusal(cfg, parallel_spec)) is not None:
-            common.refuse(refusal)
+        task = composed.text
+        source_session_id = composed.source_session_id or source_session_id
+        if (problem := common.steer_problem(task)) is not None:
+            common.error(problem)
             return 2
-        opening = directive.Segment(task=task, spec=parallel_spec)
 
-    return run.run_task(
-        cfg,
-        task,
-        frontend=session_frontend(config_paths),
-        started_at=time.time(),
-        operator_task=operator_task,
-        session_id=session_id,
-        source_session_id=source_session_id or None,
-        interactive=interactive,
-        tui=tui,
-        mode=mode,
-        budget_overrides=budget_overrides,
-        sandbox_overrides=sandbox_overrides,
-        preset=preset,
-        pins=pins,
-        metric=metric,
-        standing_goal=standing_goal,
-        model=model,
-        explicit_leaves=explicit_leaves,
-        worktree=worktree,
-        config_paths=config_paths,
-        effective=effective,
-        opening=opening,
-    )
+        # `--parallel` is a run that opens with a dispatch merged by rank; run mode only.
+        opening: directive.Segment | None = None
+        if parallel_spec and mode == "run":
+            # Depth 1: a child (AGENT6_CHILD) never dispatches work itself.
+            if os.environ.get("AGENT6_CHILD"):
+                common.refuse(
+                    "--parallel is unavailable inside a child (parallel dispatch is depth 1)."
+                )
+                return 2
+            # Before any session exists: a spec that cannot run names its reason here.
+            if (refusal := cli_parallel.spec_refusal(cfg, parallel_spec)) is not None:
+                common.refuse(refusal)
+                return 2
+            opening = directive.Segment(task=task, spec=parallel_spec)
+
+        return run.run_task(
+            cfg,
+            task,
+            frontend=session_frontend(config_paths),
+            started_at=time.time(),
+            operator_task=operator_task,
+            session_id=session_id,
+            source_session_id=source_session_id or None,
+            interactive=interactive,
+            tui=tui,
+            mode=mode,
+            budget_overrides=budget_overrides,
+            sandbox_overrides=sandbox_overrides,
+            preset=preset,
+            pins=pins,
+            metric=metric,
+            standing_goal=standing_goal,
+            model=model,
+            explicit_leaves=explicit_leaves,
+            worktree=worktree,
+            config_paths=config_paths,
+            effective=effective,
+            opening=opening,
+        )
+    finally:
+        # The images of a session that never started.
+        if reserved is not None and listing.is_session_husk(reserved):
+            shutil.rmtree(reserved, ignore_errors=True)

@@ -35,6 +35,8 @@ This page is the reference for the command-line surface; the patterns behind the
 - `--from <id>`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit <id>` answers them first
 - `--decompose`: a task graph up front; `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
+- `--image PATH`: send the image at PATH with the task, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images.
+  `plan` takes it too.
 - `--session-id ID`: name the session yourself
 - `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included
 

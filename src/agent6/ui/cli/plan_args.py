@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import pathlib
 
 from agent6 import directive
 from agent6.config import model
@@ -38,6 +37,7 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
     plan_run.add_argument(
         "--session-id", default="", help="Use this id for the new session. Default: generate one."
     )
+    common.add_image_flag(plan_run, "task")
     plan_profile = plan_run.add_argument(
         "--preset",
         default=argparse.SUPPRESS,
@@ -131,18 +131,7 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         metavar="PATH",
         help="Include PATH's contents in the question. Repeat for more files.",
     )
-    ask_query.add_argument(
-        "--image",
-        dest="ask_images",
-        action="append",
-        default=[],
-        type=pathlib.Path,
-        metavar="PATH",
-        help=(
-            "Send the image at PATH with the question: a static PNG, JPEG, GIF or WebP of at"
-            " most 2 MiB. Repeat for up to four images, 4 MiB together."
-        ),
-    )
+    common.add_image_flag(ask_query, "question")
     ask_profile = ask_query.add_argument(
         "--preset",
         default=argparse.SUPPRESS,

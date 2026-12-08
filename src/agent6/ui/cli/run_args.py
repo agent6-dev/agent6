@@ -72,6 +72,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
     )
     common.bind_completer(run_from, completers._complete_session_ids)
+    common.add_image_flag(run_p, "task")
     run_p.add_argument(
         "--pin",
         dest="pins",

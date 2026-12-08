@@ -4,7 +4,7 @@
 
 The web and ACP hand over base64 text and the media type the client declared: their bytes
 come from the request alone, and nothing they send is opened as a path or fetched as a URL.
-`agent6 ask --image` names the operator's own files.
+`--image` on `agent6 run`, `plan` and `ask` names the operator's own files.
 """
 
 from __future__ import annotations

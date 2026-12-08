@@ -144,7 +144,7 @@ def test_a_launch_record_gives_its_images_only_to_the_message_it_was_written_for
 
 
 def test_read_takes_an_image_the_operator_names_by_path(tmp_path: pathlib.Path) -> None:
-    """The bytes decide the type: `ask --image` reads a file with no extension."""
+    """The bytes decide the type: `--image` reads a file with no extension."""
     shot = tmp_path / "shot"
     shot.write_bytes(png())
 

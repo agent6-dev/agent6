@@ -346,7 +346,7 @@ depends_on = [
 
 [[modules]]
 # The intake of the images an operator sends with a message: bounded, decoded, checked as
-# `read_file` checks a workspace image, then stored in the session. The web, ACP and `ask` use it.
+# `read_file` checks a workspace image, then stored in the session. The web, ACP and the CLI use it.
 path = "agent6.ui.operator_images"
 depends_on = [
   "agent6.kinds",

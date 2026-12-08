@@ -108,6 +108,27 @@ def _add_config_flag(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_image_flag(parser: argparse.ArgumentParser, message: str) -> None:
+    """Add `--image PATH`, which sends an image file with the command's message.
+
+    Args:
+        parser: The command's parser.
+        message: What the image goes with: "task" or "question".
+    """
+    parser.add_argument(
+        "--image",
+        dest="images",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        metavar="PATH",
+        help=(
+            f"Send the image at PATH with the {message}: a static PNG, JPEG, GIF or WebP of at"
+            " most 2 MiB. Repeat for up to four images, 4 MiB together."
+        ),
+    )
+
+
 def _add_budget_flags(parser: argparse.ArgumentParser) -> None:
     """Add the per-run `[budget]` override flags."""
     group = parser.add_argument_group(
