@@ -1064,6 +1064,7 @@ def _dispatch_mcp(args: argparse.Namespace) -> int:
             pass_env=args.pass_env,
             to_repo=args.to_repo,
             config_paths=args.config,
+            oauth_client_id=args.oauth_client_id,
         )
     if args.mcp_command == "remove":
         return mcp_add.cmd_mcp_remove(args.name, to_repo=args.to_repo, config_paths=args.config)

@@ -144,6 +144,15 @@ def test_add_and_remove_entry(
     layer.load_effective(repo)
 
 
+def test_the_mcp_form_sets_a_hand_registered_client_beside_the_url(tmp_path: pathlib.Path) -> None:
+    """`oauth_client_id` is a form field of a `url` server, written and read back."""
+    table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
+    fields = {"url": "https://mcp.example.com/mcp", "oauth_client_id": "Iv1.hand"}
+    assert write.add_entry(tmp_path, table, "tracker", fields) is None
+    server = layer.load_effective(tmp_path).config.mcp.servers["tracker"]
+    assert (server.url, server.oauth_client_id) == ("https://mcp.example.com/mcp", "Iv1.hand")
+
+
 def test_mcp_entry_keeps_blank_fields_and_removes_subtables(tmp_path: pathlib.Path) -> None:
     """An MCP update preserves omitted leaves; removal includes its sandbox grants."""
     table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")

@@ -645,11 +645,17 @@ def test_add_probes_a_spawned_server_under_the_runs_sandbox(
     A spawned server is probed with the run's jail policy, a --url server with none.
     """
     from agent6.tools import mcp_client
-    from agent6.ui.cli import mcp_add
+    from agent6.ui.cli import mcp_add, mcp_sign_in_flow
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
     seen: list[mcp_client.MCPServerSpec] = []
+
+    def _asks_for_none(*_args: object) -> None:
+        return None
+
+    # The sign-in has its own tests; here the url server answers as one that asks for none.
+    monkeypatch.setattr(mcp_sign_in_flow, "sign_in_interactively", _asks_for_none)
 
     def _fake_probe(
         spec: mcp_client.MCPServerSpec,

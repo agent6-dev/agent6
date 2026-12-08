@@ -22,12 +22,12 @@ import pydantic
 from agent6 import kinds, paths, terminal
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer_data, sandbox_config, write
+from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
 from agent6.config import layer as config_layer
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
 from agent6.tools import mcp_client
-from agent6.ui.cli import common
+from agent6.ui.cli import common, connect_mcp, mcp_sign_in_flow
 
 # Long enough for a cold `npx` to fetch and boot a server; the per-run default stays 10s.
 _PROBE_TIMEOUT_S = 60.0
@@ -184,8 +184,9 @@ def cmd_mcp_add(
     pass_env: list[str],
     to_repo: bool,
     config_paths: tuple[pathlib.Path, ...] = (),
+    oauth_client_id: str = "",
 ) -> int:
-    """Prove the server answers, then write it into config.
+    """Prove the server answers, signing in when it asks, then write it into config.
 
     Args:
         name: The server name, a TOML table header.
@@ -195,9 +196,10 @@ def cmd_mcp_add(
         pass_env: The variables the server receives by name.
         to_repo: Write to the repo config instead of the global one.
         config_paths: The `--config` files in command-line order, if any.
+        oauth_client_id: A client registered by hand at the server's sign-in service.
 
     Returns:
-        The exit code; 2 on a refusal or a server that gave no proof.
+        The exit code; 1 when the server gave no proof or the sign-in stopped; 2 on a refusal.
     """
     effective = config_layer.load_effective(pathlib.Path.cwd(), config_paths)
     cfg = effective.config
@@ -218,6 +220,7 @@ def cmd_mcp_add(
                 "url": url,
                 "token_env": token_env,
                 "pass_env": pass_env,
+                "oauth_client_id": oauth_client_id,
                 "startup_timeout_s": _PROBE_TIMEOUT_S,
             }
         )
@@ -231,6 +234,7 @@ def cmd_mcp_add(
         return 2
     env = detect.probed_environment()
     isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
+    sign_in = None
     if command and (
         refusal := confine.startup_refusal(cfg, isolation, pathlib.Path.cwd(), mcp_network=False)
         or confine.container_mcp_refusal(cfg, name, entry)
@@ -244,7 +248,7 @@ def cmd_mcp_add(
             "it unconfined."
         )
     else:
-        rc = _prove(cfg, name, entry, isolation)
+        rc, sign_in = _prove(cfg, name, entry, isolation)
         if rc is not None:
             return rc
 
@@ -254,10 +258,8 @@ def cmd_mcp_add(
         fields["command"] = command
     else:
         fields["url"] = url
-    if token_env:
-        fields["token_env"] = token_env
-    if pass_env:
-        fields["pass_env"] = pass_env
+    named = {"token_env": token_env, "pass_env": pass_env, "oauth_client_id": oauth_client_id}
+    fields.update({key: value for key, value in named.items() if value})
     written = write.set_config_leaves(
         pathlib.Path.cwd(), f"mcp.servers.{name}", fields, to_repo=to_repo
     )
@@ -267,6 +269,27 @@ def cmd_mcp_add(
     print(f"\n{_written_line(effective, name, to_repo)}")
     # The master switch is a security default: named, never flipped on the operator's behalf.
     print(f"enable MCP for runs with:  {_enable_command(to_repo)}")
+    return _store_sign_in(name, sign_in)
+
+
+def _store_sign_in(name: str, sign_in: mcp_sign_in.SignIn | None) -> int:
+    """Store the sign-in `add` made, once the entry is written.
+
+    Args:
+        name: The server name.
+        sign_in: The sign-in; None when the server asked for none.
+
+    Returns:
+        0; 1 when the sign-in could not be stored, which leaves the entry asking for one.
+    """
+    if sign_in is None:
+        return 0
+    try:
+        mcp_sign_in_flow.save(name, sign_in)
+    except mcp_sign_in_flow.RefusedError as exc:
+        common.error(f"{exc}; sign in with: agent6 connect mcp.{name}")
+        return 1
+    print(connect_mcp.signed_in_line(name, sign_in))
     return 0
 
 
@@ -275,11 +298,11 @@ def _prove(
     name: str,
     entry: sandbox_config.MCPServerEntry,
     isolation: kinds.IsolationLevel,
-) -> int | None:
-    """Start the server as a run would and print its tools.
+) -> tuple[int | None, mcp_sign_in.SignIn | None]:
+    """Start the server as a run would, signing in first when it asks, and print its tools.
 
     The probe runs under the run's sandbox with the workspace bound read-only; a probe
-    never writes the repository.
+    never writes the repository. A sign-in stays in memory: the caller stores it.
 
     Args:
         cfg: The effective config.
@@ -288,7 +311,8 @@ def _prove(
         isolation: The isolation to probe under.
 
     Returns:
-        The exit code when the server gave no proof, else None.
+        The exit code when the server gave no proof or the sign-in stopped, else None; and
+        the sign-in, None when the server asked for none.
     """
     try:
         spec = session_setup.mcp_server_spec(
@@ -296,17 +320,26 @@ def _prove(
         )
     except jail.JailUnavailableError as exc:
         common.error(f"{exc}")
-        return 2
+        return 2, None
+    sign_in = None
+    if spec.http is not None and spec.http.credential is not None:
+        try:
+            sign_in = mcp_sign_in_flow.sign_in_interactively(name, entry, "auto")
+        except mcp_sign_in_flow.RefusedError as exc:
+            common.error(f"{exc}")
+            print("       nothing was written to config.", file=sys.stderr)
+            return 1, None
+        spec = spec if sign_in is None else connect_mcp.holding(spec, sign_in)
     print(f"[agent6] {_describe(spec)} ...", file=sys.stderr)
     tools, skipped, failure = _probe(spec)
     if failure:
         _report_no_answer(name, list(entry.command), isolation, failure)
-        return 1
+        return 1, None
     if not tools:
         for line in mcp_client.skip_notices(skipped):
             print(f"  {line}", file=sys.stderr)
         common.error(f"{name} started but exposed no usable tools; nothing was written.")
-        return 1
+        return 1, None
     print(f"\n{name}: {mcp_client.tool_count(len(tools))}")
     for tool in tools:
         # Server-chosen text: no forged extra line, no escape sequence, no invisible character.
@@ -315,7 +348,7 @@ def _prove(
         print(f"  {tool.qualified_name}{'  ' + summary if summary else ''}")
     for line in mcp_client.skip_notices(skipped):
         print(f"  {line}")
-    return None
+    return None, sign_in
 
 
 def _repo_flag(to_repo: bool) -> str:
@@ -367,11 +400,12 @@ def _enable_command(to_repo: bool) -> str:
 def cmd_mcp_remove(
     name: str, *, to_repo: bool = False, config_paths: tuple[pathlib.Path, ...] = ()
 ) -> int:
-    """Drop `[mcp.servers.<name>]` from the global (or `--repo`) config.
+    """Sign out of a server, then drop `[mcp.servers.<name>]` from the global or repo config.
 
     The inverse of `add`, and the only way to drop a server: the entry is a table, so
     `config unset` cannot name it, and unsetting its `command` or `url` is refused because
-    an entry needs exactly one of them.
+    an entry needs exactly one of them. The sign-out goes first, so no token outlives its
+    server.
 
     Args:
         name: The server name.
@@ -379,7 +413,8 @@ def cmd_mcp_remove(
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        The exit code; 2 when the layer does not hold the entry.
+        The exit code; 1 when the stored sign-in could not be read or deleted; 2 when the
+        layer does not hold the entry.
     """
     effective = config_layer.load_effective(pathlib.Path.cwd(), config_paths)
     holders = _layers_holding(effective, name)
@@ -392,6 +427,13 @@ def cmd_mcp_remove(
         )
         common.error(f"no {name!r} in the {target} config ({elsewhere}).")
         return 2
+    try:
+        signed_out = connect_mcp.sign_out(name)
+    except mcp_sign_in_flow.RefusedError as exc:
+        common.error(f"{exc}; {name} stays in the {target} config.")
+        return 1
+    if signed_out:
+        print(signed_out)
     res = write.unset_config_table(pathlib.Path.cwd(), f"mcp.servers.{name}", to_repo=to_repo)
     if res.error is not None:
         common.error(f"removing {name} would leave an invalid config:\n{res.error}")

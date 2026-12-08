@@ -987,8 +987,8 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 
 ### MCP sign-in
 
-`agent6 connect mcp.<name>` signs in to a `url` MCP server that answers `401`.
-It is the only place agent6 discovers a host: a run never signs in, never asks and never opens a browser, and skips a server whose sign-in is missing or refused, with the text `needs a sign-in: run agent6 connect mcp.<name>`.
+`agent6 connect mcp.<name>` signs in to a `url` MCP server that answers `401`, and `agent6 mcp add` runs the same sign-in when the server it adds answers `401`.
+These two commands are the only place agent6 discovers a host: a run never signs in, never asks and never opens a browser, and skips a server whose sign-in is missing or refused, with the text `needs a sign-in: run agent6 connect mcp.<name>`.
 
 - **What it dials, in order:**
     - one `initialize` without a token to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
@@ -1013,7 +1013,8 @@ It is the only place agent6 discovers a host: a run never signs in, never asks a
   A `url` server with `token_env`, or a plain `http://` `url` off this machine, gets no sign-in.
   A run refreshes the token at the stored token endpoint, through the guard, when it nears expiry and at most once per refused call.
   An MCP error text loses the access token, the refresh token and the client secret, and every token the request carried.
-- **Sign-out:** `--logout` revokes the refresh token, then the access token, when the service named a revocation endpoint, and deletes the record either way.
+- **Sign-out:** `--logout` and `agent6 mcp remove` revoke the refresh token, then the access token, when the service named a revocation endpoint, and delete the record either way.
+  `mcp remove` signs out before it removes the entry, and keeps the entry when the record cannot be read or deleted.
 - **Known limit:** a service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
 
 ### 9. State and locks

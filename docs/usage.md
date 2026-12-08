@@ -95,6 +95,8 @@ tracker: 23 tools.
   `--flow paste` prints the address to open on any machine; paste the address the browser lands on, a page that does not load.
   The default, `auto`, uses the browser when one is available.
 - A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id`; agent6 asks for its secret when the service requires one.
+- `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in; `--oauth-client-id ID` sets `oauth_client_id`.
+  `agent6 mcp remove NAME` signs out first.
 - `--no-verify` skips the tool listing at the end.
   `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
 - A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.

@@ -591,10 +591,10 @@ agent6 mcp list
 agent6 mcp remove files
 ```
 
-A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>` ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
+A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
 `oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
 
-`agent6 mcp remove <name>` drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
+`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
 
 A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
 

@@ -17,7 +17,8 @@ def _add_mcp_server_parsers(mcp_sub: argparse._SubParsersAction[argparse.Argumen
         help=(
             "Add an MCP server. agent6 starts it and shows its tools before saving it. If no jail"
             " is in force, or a run would refuse the config, a server started by a command is"
-            " saved without testing it and gets a warning."
+            " saved without testing it and gets a warning. A URL server that asks for a sign-in"
+            " gets one first, as with agent6 connect mcp.NAME."
         ),
     )
     add.add_argument(
@@ -54,6 +55,16 @@ def _add_mcp_server_parsers(mcp_sub: argparse._SubParsersAction[argparse.Argumen
         help=(
             "Name of the environment variable that holds the bearer token for a URL server."
             " agent6 saves the variable name, not the token."
+        ),
+    )
+    add.add_argument(
+        "--oauth-client-id",
+        dest="oauth_client_id",
+        default="",
+        metavar="ID",
+        help=(
+            "Client ID registered by hand at the sign-in service of a URL server that asks for a"
+            " sign-in. Default: agent6 uses its client metadata document or registers itself."
         ),
     )
     add.add_argument(

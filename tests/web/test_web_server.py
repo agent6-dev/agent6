@@ -3013,7 +3013,7 @@ def test_the_config_entry_tables_serve_the_form_schema(
         (
             "mcp.servers",
             "MCP server",
-            ["command", "url", "token_env", "enabled", "approve"],
+            ["command", "url", "token_env", "oauth_client_id", "enabled", "approve"],
             {"enabled": ["true", "false"], "approve": ["ask", "allow"]},
             "command",
             "argv",
