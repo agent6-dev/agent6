@@ -229,10 +229,15 @@ banned-from = [
 "tests/**" = ["ANN", "B017", "D1", "D401", "DOC", "PLC0415", "PLR0915", "PLR2004", "S"]
 
 [tool.pyrefly]
-project-includes = ["docs/gen_contracts.py", "docs/gen_formats.py", "docs/gen_slash_commands.py", "src", "tests"]
+project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "src", "tests"]
+# Fixture repositories that the bench tasks and the screenshots copy, not tooling.
+project-excludes = ["bench/*/tasks", "bench/machines/*/seed", "docs/screenshots/seed"]
 python-version = "3.13"
 # `src` comes first, so its modules are `agent6.*`; the tree root resolves `tests.*` and `bench.*`.
-search-path = ["src", "."]
+# `bench` and `docs/screenshots` resolve the sibling imports of the scripts run from them.
+search-path = ["src", ".", "bench", "docs/screenshots"]
+# Not in the dev environment: hatchling runs only in the wheel build, Pillow only for make_cover.py.
+replace-imports-with-any = ["PIL.*", "hatchling.*"]
 preset = "strict"
 
 [tool.pyrefly.errors]
@@ -295,6 +300,11 @@ errors = { protected-access = "ignore" }
 [[tool.pyrefly.sub-config]]
 matches = "tests/**"
 errors = { protected-access = "ignore" }
+
+# Every Pillow value make_cover.py draws with comes from the import replaced with `Any`.
+[[tool.pyrefly.sub-config]]
+matches = "docs/screenshots/make_cover.py"
+errors = { unknown-from-error = "ignore" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
