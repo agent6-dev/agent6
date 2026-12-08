@@ -359,6 +359,34 @@ def test_shift_click_compares_with_an_opened_commit_outside_the_graph(
     assert not errors
 
 
+def test_compare_keeps_its_head_in_the_graph_after_the_ref_filter_drops_it(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """Unchecking the only ref that reached a loaded compare head dropped the head's row.
+
+    The highlight then counted the base's history in its place.
+    """
+    from playwright import sync_api
+
+    tree = _git(tmp_path, "rev-parse", "main^{tree}")
+    side = _git(tmp_path, "commit-tree", tree, "-p", "main", "-m", "side commit")
+    _git(tmp_path, "update-ref", "refs/heads/side", side)
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    head = page.locator(".gc-row", has_text="side commit")
+    page.locator(".gc-row", has_text="merge feature").click()
+    head.click(modifiers=["Shift"])
+    sync_api.expect(page.locator(".gcmp-result")).to_contain_text("1 commit")
+    sync_api.expect(head.locator(".gc-end")).to_have_text("head")
+    page.get_by_role("button", name="Refs", exact=True).click()
+    page.locator(".gfilter-item", has_text="side").locator("input").uncheck()
+    page.keyboard.press("Escape")
+    sync_api.expect(page.locator(".git-bar .git-counts").first).to_contain_text("5 of 8 refs")
+    sync_api.expect(head.locator(".gc-end")).to_have_text("head")
+    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(1)
+    assert not errors
+
+
 def test_reopening_a_review_comparison_keeps_the_tree_identities(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:

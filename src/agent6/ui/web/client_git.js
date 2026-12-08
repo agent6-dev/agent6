@@ -487,7 +487,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range,
   // and `opened` its commit as the panel read it.
   let commits = [], tips = null, hasMore = false, selected = null, anchor = null, opened = null, loadError = '';
-  let compared = null, compareTips = [], graphPage = null; // see showCompared
+  let compared = null, compareTips = [], walkTips = [], graphPage = null; // see showCompared
   // A compare that opens scrolls its head row into view at the next paint: { sha, top }, where
   // `top` is the graph's scroll offset when the compare started, to tell a reader's scroll.
   let reveal = null;
@@ -619,7 +619,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // While a page loads, the graph reads busy and, past a moment, dims. A first page that fails
   // reads as the error in the graph; a later one keeps the rows it has and raises a toast.
   const loadGraph = (reset) => {
-    if (reset) { commits = []; tips = null; hasMore = false; loadError = ''; }
+    if (reset) { commits = []; tips = null; hasMore = false; loadError = ''; walkTips = compareTips; }
     graph.setAttribute('aria-busy', 'true');
     const page = getJSON(graphUrl(commits.length)).then(d => {
       if (page !== graphPage || !app.isConnected) return;
@@ -634,15 +634,16 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     graphPage = page;
     return page;
   };
-  // Compare's ends ({ base, head, range }) or null. The graph walks from the ends too, so a
-  // compared commit outside the selected refs shows. It walks again for an end not yet loaded,
-  // and once Compare closes after that; otherwise it repaints, or a page in flight does.
+  // Compare's ends ({ base, head, range }) or null. Every fresh walk of the graph starts from the
+  // compared commits too, so one outside the selected refs shows; `walkTips` are those the last
+  // fresh walk started from. The graph walks again for an end neither loaded nor walked, and when
+  // the last walk started from a commit Compare has left; otherwise it repaints, or a page in
+  // flight does.
   const showCompared = (next) => {
     compared = next;
-    const ends = next?.range ? [next.range.base, next.range.head] : [];
+    compareTips = next?.range ? [next.range.base, next.range.head] : [];
     const loaded = new Set(commits.map(c => c.sha));
-    if (!graphPage || ends.some(s => !loaded.has(s)) || (!next && compareTips.length)) {
-      compareTips = ends;
+    if (!graphPage || compareTips.some(s => !loaded.has(s) && !walkTips.includes(s)) || walkTips.some(s => !compareTips.includes(s))) {
       return loadGraph(true);
     }
     if (graph.getAttribute('aria-busy') === 'false') paintGraph();
