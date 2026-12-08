@@ -1025,10 +1025,10 @@ def panel_children(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(review_gate, "run_panel", review_env.run_panel)
 
 
-def test_a_folded_lock_finding_returns_when_reported_again(
+def test_a_group_shows_its_block_before_reuse_and_a_folded_warning_can_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A mistaken repeat hides neither a raw block nor the next report of that finding."""
+    """The worker sees the block before reuse, even when the grouper picks the warning."""
     from agent6.app.session import runtime
     from agent6.config import model as config_model
     from agent6.providers import provider_types
@@ -1045,7 +1045,7 @@ def test_a_folded_lock_finding_returns_when_reported_again(
         provider = mock.MagicMock()
         provider.call.side_effect = [
             _resp(json.dumps({"summary": "retry", "findings": rows}))
-            for rows in ([report], [report] if i else [])
+            for rows in ([report], [report] if i == 0 else [])
         ]
         roster.append(review_env.reviewer("retry", "p/r", provider))
 
@@ -1092,30 +1092,33 @@ def test_a_folded_lock_finding_returns_when_reported_again(
                 emit=sink.emit,
             )
             view = review.ReviewView()
-            for i, title in enumerate(titles):
-                # Each panel reviews new trees: unchanged ones reuse the last panel.
+            for i, head_tree in enumerate(("ht0", "ht0", "ht1")):
                 result = panel._sit(
                     state,
                     {"panel_id": f"p{i}", "turn": i, "execution_id": "e1", "trigger": "finish"},
-                    dataclasses.replace(target, head_tree=f"ht{i}"),
+                    dataclasses.replace(target, head_tree=head_tree),
                     _TARGET_DIFF,
                     block_on="any",
                     turn=i,
                     trigger="finish",
                 )
-                assert result and not result.satisfied
-                label = title + (" (2 reviewers)" if i == 0 else " (1 reviewer)")
+                assert result and result.satisfied == (i != 0)
+                if i == 1:
+                    assert "reused" in result.text
+                    continue
+                label = titles[1] + " (2 reviewers)" if i == 0 else titles[0] + " (1 reviewer)"
                 assert label in result.text
                 if i == 0:
-                    assert titles[1] not in result.text
+                    assert titles[0] not in result.text
+                    assert state.review_panels[-1].injected_finding_ids == ("f1",)
                 row = {"type": "review.panel", **state.review_panels[-1].model_dump(mode="json")}
                 view = review.apply_event(view, row)
                 assert label in [f.title for f in view.listed_findings]
                 notices = "\n".join(review.notice_texts(row))
                 assert label in notices
                 if i == 0:
-                    assert "Also reported: f1" in notices and titles[1] in notices
-                assert len(view.listed_findings) == i + 1
+                    assert "Also reported: f0" in notices and titles[0] in notices
+                assert len(view.listed_findings) == (1 if i == 0 else 2)
                 assert not view.read_failure and view.merge_guard.open_block_ids == ("f1",)
         finally:
             session.close()

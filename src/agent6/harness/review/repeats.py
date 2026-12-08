@@ -79,13 +79,17 @@ def _groups(
             seen.add(root)
             root = parents[root]
         groups[root].append(fid)
-    return review_records.RepeatMerge(
-        groups=tuple(
-            review_records.RepeatGroup(
-                kept=root,
-                folded=tuple(folded),
-                reviewers=len({i for fid in (root, *folded) for i in by_id[fid].reviewer_indexes}),
-            )
-            for root, folded in groups.items()
+    result = []
+    for root, folded in groups.items():
+        members = (root, *folded)
+        kept = min(
+            members, key=lambda fid: ("block", "warn", "nit").index(by_id[fid].finding.severity)
         )
-    )
+        result.append(
+            review_records.RepeatGroup(
+                kept=kept,
+                folded=tuple(fid for fid in members if fid != kept),
+                reviewers=len({i for fid in members for i in by_id[fid].reviewer_indexes}),
+            )
+        )
+    return review_records.RepeatMerge(groups=tuple(result))
