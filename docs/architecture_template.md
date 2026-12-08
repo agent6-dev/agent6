@@ -390,6 +390,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - `OAuthCredential` pins the first account and refuses a different account on refresh.
 - `app/role_providers.py` injects an observer that writes `provider.auth` to the run's journal.
 - `ui/cli/connect_oauth.py` runs the browser, device and paste flows through the resolved profile.
+- `ui/cli/connect_mcp.py` runs `agent6 connect mcp.<name>`, and `ui/cli/mcp_sign_in_flow.py` holds the MCP sign-in's steps, over `connect_oauth`'s listener and paste.
 - `agent6 connect` executes nothing a remote returns.
 - [Secrets and `connect`](security.md#8-secrets-and-connect) states the bound store's rules.
 
