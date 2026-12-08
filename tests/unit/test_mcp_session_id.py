@@ -8,6 +8,7 @@ session; a stateless server never grows the header.
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import threading
@@ -17,6 +18,7 @@ from typing import Any, override
 import pytest
 
 from agent6.tools import mcp_client, mcp_http
+from tests import mcp_peer
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -192,3 +194,30 @@ def test_the_retry_after_a_session_expiry_shares_the_calls_timeout() -> None:
         mgr.close()
         httpd.shutdown()
     assert calls == ["s0", "s1"], "the call was not resent in a new session"
+
+
+def test_a_handshake_whose_last_message_failed_runs_again_before_the_next_request() -> None:
+    """After an expired session, a failed `notifications/initialized` leaves the handshake owed.
+
+    The next `tools/call` went out on the new session id with no finished handshake.
+    """
+    tool = {"name": "t", "inputSchema": {"type": "object"}}
+    text = {"type": "text", "text": "ok"}
+    with mcp_peer.endpoint(mcp_peer.LEGACY) as peer:
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool]}})
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            peer.answers["tools/call"] = lambda _: (404, b"")
+            peer.answers["notifications/initialized"] = lambda _: (500, b"")
+            with pytest.raises(mcp_client.MCPError, match="returned HTTP 500"):
+                manager.call("mcp__s__t", {})
+            del peer.answers["notifications/initialized"]
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [text]}})
+            assert manager.call("mcp__s__t", {})["content"] == [text]
+    assert peer.methods[-6:] == [
+        "tools/call",
+        "initialize",
+        "notifications/initialized",
+        "initialize",
+        "notifications/initialized",
+        "tools/call",
+    ]

@@ -600,6 +600,8 @@ class _MCPServer:
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
+    # Set once `notifications/initialized` is sent; a handshake revision takes requests only then.
+    _handshake_finished: bool = False
     _proc: jail.JailedProcess | None = None
     # The tail of stderr, drained by a thread and read only to explain a failure.
     _errors: list[bytes] = dataclasses.field(default_factory=list)
@@ -1164,6 +1166,7 @@ class _MCPServer:
         timeout_s = min(self.startup_timeout_s, within_s)
         deadline = time.monotonic() + timeout_s
         self.protocol_version = ""
+        self._handshake_finished = False
         if self.http is not None:
             self.http.session_id = ""
         init = self._exchange(
@@ -1191,6 +1194,7 @@ class _MCPServer:
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             timeout_s=self._left(deadline, "initialize", timeout_s),
         )
+        self._handshake_finished = True
 
     def _left(self, deadline: float, method: str, timeout_s: float) -> float:
         """Return the seconds left of a request's `timeout_s`, which ends at `deadline`.
@@ -1240,7 +1244,11 @@ class _MCPServer:
             if self.version_setting != "auto"
             else protocol.HANDSHAKE_VERSIONS[0]
         )
-        if self.http is not None and not self.protocol_version:
+        if (
+            self.http is not None
+            and not protocol.stateless(self.protocol_version)
+            and not self._handshake_finished
+        ):
             self._initialize(legacy, self._left(deadline, method, timeout_s))
         try:
             return self._exchange(method, params, timeout_s=self._left(deadline, method, timeout_s))
