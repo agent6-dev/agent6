@@ -10,6 +10,7 @@ request here reaches it.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import inspect
 import json
 import pathlib
@@ -303,6 +304,11 @@ def _drive(port: int, requests: list[tuple[str, str, Any]]) -> dict[tuple[str, s
     return answered
 
 
+def _keys(policy: git_policy.GitPolicy) -> git_policy.GitPolicy:
+    """Return a policy's `[git]` keys, its jail opener set aside."""
+    return dataclasses.replace(policy, jail=None)
+
+
 @pytest.fixture
 def git_starts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, git_policy.GitPolicy]]:
     """Record each git start: the request it ran for, and the policy in force."""
@@ -348,8 +354,9 @@ def test_every_route_runs_its_git_under_the_config_its_request_loads(
     config.write_text(
         "[web]\nmetrics_route = true\n[git]\nrun_repo_drivers = true\n", encoding="utf-8"
     )
-    wanted = session_setup.git_ops_policy(layer.load_effective(root, (config,)).config)
-    assert wanted != git_policy.current_policy()
+    # The `[git]` keys alone: each loaded config brings a jail opener of its own.
+    wanted = _keys(session_setup.git_ops_policy(layer.load_effective(root, (config,)).config))
+    assert wanted != _keys(git_policy.current_policy())
     srv = web_server.WebServer(("127.0.0.1", 0), root, "", (config,), secret=signin.SECRET)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
@@ -366,6 +373,6 @@ def test_every_route_runs_its_git_under_the_config_its_request_loads(
     wrong = {
         route
         for route, policy in git_starts
-        if policy != wanted and not route.partition(" ")[2].startswith(SERVER_CONFIG)
+        if _keys(policy) != wanted and not route.partition(" ")[2].startswith(SERVER_CONFIG)
     }
     assert wrong == set()
