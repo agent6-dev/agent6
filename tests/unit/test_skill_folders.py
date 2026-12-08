@@ -378,6 +378,30 @@ def test_a_skill_in_a_folder_written_whole_warns_once(root: pathlib.Path) -> Non
     ]
 
 
+def test_a_linked_skill_a_write_grant_lies_inside_warns_for_part_of_it(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """The warning said a command could rewrite the whole skill when a grant covers its scripts."""
+    real = _skill(tmp_path / "elsewhere").dir
+    folder = tmp_path / "skills"
+    folder.mkdir()
+    (folder / "demo").symlink_to(real)
+    scripts = real / "scripts"
+    config = config_model.Config.model_validate(
+        {
+            "sandbox": {"extra_write_paths": [str(scripts)]},
+            "skills": {"extra_dirs": [str(folder)]},
+        }
+    )
+    writes = tools_policy.write_grants(config, root, tools_policy.resolve_grants(config, root))
+    regions = skill_folders.jail_regions(root, "full", writes)
+    assert [line for _noun, line in skill_folders.write_warnings(config, root, regions)] == [
+        f"commands can write part of the skill in {folder / 'demo'}, which resolves to {real}"
+        f" (`sandbox.extra_write_paths` entry {scripts} lies inside it): a command can rewrite"
+        f" part of it, and every later run that lists `{folder}` in `skills.extra_dirs` loads it."
+    ]
+
+
 def test_an_installed_machine_linked_into_the_workspace_warns(
     tmp_path: pathlib.Path, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

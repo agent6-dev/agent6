@@ -426,7 +426,7 @@ def _item_warnings(
         part = "" if whole else "part of "
         out.append(
             f"commands can write {part}the {kind} in {item}, {which} resolves to {real} ({why}):"
-            f" a command can rewrite it, and {later}."
+            f" a command can rewrite {part}it, and {later}."
         )
         if whole:
             break  # the marker file is inside the item's folder
