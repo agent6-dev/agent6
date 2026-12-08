@@ -776,7 +776,7 @@ def summarize_session_dir(
         parent=lineage.parent if lineage is not None else "",
         number=lineage.number if lineage is not None else None,
         plan_observed_points=scan.budget.session.plan_observed_points,
-        plan_cap=scan.budget.execution.plan_cap or 0.0,
+        plan_cap=scan.budget.tracker.plan_cap or 0.0,
         plan_used_percent=scan.budget.account.used_percent if scan.budget.account else 0.0,
         model=format.format_model_route(manifest.models.driver) if manifest is not None else "",
         model_from_flag=manifest.models.driver_from_flag if manifest is not None else False,

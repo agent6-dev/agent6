@@ -80,7 +80,7 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                 prior_model_tokens=core.budget.model_tokens
                 if life.started
                 else core.budget.prior_model_tokens,
-                execution=state_types.ExecutionUsage(),
+                tracker=state_types.TrackerUsage(),
             )
             return dataclasses.replace(core, lifecycle=begun, budget=usage)
         case journal.SessionStop(
@@ -220,7 +220,7 @@ def held_environment(
 def _usage(
     prior: state_types.BudgetView, row: journal.BudgetUpdate, raw: Mapping[str, Any]
 ) -> state_types.BudgetView:
-    """Fold a budget row: the tracker's lifetime is the execution's, the session banks the rest.
+    """Fold a budget row: the tracker counts since its start or resume, the session banks the rest.
 
     Args:
         prior: The usage so far.
@@ -230,9 +230,9 @@ def _usage(
     Returns:
         The usage after the row.
     """
-    banked_usd = prior.session.usd - prior.execution.usd
-    banked_points = prior.session.plan_observed_points - prior.execution.plan_observed_points
-    execution = state_types.ExecutionUsage(
+    banked_usd = prior.session.usd - prior.tracker.usd
+    banked_points = prior.session.plan_observed_points - prior.tracker.plan_observed_points
+    tracker = state_types.TrackerUsage(
         input_tokens=row.input_total,
         output_tokens=row.output_total,
         child_model_tokens=token_usage.TokenCounts(
@@ -258,13 +258,13 @@ def _usage(
         ),
         unmetered_tokens=(
             prior.session.unmetered_tokens
-            - prior.execution.unmetered_tokens
-            + execution.unmetered_tokens
+            - prior.tracker.unmetered_tokens
+            + tracker.unmetered_tokens
         ),
         usd=banked_usd + row.usd_total,
         usd_observed_credits=(
             prior.session.usd_observed_credits
-            - prior.execution.usd_observed_credits
+            - prior.tracker.usd_observed_credits
             + row.usd_observed_credits
         ),
         usd_partial=bool(row.usd_partial) or prior.session.usd_partial,
@@ -285,4 +285,4 @@ def _usage(
             credits_balance=row.account.credits_balance,
             observed_at=row.account.observed_ns / 1e9 or events.event_epoch(raw.get("ts")) or 0.0,
         )
-    return dataclasses.replace(prior, session=session, execution=execution, account=reading)
+    return dataclasses.replace(prior, session=session, tracker=tracker, account=reading)

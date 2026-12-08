@@ -107,7 +107,7 @@ class RunHeader(widgets.Static):
         status = f"[b {theme.status_style(word)}]{markup.escape(tui.status_label)}[/]"
         segments = [status, f"usage: [b]{cell}[/]"]
         # This execution's metered spend against its cap; the session figure stays cumulative.
-        run = b.execution
+        run = b.tracker
         if run.usd_cap is not None and run.usd_cap > 0:
             segments.append(f"budget: {min(run.usd / run.usd_cap, 1.0):.0%}")
         if (

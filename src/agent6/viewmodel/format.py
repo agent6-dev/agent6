@@ -285,8 +285,8 @@ def plan_readout(
 def budget_usd_text(
     session_usd: float,
     *,
-    execution_usd: float,
-    execution_partial: bool,
+    tracker_usd: float,
+    tracker_partial: bool,
     usd_cap: float | None,
     cell: str,
 ) -> str:
@@ -294,8 +294,8 @@ def budget_usd_text(
 
     Args:
         session_usd: The spend across every execution.
-        execution_usd: This execution's spend.
-        execution_partial: This execution's spend is a lower bound.
+        tracker_usd: The budget tracker's spend, since the session began or was last resumed.
+        tracker_partial: The tracker's spend is a lower bound.
         usd_cap: This execution's cap; -1 for unlimited, 0 for refused, None for unknown.
         cell: The listings' usage cell (plan points, dollars or both), the session figure.
 
@@ -306,8 +306,8 @@ def budget_usd_text(
     text = cell
     if usd_cap is not None and usd_cap > 0:
         cap = budget.format_usd(usd_cap)
-        if execution_usd < session_usd:
-            execution = budget.format_usd(max(0.0, execution_usd), partial=execution_partial)
+        if tracker_usd < session_usd:
+            execution = budget.format_usd(max(0.0, tracker_usd), partial=tracker_partial)
             return f"{text} · execution {execution} / {cap}"
         return f"{text} / {cap}"
     return f"{text} (unlimited)" if usd_cap == -1 else text

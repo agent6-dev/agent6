@@ -218,7 +218,7 @@ def _session_child(
     status, reason = session_status.status_for_session_dir(child_dir, scan.status_facts())
     live = status in session_status.LIVE_STATUS_WORDS
     end = time.time() if live else scan.end_ep or scan.last_ep
-    usage = scan.budget.execution
+    usage = scan.budget.tracker
     counts = (
         usage.input_tokens,
         usage.output_tokens,

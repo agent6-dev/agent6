@@ -1515,14 +1515,14 @@ def test_scan_carries_the_cached_tokens_the_budget_reports(tmp_path: pathlib.Pat
         encoding="utf-8",
     )
     scan = session_log.scan_session_log(logs)
-    run = scan.budget.execution
+    run = scan.budget.tracker
     assert (run.input_tokens, run.output_tokens) == (18, 2194)
     assert (run.cache_read_tokens, run.cache_write_tokens) == (42486, 22617)
     logs.write_text(
         json.dumps({"type": "budget.update", "input_total": 1, "output_total": 2}) + "\n",
         encoding="utf-8",
     )
-    old = session_log.scan_session_log(logs).budget.execution
+    old = session_log.scan_session_log(logs).budget.tracker
     assert (old.cache_read_tokens, old.cache_write_tokens) == (None, None)
     # The four travel as one group: an aggregate event without the cached side
     # (a draft's summed attempts) shows none, not an earlier event's figures.
@@ -1541,7 +1541,7 @@ def test_scan_carries_the_cached_tokens_the_budget_reports(tmp_path: pathlib.Pat
         + "\n",
         encoding="utf-8",
     )
-    aggregate = session_log.scan_session_log(logs).budget.execution
+    aggregate = session_log.scan_session_log(logs).budget.tracker
     assert (aggregate.input_tokens, aggregate.output_tokens) == (250, 50)
     assert (aggregate.cache_read_tokens, aggregate.cache_write_tokens) == (None, None)
 

@@ -417,11 +417,11 @@ function paintDetails(cards, s, asOf) {
     } else row.appendChild(el('div', 'muted', name));
     return row;
   };
-  // `b.session` is the run's usage across executions; `b.execution` is this execution's
+  // `b.session` is the run's usage across executions; `b.tracker` is the budget tracker's
   // beside its caps (null = unknown, -1 = unlimited, 0 = refused); `b.account` is the
   // subscription account's latest reading. The usage text is the server's `usd_text`, the
   // plan reading the server's `plan_text` (percent, reset, when it was read).
-  const run = b.execution || {};
+  const run = b.tracker || {};
   cards.budget.appendChild(budgetRow('usage', run.usd || 0, run.usd_cap, b.usd_text || ''));
   if (run.unmetered_tokens) {
     const fbCap = run.tokens_fallback_cap || 0;

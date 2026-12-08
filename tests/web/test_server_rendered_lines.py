@@ -53,27 +53,27 @@ def test_the_page_carries_no_cost_formatter_and_no_glyph_map() -> None:
     assert "★" not in page.PAGE_HTML and "▸" not in page.PAGE_HTML
 
 
-def _usd_text(usd: float, *, partial: bool, execution_usd: float, usd_cap: float | None) -> str:
+def _usd_text(usd: float, *, partial: bool, tracker_usd: float, usd_cap: float | None) -> str:
     cell = format.format_usage_cell(usd, partial=partial)
     return format.budget_usd_text(
-        usd, execution_usd=execution_usd, execution_partial=partial, usd_cap=usd_cap, cell=cell
+        usd, tracker_usd=tracker_usd, tracker_partial=partial, usd_cap=usd_cap, cell=cell
     )
 
 
 def test_the_budget_line_is_rendered_once() -> None:
-    assert _usd_text(0.42, partial=False, execution_usd=0.42, usd_cap=None) == "$0.42"
-    assert _usd_text(0.42, partial=True, execution_usd=0.42, usd_cap=-1) == "~$0.42 (unlimited)"
-    assert _usd_text(0.42, partial=False, execution_usd=0.42, usd_cap=1.0) == "$0.42 / $1.00"
+    assert _usd_text(0.42, partial=False, tracker_usd=0.42, usd_cap=None) == "$0.42"
+    assert _usd_text(0.42, partial=True, tracker_usd=0.42, usd_cap=-1) == "~$0.42 (unlimited)"
+    assert _usd_text(0.42, partial=False, tracker_usd=0.42, usd_cap=1.0) == "$0.42 / $1.00"
     # A plan-metered run's figure is the listings' cell, the cap text unchanged.
     assert format.budget_usd_text(
-        0.0, execution_usd=0.0, execution_partial=False, usd_cap=1.0, cell="2.5pt"
+        0.0, tracker_usd=0.0, tracker_partial=False, usd_cap=1.0, cell="2.5pt"
     ) == ("2.5pt / $1.00")
     # Earlier executions spent: this execution's figure follows the session's.
-    assert _usd_text(0.42, partial=False, execution_usd=0.32, usd_cap=1.0) == (
+    assert _usd_text(0.42, partial=False, tracker_usd=0.32, usd_cap=1.0) == (
         "$0.42 · execution $0.32 / $1.00"
     )
     # A refused ledger (cap 0) and an unknown cap (None) both show the bare figure.
-    assert _usd_text(0.42, partial=False, execution_usd=0.42, usd_cap=0.0) == "$0.42"
+    assert _usd_text(0.42, partial=False, tracker_usd=0.42, usd_cap=0.0) == "$0.42"
 
 
 @pytest.mark.parametrize(

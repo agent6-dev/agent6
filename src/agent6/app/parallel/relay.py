@@ -271,7 +271,7 @@ def running_usage(child_dir: pathlib.Path) -> agent6_budget.UsageSettlement:
         usd_observed_credits=usage.session.usd_observed_credits,
         credit_readings=scan.credit_readings,
         usd_partial=usage.session.usd_partial,
-        tokens=usage.session.unmetered_tokens + usage.execution.tokens_running_children,
+        tokens=usage.session.unmetered_tokens + usage.tracker.tokens_running_children,
         plan_readings=readings,
     )
 

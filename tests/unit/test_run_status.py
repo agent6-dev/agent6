@@ -718,7 +718,7 @@ def test_status_shows_usage_from_budget_update_event(
     # json carries the same
     sessions_show._cmd_status("winsome-dawn-YWH5ZS", as_json=True)
     obj = json.loads(capsys.readouterr().out)
-    execution = obj["budget"]["execution"]
+    execution = obj["budget"]["tracker"]
     assert execution["input_tokens"] == 4200 and obj["budget"]["session"]["usd"] == 0.0456
     assert (execution["cache_read_tokens"], execution["cache_write_tokens"]) == (42486, 22617)
 
@@ -793,7 +793,7 @@ def test_status_cost_cumulative_and_unfinished_across_resume(
     process.write_worker_pid(d, os.getpid())
     sessions_show._cmd_status("winsome-dawn-YWH5ZS", as_json=True)
     obj = json.loads(capsys.readouterr().out)
-    session, execution = obj["budget"]["session"], obj["budget"]["execution"]
+    session, execution = obj["budget"]["session"], obj["budget"]["tracker"]
     assert session["usd"] == pytest.approx(0.025)
     assert session["usd_partial"] is True  # sticky: execution 1's unpriced spend
     assert obj["status"] == "running"  # not execution 1's "passed (finish_session)"
@@ -1603,7 +1603,7 @@ def test_show_json_carries_the_points_earlier_executions_banked(
     )
     assert sessions_show._cmd_status("winsome-dawn", as_json=True) == 0
     obj = json.loads(capsys.readouterr().out)
-    session, execution = obj["budget"]["session"], obj["budget"]["execution"]
+    session, execution = obj["budget"]["session"], obj["budget"]["tracker"]
     assert (session["plan_observed_points"], execution["plan_observed_points"]) == (5.0, 2.0)
     assert execution["plan_cap"] == 10.0
 

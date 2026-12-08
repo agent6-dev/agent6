@@ -425,7 +425,7 @@ def test_a_runs_usage_cell_holds_its_running_children(tmp_path: pathlib.Path) ->
     assert summary.cost_usd == 6.0 and summary.usage_cell == "$6.00"
     view = state_view.budget_dict(session_log.scan_session_log(run / "logs.jsonl").budget)
     assert view["usd_text"] == "$6.00 / $10.00"
-    assert view["execution"]["usd"] == 1.0 and view["execution"]["usd_running_children"] == 5.0
+    assert view["tracker"]["usd"] == 1.0 and view["tracker"]["usd_running_children"] == 5.0
 
     settled = [{**_spend(1.0, running=5.0), "usd_cap": 10.0}, {**_spend(6.5), "usd_cap": 10.0}]
     (run / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in settled))

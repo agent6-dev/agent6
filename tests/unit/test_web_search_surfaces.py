@@ -172,4 +172,4 @@ def test_sessions_show_carries_the_search_count(tmp_path: pathlib.Path) -> None:
     logs.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     scan = session_log.scan_session_log(logs)
     assert sessions_show._usage_line(scan) == "in=5 out=7 searches=2  usage $0.01"
-    assert session_view.budget_dict(scan.budget)["execution"]["web_searches"] == 2
+    assert session_view.budget_dict(scan.budget)["tracker"]["web_searches"] == 2

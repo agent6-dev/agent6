@@ -483,14 +483,14 @@ def test_budget_update_populates_view() -> None:
             "tokens_fallback_cap": 1000,
         },
     )
-    assert s.budget.execution.input_tokens == 100
-    assert s.budget.execution.usd_cap == 10.0
-    assert s.budget.execution.unmetered_tokens == 30
-    assert s.budget.execution.tokens_fallback_cap == 1000
+    assert s.budget.tracker.input_tokens == 100
+    assert s.budget.tracker.usd_cap == 10.0
+    assert s.budget.tracker.unmetered_tokens == 30
+    assert s.budget.tracker.tokens_fallback_cap == 1000
     # USD fields default cleanly when the event omits them; a missing cap stays unknown.
-    assert s.budget.session.usd == 0.0 and s.budget.execution.usd == 0.0
+    assert s.budget.session.usd == 0.0 and s.budget.tracker.usd == 0.0
     assert s.budget.session.usd_partial is False
-    assert s.budget.execution.plan_cap is None
+    assert s.budget.tracker.plan_cap is None
     # budget.update never carries a per-model token breakdown (no emitter ever
     # wrote one, and no surface reads it); the fold must not resurrect a
     # permanently-empty field. The per-model breakdown is surfaced from the
@@ -511,7 +511,7 @@ def test_budget_update_carries_usd_total() -> None:
             "usd_partial": True,
         },
     )
-    assert s.budget.session.usd == s.budget.execution.usd == 0.1234
+    assert s.budget.session.usd == s.budget.tracker.usd == 0.1234
     assert s.budget.session.usd_partial is True
 
 
@@ -529,12 +529,12 @@ def test_budget_usd_cumulative_across_resume_executions() -> None:
     )
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     # Banked, and the header keeps the old total until the new execution reports.
-    assert s.budget.session.usd == 0.02 and s.budget.execution.usd == 0.0
+    assert s.budget.session.usd == 0.02 and s.budget.tracker.usd == 0.0
     s = viewmodel_state.apply_event(s, _update(0.005))
     assert s.budget.session.usd == pytest.approx(0.025)
-    assert s.budget.execution.usd == pytest.approx(0.005)
+    assert s.budget.tracker.usd == pytest.approx(0.005)
     # partial is sticky on the session: execution 1's unpriced spend keeps it an under-estimate.
-    assert s.budget.session.usd_partial is True and s.budget.execution.usd_partial is False
+    assert s.budget.session.usd_partial is True and s.budget.tracker.usd_partial is False
     # A second resume banks the cumulative, not just the last execution.
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     s = viewmodel_state.apply_event(s, _update(0.001))
@@ -662,7 +662,7 @@ def test_full_run_trace_replay() -> None:
     assert s.tasks[1].status == "failed"
     assert s.cursor_task_id == "two"
     assert s.latest_diff == "+ added"
-    assert s.budget.execution.input_tokens == 50
+    assert s.budget.tracker.input_tokens == 50
 
 
 def test_log_count_is_monotonic_past_window_cap() -> None:
@@ -884,7 +884,7 @@ def test_run_start_after_run_end_unfinishes_without_banking() -> None:
     assert state_view.session_state_as_dict(s)["status_label"] == "running"
     s = viewmodel_state.apply_event(s, {"type": "budget.update", "usd_total": 0.03})
     assert s.budget.session.usd == pytest.approx(0.03)
-    assert s.budget.execution.usd == pytest.approx(0.03)  # nothing banked: one tracker
+    assert s.budget.tracker.usd == pytest.approx(0.03)  # nothing banked: one tracker
 
 
 def test_resume_resets_the_execution_token_counters() -> None:
@@ -911,7 +911,7 @@ def test_resume_resets_the_execution_token_counters() -> None:
         s, {"type": "session.stop", "verification": "unverified", "reason": "budget_exhausted"}
     )
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
-    assert s.budget.execution == state_types.BudgetView().execution  # zeros, the caps unknown again
+    assert s.budget.tracker == state_types.BudgetView().tracker  # zeros, the caps unknown again
     assert s.budget.session.usd == pytest.approx(0.2)
 
 
@@ -935,8 +935,8 @@ def test_resume_resets_the_execution_plan_counters() -> None:
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     assert s.budget.account is not None and s.budget.account.used_percent == 42.0
     assert s.budget.session.plan_observed_points == 3.5
-    assert s.budget.execution.plan_observed_points == 0.0
-    assert s.budget.execution.plan_cap is None
+    assert s.budget.tracker.plan_observed_points == 0.0
+    assert s.budget.tracker.plan_cap is None
 
 
 def test_plan_points_cumulative_across_resume_executions() -> None:
@@ -952,7 +952,7 @@ def test_plan_points_cumulative_across_resume_executions() -> None:
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     s = viewmodel_state.apply_event(s, {**update, "plan_observed_points": 1.0})
     assert s.budget.session.plan_observed_points == 3.5
-    assert s.budget.execution.plan_observed_points == 1.0
+    assert s.budget.tracker.plan_observed_points == 1.0
 
 
 def test_concurrent_same_name_results_pair_by_call_id() -> None:
@@ -1545,4 +1545,4 @@ def test_the_account_reading_names_its_provider_and_survives_a_resume() -> None:
     assert [w.name for w in account.windows] == ["primary"]
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     assert s.budget.account == account
-    assert s.budget.execution.plan_cap is None and s.budget.session.plan_observed_points == 1.0
+    assert s.budget.tracker.plan_cap is None and s.budget.session.plan_observed_points == 1.0

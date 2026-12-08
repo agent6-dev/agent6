@@ -242,7 +242,7 @@ def _usage_line(scan: session_log.LogScan) -> str:
         its cap, then the usage as the listing's cell spells it unless it would repeat that
         movement.
     """
-    run = scan.budget.execution
+    run = scan.budget.tracker
     tokens = f"in={run.input_tokens or 0} out={run.output_tokens or 0}"
     if run.cache_read_tokens is not None or run.cache_write_tokens is not None:
         tokens += f" cache_r={run.cache_read_tokens or 0}"

@@ -3281,7 +3281,7 @@ The run's usage as every surface shows it, each amount with one lifetime.
 Source: `viewmodel.session.records.BudgetView`.
 
 - `session` (`SessionUsage`): The usage across every execution.
-- `execution` (`ExecutionUsage`): The current accounting lifetime's usage beside its caps.
+- `tracker` (`TrackerUsage`): The current budget tracker's usage beside its caps.
 - `account` (`AccountReading | None`): The latest subscription account reading; None before a plan call runs.
 - `prior_model_tokens` (`TokenBreakdown`): Counts banked when a resume starts a fresh tracker.
 
@@ -3738,11 +3738,11 @@ Source: `viewmodel.session.records.SessionUsage`.
 - `unmetered_tokens` (`int`): Fallback tokens across every execution, including settled descendants.
 - `settled_children` (`tuple[str, ...]`): Child sessions whose spend is durably included in the journal.
 
-### ExecutionUsage
+### TrackerUsage
 
-The current accounting lifetime's usage beside the caps that bound it.
+The current budget tracker's usage beside the caps that bound it.
 
-Source: `viewmodel.session.records.ExecutionUsage`.
+Source: `viewmodel.session.records.TrackerUsage`.
 
 - `input_tokens` (`int | None`): Input tokens; None until a budget row carries the counters.
 - `output_tokens` (`int | None`): Output tokens; None until a budget row carries the counters.
@@ -3759,7 +3759,7 @@ Source: `viewmodel.session.records.ExecutionUsage`.
 - `tokens_fallback_cap` (`int | None`): `[budget].max_tokens_fallback`.
 - `plan_cap` (`float | None`): `[budget].max_plan_points`.
 - `child_model_tokens` (`TokenCounts`): Fresh input and output charged through child settlement.
-- `web_searches` (`int`): Hosted web searches the provider billed on this lifetime's own calls.
+- `web_searches` (`int`): Hosted web searches the provider billed on this tracker's own calls.
 
 ### AccountReading
 

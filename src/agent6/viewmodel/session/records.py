@@ -136,11 +136,11 @@ class VerifyView:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ExecutionUsage:
-    """The current accounting lifetime's usage beside the caps that bound it.
+class TrackerUsage:
+    """The current budget tracker's usage beside the caps that bound it.
 
-    The lifetime is the tracker's: an execution's, or the whole REPL conversation's, which
-    keeps one tracker across its starts. A cap is None until a `budget.update` carries it;
+    A tracker counts from the session's start or its latest resume; an `ask` REPL keeps one
+    across its questions. A cap is None until a `budget.update` carries it;
     a recorded -1 means unlimited and a recorded 0 means refused.
 
     Attributes:
@@ -160,7 +160,7 @@ class ExecutionUsage:
         usd_cap: `[budget].max_usd`.
         tokens_fallback_cap: `[budget].max_tokens_fallback`.
         plan_cap: `[budget].max_plan_points`.
-        web_searches: Hosted web searches the provider billed on this lifetime's own calls.
+        web_searches: Hosted web searches the provider billed on this tracker's own calls.
     """
 
     input_tokens: int | None = None
@@ -235,20 +235,20 @@ class BudgetView:
 
     Attributes:
         session: The usage across every execution.
-        execution: The current accounting lifetime's usage beside its caps.
+        tracker: The current budget tracker's usage beside its caps.
         account: The latest subscription account reading; None before a plan call runs.
         prior_model_tokens: Counts banked when a resume starts a fresh tracker.
     """
 
     session: SessionUsage = dataclasses.field(default_factory=SessionUsage)
-    execution: ExecutionUsage = dataclasses.field(default_factory=ExecutionUsage)
+    tracker: TrackerUsage = dataclasses.field(default_factory=TrackerUsage)
     account: AccountReading | None = None
     prior_model_tokens: token_usage.TokenBreakdown = token_usage.NO_PRIOR_USAGE
 
     @property
     def model_tokens(self) -> token_usage.TokenBreakdown:
         """Return session-wide input and output, counting each tracker once."""
-        current = self.execution
+        current = self.tracker
         return self.prior_model_tokens + token_usage.TokenBreakdown(
             token_usage.TokenCounts(current.input_tokens, current.output_tokens),
             current.child_model_tokens,
@@ -260,7 +260,7 @@ class BudgetView:
 
         A child's spend moves into `session.usd` when it settles, so the figure never steps.
         """
-        return self.session.usd + self.execution.usd_running_children
+        return self.session.usd + self.tracker.usd_running_children
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

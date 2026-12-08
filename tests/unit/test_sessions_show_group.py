@@ -338,7 +338,7 @@ def test_show_usage_and_json_carry_the_plan_points(
     obj = json.loads(capsys.readouterr().out)
     budget_json = obj["budget"]
     assert budget_json["session"]["plan_observed_points"] == 2.5
-    assert budget_json["execution"]["plan_cap"] == 6.0
+    assert budget_json["tracker"]["plan_cap"] == 6.0
     layout.logs_path.write_text(
         "\n".join([lines[0], json.dumps({**budget, "plan_cap": 0.0}), *lines[1:]]) + "\n",
         encoding="utf-8",
