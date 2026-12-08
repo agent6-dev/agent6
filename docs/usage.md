@@ -222,6 +222,19 @@ The status beside the note carries the rest: what a waiting run waits on, the ga
 Every listing orders sessions by last activity, newest first.
 `sessions list --json` carries the counts as `open_findings` and the rendered note as `merge_note` ([the row](formats.md#cli-json)).
 
+## AGENTS.md
+
+- A run puts every `AGENTS.md` from the git root through its working directory in its system prompt, root first.
+  The prompt states the rule: each file applies to its folder and every folder below it, the one nearest the changed file wins a conflict, and the operator's instructions win over all of them.
+- When `read_file`, `list_dir`, `outline`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
+    - The transcript shows `loading packages/api/AGENTS.md` for each file.
+    - A file that does not fit under the tool-result cap is named with its size instead.
+    - A file whose result compaction removed is added again at the next touch of its folder.
+    - A child run starts from its own working directory's chain and keeps its own record.
+    - A `/review` session, an in-loop reviewer and a `--parallel` judge read none this way.
+      A review's rules come from its base tree; a head-side file never changes them ([Code-review rules](#code-review-rules)).
+- The verify and setup commands come from the `AGENTS.md` nearest the working directory that states one; the run's notice and `agent6 check verify` name that file.
+
 ## Verification
 
 The verify command is the success gate.
@@ -419,7 +432,7 @@ These rules apply to the in-loop panel, not to `sessions review` or the worker's
     agent6 config set --repo git.worktree.setup_command '["uv", "sync"]'
     ```
 
-- Unset, a `## Setup command` fenced block in AGENTS.md supplies it; a `--worktree` run and a child read it from the commit the worktree is cut from, not from an uncommitted edit, and print the command and that AGENTS.md gave it.
+- Unset, a `## Setup command` fenced block in the nearest AGENTS.md supplies it ([AGENTS.md](#agentsmd)); a `--worktree` run and a child read it from the commit the worktree is cut from, not from an uncommitted edit, and print the command and the AGENTS.md that gave it.
     - an AGENTS.md that is a symlink is not read there: set `git.worktree.setup_command`
 - The command runs in the run's own sandbox, under the isolation, network and grants of every command of that run; with no route out it has to work offline ([the offline recipe](security.md#4-commands-and-environment)).
 - Machine clones follow the [state setup and failure rules](state-machines.md#agent) and [setup approval policy](security.md#4-commands-and-environment).
