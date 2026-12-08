@@ -863,6 +863,7 @@ Any repository runs it by name: `agent6 machine run <name>`.
     - it prints what each machine can do (its states, budget, tool commands, the variables it asks for, the sandbox keys it sets), then `Installed`
     - a name installed already refuses without `--force`, and one refusal installs nothing
 - `agent6 machine update [name]` installs again from the recorded origin
+    - a password typed into the source URL, and the user of an http(s) URL, serve the install's fetch and are not stored: `update` of such a source reads git's credential helper, or `install --force` takes the URL again
     - a copy edited since install is skipped; `install --force` replaces it
     - it refuses, as install does, an origin where two files declare the name, or where none does and a file does not load
     - an instance started before the update refuses to continue at its next start, since its bundle changed, and names how to archive it

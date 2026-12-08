@@ -128,6 +128,19 @@ def test_install_from_a_folder_reads_it_as_a_repository(tmp_path: pathlib.Path) 
     assert origin is not None and (origin.url, origin.kind) == (str(src.resolve()), "dir")
 
 
+def test_a_machine_s_install_record_stores_the_address_without_a_password() -> None:
+    """A token typed into a machine's source URL reached `.origin.toml` as typed."""
+    staging = installed.root() / ".staging-say"
+    staging.mkdir(parents=True)
+    (staging / installed.FILE).write_text(SAY.format(name="say"), encoding="utf-8")
+    typed = "https://user:s3cret@example.invalid/machines.git"
+    machine_install._publish(staging, "say", url=typed, kind="git", source_sha="")
+    record = (_home("say") / installs.ORIGIN_FILE).read_text(encoding="utf-8")
+    assert "s3cret" not in record
+    origin = installs.read_origin(_home("say"))
+    assert origin is not None and origin.url == "https://example.invalid/machines.git"
+
+
 def _git_repo(folder: pathlib.Path) -> None:
     for argv in (
         ["git", "init", "-q", "-b", "main"],

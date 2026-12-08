@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import subprocess
 import tomllib
+from urllib import parse
 
 from agent6 import errors, paths, portable
 from agent6.vcs.git import policy as git_policy
@@ -27,7 +28,8 @@ class Origin:
     """The install record of one installed folder.
 
     Attributes:
-        url: The source as the operator gave it, or its resolved path for a local one.
+        url: The source as the operator gave it without the credential typed into it,
+            or its resolved path for a local one.
         kind: How the source was read, such as `git` or `dir`.
         source_sha: The cloned commit, or "".
         fetched_at: The install time, UTC.
@@ -41,10 +43,26 @@ class Origin:
     sha256: str
 
 
+def _without_credential(url: str) -> str:
+    """Return a source without its URL's password, and an http(s) URL without its user too.
+
+    A token is typed as either the user or the password of an http(s) URL.
+    """
+    netloc = parse.urlsplit(url).netloc if "://" in url else ""
+    userinfo, at, host = netloc.rpartition("@")
+    if not at:
+        return url
+    http = url.lower().startswith(("http://", "https://"))
+    user = "" if http else userinfo.partition(":")[0]
+    return url.replace(netloc, f"{user}@{host}" if user else host, 1)
+
+
 def write_origin(
     folder: pathlib.Path, *, url: str, kind: str, source_sha: str, sha256: str
 ) -> None:
     """Write the folder's install record, stamped with the current time.
+
+    The record holds the source without a credential typed into it (`_without_credential`).
 
     Args:
         folder: The installed folder.
@@ -55,7 +73,7 @@ def write_origin(
     """
     fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     fields = {
-        "url": url,
+        "url": _without_credential(url),
         "kind": kind,
         "source_sha": source_sha,
         "fetched_at": fetched,
@@ -83,8 +101,11 @@ def read_origin(folder: pathlib.Path) -> Origin | None:
 
 
 def short_source(url: str) -> str:
-    """Return a compact label for a source: no URL scheme or `.git`, `$HOME` as `~`."""
-    url = url.removesuffix(".git")
+    """Return a compact label for a source: no credential, URL scheme or `.git`, `$HOME` as `~`.
+
+    A record written with its credential is labelled without it.
+    """
+    url = _without_credential(url).removesuffix(".git")
     for scheme in ("https://", "http://", "ssh://", "git://"):
         if url.startswith(scheme):
             url = url[len(scheme) :]

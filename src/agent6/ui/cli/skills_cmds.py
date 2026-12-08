@@ -149,7 +149,9 @@ def _refuse_existing(name: str, *, force: bool) -> pathlib.Path:
     target = _installed_dir() / name
     if target.exists() and not force:
         origin = installs.read_origin(target)
-        src = f" (installed from {origin.url})" if origin and origin.url else ""
+        src = ""
+        if origin and origin.url:
+            src = f" (installed from {installs.short_source(origin.url)})"
         raise errors.OperatorError(
             f"skill {name!r} is already installed{src}; use --force to replace"
         )

@@ -996,6 +996,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 
 - An [installed machine](state-machines.md#installed-machines) is operator config, as an installed skill is: you choose the source, `machine install` runs nothing from it, checks the copy and prints what the machine can do
     - its folder is outside every workspace and every default grant, so under `full` and `partial` `sandbox.isolation` no jailed command can change it
+    - its install record stores the source as a skill's does, without a credential typed into the URL ([Skills](#skills))
     - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.fetch_approved_hosts` settings
 - By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing approved hosts
@@ -1162,10 +1163,11 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - A skill is operator-installed config: install only from trusted sources
     - `skills install <url>` is an operator-initiated CLI fetch; what it installs enters the system prompt and tool results verbatim
     - an install copies the skill's folder without any `.git`, whose config holds the remote's address
+    - the install record (`.origin.toml`) stores a URL without its password, and an http(s) URL without its user: a credential typed into the address serves that one fetch
 - Nothing in a skill runs at install or load
     - its scripts run only through the jailed command path, subject to `run_commands`
 - `use_skill` is read-only and path-contained: the skill's own dir through a component-walked descriptor (any symlink hop or `..` inside it refused)
-    - a file or folder inside the skill whose name starts with a dot is refused: the origin record (`.origin.toml`), a `.git`, an `.env`
+    - a file or folder inside the skill whose name starts with a dot is refused: the install record (`.origin.toml`), a `.git`, an `.env`
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it
     - a skill whose `SKILL.md` resolves under one of those paths is not loaded for a run at all: its name, description and text stay out of the prompt's skill index, the `always` injection and `/name`, and the run logs a warning naming it; `agent6 skills list` still shows it
     - skill dirs are not mounted into the jail

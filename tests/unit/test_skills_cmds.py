@@ -528,6 +528,59 @@ def test_an_update_drops_an_installed_git(env: pathlib.Path) -> None:
     assert not stale.exists()
 
 
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("https://user:s3cret@example.invalid/x.git", "https://example.invalid/x.git"),
+        ("https://s3cret@example.invalid/x.git", "https://example.invalid/x.git"),
+        ("HTTP://user:s3@cret@example.invalid:8080/a?b#c", "HTTP://example.invalid:8080/a?b#c"),
+        ("ssh://git:s3cret@example.invalid:2222/x.git", "ssh://git@example.invalid:2222/x.git"),
+        ("ssh://git@example.invalid/x.git", "ssh://git@example.invalid/x.git"),
+        ("git@example.invalid:org/x.git", "git@example.invalid:org/x.git"),
+        ("https://example.invalid/SKILL.md?ref=a@b", "https://example.invalid/SKILL.md?ref=a@b"),
+        ("/srv/skills/a:b@c/SKILL.md", "/srv/skills/a:b@c/SKILL.md"),
+    ],
+)
+def test_the_origin_stores_the_address_without_a_password(
+    env: pathlib.Path, typed: str, stored: str
+) -> None:
+    """A token typed into an install address reached `.origin.toml` as typed."""
+    skill = env / "data" / "agent6" / "skills" / "tokened"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: tokened\ndescription: d\n---\n", encoding="utf-8")
+    cli_skills_cmds._write_origin(skill, url=typed, kind="git", source_sha="")
+    origin = installs.read_origin(skill)
+    assert origin is not None and origin.url == stored
+
+
+@pytest.mark.parametrize(
+    ("stored", "label"),
+    [
+        ("https://user:s3cret@example.invalid/x.git", "example.invalid/x"),
+        ("https://s3cret@example.invalid/x.git", "example.invalid/x"),
+        ("ssh://git:s3cret@example.invalid/x.git", "git@example.invalid/x"),
+        ("git@example.invalid:org/x.git", "git@example.invalid:org/x"),
+    ],
+)
+def test_a_source_label_shows_no_credential(stored: str, label: str) -> None:
+    """A record written with its password showed it in `skills list` and after an install."""
+    assert installs.short_source(stored) == label
+
+
+def test_the_already_installed_refusal_names_the_source_without_its_credential(
+    env: pathlib.Path,
+) -> None:
+    """The refusal printed the address of a record written with its password."""
+    src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
+    assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
+    stored = 'url = "https://user:s3cret@example.invalid/x.git"\nkind = "git"\n'
+    (_installed(env, "tidy") / ".origin.toml").write_text(stored, encoding="utf-8")
+    with pytest.raises(errors.OperatorError) as refused:
+        cli_skills_cmds._cmd_skills_install(str(src), force=False)
+    assert "(installed from example.invalid/x)" in str(refused.value)
+    assert "s3cret" not in str(refused.value)
+
+
 def test_repo_skill_state_honors_the_custom_state_base(
     env: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -611,6 +664,25 @@ def _serve_bytes(body: bytes) -> tuple[str, dict[str, str], server.ThreadingHTTP
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{httpd.server_address[1]}/SKILL.md", seen, httpd
+
+
+def test_an_installed_skill_md_address_keeps_no_password(env: pathlib.Path) -> None:
+    """Install and update both fetch with the typed credential and store the address without it."""
+    url, seen, httpd = _serve_bytes(SKILL_MD.format(name="remote").encode())
+    try:
+        typed = url.replace("http://", "http://user:s3cret@")
+        assert cli_skills_cmds._cmd_skills_install(typed, force=False) == 0
+        assert seen["authorization"].startswith("Basic ")
+        origin_file = _installed(env, "remote") / ".origin.toml"
+        assert "s3cret" not in origin_file.read_text(encoding="utf-8")
+        assert getattr(installs.read_origin(origin_file.parent), "url", None) == url
+        # An origin written with its password loses it at the next update.
+        origin_file.write_text(f'url = "{typed}"\nkind = "skillmd"\n', encoding="utf-8")
+        assert cli_skills_cmds._cmd_skills_update("remote") == 0
+        assert getattr(installs.read_origin(origin_file.parent), "url", None) == url
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_remote_skill_is_capped_while_it_arrives_not_after(
