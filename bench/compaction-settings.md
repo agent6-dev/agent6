@@ -195,8 +195,8 @@ Other settings kept their product defaults (adaptive thresholds, worker summary,
   The five runs that did not pass ended with a text reply after a passing verify instead of `finish_session`.
 - `chars-20000` used 26 to 39% fewer total tokens than the `baseline` run of the same replicate; why it never called `finish_session` is not established.
 - `turns-1` and `operator-only` reread files after the restart in 5 of 6 runs; two `turns-1` runs took 94 and 98 turns.
-- `baseline` kept the whole history: its first worker request matched the request before the restart.
-  This session cannot separate the 80,000-character default from smaller caps.
+- The summary request at the restart used 24,627 input tokens.
+  The first worker request used 24,974 to 25,092 input tokens with the 80,000-character default and 9,653 to 9,707 with the 20,000-character cap.
 
 ## Cold resume with a lookup from an earlier turn
 
