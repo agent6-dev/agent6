@@ -450,10 +450,12 @@ def _run_cli(
 ) -> subprocess.CompletedProcess[str] | str:
     """Return the completed process, or the one-line reason it could not run."""
     try:
+        # A new session has no controlling terminal: the command cannot ask on the front-end's.
         return subprocess.run(
             argv,
             cwd=str(cwd),
             stdin=subprocess.DEVNULL,
+            start_new_session=True,
             capture_output=True,
             text=True,
             timeout=timeout_s,

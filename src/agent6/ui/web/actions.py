@@ -627,7 +627,7 @@ def remove_session(
         Whether the CLI succeeded, and its message; a live run is refused.
     """
     return spawn.run_cli_capture(
-        [*spawn.agent6_argv(config_paths), "sessions", "remove", "--", session_id], cwd
+        [*spawn.agent6_argv(config_paths), "sessions", "remove", "--yes", "--", session_id], cwd
     )
 
 

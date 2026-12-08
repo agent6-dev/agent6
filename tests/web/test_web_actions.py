@@ -4,13 +4,19 @@
 
 from __future__ import annotations
 
+import argparse
+import ast
 import json
+import os
 import pathlib
+import pty
+import re
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
+import agent6
 from agent6 import paths
 from agent6.app import merge, merge_plan
 from agent6.sessions import ipc, layout, process
@@ -18,6 +24,7 @@ from agent6.ui import spawn
 from agent6.ui.cli import parser
 from agent6.ui.web import actions
 from agent6.vcs.git import policy as git_policy
+from tests.unit import test_sessions_remove_confirm as pty_cli
 
 TINY = """
 machine = "tiny"
@@ -194,8 +201,13 @@ def test_a_web_merge_conflict_names_the_branch_a_resume_merges_in(
 
 
 @pytest.mark.parametrize("asks", [False, True])
+@pytest.mark.needs_dev_tty
+@pytest.mark.filterwarnings("ignore:This process.*multi-threaded, use of fork:DeprecationWarning")
 def test_removal_actions_delete_records_through_the_cli(tmp_path: pathlib.Path, asks: bool) -> None:
-    """Web removal invokes the installed CLI without relying on an obsolete verb alias."""
+    """Web removal invokes the installed CLI without relying on an obsolete verb alias.
+
+    On the terminal `agent6 web` ran in, `sessions remove` asked again after the page's confirm.
+    """
     from tests.unit import test_git_history
 
     test_git_history._git(tmp_path, "init", "-q", "-b", "main")
@@ -208,14 +220,111 @@ def test_removal_actions_delete_records_through_the_cli(tmp_path: pathlib.Path, 
         f'{{"type": "session.start", "mode": "{mode}"}}\n'
         '{"type": "session.stop", "reason": "finish_session", "verification": "passed"}\n'
     )
+    said = tmp_path / "said"
 
-    ok, message = (
-        actions.remove_asks(tmp_path) if asks else actions.remove_session(tmp_path, session_id)
-    )
+    pid, master = pty.fork()  # the server, on its own terminal
+    if pid == 0:  # pragma: no cover - child process
+        code = 1
+        try:
+            ok, message = (
+                actions.remove_asks(tmp_path)
+                if asks
+                else actions.remove_session(tmp_path, session_id)
+            )
+            said.write_text(json.dumps([ok, message]))
+            code = 0
+        finally:
+            os._exit(code)
+    try:
+        shown = pty_cli.read_pty(master, b"[y/N]", seconds=60.0)
+        if "[y/N]" in shown:
+            os.write(master, b"n\n")  # unanswered, the question holds the page for 120 s
+        assert pty_cli.reap(pid) == 0
+    finally:
+        os.close(master)
 
+    assert shown == ""
+    ok, message = json.loads(said.read_text())
     assert ok, message
     assert "removed" in message
     assert not session.exists()
+
+
+def _imported_trees(package: pathlib.Path) -> list[ast.Module]:
+    """Return the syntax trees of the package's modules and every agent6 module they import."""
+    src = pathlib.Path(agent6.__file__).parent.parent
+
+    def file_of(name: str) -> pathlib.Path | None:
+        base = src.joinpath(*name.split("."))
+        files = [base.with_suffix(".py"), base / "__init__.py"]
+        return next((path for path in files if path.is_file()), None)
+
+    trees: dict[pathlib.Path, ast.Module] = {}
+    todo = sorted(package.glob("*.py"))
+    while todo:
+        path = todo.pop()
+        if path in trees:
+            continue
+        trees[path] = tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("agent6"):
+                module = node.module or ""
+                for alias in node.names:
+                    found = file_of(f"{module}.{alias.name}") or file_of(module)
+                    todo += [found] if found else []
+    return list(trees.values())
+
+
+def _agent6_commands(tree: ast.Module) -> list[list[str]]:
+    """Return the literal words of every `agent6` argv a module builds."""
+    commands: list[list[str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.List) or not node.elts:
+            continue
+        head = node.elts[0]
+        if isinstance(head, ast.Starred) and "agent6_argv(" in ast.unparse(head.value):
+            values = [element.value for element in node.elts if isinstance(element, ast.Constant)]
+            commands.append([value for value in values if isinstance(value, str)])
+    return commands
+
+
+def _command_options(words: list[str]) -> set[str]:
+    """Return the option strings of the subcommand the leading words name."""
+    found = parser.build_parser()
+    for word in words:
+        subs = [a for a in found._actions if isinstance(a, argparse._SubParsersAction)]
+        if not subs or word not in subs[0].choices:
+            break
+        found = subs[0].choices[word]
+    return set(found._option_string_actions)
+
+
+def test_no_page_action_starts_a_command_that_can_ask_on_the_terminal() -> None:
+    """A page action's command could ask on the terminal `agent6 web` ran in, and wait there.
+
+    Each module the web package imports, directly or through others, that starts the agent6
+    binary runs it in a new session, which has no controlling terminal, with stdin from
+    /dev/null. Every `agent6` command those modules build passes `--yes` where it takes it.
+    """
+    trees = _imported_trees(pathlib.Path(actions.__file__).parent)
+    starts = [
+        node
+        for tree in trees
+        if re.search(r"agent6_(exe|argv)\(", ast.unparse(tree))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func) in {"subprocess.run", "subprocess.Popen"}
+    ]
+    assert starts  # the quick commands, the detached runs and `/btw`
+    for call in starts:
+        given = {keyword.arg: ast.unparse(keyword.value) for keyword in call.keywords}
+        assert given.get("start_new_session") == "True", ast.unparse(call)
+        assert given.get("stdin") == "subprocess.DEVNULL", ast.unparse(call)
+    commands = [words for tree in trees for words in _agent6_commands(tree)]
+    asking = [words for words in commands if "--yes" in _command_options(words)]
+    assert asking, commands  # one takes --yes, so the check below bites
+    for words in asking:
+        assert "--yes" in words, words
 
 
 @pytest.mark.parametrize(

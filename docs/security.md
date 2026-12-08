@@ -1125,6 +1125,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Argv is the agent6 exe plus the question the operator typed, with `--` before it.
 - `ui/spawn.py`: the shared front-end spawn helper.
   Spawns the agent6 CLI detached for run and machine launches (`machine create` and `machine run`) and the fixed child bootstrap (`spawn_child`, which keeps the child's pid), and captures `sessions prune` / `remove` / `review` and `config set` / `unset`.
+  Each command runs in a new session with stdin from `/dev/null`, so it has no controlling terminal and cannot ask a question on the front-end's terminal.
 - `ui/notify.py`: `notify-send` with fixed argv (exe, `--`, two positional data args, no shell) for the device-present notices: a machine's notify, a session that waits or ends.
 - `ui/cli/` helpers:
     - `connect_oauth.py`: the platform's URL opener (`xdg-open`, `open`) for a sign-in URL built from the operator's configuration, with the curated environment; never `$BROWSER`'s command template
