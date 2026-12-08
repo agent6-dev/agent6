@@ -872,6 +872,37 @@ def _child_record(repo: pathlib.Path, sid: str, verification: str) -> pathlib.Pa
     return dest
 
 
+def test_the_compared_event_writes_an_unknown_cost_as_the_table_prints_it(
+    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The table printed `$?` for a candidate with unknown spend; its journal row wrote `$0`."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    origin_state = paths.state_dir(repo)
+    root = _child_record(repo, "root", "not_applicable")
+    _child_record(repo, ONE, "passed")
+    _child_record(repo, TWO, "passed")
+    run = _Run(repo, origin_state)
+    run.usage = {1: None}
+    said: list[str] = []
+    recorder = app_children.build_rank_recorder(
+        repo,
+        origin_state,
+        parent_dir=root,
+        events=event_log.EventSink(root / "logs.jsonl"),
+        reporter=app_reporter.Reporter(out=said.append, err=said.append),
+    )
+    dispatcher = _dispatcher(repo, run, [], recorder=recorder)
+    assert dispatcher.settle(_start(dispatcher, "2"), 2)
+    journaled = [json.loads(line) for line in (root / "logs.jsonl").read_text().splitlines()]
+    (compared,) = [row for row in journaled if row["type"] == "parallel.compared"]
+    assert [(row["session_id"], row["cost"]) for row in compared["ranking"]] == [
+        (TWO, "$0"),
+        (ONE, "$?"),
+    ]
+    (second,) = [line for line in said if line.startswith("  2. ")]
+    assert second.startswith(f"  2. {ONE}  passed  $?  ")
+
+
 @pytest.mark.parametrize("top_gate", ["passed", "failed"])
 def test_the_apps_recorder_stamps_journals_and_prints_a_ranking_the_harness_made(
     repo: pathlib.Path,

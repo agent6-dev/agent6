@@ -953,6 +953,7 @@ def build_rank_recorder(
             group=group,
             reporter=reporter,
         )
+        costs = {brief.session_id: brief.cost for brief in briefs}
         events.emit(
             journal.ParallelCompared(
                 group=group,
@@ -963,7 +964,7 @@ def build_rank_recorder(
                         "session_id": rid,
                         "verify": app_compare.verify_word(rows[rid].verification),
                         "cost_usd": rows[rid].cost_usd,
-                        "cost": rows[rid].usage_cell,
+                        "cost": app_compare.cost_cell(rows[rid], costs.get(rid)),
                     }
                     for rid in outcome.ranking
                 ],

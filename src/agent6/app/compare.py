@@ -159,6 +159,11 @@ def verify_word(verification: kinds.Verification | None) -> str:
     return verification or "unknown"
 
 
+def cost_cell(row: listing.SessionSummary, cost: child_records.Cost | None) -> str:
+    """Return a candidate's cost cell: the listing's, or `$?` when its spend is unknown."""
+    return agent6_budget.format_usd(0.0, partial=True) if cost is None else row.usage_cell
+
+
 def print_ranked_candidates(
     candidates: list[child_records.CandidateBrief],
     outcome: RankOutcome,
@@ -193,12 +198,10 @@ def print_ranked_candidates(
         rid: format.status_label(rows[rid].status, rows[rid].detail) for rid in outcome.ranking
     }
     width = max(len(label) for label in labels.values())
-    unknown = {c.session_id for c in candidates if c.cost is None}
+    costs = {c.session_id: c.cost for c in candidates}
     reporter.out("ranked candidates (best first):")
     for rnk, rid in enumerate(outcome.ranking, start=1):
-        cost = (
-            agent6_budget.format_usd(0.0, partial=True) if rid in unknown else rows[rid].usage_cell
-        )
+        cost = cost_cell(rows[rid], costs.get(rid))
         into = (merged_into or {}).get(rid, "")
         if into:
             merge_note = f"merged into {into}"
