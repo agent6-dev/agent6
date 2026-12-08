@@ -28,7 +28,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
     - `full` `sandbox.isolation`: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` bound read-only into an otherwise empty rootfs, plus a curated `/dev`: the nodes `null`, `zero`, `urandom`, `random` and `full`, a private `/dev/shm`, and a private devpts (`/dev/pts`, `/dev/ptmx`) so a command can allocate a pseudo-terminal that reaches no host terminal
     - `partial` `sandbox.isolation`: Landlock grants `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc` and the `/dev` nodes `null`, `zero`, `urandom`, `random` and `full`
         - `/proc`, the host's `/dev/shm` and the host's `/dev/pts` (the operator's own terminals) are not granted: `ps`, Python `multiprocessing` and pseudo-terminal allocation fail there, and work under `full` `sandbox.isolation`
-    - the operator's tool dirs ([Sandbox](#2-sandbox)) and `sandbox.extra_read_paths` add more; `agent6 check sandbox` prints the resolved set
+    - the operator's tool dirs ([Sandbox](#2-sandbox)), `sandbox.extra_read_paths` and the files of each listed skill that `use_skill` serves ([Skills](#skills)) add more; `agent6 check sandbox` prints the resolved set
     - a child on the host network (`network = "host"`, or any `sandbox.isolation` but `full`) also reads what name resolution and TLS verification need, where the host has them: `/etc/resolv.conf` and the file it points to, `/etc/hosts`, `/etc/nsswitch.conf`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`).
       File permissions still apply: the root-only private keys beside the certificates stay unreadable to a run that is not root
     - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
@@ -199,7 +199,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
 
 **Inside the jail**
 
-- Mounts (`full` `sandbox.isolation`): cwd and a private `/tmp` writable, system paths read-only, `extra_read_paths` / `extra_write_paths`, a persistent `HOME` under `[sandbox].home = "cache"`, and operator tool dirs at their real paths
+- Mounts (`full` `sandbox.isolation`): cwd and a private `/tmp` writable, system paths read-only, `extra_read_paths` / `extra_write_paths`, a persistent `HOME` under `[sandbox].home = "cache"`, operator tool dirs at their real paths, and the files of each listed skill that `use_skill` serves, read-only ([Skills](#skills))
     - every mount keeps the path it has outside
     - the workspace is mounted at its resolved path and the launcher starts the command there: under a workspace named through a symlink, `pwd` prints the resolved path
     - a grant is resolved once, when the run starts, and every jail launch of the run binds that resolved directory at the grant's configured path: `/opt/tool -> /opt/tool-1.2` shows the content of `/opt/tool-1.2` at `/opt/tool`, and a link re-pointed during the run changes nothing.
