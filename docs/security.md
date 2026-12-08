@@ -56,6 +56,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
     - children write inside the jail's mount namespace (`full` `sandbox.isolation`) or the Landlock write grants (`partial`)
     - command-session jobs use supervisor-owned descendant cleanup at every isolation level ([Owned-process cleanup](#owned-process-cleanup))
     - a survivor fails the foreground command or background stop; unconfirmed session cleanup emits `jail.degraded`
+    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
 
 **Does not hold**
 
@@ -68,7 +69,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 - `partial` `sandbox.isolation` confines the content of files and nothing else: a command runs as your user, beside your processes, on your network.
   It can hand work to a daemon of yours (tmux, `systemd --user`, an ssh agent), signal your processes, change the mode and timestamps of files you own, and reach every address this machine reaches.
   Abstract unix sockets are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves them reachable, and the run warns
-    - the environment carries no address for one, and the usual socket paths are fixed.
+    - the environment carries no address for one, but a daemon's socket sits at its usual path.
       A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host, plus `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` set by agent6 (a machine tool also `AGENT6_MACHINE_DATA_DIR`), and the `[git.commit]` name and email as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` when the config sets them.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
     - `full` `sandbox.isolation` does not expose them; under `sandbox.network = "host"` a daemon on an abstract unix socket (an X server) is scoped out on Landlock ABI 6 and reachable below it, warned
