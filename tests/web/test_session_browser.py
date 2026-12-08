@@ -396,8 +396,7 @@ def test_a_run_whose_manifest_cannot_be_read_closes_its_composer_and_says_why(
     expect(refusal).to_have_text(re.compile("^cannot resume: unreadable manifest: "))
     expect(refusal).to_be_visible()
     if damage == "newer":
-        expect(refusal).to_contain_text("newer record (manifest version")
-        expect(refusal).to_contain_text("upgrade agent6")
+        expect(refusal).to_contain_text("newer record: upgrade agent6 (manifest version")
     expect(composer.locator("textarea")).to_be_disabled()
     expect(composer.locator(".pickers")).to_be_hidden()
     expect(composer.locator(".hint")).to_be_hidden()

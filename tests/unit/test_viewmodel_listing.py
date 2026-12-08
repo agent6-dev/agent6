@@ -1988,6 +1988,7 @@ def unreadable_record(session_dir: pathlib.Path, damage: str) -> None:
     if damage == "newer":
         record = json.loads(text)
         record["version"] = sessions_manifest.MANIFEST_VERSION + 1
+        record["agent6_version"] = "99.0.0"
         text = json.dumps(record, indent=2) + "\n"
     else:
         text = text[: len(text) // 2]
@@ -2007,8 +2008,8 @@ def test_a_record_whose_manifest_cannot_be_read_refuses_resume_and_says_why(
     if damage == "newer":
         newer = sessions_manifest.MANIFEST_VERSION + 1
         assert reason == (
-            f"unreadable manifest: newer record (manifest version {newer} >"
-            f" {sessions_manifest.MANIFEST_VERSION}): upgrade agent6"
+            f"unreadable manifest: newer record: upgrade agent6 (manifest version {newer} from"
+            f" agent6 99.0.0; this agent6 reads version {sessions_manifest.MANIFEST_VERSION})"
         )
     assert reason.startswith("unreadable manifest: ")
     assert wire.manifest_header(session, repo=None) == {"unreadable": reason}

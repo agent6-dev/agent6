@@ -1666,6 +1666,7 @@ def test_a_record_a_newer_agent6_wrote_reads_unreadable_with_the_upgrade(
     )
     record = json.loads((d / "manifest.json").read_text())
     record["version"] = sessions_manifest.MANIFEST_VERSION + 1
+    record["agent6_version"] = "99.0.0"
     (d / "manifest.json").write_text(json.dumps(record))
     assert sessions_show._cmd_status("winsome-dawn-YWH5ZS", as_json=True) == 0
     obj = json.loads(capsys.readouterr().out)

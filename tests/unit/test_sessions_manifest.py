@@ -224,6 +224,7 @@ def test_reading_a_newer_manifest_is_refused(tmp_path: pathlib.Path) -> None:
         tmp_path,
         {
             "version": sessions_manifest.MANIFEST_VERSION + 1,
+            "agent6_version": "99.0.0",
             "session_id": "r-1",
             "future_key": {"x": 1},
         },
@@ -231,14 +232,40 @@ def test_reading_a_newer_manifest_is_refused(tmp_path: pathlib.Path) -> None:
     newer = sessions_manifest.MANIFEST_VERSION + 1
     with pytest.raises(
         sessions_manifest.ManifestError,
-        match=f"newer record .manifest version {newer} > {sessions_manifest.MANIFEST_VERSION}.:"
-        " upgrade agent6",
+        match=f"newer record: upgrade agent6 .manifest version {newer} from agent6 99.0.0;"
+        f" this agent6 reads version {sessions_manifest.MANIFEST_VERSION}.",
     ):
         sessions_manifest.read_manifest(tmp_path)
     # Untouched on disk: the newer record keeps its version AND its keys.
     on_disk = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
     assert on_disk["version"] == sessions_manifest.MANIFEST_VERSION + 1
     assert on_disk["future_key"] == {"x": 1}
+
+
+@pytest.mark.parametrize(
+    ("writer", "note"),
+    [
+        (
+            "0.0.44",
+            "older record (manifest version 15 from agent6 0.0.44; this agent6 reads version 0)",
+        ),
+        (
+            "",
+            "record in another format (manifest version 15 from agent6 unknown;"
+            " this agent6 reads version 0)",
+        ),
+    ],
+    ids=["older-agent6", "unknown-agent6"],
+)
+def test_a_manifest_from_before_the_version_reset_reads_older(
+    tmp_path: pathlib.Path, writer: str, note: str
+) -> None:
+    """A version-15 record from agent6 0.0.44 read "newer record: upgrade agent6"."""
+    _write(tmp_path, {"version": 15, "agent6_version": writer, "session_id": "r-1"})
+    with pytest.raises(sessions_manifest.ManifestError) as raised:
+        sessions_manifest.read_manifest(tmp_path)
+    assert str(raised.value) == note
+    assert sessions_manifest.version_mismatch(tmp_path) == note
 
 
 def test_rewriting_an_older_manifest_upgrades_it(

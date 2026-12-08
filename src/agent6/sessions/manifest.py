@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from typing import Literal, cast
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import __version__, kinds
 
 _MODEL_CONFIG = pydantic.ConfigDict(frozen=True, extra="ignore")
 
@@ -419,16 +420,37 @@ def model_git_refusal(manifest: SessionManifest, verb: str) -> str | None:
     )
 
 
-def _newer_note(data: dict[str, object]) -> str | None:
-    """Return the note for a record a newer agent6 wrote, or None."""
+def _release(version: str) -> tuple[int, ...] | None:
+    """Return an agent6 version's leading numbers (`0.0.44` is `(0, 0, 44)`), or None."""
+    match = re.match(r"\d+(?:\.\d+)*", version)
+    return tuple(int(part) for part in match.group().split(".")) if match else None
+
+
+def _mismatch_note(data: dict[str, object]) -> str | None:
+    """Return the note for a manifest version this agent6 does not read, or None.
+
+    Records from before the alpha carry higher numbers than this agent6's, so the number
+    alone cannot tell the direction; the writer's agent6 version decides.
+    """
     version = data.get("version")
-    if isinstance(version, int) and version > MANIFEST_VERSION:
-        return f"newer record (manifest version {version} > {MANIFEST_VERSION}): upgrade agent6"
-    return None
+    if not isinstance(version, int) or version <= MANIFEST_VERSION:
+        return None
+    raw = data.get("agent6_version")
+    writer = raw if isinstance(raw, str) and raw else "unknown"
+    facts = (
+        f"manifest version {version} from agent6 {writer};"
+        f" this agent6 reads version {MANIFEST_VERSION}"
+    )
+    theirs, ours = _release(writer), _release(__version__)
+    if theirs is not None and ours is not None and theirs > ours:
+        return f"newer record: upgrade agent6 ({facts})"
+    if theirs is not None and ours is not None and theirs < ours:
+        return f"older record ({facts})"
+    return f"record in another format ({facts})"
 
 
-def newer_record(session_dir: pathlib.Path) -> str | None:
-    """Return the note for a manifest a newer agent6 wrote; None for any other file.
+def version_mismatch(session_dir: pathlib.Path) -> str | None:
+    """Return the note for a manifest version this agent6 does not read; None for any other file.
 
     A version read only: the status decision asks this on every refresh, and a corrupt
     or missing file is the full reader's business.
@@ -437,13 +459,14 @@ def newer_record(session_dir: pathlib.Path) -> str | None:
         session_dir: The session directory.
 
     Returns:
-        The note naming both versions and the upgrade, or None.
+        The note naming both versions, the writer, and an upgrade when a newer agent6 wrote
+        it, or None.
     """
     try:
         data = json.loads((session_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return _newer_note(data) if isinstance(data, dict) else None
+    return _mismatch_note(data) if isinstance(data, dict) else None
 
 
 def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
@@ -457,7 +480,8 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
 
     Raises:
         ManifestError: The file cannot be read, is not JSON (a truncated file, a torn UTF-8
-            tail), is not a JSON object, was written by a newer agent6, or fails validation.
+            tail), is not a JSON object, carries a version this agent6 does not read, or
+            fails validation.
     """
     path = session_dir / MANIFEST_NAME
     try:
@@ -466,9 +490,9 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
         raise ManifestError(str(exc)) from exc
     if not isinstance(data, dict):
         raise ManifestError("manifest is not a JSON object")
-    if (newer := _newer_note(data)) is not None:
-        # `extra="ignore"` would read a record it cannot interpret as a plain older one.
-        raise ManifestError(newer)
+    if (mismatch := _mismatch_note(data)) is not None:
+        # `extra="ignore"` would read a record it cannot interpret as one it can.
+        raise ManifestError(mismatch)
     try:
         return SessionManifest.model_validate(data)
     except pydantic.ValidationError as exc:

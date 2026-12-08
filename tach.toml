@@ -1024,7 +1024,8 @@ depends_on = ["agent6.paths", "agent6.portable", "agent6.sessions.manifest"]
 path = "agent6.sessions.manifest"
 # The session-mode vocabulary. Keeping a second list here let the two
 # disagree: this module refused a mode the tool surface happily built.
-depends_on = ["agent6.kinds"]
+# `agent6.__version__` tells an older record from a newer one.
+depends_on = ["agent6", "agent6.kinds"]
 
 [[modules]]
 # One authoritative writer per session dir: the worker.lock flock run/resume/fork

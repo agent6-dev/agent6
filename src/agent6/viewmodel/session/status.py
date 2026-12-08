@@ -328,11 +328,11 @@ def status_for_session_dir(
         facts: The event-derived facts from either reader.
 
     Returns:
-        The `(word, detail)` pair; a record a newer agent6 wrote is "unreadable" with
-        the upgrade named, whatever the journal says.
+        The `(word, detail)` pair; a record in a manifest version this agent6 does not read
+        is "unreadable" with the versions named, whatever the journal says.
     """
-    if (newer := sessions_manifest.newer_record(session_dir)) is not None:
-        return "unreadable", format.clip_cell(newer, 60)
+    if (mismatch := sessions_manifest.version_mismatch(session_dir)) is not None:
+        return "unreadable", format.clip_cell(mismatch, 60)
     live = process.worker_is_alive(session_dir)
     if facts.operator_blocked and live:
         # Before session.start too: a run asks about uncommitted changes before it starts, and a

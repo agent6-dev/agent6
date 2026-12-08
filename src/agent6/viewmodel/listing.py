@@ -584,8 +584,8 @@ def finished_needs_new_work(session_dir: pathlib.Path) -> bool:
 def unreadable_reason(session_dir: pathlib.Path, exc: sessions_manifest.ManifestError) -> str:
     """Return why a session whose manifest did not read refuses the actions that need it.
 
-    Resume, fork and merge read it first, so a record a newer agent6 wrote or a broken one
-    refuses each; a manifest not written yet refuses nothing here.
+    Resume, fork and merge read it first, so a record in a manifest version this agent6 does
+    not read, or a broken one, refuses each; a manifest not written yet refuses nothing here.
 
     Args:
         session_dir: The session's state dir.
