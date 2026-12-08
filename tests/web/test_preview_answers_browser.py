@@ -86,3 +86,32 @@ def test_a_saved_answers_file_shows_in_the_tree_at_once(
     sync_api.expect(page.locator(".gf[data-path='plans/tree.answers.json']")).to_be_visible()
     assert json.loads((repo / "plans" / "tree.answers.json").read_text()) == {"t": "1"}
     sync_api.expect(iframe.content_frame.get_by_role("button", name="Send")).to_be_visible()
+
+
+def test_a_send_keeps_what_was_typed_through_cancel_and_save(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """Every Send reloaded the page, so Cancel and Save both wiped what was ticked and typed."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "kept.html").write_text(
+        '<form method="post"><input type="checkbox" name="t" value="1" aria-label="Tick">'
+        '<textarea name="note" aria-label="Note"></textarea><button>Send</button></form>'
+    )
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/kept.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    inside = page.locator(".files-preview iframe").content_frame
+    tick, note = inside.get_by_label("Tick"), inside.get_by_label("Note")
+    tick.check()
+    note.click()
+    note.fill("typed")
+    dialog = page.get_by_role("dialog", name="Save form answers?")
+    for choice in ("Cancel", "Save"):
+        inside.get_by_role("button", name="Send").click()
+        dialog.get_by_role("button", name=choice, exact=True).click()
+        sync_api.expect(dialog).to_be_hidden()
+        sync_api.expect(tick).to_be_checked()
+        sync_api.expect(note).to_have_value("typed")
+    assert json.loads((repo / "kept.answers.json").read_text()) == {"t": "1", "note": "typed"}

@@ -25,7 +25,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
   const frame = el('iframe'); frame.title = 'Preview of ' + path;
   frame.setAttribute('sandbox', ''); frame.referrerPolicy = 'no-referrer';
   host.replaceChildren(note);
-  let key = null, closed = false, timer, opened, previewDialog;
+  let key = null, closed = false, timer, asking, opened, previewDialog;
   const viewState = (scroll = false) => frame.contentWindow?.postMessage({type: 'preview-state', ...(scroll ? {anchor: anchor || ''} : {}),
     theme: ['light', 'dark'].find(name => document.documentElement.classList.contains(name)) || ''}, '*');
   const theme = new MutationObserver(() => viewState());
@@ -53,7 +53,6 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     if (!dialog) return;
     previewDialog = dialog;
     const form = opened.kind === 'html';
-    if (form) dialog.addEventListener('close', () => { if (!closed) frame.src = opened.url; }, {once: true});
     if (proposal) {
       const verb = proposal.digest === null ? 'Create' : 'Replace';
       dialog.appendChild(el('p', null, `${verb} ${proposal.path} (${new Blob([proposal.text]).size} bytes) in the working tree.`));
@@ -80,7 +79,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     };
   };
   const close = () => {
-    closed = true; clearTimeout(timer); frame.remove(); theme.disconnect(); previewDialog?.close();
+    closed = true; clearTimeout(timer); clearTimeout(asking); frame.remove(); theme.disconnect(); previewDialog?.close();
     window.removeEventListener('message', message);
     if (filesState.closePreview === close) { filesState.closePreview = null; filesState.previewScroll = null; }
     if (key) {
@@ -89,6 +88,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     }
   };
   filesState.closePreview = close;
+  const ended = e => { close(); host.replaceChildren(el('p', 'err gf-note', e.message + ' Choose Source, then Preview to reopen.')); };
   // A renewal the server did not answer, or answered with its own failure, is tried again at the
   // next beat; a refusal, or a lease run out since the last renewal, closes the preview.
   let renewed;
@@ -99,12 +99,24 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
       renewed = performance.now();
     } catch (e) {
       if (closed) return;
-      if (e.status < 500 || performance.now() - renewed >= previewLeaseMs) {
-        close(); host.replaceChildren(el('p', 'err gf-note', e.message + ' Choose Source, then Preview to reopen.'));
-        return;
-      }
+      if (e.status < 500 || performance.now() - renewed >= previewLeaseMs) { ended(e); return; }
     }
     if (!closed) timer = setTimeout(renew, previewLeaseMs / 3);
+  };
+  // A Send leaves the page as it is, so its proposal is asked for each second; never while a dialog
+  // is open, since a proposal taken then would have no dialog to show it.
+  const ask = async () => {
+    if (closed) return;
+    if (!document.querySelector('dialog[open]')) {
+      try {
+        const {pending} = await postJSON('/api/files/preview/answers', {key});
+        if (pending && !closed) review('Save form answers?', pending);
+      } catch (e) {
+        if (closed) return;
+        if (e.status < 500) { ended(e); return; }
+      }
+    }
+    if (!closed) asking = setTimeout(ask, 1000);
   };
   try {
     opened = await postJSON('/api/files/preview', {rev, path, ignored, digest});
@@ -120,16 +132,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         anchor = query.get('anchor') || ''; viewState(true); return true;
       };
     } else {
-      if (opened.rev === GIT_WORKTREE) {
-        frame.sandbox.add('allow-forms');
-        frame.onload = async () => {
-          if (closed) return;
-          try {
-            const {pending} = await postJSON('/api/files/preview/answers', {key});
-            if (pending) review('Save form answers?', pending);
-          } catch (e) { if (!closed) toast(e.message, true); }
-        };
-      }
+      if (opened.rev === GIT_WORKTREE) { frame.sandbox.add('allow-forms'); asking = setTimeout(ask, 1000); }
       const run = el('button', null, 'Run scripts');
       note.replaceChildren(el('span', null, 'Scripts are off for this page.'), ' ', run);
       run.onclick = async () => {

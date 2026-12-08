@@ -51,8 +51,8 @@ def test_form_submits_one_proposal_and_cannot_choose_its_destination(
     assert submit(port, url, "x=one", origin="https://elsewhere.test") == 403
     assert submit(port, url, "x=one", mime="application/json") == 415
     assert submit(port, url.replace("choose.v2.html", "other.html"), "x=one") == 403
-    assert submit(port, url, "x=first") == 200
-    assert submit(port, url, "pick=red&pick=green&blank=&path=other.txt") == 200
+    assert submit(port, url, "x=first") == 204
+    assert submit(port, url, "pick=red&pick=green&blank=&path=other.txt") == 204
     answers = folder / "choose.v2.answers.json"
     assert not answers.exists()
     status, result = test_files_preview.api(port, "/answers", key=key)
@@ -69,7 +69,7 @@ def test_form_submits_one_proposal_and_cannot_choose_its_destination(
     answers.write_text("external change")
     assert test_files_edit.request(port, "POST", body=proposal)[0] == 409
     assert answers.read_text() == "external change"
-    assert submit(port, url, "pick=last") == 200
+    assert submit(port, url, "pick=last") == 204
     assert test_files_preview.api(port, "/close", key=key)[0] == 200
     assert test_files_preview.api(port, "/answers", key=key)[0] == 403
     assert submit(port, url, "x=one") == 403
