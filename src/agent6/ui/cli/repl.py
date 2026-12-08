@@ -64,7 +64,7 @@ def build_repl_hook(
     def _prompt_loop(turn: int, sha: str) -> kinds.AutoCommitDirective:
         print(
             f"\n[agent6] turn {turn} committed {sha[:12]}. "
-            f"REPL: {' '.join(c.name for c in _COMMAND_ROWS)}",
+            f"Commands: {' '.join(c.name for c in _COMMAND_ROWS)}",
             file=sys.stderr,
         )
         steer = steer_cell[0] if steer_cell else None

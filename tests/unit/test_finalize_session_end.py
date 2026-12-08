@@ -790,7 +790,7 @@ def test_a_run_that_stopped_with_nothing_committed_gets_no_verify_errand(
 def test_end_banner_adds_the_run_total_across_resume_executions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The tracker's TOTAL line is per-execution; a resumed run's banner states the cumulative spend.
+    # The tracker's total line is per-execution; a resumed run's banner states the cumulative spend.
     layout = _layout(
         tmp_path,
         "r7",

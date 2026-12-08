@@ -100,7 +100,7 @@ def _read_result(task_dir: Path) -> tuple[bool, float, float]:
     """Returns (verify_pass, cost_usd, wall_seconds) from result.json.
 
     For agent6 result.json the cost is buried in `cost_summary` as a string
-    like 'TOTAL: in=... out=... cost~$0.0123'. Parse it out.
+    like 'Total: in=... out=... cost~$0.0123'. Parse it out.
     """
     rp = task_dir / "result.json"
     if not rp.is_file():

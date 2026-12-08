@@ -1768,7 +1768,7 @@ def test_the_editor_gets_each_ending_fact_once(
         )
         reporter = kw["reporter"]
         assert isinstance(reporter, app_reporter.Reporter)
-        reporter.cost("Token + cost summary:\n  TOTAL: in=839 out=253 cost=$0.0028 of $0.0500")
+        reporter.cost("Token + cost summary:\n  Total: in=839 out=253 cost=$0.0028 of $0.0500")
         reporter.out("\nchanges are on agent6/run-x")
         return 0
 

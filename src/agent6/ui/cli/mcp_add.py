@@ -478,7 +478,7 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         for leaf, layer in effective.sources.items()
         if leaf.startswith("mcp.servers.") and layer != "default"
     }
-    state = "enabled" if cfg.mcp.enabled else f"DISABLED ({_enable_command(layers == {'repo'})})"
+    state = "enabled" if cfg.mcp.enabled else f"disabled ({_enable_command(layers == {'repo'})})"
     print(f"MCP is {state}\n")
     for name, srv in sorted(cfg.mcp.servers.items()):
         how = f"connect {srv.url}" if srv.url else f"spawn   {shlex.join(srv.command)}"

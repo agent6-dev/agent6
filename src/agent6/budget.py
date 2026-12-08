@@ -1115,16 +1115,16 @@ class BudgetTracker:
         Attributes:
             route: Each usage line starts with the provider/model route, such as
                 `chatgpt/gpt-6-astra`.
-            in: Fresh input tokens. TOTAL includes the parent and its settled children.
+            in: Fresh input tokens. The total includes the parent and its settled children.
             out: Output tokens over the same calls as `in`.
             cache_r: Cache-read tokens for the route.
             cache_w: Cache-write tokens for the route.
             calls: Calls recorded for the route.
             searches: Hosted web searches billed on the route; printed when above zero.
             cost: USD spend, reported or estimated from that route's prices.
-                The TOTAL includes the observed decline in account credits.
+                The total includes the observed decline in account credits.
                 `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls
-                or search fees; a TOTAL of unpriced calls over nothing priced is `$?`.
+                or search fees; a total of unpriced calls over nothing priced is `$?`.
             of: The USD cap when a route is USD-metered; `unlimited` means no cap.
             unmetered: Tokens counted against the fallback cap, followed by that cap.
             plan: One plan usage line per provider, with its binding window's used percent,

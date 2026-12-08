@@ -183,7 +183,7 @@ def test_format_summary_renders_known_and_unknown_prices() -> None:
     assert "$0.0045" in summary  # the PRICED path rendered a real figure
     assert "totally-fake-model" in summary
     assert "$? (unknown price)" in summary
-    assert "TOTAL:" in summary
+    assert "Total:" in summary
 
 
 def test_format_summary_names_no_ceiling_before_any_call() -> None:
@@ -193,7 +193,7 @@ def test_format_summary_names_no_ceiling_before_any_call() -> None:
     made calls names no dollar ceiling.
     """
     t = budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
-    assert "  TOTAL: in=0 out=0 cost=$0\n" in t.format_summary() + "\n"
+    assert "  Total: in=0 out=0 cost=$0\n" in t.format_summary() + "\n"
 
 
 def test_format_summary_marks_exhausted() -> None:
@@ -665,7 +665,7 @@ def test_an_all_unpriced_run_does_not_claim_a_usd_ceiling() -> None:
         cost_usd=None,
     )
 
-    total = next(ln for ln in t.format_summary().splitlines() if "TOTAL" in ln)
+    total = next(ln for ln in t.format_summary().splitlines() if "Total:" in ln)
 
     assert "of $" not in total, total
     assert "cost~$? " in total

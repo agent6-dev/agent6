@@ -392,7 +392,7 @@ def test_a_priced_route_with_a_usage_less_answer_names_unpriced_calls() -> None:
     )
     bt.record_unreported(route)
 
-    total = next(ln for ln in bt.format_summary().splitlines() if "TOTAL" in ln)
+    total = next(ln for ln in bt.format_summary().splitlines() if "Total:" in ln)
 
     assert total.endswith("cost~$0.03+ of unlimited (some calls unpriced; figure is a lower bound)")
 

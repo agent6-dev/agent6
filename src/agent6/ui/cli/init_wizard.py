@@ -234,7 +234,7 @@ def _setup_verify_command(
         )
         return
     shown = shlex.join(inferred.argv)
-    warn = " (OVERRIDES the current value)" if already else ""
+    warn = " (replaces the current value)" if already else ""
     if not ask(f"  Set harness.verify.command to `{shown}` (from {inferred.source}){warn}?", True):
         print("  skipped harness.verify.command.")
         return

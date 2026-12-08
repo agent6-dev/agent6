@@ -203,9 +203,9 @@ wall_s=$(awk -v s="$start_ns" -v e="$end_ns" 'BEGIN{printf "%.1f", (e-s)/1e9}')
 combined="$LOGDIR/agent6.stdout $LOGDIR/agent6.stderr"
 cost=$(cat $combined 2>/dev/null | grep -oE 'cost~\$[0-9.]+' | tail -1 | tr -d '$' | sed 's/cost~//' || true)
 [ -z "$cost" ] && cost=0
-in_tok=$(cat $combined 2>/dev/null | grep -oE 'TOTAL: in=[0-9]+' | tail -1 | sed 's/TOTAL: in=//' || true)
+in_tok=$(cat $combined 2>/dev/null | grep -oE 'Total: in=[0-9]+' | tail -1 | sed 's/Total: in=//' || true)
 [ -z "$in_tok" ] && in_tok=0
-out_tok=$(cat $combined 2>/dev/null | grep -oE 'TOTAL: in=[0-9]+ out=[0-9]+' | tail -1 | sed 's/.*out=//' || true)
+out_tok=$(cat $combined 2>/dev/null | grep -oE 'Total: in=[0-9]+ out=[0-9]+' | tail -1 | sed 's/.*out=//' || true)
 [ -z "$out_tok" ] && out_tok=0
 
 # branch_per_run puts the work on the agent6 run branch; HEAD stays at

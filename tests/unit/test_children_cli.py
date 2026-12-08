@@ -601,7 +601,7 @@ def test_a_reviewer_ranks_real_attempts_under_both_git_settings(
     for surface in (out.err + out.out, capsys.readouterr().out):
         assert f"Parent: in={9 * parent_calls} out={3 * parent_calls}" in surface
         assert f"Children: in={9 * child_calls} out={3 * child_calls}" in surface
-        assert f"TOTAL: in={9 * len(seen)} out={3 * len(seen)}" in surface
+        assert f"Total: in={9 * len(seen)} out={3 * len(seen)}" in surface
     assert f"cost=${0.01 * len(seen):.2f}" in out.err + out.out
     # The second attempt wins; only agent6-owned git merges it.
     task, judges = (

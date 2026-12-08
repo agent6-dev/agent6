@@ -129,7 +129,7 @@ def test_commit_prompt_advertises_its_registered_commands(
     repl.build_repl_hook(tmp_path, _budget())(1, "abc")
     output = capsys.readouterr().err
     rows = directive.commands_for("run -i")
-    assert output.split("REPL: ")[1].splitlines()[0].split() == [c.name for c in rows]
+    assert output.split("Commands: ")[1].splitlines()[0].split() == [c.name for c in rows]
     assert [line.split()[0] for line in output.splitlines() if line.lstrip().startswith("/")] == [
         c.name for c in rows
     ]

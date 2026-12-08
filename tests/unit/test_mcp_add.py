@@ -178,7 +178,7 @@ def test_the_enable_hint_names_the_config_the_entry_went_to(
     assert "written to the repo config" in out
     assert "agent6 config set --repo mcp.enabled true" in out
     assert cli_mcp_add.cmd_mcp_list() == 0
-    assert "DISABLED (agent6 config set --repo mcp.enabled true)" in capsys.readouterr().out
+    assert "disabled (agent6 config set --repo mcp.enabled true)" in capsys.readouterr().out
 
 
 def test_a_second_add_under_the_same_name_says_it_replaces(
@@ -382,7 +382,7 @@ def test_the_listing_says_how_each_server_is_reached(
     assert "spawn   x -y" in out
     assert "connect https://h/mcp" in out
     assert "token from $T" in out
-    assert "DISABLED (agent6 config set mcp.enabled true)" in out, (
+    assert "disabled (agent6 config set mcp.enabled true)" in out, (
         "mcp.enabled is off by default and that is worth saying; the servers are global"
     )
 

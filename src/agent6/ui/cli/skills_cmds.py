@@ -591,7 +591,7 @@ def _cmd_skills_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
 
     if cfg is not None and not cfg.skills.enabled:
         # With the master switch off a run has none of this: the index is empty, use_skill absent.
-        print(common.sgr("skills are DISABLED (agent6 config set skills.enabled true)", "1"))
+        print(common.sgr("skills are disabled (agent6 config set skills.enabled true)", "1"))
         print("installed, but no run loads any of them:\n")
 
     states = [state.get(s.name, "enabled") for s in skills]

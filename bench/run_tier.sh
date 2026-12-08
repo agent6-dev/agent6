@@ -81,7 +81,7 @@ run_task() {
   local verify=$?
   set -e
 
-  local cost_line; cost_line=$(grep -E '^\s*TOTAL: in=' "$log" | tail -1 || echo "")
+  local cost_line; cost_line=$(grep -E '^\s*Total: in=' "$log" | tail -1 || echo "")
   local commits; commits=$( cd "$dir" && git rev-list --count HEAD)
   local diff_lines; diff_lines=$( cd "$dir" && git diff --shortstat HEAD~$((commits-1)) HEAD 2>/dev/null | tail -1 || echo "")
   local test_modified="false"

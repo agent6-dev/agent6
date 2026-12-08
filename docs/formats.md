@@ -1594,13 +1594,13 @@ The run-end block also prints session-wide worker cache use from `CacheUsage`, s
 Source: `budget.BudgetTracker.format_summary`.
 
 - `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
-- `in` (`text`): Fresh input tokens. TOTAL includes the parent and its settled children.
+- `in` (`text`): Fresh input tokens. The total includes the parent and its settled children.
 - `out` (`text`): Output tokens over the same calls as `in`.
 - `cache_r` (`text`): Cache-read tokens for the route.
 - `cache_w` (`text`): Cache-write tokens for the route.
 - `calls` (`text`): Calls recorded for the route.
 - `searches` (`text`): Hosted web searches billed on the route; printed when above zero.
-- `cost` (`text`): USD spend, reported or estimated from that route's prices. The TOTAL includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls or search fees; a TOTAL of unpriced calls over nothing priced is `$?`.
+- `cost` (`text`): USD spend, reported or estimated from that route's prices. The total includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls or search fees; a total of unpriced calls over nothing priced is `$?`.
 - `of` (`text`): The USD cap when a route is USD-metered; `unlimited` means no cap.
 - `unmetered` (`text`): Tokens counted against the fallback cap, followed by that cap.
 - `plan` (`text`): One plan usage line per provider, with its binding window's used percent, observed window movement in points, optional cap, reset time and credit balance. Account-wide movement includes other consumers.

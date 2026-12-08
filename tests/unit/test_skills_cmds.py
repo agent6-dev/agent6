@@ -456,7 +456,7 @@ class TestSkillsTaskPrefix:
         # installed, and the listing beside it says exactly that.
         assert "skills are disabled" in err and "skills.enabled true" in err
         assert cli_skills_cmds._cmd_skills_list() == 0
-        assert "skills are DISABLED" in capsys.readouterr().out
+        assert "skills are disabled" in capsys.readouterr().out
 
 
 class TestAtomicMultiInstall:

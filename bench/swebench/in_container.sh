@@ -269,7 +269,7 @@ if [ -d "$STATE_DIR" ]; then
 fi
 
 # True per-run cost: sum the provider's billed `cost` from every transcript.
-# The run.log TOTAL line is absent when the run times out, which undercounted
+# The run.log total line is absent when the run times out, which undercounted
 # a 50-instance sweep by ~$3.7; this number survives regardless of how the
 # run ended.
 AGENT6_PY=$(head -n 1 "$(command -v agent6)")

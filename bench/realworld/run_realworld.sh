@@ -345,9 +345,9 @@ PY
   # summary format is allowed to drift; the numbers just fall back to 0.
   cost=$( { cat $combined 2>/dev/null | grep -oE 'cost[~=]\$[0-9.]+' | tail -1 | sed 's/cost[~=]\$//'; } || true)
   [[ "$cost" =~ ^[0-9]+(\.[0-9]+)?$ ]] || cost=0
-  in_tok=$( { cat $combined 2>/dev/null | grep -oE 'TOTAL: in=[0-9]+' | tail -1 | sed 's/TOTAL: in=//'; } || true)
+  in_tok=$( { cat $combined 2>/dev/null | grep -oE 'Total: in=[0-9]+' | tail -1 | sed 's/Total: in=//'; } || true)
   [[ "$in_tok" =~ ^[0-9]+$ ]] || in_tok=0
-  out_tok=$( { cat $combined 2>/dev/null | grep -oE 'TOTAL: in=[0-9]+ out=[0-9]+' | tail -1 | sed 's/.* out=//'; } || true)
+  out_tok=$( { cat $combined 2>/dev/null | grep -oE 'Total: in=[0-9]+ out=[0-9]+' | tail -1 | sed 's/.* out=//'; } || true)
   [[ "$out_tok" =~ ^[0-9]+$ ]] || out_tok=0
 
   # The session's end reason separates provider failures from agent failures.

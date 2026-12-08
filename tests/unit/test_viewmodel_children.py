@@ -581,7 +581,7 @@ def test_receipt_distinguishes_legacy_child_usage_from_zero(tmp_path: pathlib.Pa
     text = receipt.render(receipt.read_receipt(parent, tmp_path))
     assert "Parent: in=0 out=0" in text
     assert "Children: in=unreported out=unreported" in text
-    assert "TOTAL: in=unreported out=unreported" in text
+    assert "Total: in=unreported out=unreported" in text
 
 
 def test_receipt_keeps_settlements_without_the_roster_across_resume(tmp_path: pathlib.Path) -> None:
@@ -607,7 +607,7 @@ def test_receipt_keeps_settlements_without_the_roster_across_resume(tmp_path: pa
     text = receipt.render(receipt.read_receipt(parent, tmp_path))
     assert "Parent: in=18 out=6" in text
     assert "Children: in=27 out=9" in text
-    assert "TOTAL: in=45 out=15" in text
+    assert "Total: in=45 out=15" in text
 
 
 def test_the_parent_header_reads_a_live_tool_and_usage_from_the_child(

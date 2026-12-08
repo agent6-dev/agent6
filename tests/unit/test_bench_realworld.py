@@ -41,7 +41,7 @@ if args[0] == 'run':
     print('[agent6] session id: stub-1', file=sys.stderr, flush=True)
     sign = os.environ.get('STUB_COST_SIGN', '=')
     partial = '+' if sign == '~' else ''
-    print(f'TOTAL: in=10 out=5 cost{sign}$0.4200{partial} of $1.00', flush=True)
+    print(f'Total: in=10 out=5 cost{sign}$0.4200{partial} of $1.00', flush=True)
     if os.environ.get('STUB_PASS') == '1':
         Path('value.txt').write_text('restored\\n')
     time.sleep(float(os.environ.get('STUB_SLEEP', '0')))
@@ -126,7 +126,7 @@ def _run_bench(repo: pathlib.Path) -> BenchResult:
 def test_cost_summary_accepts_exact_and_estimated_spend(
     bench_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sign: str
 ) -> None:
-    """A priced TOTAL with cost=$ must not silently become zero spend."""
+    """A priced total with cost=$ must not silently become zero spend."""
     monkeypatch.setenv("STUB_COST_SIGN", sign)
     result = _run_bench(bench_repo)
     assert result.row["cost_usd"] == 0.42

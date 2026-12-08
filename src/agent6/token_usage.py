@@ -87,7 +87,7 @@ class TokenBreakdown:
         return (
             f"Parent: {self.parent.label()}",
             f"Children: {self.children.label()} ({settled})",
-            f"TOTAL: {self.total.label()}",
+            f"Total: {self.total.label()}",
         )
 
 
