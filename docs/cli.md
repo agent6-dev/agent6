@@ -122,7 +122,7 @@ For [`@` path completion](usage.md#path-completion), use the TUI or web composer
   Up recalls past messages and Ctrl-R searches them.
   A steer from another surface answers the open prompt.
 - `/detach` hands the run to the background after its current turn (`agent6 attach` reattaches); Ctrl-Z prints the run's state and never suspends it
-- `/exit` leaves the run resumable; `/stop`, or Ctrl-C at the pause prompt, stops it now, as `agent6 stop ID` does
+- `/exit` and `/stop` leave the run resumable; `/stop`, or Ctrl-C at the pause prompt, stops it now, as `agent6 stop ID` does
 - `run -i` prompts after every commit.
   Enter continues the run.
   A [`/parallel` line](usage.md#parallel-directive) previews first.
