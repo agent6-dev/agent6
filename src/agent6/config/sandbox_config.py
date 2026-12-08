@@ -553,7 +553,8 @@ class MCPServerEntry(pydantic.BaseModel):
         default=60.0,
         description=(
             "Seconds one `tools/call` may take before it fails; a spawned server is restarted "
-            "after a timeout."
+            "after a timeout. A call starts at most one replacement. If the server exited or "
+            "its replacement timed out, the next call restarts it."
         ),
     )
     http_trust_env: bool = pydantic.Field(

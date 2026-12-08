@@ -622,10 +622,11 @@ class _MCPServer:
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[MCPToolDescriptor, ...] = ()
     _skipped: tuple[MCPToolSkip, ...] = ()
-    # Bumped under `_restart_lock` by the caller whose timed-out call replaces the process: a
-    # request in flight under another caller ends as MCPRestarted the moment it changes.
+    # Bumped under `_restart_lock` by the caller that replaces the process: a request in flight
+    # under another caller ends as MCPRestarted the moment it changes.
     _generation: int = 0
     _restart_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    _needs_start: bool = False  # a failed or deferred restart, not an explicit close
     # Releases the keeper thread a restart spawned the process from; set by `close`.
     _keeper_release: threading.Event | None = None
 
@@ -932,7 +933,7 @@ class _MCPServer:
         return self._skipped
 
     def call_tool(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Call one advertised tool, restarting a stdio server that times out.
+        """Call one advertised tool, starting a replacement if the server exited.
 
         Args:
             qualified_name: The name the model called; one outside the registered set is
@@ -947,63 +948,82 @@ class _MCPServer:
                 out, the tool reported an error, or the server was restarted under the call
                 twice.
         """
+
+        def advertised_name() -> str:
+            for tool in self._tools:
+                if tool.qualified_name == qualified_name:
+                    return tool.tool_name
+            raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
+
         # Once more when another caller's timeout replaced the server under this call.
+        started = False
         for _ in range(2):
             with self._restart_lock:
-                # Each attempt: a restart's new listing may give this model name to another tool.
-                tool_name = next(
-                    (d.tool_name for d in self._tools if d.qualified_name == qualified_name), ""
-                )
-                if not tool_name:
-                    raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
+                tool_name = advertised_name()
+                if self._needs_start or (
+                    self._proc is not None and self._proc.popen.poll() is not None
+                ):
+                    if started:
+                        raise MCPError(f"server {self.name!r} is not running")
+                    status = self._restart(self._generation)
+                    if self._needs_start:
+                        raise MCPError(f"server {self.name!r}: {status}")
+                    started = True
+                    tool_name = advertised_name()  # the replacement may list a different tool
                 if self._proc is None and self.http is None:
                     raise MCPError(f"server {self.name!r} is not running")
                 generation = self._generation
             try:
                 return self._call(tool_name, arguments)
             except MCPTimeoutError as exc:
-                raise MCPError(f"{exc}; {self._restart(generation)}") from exc
+                with self._restart_lock:
+                    status = self._restart(generation, defer=started)
+                raise MCPError(f"{exc}; {status}") from exc
             except MCPRestarted:
                 continue
         raise MCPError(f"server {self.name!r} was restarted under tools/call twice; giving up")
 
-    def _restart(self, generation: int) -> str:
-        """Replace the process after a timed-out call, once per generation.
+    def _restart(self, generation: int, *, defer: bool = False) -> str:
+        """Replace the process once per generation, under the caller's restart lock.
 
         A stdio server still busy with the call it never answered cannot take the next one.
 
         Args:
             generation: The generation the timed-out call ran under; a later one means another
                 call already restarted the server.
+            defer: This call already started one replacement; leave the next start to the next call.
 
         Returns:
             What happened, for the call's error.
         """
-        with self._restart_lock:
-            if self._generation != generation:
-                return "the server was already restarted by another call"
-            self._generation += 1
-            self.close()
-            # PDEATHSIG ties a child to the thread that forked it, and this caller may be a
-            # pool worker about to end: the spawn runs on a keeper thread that outlives it.
-            release = threading.Event()
-            spawned = threading.Event()
-            failure: list[MCPError] = []
+        if self._generation != generation:
+            return "the server was already restarted by another call"
+        self._generation += 1
+        self.close()
+        if defer:
+            self._needs_start = True
+            return "restart deferred until the next call"
+        # PDEATHSIG ties a child to the thread that forked it, and this caller may be a
+        # pool worker about to end: the spawn runs on a keeper thread that outlives it.
+        release = threading.Event()
+        spawned = threading.Event()
+        failure: list[MCPError] = []
 
-            def keep() -> None:
-                try:
-                    self.start()
-                except MCPError as exc:
-                    failure.append(exc)
-                spawned.set()
-                release.wait()
+        def keep() -> None:
+            try:
+                self.start()
+            except MCPError as exc:
+                failure.append(exc)
+            spawned.set()
+            release.wait()
 
-            self._keeper_release = release
-            threading.Thread(target=keep, name=f"mcp-keeper[{self.name}]", daemon=True).start()
-            spawned.wait()
-            if failure:
-                return f"restarting it failed ({failure[0]})"
-            return "the server was restarted"
+        self._keeper_release = release
+        threading.Thread(target=keep, name=f"mcp-keeper[{self.name}]", daemon=True).start()
+        spawned.wait()
+        if failure:
+            self._needs_start = True
+            return f"restarting it failed ({failure[0]})"
+        return "the server was restarted"
 
     def _call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Send one tools/call.
@@ -1090,6 +1110,7 @@ class _MCPServer:
         Returns:
             The pids the escapee sweep of this and every earlier close could not kill.
         """
+        self._needs_start = False
         if self._keeper_release is not None:
             self._keeper_release.set()
             self._keeper_release = None

@@ -418,6 +418,84 @@ def test_a_broken_stdin_carries_the_servers_own_words() -> None:
         srv.close()
 
 
+# The failing replacement is pinned: under `auto`, a server that exits during the probe is spawned
+# once more for `initialize`, so that start spawns twice.
+@pytest.mark.parametrize(
+    ("replacement", "pin"),
+    [
+        ("answers", "auto"),
+        ("answers", "2025-11-25"),
+        ("fails", "2025-11-25"),
+        ("times_out", "auto"),
+    ],
+)
+def test_a_call_starts_an_exited_server_once(
+    tmp_path: pathlib.Path, replacement: str, pin: str
+) -> None:
+    """Even a bad replacement gets only one start in a call; the next call may try again.
+
+    A replacement negotiates as the first start did: `auto` probes again, a pin stays pinned.
+    """
+    starts = tmp_path / "starts"
+    methods = tmp_path / "methods"
+    script = textwrap.dedent(f"""
+        import json, pathlib, sys
+        path = pathlib.Path({str(starts)!r})
+        n = int(path.read_text()) + 1 if path.exists() else 1
+        path.write_text(str(n))
+        if n == 2 and {replacement!r} == "fails":
+            sys.exit("cannot open the database")
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg:
+                continue
+            with open({str(methods)!r}, "a") as log:
+                log.write(f"{{n}} {{msg['method']}}\\n")
+            if msg["method"] == "initialize":
+                result = {{"protocolVersion": msg["params"]["protocolVersion"]}}
+            elif msg["method"] == "tools/list":
+                result = {{"tools": [{{"name": "read"}}]}}
+            elif msg["method"] != "tools/call":
+                error = {{"code": -32601, "message": "Method not found"}}
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}))
+                sys.stdout.flush()
+                continue
+            elif n == 2 and {replacement!r} == "times_out":
+                continue
+            else:
+                result = {{"content": [{{"type": "text", "text": str(n)}}]}}
+            reply = {{"jsonrpc": "2.0", "id": msg["id"], "result": result}}
+            print(json.dumps(reply), flush=True)
+            if n == 1 and msg["method"] == "tools/call":
+                break
+        """)
+    srv = tools_mcp_client._MCPServer(
+        "s", (sys.executable, "-c", script), 5, 0.5, version_setting=pin
+    )
+    srv.start()
+    try:
+        name = "mcp__s__read"
+        assert srv.call_tool(name, {})["content"][0]["text"] == "1"
+        assert srv._proc is not None
+        srv._proc.popen.wait(timeout=5)
+        if replacement == "answers":
+            assert srv.call_tool(name, {})["content"][0]["text"] == "2"
+        else:
+            why = "cannot open the database" if replacement == "fails" else "timed out"
+            with pytest.raises(tools_mcp_client.MCPError, match=why):
+                srv.call_tool(name, {})
+            assert starts.read_text() == "2"
+            assert srv.call_tool(name, {})["content"][0]["text"] == "3"
+    finally:
+        srv.close()
+    firsts: dict[str, str] = {}
+    for line in methods.read_text().splitlines():
+        start, method = line.split()
+        firsts.setdefault(start, method)
+    assert len(firsts) > 1
+    assert set(firsts.values()) == {"server/discover" if pin == "auto" else "initialize"}
+
+
 def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
     """A timed-out call restarts the server before the next call.
 
