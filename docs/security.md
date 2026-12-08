@@ -207,6 +207,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
     - a grant that contains the workspace is mounted under it: the workspace stays writable under a read grant
     - a grant the launcher cannot bind fails the launch, and the error names the grant, the step and the OS error (`write grant /srv: remount of submount cache: EPERM`); a read-only mount inside a write grant is such a case
     - a grant on `/` or on `/dev` fails the launch by name: `/` would replace the jail's own root, and `/dev` would cover the jail's device nodes (name a device in `extra_device_paths`)
+    - a workspace or write grant of `/` refuses at `full` and `partial` `sandbox.isolation`, in the policy builder and again in the launcher: under `partial` it would make every folder of the host writable
     - a grant whose path an earlier grant already shows (a file listed twice, a file inside a granted directory) is bound over it.
       Where the earlier grant shows a symlink at that path, nothing is mounted through the link: a read grant leaves the link as it is, and a write grant fails the launch by name
     - a grant that is the home directory or a directory above it lets the run's commands and file tools reach the credentials other tools keep there (`~/.ssh`, `~/.aws`, another agent's login).

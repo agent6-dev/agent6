@@ -56,10 +56,14 @@ def _launch_errors(policy: kinds.JailPolicy) -> tuple[str, str]:
     return str(one_shot.value), str(served.value)
 
 
-@pytest.mark.parametrize("write", [False, True], ids=["read", "write"])
 @pytest.mark.parametrize(
-    ("grant", "why"),
-    [("/", "the root directory cannot be granted"), ("/dev", "/dev cannot be granted")],
+    ("grant", "write", "why"),
+    [
+        ("/", False, "the root directory cannot be granted"),
+        ("/dev", False, "/dev cannot be granted"),
+        ("/dev", True, "/dev cannot be granted"),
+    ],
+    ids=["root-read", "dev-read", "dev-write"],
 )
 @pytest.mark.needs_namespaces
 def test_a_grant_on_the_root_or_on_dev_fails_the_launch_by_name(
@@ -69,6 +73,7 @@ def test_a_grant_on_the_root_or_on_dev_fails_the_launch_by_name(
 
     The root failed a later mount with a bare errno ("Read-only file system", "Operation not
     permitted"), and `/dev` bound, after which every command exited 127.
+    A write grant of `/` refuses before the mounts (`test_jail_whole_filesystem.py`).
     """
     kind = "write" if write else "read"
     for error in _launch_errors(_granted(tmp_path, pathlib.Path(grant), write=write)):

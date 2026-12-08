@@ -483,10 +483,15 @@ def jail_policy(
         The policy.
 
     Raises:
-        JailUnavailableError: The persistent HOME is refused or cannot be created, or the
-            worktree's `.git` pointer names anything but the recorded git dir (a rewritten
-            pointer grants nothing).
+        JailUnavailableError: The workspace or a write grant is `/` under a jail, the
+            persistent HOME is refused or cannot be created, or the worktree's `.git` pointer
+            names anything but the recorded git dir (a rewritten pointer grants nothing).
     """
+    if grants is None:
+        grants = resolve_grants(config, root)
+    _refuse_whole_filesystem(
+        isolation, root, (*(path for path, _real in grants.write), *extra_rw_paths)
+    )
     network = target_policy.resolve_network(config, isolation, override=network)
     protect_paths: list[pathlib.Path] = []
     # A writable `.git` lets a jailed command plant a clean filter that the auto-commit runs on
@@ -543,8 +548,6 @@ def jail_policy(
                 " a rewritten pointer grants nothing. Restore the pointer, or fork again."
             )
         git_dir = worktree_git_dir
-    if grants is None:
-        grants = resolve_grants(config, root)
     return kinds.JailPolicy(
         cwd=root,
         argv=argv,
@@ -574,6 +577,35 @@ def jail_policy(
         memory_limit_mib=config.sandbox.memory_limit_mib,
         **policy_kwargs,
     )
+
+
+def _refuse_whole_filesystem(
+    isolation: kinds.IsolationLevel, root: pathlib.Path, writes: tuple[pathlib.Path, ...]
+) -> None:
+    """Refuse a jail whose workspace or a write grant is `/`, as the launcher does after it.
+
+    Under `partial` such a jail makes every folder of the host writable.
+
+    Args:
+        isolation: The resolved isolation level; `none` is no jail.
+        root: The workspace.
+        writes: The write grants.
+
+    Raises:
+        JailUnavailableError: The workspace or a write grant resolves to `/` under a jail.
+    """
+    if isolation == "none":
+        return
+    whole = pathlib.Path("/")
+    if root.resolve() == whole:
+        raise jail.JailUnavailableError(
+            f"workspace {root} is the whole filesystem; a jail needs a folder below it"
+        )
+    for path in writes:
+        if path.resolve() == whole:
+            raise jail.JailUnavailableError(
+                f"write grant {path} is the whole filesystem; grant the folders a command writes"
+            )
 
 
 # The local jail levels, weakest first.

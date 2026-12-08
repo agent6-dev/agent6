@@ -10,6 +10,7 @@ import pytest
 
 from agent6 import kinds, path_safety
 from agent6.config import model as config_model
+from agent6.sandbox import jail
 from agent6.tools import policy
 
 
@@ -61,6 +62,33 @@ def test_a_host_network_file_is_listed_once(monkeypatch: pytest.MonkeyPatch) -> 
     real = pathlib.Path("/etc/hosts")
     monkeypatch.setattr(policy, "_HOST_NETWORK_FILES", (str(real),))
     assert policy.host_network_reads() == ((real,) if real.exists() else ())
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_a_workspace_or_write_grant_of_root_is_refused(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A jail on `/` let a `partial` command write every folder of the host.
+
+    The workspace, a configured write grant and a caller's grant through a link to `/` refuse.
+    """
+
+    def refusal(
+        root: pathlib.Path,
+        cfg: config_model.Config,
+        extra: tuple[pathlib.Path, ...] = (),
+    ) -> str:
+        with pytest.raises(jail.JailUnavailableError, match="is the whole filesystem") as info:
+            policy.jail_policy(root, cfg, isolation, ("true",), extra_rw_paths=extra)
+        return str(info.value)
+
+    link = tmp_path / "everything"
+    link.symlink_to("/", target_is_directory=True)
+    plain = config_model.Config()
+    granted = config_model.Config.model_validate({"sandbox": {"extra_write_paths": ["/"]}})
+    assert refusal(pathlib.Path("/"), plain).startswith("workspace / ")
+    assert refusal(tmp_path, granted).startswith("write grant / ")
+    assert refusal(tmp_path, plain, (link,)).startswith(f"write grant {link} ")
 
 
 def test_a_symlinked_grant_reaches_the_launcher_under_both_names(tmp_path: pathlib.Path) -> None:

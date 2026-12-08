@@ -248,6 +248,9 @@ fn main() {
             policy.cwd.display()
         )),
     };
+    if matches!(policy.isolation.as_str(), "full" | "partial") {
+        refuse_whole_filesystem(&policy);
+    }
     // A hidden path is masked under its real name as well as the given one:
     // every mount sits at a real path, where a name through a symlink is absent.
     let real_hidden: Vec<PathBuf> = policy
@@ -292,6 +295,24 @@ fn main() {
         "partial" => run_partial(&policy),
         "none" => run_unconfined(&policy),
         other => die(format!("unknown sandbox isolation: {other}")),
+    }
+}
+
+/// Refuse a jail whose workspace or a write grant is `/`: under `partial` every
+/// folder of the host would be writable.
+fn refuse_whole_filesystem(policy: &Policy) {
+    let root = Path::new("/");
+    if policy.cwd == root {
+        die("workspace / is the whole filesystem; a jail needs a folder below it");
+    }
+    for grant in &policy.extra_rw_paths {
+        let source = policy.grant_source(grant);
+        if source.canonicalize().is_ok_and(|real| real == root) {
+            die(format!(
+                "write grant {} is the whole filesystem; grant the folders a command writes",
+                grant.display()
+            ));
+        }
     }
 }
 
