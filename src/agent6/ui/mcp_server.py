@@ -29,6 +29,7 @@ from agent6 import __version__, json_input, kinds, pack, paths
 from agent6.app import confine
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import storage
@@ -667,6 +668,7 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
         app_reporter.STDIO_REPORTER.refuse(lock.WORKSPACE_PACKING.format(root=root))
         return 2
     cfg = layer.load_effective(root, config_paths).config
+    session_setup.apply_git_ops_policy(cfg)
     # `exec`'s start ladder, before any jail and before the first byte of protocol on stdout.
     if cfg.sandbox.isolation == "container":
         print(f"REFUSING: {_CONTAINER_REFUSAL}", file=sys.stderr)

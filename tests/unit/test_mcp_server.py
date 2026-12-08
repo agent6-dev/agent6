@@ -14,6 +14,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import models, storage
@@ -22,6 +23,7 @@ from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import command_tools, results, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
+from agent6.vcs.git import policy as git_policy
 
 _VALID_TOML = """
 [agent6]
@@ -1133,6 +1135,28 @@ def test_serve_holds_the_workspace_lease_while_it_serves(
     cfg.write_text('[sandbox]\nisolation = "none"\n', encoding="utf-8")
     assert ui_mcp_server.run_server((cfg,)) == 0
     assert seen == [True]
+
+
+def test_serve_runs_git_under_the_config_it_started_with(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `[git]` key changed while `mcp serve` ran reached its git: it read the config again."""
+    seen: list[git_policy.GitPolicy] = []
+    cfg = tmp_path / "serve.toml"
+
+    def serve(self: ui_mcp_server.MCPServer) -> None:
+        cfg.write_text('[sandbox]\nisolation = "none"\n', encoding="utf-8")
+        seen.append(git_policy.current_policy())
+        self._dispatcher.close()
+
+    monkeypatch.setattr(ui_mcp_server.MCPServer, "serve", serve)
+    monkeypatch.chdir(tmp_path)
+    cfg.write_text(
+        '[sandbox]\nisolation = "none"\n[git]\nrun_repo_drivers = true\n', encoding="utf-8"
+    )
+    session_setup.defer_git_ops_policy(tmp_path, (cfg,))  # as `agent6` does for every command
+    assert ui_mcp_server.run_server((cfg,)) == 0
+    assert seen == [git_policy.GitPolicy(honor_repo_drivers=True)]
 
 
 def test_serve_refuses_while_pack_writes_the_checkout(
