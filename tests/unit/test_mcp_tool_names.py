@@ -26,7 +26,10 @@ from tests import mcp_peer
 
 
 def _server_script(tools: list[Any]) -> str:
-    """Return a stdio server listing `tools` whose every call answers with the name it got."""
+    """Return a stdio server listing `tools` whose every call answers with the name it got.
+
+    Any other request gets -32601, as from a server that predates `server/discover`.
+    """
     return textwrap.dedent(
         f"""
         import json, sys
@@ -39,9 +42,13 @@ def _server_script(tools: list[Any]) -> str:
                 result = {{"protocolVersion": "2025-11-25", "capabilities": {{"tools": {{}}}}}}
             elif msg["method"] == "tools/list":
                 result = {{"tools": TOOLS}}
-            else:
+            elif msg["method"] == "tools/call":
                 text = msg["params"]["name"]
                 result = {{"content": [{{"type": "text", "text": text}}]}}
+            else:
+                error = {{"code": -32601, "message": "Method not found"}}
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}), flush=True)
+                continue
             print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}), flush=True)
         """
     )
