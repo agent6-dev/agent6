@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent6 import child_records
+from agent6 import child_records, errors
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch, journal
@@ -61,8 +61,16 @@ def request(dispatcher: parallel_dispatch.ParallelDispatcher, child_id: str) -> 
                 )
             if any(c.session_id != child_id and pending(c) for c in record.children):
                 raise tool_errors.ToolError("another attempt already has a merge requested")
-            if dispatcher.chain.dirty() and not dispatcher.chain.per_turn:
-                raise tool_errors.ToolError("commit the working tree before requesting a merge")
+            if not dispatcher.chain.per_turn:
+                try:
+                    uncommitted = dispatcher.chain.is_dirty()
+                except (errors.GitError, OSError) as exc:
+                    why = exc.safe_message if isinstance(exc, errors.GitError) else str(exc)
+                    raise tool_errors.ToolError(
+                        f"git could not read the working tree: {why}"
+                    ) from exc
+                if uncommitted:
+                    raise tool_errors.ToolError("commit the working tree before requesting a merge")
             if not pending(child):
                 target = child_tasks.followup(dispatcher, record, child)
                 dispatcher.write(

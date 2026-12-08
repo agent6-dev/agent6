@@ -18,7 +18,7 @@ import copy
 import json
 import pathlib
 import types
-from typing import Any
+from typing import Any, override
 
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, run_chain
@@ -27,6 +27,15 @@ from agent6.providers import provider_types
 from agent6.tools import mcp_client, results
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_loop_wire.json"
+
+
+class _NoRepoChain(run_chain.RunChain):
+    """A chain over a directory with no repository: its tree never reads as changed."""
+
+    @override
+    def is_dirty(self) -> bool:
+        return False
+
 
 _TASK = "Fix the parser bug in a.md"
 
@@ -267,7 +276,7 @@ def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
         compact_flag[0] = False
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_dir),
+        chain=_NoRepoChain(tmp_dir),
         config=_config(),
         provider=worker,
         dispatcher=_Dispatcher(compact_flag),  # pyrefly: ignore[bad-argument-type]
@@ -315,7 +324,7 @@ def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
         resume_snap,
     )
     wf2 = loop.Harness(
-        chain=run_chain.RunChain(tmp_dir),
+        chain=_NoRepoChain(tmp_dir),
         config=_config(),
         provider=resume_worker,
         dispatcher=_Dispatcher([False]),  # pyrefly: ignore[bad-argument-type]

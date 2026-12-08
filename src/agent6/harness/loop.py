@@ -1313,7 +1313,11 @@ class Harness:
         # A green verify with no edit after it makes a verified step; any other editing turn
         # makes a checkpoint, whatever the gate policy, so every turn stays a point to cut at.
         verified_commit = turn.verify_just_passed and not turn.edit_since_verify_pass
-        unjudged_changed = not verified_commit and (turn.edited or self.chain.dirty())
+        try:
+            unjudged_changed = not verified_commit and (turn.edited or self.chain.is_dirty())
+        except (errors.GitError, OSError):
+            # A tree git cannot read goes to the commit, which logs why it failed.
+            unjudged_changed = True
         if self.mode != "run" or not (verified_commit or unjudged_changed):
             return None
         if unjudged_changed:

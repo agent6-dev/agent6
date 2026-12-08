@@ -20,9 +20,11 @@ import pytest
 from agent6 import errors
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain, run_checkpoint
+from agent6.harness import loop, loop_conversation, loop_state, run_chain, run_checkpoint
+from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import verdict as verify_verdict
+from agent6.providers import provider_types
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import ops as git_ops
@@ -251,3 +253,60 @@ def test_a_read_of_head_alone_does_not_need_the_worktree(tmp_path: pathlib.Path)
     assert git_read.head_commit(root) == (head, branch)
     summary = repo_context.load_repo_summary(root)
     assert (summary.head_sha, summary.branch) == (head, branch)
+
+
+def _chain(tmp_path: pathlib.Path) -> run_chain.RunChain:
+    """Return a run's chain over a worktree git cannot read; a command, not an edit, changed it."""
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    return run_chain.RunChain(root, ref="refs/agent6/s/head", fallback_parent=head)
+
+
+def test_a_turn_over_an_unreadable_worktree_reports_why_it_did_not_commit(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The turn read the fault as an unchanged tree and skipped its checkpoint without a word."""
+    logged: list[str] = []
+    harness = loop.Harness(
+        chain=_chain(tmp_path),
+        config=config_model.Config(),
+        provider=mock.MagicMock(),
+        dispatcher=mock.MagicMock(last_verification=None, verify_withheld=False, execution_id="e"),
+        logger=logged.append,
+        mode="run",
+    )
+    resp = provider_types.ProviderResponse(
+        text="",
+        tool_uses=(),
+        stop_reason="end_turn",
+        input_tokens=1,
+        output_tokens=1,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+    )
+    turn = loop_state.TurnState(
+        number=1, resp=resp, assistant=loop_conversation.AssistantMessage((), ())
+    )
+    harness._turn_auto_commit_and_metric(
+        loop_state.LoopState(original_task="t", tool_calls=0), turn
+    )
+    assert any(
+        "auto-commit failed" in line and "filter 'x' is marked required" in line for line in logged
+    )
+
+
+def test_children_are_not_cut_from_a_worktree_git_cannot_read(tmp_path: pathlib.Path) -> None:
+    """The dispatch read the fault as a committed tree and went on to cut children from it."""
+    logged: list[str] = []
+    dispatcher = parallel_dispatch.ParallelDispatcher(
+        chain=_chain(tmp_path),
+        curator=None,
+        max_children=1,
+        child_spawner=None,
+        save_snapshot=mock.MagicMock(),
+        log=logged.append,
+        emit=mock.MagicMock(),
+        emit_graph_snapshot=mock.MagicMock(),
+    )
+    assert not dispatcher.ensure_clean(1, "the parallel tool dispatch")
+    assert any("filter 'x' is marked required" in line for line in logged)

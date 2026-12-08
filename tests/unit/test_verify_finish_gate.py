@@ -304,7 +304,7 @@ def test_a_read_only_command_over_uncommitted_work_keeps_the_verify_pass(
     _git_seed(tmp_path)
     (tmp_path / "a.txt").write_text("uncommitted\n", encoding="utf-8")
     wf = _wf(verify=True, root=tmp_path)
-    assert wf.chain.dirty() is True
+    assert wf.chain.is_dirty() is True
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.note_edit()
     state.verify.note_pass()

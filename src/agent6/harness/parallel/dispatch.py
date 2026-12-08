@@ -953,22 +953,23 @@ class ParallelDispatcher:
             what: What the checkpoint precedes, for its subject.
 
         Returns:
-            Whether the chain tip carries the worktree's content.
+            Whether the chain tip carries the worktree's content; False when git cannot say.
         """
-        if not self.chain.dirty():
-            return True
-        if not self.chain.per_turn:
-            return False
         try:
+            if not self.chain.is_dirty():
+                return True
+            if not self.chain.per_turn:
+                return False
             subject = f"checkpoint before {what} (turn {turn})"
             sha = self.chain.commit(subject)
             if sha:
                 self.log(f"  checkpoint before {what}: {sha[:12]}")
                 self.emit(journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject))
                 self.emit(run_checkpoint.diff_event(self.chain.root, sha))
+            return not self.chain.is_dirty()
         except (errors.GitError, OSError) as exc:
             self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")
-        return not self.chain.dirty()
+            return False
 
     def refused(self, msg: str) -> child_records.Started:
         """Return a work dispatch refused before any child started, logged once."""

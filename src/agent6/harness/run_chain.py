@@ -207,17 +207,6 @@ class RunChain:
             )
         return not git_read.status(self.root, exclude=self.excluded).is_clean
 
-    def dirty(self) -> bool:
-        """Return `is_dirty`, reading clean when git cannot say.
-
-        Returns:
-            True when the worktree holds uncommitted content; False on a git fault.
-        """
-        try:
-            return self.is_dirty()
-        except (errors.GitError, OSError):
-            return False
-
     def dirty_note(self) -> str:
         """Return a summary suffix naming an uncommitted or unreadable worktree.
 

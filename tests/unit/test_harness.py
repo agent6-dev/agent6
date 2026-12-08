@@ -140,6 +140,10 @@ class _NoRepoChain(run_chain.RunChain):
     def name_status(self) -> tuple[tuple[str, str], ...]:
         return ()
 
+    @override
+    def is_dirty(self) -> bool:
+        return False
+
 
 def _wf(
     root: pathlib.Path | None = None,
@@ -2808,7 +2812,7 @@ def test_settle_after_a_failed_reverify_reports_the_red_gate() -> None:
     wf = _wf(mode="run", config=_cfg_with_verify())
     state = _state(verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=False))
 
-    with mock.patch.object(run_chain.RunChain, "dirty", return_value=False):
+    with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
         result = wf.finish(state, guards.settled_end(state, _ctx(wf, state)), turn=8)
 
     assert result is not None and result.reason == "settled"
@@ -7747,7 +7751,7 @@ def test_metric_plateau_over_a_stale_verify_is_not_passed() -> None:
         # The green verify predates the last edit.
         verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=True),
     )
-    with mock.patch.object(run_chain.RunChain, "dirty", return_value=False):
+    with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
         result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
     assert result is not None and result.reason == "metric_plateau"
     ends = [e for e in ev.events if e["type"] == "session.stop"]
@@ -7771,7 +7775,7 @@ def test_metric_plateau_over_a_green_tree_stays_passed() -> None:
         ever_edited=True,
         verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=False),
     )
-    with mock.patch.object(run_chain.RunChain, "dirty", return_value=False):
+    with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
         result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
     assert result is not None and result.reason == "metric_plateau"
     ends = [e for e in ev.events if e["type"] == "session.stop"]

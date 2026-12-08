@@ -1002,7 +1002,7 @@ def chain_dirty(
         Whether the trees differ.
 
     Raises:
-        GitError: The path is not a repository; callers read that as clean.
+        GitError: git could not read the worktree, or the path is not a repository.
     """
     base = chain_tip(path, ref) or fallback_parent
     base_tree = tree_sha(path, base) if base else empty_tree(path)
