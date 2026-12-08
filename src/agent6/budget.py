@@ -427,8 +427,9 @@ class BudgetTracker:
     across this run's readings, accumulated across window resets; a window counts as reset
     when its reported reset time moves later by more than `RESET_SLACK_S`, and a lower
     reading whose reset time has not moved is out of order and counts nothing. The reading
-    is account-global, so it includes other runs' spend. `settle` reads each metered plan
-    once more, so the run's last calls count.
+    is account-global, so it includes other runs' spend. The sum can pass 100 and belongs to
+    no single window, so every surface prints it in points (`3pt`), never as a percent of the plan.
+    `settle` reads each metered plan once more, so the run's last calls count.
 
     Attributes:
         max_usd: The USD cap; required, so the tracker never carries its own default.
