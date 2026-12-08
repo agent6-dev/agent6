@@ -295,6 +295,7 @@ Five tools, of which a default config publishes two:
 
 `run_commands = "ask"` withholds the command tools: the MCP boundary has no operator to prompt.
 A call to an unknown or withheld tool gets JSON-RPC error `-32602` (invalid params), which names the reason.
+Arguments that fail the tool's published schema come back as a tool result with `isError` set, so the calling model can correct them.
 
 ```jsonc
 // Zed: settings.json -- agent6's jail as another agent's tool surface

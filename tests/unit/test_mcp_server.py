@@ -534,8 +534,8 @@ def test_run_in_sandbox_validates_argv(
         )
 
     monkeypatch.setattr(server._dispatcher, "dispatch", fake_dispatch)
-    # Empty argv fails the published schema (minItems 1) at the call boundary:
-    # an invalid-params JSON-RPC error, not a tool-level isError result.
+    # Empty argv fails the published schema (minItems 1) at the call boundary. The spec reports
+    # input errors as an isError result, where the calling model can correct them.
     resps = _roundtrip(
         server,
         [
@@ -556,7 +556,8 @@ def test_run_in_sandbox_validates_argv(
             },
         ],
     )
-    assert resps[0]["error"]["code"] == -32602
+    assert resps[0]["result"]["isError"] is True
+    assert "argv" in resps[0]["result"]["content"][0]["text"]
     assert resps[1]["result"]["structuredContent"]["stdout"] == "ok"
 
 
@@ -591,8 +592,9 @@ def test_tool_arguments_are_checked_against_the_published_schema(
 
     tools/list advertises each tool's inputSchema with `additionalProperties: false` and typed
     fields; a client that ignores it is still held to it. An unknown field, a wrong-typed element, a
-    missing required field or a wrong scalar type is a -32602 invalid-params error, not a value that
-    rides through to the handler and the jail.
+    missing required field or a wrong scalar type never reaches the handler and the jail. It comes
+    back as an isError tool result naming the violation, as the spec reports input errors, so the
+    calling model can correct its call; it was a -32602 protocol error the model rarely sees.
     """
     server = _server(tmp_path, run_commands="allow")
 
@@ -627,11 +629,20 @@ def test_tool_arguments_are_checked_against_the_published_schema(
                 "method": "tools/call",
                 "params": {"name": "get_task_graph", "arguments": {"session_id": 5}},
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "get_task_graph", "arguments": ["s"]},
+            },
         ],
     )
-    for r in resps:
-        assert "error" in r and r["error"]["code"] == -32602, r
-    assert "unknown field" in resps[0]["error"]["message"]
+    *schema_failures, not_an_object = resps
+    for r in schema_failures:
+        assert r["result"]["isError"] is True, r
+    assert "unknown field" in resps[0]["result"]["content"][0]["text"]
+    # Arguments that are no object fail the CallToolRequest schema itself: a protocol error.
+    assert not_an_object["error"]["code"] == -32602
 
 
 def test_apply_patch_runs_verify_after(

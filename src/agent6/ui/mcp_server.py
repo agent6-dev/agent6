@@ -40,6 +40,11 @@ _INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid requ
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 
 
+def _tool_error(text: str) -> dict[str, Any]:
+    """Return a tools/call result that reports a failure to the calling model."""
+    return {"content": [{"type": "text", "text": text}], "isError": True}
+
+
 class _RpcError(Exception):
     """A JSON-RPC level failure: a bad method or bad params, unlike a tool's isError result."""
 
@@ -395,10 +400,12 @@ class MCPServer:
             params: The tool's `name` and its `arguments`.
 
         Returns:
-            The tool's result, or an isError result for a tool-level failure.
+            The tool's result, or an isError result for a tool-level failure or for arguments
+            that fail the tool's schema: the spec reports input errors there, where the calling
+            model can correct them.
 
         Raises:
-            _RpcError: The tool is unknown or withdrawn, or the arguments fail its schema.
+            _RpcError: The tool is unknown or withdrawn, or the arguments are not an object.
         """
         name = params.get("name")
         raw_args = params.get("arguments")
@@ -426,15 +433,12 @@ class MCPServer:
             raise _RpcError(mcp_client.INVALID_PARAMS, "arguments must be an object")
         violation = _schema_violation(args, self._tools[name].input_schema, "arguments")
         if violation is not None:
-            raise _RpcError(mcp_client.INVALID_PARAMS, violation)
+            return _tool_error(violation)
         try:
             payload = self._tools[name].handler(args)
         except (tool_errors.ToolError, tool_errors.OperatorCommandUnexecutableError) as exc:
             # An escaping error would end the serve process and break the pipe for every client.
-            return {
-                "content": [{"type": "text", "text": str(exc)}],
-                "isError": True,
-            }
+            return _tool_error(str(exc))
         return {
             "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}],
             "structuredContent": payload,
