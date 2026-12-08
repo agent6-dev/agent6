@@ -243,7 +243,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
       The end of a run, a machine or an exec walks the same tree and sets aside each pack it finds ([Secrets](#8-secrets-and-connect))
       Trees reached through `extra_read_paths` grants are not scanned: unpack or delete a pack before granting the tree that holds it
     - a `hide_paths` entry that is the workspace or a directory above it refuses at every level, before anything runs: drop the entry, or work in a directory outside it
-    - a `hide_paths` entry hides a path, not content git tracks: a tracked file still reads through git's objects (`git show HEAD:<file>`) and in every clone or worktree a child, a fork, a `run --worktree` run or a machine state works in
+    - a `hide_paths` entry hides a path, not content git tracks: a tracked file still reads through git's objects (`git show HEAD:<file>`) and in every clone a child or a machine state works in; a fork's or a `run --worktree` run's own worktree hides it at the same path
     - a `hide_paths` entry inside the workspace stays out of every tree agent6 writes or compares (chain commits, review diffs, dirty checks, undo, resume) and out of the run's pre-run stash, whose change stays in place: no blob of it enters the object store through agent6
     - `XDG_CONFIG_HOME` and `XDG_STATE_HOME` relocate those two dirs, `XDG_CACHE_HOME` the persistent `HOME`; the mask, the grant validator, and the tool-mount scan all read the relocated path
 - `/dev` (`full` `sandbox.isolation`): `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random`, `/dev/full`, a private `/dev/shm`, a private devpts at `/dev/pts` with `/dev/ptmx` pointing into it; no `/dev/tty`
