@@ -264,6 +264,53 @@ def test_skills_extra_dirs_refuses_a_relative_entry(tmp_path: pathlib.Path) -> N
             config_model.load_config(_write(tmp_path, body))
 
 
+_NO_USER = "~nosuchuser9/p"
+_SERVER = (
+    '[mcp]\nenabled = true\n[mcp.servers.fs]\ncommand = ["/bin/true"]\n[mcp.servers.fs.sandbox]'
+)
+
+
+@pytest.mark.parametrize(
+    ("table", "refusal"),
+    [
+        (
+            f'[skills]\nextra_dirs = ["{_NO_USER}"]',
+            f"skills.extra_dirs: no user named in '{_NO_USER}'",
+        ),
+        (
+            f'[harness.prompt]\nsystem_prompt_file = "{_NO_USER}"',
+            f"harness.prompt.system_prompt_file: no user named in '{_NO_USER}'",
+        ),
+        (
+            f'{_SERVER}\nextra_read_paths = ["{_NO_USER}"]',
+            f"extra_read_paths: no user named in '{_NO_USER}'",
+        ),
+        (
+            f'{_SERVER}\nextra_write_paths = ["{_NO_USER}"]',
+            f"extra_write_paths: no user named in '{_NO_USER}'",
+        ),
+    ],
+)
+def test_a_path_that_names_an_unknown_user_is_refused_at_load(
+    tmp_path: pathlib.Path, table: str, refusal: str
+) -> None:
+    """A `~user` entry for no such user loaded, then `expanduser` crashed agent6."""
+    with pytest.raises(validation.ConfigError, match=re.escape(refusal)):
+        config_model.load_config(_write(tmp_path, f"{_VALID_TOML}\n{table}\n"))
+
+
+@pytest.mark.parametrize("key", ["extra_read_paths", "extra_write_paths", "hide_paths"])
+def test_a_sandbox_path_naming_a_user_keeps_its_absolute_path_refusal(
+    tmp_path: pathlib.Path, key: str
+) -> None:
+    """These keys refuse any entry that does not start with `/`, a `~user` one included."""
+    body = _VALID_TOML.replace('protect_git = "on"', f'protect_git = "on"\n{key} = ["{_NO_USER}"]')
+    with pytest.raises(
+        validation.ConfigError, match=re.escape(f"sandbox.{key} must be absolute: '{_NO_USER}'")
+    ):
+        config_model.load_config(_write(tmp_path, body))
+
+
 def test_extra_write_paths_accepts_absolute_rejects_relative_and_traversal(
     tmp_path: pathlib.Path,
 ) -> None:

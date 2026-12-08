@@ -56,11 +56,12 @@ class SkillsConfig(pydantic.BaseModel):
             The folders unchanged.
 
         Raises:
-            ValueError: A folder is relative.
+            ValueError: A folder is relative, or names a user that does not exist.
         """
         for p in v:
             if not p.startswith(("/", "~")):
                 raise ValueError(f"skills.extra_dirs must be absolute or start with ~: {p!r}")
+            validation.refuse_unknown_user("skills.extra_dirs", p)
         return v
 
     # One value per skill, so contradictory states are unrepresentable.

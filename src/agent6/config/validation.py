@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 from typing import Annotated, Any
 
 import pydantic
@@ -50,6 +51,22 @@ def refuse_split_model(data: Any, where: str) -> None:
         raise ValueError(
             f"[{where}] provider and model are one setting now: model = {json.dumps(route)}"
         )
+
+
+def refuse_unknown_user(key: str, entry: str) -> None:
+    """Refuse a `~user` path whose user does not exist, which `Path.expanduser` raises on.
+
+    Args:
+        key: The config key, as the refusal names it.
+        entry: The configured path.
+
+    Raises:
+        ValueError: `Path.expanduser` cannot expand the entry.
+    """
+    try:
+        pathlib.Path(entry).expanduser()
+    except RuntimeError:
+        raise ValueError(f"{key}: no user named in {entry!r}") from None
 
 
 # strict: TOML delivers native types, so a typo must not coerce ("5" is not an int).

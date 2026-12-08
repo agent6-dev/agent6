@@ -409,12 +409,16 @@ class MCPSandbox(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: A path is relative or resolves inside an agent6-private dir, or
-                `unconfined` is set with paths or a network.
+            ValueError: A path is relative, names a user that does not exist or resolves inside
+                an agent6-private dir, or `unconfined` is set with paths or a network.
         """
         if not self.unconfined:
-            for group in (self.extra_read_paths, self.extra_write_paths):
+            for key, group in (
+                ("extra_read_paths", self.extra_read_paths),
+                ("extra_write_paths", self.extra_write_paths),
+            ):
                 for raw in group:
+                    validation.refuse_unknown_user(key, raw)
                     if not pathlib.Path(raw).expanduser().is_absolute():
                         raise ValueError(
                             f"sandbox paths must be absolute (or start with ~): {raw!r}."
