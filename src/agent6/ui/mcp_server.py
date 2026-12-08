@@ -239,8 +239,9 @@ class MCPServer:
                     continue
                 try:
                     msg = json.loads(line)
-                except json.JSONDecodeError:
-                    # JSON-RPC answers an unparseable request with a parse error under a null id.
+                except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+                    # JSON-RPC answers an unparseable request with a parse error under a null id;
+                    # RecursionError is nesting past the parser's stack.
                     self._write(_response(None, error=_PARSE_ERROR))
                     continue
                 if isinstance(msg, list) and msg:

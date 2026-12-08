@@ -477,3 +477,52 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
         assert pending == {}
     finally:
         mgr.close()
+
+
+def _deep_line_server_argv() -> tuple[str, ...]:
+    """A server that answers tools/call after a line nested a million arrays deep."""
+    script = textwrap.dedent(
+        """
+        import json, sys
+        def send(obj):
+            sys.stdout.write(json.dumps(obj) + "\\n")
+            sys.stdout.flush()
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                result = {"protocolVersion": "2025-11-25", "capabilities": {}}
+            elif msg["method"] == "tools/list":
+                result = {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}
+            else:
+                sys.stdout.write("[" * 1000000 + "]" * 1000000 + "\\n")
+                result = {"content": [{"type": "text", "text": "after"}]}
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
+        """
+    )
+    return (sys.executable, "-c", script)
+
+
+def test_a_line_nested_too_deep_to_parse_is_dropped_like_any_other() -> None:
+    """A line nested past the parser's stack is dropped, and the response after it arrives.
+
+    `json.loads` raised RecursionError there, which ended the reader thread: the live server read
+    as dead, and every later call failed with "died before responding".
+    """
+    mgr = mcp_client.MCPManager.start(
+        [
+            mcp_client.MCPServerSpec(
+                name="deep",
+                command=_deep_line_server_argv(),
+                startup_timeout_s=5.0,
+                call_timeout_s=5.0,
+            )
+        ]
+    )
+    try:
+        result = mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}deep__echo", {})
+    finally:
+        mgr.close()
+
+    assert result == {"content": [{"type": "text", "text": "after"}]}

@@ -964,8 +964,8 @@ class _MCPServer:
                 continue
             try:
                 msg = json.loads(raw.decode("utf-8", errors="replace"))
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                continue
+            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+                continue  # RecursionError: nesting past the parser's stack
             # A 2025-03-26 server may send a batch: an array of messages on one line.
             for one in msg if isinstance(msg, list) else [msg]:
                 if isinstance(one, dict):

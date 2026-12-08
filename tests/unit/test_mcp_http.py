@@ -559,3 +559,18 @@ def test_a_byte_order_mark_split_across_chunks_is_still_dropped(cut: int) -> Non
     stream = b'\xef\xbb\xbfdata: {"jsonrpc":"2.0","id":1,"result":"ok"}\n\n'
     events = list(tools_mcp_http._sse_data([stream[:cut], stream[cut:]]))
     assert events == [b'{"jsonrpc":"2.0","id":1,"result":"ok"}']
+
+
+def test_a_body_nested_too_deep_to_parse_reads_as_invalid_json() -> None:
+    """A body nested past the parser's stack is invalid JSON, not an unreachable server.
+
+    `json.loads` raised RecursionError, which the transport reported as "unreachable".
+    """
+    url, _seen, httpd = _serve(None, body=b"[" * 1000000 + b"]" * 1000000)
+    try:
+        with pytest.raises(tools_mcp_http.MCPHttpError, match="sent invalid JSON"):
+            tools_mcp_http.HttpTransport(name="s", url=url).send(
+                {"jsonrpc": "2.0", "id": 1}, timeout_s=5.0
+            )
+    finally:
+        httpd.shutdown()

@@ -322,6 +322,25 @@ def test_malformed_json_answers_a_parse_error(tmp_path: pathlib.Path) -> None:
     assert replies[0]["error"]["code"] == -32700
 
 
+def test_a_line_json_cannot_decode_answers_a_parse_error(tmp_path: pathlib.Path) -> None:
+    """Invalid UTF-8 and nesting past the parser's stack each answer -32700, then serving goes on.
+
+    `json.loads` raised UnicodeDecodeError and RecursionError there, which ended the process.
+    """
+    replies = _serve_lines(
+        _server(tmp_path),
+        b'{"jsonrpc":"2.0","id":1,"method":"ping","x":"\xff"}\n'
+        + b"[" * 1000000
+        + b"]" * 1000000
+        + b'\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n',
+    )
+    assert replies == [
+        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}},
+        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {}},
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Tool handlers that don't need the jail
 # ---------------------------------------------------------------------------
