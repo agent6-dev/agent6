@@ -582,9 +582,9 @@ A started MCP server listed tools that are not offered to the model.
 
 Shared fields: `server`.
 
-- `count` (`int`): How many listed tools are not offered.
-- `tools` (`list`): The first 20 of them, in listing order.
-- `tools[].tool` (`str`): The tool name the server listed; empty when none.
+- `count` (`int`): How many inspected tool entries are not offered.
+- `tools` (`list`): The first 20 of them in listing order, then any listing notice.
+- `tools[].tool` (`str`): Tool name; empty when unnamed, null for a listing notice.
 - `tools[].reason` (`str`): Why the tool is not offered.
 
 ### media.refused

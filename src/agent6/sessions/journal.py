@@ -692,7 +692,9 @@ class McpServerUnavailable(Event):
 class McpSkippedTool(pydantic.BaseModel, frozen=True, extra="forbid"):
     """Name one listed MCP tool that is not offered to the model."""
 
-    tool: str = pydantic.Field(description="The tool name the server listed; empty when none.")
+    tool: str | None = pydantic.Field(
+        description="Tool name; empty when unnamed, null for a listing notice."
+    )
     reason: str = pydantic.Field(description="Why the tool is not offered.")
 
 
@@ -701,9 +703,9 @@ class McpToolsSkipped(Event):
 
     TYPE: ClassVar[str] = "mcp.tools_skipped"
     server: str = pydantic.Field(description="Configured MCP server name.")
-    count: int = pydantic.Field(description="How many listed tools are not offered.")
+    count: int = pydantic.Field(description="How many inspected tool entries are not offered.")
     tools: tuple[McpSkippedTool, ...] = pydantic.Field(
-        description="The first 20 of them, in listing order."
+        description="The first 20 of them in listing order, then any listing notice."
     )
 
 

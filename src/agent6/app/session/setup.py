@@ -605,11 +605,11 @@ def start_mcp_manager_if_enabled(
         for failure in manager.failures:
             events.emit(journal.McpServerUnavailable(server=failure.name, error=failure.error))
         for server, skips in manager.skipped().items():
-            shown = skips[: mcp_client.SKIPS_SHOWN]
+            shown = mcp_client.shown_skips(skips)
             events.emit(
                 journal.McpToolsSkipped(
                     server=server,
-                    count=len(skips),
+                    count=sum(s.tool_name is not None for s in skips),
                     tools=tuple(
                         journal.McpSkippedTool(tool=s.tool_name, reason=s.reason) for s in shown
                     ),

@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import pathlib
 import sys
 import textwrap
+import tracemalloc
 from typing import Any
 
 import pydantic
@@ -20,6 +22,7 @@ from agent6.config import sandbox_config
 from agent6.sessions import event_log
 from agent6.tools import mcp_client
 from agent6.viewmodel import log_line, transcript_text
+from tests import mcp_peer
 
 
 def _server_script(tools: list[Any]) -> str:
@@ -217,6 +220,92 @@ def test_a_tool_whose_schema_is_no_object_schema_is_not_offered() -> None:
 
     assert offered == ["obj", "untyped"]
     assert skipped == [("text", "its input schema's type is not 'object'")]
+
+
+@pytest.mark.parametrize("era", [mcp_peer.LEGACY, mcp_peer.MODERN])
+def test_a_listing_that_always_has_another_page_costs_about_one_page(era: str) -> None:
+    """A next cursor does not keep the client paging once it holds 1,000 entries."""
+
+    def measure(*, more: bool) -> int:
+        script = textwrap.dedent(f"""
+            import json, sys
+            for line in sys.stdin:
+                msg = json.loads(line)
+                if "id" not in msg:
+                    continue
+                if msg["method"] == "tools/list":
+                    start = int(msg["params"].get("cursor", 0))
+                    assert start < 1000, "unexpected page request"
+                    end = start + {500 if more else 1000}
+                    result = {{"tools": [{{"name": str(i)}} for i in range(start, end)]}}
+                    if {more!r}:
+                        result["nextCursor"] = str(end)
+                elif msg["method"] == "server/discover" and {era!r} == {mcp_peer.MODERN!r}:
+                    result = {{"supportedVersions": [{era!r}], "capabilities": {{}}}}
+                elif msg["method"] == "initialize":
+                    result = {{"protocolVersion": msg["params"]["protocolVersion"]}}
+                else:
+                    error = {{"code": -32601, "message": "Method not found"}}
+                    print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}))
+                    sys.stdout.flush()
+                    continue
+                reply = {{"jsonrpc": "2.0", "id": msg["id"], "result": result}}
+                print(json.dumps(reply), flush=True)
+            """)
+        spec = mcp_client.MCPServerSpec("s", (sys.executable, "-c", script), 5, 5)
+        logs: list[str] = []
+        tracemalloc.start()
+        try:
+            mgr = mcp_client.MCPManager.start([spec], logger=logs.append)
+            try:
+                assert mgr.failures == ()
+                assert mgr.protocol_version("s") == era
+                assert len(mgr.descriptors()) == 1000
+                assert (
+                    any("cut at 1,000 tools; the server may list more" in s for s in logs) == more
+                )
+                return tracemalloc.get_traced_memory()[1]
+            finally:
+                mgr.close()
+        finally:
+            tracemalloc.stop()
+
+    one_page = measure(more=False)
+    assert measure(more=True) < 2 * one_page
+
+
+def test_the_listing_cut_reaches_the_journal_even_after_twenty_skips(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The skip count covers inspected entries only, with a separate note for the unread tail."""
+    written = _journal_of_a_run_start(tmp_path, [_tool("bad name")] * 1001)
+    (event,) = [e for e in written if e["type"] == "mcp.tools_skipped"]
+    assert event["count"] == 1000
+    note = "MCP server 's' listing was cut at 1,000 tools; the server may list more"
+    assert note in transcript_text.mcp_tools_skipped_body(event).splitlines()
+    assert note in log_line.format_log_line(event)
+
+
+def test_the_listing_a_header_mismatch_refreshes_is_cut_too() -> None:
+    """The listing a header mismatch refreshes stops at 1,000 entries, as a start's does."""
+    tool = {"name": "t", "inputSchema": {"type": "object"}}
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool]}})
+
+        def mismatch(_: mcp_peer.Message) -> mcp_peer.Reply:
+            fillers = [_tool(f"n{i}") for i in range(1000)]
+            peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool, *fillers]}})
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": []}})
+            return mcp_peer.error(-32020, "changed schema")
+
+        peer.answers["tools/call"] = mismatch
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            assert manager.skipped() == {}
+            manager.call("mcp__s__t", {})
+            assert len(manager.descriptors()) == 1000
+            assert [s.notice for s in manager.skipped()["s"]] == [
+                "MCP server 's' listing was cut at 1,000 tools; the server may list more"
+            ]
 
 
 def test_a_tool_that_is_not_offered_reaches_the_journal(tmp_path: pathlib.Path) -> None:
