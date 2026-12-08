@@ -51,7 +51,8 @@ _ASCII_SPACE = re.compile(r"[\t\n\f\r ]+")
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 # Reference names the HTML standard also reads without their semicolon.
 _LEGACY = frozenset(name for name in html.entities.html5 if not name.endswith(";"))
-_REFERENCE = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(.?)", re.DOTALL)
+# The character after a name is looked at, not taken: another reference can start there.
+_REFERENCE = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(?=(.?))", re.DOTALL)
 # Characters handed to a fresh reader; the window doubles while reading runs on unbroken, so
 # each restart copies about as much as was read since the last one.
 _WINDOW = 1 << 10

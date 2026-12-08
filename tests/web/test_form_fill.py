@@ -168,6 +168,8 @@ def test_a_control_the_fill_never_touches_keeps_the_page_bytes(control: str) -> 
     ("control", "answers"),
     [
         ('<input name="q" data-url="?id=1&section=2&copy=3">', {"q": "x"}),
+        ('<input name="q" data-url="?a&b&copy=3">', {"q": "x"}),
+        ('<input name="q" data-url="?a=1&amp&copy=3">', {"q": "x"}),
         ('<input type="checkbox" name="t" value="a&ampb">', {"t": "a&ampb"}),
         ('<input type="radio" name="r&notx" value="1">', {"r&notx": "1"}),
         ('<select name="s"><option value="x&copy=1">x</select>', {"s": "x&copy=1"}),
