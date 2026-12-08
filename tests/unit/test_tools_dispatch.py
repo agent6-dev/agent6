@@ -1092,11 +1092,8 @@ def test_run_command_disabled_when_no(tmp_path: pathlib.Path) -> None:
 
 
 def test_run_command_denial_is_typed_and_names_the_knob(tmp_path: pathlib.Path) -> None:
-    # The gate can't tell a human "no" from the ask-policy auto-deny of an
-    # unattended run: the message blames neither ("denied by user" was a lie in
-    # a machine subprocess) and names the config knob. ToolDeniedError (not a bare
-    # ToolError) so the loop's sandbox-reachability heuristic can skip it: the
-    # command never executed, it did not "fail in the jail".
+    # ToolDeniedError (not a bare ToolError) so the loop's sandbox-reachability heuristic can
+    # skip it: the command never executed, it did not "fail in the jail".
 
     cfg = _config_with_run_commands(tmp_path, "ask")
 
@@ -1106,9 +1103,7 @@ def test_run_command_denial_is_typed_and_names_the_knob(tmp_path: pathlib.Path) 
     d = dispatch.ToolDispatcher(
         root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_no)
     )
-    with pytest.raises(
-        tool_errors.ToolDeniedError, match=r"not approved \(sandbox.run_commands='ask'\)"
-    ):
+    with pytest.raises(tool_errors.ToolDeniedError, match="not approved: it was answered no"):
         d.dispatch("run_command", {"argv": ["echo", "hi"]})
 
 
@@ -1439,7 +1434,7 @@ def test_run_metric_command_is_withheld_when_commands_are(tmp_path: pathlib.Path
     )
 
     assert "run_metric_command" not in d.available_tool_names()
-    with pytest.raises(tool_errors.ToolError, match="run_commands = 'deny'"):
+    with pytest.raises(tool_errors.ToolError, match=r'sandbox\.run_commands = "deny"'):
         d.dispatch("run_metric_command", {})
 
 

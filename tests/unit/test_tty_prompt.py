@@ -189,11 +189,15 @@ def _no_terminal(monkeypatch: pytest.MonkeyPatch, *, away: str) -> list[str]:
 
 
 def _approve(session_dir: pathlib.Path) -> bool:
-    return operator_prompts.OperatorPrompts(
-        approver=interact.build_approver(session_dir),
-        journal=_Events().emit,
-        session_dir=session_dir,
-    ).approve("Allow run_command: ls -l", scope=sessions_ipc.COMMAND_SCOPE)
+    return (
+        operator_prompts.OperatorPrompts(
+            approver=interact.build_approver(session_dir),
+            journal=_Events().emit,
+            session_dir=session_dir,
+        )
+        .approve("Allow run_command: ls -l", scope=sessions_ipc.COMMAND_SCOPE)
+        .approved
+    )
 
 
 def test_a_headless_park_names_the_prompt_and_the_attach_command_on_stderr(
@@ -453,7 +457,7 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
             journal=_emit,
             session_dir=session_dir,
         )
-        approved = prompts.approve("Allow run_command: ls", scope="command")
+        approved = prompts.approve("Allow run_command: ls", scope="command").approved
         answers = prompts.ask((schema.UserQuestion(question="port?"),)).answers
         if not approved or answers != ("9090",):
             return 13

@@ -65,7 +65,7 @@ def _prompts(
 def test_an_approval_becomes_a_request_to_the_editor(tmp_path: pathlib.Path) -> None:
     front, asked = _frontend()
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert asked == [("Allow run_command: ls", _FOUR, True)]
     assert _journal(tmp_path / "logs.jsonl")[-1]["source"] == "acp"
 
@@ -74,9 +74,9 @@ def test_allow_from_the_editor_grants_one_call(tmp_path: pathlib.Path) -> None:
     """The editor's "allow" covers the call it gates, and the next call asks again."""
     front, asked = _frontend(reply="allow")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert not ipc.session_allow_set(tmp_path, "command")
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert len(asked) == 2
 
 
@@ -90,9 +90,9 @@ def test_allow_all_from_the_editor_grants_the_scope_for_the_session(
     """
     front, asked = _frontend(reply="allow all")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert ipc.session_allow_set(tmp_path, "command")
-    assert approve("Allow run_command: make", scope="command") is True
+    assert approve("Allow run_command: make", scope="command").approved is True
     assert len(asked) == 1
     assert _journal(tmp_path / "logs.jsonl")[-1]["source"] == "session"
     # One scope's grant is never consent for another.
@@ -176,7 +176,7 @@ def test_deny_all_from_the_editor_withdraws_the_scope(tmp_path: pathlib.Path) ->
     """The editor's "deny all" denies the call and records the session deny for its scope."""
     front, _asked = _frontend(reply="deny all")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: ls", scope="command") is False
+    assert approve("Allow run_command: ls", scope="command").approved is False
     assert ipc.session_deny_set(tmp_path, "command")
     assert not ipc.session_allow_set(tmp_path, "command")
 
@@ -185,7 +185,7 @@ def test_a_client_that_cannot_be_asked_gets_a_no(tmp_path: pathlib.Path) -> None
     """Not a hang, and not an invented yes."""
     front, asked = _frontend(can_ask=False)
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: rm -rf /") is False
+    assert approve("Allow run_command: rm -rf /").approved is False
     assert asked == [], "it must not even try"
     # The journal says nobody was asked, the CLI's word for a deny with no front-end to prompt.
     assert _journal(tmp_path / "logs.jsonl")[-1]["source"] == "headless"
@@ -194,7 +194,7 @@ def test_a_client_that_cannot_be_asked_gets_a_no(tmp_path: pathlib.Path) -> None
 def test_declining_is_a_no(tmp_path: pathlib.Path) -> None:
     front, _asked = _frontend(reply="deny")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow run_command: ls") is False
+    assert approve("Allow run_command: ls").approved is False
 
 
 def test_a_question_carries_its_options_and_an_unanswered_one_is_empty(
@@ -274,7 +274,7 @@ def test_an_approval_that_must_not_be_remembered_says_so(tmp_path: pathlib.Path)
     """
     front, asked = _frontend(reply="allow once")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow fetch: evil.example /x") is True
+    assert approve("Allow fetch: evil.example /x").approved is True
     assert asked[-1][1:] == (("allow once", "deny"), False)
 
     approve("Allow run_command: ls", scope="command")
@@ -393,7 +393,7 @@ def test_a_request_names_the_call_the_prompt_carries(tmp_path: pathlib.Path) -> 
     events = event_log.EventSink(tmp_path / "logs.jsonl")
     events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
     events.emit(journal.ToolCall(name="read_file", args_preview={"path": "x"}, call_id=2))
-    assert prompts.approve("Allow run_command: ls", scope="command", call_id=1) is True
+    assert prompts.approve("Allow run_command: ls", scope="command", call_id=1).approved is True
     assert prompts.ask(
         (schema.UserQuestion(question="Theme?", options=("dark", "light")),), call_id=1
     )
@@ -491,7 +491,10 @@ def test_an_unanswered_approval_journals_a_timeout(
         agent6_exe=lambda: "agent6",
         spawn_detached_resume=lambda _cwd, _rid, _flags: "",
     )
-    assert _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command") is False
+    assert (
+        _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command").approved
+        is False
+    )
     answer = _journal(tmp_path / "logs.jsonl")[-1]
     assert (answer["approved"], answer["source"]) == (False, "timeout")
     assert not ipc.session_deny_set(tmp_path, "command")

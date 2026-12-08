@@ -599,7 +599,7 @@ def test_denied_verify_is_withheld_from_harness_and_model(
         }
     )
     prompts = mock.MagicMock()
-    prompts.approve.return_value = False
+    prompts.approve.return_value = journal.ApprovalAnswer(id="a", approved=False, source="stdin")
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts)
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path),
@@ -628,7 +628,7 @@ def test_denied_verify_is_withheld_from_harness_and_model(
     }
     assert not wf.gate.present(state.verify)
     assert wf.gate.verification(state.verify) == "unverified"
-    prompts.approve.return_value = True
+    prompts.approve.return_value = journal.ApprovalAnswer(id="a", approved=True, source="stdin")
     with pytest.raises(tool_errors.ToolDeniedError, match="withheld"):
         dispatcher.dispatch("run_verify_command", {})
     wf.gate.harness_verify(state, _turn(finishing=True))

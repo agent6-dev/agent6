@@ -267,7 +267,7 @@ class OperatorPrompts:
         scope: str | None = None,
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
-    ) -> bool:
+    ) -> journal.ApprovalAnswer:
         """Ask, unless a standing grant for the scope already answers.
 
         The answer slot is cleared before the prompt is journaled: ids are predictable
@@ -284,7 +284,7 @@ class OperatorPrompts:
             interrupted: Ends a relayed prompt without an operator answer.
 
         Returns:
-            Whether the call was approved.
+            The answer row it journaled.
         """
         prompt = terminal.escape_unprintable(prompt)
         request = ApprovalRequest(
@@ -300,11 +300,11 @@ class OperatorPrompts:
             and ipc.session_allow_set(self._session_dir, scope)
         ):
             self._journal(
-                journal.ApprovalAnswer(
+                granted := journal.ApprovalAnswer(
                     id=request.id, approved=True, source="session", call_id=call_id
                 )
             )
-            return True
+            return granted
         started = time.monotonic()
         with waits.during(), self.one_at_a_time:
             if self._session_dir is not None:
@@ -324,7 +324,7 @@ class OperatorPrompts:
                 self.waited_s += time.monotonic() - started
             verdict = ipc.record_answer(self._session_dir, answer.answer, scope)
             self._journal(
-                journal.ApprovalAnswer(
+                row := journal.ApprovalAnswer(
                     id=request.id,
                     approved=verdict.approved,
                     standing=verdict.standing,
@@ -332,7 +332,7 @@ class OperatorPrompts:
                     call_id=call_id,
                 )
             )
-        return verdict.approved
+        return row
 
     def ask(
         self,

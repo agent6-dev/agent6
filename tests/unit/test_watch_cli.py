@@ -142,7 +142,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
         session_dir=session_dir,
         first_question=first_question,
     )
-    assert prompts.approve("command?", scope=ipc.COMMAND_SCOPE)
+    assert prompts.approve("command?", scope=ipc.COMMAND_SCOPE).approved
     question = (schema.UserQuestion(question="which?", options=("a", "b")),)
     queued = prompts.ask(question, wait=False)
     assert queued.status == "pending"

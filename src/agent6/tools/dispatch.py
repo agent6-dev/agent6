@@ -68,6 +68,12 @@ _COMMAND_TOOLS = frozenset(
     }
 )
 
+# Why commands did not run, as the model reads it: one statement of state per cause.
+_CONFIG_DENY = 'sandbox.run_commands = "deny"'
+_DENY_ALL = 'the operator answered "deny all" for commands this session'
+_AWAY_DENY = "the away mode denies commands"
+_UNANSWERED = "nobody answered the approval within its time limit"
+
 _BACKGROUND_TOOLS = frozenset(
     {schema.ReadBackgroundInput.TOOL_NAME, schema.StopBackgroundInput.TOOL_NAME}
 )
@@ -329,8 +335,16 @@ class ToolDispatcher:
         if name == schema.RunVerifyInput.TOOL_NAME and self.verify_withheld:
             return "not available (verify gate withheld for the rest of the run after denial)"
         if name in _COMMAND_TOOLS and self.command_policy() == "deny":
-            return "not available (run_commands = 'deny')"
+            return f"not available ({self._command_denial()})"
         return None
+
+    def _command_denial(self) -> str:
+        """Return what withholds commands: the setting, a "deny all" or the away mode."""
+        if self._session_dir is None or self._config.sandbox.run_commands == "deny":
+            return _CONFIG_DENY
+        if ipc.session_deny_set(self._session_dir, ipc.COMMAND_SCOPE):
+            return _DENY_ALL
+        return _AWAY_DENY
 
     @property
     def config(self) -> config_model.Config:
@@ -755,21 +769,21 @@ class ToolDispatcher:
 
     def _approve(self, prompt: str, *, scope: str | None = None) -> bool:
         """Return the operator's answer to an approval of the call being dispatched."""
-        return self._prompts.approve(prompt, scope=scope, call_id=self._gating_call_id())
+        return self._prompts.approve(prompt, scope=scope, call_id=self._gating_call_id()).approved
 
     @property
     def operator_wait_s(self) -> float:
         """Seconds this execution's prompts spent blocked on the operator."""
         return self._prompts.waited_s
 
-    def _not_approved(self, name: str) -> tool_errors.ToolDeniedError:
-        """Return the refusal for an unapproved command.
-
-        The gate cannot tell a human "no" from an unattended run's auto-deny, so the message
-        names the knob; a stop requested while the approval waited is the one cause it can name.
+    def _not_approved(
+        self, name: str, answer: journal.ApprovalAnswer
+    ) -> tool_errors.ToolDeniedError:
+        """Return the refusal for an unapproved command, naming who or what denied it.
 
         Args:
             name: What the refusal calls the command, such as `run_command`.
+            answer: The answer row the gate journaled.
 
         Returns:
             The error to raise.
@@ -778,7 +792,13 @@ class ToolDispatcher:
             return tool_errors.ToolDeniedError(
                 f"{name} not run: the run was asked to stop while awaiting approval"
             )
-        return tool_errors.ToolDeniedError(f"{name} not approved (sandbox.run_commands='ask')")
+        causes = {
+            "away-deny": _AWAY_DENY,
+            "timeout": _UNANSWERED,
+            "headless": "nobody can answer its approval",
+        }
+        cause = _DENY_ALL if answer.standing else causes.get(answer.source, "it was answered no")
+        return tool_errors.ToolDeniedError(f"{name} not approved: {cause}")
 
     def run_verify(self, extra_argv: tuple[str, ...] = ()) -> results.ExecResult:
         """Run the gate; the model's `run_verify_command` and the harness share this path.
@@ -959,10 +979,15 @@ class ToolDispatcher:
         Raises:
             ToolDeniedError: The policy is "ask" and the operator did not approve.
         """
-        if self._config.sandbox.run_commands == "ask" and not self._approve(
-            f"Allow {name}: {shlex.join(argv)}", scope=ipc.COMMAND_SCOPE
-        ):
-            raise self._not_approved(name)
+        if self._config.sandbox.run_commands != "ask":
+            return
+        answer = self._prompts.approve(
+            f"Allow {name}: {shlex.join(argv)}",
+            scope=ipc.COMMAND_SCOPE,
+            call_id=self._gating_call_id(),
+        )
+        if not answer.approved:
+            raise self._not_approved(name, answer)
 
     def _background_wait_interrupted(self) -> bool:
         """Return whether a pending stop or steer should end a background wait.

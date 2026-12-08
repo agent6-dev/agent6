@@ -834,7 +834,7 @@ def test_cancelled_permission_replies_are_ignored_over_stdio(
         events.emit(
             journal.ToolCall(name="run_command", args_preview={"argv": ["true"]}, call_id=1)
         )
-        answers.append(prompts.approve("Allow true?", scope="command", call_id=1))
+        answers.append(prompts.approve("Allow true?", scope="command", call_id=1).approved)
         events.emit(journal.ToolResult(name="run_command", ok=False, summary="denied", call_id=1))
         events.emit(
             journal.SessionStop(
@@ -1227,7 +1227,7 @@ def test_a_gated_call_reads_pending_on_the_wire(
             )
         )
         events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
-        approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1)
+        approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1).approved
         events.emit(journal.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1))
         events.emit(
             journal.SessionStop(
@@ -1772,7 +1772,7 @@ def test_a_request_names_the_call_it_gates_not_the_newest(
         )
         events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
         events.emit(journal.ToolCall(name="read_file", args_preview={"path": "x"}, call_id=2))
-        approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1)
+        approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1).approved
         events.emit(journal.ToolResult(name="read_file", ok=True, summary="ok", call_id=2))
         events.emit(journal.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1))
         events.emit(

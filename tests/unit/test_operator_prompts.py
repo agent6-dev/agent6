@@ -183,7 +183,7 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
 
     prompts = _prompts(session_dir, events, approver=_record)
     ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is True
+    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
     assert seen == [] and _of(session_dir, "approval.prompt") == []
     (answer,) = _of(session_dir, "approval.answer")
     assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", True, "session")
@@ -215,7 +215,7 @@ def test_the_answer_row_says_whether_the_choice_stands(
 
     session_dir = tmp_path / "run"
     prompts = _prompts(session_dir, _sink(session_dir), approver=_answer)
-    assert prompts.approve("Allow run_command: ls", scope=scope) is approved
+    assert prompts.approve("Allow run_command: ls", scope=scope).approved is approved
     (row,) = _of(session_dir, "approval.answer")
     assert (row["approved"], row["standing"], row["source"]) == (approved, standing, "frontend")
     marked = ipc.session_allow_set(session_dir, "command") or ipc.session_deny_set(
@@ -256,7 +256,7 @@ def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
         return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_observe)
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is False
+    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is False
     assert observed == [(False, ["approval.prompt"])]
 
 
@@ -291,7 +291,9 @@ def test_every_prompt_event_has_exactly_one_emitter() -> None:
     drifts (its own counter, its own idea of the gated call).
     """
     # A record handed to a sink is an emit; a reader's `case` or `return` of one is not.
-    emits = re.compile(r"(?:_journal|emit)\(\s*journal\.(Approval|Question)(Prompt|Answer)\(")
+    emits = re.compile(
+        r"(?:_journal|emit)\(\s*(?:\w+ := )?journal\.(Approval|Question)(Prompt|Answer)\("
+    )
     sites: dict[str, set[str]] = {}
     for path in _SRC.rglob("*.py"):
         for match in emits.finditer(path.read_text(encoding="utf-8")):

@@ -6609,9 +6609,7 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
                     duration_s=0.0,
                     exec_failed=True,
                 )
-            raise tool_errors.ToolDeniedError(
-                "run_command not approved (sandbox.run_commands='ask')"
-            )
+            raise tool_errors.ToolDeniedError("run_command not approved: it was answered no")
 
     provider = ProviderStub()
     config = types.SimpleNamespace(

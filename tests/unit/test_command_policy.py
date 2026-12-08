@@ -139,7 +139,7 @@ def test_session_denial_keeps_command_output_but_not_command_stops(
     offers = d.available_tool_names()
     assert "read_background" in offers and "run_command" not in offers
     assert ("stop_background" in offers) is parallel
-    with pytest.raises(tool_errors.ToolError, match="run_commands"):
+    with pytest.raises(tool_errors.ToolError, match="deny all"):
         d.dispatch("stop_background", {"id": handle})
     assert d.dispatch("read_background", {"id": handle, "wait_s": 0}).to_wire()["still_running"]
 
@@ -251,6 +251,60 @@ def test_a_stop_during_the_approval_wait_is_named_as_such(tmp_path: pathlib.Path
         d.dispatch("run_command", {"argv": ["true"]})
     with pytest.raises(Exception, match="asked to stop while awaiting approval"):
         d.dispatch("run_verify_command", {})
+
+
+_DENY_ALL = 'the operator answered "deny all" for commands this session'
+
+
+@pytest.mark.parametrize(
+    ("answer", "refusal"),
+    [
+        (("session-deny", "acp"), f"run_command not approved: {_DENY_ALL}"),
+        (("no", "away-deny"), "run_command not approved: the away mode denies commands"),
+        (
+            ("no", "timeout"),
+            "run_command not approved: nobody answered the approval within its time limit",
+        ),
+        (("no", "stdin"), "run_command not approved: it was answered no"),
+    ],
+)
+def test_a_denied_command_names_who_or_what_denied_it(
+    tmp_path: pathlib.Path, answer: tuple[str, operator_prompts.Source], refusal: str
+) -> None:
+    """A "deny all", the away mode and a timeout all read `sandbox.run_commands='ask'`."""
+    cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
+
+    def _answer(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        return operator_prompts.ApprovalAnswer(*answer)
+
+    prompts = operator_prompts.OperatorPrompts(approver=_answer, session_dir=tmp_path)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path, prompts=prompts)
+    with pytest.raises(tool_errors.ToolDeniedError) as error:
+        d.dispatch("run_command", {"argv": ["true"]})
+    assert str(error.value) == refusal
+
+
+@pytest.mark.parametrize(
+    ("configured", "mark", "cause"),
+    [
+        ("deny", None, 'sandbox.run_commands = "deny"'),
+        ("ask", "deny all", _DENY_ALL),
+        ("ask", "away", "the away mode denies commands"),
+    ],
+)
+def test_withheld_commands_name_what_withholds_them(
+    tmp_path: pathlib.Path, configured: str, mark: str | None, cause: str
+) -> None:
+    """A "deny all" and the away mode read `run_commands = 'deny'`, a setting nobody made."""
+    if mark == "deny all":
+        ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    elif mark == "away":
+        ipc.set_away_mode(tmp_path, "deny")
+    cfg = config_model.Config.model_validate({"sandbox": {"run_commands": configured}})
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path)
+    with pytest.raises(tool_errors.ToolError) as error:
+        d.dispatch("run_command", {"argv": ["true"]})
+    assert str(error.value) == f"not available ({cause})"
 
 
 def test_an_interactive_start_drops_the_detach_grants_with_the_away_mode(

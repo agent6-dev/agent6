@@ -212,7 +212,7 @@ def test_wait_delivers_its_result_after_the_callback(tmp_path: pathlib.Path, kin
                 ).to_wire()
                 assert result["state"] == "starting"
             elif kind == "approval":
-                assert gate.approve("Allow the command?")
+                assert gate.approve("Allow the command?").approved
             else:
                 assert gate.ask((schema.UserQuestion(question="Continue?"),)).answers == ("yes",)
         assert deadline.result()

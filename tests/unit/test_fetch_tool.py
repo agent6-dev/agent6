@@ -235,10 +235,10 @@ def test_allowing_every_command_does_not_allow_the_network(
         session_dir=session_dir,
     ).approve
 
-    assert approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
     # away-mode deny, so the opted-out call refuses instead of polling for a front-end.
     ipc.set_away_mode(session_dir, "deny")
-    assert approve("Allow fetch: evil.example /x") is False
+    assert approve("Allow fetch: evil.example /x").approved is False
 
 
 def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(

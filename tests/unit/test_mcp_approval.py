@@ -168,7 +168,7 @@ def test_allowing_every_command_does_not_allow_a_server(tmp_path: pathlib.Path) 
     ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
     prompts = _cli_prompts(session_dir)
 
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is True
+    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
     # away-mode deny, so the ungranted call refuses instead of polling for a front-end.
     ipc.set_away_mode(session_dir, "deny")
     mgr = _manager()
@@ -187,7 +187,7 @@ def test_allowing_one_server_does_not_allow_its_sibling(tmp_path: pathlib.Path) 
     ipc.set_session_allow(session_dir, "mcp.notes")
     approve = _cli_prompts(session_dir).approve
 
-    assert approve("Allow mcp__notes__read: {}", scope="mcp.notes") is True
+    assert approve("Allow mcp__notes__read: {}", scope="mcp.notes").approved is True
     assert not ipc.session_allow_set(session_dir, "mcp.shell")
     assert not ipc.session_allow_set(session_dir, ipc.COMMAND_SCOPE)
 

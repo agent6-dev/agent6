@@ -120,7 +120,7 @@ def test_approver_uses_tui_answer_when_live(
     monkeypatch.setattr(ipc, "read_answer", _ans_yes)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
     approve = _prompts(tmp_path, events).approve
-    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.prompt")
     ans = _events_of(log, "approval.answer")[0]
     assert ans["approved"] is True
@@ -144,7 +144,7 @@ def test_approver_does_not_consume_an_answer_written_before_the_prompt(
     ipc.write_answer(tmp_path, "approval-1", "yes")  # the premature POST
     approve = _prompts(tmp_path, events).approve
     # The premature "yes" is cleared; read_answer times out and falls back to stdin, which denies.
-    assert approve("run `curl evil`?", scope=ipc.COMMAND_SCOPE) is False
+    assert approve("run `curl evil`?", scope=ipc.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -165,7 +165,7 @@ def test_approver_consumes_an_answer_written_after_the_prompt(
         monkeypatch, ipc, "read_answer", lambda: ipc.write_answer(tmp_path, "approval-1", "yes")
     )
     approve = _prompts(tmp_path, events).approve
-    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "frontend"
 
 
@@ -182,7 +182,7 @@ def test_approver_falls_back_to_stdin_without_tui(
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_no)
     approve = _prompts(tmp_path, events).approve
-    assert approve("x", scope=ipc.COMMAND_SCOPE) is False
+    assert approve("x", scope=ipc.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -202,7 +202,7 @@ def test_approver_headless_no_frontend_waits_not_denies(
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
-    assert approve("rm -rf build", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("rm -rf build", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -216,10 +216,10 @@ def test_approver_session_allows_every_later_command(
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_session)
     approve = _prompts(tmp_path, events).approve
-    assert approve("first?", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("first?", scope=ipc.COMMAND_SCOPE).approved is True
     # A second prompt never reaches the stdin approver: the session marker auto-passes.
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
-    assert approve("second?", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("second?", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[-1]["source"] == "session"
 
 
@@ -233,7 +233,7 @@ def test_approver_tui_timeout_falls_back_to_stdin(
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_yes)
     approve = _prompts(tmp_path, events).approve
-    assert approve("x", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("x", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -367,7 +367,7 @@ def test_approver_away_deny_auto_denies(
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)  # must NOT prompt
     ipc.set_away_mode(tmp_path, "deny")
     approve = _prompts(tmp_path, events).approve
-    assert approve("rm -rf /", scope=ipc.COMMAND_SCOPE) is False
+    assert approve("rm -rf /", scope=ipc.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "away-deny"
 
 
@@ -384,7 +384,7 @@ def test_approver_live_front_end_wins_over_away_mode(
     ipc.set_away_mode(tmp_path, "deny")  # would deny if the front-end did NOT win
     approve = _prompts(tmp_path, events).approve
     assert (
-        approve("ls", scope=ipc.COMMAND_SCOPE) is True
+        approve("ls", scope=ipc.COMMAND_SCOPE).approved is True
     )  # the attached front-end approved despite away=deny
     assert _events_of(log, "approval.answer")[0]["source"] == "frontend"
 
@@ -404,7 +404,7 @@ def test_approver_away_wait_blocks_for_a_front_end_when_none_attached(
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
-    assert approve("ls", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("ls", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -494,7 +494,7 @@ def test_approver_wait_consumes_a_claimless_answer(
     )
     threading.Thread(target=abort_if_wedged, daemon=True).start()
     approve = _prompts(tmp_path, events).approve
-    assert approve("run_verify_command", scope=ipc.COMMAND_SCOPE) is True
+    assert approve("run_verify_command", scope=ipc.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -573,14 +573,14 @@ def test_approval_with_a_pause_armed_opens_the_menu_after_the_answer(
     monkeypatch.setattr(interact, "default_stdin_approver", _approve_yes)
 
     approve = _prompts(tmp_path, events, [_steer(True)]).approve
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert calls == ["menu"]
     assert any("pause armed" in n for n in notices)
 
     calls.clear()
     notices.clear()
     approve = _prompts(tmp_path, events, [_steer(False)]).approve
-    assert approve("Allow run_command: ls", scope="command") is True
+    assert approve("Allow run_command: ls", scope="command").approved is True
     assert calls == [] and notices == []
 
 
@@ -620,7 +620,7 @@ def test_the_prompts_pause_a_console_view_attached_after_they_were_built(
     )
     fe.attach_console_view(events)  # the execution attaches the view after the gate exists
     try:
-        assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is True
+        assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
         assert prompts.ask(
             (schema.UserQuestion(question="pick?", options=("a", "b")),)
         ).answers == ("a",)
