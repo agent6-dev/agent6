@@ -1,9 +1,9 @@
 //! Branch deletion as `git branch -d` and `-D` do it, and git's branch-name check.
 
-use gix::bstr::{BStr, BString, ByteSlice};
-use gix::refs::transaction::{Change, PreviousValue, RefEdit, RefLog};
-use gix::refs::FullName;
 use gix::ObjectId;
+use gix::bstr::{BStr, BString, ByteSlice};
+use gix::refs::FullName;
+use gix::refs::transaction::{Change, PreviousValue, RefEdit, RefLog};
 
 use crate::error::{OrFail, Result};
 use crate::objects::{is_ancestor, parents_in};
@@ -25,13 +25,21 @@ pub fn valid_ref_name(name: &BStr) -> bool {
 ///
 /// gix's own remote and branch lookups skip a repository file opened at reduced trust; these
 /// values are read as data (ref names and URLs), never run.
-pub fn local_values(repo: &gix::Repository, section: &str, subsection: &BStr, key: &str) -> Vec<BString> {
+pub fn local_values(
+    repo: &gix::Repository,
+    section: &str,
+    subsection: &BStr,
+    key: &str,
+) -> Vec<BString> {
     let snapshot = repo.config_snapshot();
     snapshot
         .plumbing()
         .sections()
         .filter(|s| s.meta().source == gix::config::Source::Local)
-        .filter(|s| s.header().name().eq_ignore_ascii_case(section.as_bytes()) && s.header().subsection_name() == Some(subsection))
+        .filter(|s| {
+            s.header().name().eq_ignore_ascii_case(section.as_bytes())
+                && s.header().subsection_name() == Some(subsection)
+        })
         .flat_map(|s| s.values(key))
         .collect()
 }
@@ -40,14 +48,24 @@ pub fn local_values(repo: &gix::Repository, section: &str, subsection: &BStr, ke
 /// the remote's first fetch refspec that matches it.
 fn upstream(repo: &gix::Repository, short: &BStr) -> Option<FullName> {
     let remote = local_values(repo, "branch", short, "remote").pop()?;
-    let merge = local_values(repo, "branch", short, "merge").into_iter().next()?;
+    let merge = local_values(repo, "branch", short, "merge")
+        .into_iter()
+        .next()?;
     if remote == "." {
         return FullName::try_from(merge).ok();
     }
-    let item = gix::refspec::match_group::Item { full_ref_name: merge.as_bstr(), target: None, object: None };
+    let item = gix::refspec::match_group::Item {
+        full_ref_name: merge.as_bstr(),
+        target: None,
+        object: None,
+    };
     for spec in local_values(repo, "remote", remote.as_bstr(), "fetch") {
-        let Ok(spec) = gix::refspec::parse(spec.as_bstr(), gix::refspec::parse::Operation::Fetch) else { continue };
-        let outcome = gix::refspec::MatchGroup::from_fetch_specs([spec]).match_lhs(std::iter::once(item));
+        let Ok(spec) = gix::refspec::parse(spec.as_bstr(), gix::refspec::parse::Operation::Fetch)
+        else {
+            continue;
+        };
+        let outcome =
+            gix::refspec::MatchGroup::from_fetch_specs([spec]).match_lhs(std::iter::once(item));
         if let Some(dest) = outcome.mappings.into_iter().find_map(|m| m.rhs) {
             return FullName::try_from(dest.as_ref()).ok();
         }
@@ -72,14 +90,20 @@ fn merge_target(repo: &gix::Repository, branch: &FullName) -> Result<Option<Obje
 /// HEAD). The branch, its reflog and its `branch.<name>` config sections go.
 pub fn delete(repo: &gix::Repository, name: &BStr, force: bool) -> Result<bool> {
     let full: BString = [b"refs/heads/".as_slice(), name].concat().into();
-    let Ok(full) = FullName::try_from(full) else { return Ok(false) };
-    let Some(mut reference) = repo.try_find_reference(full.as_ref()).or_fail()? else { return Ok(false) };
+    let Ok(full) = FullName::try_from(full) else {
+        return Ok(false);
+    };
+    let Some(mut reference) = repo.try_find_reference(full.as_ref()).or_fail()? else {
+        return Ok(false);
+    };
     if worktree::holding(repo, &full)?.is_some() {
         return Ok(false);
     }
     let stored = reference.inner().target.clone();
     if !force {
-        let Ok(tip) = reference.follow_to_object() else { return Ok(false) };
+        let Ok(tip) = reference.follow_to_object() else {
+            return Ok(false);
+        };
         let merged = match merge_target(repo, &full)? {
             Some(target) => is_ancestor(tip.detach(), target, |id| parents_in(repo, id))?,
             None => false,
@@ -89,7 +113,10 @@ pub fn delete(repo: &gix::Repository, name: &BStr, force: bool) -> Result<bool> 
         }
     }
     repo.edit_reference(RefEdit {
-        change: Change::Delete { expected: PreviousValue::MustExistAndMatch(stored), log: RefLog::AndReference },
+        change: Change::Delete {
+            expected: PreviousValue::MustExistAndMatch(stored),
+            log: RefLog::AndReference,
+        },
         name: full,
         deref: false,
     })
@@ -110,9 +137,15 @@ pub fn keep_ref_dirs(repo: &gix::Repository) -> Result<()> {
 
 /// Remove every `[section "subsection"]` from the repository's own config file, as
 /// `git config --remove-section` does; the rest of the file stays byte for byte.
-pub fn remove_config_sections(repo: &gix::Repository, section: &str, subsection: &BStr) -> Result<()> {
+pub fn remove_config_sections(
+    repo: &gix::Repository,
+    section: &str,
+    subsection: &BStr,
+) -> Result<()> {
     let path = repo.common_dir().join("config");
-    let mut file = gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local).or_fail()?;
+    let mut file =
+        gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
+            .or_fail()?;
     let ids: Vec<_> = file
         .sections_and_ids_by_name(section)
         .into_iter()
@@ -126,8 +159,16 @@ pub fn remove_config_sections(repo: &gix::Repository, section: &str, subsection:
     for id in ids {
         file.remove_section_by_id(id);
     }
-    let mut lock = gix::lock::File::acquire_to_update_resource(&path, gix::lock::acquire::Fail::Immediately, None, Default::default()).or_fail()?;
+    let mut lock = gix::lock::File::acquire_to_update_resource(
+        &path,
+        gix::lock::acquire::Fail::Immediately,
+        None,
+        Default::default(),
+    )
+    .or_fail()?;
     file.write_to(&mut lock).or_fail()?;
-    lock.commit().map_err(|e| crate::error::Error::failed(format!("cannot write {}: {}", path.display(), e.error)))?;
+    lock.commit().map_err(|e| {
+        crate::error::Error::failed(format!("cannot write {}: {}", path.display(), e.error))
+    })?;
     Ok(())
 }

@@ -9,9 +9,9 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
+use gix::ObjectId;
 use gix::bstr::BStr;
 use gix::objs::Kind;
-use gix::ObjectId;
 
 use crate::error::{Error, OrFail, Result};
 
@@ -19,11 +19,17 @@ use crate::error::{Error, OrFail, Result};
 /// `.git` in any spelling HFS+ or NTFS folds to it (and a `.gitmodules` link).
 pub fn check_entry_name(tree: ObjectId, name: &BStr, link: bool) -> Result<()> {
     use gix::validate::path::component;
-    let options = component::Options { protect_windows: false, protect_hfs: true, protect_ntfs: true };
+    let options = component::Options {
+        protect_windows: false,
+        protect_hfs: true,
+        protect_ntfs: true,
+    };
     let mode = link.then_some(component::Mode::Symlink);
-    component(name, mode, options)
-        .map(|_| ())
-        .map_err(|e| Error::refused(format!("tree {tree} holds the entry '{name}', which git's fsckObjects refuses: {e}")))
+    component(name, mode, options).map(|_| ()).map_err(|e| {
+        Error::refused(format!(
+            "tree {tree} holds the entry '{name}', which git's fsckObjects refuses: {e}"
+        ))
+    })
 }
 
 fn missing(id: ObjectId) -> Error {
@@ -34,28 +40,46 @@ fn missing(id: ObjectId) -> Error {
 /// parents and stop at any commit `here` holds; trees, blobs and tag targets are taken where
 /// `here` lacks them. Commits, trees and tags are read in full (hashed); each tree's names pass
 /// [`check_entry_name`]. Returns each object with its kind.
-pub fn missing_from(src: &gix::Repository, here: &gix::Repository, tips: &[ObjectId]) -> Result<Vec<(ObjectId, Kind)>> {
+pub fn missing_from(
+    src: &gix::Repository,
+    here: &gix::Repository,
+    tips: &[ObjectId],
+) -> Result<Vec<(ObjectId, Kind)>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    let mut todo: Vec<ObjectId> = tips.iter().copied().filter(|t| !here.has_object(t)).collect();
+    let mut todo: Vec<ObjectId> = tips
+        .iter()
+        .copied()
+        .filter(|t| !here.has_object(t))
+        .collect();
     while let Some(id) = todo.pop() {
         if !seen.insert(id) {
             continue;
         }
-        let object = src.try_find_object(id).or_fail()?.ok_or_else(|| missing(id))?;
+        let object = src
+            .try_find_object(id)
+            .or_fail()?
+            .ok_or_else(|| missing(id))?;
         out.push((id, object.kind));
         let wanted = |id: &ObjectId| !here.has_object(id);
         match object.kind {
             Kind::Commit => {
                 let commit = object.into_commit();
                 let decoded = commit.decode().or_fail()?;
-                todo.extend(std::iter::once(decoded.tree()).chain(decoded.parents()).filter(wanted));
+                todo.extend(
+                    std::iter::once(decoded.tree())
+                        .chain(decoded.parents())
+                        .filter(wanted),
+                );
             }
             Kind::Tree => {
                 let tree = object.into_tree();
                 for entry in tree.decode().or_fail()?.entries.iter() {
                     check_entry_name(id, entry.filename, entry.mode.is_link())?;
-                    if entry.mode.is_commit() || seen.contains(entry.oid) || !wanted(&entry.oid.to_owned()) {
+                    if entry.mode.is_commit()
+                        || seen.contains(entry.oid)
+                        || !wanted(&entry.oid.to_owned())
+                    {
                         continue;
                     }
                     if entry.mode.is_tree() {
@@ -83,8 +107,12 @@ pub fn missing_from(src: &gix::Repository, here: &gix::Repository, tips: &[Objec
 
 /// Write `objects`, read in full from `src` (hashed), into `here` as one pack and its index;
 /// returns the pack's `.keep` file, which the caller removes once refs point into the pack.
-pub fn write_pack(src: &gix::Repository, here: &gix::Repository, objects: &[(ObjectId, Kind)]) -> Result<Option<PathBuf>> {
-    use gix_pack::data::output::{bytes::FromEntriesIter, Count, Entry};
+pub fn write_pack(
+    src: &gix::Repository,
+    here: &gix::Repository,
+    objects: &[(ObjectId, Kind)],
+) -> Result<Option<PathBuf>> {
+    use gix_pack::data::output::{Count, Entry, bytes::FromEntriesIter};
     if objects.is_empty() {
         return Ok(None);
     }
@@ -92,12 +120,26 @@ pub fn write_pack(src: &gix::Repository, here: &gix::Repository, objects: &[(Obj
     for (id, _) in objects {
         let object = src.find_object(*id).or_fail()?;
         let data = gix::objs::Data::new(&object.data, object.kind, here.object_hash());
-        entries.push(Entry::from_data(&Count::from_data(*id, None), &data, gix::zlib::Compression::DEFAULT).or_fail()?);
+        entries.push(
+            Entry::from_data(
+                &Count::from_data(*id, None),
+                &data,
+                gix::zlib::Compression::DEFAULT,
+            )
+            .or_fail()?,
+        );
     }
     let hash = here.object_hash();
-    let count = u32::try_from(entries.len()).map_err(|_| Error::failed("too many objects for one pack"))?;
+    let count =
+        u32::try_from(entries.len()).map_err(|_| Error::failed("too many objects for one pack"))?;
     let mut pack = Vec::new();
-    for written in FromEntriesIter::new(std::iter::once(Ok(entries)), &mut pack, count, gix_pack::data::Version::V2, hash) {
+    for written in FromEntriesIter::new(
+        std::iter::once(Ok(entries)),
+        &mut pack,
+        count,
+        gix_pack::data::Version::V2,
+        hash,
+    ) {
         written.or_fail()?;
     }
     let directory = here.objects.store_ref().path().join("pack");
@@ -116,7 +158,11 @@ pub fn write_pack(src: &gix::Repository, here: &gix::Repository, objects: &[(Obj
 
 /// Whether `old` is `new` or an ancestor of it; `parents` gives a commit's parents (none where
 /// the commit is absent, as at a shallow cut).
-pub fn is_ancestor(old: ObjectId, new: ObjectId, mut parents: impl FnMut(ObjectId) -> Result<Vec<ObjectId>>) -> Result<bool> {
+pub fn is_ancestor(
+    old: ObjectId,
+    new: ObjectId,
+    mut parents: impl FnMut(ObjectId) -> Result<Vec<ObjectId>>,
+) -> Result<bool> {
     let mut seen = HashSet::new();
     let mut todo = vec![new];
     while let Some(id) = todo.pop() {
@@ -133,7 +179,11 @@ pub fn is_ancestor(old: ObjectId, new: ObjectId, mut parents: impl FnMut(ObjectI
 /// A commit's parents in `repo`; none when the commit is absent.
 pub fn parents_in(repo: &gix::Repository, id: ObjectId) -> Result<Vec<ObjectId>> {
     match repo.try_find_object(id).or_fail()? {
-        Some(object) if object.kind == Kind::Commit => Ok(object.into_commit().parent_ids().map(|p| p.detach()).collect()),
+        Some(object) if object.kind == Kind::Commit => Ok(object
+            .into_commit()
+            .parent_ids()
+            .map(|p| p.detach())
+            .collect()),
         _ => Ok(Vec::new()),
     }
 }
@@ -152,7 +202,12 @@ pub fn verify_reachable(repo: &gix::Repository, tips: &[ObjectId]) -> Result<()>
         let object = match repo.try_find_object(id) {
             Ok(Some(object)) => object,
             Ok(None) => return Err(missing(id)),
-            Err(e) => return Err(Error::failed(format!("object {id} is corrupt: {}", crate::error::from_any(e).message))),
+            Err(e) => {
+                return Err(Error::failed(format!(
+                    "object {id} is corrupt: {}",
+                    crate::error::from_any(e).message
+                )));
+            }
         };
         match object.kind {
             Kind::Commit => {
@@ -163,7 +218,14 @@ pub fn verify_reachable(repo: &gix::Repository, tips: &[ObjectId]) -> Result<()>
             }
             Kind::Tree => {
                 let tree = object.into_tree();
-                let entries = tree.decode().or_fail()?.entries.iter().filter(|e| !e.mode.is_commit()).map(|e| e.oid.to_owned()).collect::<Vec<_>>();
+                let entries = tree
+                    .decode()
+                    .or_fail()?
+                    .entries
+                    .iter()
+                    .filter(|e| !e.mode.is_commit())
+                    .map(|e| e.oid.to_owned())
+                    .collect::<Vec<_>>();
                 todo.extend(entries);
             }
             Kind::Tag => todo.push(object.into_tag().target_id().or_fail()?.detach()),

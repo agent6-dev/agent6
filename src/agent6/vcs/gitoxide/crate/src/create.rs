@@ -6,20 +6,22 @@
 
 use std::path::{Path, PathBuf};
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
-use gix::ObjectId;
 
 use crate::checkout::{commit_tree, two_way};
-use crate::error::{from_any, Error, OrFail, Result};
+use crate::error::{Error, OrFail, Result, from_any};
 use crate::open::{self, OpenOptions};
 use crate::stage;
 
 /// `name` as a new repository's first branch; refused as git refuses an invalid one.
 fn checked_branch(name: &BStr) -> Result<&BStr> {
     if !crate::branch::valid_branch_name(name) {
-        return Err(Error::failed(format!("invalid initial branch name: '{name}'")));
+        return Err(Error::failed(format!(
+            "invalid initial branch name: '{name}'"
+        )));
     }
     Ok(name)
 }
@@ -35,7 +37,9 @@ fn head_naming(branch: &BStr) -> BString {
 /// git's `[core]` section for a new non-bare repository, from the file-system probe gix wrote
 /// into `config`.
 fn core_config(config: &Path) -> Result<String> {
-    let probed = gix::config::File::from_path_no_includes(config.to_path_buf(), gix::config::Source::Local).or_fail()?;
+    let probed =
+        gix::config::File::from_path_no_includes(config.to_path_buf(), gix::config::Source::Local)
+            .or_fail()?;
     let flag = |key: &str, default: bool| probed.boolean(key).ok().flatten().unwrap_or(default);
     let mut text = format!(
         "[core]\n\trepositoryformatversion = 0\n\tfilemode = {}\n\tbare = false\n\tlogallrefupdates = true\n",
@@ -51,7 +55,8 @@ fn core_config(config: &Path) -> Result<String> {
 }
 
 /// git's template text for `description` and `info/exclude`.
-const DESCRIPTION: &str = "Unnamed repository; edit this file 'description' to name the repository.\n";
+const DESCRIPTION: &str =
+    "Unnamed repository; edit this file 'description' to name the repository.\n";
 const EXCLUDE: &str = "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n\
 # For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n\
 # *.[oa]\n# *~\n";
@@ -73,7 +78,10 @@ pub(crate) fn lay_out(dir: &Path, head: &[u8]) -> Result<PathBuf> {
 pub fn init_repo(path: &Path, default_branch: &BStr) -> Result<()> {
     let path = std::path::absolute(path).or_fail()?;
     if !path.is_dir() {
-        return Err(Error::refused(format!("agent6 runs no git in {}: the directory does not exist", path.display())));
+        return Err(Error::refused(format!(
+            "agent6 runs no git in {}: the directory does not exist",
+            path.display()
+        )));
     }
     let head = head_naming(checked_branch(default_branch)?);
     if path.join(".git").symlink_metadata().is_err() {
@@ -92,8 +100,14 @@ enum Head {
 /// same commit (the default branch first, else the first by name), else that commit.
 fn origin_head(src: &gix::Repository, default: &BStr) -> Result<Head> {
     let head = src.head().or_fail()?;
-    let (name, id) = (head.referent_name().map(|n| n.to_owned()), head.id().map(|id| id.detach()));
-    if let Some(short) = name.as_ref().and_then(|n| n.as_bstr().strip_prefix(b"refs/heads/")) {
+    let (name, id) = (
+        head.referent_name().map(|n| n.to_owned()),
+        head.id().map(|id| id.detach()),
+    );
+    if let Some(short) = name
+        .as_ref()
+        .and_then(|n| n.as_bstr().strip_prefix(b"refs/heads/"))
+    {
         return Ok(Head::Branch(short.into(), id));
     }
     let id = id.ok_or_else(|| Error::failed("the origin's HEAD names no branch and no commit"))?;
@@ -118,7 +132,10 @@ fn copy_objects(from: &Path, to: &Path) -> Result<()> {
         let kind = entry.file_type().or_fail()?;
         let (source, dest) = (entry.path(), to.join(entry.file_name()));
         if kind.is_symlink() {
-            return Err(Error::refused(format!("symlink '{}' exists, refusing to clone with --local", source.display())));
+            return Err(Error::refused(format!(
+                "symlink '{}' exists, refusing to clone with --local",
+                source.display()
+            )));
         } else if kind.is_dir() {
             copy_objects(&source, &dest)?;
         } else if kind.is_file() {
@@ -131,7 +148,11 @@ fn copy_objects(from: &Path, to: &Path) -> Result<()> {
 fn edit(name: &BStr, new: Target, message: &BStr) -> Result<RefEdit> {
     Ok(RefEdit {
         change: Change::Update {
-            log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: message.into() },
+            log: LogChange {
+                mode: RefLog::AndReference,
+                force_create_reflog: false,
+                message: message.into(),
+            },
             expected: PreviousValue::MustNotExist,
             new,
         },
@@ -164,9 +185,17 @@ fn remote_refs(src: &gix::Repository, message: &BStr) -> Result<Vec<RefEdit>> {
 fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr) -> Result<()> {
     let src = open::open_here(origin, options)?;
     // The clone copies the origin's own objects only, so objects it borrows would be missing.
-    let alternates = src.objects.store_ref().path().join("info").join("alternates");
+    let alternates = src
+        .objects
+        .store_ref()
+        .path()
+        .join("info")
+        .join("alternates");
     if alternates.symlink_metadata().is_ok() {
-        return Err(Error::failed(format!("{} borrows objects from another repository, which a clone here does not copy", alternates.display())));
+        return Err(Error::failed(format!(
+            "{} borrows objects from another repository, which a clone here does not copy",
+            alternates.display()
+        )));
     }
     let head = origin_head(&src, default)?;
     let head_text: BString = match &head {
@@ -180,12 +209,28 @@ fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr)
     if shallow.is_file() {
         std::fs::copy(&shallow, dot_git.join("shallow")).or_fail()?;
     }
-    let mut config = gix::config::File::from_path_no_includes(dot_git.join("config"), gix::config::Source::Local).or_fail()?;
+    let mut config = gix::config::File::from_path_no_includes(
+        dot_git.join("config"),
+        gix::config::Source::Local,
+    )
+    .or_fail()?;
     let url = origin.as_os_str().as_encoded_bytes().as_bstr();
-    config.new_section("remote", Some("origin".into())).or_fail()?.push("url", Some(url)).or_fail()?.push("fetch", Some("+refs/heads/*:refs/remotes/origin/*".into())).or_fail()?;
+    config
+        .new_section("remote", Some("origin".into()))
+        .or_fail()?
+        .push("url", Some(url))
+        .or_fail()?
+        .push("fetch", Some("+refs/heads/*:refs/remotes/origin/*".into()))
+        .or_fail()?;
     if let Head::Branch(name, _) = &head {
         let merge: BString = [b"refs/heads/".as_slice(), name].concat().into();
-        config.new_section("branch", Some(name.clone())).or_fail()?.push("remote", Some("origin".into())).or_fail()?.push("merge", Some(merge.as_bstr())).or_fail()?;
+        config
+            .new_section("branch", Some(name.clone()))
+            .or_fail()?
+            .push("remote", Some("origin".into()))
+            .or_fail()?
+            .push("merge", Some(merge.as_bstr()))
+            .or_fail()?;
     }
     std::fs::write(dot_git.join("config"), config.to_bstring()).or_fail()?;
 
@@ -197,8 +242,16 @@ fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr)
     use gix::refs::file::transaction::PackedRefs;
     repo.refs
         .transaction()
-        .packed_refs(PackedRefs::DeletionsAndNonSymbolicUpdatesRemoveLooseSourceReference(Box::new(repo.objects.clone())))
-        .prepare(remote_refs(&src, message)?, gix::lock::acquire::Fail::Immediately, gix::lock::acquire::Fail::Immediately)
+        .packed_refs(
+            PackedRefs::DeletionsAndNonSymbolicUpdatesRemoveLooseSourceReference(Box::new(
+                repo.objects.clone(),
+            )),
+        )
+        .prepare(
+            remote_refs(&src, message)?,
+            gix::lock::acquire::Fail::Immediately,
+            gix::lock::acquire::Fail::Immediately,
+        )
         .or_fail()?
         .commit(repo.committer().transpose().or_fail()?)
         .or_fail()?;
@@ -210,7 +263,11 @@ fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr)
             edits.push(edit(branch.as_bstr(), Target::Object(*id), message)?);
             let tracking: BString = [b"refs/remotes/origin/".as_slice(), name].concat().into();
             let tracking = FullName::try_from(tracking).or_fail()?;
-            edits.push(edit("refs/remotes/origin/HEAD".into(), Target::Symbolic(tracking), message)?);
+            edits.push(edit(
+                "refs/remotes/origin/HEAD".into(),
+                Target::Symbolic(tracking),
+                message,
+            )?);
             Some(*id)
         }
         Head::Branch(_, None) => None,
@@ -219,7 +276,14 @@ fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr)
     repo.edit_references(edits).or_fail()?;
     if let Some(commit) = checkout {
         let (lock, index) = stage::lock_index(&repo)?;
-        let state = two_way(&repo, options, dest, ObjectId::empty_tree(repo.object_hash()), commit_tree(&repo, commit)?, &index)?;
+        let state = two_way(
+            &repo,
+            options,
+            dest,
+            ObjectId::empty_tree(repo.object_hash()),
+            commit_tree(&repo, commit)?,
+            &index,
+        )?;
         stage::save_index(&repo, lock, state)?;
     }
     Ok(())
@@ -229,16 +293,27 @@ fn clone_into(origin: &Path, dest: &Path, options: &OpenOptions, default: &BStr)
 /// branches as `refs/remotes/origin/*` and its tags, the `origin` remote, its HEAD branch
 /// created and checked out into the new directory, `refs/remotes/origin/HEAD` naming it.
 /// `dest` must be absent or empty; on failure what the clone wrote goes.
-pub fn clone_repo(origin: &Path, dest: &Path, options: &OpenOptions, default_branch: &BStr) -> Result<()> {
+pub fn clone_repo(
+    origin: &Path,
+    dest: &Path,
+    options: &OpenOptions,
+    default_branch: &BStr,
+) -> Result<()> {
     let origin = std::path::absolute(origin).or_fail()?;
     let dest = std::path::absolute(dest).or_fail()?;
     if !origin.is_dir() {
-        return Err(Error::failed(format!("repository '{}' does not exist", origin.display())));
+        return Err(Error::failed(format!(
+            "repository '{}' does not exist",
+            origin.display()
+        )));
     }
     let created = match std::fs::read_dir(&dest) {
         Ok(mut entries) => {
             if entries.next().is_some() {
-                return Err(Error::failed(format!("destination path '{}' already exists and is not an empty directory", dest.display())));
+                return Err(Error::failed(format!(
+                    "destination path '{}' already exists and is not an empty directory",
+                    dest.display()
+                )));
             }
             false
         }
@@ -251,7 +326,11 @@ pub fn clone_repo(origin: &Path, dest: &Path, options: &OpenOptions, default_bra
     if cloned.is_err() {
         for entry in std::fs::read_dir(&dest).into_iter().flatten().flatten() {
             let path = entry.path();
-            let _ = if path.is_dir() && !path.is_symlink() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            let _ = if path.is_dir() && !path.is_symlink() {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
         }
         if created {
             let _ = std::fs::remove_dir(&dest);

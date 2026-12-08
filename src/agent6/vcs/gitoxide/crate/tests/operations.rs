@@ -5,8 +5,11 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::{b64, error, git, git_command, ok, one, repo_with, request, reply, text, unb64, write_files, Scratch};
-use serde_json::{json, Value};
+use common::{
+    Scratch, b64, error, git, git_command, ok, one, reply, repo_with, request, text, unb64,
+    write_files,
+};
+use serde_json::{Value, json};
 
 fn rev(dir: &std::path::Path, spec: &str) -> String {
     git(dir, &["rev-parse", spec]).trim().to_string()
@@ -54,29 +57,60 @@ fn reads() {
         ]),
     );
     assert_eq!(unb64(&r[0]), dir.as_os_str().as_encoded_bytes());
-    assert_eq!(unb64(&r[1]), dir.join(".git").as_os_str().as_encoded_bytes());
+    assert_eq!(
+        unb64(&r[1]),
+        dir.join(".git").as_os_str().as_encoded_bytes()
+    );
     assert_eq!(r[2], json!("4b825dc642cb6eb9a060e54bf8d69288fbee4904"));
-    assert_eq!(r[3], json!({"referent": b64("refs/heads/main"), "sha": head}));
+    assert_eq!(
+        r[3],
+        json!({"referent": b64("refs/heads/main"), "sha": head})
+    );
     assert_eq!(r[4], json!(head));
     assert_eq!(r[5], json!(rev(dir, "v1")));
     assert_eq!(r[6], json!(true));
     assert_eq!(text(&r[7]), "two\n");
     assert_eq!(r[8], json!({"size": 4, "data": null}));
-    let tag = r[9].as_array().unwrap().iter().find(|row| text(&row["name"]) == "refs/tags/v1").unwrap();
+    let tag = r[9]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| text(&row["name"]) == "refs/tags/v1")
+        .unwrap();
     assert_eq!(tag["oid"], json!(rev(dir, "v1")));
     assert_eq!(tag["peeled"], json!(head));
     let files: Vec<(String, String, u64)> = r[10]
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| (text(&f["path"]), f["kind"].as_str().unwrap().to_string(), f["size"].as_u64().unwrap()))
+        .map(|f| {
+            (
+                text(&f["path"]),
+                f["kind"].as_str().unwrap().to_string(),
+                f["size"].as_u64().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(files, [("a.txt".into(), "file".into(), 4), ("dir/b.txt".into(), "file".into(), 4), ("link".into(), "symlink".into(), 5)]);
+    assert_eq!(
+        files,
+        [
+            ("a.txt".into(), "file".into(), 4),
+            ("dir/b.txt".into(), "file".into(), 4),
+            ("link".into(), "symlink".into(), 5)
+        ]
+    );
     let entries: Vec<String> = r[11]
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| format!("{:06o} blob {}\t{}", e["mode"].as_u64().unwrap(), e["oid"].as_str().unwrap(), text(&e["path"])))
+        .map(|e| {
+            format!(
+                "{:06o} blob {}\t{}",
+                e["mode"].as_u64().unwrap(),
+                e["oid"].as_str().unwrap(),
+                text(&e["path"])
+            )
+        })
         .collect();
     assert_eq!(entries, lines(&git(dir, &["ls-tree", "-r", "HEAD"])));
     assert_eq!(r[12], json!({"mode": 0o100644, "oid": blob}));
@@ -85,7 +119,15 @@ fn reads() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| format!("{:06o} {} {}\t{}", e["mode"].as_u64().unwrap(), e["oid"].as_str().unwrap(), e["stage"], text(&e["path"])))
+        .map(|e| {
+            format!(
+                "{:06o} {} {}\t{}",
+                e["mode"].as_u64().unwrap(),
+                e["oid"].as_str().unwrap(),
+                e["stage"],
+                text(&e["path"])
+            )
+        })
         .collect();
     assert_eq!(index, lines(&git(dir, &["ls-files", "-s"])));
     assert_eq!(texts(&r[15]), ["false"]);
@@ -119,10 +161,25 @@ fn history() {
             {"op": "search", "rev": null, "pattern": b64("bee")},
         ]),
     );
-    let shas = |v: &Value| v.as_array().unwrap().iter().map(|c| c["sha"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let shas = |v: &Value| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["sha"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(shas(&r[0]), lines(&git(dir, &["log", "--format=%H"])));
-    assert_eq!(shas(&r[1]), lines(&git(dir, &["log", "--topo-order", "--format=%H"])));
-    assert_eq!(shas(&r[2]), lines(&git(dir, &["log", "-i", "--grep=BEE", "--format=%H", "HEAD", "^side"])));
+    assert_eq!(
+        shas(&r[1]),
+        lines(&git(dir, &["log", "--topo-order", "--format=%H"]))
+    );
+    assert_eq!(
+        shas(&r[2]),
+        lines(&git(
+            dir,
+            &["log", "-i", "--grep=BEE", "--format=%H", "HEAD", "^side"]
+        ))
+    );
     let info = &r[3];
     assert_eq!(info["sha"], json!(rev(dir, "side")));
     assert_eq!(info["parents"], json!([rev(dir, "main~2")]));
@@ -131,13 +188,28 @@ fn history() {
     assert_eq!(info["author"]["offset"], json!(3600));
     assert_eq!(text(&info["committer"]["email"]), "committer@example.com");
     assert_eq!(text(&info["message"]), "side: add four\n");
-    assert_eq!(r[4], json!(lines(&git(dir, &["merge-base", "--all", "main~1", "side"]))));
-    let tips: BTreeSet<String> = r[5].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect();
+    assert_eq!(
+        r[4],
+        json!(lines(&git(dir, &["merge-base", "--all", "main~1", "side"])))
+    );
+    let tips: BTreeSet<String> = r[5]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_string())
+        .collect();
     assert_eq!(tips, BTreeSet::from([rev(dir, "main"), rev(dir, "side")]));
-    let porcelain = git(dir, &["blame", "--porcelain", "-L", "2,4", "HEAD", "--", "a.txt"]);
+    let porcelain = git(
+        dir,
+        &["blame", "--porcelain", "-L", "2,4", "HEAD", "--", "a.txt"],
+    );
     let git_lines: Vec<(String, u32)> = porcelain
         .lines()
-        .filter(|l| l.len() > 40 && l.as_bytes()[40] == b' ' && l[..40].bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|l| {
+            l.len() > 40
+                && l.as_bytes()[40] == b' '
+                && l[..40].bytes().all(|b| b.is_ascii_hexdigit())
+        })
         .map(|l| {
             let mut words = l.split(' ');
             let sha = words.next().unwrap().to_string();
@@ -149,12 +221,23 @@ fn history() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|l| (l["sha"].as_str().unwrap().to_string(), l["line"].as_u64().unwrap() as u32))
+        .map(|l| {
+            (
+                l["sha"].as_str().unwrap().to_string(),
+                l["line"].as_u64().unwrap() as u32,
+            )
+        })
         .collect();
     assert_eq!(blamed, git_lines);
     assert_eq!(text(&r[6][2]["author"]["name"]), "A U Thor");
-    assert_eq!(r[7], json!({"hits": [{"path": b64("a.txt"), "line": 4, "text": b64("four")}], "truncated": false}));
-    assert_eq!(r[8], json!({"hits": [{"path": b64("b.txt"), "line": 1, "text": b64("bee")}], "truncated": false}));
+    assert_eq!(
+        r[7],
+        json!({"hits": [{"path": b64("a.txt"), "line": 4, "text": b64("four")}], "truncated": false})
+    );
+    assert_eq!(
+        r[8],
+        json!({"hits": [{"path": b64("b.txt"), "line": 1, "text": b64("bee")}], "truncated": false})
+    );
 }
 
 #[test]
@@ -162,7 +245,14 @@ fn diff() {
     let s = Scratch::new("diff");
     let dir = s.path();
     let body: String = (1..=30).map(|n| format!("line {n}\n")).collect();
-    repo_with(dir, &[("a.txt", "one\ntwo\n"), ("moved.txt", &body), ("gone.txt", "bye\n")]);
+    repo_with(
+        dir,
+        &[
+            ("a.txt", "one\ntwo\n"),
+            ("moved.txt", &body),
+            ("gone.txt", "bye\n"),
+        ],
+    );
     write_files(dir, &[("a.txt", "one\n2\nthree\n"), ("new.txt", "fresh\n")]);
     std::fs::rename(dir.join("moved.txt"), dir.join("renamed.txt")).unwrap();
     std::fs::remove_file(dir.join("gone.txt")).unwrap();
@@ -192,32 +282,73 @@ fn diff() {
         })
         .collect();
     let mut git_numstat = lines(&git(dir, &["diff", "--numstat", "-M", "HEAD~1", "HEAD"]));
-    git_numstat.sort_by_key(|l| l.rsplit('\t').next().unwrap().rsplit(" => ").next().unwrap().to_string());
+    git_numstat.sort_by_key(|l| {
+        l.rsplit('\t')
+            .next()
+            .unwrap()
+            .rsplit(" => ")
+            .next()
+            .unwrap()
+            .to_string()
+    });
     assert_eq!(numstat, git_numstat);
     let name_status: Vec<String> = r[1]
         .as_array()
         .unwrap()
         .iter()
         .map(|c| match c["old_path"].as_str() {
-            Some(_) => format!("{}{:03}\t{}\t{}", c["status"].as_str().unwrap(), c["similarity"], text(&c["old_path"]), text(&c["path"])),
+            Some(_) => format!(
+                "{}{:03}\t{}\t{}",
+                c["status"].as_str().unwrap(),
+                c["similarity"],
+                text(&c["old_path"]),
+                text(&c["path"])
+            ),
             None => format!("{}\t{}", c["status"].as_str().unwrap(), text(&c["path"])),
         })
         .collect();
-    let mut git_name_status = lines(&git(dir, &["diff", "--name-status", "-M", "HEAD~1", "HEAD"]));
+    let mut git_name_status = lines(&git(
+        dir,
+        &["diff", "--name-status", "-M", "HEAD~1", "HEAD"],
+    ));
     git_name_status.sort_by_key(|l| l.rsplit('\t').next().unwrap().to_string());
     assert_eq!(name_status, git_name_status);
     assert_eq!(text(&r[2]), git(dir, &["diff", "HEAD~1", "HEAD"]));
-    assert_eq!(text(&r[3]), git(dir, &["diff", "-U1", "HEAD~1", "HEAD", "--", "a.txt"]));
+    assert_eq!(
+        text(&r[3]),
+        git(dir, &["diff", "-U1", "HEAD~1", "HEAD", "--", "a.txt"])
+    );
     assert_eq!(text(&r[4]), git(dir, &["show", "--format=", "HEAD"]));
-    assert_eq!(r[5].as_str().unwrap(), git(dir, &["diff", "--stat", "HEAD~1", "HEAD"]));
+    assert_eq!(
+        r[5].as_str().unwrap(),
+        git(dir, &["diff", "--stat", "HEAD~1", "HEAD"])
+    );
 }
 
 #[test]
 fn status() {
     let s = Scratch::new("status");
     let dir = s.path();
-    repo_with(dir, &[("kept.txt", "k\n"), ("edited.txt", "e\n"), ("staged.txt", "s\n"), ("removed.txt", "r\n"), (".gitignore", "*.log\n")]);
-    write_files(dir, &[("edited.txt", "e2\n"), ("staged.txt", "s2\n"), ("new/untracked.txt", "u\n"), ("debug.log", "d\n"), ("secret.key", "x\n")]);
+    repo_with(
+        dir,
+        &[
+            ("kept.txt", "k\n"),
+            ("edited.txt", "e\n"),
+            ("staged.txt", "s\n"),
+            ("removed.txt", "r\n"),
+            (".gitignore", "*.log\n"),
+        ],
+    );
+    write_files(
+        dir,
+        &[
+            ("edited.txt", "e2\n"),
+            ("staged.txt", "s2\n"),
+            ("new/untracked.txt", "u\n"),
+            ("debug.log", "d\n"),
+            ("secret.key", "x\n"),
+        ],
+    );
     git(dir, &["add", "staged.txt"]);
     std::fs::remove_file(dir.join("removed.txt")).unwrap();
     let excludes = dir.join("operator-excludes");
@@ -239,21 +370,57 @@ fn status() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|row| format!("{}{} {}", row["index"].as_str().unwrap(), row["worktree"].as_str().unwrap(), text(&row["path"])))
+        .map(|row| {
+            format!(
+                "{}{} {}",
+                row["index"].as_str().unwrap(),
+                row["worktree"].as_str().unwrap(),
+                text(&row["path"])
+            )
+        })
         .collect();
     let excludes_flag = format!("core.excludesFile={}", excludes.display());
-    let mut git_rows = lines(&git(dir, &["-c", &excludes_flag, "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching"]));
+    let mut git_rows = lines(&git(
+        dir,
+        &[
+            "-c",
+            &excludes_flag,
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--ignored=matching",
+        ],
+    ));
     git_rows.sort_by_key(|l| l[3..].to_string());
     assert_eq!(rows, git_rows);
     assert_eq!(texts(&r[1]), ["kept.txt", "other.txt"]);
-    let changed: Vec<(String, String)> =
-        r[2].as_array().unwrap().iter().map(|c| (c["status"].as_str().unwrap().to_string(), text(&c["path"]))).collect();
+    let changed: Vec<(String, String)> = r[2]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["status"].as_str().unwrap().to_string(), text(&c["path"])))
+        .collect();
     assert_eq!(
         changed,
-        [("M", "edited.txt"), ("A", "new/untracked.txt"), ("D", "removed.txt"), ("M", "staged.txt")].map(|(a, b)| (a.to_string(), b.to_string()))
+        [
+            ("M", "edited.txt"),
+            ("A", "new/untracked.txt"),
+            ("D", "removed.txt"),
+            ("M", "staged.txt")
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
     );
     let tree = r[3].as_str().unwrap();
-    assert_eq!(lines(&git(dir, &["ls-tree", "-r", "--name-only", tree])), [".gitignore", "edited.txt", "kept.txt", "new/untracked.txt", "staged.txt"]);
+    assert_eq!(
+        lines(&git(dir, &["ls-tree", "-r", "--name-only", tree])),
+        [
+            ".gitignore",
+            "edited.txt",
+            "kept.txt",
+            "new/untracked.txt",
+            "staged.txt"
+        ]
+    );
 }
 
 /// A file the end-of-line filter converts is staged from gix's buffer; every other file is
@@ -264,10 +431,16 @@ fn a_converted_file_stages_as_git_stages_it() {
     let dir = s.path();
     repo_with(dir, &[(".gitattributes", "*.txt text eol=lf\n")]);
     write_files(dir, &[("crlf.txt", "a\r\nb\r\n"), ("kept.bin", "x\r\n")]);
-    ok(dir, json!([{"op": "add_to_index", "specs": [b64("crlf.txt"), b64("kept.bin")]}]));
+    ok(
+        dir,
+        json!([{"op": "add_to_index", "specs": [b64("crlf.txt"), b64("kept.bin")]}]),
+    );
     assert_eq!(git(dir, &["show", ":crlf.txt"]), "a\nb\n");
     assert_eq!(git(dir, &["show", ":kept.bin"]), "x\r\n");
-    assert_eq!(git(dir, &["status", "--porcelain"]), "A  crlf.txt\nA  kept.bin\n");
+    assert_eq!(
+        git(dir, &["status", "--porcelain"]),
+        "A  crlf.txt\nA  kept.bin\n"
+    );
 }
 
 #[test]
@@ -275,7 +448,10 @@ fn staging_and_commit() {
     let s = Scratch::new("staging");
     let dir = s.path();
     repo_with(dir, &[("a.txt", "a\n"), ("b.txt", "b\n")]);
-    write_files(dir, &[("a.txt", "a2\n"), ("b.txt", "b2\n"), ("c.txt", "c\n")]);
+    write_files(
+        dir,
+        &[("a.txt", "a2\n"), ("b.txt", "b2\n"), ("c.txt", "c\n")],
+    );
     let r = ok(
         dir,
         json!([
@@ -290,7 +466,10 @@ fn staging_and_commit() {
     let commit = r[4].as_str().unwrap();
     assert_eq!(commit, rev(dir, "HEAD"));
     assert_eq!(r[3].as_str().unwrap(), rev(dir, "HEAD^{tree}"));
-    assert_eq!(git(dir, &["log", "-1", "--format=%an <%ae>%n%B"]), "Op Erator <op@example.com>\nstage a\n\n");
+    assert_eq!(
+        git(dir, &["log", "-1", "--format=%an <%ae>%n%B"]),
+        "Op Erator <op@example.com>\nstage a\n\n"
+    );
     assert_eq!(git(dir, &["status", "--porcelain"]), " M b.txt\n?? c.txt\n");
     let author = json!({"name": b64("Given"), "email": b64("given@example.com"), "time": 1_600_000_000, "offset": -7200});
     let r = ok(
@@ -303,12 +482,27 @@ fn staging_and_commit() {
         ]),
     );
     assert_eq!(r[0].as_str().unwrap(), rev(dir, "HEAD"));
-    assert_eq!(git(dir, &["log", "-1", "--format=%an %at %ai|%cn"]), "Given 1600000000 2020-09-13 10:26:40 -0200|Op Erator\n");
+    assert_eq!(
+        git(dir, &["log", "-1", "--format=%an %at %ai|%cn"]),
+        "Given 1600000000 2020-09-13 10:26:40 -0200|Op Erator\n"
+    );
     assert_eq!(git(dir, &["status", "--porcelain"]), "");
-    assert_eq!(lines(&git(dir, &["ls-tree", "-r", "--name-only", r[1].as_str().unwrap()])), ["a.txt", "b.txt", "c.txt"]);
-    assert_eq!(git(dir, &["show", &format!("{}:b.txt", r[2].as_str().unwrap())]), "b2\n");
+    assert_eq!(
+        lines(&git(
+            dir,
+            &["ls-tree", "-r", "--name-only", r[1].as_str().unwrap()]
+        )),
+        ["a.txt", "b.txt", "c.txt"]
+    );
+    assert_eq!(
+        git(dir, &["show", &format!("{}:b.txt", r[2].as_str().unwrap())]),
+        "b2\n"
+    );
     let loose = r[3].as_str().unwrap();
-    assert_eq!(git(dir, &["log", "-1", "--format=%P %s", loose]), format!("{} detached\n", rev(dir, "HEAD")));
+    assert_eq!(
+        git(dir, &["log", "-1", "--format=%P %s", loose]),
+        format!("{} detached\n", rev(dir, "HEAD"))
+    );
     let r = ok(
         dir,
         json!([
@@ -319,10 +513,19 @@ fn staging_and_commit() {
     assert_eq!(r[0].as_str().unwrap(), rev(dir, "refs/heads/made"));
     assert_eq!(r[1], Value::Null, "nothing changed, so no chain commit");
     write_files(dir, &[("d.txt", "d\n")]);
-    let made = one(dir, json!({"op": "chain_commit", "ref_name": b64("refs/agent6/chain"), "message": b64("chain"), "fallback": b64("HEAD")}));
+    let made = one(
+        dir,
+        json!({"op": "chain_commit", "ref_name": b64("refs/agent6/chain"), "message": b64("chain"), "fallback": b64("HEAD")}),
+    );
     assert_eq!(made["sha"].as_str().unwrap(), rev(dir, "refs/agent6/chain"));
-    assert_eq!(made["tree"].as_str().unwrap(), rev(dir, "refs/agent6/chain^{tree}"));
-    let e = error(dir, json!([{"op": "commit", "ref_name": b64("refs/heads/made"), "message": b64("again"), "tree_rev": b64("HEAD"), "parents": [], "expected": ""}]));
+    assert_eq!(
+        made["tree"].as_str().unwrap(),
+        rev(dir, "refs/agent6/chain^{tree}")
+    );
+    let e = error(
+        dir,
+        json!([{"op": "commit", "ref_name": b64("refs/heads/made"), "message": b64("again"), "tree_rev": b64("HEAD"), "parents": [], "expected": ""}]),
+    );
     assert_eq!(e["kind"], json!("failed"));
 }
 
@@ -351,13 +554,32 @@ fn refs() {
             {"op": "valid_ref_name", "name": b64("refs/heads/ok")},
         ]),
     );
-    assert_eq!(&r[3..], [json!(true), json!(false), json!(true), json!(false), json!(false), json!(true)]);
-    assert_eq!(git(dir, &["for-each-ref", "--format=%(refname)"]), "refs/heads/main\n");
-    let e = error(dir, json!([{"op": "update_ref", "ref_name": b64("refs/heads/main"), "new": b64("HEAD~1"), "expected": b64(&one_back)}]));
+    assert_eq!(
+        &r[3..],
+        [
+            json!(true),
+            json!(false),
+            json!(true),
+            json!(false),
+            json!(false),
+            json!(true)
+        ]
+    );
+    assert_eq!(
+        git(dir, &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/main\n"
+    );
+    let e = error(
+        dir,
+        json!([{"op": "update_ref", "ref_name": b64("refs/heads/main"), "new": b64("HEAD~1"), "expected": b64(&one_back)}]),
+    );
     assert_eq!(e["operation"], json!(0));
     assert_eq!(rev(dir, "main"), head);
     for (name, valid) in [("good/name", true), ("-bad", false), ("a..b", false)] {
-        let status = git_command(dir, &["check-ref-format", "--branch", name]).output().unwrap().status;
+        let status = git_command(dir, &["check-ref-format", "--branch", name])
+            .output()
+            .unwrap()
+            .status;
         assert_eq!(status.success(), valid, "{name}");
     }
 }
@@ -393,7 +615,10 @@ fn branches_and_worktrees() {
     assert_eq!(r[1], json!(false), "topic is not merged into main");
     assert_eq!(r[3]["referent"], Value::Null);
     assert_eq!(r[3]["sha"], json!(rev(dir, "topic")));
-    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "base\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "base\n"
+    );
     assert_eq!(r[5]["conflicted"], json!(false));
     assert_eq!(r[5]["tree"], json!(rev(dir, "topic^{tree}")));
 
@@ -420,8 +645,14 @@ fn branches_and_worktrees() {
             out
         })
         .collect();
-    assert_eq!(listed, lines(&git(dir, &["worktree", "list", "--porcelain"])));
-    assert_eq!(std::fs::read_to_string(linked.join("a.txt")).unwrap(), "topic\n");
+    assert_eq!(
+        listed,
+        lines(&git(dir, &["worktree", "list", "--porcelain"]))
+    );
+    assert_eq!(
+        std::fs::read_to_string(linked.join("a.txt")).unwrap(),
+        "topic\n"
+    );
     git(&linked, &["status"]);
     write_files(dir, &[("a.txt", "scribble\n")]);
     let r = ok(
@@ -433,7 +664,10 @@ fn branches_and_worktrees() {
             {"op": "list_worktrees"},
         ]),
     );
-    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "base\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "base\n"
+    );
     assert_eq!(&r[1..3], [json!(true), json!(true)]);
     assert_eq!(r[3].as_array().unwrap().len(), 1);
     assert!(!linked.exists());
@@ -444,17 +678,36 @@ fn stash() {
     let s = Scratch::new("stash");
     let dir = s.path();
     repo_with(dir, &[("a.txt", "a\n")]);
-    assert_eq!(one(dir, json!({"op": "stash_push", "message": b64("")})), Value::Null, "a clean tree makes no stash");
+    assert_eq!(
+        one(dir, json!({"op": "stash_push", "message": b64("")})),
+        Value::Null,
+        "a clean tree makes no stash"
+    );
     write_files(dir, &[("a.txt", "changed\n")]);
-    let r = ok(dir, json!([{"op": "stash_push", "message": b64("keep this")}, {"op": "stash_list"}]));
+    let r = ok(
+        dir,
+        json!([{"op": "stash_push", "message": b64("keep this")}, {"op": "stash_list"}]),
+    );
     let sha = r[0].as_str().unwrap();
     assert_eq!(sha, rev(dir, "refs/stash"));
-    assert_eq!(r[1], json!([{"ref": "stash@{0}", "sha": sha, "subject": b64("On main: keep this")}]));
-    assert_eq!(git(dir, &["stash", "list", "--format=%gd %H %gs"]), format!("stash@{{0}} {sha} On main: keep this\n"));
+    assert_eq!(
+        r[1],
+        json!([{"ref": "stash@{0}", "sha": sha, "subject": b64("On main: keep this")}])
+    );
+    assert_eq!(
+        git(dir, &["stash", "list", "--format=%gd %H %gs"]),
+        format!("stash@{{0}} {sha} On main: keep this\n")
+    );
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a\n");
-    let r = ok(dir, json!([{"op": "stash_apply", "sha": sha}, {"op": "stash_drop", "sha": sha}, {"op": "stash_list"}]));
+    let r = ok(
+        dir,
+        json!([{"op": "stash_apply", "sha": sha}, {"op": "stash_drop", "sha": sha}, {"op": "stash_list"}]),
+    );
     assert_eq!(r, [json!(true), json!(true), json!([])]);
-    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "changed\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "changed\n"
+    );
 }
 
 #[test]
@@ -489,8 +742,14 @@ fn local_fetch_and_clone() {
         ]),
     );
     assert_eq!(r[0], json!([{"name": b64("origin"), "url": path(&origin)}]));
-    assert_eq!(r[1], json!([{"name": b64("refs/heads/main"), "oid": rev(&origin, "main")}]));
-    assert_eq!(r[2], json!([{"name": b64("refs/remotes/origin/main"), "oid": rev(&origin, "main")}]));
+    assert_eq!(
+        r[1],
+        json!([{"name": b64("refs/heads/main"), "oid": rev(&origin, "main")}])
+    );
+    assert_eq!(
+        r[2],
+        json!([{"name": b64("refs/remotes/origin/main"), "oid": rev(&origin, "main")}])
+    );
     assert_eq!(rev(&dest, "origin/main"), rev(&origin, "main"));
     git(&dest, &["fsck", "--strict"]);
 }
@@ -502,12 +761,22 @@ fn commit_graph_check() {
     repo_with(dir, &[("a.txt", "a\n")]);
     git(dir, &["commit", "-q", "--allow-empty", "-m", "second"]);
     git(dir, &["commit-graph", "write", "--reachable"]);
-    let first = reply(&request(Some(dir), json!([{"op": "log", "tips": [b64("HEAD")], "topo": true}])));
+    let first = reply(&request(
+        Some(dir),
+        json!([{"op": "log", "tips": [b64("HEAD")], "topo": true}]),
+    ));
     let checked = first["checked_graphs"].as_array().unwrap().clone();
     assert_eq!(checked.len(), 1, "{first}");
-    let mut again = request(Some(dir), json!([{"op": "log", "tips": [b64("HEAD")], "topo": true}]));
+    let mut again = request(
+        Some(dir),
+        json!([{"op": "log", "tips": [b64("HEAD")], "topo": true}]),
+    );
     again["checked_graphs"] = json!(checked);
     let second = reply(&again);
-    assert_eq!(second["checked_graphs"], json!([]), "a known graph is not reported again");
+    assert_eq!(
+        second["checked_graphs"],
+        json!([]),
+        "a known graph is not reported again"
+    );
     assert_eq!(second["results"], first["results"]);
 }

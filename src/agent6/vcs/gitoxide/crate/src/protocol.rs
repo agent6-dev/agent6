@@ -142,22 +142,56 @@ pub struct RefEdit {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
-    InitRepo { path: Bytes, default_branch: Bytes },
-    CloneRepo { origin: Bytes, dest: Bytes, default_branch: Bytes },
-    ValidBranchName { name: Bytes },
-    ValidRefName { name: Bytes },
+    InitRepo {
+        path: Bytes,
+        default_branch: Bytes,
+    },
+    CloneRepo {
+        origin: Bytes,
+        dest: Bytes,
+        default_branch: Bytes,
+    },
+    ValidBranchName {
+        name: Bytes,
+    },
+    ValidRefName {
+        name: Bytes,
+    },
     Toplevel,
     CommonDir,
     EmptyTree,
     Head,
-    ResolveCommit { spec: Bytes },
-    Resolve { spec: Bytes },
-    ObjectExists { sha: String },
-    BlobAt { rev: Bytes, path: Bytes, #[serde(default)] max_bytes: Option<u64> },
-    ReadBlob { sha: String, max_bytes: u64 },
-    Refs { #[serde(default)] prefix: Option<Bytes> },
-    CommitTips { #[serde(default = "yes")] head: bool },
-    MergeBases { one: Bytes, two: Bytes },
+    ResolveCommit {
+        spec: Bytes,
+    },
+    Resolve {
+        spec: Bytes,
+    },
+    ObjectExists {
+        sha: String,
+    },
+    BlobAt {
+        rev: Bytes,
+        path: Bytes,
+        #[serde(default)]
+        max_bytes: Option<u64>,
+    },
+    ReadBlob {
+        sha: String,
+        max_bytes: u64,
+    },
+    Refs {
+        #[serde(default)]
+        prefix: Option<Bytes>,
+    },
+    CommitTips {
+        #[serde(default = "yes")]
+        head: bool,
+    },
+    MergeBases {
+        one: Bytes,
+        two: Bytes,
+    },
     Log {
         tips: Vec<Bytes>,
         #[serde(default)]
@@ -170,14 +204,27 @@ pub enum Operation {
         topo: bool,
     },
     IsShallow,
-    CommitInfo { rev: Bytes },
-    TreeFiles { rev: Bytes },
-    TreeEntries { rev: Bytes },
-    TreeEntry { rev: Bytes, path: Bytes },
+    CommitInfo {
+        rev: Bytes,
+    },
+    TreeFiles {
+        rev: Bytes,
+    },
+    TreeEntries {
+        rev: Bytes,
+    },
+    TreeEntry {
+        rev: Bytes,
+        path: Bytes,
+    },
     TrackedFiles,
     IndexEntries,
-    ConfigValues { key: Bytes },
-    Unignored { paths: Vec<Bytes> },
+    ConfigValues {
+        key: Bytes,
+    },
+    Unignored {
+        paths: Vec<Bytes>,
+    },
     Blame {
         rev: Bytes,
         path: Bytes,
@@ -196,16 +243,50 @@ pub enum Operation {
         rev: Option<Bytes>,
         pattern: Bytes,
     },
-    StashPush { message: Bytes, #[serde(default)] exclude: Vec<Bytes> },
+    StashPush {
+        message: Bytes,
+        #[serde(default)]
+        exclude: Vec<Bytes>,
+    },
     StashList,
-    StashApply { sha: String },
-    StashDrop { sha: String },
-    Status { #[serde(default)] ignored: bool },
-    ChangedFiles { base: Bytes, head: Bytes },
-    NameStatus { base: Bytes, head: Bytes, #[serde(default = "yes")] renames: bool },
-    Patch { base: Bytes, head: Bytes, #[serde(default)] paths: Option<Vec<Bytes>>, #[serde(default = "three")] context: u32 },
-    CommitDiff { rev: Bytes },
-    WorktreeChanges { rev: Bytes, #[serde(default)] exclude: Vec<Bytes>, #[serde(default = "yes")] untracked: bool },
+    StashApply {
+        sha: String,
+    },
+    StashDrop {
+        sha: String,
+    },
+    Status {
+        #[serde(default)]
+        ignored: bool,
+    },
+    ChangedFiles {
+        base: Bytes,
+        head: Bytes,
+    },
+    NameStatus {
+        base: Bytes,
+        head: Bytes,
+        #[serde(default = "yes")]
+        renames: bool,
+    },
+    Patch {
+        base: Bytes,
+        head: Bytes,
+        #[serde(default)]
+        paths: Option<Vec<Bytes>>,
+        #[serde(default = "three")]
+        context: u32,
+    },
+    CommitDiff {
+        rev: Bytes,
+    },
+    WorktreeChanges {
+        rev: Bytes,
+        #[serde(default)]
+        exclude: Vec<Bytes>,
+        #[serde(default = "yes")]
+        untracked: bool,
+    },
     WorktreePatch {
         rev: Bytes,
         #[serde(default)]
@@ -217,8 +298,20 @@ pub enum Operation {
         #[serde(default = "three")]
         context: u32,
     },
-    WorktreeTree { #[serde(default)] seed: Option<Bytes>, #[serde(default)] exclude: Vec<Bytes> },
-    ChainCommit { ref_name: Bytes, message: Bytes, #[serde(default)] fallback: Option<Bytes>, #[serde(default)] exclude: Vec<Bytes> },
+    WorktreeTree {
+        #[serde(default)]
+        seed: Option<Bytes>,
+        #[serde(default)]
+        exclude: Vec<Bytes>,
+    },
+    ChainCommit {
+        ref_name: Bytes,
+        message: Bytes,
+        #[serde(default)]
+        fallback: Option<Bytes>,
+        #[serde(default)]
+        exclude: Vec<Bytes>,
+    },
     CommitTree {
         tree_rev: Bytes,
         parents: Vec<Bytes>,
@@ -228,39 +321,143 @@ pub enum Operation {
         #[serde(default)]
         committer: Option<Person>,
     },
-    UpdateRef { ref_name: Bytes, new: Bytes, #[serde(default)] expected: Option<Bytes>, #[serde(default)] message: Bytes },
-    UpdateRefs { edits: Vec<RefEdit>, #[serde(default)] message: Bytes },
-    DeleteRef { ref_name: Bytes },
-    MergeTree { ours: Bytes, theirs: Bytes, #[serde(default)] base: Option<Bytes> },
+    UpdateRef {
+        ref_name: Bytes,
+        new: Bytes,
+        #[serde(default)]
+        expected: Option<Bytes>,
+        #[serde(default)]
+        message: Bytes,
+    },
+    UpdateRefs {
+        edits: Vec<RefEdit>,
+        #[serde(default)]
+        message: Bytes,
+    },
+    DeleteRef {
+        ref_name: Bytes,
+    },
+    MergeTree {
+        ours: Bytes,
+        theirs: Bytes,
+        #[serde(default)]
+        base: Option<Bytes>,
+    },
     /// `expected`: the hex id `ref_name` must hold, "" when it must not exist.
-    Commit { ref_name: Bytes, message: Bytes, tree_rev: Bytes, parents: Vec<Bytes>, expected: String },
-    CheckoutDetached { rev: Bytes },
-    SwitchBranch { name: Bytes },
-    CreateBranch { name: Bytes, #[serde(default)] start_point: Option<Bytes> },
-    SyncWorktree { from_rev: Bytes, to_rev: Bytes },
-    RestoreChildTrees { end: Bytes, #[serde(default)] index_rev: Option<Bytes> },
-    RestoreWorktreeFile { rel: Bytes },
-    StagePaths { paths: Vec<Bytes> },
-    AddToIndex { #[serde(default = "whole_tree")] specs: Vec<Bytes>, #[serde(default)] exclude: Vec<Bytes>, #[serde(default)] flags: Vec<String> },
-    UnstagePaths { paths: Vec<Bytes> },
-    CommitIndex { message: Bytes, #[serde(default)] author: Option<Person>, #[serde(default)] committer: Option<Person> },
-    CommitPaths { message: Bytes, paths: Vec<Bytes>, #[serde(default)] author: Option<Person>, #[serde(default)] committer: Option<Person> },
-    TreeWithWorktreePaths { tree: Bytes, paths: Vec<Bytes> },
-    BringForward { old: Bytes, new: Bytes },
-    DiffStat { base: Bytes, head: Bytes, #[serde(default)] paths: Option<Vec<Bytes>> },
-    SubmoduleStatus { rel: Bytes },
-    TreeWithPathsFrom { tree: Bytes, rev: Bytes, paths: Vec<Bytes> },
+    Commit {
+        ref_name: Bytes,
+        message: Bytes,
+        tree_rev: Bytes,
+        parents: Vec<Bytes>,
+        expected: String,
+    },
+    CheckoutDetached {
+        rev: Bytes,
+    },
+    SwitchBranch {
+        name: Bytes,
+    },
+    CreateBranch {
+        name: Bytes,
+        #[serde(default)]
+        start_point: Option<Bytes>,
+    },
+    SyncWorktree {
+        from_rev: Bytes,
+        to_rev: Bytes,
+    },
+    RestoreChildTrees {
+        end: Bytes,
+        #[serde(default)]
+        index_rev: Option<Bytes>,
+    },
+    RestoreWorktreeFile {
+        rel: Bytes,
+    },
+    StagePaths {
+        paths: Vec<Bytes>,
+    },
+    AddToIndex {
+        #[serde(default = "whole_tree")]
+        specs: Vec<Bytes>,
+        #[serde(default)]
+        exclude: Vec<Bytes>,
+        #[serde(default)]
+        flags: Vec<String>,
+    },
+    UnstagePaths {
+        paths: Vec<Bytes>,
+    },
+    CommitIndex {
+        message: Bytes,
+        #[serde(default)]
+        author: Option<Person>,
+        #[serde(default)]
+        committer: Option<Person>,
+    },
+    CommitPaths {
+        message: Bytes,
+        paths: Vec<Bytes>,
+        #[serde(default)]
+        author: Option<Person>,
+        #[serde(default)]
+        committer: Option<Person>,
+    },
+    TreeWithWorktreePaths {
+        tree: Bytes,
+        paths: Vec<Bytes>,
+    },
+    BringForward {
+        old: Bytes,
+        new: Bytes,
+    },
+    DiffStat {
+        base: Bytes,
+        head: Bytes,
+        #[serde(default)]
+        paths: Option<Vec<Bytes>>,
+    },
+    SubmoduleStatus {
+        rel: Bytes,
+    },
+    TreeWithPathsFrom {
+        tree: Bytes,
+        rev: Bytes,
+        paths: Vec<Bytes>,
+    },
     IndexTree,
-    FetchLocal { source: Bytes, refspecs: Vec<Bytes>, #[serde(default)] update_head_ok: bool },
-    SourceRefs { source: Bytes, prefix: Bytes },
+    FetchLocal {
+        source: Bytes,
+        refspecs: Vec<Bytes>,
+        #[serde(default)]
+        update_head_ok: bool,
+    },
+    SourceRefs {
+        source: Bytes,
+        prefix: Bytes,
+    },
     ListRemotes,
     ListWorktrees,
-    AddWorktree { dest: Bytes, sha: String },
-    RemoveWorktree { dest: Bytes },
-    DeleteBranchIfMerged { branch: Bytes },
-    ForceDeleteBranch { branch: Bytes },
-    VerifyObjects { tips: Vec<Bytes> },
-    Gitlinks { #[serde(default = "whole_tree")] specs: Vec<Bytes> },
+    AddWorktree {
+        dest: Bytes,
+        sha: String,
+    },
+    RemoveWorktree {
+        dest: Bytes,
+    },
+    DeleteBranchIfMerged {
+        branch: Bytes,
+    },
+    ForceDeleteBranch {
+        branch: Bytes,
+    },
+    VerifyObjects {
+        tips: Vec<Bytes>,
+    },
+    Gitlinks {
+        #[serde(default = "whole_tree")]
+        specs: Vec<Bytes>,
+    },
 }
 
 impl Operation {
@@ -268,7 +465,10 @@ impl Operation {
     pub fn needs_repository(&self) -> bool {
         !matches!(
             self,
-            Operation::InitRepo { .. } | Operation::CloneRepo { .. } | Operation::ValidBranchName { .. } | Operation::ValidRefName { .. }
+            Operation::InitRepo { .. }
+                | Operation::CloneRepo { .. }
+                | Operation::ValidBranchName { .. }
+                | Operation::ValidRefName { .. }
         )
     }
 }
@@ -312,13 +512,18 @@ pub struct Reply {
 
 /// A refusal of the request as a whole or of operation `operation`.
 pub fn bad_request(message: String, operation: Option<usize>) -> ReplyError {
-    ReplyError { kind: ErrorKind::BadRequest, message, operation }
+    ReplyError {
+        kind: ErrorKind::BadRequest,
+        message,
+        operation,
+    }
 }
 
 /// Parse the request: its protocol first, then its fields, then every operation. Nothing runs
 /// unless all of them parse.
 pub fn parse(input: &[u8]) -> Result<(Request, Vec<Operation>), ReplyError> {
-    let value: Value = serde_json::from_slice(input).map_err(|e| bad_request(format!("the request is not JSON: {e}"), None))?;
+    let value: Value = serde_json::from_slice(input)
+        .map_err(|e| bad_request(format!("the request is not JSON: {e}"), None))?;
     let Some(fields) = value.as_object() else {
         return Err(bad_request("the request is not a JSON object".into(), None));
     };
@@ -326,19 +531,33 @@ pub fn parse(input: &[u8]) -> Result<(Request, Vec<Operation>), ReplyError> {
         Some(Value::Number(n)) if n.as_u64() == Some(PROTOCOL) => {}
         other => {
             let asked = other.map_or_else(|| "none".to_string(), Value::to_string);
-            return Err(bad_request(format!("the request speaks protocol {asked}; agent6-gitoxide speaks protocol {PROTOCOL}"), None));
+            return Err(bad_request(
+                format!(
+                    "the request speaks protocol {asked}; agent6-gitoxide speaks protocol {PROTOCOL}"
+                ),
+                None,
+            ));
         }
     }
-    let request = Request::deserialize(&value).map_err(|e| bad_request(format!("malformed request: {e}"), None))?;
+    let request = Request::deserialize(&value)
+        .map_err(|e| bad_request(format!("malformed request: {e}"), None))?;
     for hash in &request.checked_graphs {
-        gix::ObjectId::from_hex(hash.as_bytes())
-            .map_err(|e| bad_request(format!("checked_graphs: {hash:?} is not a hex hash: {e}"), None))?;
+        gix::ObjectId::from_hex(hash.as_bytes()).map_err(|e| {
+            bad_request(
+                format!("checked_graphs: {hash:?} is not a hex hash: {e}"),
+                None,
+            )
+        })?;
     }
     let mut operations = Vec::with_capacity(request.operations.len());
     for (index, value) in request.operations.iter().enumerate() {
-        let op = Operation::deserialize(value).map_err(|e| bad_request(format!("operation {index}: {e}"), Some(index)))?;
+        let op = Operation::deserialize(value)
+            .map_err(|e| bad_request(format!("operation {index}: {e}"), Some(index)))?;
         if op.needs_repository() && request.repository.is_none() {
-            return Err(bad_request(format!("operation {index} reads a repository, and the request names none"), Some(index)));
+            return Err(bad_request(
+                format!("operation {index} reads a repository, and the request names none"),
+                Some(index),
+            ));
         }
         operations.push(op);
     }
@@ -538,19 +757,29 @@ mod tests {
     use super::*;
 
     fn request(operations: &str) -> String {
-        format!(r#"{{"protocol": 1, "repository": null, "identity": {{"name": null, "email": null}}, "excludes": null, "checked_graphs": [], "operations": {operations}}}"#)
+        format!(
+            r#"{{"protocol": 1, "repository": null, "identity": {{"name": null, "email": null}}, "excludes": null, "checked_graphs": [], "operations": {operations}}}"#
+        )
     }
 
     #[test]
     fn bytes_round_trip_every_byte() {
-        for raw in [vec![], vec![0u8], vec![0xff, 0xfe, b'a', 0, b'\n'], (0..=255).collect::<Vec<u8>>()] {
+        for raw in [
+            vec![],
+            vec![0u8],
+            vec![0xff, 0xfe, b'a', 0, b'\n'],
+            (0..=255).collect::<Vec<u8>>(),
+        ] {
             let text = serde_json::to_string(&Bytes(raw.clone())).unwrap();
             assert!(text.is_ascii(), "{text}");
             let back: Bytes = serde_json::from_str(&text).unwrap();
             assert_eq!(back.0, raw);
         }
         assert_eq!(serde_json::to_string(&Bytes(vec![])).unwrap(), r#""""#);
-        assert_eq!(serde_json::to_string(&Bytes(b"\xffa\0".to_vec())).unwrap(), r#""/2EA""#);
+        assert_eq!(
+            serde_json::to_string(&Bytes(b"\xffa\0".to_vec())).unwrap(),
+            r#""/2EA""#
+        );
     }
 
     #[test]
@@ -561,7 +790,9 @@ mod tests {
 
     #[test]
     fn a_request_parses_its_operations() {
-        let text = request(r#"[{"op": "valid_branch_name", "name": "bWFpbg=="}, {"op": "valid_ref_name", "name": "/w=="}]"#);
+        let text = request(
+            r#"[{"op": "valid_branch_name", "name": "bWFpbg=="}, {"op": "valid_ref_name", "name": "/w=="}]"#,
+        );
         let (request, ops) = parse(text.as_bytes()).unwrap();
         assert_eq!(request.protocol, PROTOCOL);
         assert!(matches!(&ops[0], Operation::ValidBranchName { name } if name.0 == b"main"));
@@ -574,14 +805,21 @@ mod tests {
         let error = parse(text.as_bytes()).unwrap_err();
         assert_eq!(error.kind, ErrorKind::BadRequest);
         assert_eq!(error.operation, Some(1));
-        assert!(error.message.contains("unknown variant `push`"), "{}", error.message);
+        assert!(
+            error.message.contains("unknown variant `push`"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
     fn an_unknown_argument_is_a_bad_request() {
         let text = request(r#"[{"op": "valid_ref_name", "name": "", "force": true}]"#);
         let error = parse(text.as_bytes()).unwrap_err();
-        assert_eq!((error.kind, error.operation), (ErrorKind::BadRequest, Some(0)));
+        assert_eq!(
+            (error.kind, error.operation),
+            (ErrorKind::BadRequest, Some(0))
+        );
         assert!(error.message.contains("force"), "{}", error.message);
         let text = request(r#"[{"op": "head", "x": 1}]"#);
         assert_eq!(parse(text.as_bytes()).unwrap_err().operation, Some(0));
@@ -592,21 +830,39 @@ mod tests {
         let text = request("[]").replace(r#""protocol": 1"#, r#""protocol": 2"#);
         let error = parse(text.as_bytes()).unwrap_err();
         assert_eq!((error.kind, error.operation), (ErrorKind::BadRequest, None));
-        assert!(error.message.contains("protocol 2") && error.message.contains("protocol 1"), "{}", error.message);
+        assert!(
+            error.message.contains("protocol 2") && error.message.contains("protocol 1"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
     fn a_malformed_request_is_a_bad_request() {
-        for text in ["", "{", "[]", r#"{"protocol": 1}"#, &request("[]").replace(r#""excludes": null, "#, "")] {
+        for text in [
+            "",
+            "{",
+            "[]",
+            r#"{"protocol": 1}"#,
+            &request("[]").replace(r#""excludes": null, "#, ""),
+        ] {
             let error = parse(text.as_bytes()).unwrap_err();
-            assert_eq!((error.kind, error.operation), (ErrorKind::BadRequest, None), "{text}: {}", error.message);
+            assert_eq!(
+                (error.kind, error.operation),
+                (ErrorKind::BadRequest, None),
+                "{text}: {}",
+                error.message
+            );
         }
     }
 
     #[test]
     fn a_repository_operation_needs_a_repository() {
         let error = parse(request(r#"[{"op": "head"}]"#).as_bytes()).unwrap_err();
-        assert_eq!((error.kind, error.operation), (ErrorKind::BadRequest, Some(0)));
+        assert_eq!(
+            (error.kind, error.operation),
+            (ErrorKind::BadRequest, Some(0))
+        );
     }
 
     #[test]
@@ -614,7 +870,11 @@ mod tests {
         let reply = Reply {
             results: vec![Value::Bool(true), Value::Null],
             checked_graphs: None,
-            error: Some(ReplyError { kind: ErrorKind::NoAnswer, message: "HEAD~9: no such commit".into(), operation: Some(2) }),
+            error: Some(ReplyError {
+                kind: ErrorKind::NoAnswer,
+                message: "HEAD~9: no such commit".into(),
+                operation: Some(2),
+            }),
         };
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),

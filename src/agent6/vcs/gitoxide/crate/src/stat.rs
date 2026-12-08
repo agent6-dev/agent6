@@ -13,7 +13,10 @@ const WIDTH: usize = 80;
 
 /// git's quote_c_style: None when the name needs no quoting.
 fn quoted(name: &BStr) -> Option<String> {
-    if !name.iter().any(|b| *b < 0x20 || *b >= 0x7f || *b == b'"' || *b == b'\\') {
+    if !name
+        .iter()
+        .any(|b| *b < 0x20 || *b >= 0x7f || *b == b'"' || *b == b'\\')
+    {
         return None;
     }
     let mut out = String::from("\"");
@@ -52,7 +55,13 @@ fn rename_name(a: &BStr, b: &BStr) -> String {
         i += 1;
     }
     // Walk back from the terminating NUL of each; a common prefix lets the walk see its slash.
-    let at = |s: &[u8], k: isize| if k as usize == s.len() { 0 } else { s[k as usize] };
+    let at = |s: &[u8], k: isize| {
+        if k as usize == s.len() {
+            0
+        } else {
+            s[k as usize]
+        }
+    };
     let (mut x, mut y) = (a.len() as isize, b.len() as isize);
     let floor = pfx as isize - isize::from(pfx > 0);
     let mut sfx = 0usize;
@@ -87,7 +96,11 @@ fn decimal_width(n: u64) -> usize {
 
 /// git's scale_linear: at least one column for any change.
 fn scale(it: u64, width: u64, max_change: u64) -> u64 {
-    if it == 0 { 0 } else { 1 + it * (width - 1) / max_change }
+    if it == 0 {
+        0
+    } else {
+        1 + it * (width - 1) / max_change
+    }
 }
 
 /// One file's row: its printed name and (added, deleted) lines, or (new, old) sizes for binary.
@@ -107,16 +120,33 @@ pub fn diff_stat(repo: &gix::Repository, changes: &[Change]) -> Result<String> {
         } else {
             quoted(change.path.as_bstr()).unwrap_or_else(|| change.path.to_str_lossy().into_owned())
         };
-        let size = |id: gix::ObjectId| -> Result<u64> { if id.is_null() { Ok(0) } else { Ok(repo.find_header(id).or_fail()?.size()) } };
+        let size = |id: gix::ObjectId| -> Result<u64> {
+            if id.is_null() {
+                Ok(0)
+            } else {
+                Ok(repo.find_header(id).or_fail()?.size())
+            }
+        };
         rows.push(match counts {
-            Some((added, deleted)) => Row { name, binary: false, added: u64::from(added), deleted: u64::from(deleted) },
-            None => Row { name, binary: true, added: size(change.id)?, deleted: size(change.old_id)? },
+            Some((added, deleted)) => Row {
+                name,
+                binary: false,
+                added: u64::from(added),
+                deleted: u64::from(deleted),
+            },
+            None => Row {
+                name,
+                binary: true,
+                added: size(change.id)?,
+                deleted: size(change.old_id)?,
+            },
         });
     }
     if rows.is_empty() {
         return Ok(String::new());
     }
-    let (mut max_len, mut max_change, mut bin_width, mut number_width) = (0usize, 0u64, 0usize, 0usize);
+    let (mut max_len, mut max_change, mut bin_width, mut number_width) =
+        (0usize, 0u64, 0usize, 0usize);
     for row in &rows {
         max_len = max_len.max(row.name.chars().count());
         if row.binary {
@@ -128,7 +158,11 @@ pub fn diff_stat(repo: &gix::Repository, changes: &[Change]) -> Result<String> {
     }
     number_width = number_width.max(decimal_width(max_change));
     let width = WIDTH.max(16 + 6 + number_width);
-    let mut graph_width = if max_change as usize + 4 > bin_width { max_change as usize } else { bin_width - 4 };
+    let mut graph_width = if max_change as usize + 4 > bin_width {
+        max_change as usize
+    } else {
+        bin_width - 4
+    };
     let mut name_width = max_len;
     if name_width + number_width + 6 + graph_width > width {
         if graph_width > (width * 3 / 8).saturating_sub(number_width + 6) {
@@ -157,7 +191,10 @@ pub fn diff_stat(repo: &gix::Repository, changes: &[Change]) -> Result<String> {
         }
         let padding = " ".repeat(len.saturating_sub(name.chars().count()));
         if row.binary {
-            out.push_str(&format!(" {prefix}{name}{padding} | {:>number_width$}", "Bin"));
+            out.push_str(&format!(
+                " {prefix}{name}{padding} | {:>number_width$}",
+                "Bin"
+            ));
             if row.added == 0 && row.deleted == 0 {
                 out.push('\n');
             } else {
@@ -183,15 +220,34 @@ pub fn diff_stat(repo: &gix::Repository, changes: &[Change]) -> Result<String> {
         }
         let changed = row.added + row.deleted;
         let gap = if changed > 0 { " " } else { "" };
-        out.push_str(&format!(" {prefix}{name}{padding} | {changed:>number_width$}{gap}{}{}\n", "+".repeat(add as usize), "-".repeat(del as usize)));
+        out.push_str(&format!(
+            " {prefix}{name}{padding} | {changed:>number_width$}{gap}{}{}\n",
+            "+".repeat(add as usize),
+            "-".repeat(del as usize)
+        ));
     }
-    let plural = |n: u64, one: &str, many: &str| if n == 1 { format!("{n} {one}") } else { format!("{n} {many}") };
-    out.push_str(&format!(" {}", plural(files, "file changed", "files changed")));
+    let plural = |n: u64, one: &str, many: &str| {
+        if n == 1 {
+            format!("{n} {one}")
+        } else {
+            format!("{n} {many}")
+        }
+    };
+    out.push_str(&format!(
+        " {}",
+        plural(files, "file changed", "files changed")
+    ));
     if insertions > 0 || deletions == 0 {
-        out.push_str(&format!(", {}", plural(insertions, "insertion(+)", "insertions(+)")));
+        out.push_str(&format!(
+            ", {}",
+            plural(insertions, "insertion(+)", "insertions(+)")
+        ));
     }
     if deletions > 0 || insertions == 0 {
-        out.push_str(&format!(", {}", plural(deletions, "deletion(-)", "deletions(-)")));
+        out.push_str(&format!(
+            ", {}",
+            plural(deletions, "deletion(-)", "deletions(-)")
+        ));
     }
     out.push('\n');
     Ok(out)

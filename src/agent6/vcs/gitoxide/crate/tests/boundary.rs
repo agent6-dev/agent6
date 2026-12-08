@@ -3,8 +3,8 @@
 
 mod common;
 
-use common::{b64, git, reply, request, run_raw, repo_with, write_files, Scratch};
-use serde_json::{json, Value};
+use common::{Scratch, b64, git, reply, repo_with, request, run_raw, write_files};
+use serde_json::{Value, json};
 
 #[test]
 fn an_argument_is_refused_with_exit_2() {
@@ -41,7 +41,10 @@ fn an_unknown_operation_runs_nothing() {
     assert_eq!(answer["results"], json!([]));
     assert_eq!(answer["error"]["kind"], json!("bad_request"));
     assert_eq!(answer["error"]["operation"], json!(1));
-    assert_eq!(git(dir, &["for-each-ref", "--format=%(refname)"]), "refs/heads/main\n");
+    assert_eq!(
+        git(dir, &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/main\n"
+    );
 }
 
 #[test]
@@ -49,8 +52,14 @@ fn a_failure_after_two_results_keeps_them() {
     let s = Scratch::new("partial");
     let dir = s.path();
     repo_with(dir, &[("a.txt", "a\n")]);
-    let answer = reply(&request(Some(dir), json!([{"op": "is_shallow"}, {"op": "empty_tree"}, {"op": "resolve_commit", "spec": b64("no-such-rev")}])));
-    assert_eq!(answer["results"], json!([false, "4b825dc642cb6eb9a060e54bf8d69288fbee4904"]));
+    let answer = reply(&request(
+        Some(dir),
+        json!([{"op": "is_shallow"}, {"op": "empty_tree"}, {"op": "resolve_commit", "spec": b64("no-such-rev")}]),
+    ));
+    assert_eq!(
+        answer["results"],
+        json!([false, "4b825dc642cb6eb9a060e54bf8d69288fbee4904"])
+    );
     assert_eq!(answer["error"]["kind"], json!("no_answer"));
     assert_eq!(answer["error"]["operation"], json!(2));
     assert!(answer.get("checked_graphs").is_none());
@@ -60,7 +69,11 @@ fn a_failure_after_two_results_keeps_them() {
 fn a_directory_in_no_checkout_is_not_a_repository() {
     let s = Scratch::new("no-repo");
     let answer = reply(&request(Some(s.path()), json!([{"op": "head"}])));
-    assert_eq!(answer["error"]["kind"], json!("not_a_repository"), "{answer}");
+    assert_eq!(
+        answer["error"]["kind"],
+        json!("not_a_repository"),
+        "{answer}"
+    );
     assert_eq!(answer["error"]["operation"], json!(0));
 }
 
@@ -84,7 +97,11 @@ fn an_unreadable_file_fails_and_a_broken_pointer_is_refused() {
 
     let linked = s.path().join("linked");
     std::fs::create_dir(&linked).unwrap();
-    std::fs::write(linked.join(".git"), format!("gitdir: {}\n", s.path().join("gone").display())).unwrap();
+    std::fs::write(
+        linked.join(".git"),
+        format!("gitdir: {}\n", s.path().join("gone").display()),
+    )
+    .unwrap();
     let answer = reply(&request(Some(&linked), json!([{"op": "head"}])));
     assert_eq!(answer["error"]["kind"], json!("refused"), "{answer}");
     assert_eq!(answer["error"]["operation"], json!(0));
@@ -97,7 +114,13 @@ fn no_driver_or_hook_of_the_repository_runs() {
     let dir = s.path().join("repo");
     std::fs::create_dir(&dir).unwrap();
     let dir = dir.as_path();
-    repo_with(dir, &[("a.txt", "base\n"), (".gitattributes", "* filter=evil merge=evil diff=evil\n")]);
+    repo_with(
+        dir,
+        &[
+            ("a.txt", "base\n"),
+            (".gitattributes", "* filter=evil merge=evil diff=evil\n"),
+        ],
+    );
     git(dir, &["checkout", "-q", "-b", "other"]);
     write_files(dir, &[("a.txt", "other\n")]);
     git(dir, &["commit", "-q", "-am", "other"]);
@@ -118,10 +141,17 @@ fn no_driver_or_hook_of_the_repository_runs() {
     ] {
         git(dir, &["config", key, value]);
     }
-    for hook in ["pre-commit", "commit-msg", "post-commit", "post-checkout", "reference-transaction"] {
+    for hook in [
+        "pre-commit",
+        "commit-msg",
+        "post-commit",
+        "post-checkout",
+        "reference-transaction",
+    ] {
         let path = dir.join(".git/hooks").join(hook);
         std::fs::write(&path, format!("#!/bin/sh\n{touch}\n")).unwrap();
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
     }
     write_files(dir, &[("a.txt", "edited\n"), ("b.txt", "new\n")]);
     let answer = reply(&request(
@@ -139,7 +169,10 @@ fn no_driver_or_hook_of_the_repository_runs() {
     assert!(answer.get("error").is_none(), "{answer}");
     assert_eq!(answer["results"][4]["conflicted"], json!(true));
     assert!(!marker.exists(), "a driver or hook ran");
-    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "other\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "other\n"
+    );
 }
 
 /// Every source file of the helper, as (name, text).
@@ -149,7 +182,12 @@ fn sources() -> Vec<(String, String)> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap()))
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read_to_string(&p).unwrap(),
+            )
+        })
         .collect();
     out.sort();
     out
@@ -186,11 +224,37 @@ fn the_sources_start_no_process_open_no_socket_and_read_no_environment() {
 
 #[test]
 fn the_lock_file_holds_no_network_or_binding_crate() {
-    let lock = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
-    let names: Vec<&str> = lock.lines().filter_map(|l| l.strip_prefix("name = \"")).map(|l| l.trim_end_matches('"')).collect();
+    let lock = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock"),
+    )
+    .unwrap();
+    let names: Vec<&str> = lock
+        .lines()
+        .filter_map(|l| l.strip_prefix("name = \""))
+        .map(|l| l.trim_end_matches('"'))
+        .collect();
     assert!(names.contains(&"gix"), "the scan read the lock file");
-    let forbidden = ["aws-lc", "curl", "h2", "hyper", "landlock", "mio", "native-tls", "openssl", "pyo3", "reqwest", "rustls", "socket2", "tokio"];
+    let forbidden = [
+        "aws-lc",
+        "curl",
+        "h2",
+        "hyper",
+        "landlock",
+        "mio",
+        "native-tls",
+        "openssl",
+        "pyo3",
+        "reqwest",
+        "rustls",
+        "socket2",
+        "tokio",
+    ];
     for name in names {
-        assert!(!forbidden.iter().any(|f| name == *f || name.starts_with(&format!("{f}-"))), "Cargo.lock names {name}");
+        assert!(
+            !forbidden
+                .iter()
+                .any(|f| name == *f || name.starts_with(&format!("{f}-"))),
+            "Cargo.lock names {name}"
+        );
     }
 }

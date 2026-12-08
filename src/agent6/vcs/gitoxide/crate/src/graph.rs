@@ -30,7 +30,11 @@ pub fn remember(keys: impl IntoIterator<Item = ObjectId>) {
 
 /// The graph contents checked so far, for the caller to keep.
 pub fn checked() -> Vec<ObjectId> {
-    VERIFIED.lock().ok().and_then(|s| s.as_ref().map(|s| s.iter().copied().collect())).unwrap_or_default()
+    VERIFIED
+        .lock()
+        .ok()
+        .and_then(|s| s.as_ref().map(|s| s.iter().copied().collect()))
+        .unwrap_or_default()
 }
 
 fn graph_files(info: &Path) -> Option<Vec<PathBuf>> {
@@ -39,7 +43,8 @@ fn graph_files(info: &Path) -> Option<Vec<PathBuf>> {
         return Some(vec![single]);
     }
     let dir = info.join("commit-graphs");
-    let chain = String::from_utf8(crate::open::read_file(&dir.join("commit-graph-chain")).ok()?).ok()?;
+    let chain =
+        String::from_utf8(crate::open::read_file(&dir.join("commit-graph-chain")).ok()?).ok()?;
     let files: Vec<PathBuf> = chain
         .lines()
         .map(str::trim)
@@ -72,22 +77,38 @@ pub fn verified(repo: &gix::Repository) -> Option<gix::commitgraph::Graph> {
     }
     let key = hasher.try_finalize().ok()?;
     let graph = gix::commitgraph::Graph::new(files).ok()?;
-    let known = VERIFIED.lock().ok()?.as_ref().is_some_and(|set| set.contains(&key));
+    let known = VERIFIED
+        .lock()
+        .ok()?
+        .as_ref()
+        .is_some_and(|set| set.contains(&key));
     if !known {
         if !matches_objects(repo, &graph) {
             return None;
         }
-        VERIFIED.lock().ok()?.get_or_insert_with(HashSet::new).insert(key);
+        VERIFIED
+            .lock()
+            .ok()?
+            .get_or_insert_with(HashSet::new)
+            .insert(key);
     }
     Some(graph)
 }
 
 fn matches_objects(repo: &gix::Repository, graph: &gix::commitgraph::Graph) -> bool {
     for entry in graph.iter_commits() {
-        let Ok(commit) = repo.find_commit(entry.id()) else { return false };
-        let Ok(decoded) = commit.decode() else { return false };
-        let Ok(committer) = decoded.committer() else { return false };
-        let Ok(time) = committer.time() else { return false };
+        let Ok(commit) = repo.find_commit(entry.id()) else {
+            return false;
+        };
+        let Ok(decoded) = commit.decode() else {
+            return false;
+        };
+        let Ok(committer) = decoded.committer() else {
+            return false;
+        };
+        let Ok(time) = committer.time() else {
+            return false;
+        };
         if entry.committer_timestamp() as i64 != time.seconds {
             return false;
         }

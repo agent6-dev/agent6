@@ -3,22 +3,29 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use gix::bstr::{BStr, BString, ByteSlice};
 use gix::ObjectId;
+use gix::bstr::{BStr, BString, ByteSlice};
 
 use crate::error::{Error, OrFail, Result};
 
 /// The id `spec` names, peeled to a commit; NoAnswer where git's `rev-parse` would fail.
 pub fn resolve_commit(repo: &gix::Repository, spec: &BStr) -> Result<ObjectId> {
-    let id = repo.rev_parse_single(spec).map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
+    let id = repo
+        .rev_parse_single(spec)
+        .map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
     let object = id.object().or_fail()?;
-    let commit = object.peel_to_commit().map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
+    let commit = object
+        .peel_to_commit()
+        .map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
     Ok(commit.id)
 }
 
 /// The id `spec` names, not peeled.
 pub fn resolve(repo: &gix::Repository, spec: &BStr) -> Result<ObjectId> {
-    Ok(repo.rev_parse_single(spec).map_err(|e| Error::no_answer(format!("{spec}: {e}")))?.detach())
+    Ok(repo
+        .rev_parse_single(spec)
+        .map_err(|e| Error::no_answer(format!("{spec}: {e}")))?
+        .detach())
 }
 
 /// HEAD: the branch it names (None when detached) and its commit (None when unborn).
@@ -42,46 +49,80 @@ pub fn object_exists(repo: &gix::Repository, id: &ObjectId) -> Result<bool> {
 
 /// The blob at `path` in commit `rev`: its bytes, or None when the path holds no blob.
 /// A blob larger than `max_bytes` is refused before it is read.
-pub fn blob_at(repo: &gix::Repository, rev: &BStr, path: &BStr, max_bytes: Option<u64>) -> Result<Option<Vec<u8>>> {
+pub fn blob_at(
+    repo: &gix::Repository,
+    rev: &BStr,
+    path: &BStr,
+    max_bytes: Option<u64>,
+) -> Result<Option<Vec<u8>>> {
     let commit = repo.find_commit(resolve_commit(repo, rev)?).or_fail()?;
     let tree = commit.tree().or_fail()?;
-    let Some(entry) = tree.lookup_entry_by_path(crate::checkout::os_path(path)).or_fail()? else { return Ok(None) };
+    let Some(entry) = tree
+        .lookup_entry_by_path(crate::checkout::os_path(path))
+        .or_fail()?
+    else {
+        return Ok(None);
+    };
     if !entry.mode().is_blob_or_symlink() {
         return Ok(None);
     }
     if let Some(max) = max_bytes {
         let header = repo.find_header(entry.oid()).or_fail()?;
         if header.size() > max {
-            return Err(Error::failed(format!("{path} at {rev} is {} bytes, over the limit of {max}", header.size())));
+            return Err(Error::failed(format!(
+                "{path} at {rev} is {} bytes, over the limit of {max}",
+                header.size()
+            )));
         }
     }
     Ok(Some(repo.find_blob(entry.oid()).or_fail()?.data.clone()))
 }
 
 /// `git cat-file -s` and `git cat-file blob`: a blob's size, and its bytes when at most `max_bytes`.
-pub fn blob(repo: &gix::Repository, id: ObjectId, max_bytes: u64) -> Result<(u64, Option<Vec<u8>>)> {
+pub fn blob(
+    repo: &gix::Repository,
+    id: ObjectId,
+    max_bytes: u64,
+) -> Result<(u64, Option<Vec<u8>>)> {
     let header = repo.find_header(id).or_fail()?;
     if header.kind() != gix::objs::Kind::Blob {
-        return Err(Error::no_answer(format!("{id}: expected blob, found {}", header.kind())));
+        return Err(Error::no_answer(format!(
+            "{id}: expected blob, found {}",
+            header.kind()
+        )));
     }
     if header.size() > max_bytes {
         return Ok((header.size(), None));
     }
-    Ok((header.size(), Some(repo.find_object(id).or_fail()?.detach().data)))
+    Ok((
+        header.size(),
+        Some(repo.find_object(id).or_fail()?.detach().data),
+    ))
 }
 
 /// The commit an annotated tag peels to, read from the objects; "" for any other object.
 fn peeled_tag(repo: &gix::Repository, id: &str) -> Result<String> {
-    let Ok(id) = ObjectId::from_hex(id.as_bytes()) else { return Ok(String::new()) };
+    let Ok(id) = ObjectId::from_hex(id.as_bytes()) else {
+        return Ok(String::new());
+    };
     if repo.find_header(id).or_fail()?.kind() != gix::objs::Kind::Tag {
         return Ok(String::new());
     }
-    Ok(repo.find_object(id).or_fail()?.peel_tags_to_end().or_fail()?.id.to_string())
+    Ok(repo
+        .find_object(id)
+        .or_fail()?
+        .peel_tags_to_end()
+        .or_fail()?
+        .id
+        .to_string())
 }
 
 /// Every ref: (full name as stored, its id (a symbolic ref's target's), the symbolic target if
 /// any, the object a tag under `refs/tags/` peels to or "").
-pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<(BString, String, Option<BString>, String)>> {
+pub fn refs(
+    repo: &gix::Repository,
+    prefix: Option<&BStr>,
+) -> Result<Vec<(BString, String, Option<BString>, String)>> {
     let platform = repo.references().or_fail()?;
     let iter = match prefix {
         Some(p) => platform.prefixed(p).or_fail()?,
@@ -91,7 +132,10 @@ pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<(BStrin
     for reference in iter {
         let reference = reference.map_err(crate::error::from_any)?;
         let name = reference.name().as_bstr().to_owned();
-        let symbolic = reference.target().try_name().map(|n| n.as_bstr().to_owned());
+        let symbolic = reference
+            .target()
+            .try_name()
+            .map(|n| n.as_bstr().to_owned());
         // git's for-each-ref shows the stored id; only a symbolic ref is followed.
         let id = match reference.target().try_id() {
             Some(id) => id.to_string(),
@@ -112,7 +156,11 @@ pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<(BStrin
                 _ => String::new(),
             },
         };
-        let peeled = if name.starts_with(b"refs/tags/") { peeled_tag(repo, &id)? } else { String::new() };
+        let peeled = if name.starts_with(b"refs/tags/") {
+            peeled_tag(repo, &id)?
+        } else {
+            String::new()
+        };
         out.push((name, id, symbolic, peeled));
     }
     Ok(out)
@@ -121,14 +169,19 @@ pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<(BStrin
 /// The commits every ref and, with `with_head`, HEAD peel to, each once, refs first; a ref
 /// naming no commit is left out.
 pub fn commit_tips(repo: &gix::Repository, with_head: bool) -> Result<Vec<ObjectId>> {
-    let mut ids: Vec<String> = refs(repo, None)?.into_iter().map(|(_, id, _, peeled)| if peeled.is_empty() { id } else { peeled }).collect();
+    let mut ids: Vec<String> = refs(repo, None)?
+        .into_iter()
+        .map(|(_, id, _, peeled)| if peeled.is_empty() { id } else { peeled })
+        .collect();
     if let (true, (_, Some(head))) = (with_head, head(repo)?) {
         ids.push(head.to_string());
     }
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for id in ids {
-        let Ok(id) = ObjectId::from_hex(id.as_bytes()) else { continue };
+        let Ok(id) = ObjectId::from_hex(id.as_bytes()) else {
+            continue;
+        };
         if repo.find_header(id).or_fail()?.kind() == gix::objs::Kind::Commit && seen.insert(id) {
             out.push(id);
         }
@@ -139,7 +192,12 @@ pub fn commit_tips(repo: &gix::Repository, with_head: bool) -> Result<Vec<Object
 /// `git merge-base --all <one> <two>`.
 pub fn merge_bases(repo: &gix::Repository, one: &BStr, two: &BStr) -> Result<Vec<ObjectId>> {
     let (one, two) = (resolve_commit(repo, one)?, resolve_commit(repo, two)?);
-    Ok(repo.merge_bases_many(one, &[two]).or_fail()?.into_iter().map(|id| id.detach()).collect())
+    Ok(repo
+        .merge_bases_many(one, &[two])
+        .or_fail()?
+        .into_iter()
+        .map(|id| id.detach())
+        .collect())
 }
 
 /// A signature: name, email, seconds since the epoch, offset from UTC in seconds.
@@ -150,23 +208,51 @@ pub type LogRow = (String, Vec<String>, Sig, Sig, BString);
 
 pub fn sig(s: gix::actor::SignatureRef<'_>) -> Result<Sig> {
     let time = s.time().or_fail()?;
-    Ok((s.name.to_owned(), s.email.to_owned(), time.seconds, time.offset))
+    Ok((
+        s.name.to_owned(),
+        s.email.to_owned(),
+        time.seconds,
+        time.offset,
+    ))
 }
 
 fn row(repo: &gix::Repository, id: ObjectId, roots: &HashSet<ObjectId>) -> Result<LogRow> {
     let commit = repo.find_commit(id).or_fail()?;
     let decoded = commit.decode().or_fail()?;
-    let parents = if roots.contains(&id) { Vec::new() } else { decoded.parents().map(|p| p.to_string()).collect() };
+    let parents = if roots.contains(&id) {
+        Vec::new()
+    } else {
+        decoded.parents().map(|p| p.to_string()).collect()
+    };
     let author = sig(decoded.author().or_fail()?)?;
     let committer = sig(decoded.committer().or_fail()?)?;
-    Ok((id.to_string(), parents, author, committer, decoded.message.to_owned()))
+    Ok((
+        id.to_string(),
+        parents,
+        author,
+        committer,
+        decoded.message.to_owned(),
+    ))
 }
 
 /// `git log [--topo-order] --max-count=limit <tips> --not <hidden>`; with `grep`, only the
 /// commits whose message holds it, compared case-insensitively (`-i --fixed-strings --grep`).
-pub fn log(repo: &gix::Repository, tips: &[BString], hidden: &[BString], limit: usize, grep: Option<&BStr>, topo: bool) -> Result<Vec<LogRow>> {
-    let tips: Vec<ObjectId> = tips.iter().map(|t| resolve_commit(repo, t.as_bstr())).collect::<Result<_>>()?;
-    let ends: Vec<ObjectId> = hidden.iter().map(|t| resolve_commit(repo, t.as_bstr())).collect::<Result<_>>()?;
+pub fn log(
+    repo: &gix::Repository,
+    tips: &[BString],
+    hidden: &[BString],
+    limit: usize,
+    grep: Option<&BStr>,
+    topo: bool,
+) -> Result<Vec<LogRow>> {
+    let tips: Vec<ObjectId> = tips
+        .iter()
+        .map(|t| resolve_commit(repo, t.as_bstr()))
+        .collect::<Result<_>>()?;
+    let ends: Vec<ObjectId> = hidden
+        .iter()
+        .map(|t| resolve_commit(repo, t.as_bstr()))
+        .collect::<Result<_>>()?;
     let (roots, absent) = crate::shallow::cut(repo)?;
     let needle = grep.map(|g| g.to_str_lossy().to_lowercase());
     let mut out = Vec::new();
@@ -175,7 +261,10 @@ pub fn log(repo: &gix::Repository, tips: &[BString], hidden: &[BString], limit: 
             return Ok(false);
         }
         let row = row(repo, id, &roots)?;
-        if needle.as_ref().is_none_or(|n| row.4.to_str_lossy().to_lowercase().contains(n.as_str())) {
+        if needle
+            .as_ref()
+            .is_none_or(|n| row.4.to_str_lossy().to_lowercase().contains(n.as_str()))
+        {
             out.push(row);
         }
         Ok(out.len() < limit)
@@ -212,8 +301,10 @@ fn git_topo_order(
         Ok(true)
     })?;
     // Each commit was read once, when the walk met it.
-    let parents: HashMap<ObjectId, Vec<ObjectId>> =
-        list.iter().map(|id| (*id, walk.nodes[id].read_parents.clone())).collect();
+    let parents: HashMap<ObjectId, Vec<ObjectId>> = list
+        .iter()
+        .map(|id| (*id, walk.nodes[id].read_parents.clone()))
+        .collect();
     // 1 marks a listed commit; each listed child adds one; 0 once emitted.
     let mut indegree: HashMap<ObjectId, u32> = list.iter().map(|id| (*id, 1)).collect();
     for id in &list {
@@ -225,7 +316,11 @@ fn git_topo_order(
             }
         }
     }
-    let mut stack: Vec<ObjectId> = list.iter().filter(|id| indegree[*id] == 1).copied().collect();
+    let mut stack: Vec<ObjectId> = list
+        .iter()
+        .filter(|id| indegree[*id] == 1)
+        .copied()
+        .collect();
     stack.reverse();
     let mut out = Vec::with_capacity(list.len());
     while let Some(id) = stack.pop() {
@@ -275,8 +370,21 @@ struct DateWalk<'r> {
 }
 
 impl<'r> DateWalk<'r> {
-    fn new(repo: &'r gix::Repository, roots: &'r HashSet<ObjectId>, absent: &'r HashSet<ObjectId>) -> Self {
-        DateWalk { repo, graph: None, roots, absent, queue: BinaryHeap::new(), nodes: HashMap::new(), met: 0, shown_queued: 0 }
+    fn new(
+        repo: &'r gix::Repository,
+        roots: &'r HashSet<ObjectId>,
+        absent: &'r HashSet<ObjectId>,
+    ) -> Self {
+        DateWalk {
+            repo,
+            graph: None,
+            roots,
+            absent,
+            queue: BinaryHeap::new(),
+            nodes: HashMap::new(),
+            met: 0,
+            shown_queued: 0,
+        }
     }
 
     /// Queue a commit the first time it is met; a hidden meeting hides it either way.
@@ -301,15 +409,29 @@ impl<'r> DateWalk<'r> {
             None => {
                 let commit = self.repo.find_commit(id).or_fail()?;
                 let decoded = commit.decode().or_fail()?;
-                (decoded.committer().or_fail()?.time().or_fail()?.seconds, decoded.parents().collect())
+                (
+                    decoded.committer().or_fail()?.time().or_fail()?.seconds,
+                    decoded.parents().collect(),
+                )
             }
         };
         let read_parents: Vec<ObjectId> = if self.roots.contains(&id) {
             Vec::new()
         } else {
-            all_parents.into_iter().filter(|p| !self.absent.contains(p)).collect()
+            all_parents
+                .into_iter()
+                .filter(|p| !self.absent.contains(p))
+                .collect()
         };
-        self.nodes.insert(id, Node { hidden, queued: true, parents: None, read_parents });
+        self.nodes.insert(
+            id,
+            Node {
+                hidden,
+                queued: true,
+                parents: None,
+                read_parents,
+            },
+        );
         self.shown_queued += usize::from(!hidden);
         self.queue.push((time, Reverse(self.met), id));
         self.met += 1;
@@ -320,7 +442,9 @@ impl<'r> DateWalk<'r> {
     fn hide(&mut self, id: ObjectId) {
         let mut todo = vec![id];
         while let Some(id) = todo.pop() {
-            let Some(node) = self.nodes.get_mut(&id) else { continue };
+            let Some(node) = self.nodes.get_mut(&id) else {
+                continue;
+            };
             if node.hidden {
                 continue;
             }
@@ -334,7 +458,9 @@ impl<'r> DateWalk<'r> {
 
     /// Pop the next commit and meet its parents; a commit at a shallow cut has none.
     fn pop(&mut self) -> Result<Option<(ObjectId, bool)>> {
-        let Some((_, _, id)) = self.queue.pop() else { return Ok(None) };
+        let Some((_, _, id)) = self.queue.pop() else {
+            return Ok(None);
+        };
         let node = self.nodes.get_mut(&id).expect("a queued commit has a node");
         node.queued = false;
         let hidden = node.hidden;
@@ -348,7 +474,12 @@ impl<'r> DateWalk<'r> {
     }
 
     /// Hand `take` each shown commit in order until it returns false.
-    fn run(&mut self, tips: &[ObjectId], hidden: &[ObjectId], take: &mut impl FnMut(ObjectId) -> Result<bool>) -> Result<()> {
+    fn run(
+        &mut self,
+        tips: &[ObjectId],
+        hidden: &[ObjectId],
+        take: &mut impl FnMut(ObjectId) -> Result<bool>,
+    ) -> Result<()> {
         for tip in tips {
             self.meet(*tip, false)?;
         }
@@ -382,33 +513,60 @@ impl<'r> DateWalk<'r> {
 
 /// One commit's row.
 pub fn commit_info(repo: &gix::Repository, rev: &BStr) -> Result<LogRow> {
-    row(repo, resolve_commit(repo, rev)?, &crate::shallow::cut(repo)?.0)
+    row(
+        repo,
+        resolve_commit(repo, rev)?,
+        &crate::shallow::cut(repo)?.0,
+    )
 }
 
 /// Every non-tree entry of the tree `rev` names, by path in git's order: (path, mode, id).
-fn tree_records(repo: &gix::Repository, rev: &BStr) -> Result<Vec<gix::traverse::tree::recorder::Entry>> {
-    let tree = repo.find_tree(crate::checkout::tree_of(repo, rev)?).or_fail()?;
+fn tree_records(
+    repo: &gix::Repository,
+    rev: &BStr,
+) -> Result<Vec<gix::traverse::tree::recorder::Entry>> {
+    let tree = repo
+        .find_tree(crate::checkout::tree_of(repo, rev)?)
+        .or_fail()?;
     let mut recorder = gix::traverse::tree::Recorder::default();
     tree.traverse().breadthfirst(&mut recorder).or_fail()?;
-    let mut records: Vec<_> = recorder.records.into_iter().filter(|e| !e.mode.is_tree()).collect();
+    let mut records: Vec<_> = recorder
+        .records
+        .into_iter()
+        .filter(|e| !e.mode.is_tree())
+        .collect();
     records.sort_by(|a, b| a.filepath.cmp(&b.filepath));
     Ok(records)
 }
 
 /// `git ls-tree -r <rev>`: (path, mode, id) of every non-tree entry.
 pub fn tree_entries(repo: &gix::Repository, rev: &BStr) -> Result<Vec<(BString, u32, String)>> {
-    Ok(tree_records(repo, rev)?.into_iter().map(|e| (e.filepath, u32::from(e.mode.value()), e.oid.to_string())).collect())
+    Ok(tree_records(repo, rev)?
+        .into_iter()
+        .map(|e| (e.filepath, u32::from(e.mode.value()), e.oid.to_string()))
+        .collect())
 }
 
 /// `git ls-tree <rev> -- <path>`: the entry's mode and id, None when the tree has none there.
-pub fn tree_entry(repo: &gix::Repository, rev: &BStr, path: &BStr) -> Result<Option<(u32, String)>> {
-    let tree = repo.find_tree(crate::checkout::tree_of(repo, rev)?).or_fail()?;
-    let entry = tree.lookup_entry_by_path(crate::checkout::os_path(path)).or_fail()?;
+pub fn tree_entry(
+    repo: &gix::Repository,
+    rev: &BStr,
+    path: &BStr,
+) -> Result<Option<(u32, String)>> {
+    let tree = repo
+        .find_tree(crate::checkout::tree_of(repo, rev)?)
+        .or_fail()?;
+    let entry = tree
+        .lookup_entry_by_path(crate::checkout::os_path(path))
+        .or_fail()?;
     Ok(entry.map(|e| (u32::from(e.mode().value()), e.oid().to_string())))
 }
 
 /// `git ls-tree -r -l <rev>`: (path, kind, size, symlink target).
-pub fn tree_files(repo: &gix::Repository, rev: &BStr) -> Result<Vec<(BString, &'static str, u64, Option<BString>)>> {
+pub fn tree_files(
+    repo: &gix::Repository,
+    rev: &BStr,
+) -> Result<Vec<(BString, &'static str, u64, Option<BString>)>> {
     let records = tree_records(repo, rev)?;
     let mut out = Vec::with_capacity(records.len());
     for entry in records {
@@ -417,9 +575,19 @@ pub fn tree_files(repo: &gix::Repository, rev: &BStr) -> Result<Vec<(BString, &'
             out.push((path, "submodule", 0, None));
         } else if entry.mode.is_link() {
             let blob = repo.find_blob(entry.oid).or_fail()?;
-            out.push((path, "symlink", blob.data.len() as u64, Some(blob.data.as_bstr().to_owned())));
+            out.push((
+                path,
+                "symlink",
+                blob.data.len() as u64,
+                Some(blob.data.as_bstr().to_owned()),
+            ));
         } else {
-            out.push((path, "file", repo.find_header(entry.oid).or_fail()?.size(), None));
+            out.push((
+                path,
+                "file",
+                repo.find_header(entry.oid).or_fail()?.size(),
+                None,
+            ));
         }
     }
     Ok(out)
@@ -428,20 +596,36 @@ pub fn tree_files(repo: &gix::Repository, rev: &BStr) -> Result<Vec<(BString, &'
 /// The index's paths.
 pub fn tracked_files(repo: &gix::Repository) -> Result<Vec<BString>> {
     let index = repo.index_or_empty().or_fail()?;
-    Ok(index.entries().iter().map(|e| e.path(&index).to_owned()).collect())
+    Ok(index
+        .entries()
+        .iter()
+        .map(|e| e.path(&index).to_owned())
+        .collect())
 }
 
 /// `git ls-files --stage`: (path, mode, id, stage) of every index entry, in index order.
 pub fn index_entries(repo: &gix::Repository) -> Result<Vec<(BString, u32, String, u32)>> {
     let index = repo.index_or_empty().or_fail()?;
-    Ok(index.entries().iter().map(|e| (e.path(&index).to_owned(), e.mode.bits(), e.id.to_string(), e.stage_raw())).collect())
+    Ok(index
+        .entries()
+        .iter()
+        .map(|e| {
+            (
+                e.path(&index).to_owned(),
+                e.mode.bits(),
+                e.id.to_string(),
+                e.stage_raw(),
+            )
+        })
+        .collect())
 }
 
 /// The values of `key` in the repository's own config files (`config`, `config.worktree`),
 /// in order: what `git config --get-all` reads there, includes left out.
 pub fn config_values(repo: &gix::Repository, key: &BStr) -> Result<Vec<BString>> {
     use gix::config::Source;
-    let key = gix::config::KeyRef::parse_unvalidated(key).ok_or_else(|| Error::no_answer(format!("{key}: not a config key")))?;
+    let key = gix::config::KeyRef::parse_unvalidated(key)
+        .ok_or_else(|| Error::no_answer(format!("{key}: not a config key")))?;
     let snapshot = repo.config_snapshot();
     let values = snapshot
         .plumbing()

@@ -11,12 +11,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
 use gix::refspec::match_group::{Item, SourceRef};
 use gix::refspec::parse::Operation;
-use gix::ObjectId;
 
 use crate::error::{Error, OrFail, Result};
 use crate::objects::{self, parents_in};
@@ -25,10 +25,16 @@ use crate::worktree;
 
 /// The refs `specs` write, each with the source object it takes, and every source object a
 /// spec names (a spec without a destination brings objects alone).
-fn map_refs(src: &gix::Repository, specs: &[BString]) -> Result<(BTreeMap<FullName, ObjectId>, Vec<ObjectId>)> {
+fn map_refs(
+    src: &gix::Repository,
+    specs: &[BString],
+) -> Result<(BTreeMap<FullName, ObjectId>, Vec<ObjectId>)> {
     let parsed = specs
         .iter()
-        .map(|s| gix::refspec::parse(s.as_bstr(), Operation::Fetch).map_err(|e| Error::failed(format!("invalid refspec '{s}': {e}"))))
+        .map(|s| {
+            gix::refspec::parse(s.as_bstr(), Operation::Fetch)
+                .map_err(|e| Error::failed(format!("invalid refspec '{s}': {e}")))
+        })
         .collect::<Result<Vec<_>>>()?;
     let mut names: Vec<(BString, ObjectId)> = Vec::new();
     if let Ok(id) = src.head_id() {
@@ -40,13 +46,23 @@ fn map_refs(src: &gix::Repository, specs: &[BString]) -> Result<(BTreeMap<FullNa
             names.push((reference.name().as_bstr().to_owned(), id.detach()));
         }
     }
-    let items = names.iter().map(|(name, id)| Item { full_ref_name: name.as_bstr(), target: Some(id.as_ref()), object: None });
-    let outcome = gix::refspec::MatchGroup::from_fetch_specs(parsed.iter().copied()).match_lhs(items);
-    let (outcome, _) = outcome.validated().map_err(|e| Error::failed(format!("the refspecs conflict: {e}")))?;
+    let items = names.iter().map(|(name, id)| Item {
+        full_ref_name: name.as_bstr(),
+        target: Some(id.as_ref()),
+        object: None,
+    });
+    let outcome =
+        gix::refspec::MatchGroup::from_fetch_specs(parsed.iter().copied()).match_lhs(items);
+    let (outcome, _) = outcome
+        .validated()
+        .map_err(|e| Error::failed(format!("the refspecs conflict: {e}")))?;
     for (index, spec) in parsed.iter().enumerate() {
         let glob = spec.source().is_some_and(|s| s.contains(&b'*'));
         if !glob && !outcome.mappings.iter().any(|m| m.spec_index == index) {
-            return Err(Error::failed(format!("couldn't find remote ref {}", spec.source().unwrap_or_default())));
+            return Err(Error::failed(format!(
+                "couldn't find remote ref {}",
+                spec.source().unwrap_or_default()
+            )));
         }
     }
     let mut refs = BTreeMap::new();
@@ -59,7 +75,8 @@ fn map_refs(src: &gix::Repository, specs: &[BString]) -> Result<(BTreeMap<FullNa
         };
         tips.push(id);
         if let Some(dest) = &mapping.rhs {
-            let name = FullName::try_from(dest.as_ref()).map_err(|e| Error::failed(format!("invalid destination '{dest}': {e}")))?;
+            let name = FullName::try_from(dest.as_ref())
+                .map_err(|e| Error::failed(format!("invalid destination '{dest}': {e}")))?;
             refs.insert(name, id);
         }
     }
@@ -68,14 +85,26 @@ fn map_refs(src: &gix::Repository, specs: &[BString]) -> Result<(BTreeMap<FullNa
 
 /// The id a ref holds here, symbolic refs followed; None when it does not resolve.
 fn current(repo: &gix::Repository, name: &FullName) -> Result<Option<ObjectId>> {
-    Ok(repo.try_find_reference(name.as_ref()).or_fail()?.and_then(|mut r| r.follow_to_object().ok()).map(|id| id.detach()))
+    Ok(repo
+        .try_find_reference(name.as_ref())
+        .or_fail()?
+        .and_then(|mut r| r.follow_to_object().ok())
+        .map(|id| id.detach()))
 }
 
 /// The refs of the repository at `source` whose names start with `prefix`: (full name, id),
 /// symbolic refs followed.
-pub fn source_refs(options: &OpenOptions, source: &Path, prefix: &BStr) -> Result<Vec<(BString, String)>> {
+pub fn source_refs(
+    options: &OpenOptions,
+    source: &Path,
+    prefix: &BStr,
+) -> Result<Vec<(BString, String)>> {
     let src = open::open_here(source, options)?;
-    Ok(crate::read::refs(&src, Some(prefix))?.into_iter().filter(|(_, id, _, _)| !id.is_empty()).map(|(name, id, _, _)| (name, id)).collect())
+    Ok(crate::read::refs(&src, Some(prefix))?
+        .into_iter()
+        .filter(|(_, id, _, _)| !id.is_empty())
+        .map(|(name, id, _, _)| (name, id))
+        .collect())
 }
 
 /// agent6's `_fetch_local`: objects reachable from the source refs `specs` name are copied as
@@ -83,7 +112,13 @@ pub fn source_refs(options: &OpenOptions, source: &Path, prefix: &BStr) -> Resul
 /// branch to move is checked out in a worktree (unless `update_head_ok`) or, unless every spec
 /// forces with `+`, an update is not a fast-forward. Returns every destination ref, in name
 /// order, and the id it was fetched at.
-pub fn fetch_local(repo: &gix::Repository, options: &OpenOptions, source: &Path, specs: &[BString], update_head_ok: bool) -> Result<Vec<(BString, String)>> {
+pub fn fetch_local(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    source: &Path,
+    specs: &[BString],
+    update_head_ok: bool,
+) -> Result<Vec<(BString, String)>> {
     let src = open::open_here(source, options)?;
     let (refs, tips) = map_refs(&src, specs)?;
     let wanted = objects::missing_from(&src, repo, &tips)?;
@@ -95,13 +130,27 @@ pub fn fetch_local(repo: &gix::Repository, options: &OpenOptions, source: &Path,
             continue;
         }
         if let Some(branch) = name.as_bstr().strip_prefix(b"refs/heads/") {
-            let holder = if update_head_ok { None } else { worktree::holding(repo, name)? };
+            let holder = if update_head_ok {
+                None
+            } else {
+                worktree::holding(repo, name)?
+            };
             if let Some(at) = holder {
-                return Err(Error::failed(format!("refusing to fetch into branch '{}', checked out at {}", branch.as_bstr(), at.display())));
+                return Err(Error::failed(format!(
+                    "refusing to fetch into branch '{}', checked out at {}",
+                    branch.as_bstr(),
+                    at.display()
+                )));
             }
         }
         if let (Some(old), false) = (old, forced) {
-            let parents = |id| if repo.has_object(id) { parents_in(repo, id) } else { parents_in(&src, id) };
+            let parents = |id| {
+                if repo.has_object(id) {
+                    parents_in(repo, id)
+                } else {
+                    parents_in(&src, id)
+                }
+            };
             if !objects::is_ancestor(old, *new, parents)? {
                 return Err(Error::failed(format!(
                     "{name} is at {}, which {} from {} does not contain; refusing to move it",
@@ -118,7 +167,11 @@ pub fn fetch_local(repo: &gix::Repository, options: &OpenOptions, source: &Path,
         };
         edits.push(RefEdit {
             change: Change::Update {
-                log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: format!("agent6: fetch {}", source.display()).into() },
+                log: LogChange {
+                    mode: RefLog::AndReference,
+                    force_create_reflog: false,
+                    message: format!("agent6: fetch {}", source.display()).into(),
+                },
                 expected,
                 new: Target::Object(*new),
             },
@@ -133,7 +186,10 @@ pub fn fetch_local(repo: &gix::Repository, options: &OpenOptions, source: &Path,
     if let Some(keep) = keep {
         std::fs::remove_file(keep).or_fail()?;
     }
-    Ok(refs.into_iter().map(|(name, id)| (name.as_bstr().to_owned(), id.to_string())).collect())
+    Ok(refs
+        .into_iter()
+        .map(|(name, id)| (name.as_bstr().to_owned(), id.to_string()))
+        .collect())
 }
 
 /// `git config --local -z --get-regexp '^remote\..*\.url$'`, first url per remote: (name, url)
@@ -144,10 +200,14 @@ pub fn list_remotes(repo: &gix::Repository) -> Result<Vec<(BString, BString)>> {
     let mut out: Vec<(BString, BString)> = Vec::new();
     for section in snapshot.plumbing().sections() {
         let header = section.header();
-        if section.meta().source != gix::config::Source::Local || !header.name().eq_ignore_ascii_case(b"remote") {
+        if section.meta().source != gix::config::Source::Local
+            || !header.name().eq_ignore_ascii_case(b"remote")
+        {
             continue;
         }
-        let Some(name) = header.subsection_name().map(|n| n.to_owned()) else { continue };
+        let Some(name) = header.subsection_name().map(|n| n.to_owned()) else {
+            continue;
+        };
         if out.iter().any(|(n, _)| *n == name) {
             continue;
         }

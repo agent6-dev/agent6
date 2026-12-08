@@ -14,10 +14,18 @@ use crate::error::{OrFail, Result};
 pub fn cut(repo: &gix::Repository) -> Result<(HashSet<ObjectId>, HashSet<ObjectId>)> {
     let mut roots = HashSet::new();
     let mut absent = HashSet::new();
-    let Some(listed) = repo.shallow_commits().or_fail()? else { return Ok((roots, absent)) };
+    let Some(listed) = repo.shallow_commits().or_fail()? else {
+        return Ok((roots, absent));
+    };
     for id in listed.iter() {
-        let Ok(commit) = repo.find_commit(*id) else { continue };
-        let missing: Vec<ObjectId> = commit.parent_ids().map(|p| p.detach()).filter(|p| !repo.has_object(p)).collect();
+        let Ok(commit) = repo.find_commit(*id) else {
+            continue;
+        };
+        let missing: Vec<ObjectId> = commit
+            .parent_ids()
+            .map(|p| p.detach())
+            .filter(|p| !repo.has_object(p))
+            .collect();
         if !missing.is_empty() {
             roots.insert(*id);
             absent.extend(missing);

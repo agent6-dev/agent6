@@ -20,7 +20,10 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 fn sha256(data: &[u8]) -> String {
     let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha256);
     hasher.update(data);
-    hasher.try_finalize().expect("SHA-256 has no collision check to fail").to_string()
+    hasher
+        .try_finalize()
+        .expect("SHA-256 has no collision check to fail")
+        .to_string()
 }
 
 /// Every file below `dir`, as paths relative to `base` with `/` separators.
@@ -50,11 +53,23 @@ fn hunks(patch: &str) -> BTreeMap<String, Vec<Hunk>> {
     for line in patch.split_inclusive('\n') {
         if let Some(rest) = line.strip_prefix("+++ ") {
             let name = rest.split('\t').next().expect("a name").trim_end();
-            file = name.split_once('/').expect("a leading directory").1.to_string();
+            file = name
+                .split_once('/')
+                .expect("a leading directory")
+                .1
+                .to_string();
         } else if let Some(rest) = line.strip_prefix("@@ -") {
             let new = rest.split(" +").nth(1).expect("a new range");
-            let start = new.split([',', ' ']).next().expect("a start").parse().expect("a number");
-            out.entry(file.clone()).or_default().push(Hunk { new_start: start, lines: Vec::new() });
+            let start = new
+                .split([',', ' '])
+                .next()
+                .expect("a start")
+                .parse()
+                .expect("a number");
+            out.entry(file.clone()).or_default().push(Hunk {
+                new_start: start,
+                lines: Vec::new(),
+            });
         } else if line.starts_with([' ', '-', '+']) && !line.starts_with("--- ") {
             if let Some(hunk) = out.get_mut(&file).and_then(|h| h.last_mut()) {
                 hunk.lines.push(line.to_string());
@@ -93,7 +108,8 @@ fn reverse(text: &str, hunks: &[Hunk]) -> Option<String> {
 #[test]
 fn vendored_gix_odb_is_the_registry_crate_plus_the_patch() {
     let root = PathBuf::from(ROOT);
-    let manifest = std::fs::read_to_string(root.join("vendor/gix-odb-0.88.0.sha256")).expect("the manifest");
+    let manifest =
+        std::fs::read_to_string(root.join("vendor/gix-odb-0.88.0.sha256")).expect("the manifest");
     let expected: BTreeMap<String, String> = manifest
         .lines()
         .map(|l| {
@@ -105,9 +121,14 @@ fn vendored_gix_odb_is_the_registry_crate_plus_the_patch() {
     let mut found = Vec::new();
     files(&crate_dir, &crate_dir, &mut found);
     found.sort();
-    assert_eq!(found, expected.keys().cloned().collect::<Vec<_>>(), "the vendored files are the crate's files");
+    assert_eq!(
+        found,
+        expected.keys().cloned().collect::<Vec<_>>(),
+        "the vendored files are the crate's files"
+    );
 
-    let patch = std::fs::read_to_string(root.join("patches/gix-odb-verify-hashes.patch")).expect("the patch");
+    let patch = std::fs::read_to_string(root.join("patches/gix-odb-verify-hashes.patch"))
+        .expect("the patch");
     let patched = hunks(&patch);
     assert_eq!(patched.len(), 3, "the patch names three files");
     for (path, hash) in &expected {
@@ -117,8 +138,13 @@ fn vendored_gix_odb_is_the_registry_crate_plus_the_patch() {
             Some(hunks) => {
                 assert_ne!(&sha256(&data), hash, "{path} carries the patch");
                 let text = String::from_utf8(data).expect("UTF-8 source");
-                let original = reverse(&text, hunks).unwrap_or_else(|| panic!("the patch reverses cleanly in {path}"));
-                assert_eq!(&sha256(original.as_bytes()), hash, "{path} is the published file plus the patch");
+                let original = reverse(&text, hunks)
+                    .unwrap_or_else(|| panic!("the patch reverses cleanly in {path}"));
+                assert_eq!(
+                    &sha256(original.as_bytes()),
+                    hash,
+                    "{path} is the published file plus the patch"
+                );
             }
         }
     }

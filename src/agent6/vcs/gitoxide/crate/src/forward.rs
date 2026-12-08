@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::index::entry::{Flags, Mode, Stat};
-use gix::ObjectId;
 
 use crate::checkout::{self, Side};
 use crate::diff;
@@ -39,13 +39,26 @@ enum Held {
 }
 
 /// Move the files that still hold `olds` to `news`; the paths that lack their new content after.
-fn files_forward(repo: &gix::Repository, options: &OpenOptions, root: &Path, index: &gix::index::State, old_tree: ObjectId, olds: &BTreeMap<BString, Option<Side>>, news: &BTreeMap<BString, Option<Side>>) -> Result<Vec<BString>> {
+fn files_forward(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+    index: &gix::index::State,
+    old_tree: ObjectId,
+    olds: &BTreeMap<BString, Option<Side>>,
+    news: &BTreeMap<BString, Option<Side>>,
+) -> Result<Vec<BString>> {
     let behind = checkout::lacking(repo, options, root, index, news)?;
-    let stale: BTreeMap<BString, Option<Side>> = behind.iter().map(|p| (p.clone(), olds[p])).collect();
+    let stale: BTreeMap<BString, Option<Side>> =
+        behind.iter().map(|p| (p.clone(), olds[p])).collect();
     let still_old = checkout::lacking(repo, options, root, index, &stale)?;
     let moving: Vec<&BString> = behind.iter().filter(|p| !still_old.contains(*p)).collect();
     if moving.is_empty() {
-        return Ok(news.keys().filter(|p| behind.contains(*p)).cloned().collect());
+        return Ok(news
+            .keys()
+            .filter(|p| behind.contains(*p))
+            .cloned()
+            .collect());
     }
     let mut target = checkout::flatten(repo, old_tree)?;
     for path in moving {
@@ -55,16 +68,30 @@ fn files_forward(repo: &gix::Repository, options: &OpenOptions, root: &Path, ind
         };
     }
     let to = stage::write_tree(repo, target.iter().map(|(p, s)| (p.as_bstr(), *s)))?;
-    let from_index = stage::state_of(repo, &checkout::flatten(repo, old_tree)?, &gix::index::State::new(repo.object_hash()));
+    let from_index = stage::state_of(
+        repo,
+        &checkout::flatten(repo, old_tree)?,
+        &gix::index::State::new(repo.object_hash()),
+    );
     // git refuses the whole move when one path would lose local content; nothing moves then.
     let _ = checkout::two_way(repo, options, root, old_tree, to, &from_index);
     let behind = checkout::lacking(repo, options, root, index, news)?;
-    Ok(news.keys().filter(|p| behind.contains(*p)).cloned().collect())
+    Ok(news
+        .keys()
+        .filter(|p| behind.contains(*p))
+        .cloned()
+        .collect())
 }
 
 /// Bring the checkout at `root` forward from commit `old` to `new`; returns the changed paths
 /// that do not hold `new`'s content afterwards (links and gitlinks never named).
-pub fn bring_forward(repo: &gix::Repository, options: &OpenOptions, root: &Path, old: &BStr, new: &BStr) -> Result<Vec<BString>> {
+pub fn bring_forward(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+    old: &BStr,
+    new: &BStr,
+) -> Result<Vec<BString>> {
     let old_tree = checkout::commit_tree(repo, read::resolve_commit(repo, old)?)?;
     let new_tree = checkout::commit_tree(repo, read::resolve_commit(repo, new)?)?;
     let changes = diff::changes(repo, old_tree, new_tree, false)?;
@@ -81,7 +108,10 @@ pub fn bring_forward(repo: &gix::Repository, options: &OpenOptions, root: &Path,
     let mut updates: BTreeMap<BString, Option<Side>> = BTreeMap::new();
     let (mut olds, mut news) = (BTreeMap::new(), BTreeMap::new());
     for change in &changes {
-        let (before, after) = (side(change.old_mode, change.old_id), side(change.mode, change.id));
+        let (before, after) = (
+            side(change.old_mode, change.old_id),
+            side(change.mode, change.id),
+        );
         let untouched = match held.get(&change.path) {
             None => before.is_none(),
             Some(Held::Entry(entry)) => Some(*entry) == before,
@@ -90,19 +120,27 @@ pub fn bring_forward(repo: &gix::Repository, options: &OpenOptions, root: &Path,
         if untouched {
             updates.insert(change.path.clone(), after);
         }
-        let plain = |s: Option<Side>| s.is_none_or(|s| !matches!(s.mode, Mode::SYMLINK | Mode::COMMIT));
+        let plain =
+            |s: Option<Side>| s.is_none_or(|s| !matches!(s.mode, Mode::SYMLINK | Mode::COMMIT));
         if plain(before) && plain(after) {
             olds.insert(change.path.clone(), before);
             news.insert(change.path.clone(), after);
         }
     }
-    let left = files_forward(repo, options, root, &index, old_tree, &olds, &news).unwrap_or_else(|_| news.keys().cloned().collect());
+    let left = files_forward(repo, options, root, &index, old_tree, &olds, &news)
+        .unwrap_or_else(|_| news.keys().cloned().collect());
     if !updates.is_empty() {
         let mut state = index.into_parts().0;
         state.remove_entries(|_, path, _| updates.contains_key(path));
         for (path, after) in &updates {
             if let Some(side) = after {
-                state.dangerously_push_entry(Stat::default(), side.id, Flags::empty(), side.mode, path.as_bstr());
+                state.dangerously_push_entry(
+                    Stat::default(),
+                    side.id,
+                    Flags::empty(),
+                    side.mode,
+                    path.as_bstr(),
+                );
             }
         }
         state.sort_entries();

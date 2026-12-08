@@ -12,9 +12,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::diff::blob::{Algorithm, Diff, InternedInput};
-use gix::ObjectId;
 
 use crate::error::{Error, OrFail, Result};
 use crate::read::resolve_commit;
@@ -39,7 +39,12 @@ fn line_count(data: &[u8]) -> u32 {
 
 fn blob_of(repo: &gix::Repository, commit: ObjectId, path: &BStr) -> Result<Option<Vec<u8>>> {
     let tree = repo.find_commit(commit).or_fail()?.tree().or_fail()?;
-    let Some(entry) = tree.lookup_entry_by_path(crate::checkout::os_path(path)).or_fail()? else { return Ok(None) };
+    let Some(entry) = tree
+        .lookup_entry_by_path(crate::checkout::os_path(path))
+        .or_fail()?
+    else {
+        return Ok(None);
+    };
     if !entry.mode().is_blob_or_symlink() {
         return Ok(None);
     }
@@ -47,10 +52,17 @@ fn blob_of(repo: &gix::Repository, commit: ObjectId, path: &BStr) -> Result<Opti
 }
 
 /// gix-blame of `lines` (0-based) of `path` at `commit`: each requested line's attribution.
-fn plain(repo: &gix::Repository, commit: ObjectId, path: &BStr, lines: &[u32]) -> Result<BTreeMap<u32, (ObjectId, u32, BString)>> {
+fn plain(
+    repo: &gix::Repository,
+    commit: ObjectId,
+    path: &BStr,
+    lines: &[u32],
+) -> Result<BTreeMap<u32, (ObjectId, u32, BString)>> {
     let mut ranges = gix::blame::BlameRanges::default();
     for &l in lines {
-        ranges.add_one_based_inclusive_range(l + 1..=l + 1).or_fail()?;
+        ranges
+            .add_one_based_inclusive_range(l + 1..=l + 1)
+            .or_fail()?;
     }
     let options = gix::repository::blame_file::Options {
         ranges,
@@ -60,29 +72,51 @@ fn plain(repo: &gix::Repository, commit: ObjectId, path: &BStr, lines: &[u32]) -
     let outcome = repo.blame_file(path, commit, options).or_fail()?;
     let mut out = BTreeMap::new();
     for e in &outcome.entries {
-        let source = e.source_file_name.clone().unwrap_or_else(|| path.to_owned());
+        let source = e
+            .source_file_name
+            .clone()
+            .unwrap_or_else(|| path.to_owned());
         for k in 0..e.len.get() {
-            out.insert(e.start_in_blamed_file + k, (e.commit_id, e.start_in_source_file + k, source.clone()));
+            out.insert(
+                e.start_in_blamed_file + k,
+                (e.commit_id, e.start_in_source_file + k, source.clone()),
+            );
         }
     }
     Ok(out)
 }
 
 /// The path `path` of `commit` had in `parent`: the same path, or the source of a rename.
-fn path_in_parent(repo: &gix::Repository, parent: ObjectId, commit: ObjectId, path: &BStr) -> Result<Option<BString>> {
+fn path_in_parent(
+    repo: &gix::Repository,
+    parent: ObjectId,
+    commit: ObjectId,
+    path: &BStr,
+) -> Result<Option<BString>> {
     if blob_of(repo, parent, path)?.is_some() {
         return Ok(Some(path.to_owned()));
     }
     let old = crate::checkout::commit_tree(repo, parent)?;
     let new = crate::checkout::commit_tree(repo, commit)?;
     let changes = crate::diff::changes(repo, old, new, true)?;
-    Ok(changes.into_iter().find(|c| c.status == 'R' && c.path == path).map(|c| c.old_path))
+    Ok(changes
+        .into_iter()
+        .find(|c| c.status == 'R' && c.path == path)
+        .map(|c| c.old_path))
 }
 
 /// `git blame --porcelain -L start,end --ignore-revs-file <ignore> [--contents -] <rev> -- <path>`,
 /// per line. With `contents`, those bytes are the file (a working tree on top of `rev`): a line
 /// the diff from `rev`'s file keeps is blamed there, and any other is not committed (a null id).
-pub fn blame(repo: &gix::Repository, rev: &BStr, path: &BStr, start: u32, end: u32, ignore: &[BString], contents: Option<&[u8]>) -> Result<Vec<Line>> {
+pub fn blame(
+    repo: &gix::Repository,
+    rev: &BStr,
+    path: &BStr,
+    start: u32,
+    end: u32,
+    ignore: &[BString],
+    contents: Option<&[u8]>,
+) -> Result<Vec<Line>> {
     let suspect = resolve_commit(repo, rev)?;
     let committed = blob_of(repo, suspect, path)?;
     let data = match (contents, &committed) {
@@ -95,10 +129,16 @@ pub fn blame(repo: &gix::Repository, rev: &BStr, path: &BStr, start: u32, end: u
         return Err(Error::failed(format!("invalid line range {start},{end}")));
     }
     if count < start {
-        return Err(Error::failed(format!("file {path} has only {count} line{}", if count == 1 { "" } else { "s" })));
+        return Err(Error::failed(format!(
+            "file {path} has only {count} line{}",
+            if count == 1 { "" } else { "s" }
+        )));
     }
     let end = end.min(count);
-    let ignored: HashSet<ObjectId> = ignore.iter().map(|r| resolve_commit(repo, r.as_bstr())).collect::<Result<_>>()?;
+    let ignored: HashSet<ObjectId> = ignore
+        .iter()
+        .map(|r| resolve_commit(repo, r.as_bstr()))
+        .collect::<Result<_>>()?;
     let wanted: Vec<u32> = (start - 1..end).collect();
     // Each wanted line of the final file, and the line of `rev`'s file it is blamed at.
     let at: BTreeMap<u32, u32> = match (contents, &committed) {
@@ -107,13 +147,27 @@ pub fn blame(repo: &gix::Repository, rev: &BStr, path: &BStr, start: u32, end: u
         (Some(given), Some(old)) => kept_lines(old, given, &wanted),
     };
     let asked: Vec<u32> = at.values().copied().collect();
-    let found = if asked.is_empty() { BTreeMap::new() } else { attribute(repo, suspect, path, &asked, &ignored)? };
+    let found = if asked.is_empty() {
+        BTreeMap::new()
+    } else {
+        attribute(repo, suspect, path, &asked, &ignored)?
+    };
     let null = ObjectId::null(repo.object_hash());
     Ok(wanted
         .iter()
         .map(|l| match at.get(l).and_then(|old| found.get(old)) {
-            Some((commit, orig, file)) => Line { line: l + 1, commit: *commit, orig_line: orig + 1, path: file.clone() },
-            None => Line { line: l + 1, commit: null, orig_line: l + 1, path: path.to_owned() },
+            Some((commit, orig, file)) => Line {
+                line: l + 1,
+                commit: *commit,
+                orig_line: orig + 1,
+                path: file.clone(),
+            },
+            None => Line {
+                line: l + 1,
+                commit: null,
+                orig_line: l + 1,
+                path: path.to_owned(),
+            },
         })
         .collect())
 }
@@ -130,7 +184,11 @@ fn kept_lines(old: &[u8], new: &[u8], wanted: &[u32]) -> BTreeMap<u32, u32> {
         .iter()
         .filter(|l| !changed.contains(*l))
         .map(|l| {
-            let offset = offsets.iter().rev().find(|(from, _)| from <= l).map_or(0, |(_, o)| *o);
+            let offset = offsets
+                .iter()
+                .rev()
+                .find(|(from, _)| from <= l)
+                .map_or(0, |(_, o)| *o);
             (*l, (i64::from(*l) + offset) as u32)
         })
         .collect()
@@ -138,7 +196,13 @@ fn kept_lines(old: &[u8], new: &[u8], wanted: &[u32]) -> BTreeMap<u32, u32> {
 
 /// The blame of `lines` (0-based) of `path` at `suspect`, a line an ignored commit took handed
 /// on to the parent line git's heuristic maps it to: (commit, line in its file, its path).
-fn attribute(repo: &gix::Repository, suspect: ObjectId, path: &BStr, wanted: &[u32], ignored: &HashSet<ObjectId>) -> Result<BTreeMap<u32, (ObjectId, u32, BString)>> {
+fn attribute(
+    repo: &gix::Repository,
+    suspect: ObjectId,
+    path: &BStr,
+    wanted: &[u32],
+    ignored: &HashSet<ObjectId>,
+) -> Result<BTreeMap<u32, (ObjectId, u32, BString)>> {
     let mut lines = plain(repo, suspect, path, wanted)?;
     // Lines an ignored commit keeps: git found no parent line for them.
     let mut settled: HashSet<u32> = HashSet::new();
@@ -147,7 +211,9 @@ fn attribute(repo: &gix::Repository, suspect: ObjectId, path: &BStr, wanted: &[u
         let mut todo: BTreeMap<(ObjectId, BString), Vec<(u32, u32)>> = BTreeMap::new();
         for (final_line, (commit, source, file)) in &lines {
             if ignored.contains(commit) && !settled.contains(final_line) {
-                todo.entry((*commit, file.clone())).or_default().push((*final_line, *source));
+                todo.entry((*commit, file.clone()))
+                    .or_default()
+                    .push((*final_line, *source));
             }
         }
         let mut moved = false;
@@ -157,7 +223,10 @@ fn attribute(repo: &gix::Repository, suspect: ObjectId, path: &BStr, wanted: &[u
             let mut by_parent: BTreeMap<(ObjectId, BString), Vec<(u32, u32)>> = BTreeMap::new();
             for (final_line, target) in handed {
                 match target {
-                    Some((parent, parent_path, parent_line)) => by_parent.entry((parent, parent_path)).or_default().push((final_line, parent_line)),
+                    Some((parent, parent_path, parent_line)) => by_parent
+                        .entry((parent, parent_path))
+                        .or_default()
+                        .push((final_line, parent_line)),
                     None => {
                         settled.insert(final_line);
                     }
@@ -186,17 +255,31 @@ fn attribute(repo: &gix::Repository, suspect: ObjectId, path: &BStr, wanted: &[u
 /// For lines (final line, line in `commit`'s file) of an ignored commit: the parent, its path
 /// and the parent line each goes to, or None where it stays with the commit.
 #[allow(clippy::type_complexity)]
-fn hand_on(repo: &gix::Repository, commit: ObjectId, path: &BStr, group: &[(u32, u32)]) -> Result<Vec<(u32, Option<(ObjectId, BString, u32)>)>> {
+fn hand_on(
+    repo: &gix::Repository,
+    commit: ObjectId,
+    path: &BStr,
+    group: &[(u32, u32)],
+) -> Result<Vec<(u32, Option<(ObjectId, BString, u32)>)>> {
     let target = blob_of(repo, commit, path)?.unwrap_or_default();
-    let parents: Vec<ObjectId> = repo.find_commit(commit).or_fail()?.parent_ids().map(|p| p.detach()).collect();
+    let parents: Vec<ObjectId> = repo
+        .find_commit(commit)
+        .or_fail()?
+        .parent_ids()
+        .map(|p| p.detach())
+        .collect();
     let mut left: Vec<(u32, u32)> = group.to_vec();
     let mut out = Vec::new();
     for parent in parents {
         if left.is_empty() {
             break;
         }
-        let Some(parent_path) = path_in_parent(repo, parent, commit, path)? else { continue };
-        let Some(old) = blob_of(repo, parent, parent_path.as_bstr())? else { continue };
+        let Some(parent_path) = path_in_parent(repo, parent, commit, path)? else {
+            continue;
+        };
+        let Some(old) = blob_of(repo, parent, parent_path.as_bstr())? else {
+            continue;
+        };
         let guesses = guess_all(&old, &target);
         let mut still = Vec::new();
         for (final_line, line) in left {
@@ -204,7 +287,14 @@ fn hand_on(repo: &gix::Repository, commit: ObjectId, path: &BStr, group: &[(u32,
                 Some(Some(p)) => out.push((final_line, Some((parent, parent_path.clone(), *p)))),
                 Some(None) => still.push((final_line, line)),
                 // Outside every chunk: unchanged, so it maps by offset (normally passed already).
-                None => out.push((final_line, Some((parent, parent_path.clone(), unchanged_line(&old, &target, line))))),
+                None => out.push((
+                    final_line,
+                    Some((
+                        parent,
+                        parent_path.clone(),
+                        unchanged_line(&old, &target, line),
+                    )),
+                )),
             }
         }
         left = still;
@@ -215,10 +305,22 @@ fn hand_on(repo: &gix::Repository, commit: ObjectId, path: &BStr, group: &[(u32,
 
 /// The diff chunks git's blame uses: (parent start, parent len, target start, target len).
 fn chunks(old: &[u8], new: &[u8]) -> Vec<(u32, u32, u32, u32)> {
-    let input = InternedInput::new(gix::diff::blob::sources::byte_lines(old), gix::diff::blob::sources::byte_lines(new));
+    let input = InternedInput::new(
+        gix::diff::blob::sources::byte_lines(old),
+        gix::diff::blob::sources::byte_lines(new),
+    );
     let mut diff = Diff::compute(Algorithm::Myers, &input);
     diff.postprocess_lines(&input);
-    diff.hunks().map(|h| (h.before.start, h.before.end - h.before.start, h.after.start, h.after.end - h.after.start)).collect()
+    diff.hunks()
+        .map(|h| {
+            (
+                h.before.start,
+                h.before.end - h.before.start,
+                h.after.start,
+                h.after.end - h.after.start,
+            )
+        })
+        .collect()
 }
 
 fn unchanged_line(old: &[u8], new: &[u8], line: u32) -> u32 {
@@ -242,7 +344,14 @@ fn guess_all(old: &[u8], new: &[u8]) -> HashMap<u32, Option<u32>> {
         if bl == 0 {
             continue;
         }
-        let fuzzy = fuzzy_find_matching_lines(&mut parent, &target, a as i32, al as i32, b as i32, bl as i32);
+        let fuzzy = fuzzy_find_matching_lines(
+            &mut parent,
+            &target,
+            a as i32,
+            al as i32,
+            b as i32,
+            bl as i32,
+        );
         for i in 0..bl as i32 {
             let target_idx = b as i32 + i;
             let best = match &fuzzy {
@@ -282,7 +391,9 @@ fn fingerprint(line: &[u8]) -> Fingerprint {
 }
 
 fn similarity(a: &Fingerprint, b: &Fingerprint) -> i32 {
-    b.iter().filter_map(|(k, nb)| a.get(k).map(|na| (*na).min(*nb))).sum()
+    b.iter()
+        .filter_map(|(k, nb)| a.get(k).map(|na| (*na).min(*nb)))
+        .sum()
 }
 
 fn subtract(a: &mut Fingerprint, b: &Fingerprint) {
@@ -328,7 +439,8 @@ struct Mapping {
 }
 
 fn map_line_number(line: i32, m: &Mapping) -> i32 {
-    ((line - m.source_start) * 2 + 1) * m.destination_length / (m.source_length * 2) + m.destination_start
+    ((line - m.source_start) * 2 + 1) * m.destination_length / (m.source_length * 2)
+        + m.destination_start
 }
 
 /// The fuzzy matcher's state for one chunk: arrays over the chunk's target lines.
@@ -351,7 +463,14 @@ impl Fuzzy<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn best_matches(&mut self, start_a: i32, length_a: i32, start_b: i32, local_b: i32, off_b: i32) {
+    fn best_matches(
+        &mut self,
+        start_a: i32,
+        length_a: i32,
+        start_b: i32,
+        local_b: i32,
+        off_b: i32,
+    ) {
         let i_b = (off_b + local_b) as usize;
         if self.certainties[i_b] != NOT_CALCULATED {
             return;
@@ -419,29 +538,52 @@ impl Fuzzy<'_> {
         }
         for i in (inv_min..most_certain_b).rev() {
             let k = (off_b + i) as usize;
-            if self.certainties[k] >= 0 && (self.result[k] >= most_certain_a || self.second_best[k] >= most_certain_a) {
+            if self.certainties[k] >= 0
+                && (self.result[k] >= most_certain_a || self.second_best[k] >= most_certain_a)
+            {
                 self.certainties[k] = NOT_CALCULATED;
             }
         }
         for i in most_certain_b + 1..inv_max {
             let k = (off_b + i) as usize;
-            if self.certainties[k] >= 0 && (self.result[k] <= most_certain_a || self.second_best[k] <= most_certain_a) {
+            if self.certainties[k] >= 0
+                && (self.result[k] <= most_certain_a || self.second_best[k] <= most_certain_a)
+            {
                 self.certainties[k] = NOT_CALCULATED;
             }
         }
         if most_certain_b > 0 {
-            self.recurse(start_a, start_b, most_certain_a + 1 - start_a, most_certain_b, off_b);
+            self.recurse(
+                start_a,
+                start_b,
+                most_certain_a + 1 - start_a,
+                most_certain_b,
+                off_b,
+            );
         }
         if most_certain_b + 1 < length_b {
             let second_a = most_certain_a;
             let offset_b = most_certain_b + 1;
-            self.recurse(second_a, start_b + offset_b, length_a + start_a - second_a, length_b - offset_b, off_b + offset_b);
+            self.recurse(
+                second_a,
+                start_b + offset_b,
+                length_a + start_a - second_a,
+                length_b - offset_b,
+                off_b + offset_b,
+            );
         }
     }
 }
 
 /// git's fuzzy_find_matching_lines for one chunk: per target line, the parent line or -1.
-fn fuzzy_find_matching_lines(parent: &mut [Fingerprint], target: &[Fingerprint], start_a: i32, length_a: i32, start_b: i32, length_b: i32) -> Option<Vec<i32>> {
+fn fuzzy_find_matching_lines(
+    parent: &mut [Fingerprint],
+    target: &[Fingerprint],
+    start_a: i32,
+    length_a: i32,
+    start_b: i32,
+    length_b: i32,
+) -> Option<Vec<i32>> {
     if length_a <= 0 {
         return None;
     }
@@ -460,7 +602,12 @@ fn fuzzy_find_matching_lines(parent: &mut [Fingerprint], target: &[Fingerprint],
         result: vec![-1; length_b as usize],
         max_a,
         max_b,
-        map: Mapping { destination_start: start_a, destination_length: length_a, source_start: start_b, source_length: length_b },
+        map: Mapping {
+            destination_start: start_a,
+            destination_length: length_a,
+            source_start: start_b,
+            source_length: length_b,
+        },
     };
     f.recurse(start_a, start_b, length_a, length_b, 0);
     Some(f.result)

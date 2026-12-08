@@ -6,12 +6,12 @@
 //!
 //! Gap: gitoxide has no combined (`--cc`) diff; this module goes when it has one (GAPS.md).
 
-use gix::bstr::{BString, ByteSlice, ByteVec};
-use gix::diff::blob::{sources::byte_lines, Algorithm, Diff, InternedInput};
-use gix::prelude::ObjectIdExt;
 use gix::ObjectId;
+use gix::bstr::{BString, ByteSlice, ByteVec};
+use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
+use gix::prelude::ObjectIdExt;
 
-use crate::diff::{changes, is_binary, Change};
+use crate::diff::{Change, changes, is_binary};
 use crate::error::{OrFail, Result};
 
 const CONTEXT: u64 = 3;
@@ -69,11 +69,20 @@ fn paths(repo: &gix::Repository, parents: &[ObjectId], tree: ObjectId) -> Result
         let mut sides = Vec::new();
         for list in &per_parent {
             match list.iter().find(|c| c.path == first.path) {
-                Some(c) => sides.push((c.old_id, c.old_mode, if c.status == 'T' { 'M' } else { c.status })),
+                Some(c) => sides.push((
+                    c.old_id,
+                    c.old_mode,
+                    if c.status == 'T' { 'M' } else { c.status },
+                )),
                 None => continue 'path,
             }
         }
-        out.push(Path { path: first.path.clone(), mode: first.mode, id: first.id, parents: sides });
+        out.push(Path {
+            path: first.path.clone(),
+            mode: first.mode,
+            id: first.id,
+            parents: sides,
+        });
     }
     Ok(out)
 }
@@ -145,13 +154,20 @@ fn combine_diff(parent: &[u8], result: &[u8], sline: &mut [Sline], cnt: usize, n
     let parent_lines: Vec<&[u8]> = parent.lines_with_terminator().collect();
     for hunk in diff.hunks() {
         let nn = hunk.after.end - hunk.after.start;
-        let nb = if nn > 0 { hunk.after.start + 1 } else { hunk.after.start } as usize;
+        let nb = if nn > 0 {
+            hunk.after.start + 1
+        } else {
+            hunk.after.start
+        } as usize;
         let mut lno = nb;
         let bucket = if nn == 0 { nb } else { nb - 1 };
         for k in hunk.before.clone() {
             let line = parent_lines[k as usize];
             let line = line.strip_suffix(b"\n").unwrap_or(line);
-            sline[bucket].plost.push(Lost { line: line.to_vec(), parent_map: nmask });
+            sline[bucket].plost.push(Lost {
+                line: line.to_vec(),
+                parent_map: nmask,
+            });
         }
         for _ in hunk.after.clone() {
             sline[lno - 1].flag |= nmask;
@@ -166,7 +182,11 @@ fn combine_diff(parent: &[u8], result: &[u8], sline: &mut [Sline], cnt: usize, n
             let new = std::mem::take(&mut sline[lno].plost);
             sline[lno].lost = coalesce(base, new, n);
         }
-        p_lno += sline[lno].lost.iter().filter(|l| l.parent_map & nmask != 0).count() as u64;
+        p_lno += sline[lno]
+            .lost
+            .iter()
+            .filter(|l| l.parent_map & nmask != 0)
+            .count() as u64;
         if lno < cnt && sline[lno].flag & nmask == 0 {
             p_lno += 1;
         }
@@ -282,7 +302,11 @@ fn make_hunks(sline: &mut [Sline], cnt: usize, num_parent: usize) -> bool {
         while j <= cnt {
             if sline[j].flag & mark == 0 {
                 let mut la = adjust_hunk_tail(sline, all_mask, hunk_begin, j);
-                la = if la + context < cnt + 1 { la + context } else { cnt + 1 };
+                la = if la + context < cnt + 1 {
+                    la + context
+                } else {
+                    cnt + 1
+                };
                 let mut contin = false;
                 while la > 0 && j < la {
                     la -= 1;
@@ -395,7 +419,11 @@ fn dump_sline(out: &mut BString, sline: &[Sline], result: &[u8], cnt: usize, num
             if sl.flag & no_pre_delete == 0 {
                 for l in &sl.lost {
                     for j in 0..num_parent {
-                        out.push(if l.parent_map & (1 << j) != 0 { b'-' } else { b' ' });
+                        out.push(if l.parent_map & (1 << j) != 0 {
+                            b'-'
+                        } else {
+                            b' '
+                        });
                     }
                     out.extend_from_slice(&l.line);
                     out.push(b'\n');
@@ -414,10 +442,24 @@ fn dump_sline(out: &mut BString, sline: &[Sline], result: &[u8], cnt: usize, num
     }
 }
 
-fn header(repo: &gix::Repository, out: &mut BString, p: &Path, mode_differs: bool, file_header: bool) {
+fn header(
+    repo: &gix::Repository,
+    out: &mut BString,
+    p: &Path,
+    mode_differs: bool,
+    file_header: bool,
+) {
     out.push_str(format!("diff --cc {}\n", p.path));
-    let parents: Vec<String> = p.parents.iter().map(|(id, _, _)| abbrev(repo, id)).collect();
-    out.push_str(format!("index {}..{}\n", parents.join(","), abbrev(repo, &p.id)));
+    let parents: Vec<String> = p
+        .parents
+        .iter()
+        .map(|(id, _, _)| abbrev(repo, id))
+        .collect();
+    out.push_str(format!(
+        "index {}..{}\n",
+        parents.join(","),
+        abbrev(repo, &p.id)
+    ));
     let deleted = p.mode == 0;
     let mut added = false;
     if mode_differs {
@@ -428,7 +470,11 @@ fn header(repo: &gix::Repository, out: &mut BString, p: &Path, mode_differs: boo
             if deleted {
                 out.push_str("deleted file ");
             }
-            let modes: Vec<String> = p.parents.iter().map(|(_, m, _)| format!("{m:06o}")).collect();
+            let modes: Vec<String> = p
+                .parents
+                .iter()
+                .map(|(_, m, _)| format!("{m:06o}"))
+                .collect();
             out.push_str(format!("mode {}", modes.join(",")));
             if p.mode != 0 {
                 out.push_str(format!("..{:06o}", p.mode));
@@ -461,7 +507,12 @@ fn show_path(repo: &gix::Repository, out: &mut BString, p: &Path) -> Result<()> 
     }
     let binary = match &result {
         None => true,
-        Some(r) => is_binary(r) || sides.iter().any(|s| s.as_ref().is_none_or(|s| is_binary(s))),
+        Some(r) => {
+            is_binary(r)
+                || sides
+                    .iter()
+                    .any(|s| s.as_ref().is_none_or(|s| is_binary(s)))
+        }
     };
     if binary {
         header(repo, out, p, mode_differs, false);
@@ -473,7 +524,12 @@ fn show_path(repo: &gix::Repository, out: &mut BString, p: &Path) -> Result<()> 
     if result.last().is_some_and(|b| *b != b'\n') {
         cnt += 1;
     }
-    let mut sline: Vec<Sline> = (0..cnt + 2).map(|_| Sline { p_lno: vec![0; num_parent], ..Default::default() }).collect();
+    let mut sline: Vec<Sline> = (0..cnt + 2)
+        .map(|_| Sline {
+            p_lno: vec![0; num_parent],
+            ..Default::default()
+        })
+        .collect();
     let mut start = 0;
     for (i, line) in result.lines_with_terminator().enumerate() {
         let len = line.strip_suffix(b"\n").unwrap_or(line).len();

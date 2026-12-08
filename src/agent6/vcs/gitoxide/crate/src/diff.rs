@@ -1,10 +1,10 @@
 //! Tree changes, line counts and patch text in git's format.
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice, ByteVec};
-use gix::diff::blob::{sources::byte_lines, Algorithm, Diff, InternedInput};
+use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
 use gix::object::tree::diff::ChangeDetached;
 use gix::objs::tree::EntryKind;
-use gix::ObjectId;
 
 use crate::error::{OrFail, Result};
 use crate::read::resolve_commit;
@@ -26,7 +26,12 @@ pub struct Change {
 
 /// The tree of the commit `rev` names.
 pub fn commit_tree(repo: &gix::Repository, rev: &BStr) -> Result<ObjectId> {
-    Ok(repo.find_commit(resolve_commit(repo, rev)?).or_fail()?.tree_id().or_fail()?.detach())
+    Ok(repo
+        .find_commit(resolve_commit(repo, rev)?)
+        .or_fail()?
+        .tree_id()
+        .or_fail()?
+        .detach())
 }
 
 /// The tree of the commit's first parent, or the empty tree for a root commit.
@@ -36,7 +41,12 @@ pub fn parent_tree(repo: &gix::Repository, commit: ObjectId) -> Result<ObjectId>
     }
     let commit = repo.find_commit(commit).or_fail()?;
     match commit.parent_ids().next() {
-        Some(parent) => Ok(repo.find_commit(parent).or_fail()?.tree_id().or_fail()?.detach()),
+        Some(parent) => Ok(repo
+            .find_commit(parent)
+            .or_fail()?
+            .tree_id()
+            .or_fail()?
+            .detach()),
         None => Ok(ObjectId::empty_tree(repo.object_hash())),
     }
 }
@@ -52,7 +62,12 @@ fn mode_bits(kind: EntryKind) -> u32 {
 }
 
 /// The changed files between two trees, renames detected (git's `diff.renames` default).
-pub fn changes(repo: &gix::Repository, old: ObjectId, new: ObjectId, renames: bool) -> Result<Vec<Change>> {
+pub fn changes(
+    repo: &gix::Repository,
+    old: ObjectId,
+    new: ObjectId,
+    renames: bool,
+) -> Result<Vec<Change>> {
     let old_tree = repo.find_tree(old).or_fail()?;
     let new_tree = repo.find_tree(new).or_fail()?;
     let mut options = gix::diff::Options::default();
@@ -61,29 +76,101 @@ pub fn changes(repo: &gix::Repository, old: ObjectId, new: ObjectId, renames: bo
     } else {
         options = options.with_rewrites(None);
     }
-    let detached = repo.diff_tree_to_tree(&old_tree, &new_tree, Some(options)).or_fail()?;
+    let detached = repo
+        .diff_tree_to_tree(&old_tree, &new_tree, Some(options))
+        .or_fail()?;
     let null = ObjectId::null(repo.object_hash());
     let mut out = Vec::new();
     for change in detached {
         let c = match change {
-            ChangeDetached::Addition { location, entry_mode, id, .. } => {
-                if entry_mode.is_tree() { continue; }
-                Change { status: 'A', old_path: location.clone(), path: location, old_id: null, id, old_mode: 0, mode: mode_bits(entry_mode.kind()), score: 0 }
+            ChangeDetached::Addition {
+                location,
+                entry_mode,
+                id,
+                ..
+            } => {
+                if entry_mode.is_tree() {
+                    continue;
+                }
+                Change {
+                    status: 'A',
+                    old_path: location.clone(),
+                    path: location,
+                    old_id: null,
+                    id,
+                    old_mode: 0,
+                    mode: mode_bits(entry_mode.kind()),
+                    score: 0,
+                }
             }
-            ChangeDetached::Deletion { location, entry_mode, id, .. } => {
-                if entry_mode.is_tree() { continue; }
-                Change { status: 'D', old_path: location.clone(), path: location, old_id: id, id: null, old_mode: mode_bits(entry_mode.kind()), mode: 0, score: 0 }
+            ChangeDetached::Deletion {
+                location,
+                entry_mode,
+                id,
+                ..
+            } => {
+                if entry_mode.is_tree() {
+                    continue;
+                }
+                Change {
+                    status: 'D',
+                    old_path: location.clone(),
+                    path: location,
+                    old_id: id,
+                    id: null,
+                    old_mode: mode_bits(entry_mode.kind()),
+                    mode: 0,
+                    score: 0,
+                }
             }
-            ChangeDetached::Modification { location, previous_entry_mode, previous_id, entry_mode, id } => {
-                if entry_mode.is_tree() && previous_entry_mode.is_tree() { continue; }
+            ChangeDetached::Modification {
+                location,
+                previous_entry_mode,
+                previous_id,
+                entry_mode,
+                id,
+            } => {
+                if entry_mode.is_tree() && previous_entry_mode.is_tree() {
+                    continue;
+                }
                 let type_change = previous_entry_mode.is_link() != entry_mode.is_link()
                     || previous_entry_mode.is_commit() != entry_mode.is_commit();
-                Change { status: if type_change { 'T' } else { 'M' }, old_path: location.clone(), path: location, old_id: previous_id, id, old_mode: mode_bits(previous_entry_mode.kind()), mode: mode_bits(entry_mode.kind()), score: 0 }
+                Change {
+                    status: if type_change { 'T' } else { 'M' },
+                    old_path: location.clone(),
+                    path: location,
+                    old_id: previous_id,
+                    id,
+                    old_mode: mode_bits(previous_entry_mode.kind()),
+                    mode: mode_bits(entry_mode.kind()),
+                    score: 0,
+                }
             }
-            ChangeDetached::Rewrite { source_location, source_entry_mode, source_id, entry_mode, id, location, similarity, copy, .. } => {
-                if entry_mode.is_tree() { continue; }
+            ChangeDetached::Rewrite {
+                source_location,
+                source_entry_mode,
+                source_id,
+                entry_mode,
+                id,
+                location,
+                similarity,
+                copy,
+                ..
+            } => {
+                if entry_mode.is_tree() {
+                    continue;
+                }
                 let score = similarity.map_or(100, |s| u32::from(s.percentage()));
-                Change { status: if copy { 'C' } else { 'R' }, old_path: source_location, path: location, old_id: source_id, id, old_mode: mode_bits(source_entry_mode.kind()), mode: mode_bits(entry_mode.kind()), score }
+                Change {
+                    status: if copy { 'C' } else { 'R' },
+                    old_path: source_location,
+                    path: location,
+                    old_id: source_id,
+                    id,
+                    old_mode: mode_bits(source_entry_mode.kind()),
+                    mode: mode_bits(entry_mode.kind()),
+                    score,
+                }
             }
         };
         out.push(c);
@@ -129,11 +216,18 @@ pub fn line_counts(old: &[u8], new: &[u8]) -> Option<(u32, u32)> {
 
 /// git's default function line: the nearest earlier line starting with a letter, `_` or `$`.
 fn function_line(lines: &[&[u8]], before: usize) -> Option<String> {
-    lines[..before].iter().rev().find(|l| l.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_' || *c == b'$')).map(|l| {
-        let text = l.trim_end();
-        let cut = &text[..text.len().min(80)];
-        cut.to_str_lossy().into_owned()
-    })
+    lines[..before]
+        .iter()
+        .rev()
+        .find(|l| {
+            l.first()
+                .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_' || *c == b'$')
+        })
+        .map(|l| {
+            let text = l.trim_end();
+            let cut = &text[..text.len().min(80)];
+            cut.to_str_lossy().into_owned()
+        })
 }
 
 fn split_lines(data: &[u8]) -> Vec<&[u8]> {
@@ -160,19 +254,32 @@ pub fn hunks_text(old: &[u8], new: &[u8], context: u32) -> BString {
     let mut i = 0;
     while i < hunks.len() {
         let mut j = i;
-        while j + 1 < hunks.len() && hunks[j + 1].before.start - hunks[j].before.end <= 2 * context {
+        while j + 1 < hunks.len() && hunks[j + 1].before.start - hunks[j].before.end <= 2 * context
+        {
             j += 1;
         }
         let start_old = hunks[i].before.start.saturating_sub(context);
         let end_old = (hunks[j].before.end + context).min(old_lines.len() as u32);
-        let start_new = hunks[i].after.start.saturating_sub(hunks[i].before.start - start_old);
-        let end_new = (hunks[j].after.end + (end_old - hunks[j].before.end)).min(new_lines.len() as u32);
+        let start_new = hunks[i]
+            .after
+            .start
+            .saturating_sub(hunks[i].before.start - start_old);
+        let end_new =
+            (hunks[j].after.end + (end_old - hunks[j].before.end)).min(new_lines.len() as u32);
         let range = |start: u32, end: u32| {
             let len = end - start;
             let first = if len == 0 { start } else { start + 1 };
-            if len == 1 { format!("{first}") } else { format!("{first},{len}") }
+            if len == 1 {
+                format!("{first}")
+            } else {
+                format!("{first},{len}")
+            }
         };
-        out.push_str(format!("@@ -{} +{} @@", range(start_old, end_old), range(start_new, end_new)));
+        out.push_str(format!(
+            "@@ -{} +{} @@",
+            range(start_old, end_old),
+            range(start_new, end_new)
+        ));
         if let Some(name) = function_line(&old_lines, start_old as usize) {
             out.push(b' ');
             out.push_str(name);
@@ -202,7 +309,12 @@ pub fn hunks_text(old: &[u8], new: &[u8], context: u32) -> BString {
 }
 
 fn short(repo: &gix::Repository, id: &ObjectId) -> String {
-    if id.is_null() { "0000000".into() } else { let _ = repo; id.to_hex_with_len(7).to_string() }
+    if id.is_null() {
+        "0000000".into()
+    } else {
+        let _ = repo;
+        id.to_hex_with_len(7).to_string()
+    }
 }
 
 /// One file's patch in git's format, its blobs read through `read`.
@@ -215,27 +327,46 @@ pub fn file_patch(repo: &gix::Repository, change: &Change, context: u32) -> Resu
         'D' => out.push_str(format!("deleted file mode {:o}\n", change.old_mode)),
         'R' | 'C' => {
             out.push_str(format!("similarity index {}%\n", change.score));
-            let word = if change.status == 'R' { "rename" } else { "copy" };
+            let word = if change.status == 'R' {
+                "rename"
+            } else {
+                "copy"
+            };
             out.push_str(format!("{word} from {a}\n{word} to {b}\n"));
         }
         _ => {}
     }
     if change.old_mode != change.mode && change.old_mode != 0 && change.mode != 0 {
-        out.push_str(format!("old mode {:o}\nnew mode {:o}\n", change.old_mode, change.mode));
+        out.push_str(format!(
+            "old mode {:o}\nnew mode {:o}\n",
+            change.old_mode, change.mode
+        ));
     }
     if change.old_id == change.id {
         return Ok(out);
     }
     let same_mode = change.old_mode == change.mode;
-    out.push_str(format!("index {}..{}", short(repo, &change.old_id), short(repo, &change.id)));
+    out.push_str(format!(
+        "index {}..{}",
+        short(repo, &change.old_id),
+        short(repo, &change.id)
+    ));
     if same_mode {
         out.push_str(format!(" {:o}", change.mode));
     }
     out.push(b'\n');
     let old = side_bytes(repo, change.old_id, change.old_mode)?;
     let new = side_bytes(repo, change.id, change.mode)?;
-    let a_name = if change.status == 'A' { "/dev/null".to_string() } else { format!("a/{a}") };
-    let b_name = if change.status == 'D' { "/dev/null".to_string() } else { format!("b/{b}") };
+    let a_name = if change.status == 'A' {
+        "/dev/null".to_string()
+    } else {
+        format!("a/{a}")
+    };
+    let b_name = if change.status == 'D' {
+        "/dev/null".to_string()
+    } else {
+        format!("b/{b}")
+    };
     match (old, new) {
         (Some(old), Some(new)) if !is_binary(&old) && !is_binary(&new) => {
             out.push_str(format!("--- {a_name}\n+++ {b_name}\n"));
@@ -248,17 +379,36 @@ pub fn file_patch(repo: &gix::Repository, change: &Change, context: u32) -> Resu
 
 /// The patch of every change, or of the changes touching `paths` when given; a type change
 /// prints as git prints it, a deletion and then an addition.
-pub fn patch(repo: &gix::Repository, changes: &[Change], paths: Option<&[BString]>, context: u32) -> Result<BString> {
+pub fn patch(
+    repo: &gix::Repository,
+    changes: &[Change],
+    paths: Option<&[BString]>,
+    context: u32,
+) -> Result<BString> {
     let mut out = BString::default();
     for change in changes {
         if let Some(paths) = paths {
-            let hit = paths.iter().any(|p| change.path == *p || change.old_path == *p);
-            if !hit { continue; }
+            let hit = paths
+                .iter()
+                .any(|p| change.path == *p || change.old_path == *p);
+            if !hit {
+                continue;
+            }
         }
         if change.status == 'T' {
             let null = ObjectId::null(repo.object_hash());
-            let deletion = Change { status: 'D', id: null, mode: 0, ..change.clone() };
-            let addition = Change { status: 'A', old_id: null, old_mode: 0, ..change.clone() };
+            let deletion = Change {
+                status: 'D',
+                id: null,
+                mode: 0,
+                ..change.clone()
+            };
+            let addition = Change {
+                status: 'A',
+                old_id: null,
+                old_mode: 0,
+                ..change.clone()
+            };
             out.extend_from_slice(&file_patch(repo, &deletion, context)?);
             out.extend_from_slice(&file_patch(repo, &addition, context)?);
         } else {
@@ -276,11 +426,18 @@ pub type NumstatRow = (BString, char, BString, Option<(u32, u32)>);
 pub fn numstat(repo: &gix::Repository, changes: &[Change]) -> Result<Vec<NumstatRow>> {
     let mut out = Vec::with_capacity(changes.len());
     for c in changes {
-        let counts = match (side_bytes(repo, c.old_id, c.old_mode)?, side_bytes(repo, c.id, c.mode)?) {
+        let counts = match (
+            side_bytes(repo, c.old_id, c.old_mode)?,
+            side_bytes(repo, c.id, c.mode)?,
+        ) {
             (Some(old), Some(new)) => line_counts(&old, &new),
             _ => None,
         };
-        let old_path = if matches!(c.status, 'R' | 'C') { c.old_path.clone() } else { BString::default() };
+        let old_path = if matches!(c.status, 'R' | 'C') {
+            c.old_path.clone()
+        } else {
+            BString::default()
+        };
         out.push((c.path.clone(), c.status, old_path, counts));
     }
     Ok(out)

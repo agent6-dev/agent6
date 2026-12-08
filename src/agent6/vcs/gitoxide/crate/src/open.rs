@@ -14,10 +14,15 @@ pub const OBJECT_LIMIT: u64 = 64 << 20;
 pub fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut data = Vec::new();
-    std::fs::File::open(path)?.take(OBJECT_LIMIT + 1).read_to_end(&mut data)?;
+    std::fs::File::open(path)?
+        .take(OBJECT_LIMIT + 1)
+        .read_to_end(&mut data)?;
     if data.len() as u64 > OBJECT_LIMIT {
         let message = format!("{} is larger than {OBJECT_LIMIT} bytes", path.display());
-        return Err(std::io::Error::new(std::io::ErrorKind::FileTooLarge, message));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            message,
+        ));
     }
     Ok(data)
 }
@@ -73,7 +78,9 @@ fn gix_options(options: &OpenOptions) -> gix::open::Options {
         pair.extend_from_slice(value);
         overrides.push(pair);
     }
-    gix::open::Options::isolated().with_enforced_trust(gix::sec::Trust::Reduced).config_overrides(overrides)
+    gix::open::Options::isolated()
+        .with_enforced_trust(gix::sec::Trust::Reduced)
+        .config_overrides(overrides)
 }
 
 /// Open the repository at `path` as every repository here is opened: isolated from the
@@ -88,28 +95,50 @@ pub fn open_here(path: &Path, options: &OpenOptions) -> Result<gix::Repository> 
 /// that names no repository, a config it cannot read), as git's refusal reads on master.
 pub fn open(path: &Path, options: &OpenOptions) -> Result<Ctx> {
     if !path.is_dir() {
-        return Err(Error::refused(format!("agent6 runs no git in {}: the directory does not exist", path.display())));
+        return Err(Error::refused(format!(
+            "agent6 runs no git in {}: the directory does not exist",
+            path.display()
+        )));
     }
-    let checkout = checkout_of(path)
-        .ok_or_else(|| Error::new(Kind::NotARepository, format!("Not a git repository: {}", path.display())))?;
+    let checkout = checkout_of(path).ok_or_else(|| {
+        Error::new(
+            Kind::NotARepository,
+            format!("Not a git repository: {}", path.display()),
+        )
+    })?;
     let mut repo = open_here(&checkout, options).map_err(|e| {
-        Error::refused(format!("agent6 runs no git in {}: gix could not open its repository ({})", checkout.display(), e.message))
+        Error::refused(format!(
+            "agent6 runs no git in {}: gix could not open its repository ({})",
+            checkout.display(),
+            e.message
+        ))
     })?;
     repo.object_cache_size_if_unset(4 << 20);
-    Ok(Ctx { repo, checkout, options: options.clone() })
+    Ok(Ctx {
+        repo,
+        checkout,
+        options: options.clone(),
+    })
 }
 
 /// The ignore rules of `repo` as git applies them to its working tree: `.gitignore` files,
 /// `info/exclude`, then the operator's global excludes from the request, read from memory.
-pub fn excludes<'r>(repo: &'r gix::Repository, options: &OpenOptions, index: &gix::index::State) -> Result<gix::AttributeStack<'r>> {
+pub fn excludes<'r>(
+    repo: &'r gix::Repository,
+    options: &OpenOptions,
+    index: &gix::index::State,
+) -> Result<gix::AttributeStack<'r>> {
     let parse = repo.ignore_pattern_parser().or_fail()?;
     let mut globals = gix::ignore::Search::default();
     if let Some(text) = &options.excludes {
-        globals.add_patterns_buffer(text, "core.excludesFile", None, parse).or_fail()?;
+        globals
+            .add_patterns_buffer(text, "core.excludesFile", None, parse)
+            .or_fail()?;
     }
     let mut buf = Vec::with_capacity(512);
     // gix's own order: the excludes file first, so `info/exclude` overrides it, as in git.
-    let info = gix::ignore::Search::from_git_dir(repo.common_dir(), None, &mut buf, parse).or_fail()?;
+    let info =
+        gix::ignore::Search::from_git_dir(repo.common_dir(), None, &mut buf, parse).or_fail()?;
     globals.patterns.extend(info.patterns);
     let case = if repo.filesystem_options().or_fail()?.ignore_case {
         gix::glob::pattern::Case::Fold
@@ -117,11 +146,15 @@ pub fn excludes<'r>(repo: &'r gix::Repository, options: &OpenOptions, index: &gi
         gix::glob::pattern::Case::Sensitive
     };
     let source = gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped;
-    let ignore = gix::worktree::stack::state::Ignore::new(Default::default(), globals, None, source, parse);
+    let ignore =
+        gix::worktree::stack::state::Ignore::new(Default::default(), globals, None, source, parse);
     let state = gix::worktree::stack::State::IgnoreStack(ignore);
     let mappings = state.id_mappings_from_index(index, index.path_backing(), case);
     let root = repo.workdir().unwrap_or(repo.git_dir());
-    Ok(gix::AttributeStack::new(gix::worktree::Stack::new(root, state, case, buf, mappings), repo))
+    Ok(gix::AttributeStack::new(
+        gix::worktree::Stack::new(root, state, case, buf, mappings),
+        repo,
+    ))
 }
 
 /// gix's directory walk of the whole working tree, [`excludes`] deciding what is ignored.
@@ -133,19 +166,37 @@ pub fn dirwalk(
     walk: gix::dirwalk::Options,
     delegate: &mut dyn gix::dir::walk::Delegate,
 ) -> Result<()> {
-    let workdir = repo.workdir().ok_or_else(|| Error::failed("a working tree is required for a directory walk"))?;
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| Error::failed("a working tree is required for a directory walk"))?;
     let mut excludes = excludes(repo, options, index)?;
     let attributes_source = gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping;
-    let (mut search, mut attributes) = repo.pathspec(false, patterns, true, index, attributes_source).or_fail()?.into_parts();
-    let git_dir_realpath = gix::path::realpath_opts(repo.git_dir(), repo.current_dir(), gix::path::realpath::MAX_SYMLINKS).or_fail()?;
+    let (mut search, mut attributes) = repo
+        .pathspec(false, patterns, true, index, attributes_source)
+        .or_fail()?
+        .into_parts();
+    let git_dir_realpath = gix::path::realpath_opts(
+        repo.git_dir(),
+        repo.current_dir(),
+        gix::path::realpath::MAX_SYMLINKS,
+    )
+    .or_fail()?;
     let ignore_case = repo.filesystem_options().or_fail()?.ignore_case;
     let accelerate_lookup = ignore_case.then(|| index.prepare_icase_backing());
-    let mut pathspec_attributes = |rela: &gix::bstr::BStr, case, is_dir: bool, out: &mut gix::attrs::search::Outcome| {
-        let mode = if is_dir { gix::index::entry::Mode::DIR } else { gix::index::entry::Mode::FILE };
-        attributes.as_mut().is_some_and(|stack| {
-            stack.set_case(case).at_entry(rela, Some(mode), &repo.objects).is_ok_and(|platform| platform.matching_attributes(out))
-        })
-    };
+    let mut pathspec_attributes =
+        |rela: &gix::bstr::BStr, case, is_dir: bool, out: &mut gix::attrs::search::Outcome| {
+            let mode = if is_dir {
+                gix::index::entry::Mode::DIR
+            } else {
+                gix::index::entry::Mode::FILE
+            };
+            attributes.as_mut().is_some_and(|stack| {
+                stack
+                    .set_case(case)
+                    .at_entry(rela, Some(mode), &repo.objects)
+                    .is_ok_and(|platform| platform.matching_attributes(out))
+            })
+        };
     gix::dir::walk(
         workdir,
         gix::dir::walk::Context {

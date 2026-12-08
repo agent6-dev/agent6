@@ -8,7 +8,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use base64::Engine;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub const HELPER: &str = env!("CARGO_BIN_EXE_agent6-gitoxide");
 
@@ -19,7 +19,8 @@ impl Scratch {
     pub fn new(name: &str) -> Scratch {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("gitoxide-{name}-{}-{n}", std::process::id()));
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("gitoxide-{name}-{}-{n}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }
@@ -61,7 +62,11 @@ pub fn git_command(dir: &Path, args: &[&str]) -> Command {
 /// Run git in `dir`; its stdout. Panics on a nonzero exit.
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let out = git_command(dir, args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -86,7 +91,13 @@ pub fn b64(bytes: impl AsRef<[u8]>) -> String {
 }
 
 pub fn unb64(value: &Value) -> Vec<u8> {
-    base64::engine::general_purpose::STANDARD.decode(value.as_str().unwrap_or_else(|| panic!("not a string: {value}"))).unwrap()
+    base64::engine::general_purpose::STANDARD
+        .decode(
+            value
+                .as_str()
+                .unwrap_or_else(|| panic!("not a string: {value}")),
+        )
+        .unwrap()
 }
 
 pub fn text(value: &Value) -> String {
@@ -136,7 +147,12 @@ pub fn run_raw(input: &[u8], args: &[&str]) -> Output {
 /// The helper's reply to `request`; it must exit 0.
 pub fn reply(request: &Value) -> Value {
     let out = run_raw(request.to_string().as_bytes(), &[]);
-    assert!(out.status.success(), "exit {:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "exit {:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -155,5 +171,8 @@ pub fn one(repo: &Path, operation: Value) -> Value {
 /// The error of a request whose operations on `repo` end in one.
 pub fn error(repo: &Path, operations: Value) -> Value {
     let answer = reply(&request(Some(repo), operations));
-    answer.get("error").unwrap_or_else(|| panic!("no error: {answer}")).clone()
+    answer
+        .get("error")
+        .unwrap_or_else(|| panic!("no error: {answer}"))
+        .clone()
 }

@@ -12,14 +12,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice, ByteVec};
 use gix::index::entry::{Mode, Stat};
-use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
-use gix::refs::Target;
 use gix::prelude::ObjectIdExt;
-use gix::ObjectId;
+use gix::refs::Target;
+use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 
-use crate::checkout::{self, os_path, Side};
+use crate::checkout::{self, Side, os_path};
 use crate::error::{Error, OrFail, Result};
 use crate::open::OpenOptions;
 use crate::stage::{self, Spec};
@@ -27,9 +27,20 @@ use crate::stage::{self, Spec};
 const STASH: &str = "refs/stash";
 
 /// Write a commit object of `tree` on `parents`; no ref moves.
-fn write_commit(repo: &gix::Repository, tree: ObjectId, parents: &[ObjectId], message: &BStr) -> Result<ObjectId> {
-    let author = repo.author().ok_or_else(|| Error::failed("no user.name and user.email are set"))?.or_fail()?;
-    let committer = repo.committer().ok_or_else(|| Error::failed("no user.name and user.email are set"))?.or_fail()?;
+fn write_commit(
+    repo: &gix::Repository,
+    tree: ObjectId,
+    parents: &[ObjectId],
+    message: &BStr,
+) -> Result<ObjectId> {
+    let author = repo
+        .author()
+        .ok_or_else(|| Error::failed("no user.name and user.email are set"))?
+        .or_fail()?;
+    let committer = repo
+        .committer()
+        .ok_or_else(|| Error::failed("no user.name and user.email are set"))?
+        .or_fail()?;
     let commit = gix::objs::Commit {
         tree,
         parents: parents.iter().copied().collect(),
@@ -62,10 +73,15 @@ fn subject(message: &[u8]) -> BString {
 /// The branch HEAD names, as stash labels it: its short name, or "(no branch)".
 fn branch_label(repo: &gix::Repository) -> Result<BString> {
     let head = repo.head().or_fail()?;
-    Ok(match head.referent_name().and_then(|n| n.as_bstr().strip_prefix(b"refs/heads/")) {
-        Some(short) => short.into(),
-        None => "(no branch)".into(),
-    })
+    Ok(
+        match head
+            .referent_name()
+            .and_then(|n| n.as_bstr().strip_prefix(b"refs/heads/"))
+        {
+            Some(short) => short.into(),
+            None => "(no branch)".into(),
+        },
+    )
 }
 
 /// The path holds no file git would read: missing, a directory, or under a link or a file.
@@ -83,39 +99,80 @@ fn leading_path_ok(root: &Path, rela: &BStr) -> bool {
 
 /// The current id of `refs/stash`, if it exists.
 fn stash_tip(repo: &gix::Repository) -> Result<Option<ObjectId>> {
-    Ok(repo.try_find_reference(STASH).or_fail()?.and_then(|r| r.target().try_id().map(|id| id.to_owned())))
+    Ok(repo
+        .try_find_reference(STASH)
+        .or_fail()?
+        .and_then(|r| r.target().try_id().map(|id| id.to_owned())))
 }
 
 /// `git stash push --message <message>`, with the tracked paths under `exclude` and every
 /// gitlink left out. No change: no stash. Refused, with nothing written, where HEAD has no
 /// commit, the index has conflicts, or the reset would remove an untracked file.
-pub fn push(repo: &gix::Repository, options: &OpenOptions, root: &Path, message: &BStr, exclude: &[BString]) -> Result<Option<ObjectId>> {
-    let head = checkout::head_commit(repo)?.ok_or_else(|| Error::failed("You do not have the initial commit yet"))?;
+pub fn push(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+    message: &BStr,
+    exclude: &[BString],
+) -> Result<Option<ObjectId>> {
+    let head = checkout::head_commit(repo)?
+        .ok_or_else(|| Error::failed("You do not have the initial commit yet"))?;
     let head_entries = checkout::flatten(repo, checkout::commit_tree(repo, head)?)?;
     let (lock, index) = stage::lock_index(repo)?;
-    checkout::refuse_unmerged(&index).map_err(|_| Error::failed("Cannot save the current index state: the index has conflicts"))?;
+    checkout::refuse_unmerged(&index).map_err(|_| {
+        Error::failed("Cannot save the current index state: the index has conflicts")
+    })?;
     for entry in index.entries() {
         checkout::validate_path(entry.path(&index), entry.mode)?;
     }
     let excluded: Vec<Spec> = exclude.iter().map(|e| Spec::new(e)).collect();
-    let index_entries: BTreeMap<BString, Side> = index.entries().iter().map(|e| (e.path(&index).to_owned(), Side::of(e))).collect();
-    let gitlink = |p: &BStr| [index_entries.get(p), head_entries.get(p)].into_iter().flatten().any(|s| s.mode == Mode::COMMIT);
+    let index_entries: BTreeMap<BString, Side> = index
+        .entries()
+        .iter()
+        .map(|e| (e.path(&index).to_owned(), Side::of(e)))
+        .collect();
+    let gitlink = |p: &BStr| {
+        [index_entries.get(p), head_entries.get(p)]
+            .into_iter()
+            .flatten()
+            .any(|s| s.mode == Mode::COMMIT)
+    };
     let in_scope = |p: &BStr| !excluded.iter().any(|s| s.matches(p)) && !gitlink(p);
 
     // The working tree commit's entries: the index, with each stashed path as the disk has it.
-    let executable_bit = repo.checkout_options(Default::default()).or_fail()?.fs.executable_bit;
+    let executable_bit = repo
+        .checkout_options(Default::default())
+        .or_fail()?
+        .fs
+        .executable_bit;
     let (mut pipeline, _) = repo.filter_pipeline(None).or_fail()?;
     let mut worktree = index_entries.clone();
     let mut changed = false;
-    let paths: BTreeSet<BString> = head_entries.keys().chain(index_entries.keys()).cloned().collect();
+    let paths: BTreeSet<BString> = head_entries
+        .keys()
+        .chain(index_entries.keys())
+        .cloned()
+        .collect();
     for path in &paths {
         let path = path.as_bstr();
         if !in_scope(path) {
             continue;
         }
-        let (h, i) = (head_entries.get(path).copied(), index_entries.get(path).copied());
+        let (h, i) = (
+            head_entries.get(path).copied(),
+            index_entries.get(path).copied(),
+        );
         let disk = if leading_path_ok(root, path) {
-            stage::entry_from_disk(repo, &mut pipeline, root, path, &index, executable_bit, i.or(h))?.map(|(s, _)| s)
+            stage::entry_from_disk(
+                repo,
+                &mut pipeline,
+                root,
+                path,
+                &index,
+                executable_bit,
+                i.or(h),
+            )?
+            .map(|(s, _)| s)
         } else {
             None
         };
@@ -154,9 +211,27 @@ pub fn push(repo: &gix::Repository, options: &OpenOptions, root: &Path, message:
     let branch = branch_label(repo)?;
     let head_commit = repo.find_commit(head).or_fail()?;
     let short = head.attach(repo).shorten_or_id().to_string();
-    let label: BString = [&branch[..], b": ", short.as_bytes(), b" ", &subject(head_commit.message_raw_sloppy())].concat().into();
-    let i_commit = write_commit(repo, i_tree, &[head], [b"index on ", &label[..], b"\n"].concat().as_bstr())?;
-    let text: BString = if message.is_empty() { [b"WIP on ", &label[..]].concat() } else { [b"On ", &branch[..], b": ", message].concat() }.into();
+    let label: BString = [
+        &branch[..],
+        b": ",
+        short.as_bytes(),
+        b" ",
+        &subject(head_commit.message_raw_sloppy()),
+    ]
+    .concat()
+    .into();
+    let i_commit = write_commit(
+        repo,
+        i_tree,
+        &[head],
+        [b"index on ", &label[..], b"\n"].concat().as_bstr(),
+    )?;
+    let text: BString = if message.is_empty() {
+        [b"WIP on ", &label[..]].concat()
+    } else {
+        [b"On ", &branch[..], b": ", message].concat()
+    }
+    .into();
     let w_commit = write_commit(repo, w_tree, &[head, i_commit], text.as_bstr())?;
     let previous = match stash_tip(repo)? {
         Some(id) => PreviousValue::MustExistAndMatch(Target::Object(id)),
@@ -164,7 +239,11 @@ pub fn push(repo: &gix::Repository, options: &OpenOptions, root: &Path, message:
     };
     repo.edit_reference(RefEdit {
         change: Change::Update {
-            log: LogChange { mode: RefLog::AndReference, force_create_reflog: true, message: text.lines().collect::<Vec<_>>().join(&b' ').into() },
+            log: LogChange {
+                mode: RefLog::AndReference,
+                force_create_reflog: true,
+                message: text.lines().collect::<Vec<_>>().join(&b' ').into(),
+            },
             expected: previous,
             new: Target::Object(w_commit),
         },
@@ -183,7 +262,10 @@ pub fn push(repo: &gix::Repository, options: &OpenOptions, root: &Path, message:
         for (path, side) in &index_entries {
             let head_side = head_entries.get(path);
             if head_side.is_some_and(|h| h != side && worktree.get(path) == Some(h)) {
-                rewritten.insert(path.clone(), writer.write(path.as_bstr(), *head_side.expect("checked"))?);
+                rewritten.insert(
+                    path.clone(),
+                    writer.write(path.as_bstr(), *head_side.expect("checked"))?,
+                );
             }
         }
     }
@@ -241,13 +323,18 @@ fn read_log(repo: &gix::Repository) -> Result<Vec<LogLine>> {
         if line.len() < 2 * hex + 2 {
             continue;
         }
-        let new = ObjectId::from_hex(&line[hex + 1..2 * hex + 1]).map_err(|e| Error::failed(format!("refs/stash's reflog: {e}")))?;
+        let new = ObjectId::from_hex(&line[hex + 1..2 * hex + 1])
+            .map_err(|e| Error::failed(format!("refs/stash's reflog: {e}")))?;
         let rest = &line[2 * hex + 1..];
         let (middle, message) = match rest.find_byte(b'\t') {
             Some(tab) => (&rest[..tab], &rest[tab + 1..]),
             None => (rest, &b""[..]),
         };
-        out.push(LogLine { new, middle: middle.into(), message: message.into() });
+        out.push(LogLine {
+            new,
+            middle: middle.into(),
+            message: message.into(),
+        });
     }
     Ok(out)
 }
@@ -258,23 +345,40 @@ pub fn list(repo: &gix::Repository) -> Result<Vec<(String, ObjectId, BString)>> 
         return Ok(Vec::new());
     }
     let lines = read_log(repo)?;
-    Ok(lines.iter().rev().enumerate().map(|(n, l)| (format!("stash@{{{n}}}"), l.new, l.message.clone())).collect())
+    Ok(lines
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(n, l)| (format!("stash@{{{n}}}"), l.new, l.message.clone()))
+        .collect())
 }
 
 /// `git stash drop stash@{n}` for the newest entry whose id is `id`: the reflog entry goes and
 /// `refs/stash` moves to the next newest, or is deleted with the last. False when no entry has it.
 pub fn drop_by_id(repo: &gix::Repository, id: ObjectId) -> Result<bool> {
-    let Some(tip) = stash_tip(repo)? else { return Ok(false) };
+    let Some(tip) = stash_tip(repo)? else {
+        return Ok(false);
+    };
     let path = log_path(repo);
-    let lock = gix::lock::File::acquire_to_update_resource(&path, gix::lock::acquire::Fail::Immediately, None, Default::default())
-        .map_err(|e| Error::failed(format!("cannot lock refs/stash's reflog: {e}")))?;
+    let lock = gix::lock::File::acquire_to_update_resource(
+        &path,
+        gix::lock::acquire::Fail::Immediately,
+        None,
+        Default::default(),
+    )
+    .map_err(|e| Error::failed(format!("cannot lock refs/stash's reflog: {e}")))?;
     let mut lines = read_log(repo)?;
-    let Some(at) = lines.iter().rposition(|l| l.new == id) else { return Ok(false) };
+    let Some(at) = lines.iter().rposition(|l| l.new == id) else {
+        return Ok(false);
+    };
     lines.remove(at);
     let Some(last) = lines.last().map(|l| l.new) else {
         std::mem::drop(lock);
         repo.edit_reference(RefEdit {
-            change: Change::Delete { expected: PreviousValue::MustExistAndMatch(Target::Object(tip)), log: RefLog::AndReference },
+            change: Change::Delete {
+                expected: PreviousValue::MustExistAndMatch(Target::Object(tip)),
+                log: RefLog::AndReference,
+            },
             name: STASH.try_into().or_fail()?,
             deref: false,
         })
@@ -299,7 +403,11 @@ pub fn drop_by_id(repo: &gix::Repository, id: ObjectId) -> Result<bool> {
         quiet
             .edit_reference(RefEdit {
                 change: Change::Update {
-                    log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: BString::default() },
+                    log: LogChange {
+                        mode: RefLog::AndReference,
+                        force_create_reflog: false,
+                        message: BString::default(),
+                    },
                     expected: PreviousValue::MustExistAndMatch(Target::Object(tip)),
                     new: Target::Object(last),
                 },
@@ -310,7 +418,8 @@ pub fn drop_by_id(repo: &gix::Repository, id: ObjectId) -> Result<bool> {
     }
     let mut lock = lock;
     std::io::Write::write_all(&mut lock, &text).or_fail()?;
-    lock.commit().map_err(|e| Error::failed(format!("cannot write refs/stash's reflog: {}", e.error)))?;
+    lock.commit()
+        .map_err(|e| Error::failed(format!("cannot write refs/stash's reflog: {}", e.error)))?;
     Ok(true)
 }
 
@@ -318,7 +427,12 @@ pub fn drop_by_id(repo: &gix::Repository, id: ObjectId) -> Result<bool> {
 /// with nothing changed, where local edits or untracked files would be overwritten, the index
 /// has conflicts or `id` is not a stash; false with git's conflict markers and stages on a
 /// content conflict.
-pub fn apply(repo: &gix::Repository, options: &OpenOptions, root: &Path, id: ObjectId) -> Result<bool> {
+pub fn apply(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+    id: ObjectId,
+) -> Result<bool> {
     let stash = repo.find_commit(id).or_fail()?;
     let parents: Vec<ObjectId> = stash.parent_ids().map(|p| p.detach()).collect();
     // git refuses a commit that is not stash-like; agent6 reads any refusal as false.
@@ -326,7 +440,9 @@ pub fn apply(repo: &gix::Repository, options: &OpenOptions, root: &Path, id: Obj
         return Ok(false);
     }
     if parents.len() > 2 {
-        return Err(Error::failed("a stash with untracked files is not supported"));
+        return Err(Error::failed(
+            "a stash with untracked files is not supported",
+        ));
     }
     let base = checkout::commit_tree(repo, parents[0])?;
     let theirs = stash.tree_id().or_fail()?.detach();
@@ -340,14 +456,27 @@ pub fn apply(repo: &gix::Repository, options: &OpenOptions, root: &Path, id: Obj
     }
     let labels = gix::merge::blob::builtin_driver::text::Labels {
         ancestor: Some("Stash base".into()),
-        current: Some(if base == ours { "Version stash was based on" } else { "Updated upstream" }.into()),
+        current: Some(
+            if base == ours {
+                "Version stash was based on"
+            } else {
+                "Updated upstream"
+            }
+            .into(),
+        ),
         other: Some("Stashed changes".into()),
     };
     let merge_options = repo.tree_merge_options().or_fail()?;
-    let mut outcome = repo.merge_trees(base, ours, theirs, labels, merge_options).or_fail()?;
+    let mut outcome = repo
+        .merge_trees(base, ours, theirs, labels, merge_options)
+        .or_fail()?;
     let how = gix::merge::tree::TreatAsUnresolved::git();
     let conflicted = outcome.has_unresolved_conflicts(how);
-    let stages = if conflicted { Some(outcome.index(how, None).or_fail()?) } else { None };
+    let stages = if conflicted {
+        Some(outcome.index(how, None).or_fail()?)
+    } else {
+        None
+    };
     let result = outcome.tree.write().or_fail()?.detach();
     let checked = match checkout::two_way_checked(repo, options, root, ours, result, &index) {
         Ok(checked) => checked,
@@ -365,8 +494,17 @@ pub fn apply(repo: &gix::Repository, options: &OpenOptions, root: &Path, id: Obj
 }
 
 /// The merged index with each conflicted path's stages in place of its stage-0 entry.
-fn with_stages(repo: &gix::Repository, moved: &gix::index::State, stages: &gix::index::State) -> gix::index::State {
-    let unmerged: BTreeSet<BString> = stages.entries().iter().filter(|e| e.stage_raw() != 0).map(|e| e.path(stages).to_owned()).collect();
+fn with_stages(
+    repo: &gix::Repository,
+    moved: &gix::index::State,
+    stages: &gix::index::State,
+) -> gix::index::State {
+    let unmerged: BTreeSet<BString> = stages
+        .entries()
+        .iter()
+        .filter(|e| e.stage_raw() != 0)
+        .map(|e| e.path(stages).to_owned())
+        .collect();
     let mut state = gix::index::State::new(repo.object_hash());
     for entry in moved.entries() {
         let path = entry.path(moved);
@@ -375,7 +513,13 @@ fn with_stages(repo: &gix::Repository, moved: &gix::index::State, stages: &gix::
         }
     }
     for entry in stages.entries().iter().filter(|e| e.stage_raw() != 0) {
-        state.dangerously_push_entry(Stat::default(), entry.id, entry.flags, entry.mode, entry.path(stages));
+        state.dangerously_push_entry(
+            Stat::default(),
+            entry.id,
+            entry.flags,
+            entry.mode,
+            entry.path(stages),
+        );
     }
     state.sort_entries();
     state
@@ -385,16 +529,24 @@ fn with_stages(repo: &gix::Repository, moved: &gix::index::State, stages: &gix::
 /// before, with no stat data; a path new to the index stays staged. A path the merge removed
 /// comes back only where no file or directory of the index stands in its way, as git's
 /// `add_index_entry` without `ADD_CACHE_OK_TO_REPLACE` refuses it.
-fn unstage_unless_new(repo: &gix::Repository, moved: &gix::index::State, ours: &BTreeMap<BString, Side>) -> gix::index::State {
+fn unstage_unless_new(
+    repo: &gix::Repository,
+    moved: &gix::index::State,
+    ours: &BTreeMap<BString, Side>,
+) -> gix::index::State {
     let mut state = gix::index::State::new(repo.object_hash());
     let mut present: BTreeSet<BString> = BTreeSet::new();
     for entry in moved.entries() {
         let path = entry.path(moved);
         present.insert(path.to_owned());
         match ours.get(path) {
-            Some(side) if *side != Side::of(entry) => {
-                state.dangerously_push_entry(Stat::default(), side.id, gix::index::entry::Flags::empty(), side.mode, path)
-            }
+            Some(side) if *side != Side::of(entry) => state.dangerously_push_entry(
+                Stat::default(),
+                side.id,
+                gix::index::entry::Flags::empty(),
+                side.mode,
+                path,
+            ),
             _ => state.dangerously_push_entry(entry.stat, entry.id, entry.flags, entry.mode, path),
         }
     }
@@ -403,7 +555,13 @@ fn unstage_unless_new(repo: &gix::Repository, moved: &gix::index::State, ours: &
             continue;
         }
         present.insert(path.clone());
-        state.dangerously_push_entry(Stat::default(), side.id, gix::index::entry::Flags::empty(), side.mode, path.as_bstr());
+        state.dangerously_push_entry(
+            Stat::default(),
+            side.id,
+            gix::index::entry::Flags::empty(),
+            side.mode,
+            path.as_bstr(),
+        );
     }
     state.sort_entries();
     state
@@ -411,9 +569,15 @@ fn unstage_unless_new(repo: &gix::Repository, moved: &gix::index::State, ours: &
 
 /// Whether `paths` holds a leading directory of `path` as a file, or anything under `path/`.
 fn in_the_way(paths: &BTreeSet<BString>, path: &BStr) -> bool {
-    let leading = path.iter().enumerate().any(|(i, b)| *b == b'/' && paths.contains(path[..i].as_bstr()));
+    let leading = path
+        .iter()
+        .enumerate()
+        .any(|(i, b)| *b == b'/' && paths.contains(path[..i].as_bstr()));
     let mut prefix = path.to_owned();
     prefix.push(b'/');
-    let under = paths.range(prefix.clone()..).next().is_some_and(|p| p.starts_with(&prefix));
+    let under = paths
+        .range(prefix.clone()..)
+        .next()
+        .is_some_and(|p| p.starts_with(&prefix));
     leading || under
 }

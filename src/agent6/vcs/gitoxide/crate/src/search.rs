@@ -42,7 +42,8 @@ impl Rows {
                 continue;
             }
             let number = n as u32 + 1;
-            self.bytes += self.prefix + path.len() + 1 + number.to_string().len() + 1 + line.len() + 1;
+            self.bytes +=
+                self.prefix + path.len() + 1 + number.to_string().len() + 1 + line.len() + 1;
             if self.bytes > MAX_BYTES || self.hits.len() == MAX_HITS {
                 self.truncated = true;
                 return false;
@@ -56,7 +57,10 @@ impl Rows {
 
 fn check_time(start: Instant) -> Result<()> {
     if start.elapsed() > TIMEOUT {
-        return Err(Error::failed(format!("search timed out after {}s", TIMEOUT.as_secs())));
+        return Err(Error::failed(format!(
+            "search timed out after {}s",
+            TIMEOUT.as_secs()
+        )));
     }
     Ok(())
 }
@@ -64,10 +68,18 @@ fn check_time(start: Instant) -> Result<()> {
 /// The files `git grep --untracked --exclude-standard` reads: regular files on disk that no
 /// ignore rule excludes (tracked or not), outside nested repositories, sorted by path; and
 /// whether a directory could not be read, which git warns about and passes over.
-fn worktree_files(repo: &gix::Repository, options: &OpenOptions, root: &Path) -> Result<(Vec<BString>, bool)> {
+fn worktree_files(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+) -> Result<(Vec<BString>, bool)> {
     let index = repo.index_or_empty().or_fail()?;
-    let gitlinks: std::collections::HashSet<BString> =
-        index.entries().iter().filter(|e| e.mode == Mode::COMMIT).map(|e| e.path(&index).to_owned()).collect();
+    let gitlinks: std::collections::HashSet<BString> = index
+        .entries()
+        .iter()
+        .filter(|e| e.mode == Mode::COMMIT)
+        .map(|e| e.path(&index).to_owned())
+        .collect();
     let mut excludes = crate::open::excludes(repo, options, &index)?;
     let mut out = Vec::new();
     let mut unread = false;
@@ -94,11 +106,26 @@ fn worktree_files(repo: &gix::Repository, options: &OpenOptions, root: &Path) ->
             rela.extend_from_slice(name.as_bytes());
             let kind = entry.file_type().or_fail()?;
             if kind.is_dir() {
-                let nested = gitlinks.contains(&rela) || root.join(os_path(rela.as_bstr())).join(".git").symlink_metadata().is_ok();
-                if !nested && !excludes.at_entry(rela.as_bstr(), Some(Mode::DIR)).or_fail()?.is_excluded() {
+                let nested = gitlinks.contains(&rela)
+                    || root
+                        .join(os_path(rela.as_bstr()))
+                        .join(".git")
+                        .symlink_metadata()
+                        .is_ok();
+                if !nested
+                    && !excludes
+                        .at_entry(rela.as_bstr(), Some(Mode::DIR))
+                        .or_fail()?
+                        .is_excluded()
+                {
                     dirs.push(rela);
                 }
-            } else if kind.is_file() && !excludes.at_entry(rela.as_bstr(), Some(Mode::FILE)).or_fail()?.is_excluded() {
+            } else if kind.is_file()
+                && !excludes
+                    .at_entry(rela.as_bstr(), Some(Mode::FILE))
+                    .or_fail()?
+                    .is_excluded()
+            {
                 out.push(rela);
             }
         }
@@ -110,12 +137,27 @@ fn worktree_files(repo: &gix::Repository, options: &OpenOptions, root: &Path) ->
 /// agent6's `search`: rows of `pattern` (fixed, case-sensitive) in `rev`'s tree, or in the
 /// working tree when `rev` is None, binary files and files over the object limit skipped; and
 /// whether a limit cut the rows.
-pub fn search(repo: &gix::Repository, options: &OpenOptions, root: &Path, rev: Option<&BStr>, pattern: &BStr) -> Result<(Vec<Hit>, bool)> {
+pub fn search(
+    repo: &gix::Repository,
+    options: &OpenOptions,
+    root: &Path,
+    rev: Option<&BStr>,
+    pattern: &BStr,
+) -> Result<(Vec<Hit>, bool)> {
     let start = Instant::now();
     let limit = crate::open::OBJECT_LIMIT;
-    let mut rows = Rows { hits: Vec::new(), prefix: rev.map_or(0, |r| r.len() + 1), bytes: 0, truncated: false };
+    let mut rows = Rows {
+        hits: Vec::new(),
+        prefix: rev.map_or(0, |r| r.len() + 1),
+        bytes: 0,
+        truncated: false,
+    };
     if let Some(rev) = rev {
-        let tree = repo.find_commit(crate::read::resolve_commit(repo, rev)?).or_fail()?.tree().or_fail()?;
+        let tree = repo
+            .find_commit(crate::read::resolve_commit(repo, rev)?)
+            .or_fail()?
+            .tree()
+            .or_fail()?;
         let mut recorder = gix::traverse::tree::Recorder::default();
         tree.traverse().breadthfirst(&mut recorder).or_fail()?;
         let mut files: Vec<_> = recorder
@@ -126,7 +168,9 @@ pub fn search(repo: &gix::Repository, options: &OpenOptions, root: &Path, rev: O
         files.sort_by(|a, b| a.filepath.cmp(&b.filepath));
         for entry in files {
             check_time(start)?;
-            let Some(data) = crate::diff::blob_bytes(repo, entry.oid)? else { continue };
+            let Some(data) = crate::diff::blob_bytes(repo, entry.oid)? else {
+                continue;
+            };
             if !rows.file(entry.filepath.as_bstr(), &data, pattern) {
                 break;
             }
@@ -137,13 +181,16 @@ pub fn search(repo: &gix::Repository, options: &OpenOptions, root: &Path, rev: O
         for path in files {
             check_time(start)?;
             let disk = root.join(os_path(path.as_bstr()));
-            let Ok(file) = open_no_follow(&disk) else { continue };
+            let Ok(file) = open_no_follow(&disk) else {
+                continue;
+            };
             if file.metadata().or_fail()?.len() > limit {
                 continue;
             }
             // The limit holds for a file that grows after the check.
             let mut data = Vec::new();
-            std::io::Read::read_to_end(&mut std::io::Read::take(&file, limit), &mut data).or_fail()?;
+            std::io::Read::read_to_end(&mut std::io::Read::take(&file, limit), &mut data)
+                .or_fail()?;
             if !rows.file(path.as_bstr(), &data, pattern) {
                 break;
             }
