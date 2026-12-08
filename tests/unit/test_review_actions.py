@@ -31,6 +31,11 @@ def test_cli_lists_line_evidence_without_lowering_severity(
     assert wire["findings"][2]["line_origin"]["kind"] == "changed"
 
 
+_VERSION_1 = (
+    "Review version 1 (resolve and reopen with --expected-version 1 refuse once the review changes)"
+)
+
+
 def test_findings_names_an_absent_review_and_an_empty_review(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -45,9 +50,9 @@ def test_findings_names_an_absent_review_and_an_empty_review(
     panel.update(findings=[], injected_finding_ids=[])
     saved.logs_path.write_text(json.dumps(panel) + "\n")
     assert cli_entry.main(args) == 0
-    assert capsys.readouterr().out == "Review version 1\nno open findings\n"
+    assert capsys.readouterr().out == _VERSION_1 + "\nno open findings\n"
     assert cli_entry.main([*args, "--all"]) == 0
-    assert capsys.readouterr().out == "Review version 1\nno findings\n"
+    assert capsys.readouterr().out == _VERSION_1 + "\nno findings\n"
     skipped = {
         "type": "review.skipped",
         "panel_id": "p",
@@ -57,8 +62,7 @@ def test_findings_names_an_absent_review_and_an_empty_review(
     saved.logs_path.write_text(json.dumps(skipped) + "\n")
     assert cli_entry.main([*args, "--all"]) == 0
     assert (
-        capsys.readouterr().out
-        == "Review version 1\nskipped: review rules incomplete\nno findings\n"
+        capsys.readouterr().out == _VERSION_1 + "\nskipped: review rules incomplete\nno findings\n"
     )
 
 
