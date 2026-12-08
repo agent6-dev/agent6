@@ -194,7 +194,7 @@ A `[vars.code]` or `[vars.agent]` variable without a `default` has no value unti
 `machine check` refuses a state that reads it when some path from `initial` reaches that state without a write, and names that path:
 
 - a state writes its `output` on `ok` only, so a `failed` or `nonzero` edge passes the variable on unwritten
-- a reference in a `notify`, `prompt`, `command`, `delay_s`, `until`, `if` or `reason` is a read; a reference inside `has()` is not
+- a reference in a `notify`, `prompt`, `command`, `delay_s`, `until`, `if` or `reason` is a read; a reference inside `has()` is not, nor is one after `has()` of the same variable in one `and` (`has(verdict) and verdict.label == "bug"`) or after `not has()` of it in one `or`
 
 Allowed types (all three subtables): `str`, `int`, `float` (finite: `nan` and `inf` refuse), `bool`, `list[<scalar>]`, `json`, and any **named record type** declared in `[schemas.*]` (see [Record schemas](#record-schemas-schemas)).
 The two structured types differ on one axis, **navigability**:

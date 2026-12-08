@@ -4,7 +4,8 @@
 
 A `[vars.code]` or `[vars.agent]` variable without a `default` has no value until a state
 writes it, and a `tool` or `agent` state writes its `output` on its `ok` edge only. A reference
-inside `has()` is not a read: `has()` is False for an absent variable.
+inside `has()` is not a read, nor is one after `has()` of its variable in an `and` or after
+`not has()` in an `or`: `has()` is False for an absent variable, and the chain stops there.
 """
 
 from __future__ import annotations
@@ -79,10 +80,32 @@ def _template_reads(text: str) -> Iterator[machine_predicate.Reference]:
             yield part.ref
 
 
-def _predicate_reads(node: ast.expr) -> Iterator[machine_predicate.Reference]:
-    """Yield the references a predicate node reads outside `has()`."""
+def _guards(term: ast.expr, op: ast.boolop) -> frozenset[str]:
+    """Return the variables present whenever the term lets the rest of its `op` chain run."""
+    if isinstance(term, ast.BoolOp) and type(term.op) is type(op):
+        return frozenset[str]().union(*(_guards(value, op) for value in term.values))
+    if isinstance(op, ast.Or):
+        if not (isinstance(term, ast.UnaryOp) and isinstance(term.op, ast.Not)):
+            return frozenset()
+        term = term.operand
+    if isinstance(term, ast.Call) and isinstance(term.func, ast.Name) and term.func.id == "has":
+        return frozenset({machine_predicate.as_reference(term.args[0]).root})
+    return frozenset()
+
+
+def _predicate_reads(
+    node: ast.expr, guarded: frozenset[str] = frozenset()
+) -> Iterator[machine_predicate.Reference]:
+    """Yield the references a predicate node reads outside `has()` and the variables guarded."""
     if isinstance(node, (ast.Name, ast.Attribute)):
-        yield machine_predicate.as_reference(node)
+        reference = machine_predicate.as_reference(node)
+        if reference.root not in guarded:
+            yield reference
+        return
+    if isinstance(node, ast.BoolOp):
+        for term in node.values:
+            yield from _predicate_reads(term, guarded)
+            guarded |= _guards(term, node.op)
         return
     if isinstance(node, ast.Call):
         if isinstance(node.func, ast.Name) and node.func.id == "has":
@@ -92,7 +115,7 @@ def _predicate_reads(node: ast.expr) -> Iterator[machine_predicate.Reference]:
         children = list(ast.iter_child_nodes(node))
     for child in children:
         if isinstance(child, ast.expr):
-            yield from _predicate_reads(child)
+            yield from _predicate_reads(child, guarded)
 
 
 def _reads(state: schema.StateSpec) -> Iterator[machine_predicate.Reference]:

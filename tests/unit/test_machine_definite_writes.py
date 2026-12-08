@@ -8,7 +8,10 @@ import pathlib
 
 import pytest
 
-from agent6.machine import definite_writes, execution, schema, semantics
+from agent6.machine import contracts, definite_writes, execution, schema, semantics
+from agent6.machine import engine as machine_engine
+from agent6.machine import journal as machine_journal
+from tests.unit import test_machine_engine
 
 _HEAD = """
 machine = "m"
@@ -160,6 +163,109 @@ def test_has_is_not_a_read(tmp_path: pathlib.Path) -> None:
         + _DONE.format(reason="done")
     )
     _load(tmp_path, "route", states)
+
+
+def _route(predicate: str) -> str:
+    """Return an initial branch on the predicate, ahead of the judge that writes the verdict."""
+    return (
+        f'[states.route]\nkind = "branch"\nwhen = [ {{ if = "{predicate}", goto = "done" }},'
+        ' { else = true, goto = "judge" } ]\n'
+        + _JUDGE.format(ok="done", failed="done")
+        + _DONE.format(reason="done")
+    )
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        "has(verdict) and verdict.label == 'high'",
+        "has(verdict.label) and verdict.label == 'high'",
+        "(has(verdict) and verdict.label == 'high') and verdict.note == 'x'",
+        "has(verdict) and (verdict.label == 'high' or len(verdict.label) > 3)",
+        "not has(verdict) or verdict.label == 'high'",
+    ],
+    ids=["has-and", "has-field-and", "nested-and", "deep", "not-has-or"],
+)
+def test_a_has_guard_earlier_in_the_chain_is_not_a_read(
+    tmp_path: pathlib.Path, predicate: str
+) -> None:
+    """`and` stops at a False `has()`, `or` at a True `not has()`; the later terms never ran."""
+    _load(tmp_path, "route", _route(predicate))
+
+
+@pytest.mark.parametrize(
+    ("predicate", "variable"),
+    [
+        ("verdict.label == 'high' and has(verdict)", "verdict"),
+        ("has(verdict) or verdict.label == 'high'", "verdict"),
+        ("not has(verdict) and verdict.label == 'high'", "verdict"),
+        ("has(verdict) and count == 1", "count"),
+    ],
+    ids=["guard-after", "has-or", "not-has-and", "other-variable"],
+)
+def test_a_read_no_has_guard_covers_is_refused(
+    tmp_path: pathlib.Path, predicate: str, variable: str
+) -> None:
+    """A guard covers only its own variable, in later terms of an `and` chain."""
+    assert _problems(tmp_path, "route", _route(predicate)) == [
+        f"state 'route' reads {variable!r} before any state writes it, as the initial state;"
+        " give it a default"
+    ]
+
+
+GUARDED = """
+machine = "guarded"
+version = 1
+initial = "route"
+
+[budget]
+max_transitions = 10
+
+[vars.agent]
+verdict = { type = "review" }
+
+[schemas.review]
+label = { type = "str", enum = ["low", "high"] }
+
+[states.route]
+kind = "branch"
+when = [
+  { if = "has(verdict) and verdict.label == 'high'", goto = "hit" },
+  { else = true, goto = "judge" },
+]
+
+[states.judge]
+kind = "agent"
+prompt = "judge"
+output = "verdict"
+timeout_s = 30
+on = { ok = "route", failed = "miss", budget_exhausted = "miss", timeout = "miss" }
+
+[states.hit]
+kind = "terminal"
+status = "ok"
+reason = "high"
+
+[states.miss]
+kind = "terminal"
+status = "failed"
+reason = "no verdict"
+"""
+
+
+def test_a_has_guard_short_circuits_at_run_time(tmp_path: pathlib.Path) -> None:
+    """The guarded branch takes `else` before the write and its clause after, without a halt."""
+    path = tmp_path / "m.asm.toml"
+    path.write_text(GUARDED, encoding="utf-8")
+    spec = semantics.load_machine(path)
+    payload = {"label": "high"}
+    world = test_machine_engine.FakeWorld(
+        {}, agent_results=[contracts.AgentExecResult(reason="finish_session", payload=payload)]
+    )
+    journal = machine_journal.MachineJournal(tmp_path / "inst")
+    result = machine_engine.drive(spec, journal, world, live=True)
+    assert result == contracts.MachineResult("ok", "high", "hit", 3)
+    assert len(world.agent_calls) == 1
 
 
 def test_every_read_site_is_checked(tmp_path: pathlib.Path) -> None:

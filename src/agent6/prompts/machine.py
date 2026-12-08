@@ -53,7 +53,8 @@ Rules:
   - operator vars use `value = ...`; code/agent vars may set `default = ...`.
   - A code/agent var without a `default` has no value until a state writes it.
     Every path to a state that reads it must pass through a state that writes
-    it, and a state writes its `output` on `ok` only. `has(x)` is not a read.
+    it, and a state writes its `output` on `ok` only.
+    `has(x)` is not a read, nor is `has(x) and x.f`.
   - A `value` or `default` of a record type sets every required field.
 
 ## Types and schemas
