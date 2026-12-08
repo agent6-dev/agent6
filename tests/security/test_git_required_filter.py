@@ -204,7 +204,7 @@ def test_the_final_checkpoint_says_why_it_did_not_commit(tmp_path: pathlib.Path)
         enabled=True,
         provider=mock.MagicMock(),
         log=logged.append,
-        emit=lambda *_a, **_k: None,
+        emit=mock.MagicMock(),
     )
     points.final(turn=1)
     assert any(
