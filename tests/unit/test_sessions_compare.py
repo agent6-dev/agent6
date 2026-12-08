@@ -19,7 +19,7 @@ import threading
 import time
 import types
 from collections.abc import Callable
-from typing import Any, cast, override
+from typing import Any, Literal, cast, override
 
 import pytest
 
@@ -1178,7 +1178,7 @@ def test_compare_reads_a_pruned_runs_change_from_the_recorded_merge(
 
 @pytest.mark.parametrize("method", ["squash", "tasks", None])
 def test_a_pruned_runs_change_leaves_out_what_the_target_gained_before_its_merge(
-    repo: pathlib.Path, method: str | None
+    repo: pathlib.Path, method: Literal["squash", "tasks"] | None
 ) -> None:
     """With the merged tip gone, the diff ran from the run's base to the merge commit.
 
