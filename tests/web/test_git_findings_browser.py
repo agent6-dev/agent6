@@ -266,3 +266,23 @@ def test_a_reviewed_comparisons_rules_read_as_a_note_above_its_files(
     box, files = rules.bounding_box(), page.locator(".gcmp .gfiles").bounding_box()
     assert box and files and files["y"] - (box["y"] + box["height"]) >= 8, (box, files)
     assert not errors
+
+
+def test_a_rule_separates_findings_without_framing_each_one(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """Every finding had the same warning stripe regardless of its severity."""
+    from playwright.sync_api import expect
+
+    port, _ = evidence
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    findings = page.locator(".card-findings .finding")
+    expect(findings.nth(1)).to_be_visible()
+    edges = findings.evaluate_all(
+        "es => es.map(e => { const s = getComputedStyle(e); return [s.borderLeftWidth, "
+        "s.borderTopWidth, s.borderRadius]; })"
+    )
+    assert edges[0] == ["0px", "0px", "0px"]
+    assert all(edge == ["0px", "1px", "0px"] for edge in edges[1:])
+    assert not errors
