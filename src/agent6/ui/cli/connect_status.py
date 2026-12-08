@@ -12,6 +12,7 @@ from urllib import parse
 
 import httpx2
 
+from agent6 import json_input
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.models import cache
 from agent6.providers import chatgpt, claude_code, oauth, provider_types, token_command, transport
@@ -138,7 +139,7 @@ def _plan_status(name: str, entry: provider_config.ProviderEntry, live: str) -> 
         )
         if resp.status_code != 200:
             return f"unread: HTTP {resp.status_code}"
-        body = resp.json()
+        body = json_input.loads(resp.content)
     except (httpx2.HTTPError, OSError, ValueError, provider_types.ProviderError) as exc:
         return f"unread: {' '.join(str(exc).split())[:200] or type(exc).__name__}"
     plan = chatgpt.plan_usage_from_usage_body(body) if isinstance(body, dict) else None

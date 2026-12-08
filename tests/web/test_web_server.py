@@ -2393,6 +2393,16 @@ def test_a_malformed_body_is_the_clients_error(server: tuple[web_server.WebServe
     assert status == 400 and "JSON object" in str(body.get("error"))
 
 
+def test_a_body_nested_deeply_is_the_clients_error(
+    server: tuple[web_server.WebServer, int],
+) -> None:
+    """A body nested 100,000 deep answered 500 with Python's stack overflow, not a 400."""
+    _srv, port = server
+    deep = b"[" * 100_000 + b"]" * 100_000
+    status, body = _post_raw(port, "/api/new", deep, {"Content-Type": "application/json"})
+    assert (status, body) == (400, {"error": "bad request: the value nests too deeply to parse"})
+
+
 def test_prune_route_passes_the_squash_opt_in_through(
     server: tuple[web_server.WebServer, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:

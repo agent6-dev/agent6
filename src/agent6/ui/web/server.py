@@ -26,7 +26,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import __version__, errors, kinds, pack
+from agent6 import __version__, errors, json_input, kinds, pack
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
@@ -765,7 +765,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n > 0 else b""
         if not raw:
             return {}
-        obj = json.loads(raw)
+        obj = json_input.loads(raw)
         if not isinstance(obj, dict):
             raise ValueError("request body must be a JSON object")
         return obj

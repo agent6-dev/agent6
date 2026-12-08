@@ -241,6 +241,30 @@ def test_status_rotates_a_refused_unexpired_token_once(
     )
 
 
+def test_a_usage_reply_nested_deeply_reads_as_unread(
+    status_config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `/usage` reply nested 100,000 deep crashed `connect --status` with RecursionError."""
+    status_config.write_text('[providers.work]\nbackend = "chatgpt"\n')
+    entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
+    start = time.time()
+    grant = oauth.stored_grant_for(
+        oauth_protocol.TokenGrant("access-secret", "refresh-secret", 3600), entry, now=start
+    )
+    secret_store.save_oauth_grant("work", dataclasses.replace(grant, account_id="account-7"))
+    monkeypatch.setattr(time, "time", lambda: start)
+
+    def request(method: str, url: str, **_: object) -> httpx2.Response:
+        deep = "[" * 100_000 + "]" * 100_000
+        text = deep if url.endswith("/usage") else '{"models": []}'
+        return httpx2.Response(200, text=text, request=httpx2.Request(method, url))
+
+    monkeypatch.setattr(transport, "http_request", request)
+    assert cli_entry.main(["connect", "--status", "work"]) == 0
+    row = " ".join(capsys.readouterr().out.splitlines()[1].split())
+    assert row.endswith("verified unread: the value nests too deeply to parse")
+
+
 def test_status_names_an_unreachable_token_endpoint_unreachable(
     status_config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

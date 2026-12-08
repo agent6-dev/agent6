@@ -39,6 +39,7 @@ class _Collector:
     )
     slept: list[float] = dataclasses.field(default_factory=list)
     raise_first: int = 0  # transport failures before the first answer
+    reply: bytes = b"{}"  # the body of a 200
 
     def post(self, url: str, headers: dict[str, str], content: bytes) -> httpx2.Response:
         self.requests.append((url, headers, json.loads(content)))
@@ -50,7 +51,7 @@ class _Collector:
         return httpx2.Response(
             status,
             request=httpx2.Request("POST", url),
-            content=b"{}" if status == 200 else b"",
+            content=self.reply if status == 200 else b"",
             headers=reply_headers,
         )
 
@@ -142,6 +143,14 @@ def test_cursor_tree_is_private_and_handed_back_under_sudo(
     for path in (state / "telemetry", cursor.parent, cursor):
         assert stat.S_IMODE(path.stat().st_mode) == (0o700 if path.is_dir() else 0o600)
         assert chowned[path] == (1234, 5678)
+
+
+def test_a_collector_reply_nested_deeply_reads_as_no_partial_success(repo: pathlib.Path) -> None:
+    """A 200 reply nested 100,000 deep escaped the export as RecursionError."""
+    _write_session(repo, "run-a", fold_tests._journal())
+    collector = _Collector(reply=b"[" * 100_000 + b"]" * 100_000)
+    report = export.export(repo, _config(logs="none", metrics="none"), post=collector.post)
+    assert report.spans > 0 and report.notes == ()
 
 
 def test_an_export_posts_every_signal_and_a_rerun_resends_only_the_metrics(
