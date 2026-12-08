@@ -27,6 +27,7 @@ from urllib import parse
 import httpx2
 import pytest
 
+from agent6.mcp import challenge as challenge_header
 from agent6.providers import oauth_discovery, oauth_guard, oauth_protocol, provider_types, transport
 
 _PRM = "/.well-known/oauth-protected-resource"
@@ -197,7 +198,7 @@ def _sign_in(
     """Run discovery as `agent6 connect` will, then trade a code at the token endpoint."""
     refused = httpx2.post(url, json={"jsonrpc": "2.0", "id": 1}, trust_env=False)
     assert refused.status_code == 401
-    challenge = oauth_discovery.parse_challenge(refused.headers["www-authenticate"])
+    challenge = challenge_header.parse_challenge(refused.headers["www-authenticate"])
     guard = oauth_guard.Guard.for_server(url, trust_env=trust_env)
     resource = oauth_discovery.find_resource(url, challenge, guard)
     found = oauth_discovery.find_auth_server(resource.issuer, guard)
@@ -544,31 +545,6 @@ def test_a_registration_never_shows_its_secret() -> None:
     assert "registered-secret-do-not-show" not in repr(registration)
 
 
-@pytest.mark.parametrize(
-    ("header", "expected"),
-    [
-        (
-            'Bearer resource_metadata="https://m.example/.well-known/x", scope="a b"',
-            ("https://m.example/.well-known/x", "a b", ""),
-        ),
-        (
-            'Basic realm="r", Bearer error="insufficient_scope", scope="a"',
-            ("", "a", "insufficient_scope"),
-        ),
-        ('Bearer realm="r", Basic scope="not-mine"', ("", "", "")),
-        ('bearer SCOPE="a \\"b\\""', ("", 'a "b"', "")),
-        ("Bearer scope=read", ("", "read", "")),
-        ('Basic realm="r"', ("", "", "")),
-    ],
-)
-def test_the_challenge_reads_only_the_bearer_parameters(
-    header: str, expected: tuple[str, str, str]
-) -> None:
-    """Parameter names and the scheme are case-blind; another scheme's parameters are not read."""
-    challenge = oauth_discovery.parse_challenge(header)
-    assert (challenge.resource_metadata, challenge.scope, challenge.error) == expected
-
-
 # The guard: a stubbed resolver and a recording sender, so nothing leaves the machine.
 
 
@@ -732,7 +708,7 @@ def test_metadata_on_another_origin_is_never_dialled() -> None:
     """The server's metadata comes from its own origin; a challenge naming another is refused."""
     recorder = _Recorder(_OK)
     guard = oauth_guard.Guard(resolve=_resolver(_PUBLIC), sender=recorder)
-    challenge = oauth_discovery.Challenge(resource_metadata="https://mcp.example.com/\x00")
+    challenge = challenge_header.Challenge(resource_metadata="https://mcp.example.com/\x00")
     with pytest.raises(provider_types.ProviderError, match="could not reach"):
         oauth_discovery.find_resource("https://mcp.example.com/mcp", challenge, guard)
     for named in (
@@ -740,7 +716,7 @@ def test_metadata_on_another_origin_is_never_dialled() -> None:
         "http://mcp.example.com/.well-known/oauth-protected-resource",
         "https://mcp.example.com:8443/.well-known/oauth-protected-resource",
     ):
-        challenge = oauth_discovery.Challenge(resource_metadata=named)
+        challenge = challenge_header.Challenge(resource_metadata=named)
         with pytest.raises(provider_types.ProviderError, match="off its own origin"):
             oauth_discovery.find_resource("https://mcp.example.com/mcp", challenge, guard)
     assert recorder.sent == []
@@ -836,7 +812,7 @@ def test_a_bad_port_in_a_remote_named_address_is_a_refusal_naming_its_field(
     named = bad if field == "resource_metadata" else ""
     with pytest.raises(provider_types.ProviderError, match=field):
         resource = oauth_discovery.find_resource(
-            server, oauth_discovery.Challenge(resource_metadata=named), guard
+            server, challenge_header.Challenge(resource_metadata=named), guard
         )
         oauth_discovery.find_auth_server(resource.issuer, guard)
 

@@ -13,67 +13,19 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
 from typing import Any, Literal
 from urllib import parse
 
 import httpx2
 
 from agent6 import json_input
+from agent6.mcp import challenge as challenge_header
 from agent6.providers import oauth_guard, oauth_protocol, provider_types, transport
 
 # Where the browser returns the code: a fixed port, so a hand registration can name it.
 REDIRECT_URI = "http://127.0.0.1:10106/auth/callback"
 # agent6's client ID metadata document, for a service that fetches one.
 CLIENT_METADATA_URL = "https://agent6.dev/oauth/client-v1.json"
-# A `WWW-Authenticate` header item (RFC 9110 section 11.2): an auth-param, or a scheme name.
-_WORD = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
-_ITEM = re.compile(
-    rf'[\s,]*(?:(?P<name>{_WORD})\s*=\s*(?P<value>"(?:[^"\\]|\\.)*"|[^\s,]*)|(?P<scheme>{_WORD}))'
-)
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Challenge:
-    """What a 401 or 403 answer's `WWW-Authenticate: Bearer` challenge says.
-
-    Attributes:
-        resource_metadata: Where the server's metadata is; "" when the challenge names none.
-        scope: The scopes the server asks for, space-separated; "" when none.
-        error: The error code, such as `insufficient_scope`; "" when none.
-    """
-
-    resource_metadata: str = ""
-    scope: str = ""
-    error: str = ""
-
-
-def parse_challenge(header: str) -> Challenge:
-    """Read the Bearer challenge out of a `WWW-Authenticate` header value.
-
-    Args:
-        header: The header value; several challenges may share it.
-
-    Returns:
-        The Bearer challenge's parameters; all empty when it has none.
-    """
-    params: dict[str, str] = {}
-    bearer = False
-    pos = 0
-    while match := _ITEM.match(header, pos):
-        pos = match.end()
-        if match["scheme"]:
-            bearer = match["scheme"].lower() == "bearer"
-        elif bearer:
-            value = match["value"]
-            if value.startswith('"'):
-                value = re.sub(r"\\(.)", r"\1", value[1:-1])
-            params.setdefault(match["name"].lower(), value)
-    return Challenge(
-        resource_metadata=params.get("resource_metadata", ""),
-        scope=params.get("scope", ""),
-        error=params.get("error", ""),
-    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -187,7 +139,9 @@ def _well_known(url: str, suffix: str) -> str:
     return parse.urlunsplit((parts.scheme, parts.netloc, f"/.well-known/{suffix}{path}", "", ""))
 
 
-def find_resource(url: str, challenge: Challenge, guard: oauth_guard.Guard) -> ProtectedResource:
+def find_resource(
+    url: str, challenge: challenge_header.Challenge, guard: oauth_guard.Guard
+) -> ProtectedResource:
     """Read the server's metadata from its own origin and check that it names this server.
 
     The challenge's `resource_metadata` comes first; else the well-known address with the
@@ -391,7 +345,9 @@ def _checked_auth_server(
     )
 
 
-def choose_scope(challenge: Challenge, resource: ProtectedResource, server: AuthServer) -> str:
+def choose_scope(
+    challenge: challenge_header.Challenge, resource: ProtectedResource, server: AuthServer
+) -> str:
     """Return the scopes to ask for, in the MCP authorization page's order.
 
     The challenge's `scope`; else every scope the server's metadata lists; else none.
