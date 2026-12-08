@@ -228,7 +228,7 @@ Every listing orders sessions by last activity, newest first.
   The prompt states the rule: each file applies to its folder and every folder below it, the one nearest the changed file wins a conflict, and the operator's instructions win over all of them.
 - When `read_file`, `list_dir`, `outline`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
     - The transcript shows `loading packages/api/AGENTS.md` for each file.
-    - A file that does not fit under the tool-result cap is named with its size instead.
+    - A file that does not fit under the tool-result cap is named with its size instead, and the next touch of its folder tries again.
     - A file whose result compaction removed is added again at the next touch of its folder.
     - A child run starts from its own working directory's chain and keeps its own record.
     - A `/review` session, an in-loop reviewer and a `--parallel` judge read none this way.

@@ -47,7 +47,8 @@ class Given:
 
     Attributes:
         carriers: Each file, relative to the git root, and the id of the tool result whose
-            text holds it; `SYSTEM_PROMPT` for the start chain. Persisted.
+            text holds it; `SYSTEM_PROMPT` for the start chain. A file named only by its size
+            is absent, so the next touch of its folder tries again. Persisted.
         base: The git root, the run's start folder outside git; found at the execution's
             first touch.
         start: The start folder, relative to `base`.
@@ -279,7 +280,8 @@ def give(
         return item
     item, whole = append(item, source, loads, cap=wf.compaction.tool_result_cap_bytes)
     for load, carried in zip(loads, whole, strict=True):
-        state.agents_md.carriers[load.name] = item.tool_use_id
+        if carried:
+            state.agents_md.carriers[load.name] = item.tool_use_id
         size = len(load.text.encode())
         wf.emit(journal.AgentsMdLoaded(path=load.name, size_bytes=size, whole=carried))
     return item

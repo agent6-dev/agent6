@@ -298,6 +298,35 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     assert answer["_tool_result_truncated"] and answer["head"].startswith('{"content": "yyy')
 
 
+def test_a_file_named_by_its_size_is_tried_again_at_the_next_touch(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A file too big for one result is not given: a later touch with room carries its text."""
+    repo = _layout(tmp_path)
+    (repo / _API).write_text("API RULES\n" * 40, encoding="utf-8")
+    wf = _harness_double(repo, loop_conversation.Conversation(), ())
+    wf.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
+    loaded: list[journal.AgentsMdLoaded] = []
+    wf.emit = loaded.append
+    state: Any = types.SimpleNamespace(agents_md=agents_md.Given({"AGENTS.md": ""}))
+    turn: Any = types.SimpleNamespace(tool_results=[])
+    edit = results.PatchResult(path="packages/api/src/server.py", bytes_written=1)
+
+    for tool_use_id, answer in (("t1", json.dumps({"content": "y" * 300})), ("t2", "{}")):
+        call = loop_conversation.ToolUse(tool_use_id, "apply_patch", {"patch": "..."})
+        item = loop_conversation.ToolResultItem(tool_use_id, answer, call)
+        turn.tool_results.append(agents_md.give(wf, state, turn, item, edit, answer))
+
+    first, second = (item.content for item in turn.tool_results)
+    assert "Its text (400 bytes) did not fit in this result." in first
+    assert second == "{}\n\n" + _HEADING + "\n\n" + "API RULES\n" * 40
+    assert [(e.path, e.whole) for e in loaded] == [
+        ("packages/AGENTS.md", True),
+        (_API, False),
+        (_API, True),
+    ]
+
+
 def test_only_a_session_whose_prompt_holds_the_chain_loads_on_touch() -> None:
     """A `/review` session and a contract conversation (panel reviewer, ranker) load none."""
     worker: Any = types.SimpleNamespace(base_rules=None, contract=None)
