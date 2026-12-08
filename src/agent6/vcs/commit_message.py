@@ -106,11 +106,13 @@ def _clause_end(text: str, limit: int) -> int:
     for i, ch in enumerate(text[:limit]):
         if ch == "`":
             code = not code
+        elif code:
+            continue
         elif ch in "([{":
             depth += 1
         elif ch in ")]}":
             depth = max(depth - 1, 0)
-        elif ch in ";," and not depth and not code and text[i + 1 : i + 2] == " ":
+        elif ch in ";," and not depth and text[i + 1 : i + 2] == " ":
             end = i
     return end
 

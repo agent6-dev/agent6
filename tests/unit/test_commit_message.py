@@ -72,6 +72,13 @@ def test_a_long_first_line_is_cut_at_a_word_boundary() -> None:
     assert line.startswith(body[:-1] + " ")
 
 
+def test_a_quoted_open_bracket_does_not_hide_the_clause_end() -> None:
+    """A literal opening bracket in inline code left the outer clause open."""
+    clause = "Report the unmatched `(` in the input expression"
+    text = clause + ", then print the line number and the remaining input"
+    assert commit_message.agent6_subject(text, 1) == f"agent6 turn 1: {clause}"
+
+
 def test_truncates_long_subject() -> None:
     long = "x" * 200
     out = commit_message.agent6_subject(long, 5)
