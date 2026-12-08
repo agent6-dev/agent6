@@ -106,9 +106,9 @@
 .gd-status { margin-block: 0.5rem; overflow-wrap: anywhere; } /* a loading or error line, where the subject will stand */
 .gd-meta { margin: 0.375rem 0 0.625rem; align-items: baseline; }
 .gd-meta .v { overflow-wrap: anywhere; }
-/* The full sha stays one line, cut with an ellipsis where the panel is narrower (the tooltip and a
-   double-click select it whole); a date wraps only before its zone. */
-.gd-meta .gd-sha { font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The full sha wraps where the panel is narrower, so it shows whole; a date wraps only before its
+   zone. */
+.gd-meta .gd-sha { font-size: var(--fs-s); overflow-wrap: anywhere; }
 .gd-date > span { white-space: nowrap; }
 .gd-meta button.mini { margin-right: 0.25rem; }
 .gd-actions { margin-bottom: 0.625rem; }

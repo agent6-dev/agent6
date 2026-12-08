@@ -529,3 +529,26 @@ def test_an_opened_child_shows_the_merge_commit_its_row_copies(
     row.locator(".child-body").get_by_role("button", name=sha, exact=True).click()
     expect(row).to_have_attribute("open", "")
     assert clipboard(page) == sha
+
+
+def test_full_commit_hash_wraps_and_copies_at_320_pixels(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """At 320 pixels an ellipsis cut the commit page's full hash; it wraps and copies whole."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.set_viewport_size({"width": 320, "height": 844})
+    page.goto(f"http://127.0.0.1:{port}/#/git/commit/{revs['head']}")
+    sha = page.locator(".gd-sha")
+    expect(sha).to_have_text(revs["head"])
+    assert sha.evaluate("""e => {
+      const range = document.createRange(); range.selectNodeContents(e);
+      const lines = [...range.getClientRects()];
+      return lines.length > 1 && lines.every(r => r.left >= 0 && r.right <= innerWidth);
+    }""")
+    sha.click()
+    assert clipboard(page) == revs["head"]
+    page.get_by_role("button", name=revs["base"][:7], exact=True).click()
+    expect(sha).to_have_text(revs["base"])
