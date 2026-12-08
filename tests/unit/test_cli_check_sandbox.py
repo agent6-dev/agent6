@@ -797,6 +797,43 @@ def test_skipped_network_probe_keeps_the_commands_exit_code(
     assert not any(p.argv[0].endswith("getent") for p in stub_jail)
 
 
+_PARTIAL_REACH = (
+    "partial confines file content only: commands share your processes, unix sockets and"
+    " network (docs/security.md, Threat model)"
+)
+_HOST_REACH = (
+    "host network: commands reach 127.0.0.1 and the cloud metadata address 169.254.169.254"
+)
+
+
+@pytest.mark.parametrize(
+    ("isolation", "network", "warned"),
+    [
+        ("partial", "auto", _PARTIAL_REACH),
+        ("full", "host", _HOST_REACH),
+        ("full", "auto", None),
+        ("none", "auto", None),
+    ],
+)
+def test_check_sandbox_warns_what_partial_and_the_host_network_share(
+    isolation: str,
+    network: str,
+    warned: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The header named `partial` and the host network without what commands then reach."""
+    _force_profile(monkeypatch, isolation)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": isolation, "network": network}}
+    )
+    check_sandbox.check_sandbox_section(cfg)
+    header = capsys.readouterr().out.split("\n\n", 1)[0]
+    reach = [line for line in header.splitlines() if line.endswith((_PARTIAL_REACH, _HOST_REACH))]
+    assert reach == ([f"  ! {warned}"] if warned else []), header
+
+
 def test_check_sandbox_exits_0_on_partial_which_grants_no_proc(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

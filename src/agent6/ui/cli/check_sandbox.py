@@ -155,6 +155,19 @@ def _header(
         f"  network:   {common.sgr(net, '1')} ",
         f"(sandbox.network = {cfg.sandbox.network}): {net_line}",
     )
+    if selected == "partial":
+        check_render.line(
+            "  ",
+            "partial confines file content only: commands share your processes, unix sockets"
+            " and network (docs/security.md, Threat model)",
+            warning=True,
+        )
+    elif selected == "full" and net == "host":
+        check_render.line(
+            "  ",
+            "host network: commands reach 127.0.0.1 and the cloud metadata address 169.254.169.254",
+            warning=True,
+        )
     mem = cfg.sandbox.memory_limit_mib
     effective = f"{mem} MiB per-process data-segment cap" if mem > 0 else "no cap"
     check_render.line(
