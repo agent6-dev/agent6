@@ -268,6 +268,7 @@ def _parse(raw: bytes, *, name: str) -> dict[str, Any]:
 
 
 _LINE_END = re.compile(rb"\r\n|\r|\n")
+_BOM = b"\xef\xbb\xbf"
 
 
 def _sse_data(chunks: Iterable[bytes]) -> Iterator[bytes]:
@@ -290,12 +291,17 @@ def _sse_data(chunks: Iterable[bytes]) -> Iterator[bytes]:
     line = bytearray()
     data: bytearray | None = None
     after_cr = False
-    first = True
+    # The stream's first bytes, held until a byte order mark split across chunks is ruled out.
+    start: bytes | None = b""
     for chunk in chunks:
-        if not chunk:
+        piece = chunk
+        if start is not None:
+            start += chunk
+            if len(start) < len(_BOM) and _BOM.startswith(start):
+                continue
+            piece, start = start.removeprefix(_BOM), None
+        if not piece:
             continue
-        piece = chunk.removeprefix(b"\xef\xbb\xbf") if first else chunk
-        first = False
         if after_cr:  # the LF of a CRLF whose CR ended the last chunk
             piece = piece.removeprefix(b"\n")
         after_cr = piece.endswith(b"\r")

@@ -547,3 +547,15 @@ def test_a_line_separator_inside_a_json_string_does_not_cut_the_message() -> Non
         assert got is not None and got["result"] == f"a{sep}bc"
     finally:
         httpd.shutdown()
+
+
+@pytest.mark.parametrize("cut", [1, 2])
+def test_a_byte_order_mark_split_across_chunks_is_still_dropped(cut: int) -> None:
+    """A stream's leading BOM is dropped wherever the first chunks split it.
+
+    It was dropped only when the first chunk held it whole; otherwise the first field kept the
+    mark, was no `data` field, and the event was lost.
+    """
+    stream = b'\xef\xbb\xbfdata: {"jsonrpc":"2.0","id":1,"result":"ok"}\n\n'
+    events = list(tools_mcp_http._sse_data([stream[:cut], stream[cut:]]))
+    assert events == [b'{"jsonrpc":"2.0","id":1,"result":"ok"}']
