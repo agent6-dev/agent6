@@ -476,8 +476,12 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
         word += " (scoped only)"
     if child:
         word += f" ({child.label})"
-    lines = [
-        f"Receipt {view.session_id}",
+    lines = [f"Receipt {view.session_id}"]
+    if view.execution_id and not any(
+        stamp.execution_id == view.execution_id for stamp in (*view.targets, *view.settings)
+    ):
+        lines.append(f"Execution: {view.execution_id}")
+    lines += [
         f"Source tip: {view.source_tip or 'unknown'}",
         environment_summary(view),
         *settings_lines(view.settings),

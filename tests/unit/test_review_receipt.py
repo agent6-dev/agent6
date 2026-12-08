@@ -185,8 +185,9 @@ def test_receipt_binds_pass_to_observed_tree(
     assert view.execution_id == "exec"
 
 
-def test_the_receipt_names_an_execution_once(tmp_path: pathlib.Path) -> None:
-    """The execution id prints once, beside its target, not again under the receipt's title."""
+@pytest.mark.parametrize("stamped", [True, False])
+def test_the_receipt_names_an_execution_once(tmp_path: pathlib.Path, stamped: bool) -> None:
+    """The execution id prints once even without a target or settings stamp."""
     import json
 
     from agent6 import kinds
@@ -204,10 +205,11 @@ def test_the_receipt_names_an_execution_once(tmp_path: pathlib.Path) -> None:
             environment=kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
         ),
     )
-    rows = [
-        {"type": "execution.target", **evidence.TARGET.dump_python(stamp, mode="json")},
-        {"type": "session.start", "execution_id": "e1"},
-    ]
+    rows = [{"type": "session.start", "execution_id": "e1"}]
+    if stamped:
+        rows.insert(
+            0, {"type": "execution.target", **evidence.TARGET.dump_python(stamp, mode="json")}
+        )
     (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     view = receipt.read_receipt(tmp_path, tmp_path)
