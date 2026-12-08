@@ -169,7 +169,7 @@ def parallel_compared_body(event: dict[str, Any]) -> str:
         The head line naming who ranked, one line per candidate, then the judge's rationale.
     """
     raw = event.get("ranking")
-    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, (list, tuple)) else []
     by = str(event.get("ranked_by", "")).strip() or "?"
     head = f"compared {parallel_group_label(event)}: {len(rows)} candidate(s), ranked by {by}"
     lines = [head]

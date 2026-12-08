@@ -1197,6 +1197,17 @@ class PackQuarantined(Event):
     warning: str = pydantic.Field(description="The warning the operator was given.")
 
 
+class RankedCandidate(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """One candidate of a ranked parallel group."""
+
+    session_id: str = pydantic.Field(description="The candidate's session id.")
+    verify: str = pydantic.Field(description="The candidate's verification result, or `unknown`.")
+    cost_usd: float = pydantic.Field(description="The candidate's spend in USD.")
+    cost: str = pydantic.Field(
+        default="", description="The listings' cost cell: dollars, plan points or both."
+    )
+
+
 class ParallelCompared(Event):
     """Parallel candidates were ranked."""
 
@@ -1204,7 +1215,7 @@ class ParallelCompared(Event):
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     ranked_by: str = pydantic.Field(description="The method used to rank the candidates.")
     rationale: str = pydantic.Field(description="The ranking explanation.")
-    ranking: Sequence[Any] = pydantic.Field(
+    ranking: tuple[RankedCandidate, ...] = pydantic.Field(
         description="Candidates in ranked order with their verify and cost readings.",
     )
     judge_cost_usd: float = pydantic.Field(description="Ranking judge spend in USD.")

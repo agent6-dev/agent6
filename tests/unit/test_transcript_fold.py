@@ -1214,6 +1214,29 @@ def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
     assert item.body.splitlines()[1:] == ["• fix it", "• add tests"]
 
 
+def test_a_live_ranking_marker_lists_its_candidates(tmp_path: pathlib.Path) -> None:
+    """The console's marker lists the candidates of a ranking the sink hands its listeners.
+
+    A listener gets the record's Python dump, where `ranking` is a tuple, and the marker had none.
+    """
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    rows: list[dict[str, Any]] = []
+    sink.subscribe(rows.append)
+    candidate = {"session_id": "fan-l2", "verify": "passed", "cost_usd": 0.05, "cost": "$0.05"}
+    sink.emit(
+        journal.ParallelCompared(
+            group="fan",
+            ranked_by="judge",
+            rationale="",
+            ranking=[candidate],
+            judge_cost_usd=0.01,
+            judge_cost_partial=False,
+        )
+    )
+    (item,) = transcript.fold_transcript(rows)
+    assert item.body.splitlines()[1:] == ["1. fan-l2  passed  $0.05"]
+
+
 def test_parallel_returned_renders_a_failed_children_reason() -> None:
     """A failed child's event distinguishes a failed start, a crash and no result."""
     (item,) = transcript.fold_transcript(

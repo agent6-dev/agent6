@@ -858,6 +858,10 @@ Shared fields: `group`.
 - `ranked_by` (`str`): The method used to rank the candidates.
 - `rationale` (`str`): The ranking explanation.
 - `ranking` (`list`): Candidates in ranked order with their verify and cost readings.
+- `ranking[].session_id` (`str`): The candidate's session id.
+- `ranking[].verify` (`str`): The candidate's verification result, or `unknown`.
+- `ranking[].cost_usd` (`float`): The candidate's spend in USD.
+- `ranking[].cost` (`str, optional`): The listings' cost cell: dollars, plan points or both.
 - `judge_cost_usd` (`float`): Ranking judge spend in USD.
 - `judge_cost_partial` (`bool`): Whether the judge spend is a lower bound.
 
