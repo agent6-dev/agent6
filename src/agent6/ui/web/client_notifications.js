@@ -25,13 +25,15 @@ function announceSessions(prev, rows, notify = true) {
 function toast(msg, level) {
   const kind = level === true || level === 'error' ? 'bad' : level === 'warn' ? 'warn' : level === 'hold' ? 'hold' : '';
   const host = document.getElementById('toasts');
-  const said = kind && kind + '\n' + msg;
-  const same = said && [...host.children].find(t => t.said === said);
-  if (same) { host.prepend(same); return same; }
+  const said = kind + '\n' + msg;
+  const same = [...host.children].find(t => t.said === said);
+  // A held message that repeats moves to the front; a note that repeats replaces the one shown.
+  if (same && kind) { host.prepend(same); return same; }
+  same?.remove();
   const t = el('div', kind ? 'toast ' + kind : 'toast');
+  t.said = said;
   t.appendChild(el('div')).append(withCode(msg));
   if (kind) {
-    t.said = said;
     t.setAttribute('role', kind === 'hold' ? 'status' : 'alert');
     t.appendChild(closeButton('Dismiss', () => t.remove()));
   } else {

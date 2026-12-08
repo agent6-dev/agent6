@@ -87,6 +87,7 @@ A question the model queued, or an ended run's, keeps its box: the answer reache
 A question's answers are a [draft](usage.md#drafts) until **Send**.
 The **Questions** page lists every open question set of the repository and answers each in place; its nav link counts the open sets ([drafts](usage.md#drafts)).
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
+A message that repeats one still on screen takes its place.
 When the server stops answering, the Sessions and State machines lists, a session and a machine keep what they last showed, under a line that names the reason and the time of the last update, until the next answer.
 
 ### Copying

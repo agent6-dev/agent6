@@ -354,6 +354,36 @@ def test_a_command_with_a_control_character_copies_nothing_and_says_why(
     assert clipboard(page) == "sh -c 'ls\n\tpwd'"
 
 
+def test_a_new_copied_replaces_the_one_before_it(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """Three copies stacked three Copied toasts, which covered a finding's buttons on a phone.
+
+    A failure stays on screen beside the newest Copied.
+    """
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    rows = [
+        {"type": "tool.call", "name": "run_command", "args_preview": {"argv": argv}}
+        for argv in (["echo", "\x1b[31m"], ["ls"])
+    ]
+    session_logs.write_run(tmp_path, "commands", rows)
+    page.goto(f"http://127.0.0.1:{port}/#/session/commands")
+    held, plain = (
+        c.get_by_role("button", name="Copy command line", exact=True)
+        for c in page.locator(".card-tools .call").all()
+    )
+    toasts = page.locator("#toasts > .toast")
+    for _ in range(3):
+        plain.click()
+    expect(toasts).to_have_text(["Copied"])
+    held.click()
+    plain.click()
+    expect(toasts).to_have_text(["Copied", "Could not copy: the text holds a control character"])
+
+
 def test_a_receipts_revert_command_copies_on_a_click(
     copy_page: Page, evidence: tuple[int, dict[str, Any]]
 ) -> None:
