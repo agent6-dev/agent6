@@ -1,0 +1,110 @@
+//! A hostile or damaged repository or working tree: the helper ends by a signal or answers
+//! with a typed error, never with a wrong answer, and leaves no lock behind.
+
+mod common;
+
+use std::os::unix::process::ExitStatusExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::{b64, git, reply, request, run_raw, Scratch};
+use serde_json::{json, Value};
+
+/// Hex text that does not compress, from a fixed seed.
+fn noise(seed: u64, len: usize) -> String {
+    let mut state = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    (0..len)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            char::from_digit(((state >> 59) & 0xf) as u32, 16).unwrap()
+        })
+        .collect()
+}
+
+/// How one run of the helper ended.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Ending {
+    Signal(i32),
+    TypedError(String),
+    Answered,
+}
+
+/// Run the request; a reply with results must equal `expected`.
+fn ending(input: &[u8], expected: &Value) -> Ending {
+    let out = run_raw(input, &[]);
+    if let Some(signal) = out.status.signal() {
+        return Ending::Signal(signal);
+    }
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    if let Some(error) = answer.get("error") {
+        return Ending::TypedError(error["kind"].as_str().unwrap().to_string());
+    }
+    assert_eq!(&answer["results"], expected, "a wrong answer");
+    Ending::Answered
+}
+
+/// A pack truncated before or while the helper reads it ends the helper by a signal (SIGBUS
+/// on a mapped page past the end) or a typed error, never with wrong results.
+#[test]
+fn a_truncated_pack_never_gets_a_wrong_answer() {
+    let s = Scratch::new("truncated-pack");
+    let dir = s.path();
+    git(dir, &["init", "-q", "-b", "main"]);
+    for i in 0..60 {
+        std::fs::write(dir.join(format!("f{}.txt", i % 7)), noise(i, 80_000)).unwrap();
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-q", "-m", &format!("commit {i}")]);
+    }
+    git(dir, &["gc", "-q"]);
+    let packs: Vec<_> = std::fs::read_dir(dir.join(".git/objects/pack"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "pack"))
+        .collect();
+    assert_eq!(packs.len(), 1);
+    let pack = packs[0].clone();
+    std::fs::set_permissions(&pack, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    let original = std::fs::read(&pack).unwrap();
+    let root = git(dir, &["rev-list", "--max-parents=0", "HEAD"]).trim().to_string();
+    let input = request(
+        Some(dir),
+        json!([
+            {"op": "log", "tips": [b64("HEAD")], "limit": 3},
+            {"op": "log", "tips": [b64("HEAD")]},
+            {"op": "patch", "base": b64(&root), "head": b64("HEAD")},
+        ]),
+    );
+    let whole = reply(&input);
+    assert!(whole.get("error").is_none(), "{whole}");
+    let expected = whole["results"].clone();
+    let input = input.to_string().into_bytes();
+
+    std::fs::write(&pack, b"").unwrap();
+    let before = ending(&input, &expected);
+    assert_ne!(before, Ending::Answered, "an empty pack cannot answer");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (stop, pack, original) = (stop.clone(), pack.clone(), original.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                std::fs::write(&pack, &original).unwrap();
+                std::thread::sleep(Duration::from_millis(2));
+                std::fs::OpenOptions::new().write(true).open(&pack).unwrap().set_len(0).unwrap();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::fs::write(&pack, &original).unwrap();
+        })
+    };
+    let start = Instant::now();
+    let mut endings = std::collections::BTreeMap::new();
+    while start.elapsed() < Duration::from_secs(5) || endings.values().sum::<u32>() < 20 {
+        *endings.entry(ending(&input, &expected)).or_insert(0u32) += 1;
+    }
+    stop.store(true, Ordering::SeqCst);
+    writer.join().unwrap();
+    eprintln!("empty pack before the run: {before:?}; racing writer: {endings:?}");
+    assert_eq!(ending(&input, &expected), Ending::Answered, "the restored pack answers");
+}
