@@ -1,0 +1,369 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Each git a web request starts runs under the config that request loaded.
+
+The routes docs/security.md names keep the config the server started with. The test drives every
+name the handler's dispatchers compare a path, view or verb with, so a new route fails it until a
+request here reaches it.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import json
+import pathlib
+import threading
+from collections.abc import Callable
+from http import client
+from typing import Any
+from urllib import parse
+
+import pytest
+
+from agent6 import paths
+from agent6.app import merge, worktrees
+from agent6.app.session import setup as session_setup
+from agent6.config import layer
+from agent6.config import model as config_model
+from agent6.sessions import layout, manifest
+from agent6.ui import spawn
+from agent6.ui.web import server as web_server
+from agent6.vcs.git import command as git_command
+from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
+from tests import review_helpers
+from tests.unit import test_cli_sessions_merge as merge_tests
+from tests.web import signin, test_web_server
+
+RUN = "merged-run"
+REVIEWED = "review-run"  # the session `review_helpers.reviewed_repo` records
+DRAFT = "draft-AAAAAAAA"
+MACHINE = "sweep-machine"
+STATE = "0000-review"
+PREVIEW_ACTIONS = ("answers", "renew", "remote", "scripts", "close")
+# The routes docs/security.md names as running their git under the config the server started with.
+SERVER_CONFIG = ("/api/hub", "/api/files/text", "/api/files/preview", "/preview/", "/api/config")
+# The names a dispatcher routes by, and the prefix tests it routes with.
+ROUTED = {"path", "sub", "verb", "rest"}
+PREFIXED = {"path.startswith", "sub.startswith"}
+# Each dispatcher of `_Handler`: the method, and the path below which it routes by the rest.
+DISPATCHERS = {
+    "do_GET": ("GET", ""),
+    "do_POST": ("POST", ""),
+    "_route": ("GET", ""),
+    "_route_composer_post": ("POST", ""),
+    "_route_config_post": ("POST", ""),
+    "_route_draft": ("GET", f"/api/draft/{DRAFT}"),
+    "_route_file_text": ("GET", ""),
+    "_route_findings_post": ("POST", f"/api/session/{REVIEWED}/findings"),
+    "_route_git": ("GET", "/api/git"),
+    "_route_git_post": ("POST", "/api/git"),
+    "_route_machine": ("GET", f"/api/machine/{MACHINE}"),
+    "_route_machine_post": ("POST", f"/api/machine/{MACHINE}"),
+    "_route_post": ("POST", ""),
+    "_route_preview": ("GET", ""),
+    "_route_session": ("GET", f"/api/session/{RUN}"),
+    "_route_session_post": ("POST", f"/api/session/{RUN}"),
+    "_route_sessions_post": ("POST", ""),
+}
+
+
+def _strings(node: ast.AST) -> set[str]:
+    return {
+        n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+
+
+def _names(dispatcher: ast.FunctionDef) -> set[str]:
+    """Return what a dispatcher compares its path, view or verb with: a name or a `/` prefix."""
+    found: set[str] = set()
+    for node in ast.walk(dispatcher):
+        if isinstance(node, ast.Compare) and ast.unparse(node.left) in ROUTED:
+            # A module table, such as `_SESSION_GIT_VIEWS`, or literals.
+            for right in node.comparators:
+                table = getattr(web_server, ast.unparse(right), None)
+                found |= set(table) if isinstance(table, frozenset) else _strings(right)
+        elif isinstance(node, ast.Call) and ast.unparse(node.func) in PREFIXED:
+            found |= _strings(node.args[0])
+        elif isinstance(node, ast.AnnAssign | ast.Assign) and isinstance(node.value, ast.Dict):
+            target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
+            if ast.unparse(target) == "reads":
+                found |= {s for key in node.value.keys if key is not None for s in _strings(key)}
+    return found
+
+
+def _dispatchers() -> dict[str, ast.FunctionDef]:
+    """Return the handler's `do_*` and `_route*` methods as its source spells them."""
+    handler = ast.parse(inspect.getsource(web_server._Handler)).body[0]
+    assert isinstance(handler, ast.ClassDef)
+    return {
+        node.name: node
+        for node in handler.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith(("do_", "_route"))
+    }
+
+
+def _unswept(driven: list[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Return each dispatcher's names that no driven method and path reaches."""
+    dispatchers = _dispatchers()
+    assert set(dispatchers) == set(DISPATCHERS)
+    unswept: set[tuple[str, str]] = set()
+    for dispatcher, (method, under) in DISPATCHERS.items():
+        rests = {
+            path[len(under) :].removeprefix("/") if under else path
+            for m, path in driven
+            if m == method and path.startswith(under)
+        }
+        unswept |= {
+            (dispatcher, name)
+            for name in _names(dispatchers[dispatcher])
+            if not any(r == name or (name.endswith("/") and r.startswith(name)) for r in rests)
+        }
+    return unswept
+
+
+def _repository(tmp_path: pathlib.Path, config: pathlib.Path) -> tuple[pathlib.Path, str, str]:
+    """Return a repository holding a review, a merged run, a draft and a machine.
+
+    Returns:
+        The repository, the run's commit and the draft's commit.
+    """
+    root = tmp_path / "r"
+    root.mkdir()
+    review_helpers.reviewed_repo(root)
+    merge_tests._setup_run(root, RUN, commits=[("a.txt", "one\n", "turn 1")])
+    sha = merge_tests._git(root, "rev-parse", f"agent6/{RUN}")
+    run = layout.SessionLayout(state_dir=paths.state_dir(root), session_id=RUN)
+    events = (
+        {"type": "session.start", "mode": "run", "user_task": "t"},
+        {"type": "checkpoint.committed", "turn": 1, "sha": sha, "subject": "turn 1"},
+        {"type": "question.prompt", "id": "question-1", "questions": [{"question": "Go?"}]},
+    )
+    run.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    record = manifest.read_manifest(run.session_dir)
+    merged = merge.execute_merge(
+        root,
+        layout=run,
+        manifest=record,
+        run_branch=f"agent6/{RUN}",
+        target="main",
+        base_sha=record.base_sha,
+        method="merge",
+        message="merge",
+        cfg=config_model.Config(),
+        identity=git_read.CommitIdentity(),
+    )
+    assert merged.status == "merged"
+    (root / "page.html").write_text("<p>page</p>\n", encoding="utf-8")
+    cfg = layer.load_effective(root, (config,)).config
+    workspace = worktrees.child_worktree_root(cfg, root, DRAFT)
+    workspace.mkdir(parents=True)
+    merge_tests._git(workspace, "init", "-q")
+    (workspace / "machine.asm.toml").write_text(test_web_server.TINY, encoding="utf-8")
+    merge_tests._git(workspace, "add", "-A")
+    merge_tests._git(workspace, "commit", "-qm", "draft it")
+    draft_sha = merge_tests._git(workspace, "rev-parse", "HEAD")
+    draft = layout.bucket_dir(paths.state_dir(root), "machines") / DRAFT
+    draft.mkdir(parents=True)
+    events = (
+        {"type": "session.start", "mode": "machine", "user_task": "draft one"},
+        {"type": "checkpoint.committed", "turn": 1, "sha": draft_sha, "subject": "draft it"},
+    )
+    (draft / "logs.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
+    )
+    test_web_server._make_machine_with_state(root, MACHINE, STATE)
+    return root, sha, draft_sha
+
+
+def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] | None]]:
+    """Return a request for every route but a preview's, the ones that remove state last."""
+    gets = [
+        *("/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/sw.js", "/metrics"),
+        *("/api/meta", "/api/hub", "/api/questions", "/api/refs?q=a", "/api/routes?mode=run"),
+        *("/api/config", "/api/config/entry_tables", "/api/config/reviewer_choices"),
+        "/api/config/suggest/model",
+        "/api/files/text?path=README.md",
+        "/api/git/blame?rev=HEAD&path=README.md",
+        "/api/git/blob?rev=HEAD&path=README.md",
+        f"/api/git/commit/{sha}",
+        "/api/git/compare?base=HEAD~1&head=HEAD",
+        "/api/git/diff?base=HEAD~1&head=HEAD&path=a.txt",
+        "/api/git/findings?base=HEAD~1&head=HEAD",
+        "/api/git/graph",
+        "/api/git/grep?rev=HEAD&q=one",
+        "/api/git/refs",
+        "/api/git/search?q=turn",
+        "/api/git/text?rev=HEAD&path=README.md",
+        "/api/git/tree?rev=HEAD",
+        "/api/git/worktree",
+        *(f"/api/session/{RUN}{sub}" for sub in ("", "/conversation", "/events", "/findings")),
+        f"/api/session/{RUN}/diff?sha={sha}",
+        f"/api/session/{RUN}/draft?id=question-1",
+        *(f"/api/session/{RUN}/{sub}" for sub in ("merge", "receipt", "restate")),
+        f"/api/session/{RUN}/resume_defaults",
+        *(f"/api/reviews/panel{sub}" for sub in ("", "/diff?path=new.txt")),
+        "/api/reviews/panel/file?side=head&path=new.txt",
+        *(f"/api/machine/{MACHINE}{sub}" for sub in ("", "/reasoning", "/conversation", "/events")),
+        f"/api/machine/{MACHINE}/draft?id=question-1&state={STATE}",
+        *(f"/api/draft/{DRAFT}{sub}" for sub in ("", "/conversation", "/events")),
+        f"/api/draft/{DRAFT}/diff?sha={draft_sha}",
+    ]
+    question = {"id": "question-1", "state": STATE}
+    resolution = {"disposition": "intentional", "reason": "by design"}
+    provider = {"table": "providers", "name": "local", "repo": False}
+    posts: list[tuple[str, dict[str, Any]]] = [
+        ("/api/login", {"secret": signin.SECRET}),
+        ("/api/parallel-preview", {"text": "do it"}),
+        ("/api/new", {"mode": "run", "task": "do it"}),
+        ("/api/machine/create", {"task": "a machine"}),
+        ("/api/machine/run", {"file": "machine.asm.toml"}),
+        ("/api/config", {"key": "ui.theme", "value": "dark"}),
+        ("/api/config/preset", {"name": "fast"}),
+        ("/api/config/entry", {**provider, "fields": {"backend": "openai"}}),
+        ("/api/config/reviewer", {"focus": "tests"}),
+        ("/api/config/entry/remove", {**provider, "preset": ""}),
+        ("/api/config/reviewer/remove", {"index": 0, "repo": False, "preset": "", "expected": {}}),
+        ("/api/config/preset/remove", {"name": "fast"}),
+        ("/api/files/text", {"path": "made.txt", "text": "x\n", "digest": None}),
+        ("/api/git/stage", {"paths": ["new.txt"]}),
+        ("/api/git/unstage", {"paths": ["new.txt"]}),
+        ("/api/git/discard", {"path": "README.md"}),
+        ("/api/git/commit", {"message": "nothing staged"}),
+        ("/api/git/branch", {"name": "side"}),
+        ("/api/git/switch", {"name": "main"}),
+        ("/api/git/fetch", {"remote": "nowhere"}),
+        *((f"/api/machine/{MACHINE}/{verb}", {}) for verb in ("poke", "stop")),
+        (f"/api/machine/{MACHINE}/steer", {"text": "go", "state": STATE}),
+        (f"/api/machine/{MACHINE}/approve", {"id": "approval-1", "answer": "yes", "state": STATE}),
+        (f"/api/machine/{MACHINE}/answer", {**question, "answers": ["yes"]}),
+        (f"/api/machine/{MACHINE}/draft", {**question, "draft": ["y"]}),
+        (
+            f"/api/session/{REVIEWED}/findings/rename/resolve",
+            {"request_id": "r1", "expected_version": 2, "resolution": resolution},
+        ),
+        (
+            f"/api/session/{REVIEWED}/findings/fix",
+            {"request_id": "r2", "all_open": True, "resume": True},
+        ),
+        (f"/api/session/{RUN}/steer", {"text": "go"}),
+        (f"/api/session/{RUN}/approve", {"id": "approval-1", "answer": "yes"}),
+        (f"/api/session/{RUN}/draft", {"id": "question-1", "draft": ["y"]}),
+        (f"/api/session/{RUN}/answer", {"id": "question-1", "answers": ["yes"]}),
+        (f"/api/session/{RUN}/resume", {"text": "more", "merge": "main"}),
+        *((f"/api/session/{RUN}/{verb}", {}) for verb in ("stop", "compact", "review", "merge")),
+        *((f"/api/session/{RUN}/{verb}", {}) for verb in ("fork", "undo", "rm")),
+        ("/api/sessions/rm_asks", {}),
+        ("/api/sessions/prune", {}),
+    ]
+    return [("GET", path, None) for path in gets] + [("POST", p, body) for p, body in posts]
+
+
+def _send(port: int, method: str, path: str, body: Any, **headers: str) -> tuple[int, bytes]:
+    """Send one request; an event stream is read up to its first event."""
+    conn = client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        payload = body if isinstance(body, bytes) or body is None else json.dumps(body)
+        conn.request(method, path, payload, {"Content-Type": "application/json", **headers})
+        resp = conn.getresponse()
+        if not resp.getheader("Content-Type", "").startswith("text/event-stream"):
+            return resp.status, resp.read()
+        read = b""
+        while b"data:" not in read:
+            read += resp.read1(4096)
+        return resp.status, b""
+    finally:
+        conn.close()
+
+
+def _drive(port: int, requests: list[tuple[str, str, Any]]) -> dict[tuple[str, str], int]:
+    """Send every request, then open a preview and send its own; return each status."""
+    signed = {"Authorization": signin.bearer(port)}
+    secret = {"Authorization": f"Bearer {signin.SECRET}"}  # `/metrics` takes the web secret
+    answered = {
+        (method, path): _send(
+            port, method, path, body, **(secret if path == "/metrics" else signed)
+        )[0]
+        for method, path, body in requests
+    }
+    page = {"rev": "WORKTREE", "path": "page.html"}
+    status, opened = _send(port, "POST", "/api/files/preview", page, **signed)
+    answered["POST", "/api/files/preview"] = status
+    url, key = json.loads(opened)["url"], json.loads(opened)["key"]
+    frame = {"Sec-Fetch-Dest": "iframe", "Origin": "null"}
+    answered["GET", "/preview/"] = _send(port, "GET", url, None, **frame)[0]
+    form = {"Content-Type": "application/x-www-form-urlencoded", **frame}
+    answered["POST", "/preview/"] = _send(port, "POST", url, b"field=1", **form)[0]
+    for action in PREVIEW_ACTIONS:
+        path = f"/api/files/preview/{action}"
+        answered["POST", path] = _send(port, "POST", path, {"key": key}, **signed)[0]
+    return answered
+
+
+@pytest.fixture
+def git_starts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, git_policy.GitPolicy]]:
+    """Record each git start: the request it ran for, and the policy in force."""
+    starts: list[tuple[str, git_policy.GitPolicy]] = []
+    request = threading.local()
+    for name in ("do_GET", "do_POST"):
+        handle = getattr(web_server._Handler, name)
+
+        def labelled(self: web_server._Handler, handle: Callable[..., None] = handle) -> None:
+            request.route = f"{self.command} {parse.urlsplit(self.path).path}"
+            handle(self)
+
+        monkeypatch.setattr(web_server._Handler, name, labelled)
+    invocation = git_command.invocation
+
+    def recorded(*args: Any, **kwargs: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        starts.append((getattr(request, "route", "no request"), git_policy.current_policy()))
+        return invocation(*args, **kwargs)
+
+    monkeypatch.setattr(git_command, "invocation", recorded)
+
+    # A child agent6 loads its own config; only this process's git is under test.
+    def run_no_child(*_args: object, **_kwargs: object) -> str:
+        return "no child in this test"
+
+    def start_no_child(*_args: object, **_kwargs: object) -> tuple[None, int, str]:
+        return None, 0, "no child in this test"
+
+    monkeypatch.setattr(spawn, "_run_cli", run_no_child)
+    monkeypatch.setattr(spawn, "_spawn_and_wait", start_no_child)
+    return starts
+
+
+def test_every_route_runs_its_git_under_the_config_its_request_loads(
+    tmp_path: pathlib.Path, git_starts: list[tuple[str, git_policy.GitPolicy]]
+) -> None:
+    """A merged run's receipt ran its git under the config the server started with."""
+    config = tmp_path / "web.toml"
+    config.write_text("[web]\nmetrics_route = true\n", encoding="utf-8")
+    root, sha, draft_sha = _repository(tmp_path, config)
+    started = layer.load_effective(root, (config,)).config
+    git_policy.set_policy(session_setup.git_ops_policy(started))  # as `agent6 web` does
+    config.write_text(
+        "[web]\nmetrics_route = true\n[git]\nrun_repo_drivers = true\n", encoding="utf-8"
+    )
+    wanted = session_setup.git_ops_policy(layer.load_effective(root, (config,)).config)
+    assert wanted != git_policy.current_policy()
+    srv = web_server.WebServer(("127.0.0.1", 0), root, "", (config,), secret=signin.SECRET)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        git_starts.clear()
+        answered = _drive(srv.server_port, _requests(sha, draft_sha))
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        thread.join(timeout=10)
+    assert _unswept([(method, parse.urlsplit(path).path) for method, path in answered]) == set()
+    assert {route: status for route, status in answered.items() if status in (404, 500)} == {}
+    assert f"GET /api/session/{RUN}/receipt" in {route for route, _ in git_starts}
+    wrong = {
+        route
+        for route, policy in git_starts
+        if policy != wanted and not route.partition(" ")[2].startswith(SERVER_CONFIG)
+    }
+    assert wrong == set()

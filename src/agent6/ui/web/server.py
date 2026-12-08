@@ -60,7 +60,7 @@ PUBLIC_GET = frozenset({"/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest
 PUBLIC_POST = frozenset({"/api/login"})
 # The views and verbs under `/api/session/<id>/` that start git in this process, "" the run's
 # own view; the rest start none, or start the CLI, which loads its own config.
-_SESSION_GIT_VIEWS = frozenset({"", "diff", "events", "merge"})
+_SESSION_GIT_VIEWS = frozenset({"", "diff", "events", "merge", "receipt"})
 _SESSION_GIT_VERBS = frozenset({"fork", "merge", "undo"})
 _DRAFT_GIT_VIEWS = frozenset({"diff", "events"})
 
@@ -1690,8 +1690,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         if sub in _SESSION_GIT_VIEWS:
             self._under_git_policy(functools.partial(self._session_git_view, session_dir, sub))
-        elif sub == "receipt":
-            self._send_json(review_routes.receipt_payload(self.cwd, session_dir))
         elif sub == "findings":
             query = parse.parse_qs(parse.urlsplit(self.path).query)
             status, payload = review_routes.findings(
@@ -1721,13 +1719,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"error": f"not found: /api/session/{session_id}/{sub}"}, status=404)
 
     def _session_git_view(self, session_dir: pathlib.Path, sub: str) -> None:
-        """Send a run's snapshot, commit diff or merge preview, or stream it, starting git here."""
+        """Send a run's snapshot, diff, merge preview or receipt, or stream it; each runs git."""
         if sub == "":
             self._send_session_snapshot(session_dir, repo=self.cwd)
         elif sub == "events":
             self._sse_session(session_dir)
         elif sub == "merge":
             self._send_json(model.merge_preview_payload(self.cwd, session_dir))
+        elif sub == "receipt":
+            self._send_json(review_routes.receipt_payload(self.cwd, session_dir))
         else:
             q = parse.parse_qs(parse.urlsplit(self.path).query)
             payload, why = model.commit_diff_payload(
