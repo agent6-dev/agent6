@@ -108,6 +108,29 @@ def test_a_folder_inside_the_workspace_is_reached_through_it(root: pathlib.Path)
     assert _reach(skill, root) == skill_folders.Reach(dir=skill.dir)
 
 
+@pytest.mark.parametrize("held", ["the workspace", "a write grant", "another state's region"])
+def test_a_region_commands_write_inside_the_folder_gets_no_grant(
+    tmp_path: pathlib.Path, held: str
+) -> None:
+    """A grant on a workspace inside a skill's folder bound its files read-only under `full`."""
+    skill = _skill(tmp_path / "skills")
+    region = skill.dir / "work"
+    (region / "src").mkdir(parents=True)
+    (region / "notes.md").write_text("n\n", encoding="utf-8")
+    (tmp_path / "ws").mkdir()
+    root = region if held == "the workspace" else tmp_path / "ws"
+    writes = [str(region)] if held == "a write grant" else []
+    config = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "extra_write_paths": writes}}
+    )
+    shared = (region,) if held == "another state's region" else ()
+    grants = tools_policy.resolve_grants(config, root, shared_writes=shared)
+    reach = skill_folders.resolve(config, root, "full", grants, (skill,), shared_writes=shared)
+    assert reach.of(skill) == skill_folders.Reach(
+        dir=skill.dir, grants=(skill.dir / "SKILL.md", skill.dir / "scripts")
+    )
+
+
 def test_a_folder_behind_a_link_commands_can_repoint_gets_no_grant(
     tmp_path: pathlib.Path, root: pathlib.Path
 ) -> None:

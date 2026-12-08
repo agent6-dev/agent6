@@ -73,24 +73,25 @@ class SessionReach:
 
 
 def _cover(
-    directory: pathlib.Path, denied: Sequence[pathlib.Path], left: list[int]
+    directory: pathlib.Path, skipped: Sequence[pathlib.Path], left: list[int]
 ) -> tuple[bool, list[pathlib.Path]]:
-    """Return whether a directory holds only what `use_skill` serves, and its grants when not.
+    """Return whether a directory holds only what one grant may cover, and its grants when not.
 
-    Withheld: a name that starts with a dot, a path hidden from the run, an entry that is
-    neither a regular file nor a directory. A link is never a grant, since a mount of one
-    lands on its target; inside a granted directory it resolves in the jail's own view.
+    Withheld: a name that starts with a dot, a skipped tree, an entry that is neither a
+    regular file nor a directory. A link is never a grant, since a mount of one lands on its
+    target; inside a granted directory it resolves in the jail's own view.
 
     Args:
         directory: A directory of the skill's folder, reached through no link.
-        denied: The resolved trees hidden from the run that lie inside the skill's folder.
+        skipped: The resolved trees inside the skill's folder that get no grant: a path hidden
+            from the run, and a region commands write, which keeps its own rule.
         left: The entries the walk may still scan, in one cell; it stops once negative.
 
     Returns:
         True when the directory stands for itself; else False, with the files and the whole
         directories under it that hold nothing withheld.
     """
-    whole = not any(path_safety.path_within(tree, directory) for tree in denied)
+    whole = not any(path_safety.path_within(tree, directory) for tree in skipped)
     grants: list[pathlib.Path] = []
     with os.scandir(directory) as entries:
         for entry in sorted(entries, key=lambda e: e.name):
@@ -99,13 +100,13 @@ def _cover(
                 break
             path = directory / entry.name
             if entry.name.startswith(".") or any(
-                path_safety.path_within(path, tree) for tree in denied
+                path_safety.path_within(path, tree) for tree in skipped
             ):
                 whole = False
             elif entry.is_symlink():
                 continue
             elif entry.is_dir(follow_symlinks=False):
-                inner_whole, inner = _cover(path, denied, left)
+                inner_whole, inner = _cover(path, skipped, left)
                 whole = whole and inner_whole
                 grants += [path] if inner_whole else inner
             elif entry.is_file(follow_symlinks=False):
@@ -115,10 +116,10 @@ def _cover(
     return whole, grants
 
 
-def _granted(folder: pathlib.Path, denied: Sequence[pathlib.Path]) -> Reach:
+def _granted(folder: pathlib.Path, skipped: Sequence[pathlib.Path]) -> Reach:
     """Return the grants that cover a folder no command writes, or why it gets none."""
     left = [MAX_ENTRIES]
-    inside = [tree for tree in denied if path_safety.path_within(tree, folder)]
+    inside = [tree for tree in skipped if path_safety.path_within(tree, folder)]
     try:
         whole, inner = _cover(folder, inside, left)
     except OSError as exc:
@@ -159,7 +160,8 @@ def _reach(
     # A grant on a way commands can re-point follows the link they plant, as a config grant would.
     drop = policy.dropped_by(spelled, False, regions, root, shared=shared)
     if drop is None:
-        return _granted(folder, denied)
+        # Under `full` a grant on a region inside the folder would bind it read-only.
+        return _granted(folder, (*denied, *regions))
     if not (drop.via_link or drop.shared) and path_safety.path_within(folder, drop.region):
         # Part of a region the session's commands hold, under that region's own rule.
         return Reach(dir=folder)
@@ -183,6 +185,7 @@ def resolve(
     Under `full` and `partial` the grants cover the files `use_skill` serves and nothing
     else of the folder. A folder inside a region the commands write (the workspace, a write
     grant, `/tmp` outside `full`) gets no grant: it is that region's, under that region's rule.
+    Such a region inside the folder is left out of the folder's grants, for the same reason.
     Under `none` nothing confines a command, so the folder is reached whole and no grant is made.
 
     Args:

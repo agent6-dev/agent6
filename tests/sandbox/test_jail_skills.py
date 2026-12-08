@@ -64,11 +64,13 @@ def _session_tools(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
     mode: kinds.LoopMode = "run",
+    *,
+    state: pathlib.Path | None = None,
 ) -> session_runtime.SessionTools:
     """Build a session's tools the way a run does, its command session included."""
     if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
         pytest.skip("partial isolation requires Landlock")
-    session_layout = layout.SessionLayout(root.parent / "state", "skills")
+    session_layout = layout.SessionLayout(state or root.parent / "state", "skills")
     session_layout.session_dir.mkdir(parents=True)
     approve = operator_prompts.ApprovalAnswer("yes", "frontend")
     return session_runtime.build_session_tools(
@@ -145,6 +147,31 @@ def test_a_used_skill_s_scripts_run_and_nothing_else_of_it_opens(
     assert not (folder / "new.md").exists() and not (folder / "scripts" / "new.py").exists()
     assert "changed" not in (folder / "SKILL.md").read_text(encoding="utf-8")
     assert "changed" not in (folder / "scripts" / "x.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_workspace_inside_a_listed_skill_s_folder_stays_writable(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A read-only grant on the workspace's own files stopped commands writing them under `full`."""
+    folder = _demo_skill(scratch)
+    repo = folder / "work"
+    repo.mkdir()
+    (repo / "notes.md").write_text("first\n", encoding="utf-8")
+    tools = _session_tools(repo, _config(folder, isolation), isolation, state=scratch / "state")
+    dispatcher = tools.dispatcher
+
+    def run(*argv: str) -> dict[str, Any]:
+        return dispatcher.dispatch("run_command", {"argv": list(argv)}).to_wire()
+
+    try:
+        wrote = run("sh", "-c", "echo more >> notes.md")
+        script = run("python3", f"{folder}/scripts/x.py")
+    finally:
+        dispatcher.close()
+    assert wrote["returncode"] == 0, wrote
+    assert (repo / "notes.md").read_text(encoding="utf-8") == "first\nmore\n"
+    assert script["returncode"] == 0 and script["stdout"] == "skill script ran\n", script
 
 
 @pytest.mark.parametrize("isolation", [_FULL, "partial"])

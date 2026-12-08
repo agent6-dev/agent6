@@ -1202,6 +1202,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
     - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included
     - a folder reached through a link in such a region, or inside a region another machine state writes, gets no grant: a command could change what the grant names
+    - a folder that holds one of those regions is granted around it: the region keeps its own rule
     - a folder holding more than 4,096 files and folders, or split by its withheld entries into more than 64 grants, gets no grant
     - `sandbox.isolation = "container"`: agent6 adds no mount to the container, so commands reach a skill's folder only if the container mounts it; the run says so at its start
     - `sandbox.isolation = "none"`: nothing confines a command, which reads and writes the whole folder
