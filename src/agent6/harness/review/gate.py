@@ -624,7 +624,7 @@ class ReviewGate:
             for i, s in enumerate(self.settings.reviewers)
         )
         prior = reusable_panel(state.review_panels, target, roster)
-        if prior is not None and self.settings.repeat_provider is None:
+        if prior is not None:
             return self._reuse(prior, identity)
         remaining = self.budget_remaining()
         if remaining is not None and remaining < self.settings.min_remaining_budget_fraction:

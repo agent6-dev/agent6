@@ -969,6 +969,30 @@ def test_a_review_session_panel_sits_on_its_target_once(
     assert type(events[-1]).__name__ == "ReviewReused"
 
 
+def test_a_grouping_panel_reuses_the_review_of_unchanged_trees(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `review.merge_repeats` on, unchanged trees reuse the last panel and its groups."""
+    events: list[Any] = []
+    gate = _target_reviewer(tmp_path, monkeypatch, events)
+    grouper = mock.MagicMock()
+    grouper.call.return_value = _resp("[]")
+    gate = dataclasses.replace(
+        gate, settings=dataclasses.replace(gate.settings, repeat_provider=grouper)
+    )
+    target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
+    state = _state()
+    gate.review_target(state, target, _TARGET_DIFF)
+    (sat,) = state.review_panels
+    assert sat.repeat_merge is not None and grouper.call.call_count == 1
+    sat_events = len(events)
+    again = gate.review_target(state, target, _TARGET_DIFF)
+    assert again is not None and "reused" in again.text
+    (reused,) = events[sat_events:]
+    assert type(reused).__name__ == "ReviewReused" and reused.reused_panel_id == sat.panel_id
+    assert grouper.call.call_count == 1 and state.review_panels == (sat,)
+
+
 def test_a_review_target_without_a_diff_is_skipped(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1053,10 +1077,11 @@ def test_a_folded_lock_finding_returns_when_reported_again(
             )
             view = review.ReviewView()
             for i, title in enumerate(titles):
+                # Each panel reviews new trees: unchanged ones reuse the last panel.
                 result = panel._sit(
                     state,
                     {"panel_id": f"p{i}", "turn": i, "execution_id": "e1", "trigger": "finish"},
-                    target,
+                    dataclasses.replace(target, head_tree=f"ht{i}"),
                     _TARGET_DIFF,
                     block_on="any",
                     turn=i,
