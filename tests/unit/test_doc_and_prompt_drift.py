@@ -310,7 +310,7 @@ def test_architecture_event_table_has_one_generated_owner() -> None:
 
 
 def test_documentation_and_source_use_straight_quotes() -> None:
-    """Recorded sessions and provider replies keep their original text."""
+    """Recorded sessions, provider replies and vendored source keep their original text."""
     result = subprocess.run(
         [
             "git",
@@ -322,6 +322,7 @@ def test_documentation_and_source_use_straight_quotes() -> None:
             "docs",
             "src/agent6",
             ":(exclude)docs/screenshots/seed/**",
+            ":(exclude)src/agent6/vcs/gitoxide/crate/vendor/**",
         ],
         cwd=REPO,
         capture_output=True,
