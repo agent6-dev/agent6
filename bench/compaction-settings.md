@@ -243,6 +243,8 @@ All 18 runs passed with the label and the steered rule.
 | `summarize` | `keep_recent_turns = 1` | 3 | 59..95 | 2..3 | 4,783..4,856 | 50,382..101,045 | 1,591,019..3,197,766 |
 | `truncate` | `keep_recent_turns = 1` | 3 | 61..101 | 2..2 | 4,262 | 76,132..96,022 | 1,351,329..3,002,207 |
 
-- `drop` left about 36,300 characters unsent and used 28 to 47% fewer total tokens than `resend` in each replicate, the reverse of the short lookup above; uncached input overlapped.
+- `drop` left about 36,300 characters unsent and used 28 to 47% fewer input plus output tokens than `resend` after resume, comparing matching replicates.
+  Their uncached input ranges overlapped.
+  The short lookup counted input tokens across both executions instead.
 - Under the default keep caps the whole history fit, so `summarize` and `truncate` acted as `resend`: 6 runs of 56 turns and 2,171,547 to 2,178,922 total tokens (5 known).
 - With one kept turn, both reread files in every run; one run of each took 95 and 101 turns.
