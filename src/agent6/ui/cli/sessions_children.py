@@ -54,8 +54,6 @@ class ChildRow:
         if c.model and c.route and c.model != c.route:
             route += f" ({c.model})"
         state = self.lineage["status_label"] if self.lineage is not None else c.status_label
-        if not c.launched and c.status == "failed" and c.error != "never started":
-            state += " (never started)"
         if c.error:
             state += f": {' '.join(c.error.split())}"
         lines = [f"{heading}  {state}  {route}"]
@@ -76,8 +74,8 @@ class ChildRow:
             f"elapsed {c.elapsed_s}s" if c.elapsed_s is not None else "elapsed ?",
         ]
         lines.append(indent + " · ".join(meter))
-        if c.imported_ref or c.outcome in ("stopped", "retained"):
-            lines.append(f"{indent}ref: {c.imported_ref or '?'}")
+        if c.end is not None and c.end.ref:
+            lines.append(f"{indent}ref: {c.end.ref}")
         if c.verdict_order or c.verdict_summary:
             verdict = ": ".join(filter(None, (" > ".join(c.verdict_order), c.verdict_summary)))
             lines.append(f"{indent}verdict: {verdict}")

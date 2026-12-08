@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import pathlib
@@ -11,7 +12,7 @@ import time
 
 import pytest
 
-from agent6 import credit_usage, token_usage
+from agent6 import child_records, credit_usage, token_usage
 from agent6.sessions import child_dispatch, completion, process
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, receipt, wire
@@ -55,11 +56,15 @@ def _session(
     return d
 
 
+_Outcome = tuple[child_records.ChildEnd, child_records.ChildMerge | None] | None
+
+
 def _record(
     identity: str,
-    children: list[tuple[str, child_dispatch.MergeRecord | None, float | None]],
+    children: list[tuple[str, _Outcome, float | None]],
     *,
     turn: int = 2,
+    ranking: child_dispatch.RankRecord | None = None,
 ) -> child_dispatch.DispatchRecord:
     return child_dispatch.DispatchRecord(
         identity=identity,
@@ -74,22 +79,28 @@ def _record(
                 number=i,
                 task="audit",
                 model="reviewer" if i == 1 else None,
-                merge=merge,
+                end=outcome[0] if outcome else None,
+                merge=outcome[1] if outcome else None,
                 usage=child_dispatch.UsageRecord(usd=usd) if usd is not None else None,
                 settled=usd is not None,
             )
-            for i, (sid, merge, usd) in enumerate(children, start=1)
+            for i, (sid, outcome, usd) in enumerate(children, start=1)
         ),
+        ranking=ranking,
         state="complete",
         message=f"[parallel] group {identity} complete",
         delivered=True,
     )
 
 
-def _merged(sha: str = "b" * 40) -> child_dispatch.MergeRecord:
-    return child_dispatch.MergeRecord(
-        branch="agent6/x", status="merged", sha=sha, target_before="a" * 40, target_after=sha
+def _merged(sha: str = "b" * 40) -> _Outcome:
+    return (
+        child_records.ChildEnd("finished", ref="agent6/x", commits=1),
+        child_records.ChildMerge("merged", sha=sha),
     )
+
+
+_NEVER: _Outcome = (child_records.ChildEnd("never_started"), child_records.ChildMerge("no_changes"))
 
 
 def test_children_come_from_the_records_in_dispatch_then_child_order(
@@ -100,15 +111,12 @@ def test_children_come_from_the_records_in_dispatch_then_child_order(
     parent = _session(state, "run-abc")
     _session(state, "run-abc-p1-l1", parent="run-abc", number=1, group="run-abc-p1", usd=0.5)
     _session(state, "run-abc-p2-l1", parent="run-abc", number=1, group="run-abc-p2", usd=0.25)
-    never = child_dispatch.MergeRecord(
-        branch="agent6/run-abc-p1-l2", status="failed", detail="never started"
-    )
     child_dispatch.write_record(
         parent,
-        _record("run-abc-p1", [("run-abc-p1-l1", _merged(), 0.5), ("run-abc-p1-l2", never, None)]),
+        _record("run-abc-p1", [("run-abc-p1-l1", _merged(), 0.5), ("run-abc-p1-l2", _NEVER, None)]),
         now=1.0,
     )
-    no_change = child_dispatch.MergeRecord(branch="agent6/run-abc-p2-l1", status="no_changes")
+    no_change = (child_records.ChildEnd("finished"), child_records.ChildMerge("no_changes"))
     child_dispatch.write_record(
         parent, _record("run-abc-p2", [("run-abc-p2-l1", no_change, 0.25)], turn=5), now=2.0
     )
@@ -126,48 +134,93 @@ def test_children_come_from_the_records_in_dispatch_then_child_order(
         first.launched
         and first.status == "finished"
         and first.merged_into_parent == "run-abc"
-        and first.outcome == "merged"
-        and first.parent_merge_sha == "b" * 40
+        and first.merge == child_records.ChildMerge("merged", sha="b" * 40)
     )
-    assert first.imported_ref == "agent6/x" and first.spend_usd == 0.5 and first.settled
+    assert first.end is not None and first.end.ref == "agent6/x"
+    assert first.spend_usd == 0.5 and first.settled
     assert first.route == "p/m"
-    assert not missing.launched and missing.status == "failed" and missing.outcome == "failed"
-    assert missing.error == "never started" and not missing.settled and missing.spend_usd == 0.0
-    assert (
-        quiet.outcome == "no_changes" and quiet.parent_merge_sha == "" and quiet.spend_usd == 0.25
-    )
+    assert not missing.launched and missing.status == "never started"
+    assert missing.end == child_records.ChildEnd("never_started")
+    assert missing.error == "" and not missing.settled and missing.spend_usd == 0.0
+    assert quiet.merge == child_records.ChildMerge("no_changes") and quiet.spend_usd == 0.25
     dispatches = vm_children.dispatches_of(parent)
     assert [d.identity for d in dispatches] == ["run-abc-p1", "run-abc-p2"]
     assert dispatches[0].state == "complete" and dispatches[1].turn == 5
     assert len(dispatches[0].children) == 2
 
 
+_FINISHED = child_records.ChildEnd("finished", ref="agent6/root-p1-l1", commits=1)
+_STOPPED = child_records.ChildEnd("stopped", ref="agent6/root-p1-l1", commits=1)
+_PROVIDER = child_records.ChildEnd("failed", error="failed · provider error")
+
+
 @pytest.mark.parametrize(
-    ("stop", "verify", "outcome", "detail", "word", "label"),
+    ("stop", "verify", "end", "merge", "word", "label", "error"),
     [
-        ("gate_stale", "failed", "retained", "", "finished", "finished · gate stale · retained"),
-        ("finish_session", "failed", "retained", "", "finished", "finished · gate red · retained"),
+        (
+            "gate_stale",
+            "failed",
+            _FINISHED,
+            "retained",
+            "finished",
+            "finished · gate stale · retained",
+            "",
+        ),
+        (
+            "finish_session",
+            "failed",
+            _FINISHED,
+            "retained",
+            "finished",
+            "finished · gate red · retained",
+            "",
+        ),
         (
             "finish_session",
             "unverified",
+            _FINISHED,
             "retained",
-            "",
             "finished",
             "finished · unverified · retained",
+            "",
         ),
-        ("finish_session", "passed", "ranked", "2 of 2", "passed", "passed · ranked 2 of 2"),
-        ("finish_session", "passed", "conflict", "a.py", "passed", "passed · conflict"),
-        ("answered", None, "no_changes", "", "answered", "answered · no changes"),
-        ("provider_error", None, "failed", "no import", "failed", "failed · provider error"),
-        # A stop the operator asked for records the status word as its detail.
-        ("steer_abort", None, "stopped", "stopped", "stopped", "stopped"),
+        (
+            "finish_session",
+            "passed",
+            _FINISHED,
+            "conflict",
+            "passed",
+            "passed · conflict",
+            "merge conflict in a.py",
+        ),
+        (
+            "answered",
+            None,
+            child_records.ChildEnd("finished"),
+            "no_changes",
+            "answered",
+            "answered · no changes",
+            "",
+        ),
+        # A child that left no result shows its end, not a merge of nothing.
+        (
+            "provider_error",
+            None,
+            _PROVIDER,
+            "no_changes",
+            "failed",
+            "failed · provider error",
+            "failed · provider error",
+        ),
+        ("steer_abort", None, _STOPPED, "retained", "stopped", "stopped · retained", ""),
         (
             "steer_abort",
             None,
+            dataclasses.replace(_STOPPED, stopped_by="parent"),
+            "retained",
             "stopped",
-            "stopped by its parent",
-            "stopped",
-            "stopped: stopped by its parent",
+            "stopped · stopped by its parent · retained",
+            "",
         ),
     ],
 )
@@ -175,10 +228,11 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
     tmp_path: pathlib.Path,
     stop: str,
     verify: str | None,
-    outcome: str,
-    detail: str,
+    end: child_records.ChildEnd,
+    merge: child_records.MergeStatus,
     word: str,
     label: str,
+    error: str,
 ) -> None:
     parent = _session(tmp_path, "root")
     child = _session(tmp_path, "root-p1-l1", parent="root", finished=False)
@@ -186,12 +240,25 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
         log.write(
             json.dumps({"type": "session.stop", "reason": stop, "verification": verify}) + "\n"
         )
-    merge = child_dispatch.MergeRecord.model_validate({"status": outcome, "detail": detail})
-    child_dispatch.write_record(parent, _record("root-p1", [(child.name, merge, 0.0)]), now=1)
+    conflicts = ("a.py",) if merge == "conflict" else ()
+    outcome = (end, child_records.ChildMerge(merge, conflicts=conflicts))
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
     (row,) = wire.manifest_header(parent)["children"]
-    assert (row["status"], row["outcome"], row["status_label"]) == (word, outcome, label)
-    assert row["error"] == (detail if outcome in ("conflict", "failed") else "")
+    assert (row["status"], row["merge"]["status"], row["status_label"]) == (word, merge, label)
+    assert row["end"]["state"] == end.state and row["error"] == error
     assert label in receipt.render(receipt.read_receipt(parent, tmp_path))
+
+
+def test_an_outranked_attempt_names_its_place_from_the_ranking(tmp_path: pathlib.Path) -> None:
+    """The place reads `rank 2 of 2`, from the dispatch's ranking."""
+    parent = _session(tmp_path, "root")
+    child = _session(tmp_path, "root-p1-l1", parent="root")
+    ranking = child_dispatch.RankRecord(order=("root-p1-l2", child.name), winner="root-p1-l2")
+    outcome = (_FINISHED, child_records.ChildMerge("retained"))
+    record = _record("root-p1", [(child.name, outcome, 0.0)], ranking=ranking)
+    child_dispatch.write_record(parent, record, now=1)
+    (row,) = wire.manifest_header(parent)["children"]
+    assert row["status_label"] == "finished · unverified · retained (rank 2 of 2)"
 
 
 @pytest.mark.parametrize("usd", [0.5, None])
@@ -201,14 +268,15 @@ def test_a_missing_session_does_not_turn_a_failed_merge_into_a_launch_refusal(
 ) -> None:
     """A failed merge does not establish the child's exit status, even with unknown usage."""
     parent = _session(tmp_path, "root")
-    merge = child_dispatch.MergeRecord(
-        branch="agent6/root-p1-l1", status="failed", detail="could not lock parent ref", commits=1
+    outcome = (
+        child_records.ChildEnd("finished", ref="agent6/root-p1-l1", commits=1),
+        child_records.ChildMerge("failed", error="could not lock parent ref"),
     )
-    child_dispatch.write_record(parent, _record("root-p1", [("root-p1-l1", merge, usd)]), now=1)
+    child_dispatch.write_record(parent, _record("root-p1", [("root-p1-l1", outcome, usd)]), now=1)
     (row,) = wire.manifest_header(parent)["children"]
     assert not row["launched"] and row["settled"] is (usd is not None)
     assert row["spend_usd"] == (usd or 0.0)
-    assert (row["status"], row["outcome"], row["status_label"]) == (
+    assert (row["status"], row["merge"]["status"], row["status_label"]) == (
         "unreported",
         "failed",
         "unreported · failed",
@@ -217,23 +285,14 @@ def test_a_missing_session_does_not_turn_a_failed_merge_into_a_launch_refusal(
 
 
 @pytest.mark.parametrize(
-    ("usage", "status"),
+    "usage",
     [
-        (child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.ZERO), "failed"),
-        (child_dispatch.UsageRecord(usd=0, tokens=8), "unreported"),
-        (
-            child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.TokenCounts(8, None)),
-            "unreported",
-        ),
-        (
-            child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.TokenCounts(None, 3)),
-            "unreported",
-        ),
-        (child_dispatch.UsageRecord(usd=0, usd_partial=True), "unreported"),
-        (
-            child_dispatch.UsageRecord(usd=0, credit_readings=(credit_usage.Reading("p", 2, 8),)),
-            "unreported",
-        ),
+        child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.ZERO),
+        child_dispatch.UsageRecord(usd=0, tokens=8),
+        child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.TokenCounts(8, None)),
+        child_dispatch.UsageRecord(usd=0, model_tokens=token_usage.TokenCounts(None, 3)),
+        child_dispatch.UsageRecord(usd=0, usd_partial=True),
+        child_dispatch.UsageRecord(usd=0, credit_readings=(credit_usage.Reading("p", 2, 8),)),
     ],
     ids=[
         "nothing-ran",
@@ -244,16 +303,21 @@ def test_a_missing_session_does_not_turn_a_failed_merge_into_a_launch_refusal(
         "credit-reading",
     ],
 )
-def test_a_child_can_record_usage_without_a_dollar_charge(
-    tmp_path: pathlib.Path, usage: child_dispatch.UsageRecord, status: str
+def test_a_child_without_an_end_is_never_read_as_never_started(
+    tmp_path: pathlib.Path, usage: child_dispatch.UsageRecord
 ) -> None:
-    """Token use or an unpriced call proves the child ran. A zero settlement does not."""
+    """Only a recorded end says a child never started; its usage, zero or not, does not."""
     parent = _session(tmp_path, "root")
     record = _record("root-p1", [("root-p1-l1", None, 0.0)])
     child = record.children[0].model_copy(update={"usage": usage})
     child_dispatch.write_record(parent, record.with_child(child), now=1)
     (row,) = vm_children.children_of(parent)
-    assert (row.status, row.status_label, row.outcome) == (status, status, "")
+    assert (row.status, row.status_label, row.end, row.merge) == (
+        "unreported",
+        "unreported",
+        None,
+        None,
+    )
     assert not row.launched and row.settled and row.error == record.message
 
 
@@ -266,7 +330,8 @@ def test_a_group_without_records_reads_its_children_from_lineage(tmp_path: pathl
     children = vm_children.children_of(parent)
     assert [c.session_id for c in children] == ["fan-l1", "fan-l2"]
     assert all(
-        c.outcome == "" and c.launched and c.group == "fan" and c.source == "" for c in children
+        c.end is None and c.merge is None and c.launched and c.group == "fan" and c.source == ""
+        for c in children
     )
     assert [c.spend_usd for c in children] == [2.0, 1.0]
     assert vm_children.dispatches_of(parent) == ()
@@ -319,7 +384,8 @@ def test_the_header_carries_children_and_dispatches_for_an_ordinary_parent(
     header = wire.manifest_header(parent)
     assert [row["session_id"] for row in header["children"]] == ["run-abc-p1-l1"]
     (dispatch,) = header["dispatches"]
-    assert dispatch["identity"] == "run-abc-p1" and dispatch["children"][0]["outcome"] == "merged"
+    assert dispatch["identity"] == "run-abc-p1"
+    assert dispatch["children"][0]["merge"]["status"] == "merged"
     assert header["session_actions"]["fork"] is True and header["session_actions"]["merge"] is True
     assert "children" not in wire.manifest_header(_session(state, "alone"))
 
@@ -330,12 +396,9 @@ def test_the_receipt_lists_its_children_and_labels_the_inclusive_spend(
     state = tmp_path / "state"
     parent = _session(state, "run-abc", usd=3.0)
     _session(state, "run-abc-p1-l1", parent="run-abc", number=1, group="run-abc-p1", usd=0.5)
-    never = child_dispatch.MergeRecord(
-        branch="agent6/run-abc-p1-l2", status="failed", detail="never started"
-    )
     child_dispatch.write_record(
         parent,
-        _record("run-abc-p1", [("run-abc-p1-l1", _merged(), 0.5), ("run-abc-p1-l2", never, None)]),
+        _record("run-abc-p1", [("run-abc-p1-l1", _merged(), 0.5), ("run-abc-p1-l2", _NEVER, None)]),
         now=1.0,
     )
     view = receipt.read_receipt(parent, tmp_path)
@@ -350,7 +413,7 @@ def test_the_receipt_lists_its_children_and_labels_the_inclusive_spend(
         "run-abc-p1 attempt 1: run-abc-p1-l1 (reviewer): "
         "finished · unverified · merged into run-abc's chain at bbbbbbbbbbbb, $0.50" in text
     )
-    assert "run-abc-p1 attempt 2: run-abc-p1-l2: failed: never started" in text
+    assert "run-abc-p1 attempt 2: run-abc-p1-l2: never started" in text
     assert "spend includes the children's $0.50" in text
     # A session with no children reports its counters but has no roster section.
     alone = receipt.read_receipt(_session(state, "alone"), tmp_path)
@@ -556,13 +619,18 @@ def test_stopped_and_never_started_children_stay_in_the_header(tmp_path: pathlib
     state = tmp_path / "state"
     parent = _session(state, "root")
     child = _session(state, "root-p1-l1", parent="root")
-    merge = child_dispatch.MergeRecord(status="stopped", branch="agent6/child", commits=2)
-    child_dispatch.write_record(parent, _record("root-p1", [(child.name, merge, 0.5)]), now=1)
-    refused = _record("root-p2", [("root-p2-l1", None, None)]).advanced(
+    stopped = (
+        child_records.ChildEnd("stopped", stopped_by="parent", ref="agent6/child", commits=2),
+        child_records.ChildMerge("retained"),
+    )
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, stopped, 0.5)]), now=1)
+    never = child_records.ChildEnd("never_started", error="dispatch failed: no route")
+    refused = _record("root-p2", [("root-p2-l1", (never, None), None)]).advanced(
         "complete", message="dispatch failed: no route"
     )
     child_dispatch.write_record(parent, refused, now=2)
     held, absent = wire.manifest_header(parent)["children"]
-    assert (held["status"], held["outcome"], held["commits"]) == ("finished", "stopped", 2)
-    assert held["imported_ref"] == "agent6/child"
-    assert not absent["launched"] and absent["status"] == "failed" and "no route" in absent["error"]
+    assert (held["status"], held["end"]["state"], held["commits"]) == ("finished", "stopped", 2)
+    assert held["end"]["ref"] == "agent6/child"
+    assert not absent["launched"] and absent["status"] == "never started"
+    assert "no route" in absent["error"]

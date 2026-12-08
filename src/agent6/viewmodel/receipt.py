@@ -433,8 +433,9 @@ def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
         if child.model:
             label += f" ({child.model})"
         what = child.status_label
-        if child.outcome == "retained" and child.imported_ref:
-            what += f" on {child.imported_ref}"
+        retained = child.merge is not None and child.merge.status == "retained"
+        if retained and child.end is not None and child.end.ref:
+            what += f" on {child.end.ref}"
         if child.error:
             what += f": {' '.join(child.error.split())}"
         spend = (

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 from collections.abc import Callable, Iterator
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, layout
 from tests.unit import test_git_history, test_sessions_show_group
 from tests.web import test_web_browser
@@ -121,7 +122,12 @@ def test_an_ordinary_parent_shows_its_children_and_the_receipt_links_them(
     expect(block).to_contain_text("passed · no changes")
     expect(page.get_by_role("button", name="Fork", exact=True)).to_be_enabled()
     parent = layout.SessionLayout(state_dir=paths.state_dir(ordinary_parent), session_id="co")
-    failed = child_dispatch.ChildRecord(session_id="co-p2-l1", number=1, task="Check dates")
+    failed = child_dispatch.ChildRecord(
+        session_id="co-p2-l1",
+        number=1,
+        task="Check dates",
+        end=child_records.ChildEnd("never_started", error="no model route"),
+    )
     record = child_dispatch.DispatchRecord(
         identity="co-p2",
         source="model",
@@ -133,7 +139,7 @@ def test_an_ordinary_parent_shows_its_children_and_the_receipt_links_them(
         message="no model route",
     )
     child_dispatch.write_record(parent.session_dir, record, now=2.0)
-    expect(summary).to_have_text("children: 1 merged, 1 no changes, 1 failed")
+    expect(summary).to_have_text("children: 1 merged, 1 no changes, 1 never started")
     last = block.locator("details").last
     last.locator("summary").click()
     expect(last).to_contain_text("never started")
@@ -163,10 +169,12 @@ def test_a_conflict_counts_the_parent_outcome_not_the_child_gate(
     parent = layout.SessionLayout(state_dir=paths.state_dir(ordinary_parent), session_id="co")
     (record,) = child_dispatch.read_records(parent.session_dir)
     first, second = record.children
-    conflict = child_dispatch.MergeRecord(
-        status="conflict", branch="agent6/work", detail="dates.py"
+    second = second.model_copy(
+        update={
+            "end": child_records.ChildEnd("finished", ref="agent6/work", commits=1),
+            "merge": child_records.ChildMerge("conflict", conflicts=("dates.py",)),
+        }
     )
-    second = second.model_copy(update={"merge": conflict})
     child_dispatch.write_record(
         parent.session_dir, record.model_copy(update={"children": (first, second)}), now=2.0
     )
@@ -200,7 +208,7 @@ def test_merge_returns_only_when_the_child_advances(
     assert first.merge
     ref = f"refs/agent6/{first.session_id}/head"
     git(repo, "update-ref", ref, sha)
-    first = first.model_copy(update={"merge": first.merge.model_copy(update={"sha": sha})})
+    first = first.model_copy(update={"merge": dataclasses.replace(first.merge, sha=sha)})
     child_dispatch.write_record(
         parent.session_dir, record.model_copy(update={"children": (first, second)}), now=2.0
     )

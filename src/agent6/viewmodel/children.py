@@ -32,15 +32,14 @@ class ChildView:
         task: Its task text; "" when unknown.
         model: Its selector, None for the worker's own settings.
         route: The `provider/model` its manifest records, or "" when unavailable.
-        status: The child's own session or launch status. Read `outcome` for a parent merge.
-            `unreported` means the child's status is unknown, even when its merge failed.
-        status_label: One line with the child's status and reason, then any parent outcome.
-        outcome: The recorded dispatch outcome, including `stopped`, `ranked` and `retained`.
-            An empty string means the parent has recorded no outcome.
-        parent_merge_sha: The merge commit on the parent's chain, "" when none.
+        status: The child's own session or launch status; `never started` when its end says
+            so. `unreported` means the child's status is unknown, even when its merge failed.
+        status_label: One line with the child's status and reason, then what stopped it and
+            what its parent did with its work.
+        end: How its latest execution ended, as its parent recorded it; None until then.
+        merge: What its parent did with its work; None until the merge step handled it.
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
-        imported_ref: The branch the merge read, "" when none.
-        error: A launch, verdict or merge diagnostic, or an empty string.
+        error: A launch, verdict, end or merge diagnostic, or an empty string.
         spend_usd: The cumulative child spend.
         usd_partial: Whether unpriced calls make the spend a lower bound.
         settled: Whether the parent charged its usage; False while it is unknown.
@@ -64,9 +63,8 @@ class ChildView:
     route: str = ""
     status: str = "not started"
     status_label: str = "not started"
-    outcome: str = ""
-    parent_merge_sha: str = ""
-    imported_ref: str = ""
+    end: child_records.ChildEnd | None = None
+    merge: child_records.ChildMerge | None = None
     error: str = ""
     spend_usd: float = 0.0
     usd_partial: bool = False
@@ -205,19 +203,9 @@ def reported_start(child: child_dispatch.ChildRecord, scan: session_log.LogScan)
 
 
 def _session_child(
-    row: ChildView,
-    child_dir: pathlib.Path,
-    child: child_dispatch.ChildRecord | None = None,
-    *,
-    version: int = child_dispatch.RECORD_VERSION,
+    row: ChildView, child_dir: pathlib.Path, child: child_dispatch.ChildRecord | None = None
 ) -> ChildView:
-    commits = (
-        None
-        if row.source == "panel"
-        else child_dispatch.read_commit_count(
-            child_dir, child.merge if child else None, version=version
-        )
-    )
+    commits = None if row.source == "panel" else child_dispatch.read_commit_count(child_dir, child)
     if listing.is_session_husk(child_dir):
         return dataclasses.replace(row, commits=commits)
     scan = session_log.scan_session_log(child_dir / layout.LOGS_NAME)
@@ -306,7 +294,7 @@ def _recorded_child(
     if not layout.is_safe_session_id(child.session_id):
         return dataclasses.replace(row.with_status("failed"), error="invalid child session id")
     child_dir = bucket / child.session_id
-    row = _session_child(row, child_dir, child, version=record.version)
+    row = _session_child(row, child_dir, child)
     usage = child.usage
     if usage is not None:
         row = dataclasses.replace(
@@ -315,60 +303,67 @@ def _recorded_child(
             usd_partial=usage.usd_partial,
             settled=child.settled,
         )
-    merge = child.merge
-    if merge is None:
+    end, merge = child.end, child.merge
+    if end is None:
         if record.state == "complete" and not row.launched:
-            # Recovery also settles zero for a dispatch interrupted before launch.
-            used = usage is not None and any(
-                (
-                    usage.usd,
-                    usage.usd_partial,
-                    usage.credit_readings,
-                    usage.tokens,
-                    usage.model_tokens.input_tokens,
-                    usage.model_tokens.output_tokens,
-                )
-            )
-            status, error = (
-                ("unreported", record.message)
-                if used
-                else ("failed", record.message or "never started")
-            )
-            return dataclasses.replace(row.with_status(status), error=error)
+            # Submitted to a launch that failed: the group's message says what happened.
+            return dataclasses.replace(row.with_status("unreported"), error=record.message)
         # A panel announces later batches before submitting them.
         if record.state == "running" and not row.launched and record.source != "panel":
             return row.with_status("unreported" if child.reported else "starting")
         return row
-    if not row.launched:
-        # A failed merge records the outcome, not the child's exit status.
-        launch_failed = merge.status == "failed" and merge.detail == "never started"
-        row = row.with_status("failed" if launch_failed else "unreported")
-    label = row.status_label
-    if merge.status != row.status:
-        outcome = (
-            format.parent_merge_label(parent, merge.sha)
-            if merge.status == "merged"
-            else merge.status.replace("_", " ")
-        )
-        label += f" · {outcome}"
-    error = row.error
-    if merge.detail:
-        if merge.status == "ranked":
-            label += f" {merge.detail}"
-        elif merge.status == "retained":
-            label += f" (ranked {merge.detail})"
-        elif merge.status in ("conflict", "failed"):
-            error = merge.detail
-        elif merge.detail not in label:
-            # An operator's stop records the status word as its detail.
-            label += f": {merge.detail}"
+    if end.state == "never_started":
+        row = row.with_status("never started")
+    elif not row.launched:
+        # The parent holds its end; the child's own record is gone.
+        row = row.with_status("unreported")
+    label, error = _outcome(row, end, merge, parent, record.place(child.session_id))
     return dataclasses.replace(
         row,
         status_label=" ".join(label.split()),
-        outcome=merge.status,
-        imported_ref=merge.branch,
-        parent_merge_sha=merge.sha,
-        merged_into_parent=parent if merge.status == "merged" else "",
+        end=end,
+        merge=merge,
+        merged_into_parent=parent if merge is not None and merge.status == "merged" else "",
         error=error,
         current_tool="",
     )
+
+
+def _outcome(
+    row: ChildView,
+    end: child_records.ChildEnd,
+    merge: child_records.ChildMerge | None,
+    parent: str,
+    rank: str,
+) -> tuple[str, str]:
+    """Return a row's label and error from the child's status, its end and its merge.
+
+    Args:
+        row: The row with the child's own status.
+        end: How it ended.
+        merge: What its parent did with its work; None before the merge step.
+        parent: The parent's session id.
+        rank: Its place in its task's ranking; "" when it was not ranked.
+
+    Returns:
+        The label: the child's status, what stopped it, then the merge of a child that left a
+        result, with its place. The error: why it never started or left no result, or why its
+        merge failed.
+    """
+    label = row.status_label
+    if end.stopped_by:
+        label += f" · {child_records.STOP_WORDS[end.stopped_by]}"
+    error = row.error if end.has_result else end.error or row.error
+    if merge is None:
+        return label, error
+    if merge.status == "merged":
+        label += f" · {format.parent_merge_label(parent, merge.sha)}"
+    elif end.has_result:
+        label += f" · {merge.status.replace('_', ' ')}"
+        if rank and merge.status in ("retained", "no_changes"):
+            label += f" ({rank})"
+    if merge.status == "conflict":
+        error = merge.conflict_words
+    elif merge.status == "failed":
+        error = merge.error
+    return label, error

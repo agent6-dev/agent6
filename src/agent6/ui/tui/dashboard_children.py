@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
 def takes_action(child: children.ChildView) -> bool:
     """Return whether the displayed row represents a live child."""
-    return child.launched and not child.outcome and child.status in session_status.LIVE_STATUS_WORDS
+    live = child.status in session_status.LIVE_STATUS_WORDS
+    return child.launched and child.end is None and live
 
 
 def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
@@ -38,12 +39,10 @@ def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
     result: list[str] = []
     if child.holds_task:
         result.append(f"holds task {child.holds_task}")
-    if not child.launched and child.status == "failed":
-        result.append("not started")
     if child.commit_count_text:
         result.append(child.commit_count_text)
-    if child.outcome in ("stopped", "retained") and child.imported_ref:
-        result.append(child.imported_ref)
+    if child.end is not None and child.end.ref:
+        result.append(child.end.ref)
     if child.error:
         result.append(child.error)
     if child.verdict_order:

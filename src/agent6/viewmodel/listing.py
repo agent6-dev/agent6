@@ -284,9 +284,7 @@ def same_path_runs(
             unreadable.append(path.stem)
             continue
         left_out.update(
-            child.session_id
-            for child in record.children
-            if child.merge is not None and child.merge.status == "ranked"
+            child.session_id for child in record.children if record.outranked(child.session_id)
         )
     others = [
         s

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, completion, ipc, layout, process
 from tests.web import captures, test_web_browser
 
@@ -113,13 +113,11 @@ def seed_family(repo: pathlib.Path, prompt: str) -> pathlib.Path:
                 },
             )
         elif session == stopped:
-            merge = child_dispatch.MergeRecord(
-                status="stopped",
-                branch="agent6/line-endings",
-                commits=2,
-                detail="stopped after the newline check",
+            end = child_records.ChildEnd(
+                "stopped", stopped_by="parent", ref="agent6/line-endings", commits=2
             )
-            child = child.model_copy(update={"merge": merge})
+            merge = child_records.ChildMerge("retained")
+            child = child.model_copy(update={"end": end, "merge": merge})
             append(stopped, {"type": "session.stop", "reason": "steer_abort", "ts": start + 10})
         else:
             append(review, {"type": "session.stop", "reason": "answered", "ts": start + 8})
@@ -244,7 +242,7 @@ def test_read_and_message_a_child_in_place(
     sync_api.expect(row.locator("summary")).to_contain_text("holds task 0002")
     sync_api.expect(held).to_contain_text("2 commits beyond start")
     sync_api.expect(held).to_contain_text("agent6/line-endings")
-    sync_api.expect(held).to_contain_text("stopped after the newline check")
+    sync_api.expect(held).to_contain_text("stopped · stopped by its parent · retained")
     sync_api.expect(reviewer).to_contain_text("reviewer 1")
     sync_api.expect(reviewer).to_contain_text("The quoted comma test covers both fields.")
     sync_api.expect(reviewer).to_contain_text(f"{CHILD}, csv-reader-p2-l1")

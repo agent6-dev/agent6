@@ -10,7 +10,7 @@ import pathlib
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, completion, ipc, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
@@ -717,9 +717,8 @@ def ordinary_parent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
                     session_id="co-p1-l1",
                     number=1,
                     task="audit",
-                    merge=child_dispatch.MergeRecord(
-                        branch="agent6/co-p1-l1", status="merged", sha="b" * 40
-                    ),
+                    end=child_records.ChildEnd("finished", ref="agent6/co-p1-l1", commits=1),
+                    merge=child_records.ChildMerge("merged", sha="b" * 40),
                     usage=child_dispatch.UsageRecord(usd=0.5),
                     settled=True,
                 ),
@@ -727,7 +726,8 @@ def ordinary_parent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
                     session_id="co-p1-l2",
                     number=2,
                     task="audit",
-                    merge=child_dispatch.MergeRecord(branch="agent6/co-p1-l2", status="no_changes"),
+                    end=child_records.ChildEnd("finished"),
+                    merge=child_records.ChildMerge("no_changes"),
                     usage=child_dispatch.UsageRecord(usd=0.25),
                     settled=True,
                 ),
@@ -771,7 +771,10 @@ def child_roster(ordinary_parent: pathlib.Path) -> pathlib.Path:
         sid = f"{group}-l1"
         task = f"check {outcome} case"
         child = child_dispatch.ChildRecord(session_id=sid, number=1, task=task, model="fast")
-        if outcome != "failed":
+        if outcome == "failed":
+            never = child_records.ChildEnd("never_started", error="route unavailable")
+            child = child.model_copy(update={"end": never})
+        else:
             _session(
                 ordinary_parent,
                 sid,
@@ -801,11 +804,13 @@ def child_roster(ordinary_parent: pathlib.Path) -> pathlib.Path:
         elif outcome in ("stopped", "retained"):
             child = child.model_copy(
                 update={
-                    "merge": child_dispatch.MergeRecord(
-                        status="stopped" if outcome == "stopped" else "retained",
-                        branch=f"refs/heads/{outcome}-work",
+                    "end": child_records.ChildEnd(
+                        "stopped" if outcome == "stopped" else "finished",
+                        stopped_by="parent" if outcome == "stopped" else "",
+                        ref=f"refs/heads/{outcome}-work",
                         commits=i,
-                    )
+                    ),
+                    "merge": child_records.ChildMerge("retained"),
                 }
             )
         elif outcome == "panel":
@@ -893,7 +898,7 @@ def test_cli_child_roster_json(
     rows = (obj[0] if surface == "list" else obj)["children"]
     assert len(rows) == 7
     merged, _, live, stopped, held, absent, reviewer = rows
-    assert (merged["status"], merged["outcome"], merged["merged_into_parent"]) == (
+    assert (merged["status"], merged["merge"]["status"], merged["merged_into_parent"]) == (
         "passed",
         "merged",
         "co",
@@ -925,15 +930,15 @@ def test_cli_child_roster_json(
         0.25,
     )
     assert live["elapsed_s"] > 0
-    for row, status, commits in [(stopped, "stopped", 3), (held, "retained", 4)]:
-        assert (row["outcome"], row["imported_ref"], row["commits"]) == (
-            status,
-            f"refs/heads/{status}-work",
-            commits,
-        )
+    for row, state, name, commits in [
+        (stopped, "stopped", "stopped", 3),
+        (held, "finished", "retained", 4),
+    ]:
+        assert (row["end"]["state"], row["merge"]["status"]) == (state, "retained")
+        assert (row["end"]["ref"], row["commits"]) == (f"refs/heads/{name}-work", commits)
     assert (
         not absent["launched"]
-        and absent["status"] == "failed"
+        and absent["status"] == "never started"
         and "route unavailable" in absent["error"]
     )
     assert (reviewer["verdict_order"], reviewer["verdict_summary"]) == (

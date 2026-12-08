@@ -12,7 +12,7 @@ import textual.widgets._footer as footer_widgets
 from textual import pilot as textual_pilot
 from textual import widgets
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, completion, ipc, layout, process
 from agent6.ui import keymap
 from agent6.ui.tui import app, dashboard, menubar, modals
@@ -46,9 +46,9 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         children: list[child_dispatch.ChildRecord] = []
         for number, task in enumerate(tasks, 1):
             sid = f"{group}-l{number}"
-            merge = None
+            end, merge = None, None
             if number == 4:
-                merge = child_dispatch.MergeRecord(status="failed", detail="never started")
+                end = child_records.ChildEnd("never_started", error="git clone failed")
             else:
                 child = layout.SessionLayout(
                     state, sid, layout.EVIDENCE_BUCKET if panel else "runs"
@@ -91,7 +91,8 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
                 else:
                     process.write_worker_pid(child.session_dir, os.getpid())
                 if panel:
-                    merge = child_dispatch.MergeRecord(status="no_changes")
+                    end = child_records.ChildEnd("finished")
+                    merge = child_records.ChildMerge("no_changes")
                     completion.write_completion(
                         child.session_dir,
                         completion.CompletionRecord(
@@ -102,14 +103,21 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
                         ),
                     )
                 elif number > 1:
-                    merge = child_dispatch.MergeRecord(
-                        status="stopped" if number == 2 else "retained",
-                        branch=f"agent6/{sid}",
+                    end = child_records.ChildEnd(
+                        "stopped" if number == 2 else "finished",
+                        stopped_by="parent" if number == 2 else "",
+                        ref=f"agent6/{sid}",
                         commits=number - 1,
                     )
+                    merge = child_records.ChildMerge("retained")
             children.append(
                 child_dispatch.ChildRecord(
-                    session_id=sid, number=number, task=task, model="alternate", merge=merge
+                    session_id=sid,
+                    number=number,
+                    task=task,
+                    model="alternate",
+                    end=end,
+                    merge=merge,
                 )
             )
         child_dispatch.write_record(
@@ -165,9 +173,17 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
             } <= set(live)
             assert any(s.endswith("s") and s[:-1].isdigit() and int(s[:-1]) >= 50 for s in live)
             for sid, words in (
-                ("atlas-p1-l2", ("stopped", "1 commit", "agent6/atlas-p1-l2", "12s")),
+                (
+                    "atlas-p1-l2",
+                    (
+                        "passed · stopped by its parent · retained",
+                        "1 commit",
+                        "agent6/atlas-p1-l2",
+                        "12s",
+                    ),
+                ),
                 ("atlas-p1-l3", ("passed · retained", "2 commits", "agent6/atlas-p1-l3")),
-                ("atlas-p1-l4", ("failed", "not started", "never started", "alternate")),
+                ("atlas-p1-l4", ("never started", "git clone failed", "alternate")),
                 (
                     "atlas-rpanel-l1",
                     ("reviewer 1", "answered · no changes", "B > A", "B checks both flags"),

@@ -10,8 +10,7 @@ function childFacts(c) {
   return [
     [c.holds_task && `holds task ${c.holds_task}`, model, c.current_tool, c.turn != null && `turn ${c.turn}`, c.tokens != null && `${c.tokens.toLocaleString()} tokens`,
      usage, c.elapsed_s != null && `${c.elapsed_s}s elapsed`],
-    [!c.launched && c.status === 'failed' && c.error !== 'never started' && 'never started',
-     c.commits != null && `${c.commits} commit${c.commits === 1 ? '' : 's'} beyond start`, c.imported_ref, c.error],
+    [c.commits != null && `${c.commits} commit${c.commits === 1 ? '' : 's'} beyond start`, c.end?.ref, c.error],
     [c.verdict_order.length && `verdict: ${c.verdict_order.join(', ')}`, c.verdict_summary],
   ].map(line => line.filter(Boolean).join(' · ')).filter(Boolean).join('\n');
 }
@@ -120,7 +119,8 @@ function childrenCard(drawer, readOnly) {
     card.style.display = children.length ? '' : 'none';
     const counts = new Map();
     for (const c of children) {
-      const word = (c.outcome || c.status).replaceAll('_', ' ');
+      // A finished child counts by what its parent did with its work, any other by its status.
+      const word = (c.end?.state === 'finished' && c.merge ? c.merge.status : c.status).replaceAll('_', ' ');
       counts.set(word, (counts.get(word) || 0) + 1);
     }
     const label = 'children: ' + [...counts].map(([word, count]) => `${count} ${word}`).join(', ');

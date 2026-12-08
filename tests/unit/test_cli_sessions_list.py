@@ -558,7 +558,6 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
         group: int,
         number: int,
         status: child_records.MergeStatus,
-        detail: str = "",
         *,
         owner: str = parent,
     ) -> child_dispatch.ChildRecord:
@@ -575,14 +574,14 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
         assert tip is not None
         git("checkout", "-q", base)
         session(session_id, tip, {"group": f"{owner}-p{group}", "number": number, "parent": owner})
-        merge = child_dispatch.MergeRecord(
-            branch=f"agent6/{session_id}",
-            status=status,
+        end = child_records.ChildEnd("finished", ref=f"agent6/{session_id}", commits=1)
+        merge = child_records.ChildMerge(
+            status,
             sha=tip if status == "merged" else "",
-            detail=detail,
+            conflicts=("b.txt",) if status == "conflict" else (),
         )
         return child_dispatch.ChildRecord(
-            session_id=session_id, number=number, task="t", merge=merge
+            session_id=session_id, number=number, task="t", end=end, merge=merge
         )
 
     def dispatch(
@@ -590,7 +589,9 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
         group: int,
         policy: child_records.MergePolicy,
         *children: child_dispatch.ChildRecord,
+        winner: str = "",
     ) -> None:
+        order = tuple(c.session_id for c in children)
         record = child_dispatch.DispatchRecord(
             identity=f"{directory.name}-p{group}",
             source="operator",
@@ -599,25 +600,28 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
             turn=1,
             base=base,
             children=children,
+            ranking=child_dispatch.RankRecord(order=order, winner=winner)
+            if policy == "rank"
+            else None,
             state="complete",
         )
         child_dispatch.write_record(directory, record, now=0.0)
 
     first = child(1, 1, "merged")
-    ranked_out = child(1, 2, "ranked", "2 of 2")
-    conflicted = child(2, 1, "conflict", "b.txt")
+    ranked_out = child(1, 2, "retained")
+    conflicted = child(2, 1, "conflict")
     # The run's chain holds the first-ranked attempt's commit, as a fast-forward merge leaves it.
     assert first.merge is not None
     git("update-ref", git_read.chain_ref_for(parent), first.merge.sha)
     git("branch", f"agent6/{parent}", first.merge.sha)
     run = session(parent, first.merge.sha, None)
-    dispatch(run, 1, "rank", first, ranked_out)
+    dispatch(run, 1, "rank", first, ranked_out, winner=first.session_id)
     dispatch(run, 2, "merge", conflicted)
 
     same = f"unmerged runs that changed some of the same paths: {conflicted.session_id} (b.txt)"
     if sibling == "unrelated_rank":
         other = session("other-run-AAAAAA", base, None)
-        alternative = child(1, 2, "ranked", "2 of 2", owner=other.name)
+        alternative = child(1, 2, "retained", owner=other.name)
         dispatch(other, 1, "rank", alternative)
         note = merge_plan.same_paths_note(repo, run)
         assert f"{alternative.session_id} (b.txt)" in note

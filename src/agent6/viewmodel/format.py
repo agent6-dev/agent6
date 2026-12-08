@@ -486,6 +486,7 @@ STATUS_LEVEL: dict[str, StatusLevel] = {
     "stopped": "warn",
     "stale": "error",
     "failed": "error",
+    "never started": "error",
     "unreadable": "error",
     "passed": "ok",
     "answered": "ok",
