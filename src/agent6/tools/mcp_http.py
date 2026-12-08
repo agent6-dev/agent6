@@ -200,22 +200,24 @@ class HttpTransport:
 
         Raises:
             MCPSessionExpiredError: The server answered the session id with 404.
-            MCPHttpError: The server is unreachable, answered outside 2xx, sent a body that is
-                compressed, too large, too slow or not JSON-RPC, or reached the deadline with
-                requests of its own.
+            MCPHttpError: The server is unreachable, answered outside 2xx or after `timeout_s`,
+                or sent a body that is compressed, too large, too slow or not JSON-RPC.
         """
         deadline = time.monotonic() + timeout_s
+        late = MCPHttpError(f"server {self.name!r} did not answer within {timeout_s:g}s")
         with contextlib.closing(
-            self._messages(payload, protocol_version, marks, timeout_s=timeout_s)
+            self._messages(payload, protocol_version, marks, deadline=deadline, timeout_s=timeout_s)
         ) as messages:
             for message in messages:
-                if "method" not in message:
-                    return message
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    raise MCPHttpError(f"server {self.name!r} did not answer within {timeout_s:g}s")
+                    raise late
+                if "method" not in message:
+                    return message
                 if on_message is not None:
                     on_message(message, left)
+        if time.monotonic() > deadline:
+            raise late
         return None
 
     def _messages(
@@ -224,6 +226,7 @@ class HttpTransport:
         version: str,
         marks: tuple[mcp_headers.Param, ...],
         *,
+        deadline: float,
         timeout_s: float,
     ) -> Generator[dict[str, Any]]:
         """POST one message and yield each message of the answer as it arrives.
@@ -232,7 +235,8 @@ class HttpTransport:
             payload: The JSON-RPC message.
             version: The revision for this request.
             marks: The tool's header annotations.
-            timeout_s: The total deadline for the request and its body.
+            deadline: The `time.monotonic()` reading the headers and the body must arrive by.
+            timeout_s: The seconds from the request to `deadline`, for httpx and the errors.
 
         Yields:
             Each JSON-RPC message, in order.
@@ -267,7 +271,7 @@ class HttpTransport:
                 chunks = http_body.iter_capped(
                     response,
                     cap=MAX_BODY_BYTES,
-                    deadline=time.monotonic() + timeout_s,
+                    deadline=deadline,
                     timeout_s=timeout_s,
                 )
                 if not 200 <= response.status_code < 300:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http import server
 from typing import Any, override
 
@@ -533,6 +534,40 @@ def test_a_string_id_is_not_shown(monkeypatch: pytest.MonkeyPatch, token: str) -
     assert str(caught.value) == (
         "server 's' answered tools/call with a response whose id is a string, not to 1"
     )
+
+
+@pytest.mark.parametrize("sse", [False, True])
+def test_a_body_that_ends_after_the_deadline_fails_the_call(sse: bool) -> None:
+    """Headers at 0.6 s and the body at 1.25 s fail a 1 s call: one deadline covers both."""
+
+    class Handler(server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            time.sleep(0.6)
+            message = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}).encode()
+            body = b"data: " + message + b"\n\n" if sse else message
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream" if sse else "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.flush()
+            time.sleep(0.65)
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    transport = tools_mcp_http.HttpTransport(
+        name="s", url=f"http://127.0.0.1:{httpd.server_port}/mcp"
+    )
+    try:
+        with pytest.raises(tools_mcp_http.MCPHttpError, match="after 1s"):
+            transport.send({"jsonrpc": "2.0", "id": 1, "method": "tools/call"}, timeout_s=1.0)
+    finally:
+        httpd.shutdown()
 
 
 def test_a_server_request_is_not_taken_as_a_response() -> None:
