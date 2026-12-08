@@ -126,3 +126,21 @@ The old target was not drawn in these four replicates; all four workers still fo
 Every request carried the clip line and stayed within the 4,096-character limit.
 The index stayed byte-identical across turns of each run, including after the target was opened.
 This meets the no-harm rule for this lookup, not a claim that the new order is better for other stores or tasks.
+
+### Two other stores
+
+Two generated stores, the same three arms and four `chatgpt/gpt-6.1-terra` runs at `medium` per arm and store, with commands denied (`sandbox.run_commands = "deny"`).
+`proj` holds 160 facts named `<service>-<setting>`; `opaque` holds 400 facts named `note-NNNN` in shuffled order, so a name says nothing about its fact.
+The question asks for one service's region, which only the target's body holds; both targets sort after the part a name-sorted index shows.
+All 24 runs answered right.
+On `proj` every run took 3 turns and one `read_file` call: a worker that did not see the target opened it by its guessable name.
+
+| `opaque` arm | Target in index | Turns, median (range) | `read_file` calls, median (range) |
+| --- | --- | --- | --- |
+| A | 0/4 | 9.5 (9..10) | 325 (295..326) |
+| B | 4/4 | 3 (3..3) | 1 (1..1) |
+| C | 0/4 | 10.5 (9..11) | 325.5 (325..326) |
+
+On `opaque`, a worker that did not see the target listed the store and read files in batches until it found it.
+The draw never picked the old target; it has room for about 19 of the roughly 340 facts outside the recent slice.
+The current order meets the no-harm rule on both stores; with the target recent, it saved about 7 turns and 324 `read_file` calls on `opaque`.
