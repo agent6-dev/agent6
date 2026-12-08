@@ -2,6 +2,12 @@
 
 `agent6 web` serves a browser front-end for driving agent6 from a desktop or a phone: start and watch runs, steer them, answer their prompts, run state machines, and browse the repository's commits and files.
 
+<video controls muted loop playsinline preload="metadata" class="no-lightbox"
+       poster="/screenshots/out/web-shot.png">
+  <source src="/screenshots/out/hero-web.webm" type="video/webm">
+  <a href="/screenshots/out/hero-web.webm">Watch the browser demo</a>.
+</video>
+
 <video controls muted loop playsinline preload="metadata" class="no-lightbox">
   <source src="/screenshots/out/web-desktop.webm" type="video/webm">
 </video>

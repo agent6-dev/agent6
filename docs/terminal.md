@@ -5,6 +5,12 @@ This page shows it screen by screen; the plain CLI is on [Command line](cli.md).
 Every image is from a recorded run; click to enlarge.
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
+       poster="/screenshots/out/02-run-dashboard.png">
+  <source src="/screenshots/out/hero-tui.webm" type="video/webm">
+  <a href="/screenshots/out/hero-tui.webm">Watch the terminal demo</a>.
+</video>
+
+<video controls muted loop playsinline preload="metadata" class="no-lightbox"
        poster="/screenshots/out/01-hub.png">
   <source src="/screenshots/out/tour.webm" type="video/webm">
 </video>
