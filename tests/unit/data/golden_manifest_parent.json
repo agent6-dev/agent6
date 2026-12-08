@@ -9,6 +9,7 @@
   "base_sha": "",
   "base_branch": "",
   "review_base_tree": "",
+  "review_refs": [],
   "run_branch": null,
   "git_control": "agent6",
   "models": {

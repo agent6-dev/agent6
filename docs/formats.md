@@ -2469,6 +2469,7 @@ Source: `sessions.manifest.SessionManifest`.
 - `base_sha` (`str`): The commit the run's unmerged work starts from: where it started, or the commit a resume continued from after its work merged.
 - `base_branch` (`str`): The branch that commit was on.
 - `review_base_tree` (`str`): The base tree of a `/review` session, whose AGENTS.md binds it.
+- `review_refs` (`tuple[tuple[str, str], ...]`): The refs a `/review` session's range names, with the object each pointed at; a clone made for the session or its fork sets them.
 - `run_branch` (`str | None`): The run's own branch, or None.
 - `git_control` (`str`): `[git].control` at start; a `model` run has no per-turn chain or branch. The git surfaces refuse through `model_git_refusal`.
 - `models` (`ModelsBrief`): The models the run resolved.

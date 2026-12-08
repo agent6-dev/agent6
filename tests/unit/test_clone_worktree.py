@@ -316,6 +316,18 @@ def test_a_marker_the_repository_does_not_confirm_names_no_repository(
     assert paths.state_dir(stranger) != paths.state_dir(repo)
 
 
+def _feature_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """A clean repository on `main`, with a branch `feature` one commit ahead."""
+    repo = _repo(tmp_path, monkeypatch)
+    _git(repo, "checkout", "-q", "--", "a.py")
+    _git(repo, "switch", "-qc", "feature")
+    (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
+    _git(repo, "add", "b.py")
+    _git(repo, "commit", "-qm", "feature")
+    _git(repo, "switch", "-q", "main")
+    return repo
+
+
 class _Answers:
     """Answer an ask at once, as a review that reads nothing more."""
 
@@ -339,13 +351,7 @@ def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
 
     The worker's `git diff main...feature` exited 128 there.
     """
-    repo = _repo(tmp_path, monkeypatch)
-    _git(repo, "checkout", "-q", "--", "a.py")
-    _git(repo, "switch", "-qc", "feature")
-    (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
-    _git(repo, "add", "b.py")
-    _git(repo, "commit", "-qm", "feature")
-    _git(repo, "switch", "-q", "main")
+    repo = _feature_repo(tmp_path, monkeypatch)
 
     def factory(*_a: object, **_k: object) -> _Answers:
         return _Answers()
@@ -360,3 +366,17 @@ def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
     for name in ("main", "feature"):
         assert _git(clone, "rev-parse", name) == _git(repo, "rev-parse", name)
     assert "y = 1" in _git(clone, "diff", "main...feature")
+
+
+def test_a_fork_of_a_review_in_a_clone_sets_the_names_its_range_gives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork's clone held only `origin/feature`, so the review it continues could not diff."""
+    repo = _feature_repo(tmp_path, monkeypatch)
+    _script(monkeypatch)
+    assert entry.cli_main(["run", "--session-id", "rv-SRC001", "/review main...feature"]) == 0
+    assert entry.cli_main(["fork", "--no-run", "--session-id", "rv-FRK001", "rv-SRC001"]) == 0
+
+    clone = _manifest(repo, "rv-FRK001").worktree
+    assert clone is not None and fork_worktrees.is_clone(clone)
+    assert _git(clone, "rev-parse", "feature") == _git(repo, "rev-parse", "feature")

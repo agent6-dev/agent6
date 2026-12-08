@@ -214,6 +214,7 @@ class _ForkPlan:
             inferred or adopted gate has no config to derive from.
         budget: The caps the source's `--max-*` flags set, inherited as a resume replays them.
         worktree_git_dir: The source's recorded git grant for a fork that keeps its checkout.
+        review_refs: The refs the source review's range names, which the fork's clone sets.
     """
 
     src: layout.SessionLayout
@@ -236,6 +237,7 @@ class _ForkPlan:
     gate: sessions_manifest.GateStamp
     budget: sessions_manifest.BudgetStamp
     worktree_git_dir: pathlib.Path | None
+    review_refs: tuple[tuple[str, str], ...]
 
 
 def _plan_fork(
@@ -377,6 +379,7 @@ def _plan_fork(
         gate=sm.harness.gate,
         budget=sm.budget,
         worktree_git_dir=sm.worktree_git_dir,
+        review_refs=sm.review_refs,
     )
 
 
@@ -456,7 +459,7 @@ def create_fork(
         try:
             path = worktrees.place(plan.cfg, cwd, plan.dst.session_id)
             checkout = fork_worktrees.add_session_worktree(
-                cwd, path, plan.forked_from_sha, plan.cfg.git.worktree.kind
+                cwd, path, plan.forked_from_sha, plan.cfg.git.worktree.kind, refs=plan.review_refs
             )
         except (errors.OperatorError, errors.GitError, OSError) as exc:
             if isinstance(exc, errors.OperatorError):
@@ -558,6 +561,7 @@ def _materialize_fork(
         worktree=checkout.worktree if checkout is not None else None,
         worktree_git_dir=checkout.git_dir if checkout is not None else plan.worktree_git_dir,
         worktree_set_up=checkout.set_up if checkout is not None else False,
+        review_refs=plan.review_refs,
     )
 
     # Additive ref writes only, never a checkout; plan and ask sessions own no refs.
