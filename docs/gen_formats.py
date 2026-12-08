@@ -634,6 +634,11 @@ def _nested_record(annotation: Any) -> tuple[type[Any] | None, str]:
 def _record_kind(annotation: Any) -> str:
     if typing.get_origin(annotation) is typing.Literal:
         return _type_text(annotation)
+    members = typing.get_args(annotation)
+    if members and all(typing.get_origin(member) is typing.Literal for member in members):
+        # A union of literals reads as the one literal it equals.
+        values = [value for member in members for value in typing.get_args(member)]
+        return f"Literal[{', '.join(map(repr, values))}]"
     text = _type_text(annotation)
     base = text.replace(" | None", "")
     if " | " in base:

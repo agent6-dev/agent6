@@ -368,7 +368,7 @@ class CompactSummarizeDone(Event):
     )
 
 
-ColdStartAction = Literal[kinds.ColdStart, "endpoint", "summary_failed"]  # pyrefly: ignore[invalid-literal]
+ColdStartAction = kinds.ColdStart | Literal["endpoint", "summary_failed"]
 
 
 class CompactColdStart(Event):
