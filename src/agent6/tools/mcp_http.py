@@ -239,6 +239,10 @@ class HttpTransport:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
             raise
+        except httpx2.ReadTimeout:
+            # The server took the connection and then went silent: it was reached.
+            message = f"server {self.name!r} did not answer within {timeout_s:g}s"
+            raise MCPHttpError(message) from None
         except Exception as exc:
             # Broad: httpx2.InvalidURL is no HTTPError. The type only: the text can quote a header.
             raise MCPHttpError(f"server {self.name!r} unreachable ({type(exc).__name__})") from None

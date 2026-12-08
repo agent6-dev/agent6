@@ -574,3 +574,32 @@ def test_a_body_nested_too_deep_to_parse_reads_as_invalid_json() -> None:
             )
     finally:
         httpd.shutdown()
+
+
+def test_a_server_that_answers_nothing_reads_as_silent_not_unreachable() -> None:
+    """A server that takes the request and then sends nothing did not answer in time.
+
+    The read timeout was reported as "unreachable (ReadTimeout)", though the server took the
+    connection and the request.
+    """
+    release = threading.Event()
+
+    class _Silent(server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            release.wait(10)
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), _Silent)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(tools_mcp_http.MCPHttpError, match=r"did not answer within 0\.5s"):
+            tools_mcp_http.HttpTransport(
+                name="s", url=f"http://127.0.0.1:{httpd.server_port}/mcp"
+            ).send({"jsonrpc": "2.0", "id": 1}, timeout_s=0.5)
+    finally:
+        release.set()
+        httpd.shutdown()
