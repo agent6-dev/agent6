@@ -25,8 +25,9 @@ def _paint_run_body() -> str:
 def test_paint_run_reads_no_free_id() -> None:
     body = _paint_run_body()
     # A bare `id` token: not a property, not `_id`, not a key, not the string 'id'.
-    free = [m.group(0) for m in re.finditer(r"(?<![.\w'\"])id(?![\w:'\"])", body)]
-    assert free == [], f"paintRun references a free `id` {len(free)} time(s)"
+    bare = [m.start() for m in re.finditer(r"(?<![.\w'\"])id(?![\w:'\"])", body)]
+    declared = body.find("const id = s.session_id || cards._id")
+    assert not bare or 0 <= declared < bare[0], "paintRun reads an `id` it does not declare"
 
 
 def test_the_commit_picker_fetches_with_the_cards_own_id() -> None:
@@ -204,9 +205,11 @@ def test_a_submitted_prompt_disables_its_controls_until_repaint() -> None:
     A failed POST restores the controls.
     """
     assert "async function postPrompt(" in page.CLIENT_JS
-    start = page.CLIENT_JS.index("function paintPrompts(")
+    # The question box posts an answer, and the approval box below it posts a decision.
+    start = page.CLIENT_JS.index("function questionBox(")
     body = page.CLIENT_JS[start : page.CLIENT_JS.index("function paintDetails(", start)]
-    assert body.count("postPrompt(box, base +") == 2
+    assert body.count("postPrompt(box, base + '/answer'") == 1
+    assert body.count("postPrompt(box, base + '/approve'") == 1
     helper = page.CLIENT_JS[page.CLIENT_JS.index("function setPromptBusy(") : start]
     assert "querySelectorAll('button,input')" in helper
     assert "disabled = busy" in helper
