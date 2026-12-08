@@ -223,28 +223,31 @@ BLANK_ENV = "AGENT6_GIT_BLANK"
 _FILTER_FAILED_RE = re.compile(r": (?:clean filter '(.*)'|smudge filter (.*)) failed$", re.M)
 
 
-def blanked_filter_note(argv: Sequence[str], stderr: str) -> str:
+def blanked_filter_note(argv: Sequence[str], stderr: str, cwd: pathlib.Path) -> str:
     """Return the cause and the remedies when a required filter agent6 blanked failed a call.
 
     Args:
         argv: The call's full argv, its driver overrides among them.
         stderr: git's diagnostic.
+        cwd: The repository the call ran in.
 
     Returns:
         The note, or "" when no filter failed or the call ran the one that did as defined.
     """
     for match in _FILTER_FAILED_RE.finditer(stderr):
-        if note := required_filter_note(argv, match[1] if match[1] is not None else match[2]):
+        name = match[1] if match[1] is not None else match[2]
+        if note := required_filter_note(argv, name, cwd):
             return note
     return ""
 
 
-def required_filter_note(argv: Sequence[str], name: str) -> str:
+def required_filter_note(argv: Sequence[str], name: str, cwd: pathlib.Path) -> str:
     """Return the cause and the remedies for a required filter a call blanks.
 
     Args:
         argv: The call's argv, or the hardening flags, its driver overrides among them.
         name: The filter's name.
+        cwd: The repository, whose config files the remedy names.
 
     Returns:
         The note, or "" when the call runs the filter as defined.
@@ -253,19 +256,57 @@ def required_filter_note(argv: Sequence[str], name: str) -> str:
         return ""
     # The repository chose the name: one line, its escapes shown, at most a preview long.
     shown = terminal.line_preview(terminal.printable_name(name))
-    # A name changed for display names no section, so it gets no command.
-    remove = (
-        f"repository's: git config --remove-section {shlex.quote(f'filter.{name}')}"
-        if shown == name
-        else "repository's config."
-    )
+    places = [
+        # `--local` and `--worktree` reach only a scope's own file, and a name changed for
+        # display names no section: those get the file.
+        f"git config --{scope} --remove-section {shlex.quote(f'filter.{name}')}"
+        if shown == name and own and scope in ("local", "worktree")
+        else f"the section in {terminal.line_preview(terminal.printable_name(file))}"
+        for scope, file, own in _filter_files(cwd, name)
+    ]
     return (
         f"filter '{shown}' is marked required, and agent6 runs no filter command a"
         " repository's own git config defines (git.run_repo_drivers = false). Trust"
         " this repository's drivers with `agent6 config set --repo"
         f" git.run_repo_drivers true`, or define filter '{shown}' in your global git"
-        f" config and remove it from the {remove}"
+        " config and remove it from the repository's config"
+        + (f": {'; '.join(places)}" if places else ".")
     )
+
+
+def _filter_files(cwd: pathlib.Path, name: str) -> list[tuple[str, str, bool]]:
+    """Return each scope and file of the repository's config that defines a filter.
+
+    The listing `hardening` reads, with each key's file; read again without includes, it
+    leaves out the keys an `[include]` brings in.
+
+    Args:
+        cwd: The repository.
+        name: The filter's name.
+
+    Returns:
+        The scope, the file as git names it, and whether it is the scope's own file; empty
+        when git cannot list them.
+    """
+    listed: dict[str, set[tuple[str, str]]] = {}
+    for includes in ("--includes", "--no-includes"):
+        args = ("--show-scope", "--show-origin", includes, "-z", "--name-only")
+        try:
+            unlisted = "git could not list the repository's config"
+            proc = _query(cwd, unlisted, "config", *args, "--get-regexp", _REPO_KEY_RE)
+        except errors.GitError:
+            # The note goes out without the files: the call's own error is the one to raise.
+            return []
+        fields = proc.stdout.split("\0") if proc.returncode == 0 else []
+        listed[includes] = {
+            (scope, origin.removeprefix("file:"))
+            for scope, origin, key in zip(fields[::3], fields[1::3], fields[2::3], strict=False)
+            if scope not in ("global", "system")
+            and key.startswith("filter.")
+            and key[len("filter.") : key.rindex(".")] == name
+        }
+    own = listed["--no-includes"]
+    return sorted((scope, file, (scope, file) in own) for scope, file in listed["--includes"])
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

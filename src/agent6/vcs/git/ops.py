@@ -520,7 +520,7 @@ def _check_required_filters(
             if name in checked:
                 continue
             checked.add(name)
-            if not (note := git_policy.required_filter_note(flags, name)):
+            if not (note := git_policy.required_filter_note(flags, name, path)):
                 continue
             required = git_command.run(
                 path, "config", "--type=bool", "--get", f"filter.{name}.required", check=False
@@ -1191,7 +1191,9 @@ def _merge_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | No
         notes = tuple(line.strip() for line in rest if line.startswith("CONFLICT"))
         return MergedTree(lines[0].strip(), True, tuple(paths), notes)
     if res.returncode != 0 or not lines:
-        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
+        error = git_command.failure(
+            args, res.returncode, res.stdout, res.stderr, argv=res.argv, cwd=path
+        )
         raise error
     return MergedTree(lines[0].strip(), False)
 

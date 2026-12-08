@@ -186,7 +186,7 @@ def is_ignored(path: pathlib.Path, name: str) -> bool:
     result = git_command.run(path, *args, check=False)
     if result.returncode not in (0, 1):
         error = git_command.failure(
-            args, result.returncode, result.stdout, result.stderr, argv=result.argv
+            args, result.returncode, result.stdout, result.stderr, argv=result.argv, cwd=path
         )
         raise error
     return result.ok
@@ -264,6 +264,7 @@ def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tupl
             stdout.decode(errors="replace"),
             stderr.decode(errors="replace"),
             argv=argv,
+            cwd=path,
         )
         raise error
     fields = os.fsdecode(stdout).split("\0")
@@ -358,7 +359,9 @@ def head_commit(path: pathlib.Path) -> tuple[str, str]:
     res = git_command.run(path, *args, check=False)
     # `--verify --quiet` exits 1, silently, when HEAD names no commit or one git cannot read.
     if res.returncode not in (0, 1):
-        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
+        error = git_command.failure(
+            args, res.returncode, res.stdout, res.stderr, argv=res.argv, cwd=path
+        )
         raise error
     if res.ok:
         return res.stdout.strip(), branch
@@ -371,7 +374,7 @@ def head_commit(path: pathlib.Path) -> tuple[str, str]:
         errors.GitError(f"HEAD names {named.stdout.strip()}, which git cannot read as a commit")
         if named.ok
         else git_command.failure(
-            unpeeled, named.returncode, named.stdout, named.stderr, argv=named.argv
+            unpeeled, named.returncode, named.stdout, named.stderr, argv=named.argv, cwd=path
         )
     )
     raise error
@@ -773,6 +776,7 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
             stdout.decode(errors="replace"),
             stderr.decode(errors="replace"),
             argv=argv,
+            cwd=path,
         )
         raise error
     ignored = {name.removeprefix("./") for name in os.fsdecode(stdout).split("\0")}
@@ -976,7 +980,7 @@ def add_to_index(
     )
     if not done:
         error = git_command.failure(
-            args, added.returncode, added.stdout, added.stderr, argv=added.argv
+            args, added.returncode, added.stdout, added.stderr, argv=added.argv, cwd=path
         )
         raise error
     recorded = [rel for rel in links if not excluded(rel, exclude)]
@@ -1076,7 +1080,9 @@ def worktree_matches(path: pathlib.Path, ref: str, paths: Collection[str]) -> bo
     res = git_command.run(path, *args, check=False)
     # `diff --quiet` exits 1 when the contents differ.
     if res.returncode not in (0, 1):
-        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
+        error = git_command.failure(
+            args, res.returncode, res.stdout, res.stderr, argv=res.argv, cwd=path
+        )
         raise error
     return res.returncode == 0
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shlex
 import subprocess
 from collections.abc import Iterator
 from unittest import mock
@@ -75,7 +76,7 @@ def test_a_failed_required_filter_names_its_cause_and_the_remedies(
         assert "filter 'x' is marked required" in said
         assert "git.run_repo_drivers = false" in said
         assert "agent6 config set --repo git.run_repo_drivers true" in said
-        assert "git config --remove-section filter.x" in said
+        assert "git config --local --remove-section filter.x" in said
     assert "clean filter 'x' failed" in str(caught.value)
 
 
@@ -133,15 +134,62 @@ def test_a_filter_name_reaches_the_refusal_escaped(tmp_path: pathlib.Path) -> No
 
 
 @pytest.mark.parametrize("name", [_ESCAPING_NAME, "f" * 4000], ids=["escape", "long"])
-def test_a_filter_name_the_note_had_to_change_gets_no_command(name: str) -> None:
-    """A name escaped or cut for display names no section, so no command is printed."""
+def test_a_filter_name_the_note_had_to_change_gets_no_command(
+    tmp_path: pathlib.Path, name: str
+) -> None:
+    """A name escaped or cut for display names no section, so the note names the file."""
+    _git(tmp_path, "init", "-q")
+    with (tmp_path / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write(f'[filter "{name}"]\n\tclean = cat\n')
     blank = (f"--config-env=filter.{name}.clean={git_policy.BLANK_ENV}",)
-    note = git_policy.required_filter_note(blank, name)
+    note = git_policy.required_filter_note(blank, name, tmp_path)
     assert note.isprintable()
     assert name not in note
     assert len(note) < 600
-    assert note.endswith("in your global git config and remove it from the repository's config.")
+    assert note.endswith("remove it from the repository's config: the section in .git/config")
     assert "--remove-section" not in note
+
+
+def _required_x(root: pathlib.Path, *where: str) -> pathlib.Path:
+    """Return a repository whose config marks filter `x` required with `git config *where`."""
+    root.mkdir()
+    _git(root, "init", "-q")
+    (root / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    (root / "f.txt").write_text("a\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    _git(root, "config", "extensions.worktreeConfig", "true")
+    for key, value in (("clean", "cat"), ("smudge", "cat"), ("required", "true")):
+        _git(root, "config", *where, f"filter.x.{key}", value)
+    (root / "f.txt").write_text("b\n", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("scope", ["local", "worktree"])
+def test_the_printed_command_removes_the_filter_where_it_is_defined(
+    tmp_path: pathlib.Path, scope: str
+) -> None:
+    """The command edited `.git/config`: a filter in `config.worktree` stayed, and reads failed."""
+    root = _required_x(tmp_path / "r", f"--{scope}")
+    with pytest.raises(errors.GitError) as caught:
+        git_history.worktree_files(root, "HEAD")
+    command = caught.value.safe_message.rsplit("repository's config: ", 1)[1]
+    assert command == f"git config --{scope} --remove-section filter.x"
+    subprocess.run(shlex.split(command), cwd=root, check=True)
+    assert [f.path for f in git_history.worktree_files(root, "HEAD")] == ["f.txt"]
+
+
+def test_a_filter_in_an_included_file_gets_that_file_and_no_command(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A filter from an `[include]` got a `--remove-section` that answers "no such section"."""
+    root = _required_x(tmp_path / "r", "--file", str(tmp_path / "r" / ".git" / "x.cfg"))
+    _git(root, "config", "include.path", "x.cfg")
+    with pytest.raises(errors.GitError) as caught:
+        git_history.worktree_files(root, "HEAD")
+    said = caught.value.safe_message
+    assert said.endswith("remove it from the repository's config: the section in .git/x.cfg")
+    assert "--remove-section" not in said
 
 
 def test_each_remedy_the_note_names_lets_the_read_run(

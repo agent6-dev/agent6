@@ -643,7 +643,12 @@ def _patch(
     argv, rc, out, err = git_command.spawn(path, args, git_read.LITERAL_PATHSPECS, None)
     if rc not in ok:
         error = git_command.failure(
-            args, rc, out.decode(errors="replace"), err.decode(errors="replace"), argv=argv
+            args,
+            rc,
+            out.decode(errors="replace"),
+            err.decode(errors="replace"),
+            argv=argv,
+            cwd=path,
         )
         raise error
     if max_bytes is None or len(out) <= max_bytes:

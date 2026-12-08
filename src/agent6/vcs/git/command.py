@@ -133,7 +133,13 @@ def spawn(
 
 
 def failure(
-    args: tuple[str, ...], returncode: int, stdout: str, stderr: str, *, argv: Sequence[str]
+    args: tuple[str, ...],
+    returncode: int,
+    stdout: str,
+    stderr: str,
+    *,
+    argv: Sequence[str],
+    cwd: pathlib.Path,
 ) -> errors.GitError:
     """Return a Git failure with its diagnostic and an output-free review reason.
 
@@ -146,6 +152,7 @@ def failure(
         stdout: The command's stdout.
         stderr: The command's stderr.
         argv: The full argv the command ran with, its overrides among them.
+        cwd: The repository the command ran in.
 
     Returns:
         The full diagnostic and a safe reason naming only the command and exit status.
@@ -159,7 +166,7 @@ def failure(
         detail = stderr_msg or stdout_msg or f"exit {returncode}"
     note = git_policy.unsupported_note()
     lead = f"{note}\n" if note else ""
-    cause = git_policy.blanked_filter_note(argv, stderr)
+    cause = git_policy.blanked_filter_note(argv, stderr, cwd)
     tail = f"\n{cause}" if cause else ""
     return errors.GitError(
         f"{lead}git {' '.join(args)} failed: {detail}{tail}",
@@ -208,7 +215,9 @@ def run(
         duration_s=0.0,
     )
     if check and not result.ok:
-        error = failure(args, returncode, result.stdout, result.stderr, argv=full_argv)
+        error = failure(
+            args, returncode, result.stdout, result.stderr, argv=full_argv, cwd=repo or cwd
+        )
         raise error
     return result
 
@@ -247,6 +256,7 @@ def nul_fields(
             out.decode(errors="replace"),
             err.decode(errors="replace"),
             argv=full_argv,
+            cwd=cwd,
         )
         raise error
     return os.fsdecode(out).split("\0")
