@@ -154,10 +154,11 @@ def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> No
     recurses in Python, ended the run with RecursionError before the first model call.
     """
     bound = 64  # the documented bound
+    # 90 objects plus the listing's 4 levels stay under `json_input.MAX_DEPTH`.
     tools = [
         {"name": "at_bound", "inputSchema": _nested_schema(bound)},
         {"name": "past_bound", "inputSchema": _nested_schema(bound + 1)},
-        {"name": "deep", "inputSchema": _nested_schema(2000)},
+        {"name": "deep", "inputSchema": _nested_schema(90)},
     ]
     mgr = _start(tools)
     try:
@@ -169,6 +170,30 @@ def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> No
     assert offered == ["at_bound"]
     reason = f"its input schema nests more than {bound} levels deep"
     assert skipped == [("past_bound", reason), ("deep", reason)]
+
+
+def test_a_listing_nested_past_max_depth_is_dropped_and_the_server_fails_to_start() -> None:
+    """A schema 2,000 objects deep makes the listing line malformed JSON, which the reader drops.
+
+    The listing parsed, and the provider request's transcript copy, which recurses in Python,
+    ended the run with RecursionError before the first model call.
+    """
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(
+            sys.executable,
+            "-c",
+            _server_script([{"name": "deep", "inputSchema": _nested_schema(2000)}]),
+        ),
+        startup_timeout_s=1.0,
+        call_timeout_s=1.0,
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        assert [f.error for f in mgr.failures] == ["server 's' timed out after 1.0s on tools/list"]
+        assert mgr.descriptors() == ()
+    finally:
+        mgr.close()
 
 
 def test_a_tool_whose_schema_is_no_object_schema_is_not_offered() -> None:
