@@ -295,6 +295,8 @@ def run_argv_in_jail(
 def _refused_connections(ctx: dispatch.ToolContext, access: JailAccess) -> tuple[str, ...]:
     """Take what the proxy refused, ask once about each unlisted host, and return the lines.
 
+    After the operator's immediate stop nothing is asked: a prompt would hold the stop.
+
     Args:
         ctx: The operator gate and the run's `[sandbox]` table.
         access: The command session whose proxy noted the refusals.
@@ -303,6 +305,10 @@ def _refused_connections(ctx: dispatch.ToolContext, access: JailAccess) -> tuple
         The result's `network` lines.
     """
     taken = access.noted.take()
+    if ctx.operator_wants_out_now():
+        return host_gate.lines(
+            taken, dict.fromkeys(taken.unlisted_hosts(), host_gate.Verdict(allowed=False))
+        )
     verdicts = {
         host: host_gate.check(
             host,

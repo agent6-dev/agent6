@@ -252,6 +252,30 @@ def test_the_tool_result_row_carries_the_lines(
     assert row["network"] == list(got.network) == [line]
 
 
+@pytest.mark.parametrize(
+    ("now", "asked", "line"),
+    [
+        (True, 0, "refused pypi.org:443: not in sandbox.hosts; not approved."),
+        (False, 1, _allowed("pypi.org")),
+    ],
+)
+def test_an_immediate_stop_skips_the_ask(
+    tmp_path: pathlib.Path,
+    command: Callable[..., results.ExecResult | results.MetricResult],
+    now: bool,
+    asked: int,
+    line: str,
+) -> None:
+    """A stop marked `now` asks nothing and records nothing; a stop after the turn still asks."""
+    session_dir = tmp_path / "run"
+    assert ipc.request_stop(session_dir, now=now)
+    operator = _Operator("session")
+    got = command(_unlisted("pypi.org"), approver=operator)
+    assert len(operator.asked) == asked
+    assert got.network == (line,)
+    assert ipc.standing_answer(session_dir, "host.pypi.org") == ("" if now else "session")
+
+
 def test_the_count_line_follows_the_cap() -> None:
     taken = host_gate.Taken(seen=(proxy.Refusal("a.test", 80, "port 80 is not served"),), more=3)
     assert host_gate.lines(taken, {}) == (

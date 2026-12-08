@@ -585,6 +585,7 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
     - Under `ask`, once the command returns, its handler asks about each host refused since the previous result, on the loop's thread, through the gate `fetch` uses (`tools/host_gate.py`): `Allow host: <host>, wanted inside this run's sandbox`.
       It offers "allow host", "deny", "deny host" and "deny unlisted"; the connection is refused already, so it offers no one-call allow.
       After an allow, the result tells the model to run the command again.
+      After the operator's immediate stop it asks nothing, and each such host reads not approved.
 - A client sends the request head within 8 KiB and 10 s, and the TLS hello within 64 KiB and 10 s; a dial gives up after 10 s; 64 connections are served at once.
 - A command finds `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` set to `http://127.0.0.1:3128`, `NO_PROXY` and `no_proxy` set to `127.0.0.1,localhost,::1`, `NODE_USE_ENV_PROXY=1`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) read-only.
   No resolver file is bound.
