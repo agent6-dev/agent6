@@ -19,6 +19,7 @@ import sys
 import textwrap
 import threading
 import time
+from typing import Any
 
 import pytest
 
@@ -33,7 +34,7 @@ def _fake_server_argv(
     bad_tool: bool = False,
     newline_tool: bool = False,
     single_tool: bool = False,
-    sleep_on: str = "",
+    block_on: str = "",
 ) -> tuple[str, ...]:
     """Return argv that runs a tiny Python MCP server inline.
 
@@ -46,17 +47,17 @@ def _fake_server_argv(
     * ``hang=True``: never responds (forces client timeout).
     * ``crash_after_init=True``: exits 0 right after handshake.
     * ``single_tool=True``: advertises ``echo`` alone.
-    * ``sleep_on=TEXT``: a ``tools/call`` with that text sleeps 3s before answering.
+    * ``block_on=TEXT``: the server stops answering at that ``tools/call``.
     """
     script = textwrap.dedent(
         f"""
-        import json, sys, time
+        import json, signal, sys
         HANG = {hang!r}
         CRASH = {crash_after_init!r}
         BAD_TOOL = {bad_tool!r}
         NEWLINE_TOOL = {newline_tool!r}
         SINGLE_TOOL = {single_tool!r}
-        SLEEP_ON = {sleep_on!r}
+        BLOCK_ON = {block_on!r}
         def reply(req_id, result):
             sys.stdout.write(json.dumps({{
                 "jsonrpc": "2.0", "id": req_id, "result": result,
@@ -103,8 +104,8 @@ def _fake_server_argv(
             if method == "tools/call":
                 args = msg["params"].get("arguments", {{}})
                 tname = msg["params"].get("name")
-                if SLEEP_ON and args.get("text") == SLEEP_ON:
-                    time.sleep(3)
+                if BLOCK_ON and args.get("text") == BLOCK_ON:
+                    signal.pause()
                 if tname == "shout":
                     out = str(args.get("text", "")).upper()
                 else:
@@ -350,7 +351,7 @@ def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
         [
             tools_mcp_client.MCPServerSpec(
                 name="slow",
-                command=_fake_server_argv(sleep_on="sleep"),
+                command=_fake_server_argv(block_on="sleep"),
                 startup_timeout_s=5.0,
                 call_timeout_s=0.5,
             )
@@ -362,10 +363,8 @@ def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
             match=r"timed out after 0\.5s on tools/call; the server was restarted",
         ):
             mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": "sleep"})
-        started = time.monotonic()
         result = mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": "hi"})
         assert result == {"content": [{"type": "text", "text": "hi"}]}
-        assert time.monotonic() - started < 0.5, "the second call waited on the wedged server"
     finally:
         mgr.close()
 
@@ -757,7 +756,9 @@ def test_a_restarted_servers_survivors_accumulate(monkeypatch: pytest.MonkeyPatc
             proc.wait(timeout=5)
 
 
-def test_a_call_cut_short_by_another_callers_restart_is_retried_once() -> None:
+def test_a_call_cut_short_by_another_callers_restart_is_retried_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two callers on one server (reviewers share a dispatcher).
 
     A's timeout replaces the process under B's in-flight call. B neither times out on the replaced
@@ -767,40 +768,47 @@ def test_a_call_cut_short_by_another_callers_restart_is_retried_once() -> None:
         [
             tools_mcp_client.MCPServerSpec(
                 name="slow",
-                command=_fake_server_argv(sleep_on="sleep"),
+                command=_fake_server_argv(block_on="sleep"),
                 startup_timeout_s=5.0,
                 call_timeout_s=0.5,
             )
         ]
     )
-    outcomes: dict[str, object] = {}
+    tool = f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo"
+    server = mgr._servers["slow"]
+    send = server._queue_line
+    b_sent, restarted = threading.Event(), threading.Event()
+    replies: list[dict[str, Any]] = []
+    b = threading.Thread(target=lambda: replies.append(mgr.call(tool, {"text": "hi"})))
+    attempts: list[tuple[str, int]] = []
 
-    def call(tag: str, text: str) -> None:
-        try:
-            outcomes[tag] = mgr.call(
-                f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": text}
-            )
-        except tools_mcp_client.MCPError as exc:
-            outcomes[tag] = str(exc)
+    def send_in_order(message: dict[str, Any]) -> None:
+        send(message)
+        if message.get("method") != "tools/call":
+            return
+        text = message["params"]["arguments"]["text"]
+        attempts.append((text, server._generation))
+        if text == "sleep":
+            b.start()
+            assert b_sent.wait(5), "B did not send its call"
+        elif server._generation == 0:
+            b_sent.set()
+            assert restarted.wait(5), "A did not restart the server under B's call"
 
-    a = threading.Thread(target=call, args=("a", "sleep"))
-    b = threading.Thread(target=call, args=("b", "hi"))
-    started = time.monotonic()
+    monkeypatch.setattr(server, "_queue_line", send_in_order)
     try:
-        a.start()
-        time.sleep(0.1)  # the server is busy with A's call when B's arrives
-        b.start()
-        a.join(timeout=10)
-        b.join(timeout=10)
-        assert outcomes["a"] == (
-            "server 'slow' timed out after 0.5s on tools/call; the server was restarted"
-        )
-        assert outcomes["b"] == {"content": [{"type": "text", "text": "hi"}]}
-        assert time.monotonic() - started < 3.0, "a caller waited on a server that was gone"
-        server = mgr._servers["slow"]
-        assert server._generation == 1
+        with pytest.raises(
+            tools_mcp_client.MCPError,
+            match=r"timed out after 0\.5s on tools/call; the server was restarted",
+        ):
+            mgr.call(tool, {"text": "sleep"})
     finally:
+        restarted.set()
+        if b.ident is not None:
+            b.join(timeout=10)
         mgr.close()
+    assert replies == [{"content": [{"type": "text", "text": "hi"}]}]
+    assert attempts == [("sleep", 0), ("hi", 0), ("hi", 1)]
 
 
 def test_the_manager_hands_back_every_survivor_of_its_servers(
