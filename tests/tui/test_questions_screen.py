@@ -92,7 +92,7 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
         async with app.run_test(size=size) as pilot:
             screen = await waits.mounted(pilot, questions_screen.QuestionsScreen)
             table = screen.query_one("#questions", widgets.DataTable)
-            assert table.border_title == "Questions"
+            assert table.border_title == "questions"
             assert _rows(app) == [
                 ["waiting", "waiting-run-AAAAAA", "Which DB?"],
                 ["queued; draft saved", "queued-run-BBBBBB", "Keep the cache?"],

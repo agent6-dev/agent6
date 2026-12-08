@@ -110,10 +110,10 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         """Yield the menu bar, the list, the line shown when it is empty, and the footer."""
         yield menubar.MenuBar(self.MENUS)
         table = screen_chrome.ActionTable(id="questions", cursor_type="row")
-        table.border_title = "Questions"
+        table.border_title = "questions"
         yield table
         empty = textual_widgets.Static(questions.NONE_OPEN, id="none-open")
-        empty.border_title = "Questions"
+        empty.border_title = "questions"
         yield empty
         yield screen_chrome.Footer()
 
