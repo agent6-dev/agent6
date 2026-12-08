@@ -11,7 +11,8 @@ import subprocess
 import pytest
 
 from agent6 import paths
-from agent6.ui.cli import ask
+from agent6.ui.cli import ask, entry
+from tests.unit import test_operator_images, test_run_from_session
 
 
 def _build_ask_session_digest(cwd: pathlib.Path, session_id: str, *, latest: bool) -> str | None:
@@ -108,9 +109,38 @@ def test_ask_from_latest_no_sessions_names_the_flag(
 def test_seed_files_wraps_and_skips_missing(tmp_path: pathlib.Path) -> None:
     (tmp_path / "a.py").write_text("print('a')\n", encoding="utf-8")
     out = ask.seed_files(tmp_path, ["a.py", "missing.py"])
+    assert out is not None
     assert '<file path="a.py">' in out
     assert "print('a')" in out
     assert "missing" not in out  # missing file skipped, not crashed
+
+
+@pytest.mark.parametrize(
+    ("name", "raw", "reason"),
+    [
+        ("shot.png", test_operator_images.png(), "--file shot.png is an image; use --image"),
+        ("notes.txt", "café\n".encode("latin-1"), "--file notes.txt is not UTF-8 text"),
+        ("blob.bin", b"abc\x00def\n", "--file blob.bin is binary: it holds a NUL byte"),
+    ],
+    ids=["image", "latin-1", "nul"],
+)
+def test_ask_refuses_a_file_that_is_not_text(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    raw: bytes,
+    reason: str,
+) -> None:
+    """`--file` sent undecodable bytes as replacement characters, and an image as noise."""
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    (repo / name).write_bytes(raw)
+
+    assert entry.cli_main(["ask", "--file", name, "what is in this file?"]) == 2
+
+    assert reason in capsys.readouterr().err
+    assert provider.messages == []
+    assert not (paths.state_dir(repo) / "sessions" / "asks").exists()
 
 
 def test_ask_transcript_snippet_skips_digest_tags() -> None:

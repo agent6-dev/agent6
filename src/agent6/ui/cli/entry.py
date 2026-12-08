@@ -503,6 +503,8 @@ def _dispatch_ask(args: argparse.Namespace) -> int:
         source_session_id = seed.source_session_id
     if args.ask_files:
         seeds = ask.seed_files(pathlib.Path.cwd(), args.ask_files)
+        if seeds is None:
+            return 2
         if seeds:
             prefix.append(seeds)
     return run._cmd_run(

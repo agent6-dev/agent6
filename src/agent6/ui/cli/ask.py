@@ -17,6 +17,7 @@ from agent6.harness import loop, loop_snapshot, operator_bridge
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.ui import operator_images
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -254,15 +255,56 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
     )
 
 
-def seed_files(cwd: pathlib.Path, files: list[str]) -> str:
-    """Return the `--file` seeds wrapped for an ask; a capped, non-fatal read each."""
+def _file_text(path: pathlib.Path, name: str) -> str:
+    """Return a `--file`'s text, refused as `read_file` refuses a file that is not text.
+
+    Args:
+        path: The file.
+        name: The path as the operator typed it.
+
+    Returns:
+        The text.
+
+    Raises:
+        OSError: The file cannot be read.
+        OperatorError: The file is an image, is not UTF-8, or holds a NUL byte.
+    """
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    if text is not None and "\x00" not in text:
+        return text
+    try:
+        operator_images.read([path])
+    except operator_images.ImageRefusedError:
+        reason = "is not UTF-8 text" if text is None else "is binary: it holds a NUL byte"
+        raise errors.OperatorError(f"--file {name} {reason}") from None
+    raise errors.OperatorError(f"--file {name} is an image; use --image {name} to send it")
+
+
+def seed_files(cwd: pathlib.Path, files: list[str]) -> str | None:
+    """Return the `--file` seeds wrapped for an ask, each cut at 65,536 characters.
+
+    A file that cannot be read is skipped with a warning.
+
+    Args:
+        cwd: The directory the paths are relative to.
+        files: The `--file` paths, in order.
+
+    Returns:
+        The seeds; None after printing why a file that is not text is refused.
+    """
     parts: list[str] = []
     for f in files:
         try:
-            content = (cwd / f).read_text(encoding="utf-8", errors="replace")
+            content = _file_text(cwd / f, f)
         except OSError as exc:
             common.warn(f"--file {f}: {exc}")
             continue
+        except errors.OperatorError as exc:
+            common.error(str(exc))
+            return None
         cap = 64 * 1024
         if len(content) > cap:
             content = content[:cap] + "\n... (truncated)"
