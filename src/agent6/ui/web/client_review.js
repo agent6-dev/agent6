@@ -202,6 +202,8 @@ const findingActionLabels = {
   'review.finding.resolved': 'Resolved',
   'review.finding.reopened': 'Reopened',
 };
+// A fix request records how it reaches the run; the words are the two buttons' own.
+const fixDeliveryLabels = {'live-steer': 'steer', resume: 'resume'};
 function paintSessionFinding(card, entry, cards) {
   const sig = JSON.stringify([entry.finding, entry.panel.target]);
   if (sig !== card.recordSig) {
@@ -210,9 +212,12 @@ function paintSessionFinding(card, entry, cards) {
     findingCard(entry, card);
     const record = card.firstChild;
     if (entry.finding.fix_state !== 'none') record.appendChild(el('span', 'muted', 'Fix: ' + entry.finding.fix_state.replaceAll('_', ' ')));
-    for (const action of entry.finding.actions) record.appendChild(el('span', 'finding-history', findingActionLabels[action.type]
-      + (action.resolution ? ' · ' + dispositionLabels[action.resolution.disposition] : '') + ': '
-      + (action.resolution ? action.resolution.reason : action.reason || action.error || action.action || '')));
+    for (const action of entry.finding.actions) {
+      const detail = action.resolution ? action.resolution.reason
+        : action.reason || action.error || fixDeliveryLabels[action.action] || action.action;
+      record.appendChild(el('span', 'finding-history', findingActionLabels[action.type]
+        + (action.resolution ? ' · ' + dispositionLabels[action.resolution.disposition] : '') + (detail ? ': ' + detail : '')));
+    }
     if (fresh && !cards._readOnly) findingActions(card, entry, cards);
   }
   if (card.fix) {

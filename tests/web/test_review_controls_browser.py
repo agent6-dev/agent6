@@ -175,8 +175,8 @@ def test_a_fix_to_the_open_finding_keeps_its_resolution_form(
     assert actions.act(run.session_dir, "rename", fix, source="cli", wait_s=0).status == "queued"
     actions.drain(event_log.EventSink(run.logs_path), execution_id="worker")
     sync_api.expect(card).to_contain_text("Fix: submitted")
-    sync_api.expect(card.locator(".finding-history")).to_contain_text(
-        ["Fix requested", "Fix submitted"]
+    sync_api.expect(card.locator(".finding-history")).to_have_text(
+        ["Fix requested: steer", "Fix submitted"]
     )
     sync_api.expect(reason).to_be_focused()
     sync_api.expect(reason).to_have_value("The same change handles both.")
