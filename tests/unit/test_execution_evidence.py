@@ -154,7 +154,7 @@ def test_setup_baseline_and_repeated_executions_keep_their_target(
             isolation
         ]
         assert stamp.target.transport == "local"
-        assert stamp.target.protocol_version == 4
+        assert stamp.target.protocol_version == jail_session._PROTOCOL_VERSION
         assert (
             stamp.target.launcher_instance is not None and len(stamp.target.launcher_instance) == 32
         )

@@ -122,7 +122,9 @@ def test_injected_transport_serves_setup_commands_and_verification(
         assert session.target is not None and session.target.launcher_instance is not None
         assert len(session.target.launcher_instance) == 32
         assert session.target == dataclasses.replace(
-            target, protocol_version=5, launcher_instance=session.target.launcher_instance
+            target,
+            protocol_version=jail_session._PROTOCOL_VERSION,
+            launcher_instance=session.target.launcher_instance,
         )
         assert session._proc is transport
         setup_result = dispatcher.run_setup(cfg.git.worktree.setup_argv)
