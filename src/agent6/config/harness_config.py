@@ -307,7 +307,8 @@ class VerifyConfig(pydantic.BaseModel):
         description=(
             "step-success command; `auto`: inferred and printed per run "
             "([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start; "
-            "`[]`: a gateless run, nothing inferred or adopted; a command: that gate"
+            "`auto` on resume: the recorded gate; `[]`: a gateless run or resume, "
+            "nothing inferred or adopted; a command: that gate"
         ),
     )
     # Matches the jail's general 600s; a bench with a 2s gate detects a runaway edit sooner at 30.

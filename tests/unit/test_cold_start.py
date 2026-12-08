@@ -72,8 +72,9 @@ def _resume(
     worker.call.return_value = test_harness._resp("Done.")
     helper = helper or writers.Writer(writers.response("Helper handoff."))
     lines: list[str] = []
+    config = config_model.Config().with_verify_command(verify)
     dispatcher = mock.MagicMock(
-        config=config_model.Config(),
+        config=config,
         last_verification=None,
         execution_id="new",
         verify_withheld=False,
@@ -86,6 +87,7 @@ def _resume(
 
     dispatcher.tool_is_withheld.side_effect = withheld
     wf = test_harness._wf(
+        config=config,
         provider=worker,
         mode="plan" if plan is not None else "run",
         plan_output_path=plan,

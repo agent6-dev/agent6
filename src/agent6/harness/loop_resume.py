@@ -114,7 +114,6 @@ def seed_carryover(
                 state.metric = metric_rules.MetricGuard()
             if revision:
                 conversation.notice(harness.metrics.notice())
-        state.verify.adopted = harness.adopted_on_resume
         carry_verify_verdict(harness, state, resume_from)
         if resume_from.verify_withheld and harness.dispatcher.command_policy() == "deny":
             # The correction waits for an execution with the gate: keep it pending.
@@ -190,33 +189,6 @@ def report_cold_start(
     state.cold_start = None
 
 
-def carry_adopted_gate(
-    harness: loop.Harness, snapshot: loop_snapshot.SessionSnapshot
-) -> tuple[str, ...]:
-    """Carry the gate a gateless run adopted in an earlier execution.
-
-    Args:
-        harness: The execution's harness.
-        snapshot: The snapshot the execution resumes from.
-
-    Returns:
-        The snapshot's command when the config names none and the jail can run it; `()`
-        otherwise, and the execution-start notice reads the gate as swapped.
-    """
-    argv = tuple(snapshot.verify_command)
-    if harness.gate.configured or not argv or not harness.dispatcher.adopt_verify_command(argv):
-        return ()
-    harness.log(f"LOOP: verify gate carried from the last execution: {' '.join(argv)}")
-    harness.emit(
-        journal.VerifyInferred(
-            command=list(argv),
-            source="resumed",
-            adopted_at=snapshot.next_turn,
-        )
-    )
-    return argv
-
-
 def carry_verify_verdict(
     harness: loop.Harness, state: loop_state.LoopState, snap: loop_snapshot.SessionSnapshot
 ) -> None:
@@ -231,8 +203,7 @@ def carry_verify_verdict(
         state: The execution's state.
         snap: The snapshot the execution resumes from.
     """
-    gate = harness.gate.configured or harness.adopted_on_resume
-    if snap.base_sha == harness.chain.base_sha and tuple(snap.verify_command) == tuple(gate):
+    if snap.base_sha == harness.chain.base_sha and snap.verify_command == harness.gate.configured:
         state.verify.baseline_ok = snap.baseline_ok
     state.standing.tools_mark = snap.standing_tools_mark
     state.standing.fruitless = snap.standing_fruitless

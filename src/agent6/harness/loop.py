@@ -194,8 +194,6 @@ class Harness:
     standing_goal: str = ""
     base_rules: str | None = None
     review_target: tuple[review_records.ReviewTarget, str] | None = None
-    # The gate a resumed execution carried from the last one, set before the state is built.
-    adopted_on_resume: tuple[str, ...] = ()
     interactive: bool = False
     web_search: bool = False
     mode: kinds.LoopMode = "run"
@@ -469,8 +467,7 @@ class Harness:
             self.log(f"LOOP: DAG root task restored: {snapshot.root_task_id}")
 
         # The system prompt is frozen, so a gate that changed between executions is announced.
-        self.adopted_on_resume = loop_resume.carry_adopted_gate(self, snapshot)
-        gate = self.gate.configured or self.adopted_on_resume
+        gate = self.gate.configured
         withheld = (
             not gate
             and bool(snapshot.verify_command)

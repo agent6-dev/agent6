@@ -1229,37 +1229,52 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
     assert "was `pytest -q`" in told and "now `make check`" in told
 
 
-def test_an_adopted_gate_carries_into_the_next_execution(tmp_path: pathlib.Path) -> None:
-    """A resumed execution starts with the gate the run adopted, so no swap notice fires."""
-    session_dir = tmp_path / "sessions" / "runs" / "tidy-otter-AB12CD"
-    session_dir.mkdir(parents=True)
-    snap_path = session_dir / "loop_state.json"
-    snap_path.write_text(
-        loop_snapshot.SessionSnapshot(
-            system="s",
-            messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
-            tool_calls=0,
-            next_turn=3,
-            root_task_id=None,
-            original_task="go",
-            verify_command=("pytest", "-q"),  # adopted in execution one; the config names none
-        ).model_dump_json(),
-        encoding="utf-8",
+@pytest.mark.parametrize(("command", "expected"), [("auto", ("true",)), ([], ())])
+def test_resume_keeps_the_adopted_gate_only_under_auto(
+    tmp_path: pathlib.Path, command: str | list[str], expected: tuple[str, ...]
+) -> None:
+    """An empty configured command overrides both the gate pin and the saved snapshot."""
+    from agent6 import paths
+    from agent6.app import reporter, resume, stamps
+    from agent6.sessions import layout as sessions_layout
+    from agent6.sessions import manifest
+
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    layout = sessions_layout.SessionLayout(paths.state_dir(repo), "tidy-otter-AB12CD")
+    layout.ensure()
+    stamps.write_session_manifest(
+        layout,
+        session_id=layout.session_id,
+        user_task="go",
+        base_sha="",
+        base_branch="main",
+        run_branch=None,
+        cfg=config_model.Config(),
+        gate=manifest.GateStamp(command=("true",), source="adopted", availability="ready"),
     )
-    config = types.SimpleNamespace(
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        git=_GIT_STUB,
-        budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
-        ),
+    snapshot = loop_snapshot.SessionSnapshot(
+        system="s",
+        messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
+        tool_calls=0,
+        next_turn=3,
+        root_task_id=None,
+        original_task="go",
+        verify_command=("true",),
     )
+    snap_path = layout.session_dir / "loop_state.json"
+    snap_path.write_text(snapshot.model_dump_json(), encoding="utf-8")
+    events = event_log.EventSink(layout.journal_path)
+    config = resume.replay_gate(
+        config_model.Config.model_validate({"harness": {"verify": {"command": command}}}),
+        mock.MagicMock(),
+        lambda _: True,
+        layout=layout,
+        snapshot=snapshot,
+        events=events,
+        reporter=reporter.STDIO_REPORTER,
+    )
+    assert manifest.read_manifest(layout.session_dir).harness.gate.command == expected
     provider = mock.MagicMock()
     provider.call.return_value = types.SimpleNamespace(
         text="",
@@ -1279,30 +1294,20 @@ def test_an_adopted_gate_carries_into_the_next_execution(tmp_path: pathlib.Path)
             ]
         },
     )
-    dispatcher = mock.MagicMock(
-        last_verification=None, execution_id="execution", verify_withheld=False
-    )
-    dispatcher.dispatch.return_value = results.RawResult({"ok": True})
-    dispatcher.adopt_verify_command.return_value = True
-    ev = _EventCapture(path=session_dir / "logs.jsonl")
+    dispatcher = dispatch.ToolDispatcher(root=repo, config=config, session_dir=layout.session_dir)
     wf = _wf(
-        metric=directive.parse_metric_spec(r"maximize -- score"),
+        root=repo,
         provider=provider,
         dispatcher=dispatcher,
         config=config,
         mode="run",
-        events=ev,
+        events=events,
         resume_state_path=snap_path,
     )
     wf.resume()
 
-    dispatcher.adopt_verify_command.assert_called_once_with(("pytest", "-q"))
-    assert [e for e in ev.events if e["type"] == "verify.swapped"] == []
-    (carried,) = [e for e in ev.events if e["type"] == "verify.inferred"]
-    assert carried["command"] == ["pytest", "-q"] and carried["source"] == "resumed"
-    # The execution's own snapshot names the carried gate as the one in force.
-    written = json.loads(snap_path.read_text(encoding="utf-8"))
-    assert tuple(written["verify_command"]) == ("pytest", "-q")
+    assert ("run_verify_command" in dispatcher.available_tool_names()) is bool(expected)
+    assert loop_snapshot.load_session_snapshot(snap_path).verify_command == expected
 
 
 def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pathlib.Path) -> None:

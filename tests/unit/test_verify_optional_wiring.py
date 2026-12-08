@@ -392,7 +392,7 @@ def test_resume_uses_the_gate_pin_newer_than_a_crash_snapshot(
         {
             "sandbox": {"run_commands": run_commands},
             "harness": {
-                "verify": {"command": ["configured-gate"] if configured else []},
+                "verify": {"command": ["configured-gate"] if configured else "auto"},
             },
         }
     )
