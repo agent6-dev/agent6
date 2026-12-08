@@ -526,10 +526,38 @@ def test_a_blank_key_keeps_the_saved_key_and_says_so(
     monkeypatch.setattr("builtins.input", lambda prompt="": "")  # accept default base_url
     assert cli_entry.main(["connect", "ollama"]) == 0
     output = capsys.readouterr()
-    assert "input masked, blank keeps the saved key" in output.err
+    assert "input masked, blank keeps the key from secrets.toml" in output.err
     assert "No key entered; the key from secrets.toml stays in use." in output.out
     assert "unauthenticated" not in output.out
     assert secret_store.resolve_api_key("ollama", None) == "sk-saved"
+
+
+@pytest.mark.parametrize("backend", ["openai", "anthropic"])
+def test_a_blank_key_reads_the_credential_a_run_sends(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """An env key read "blank for none"; a keyless Anthropic endpoint read as unusable."""
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    auth = 'api_key_env = "CST_BLANK_KEY"' if backend == "openai" else 'auth_style = "none"'
+    config.write_text(
+        f'[providers.work]\nbackend = "{backend}"\nbase_url = "http://127.0.0.1:1"\n{auth}\n'
+    )
+    monkeypatch.setenv("CST_BLANK_KEY", "sk-env-key")
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    assert cli_entry.main(["connect", "work"]) == 0
+    output = capsys.readouterr()
+    if backend == "openai":
+        assert "input masked, blank keeps the key from CST_BLANK_KEY" in output.err
+        assert "No key entered; the key from CST_BLANK_KEY stays in use." in output.out
+    else:
+        assert "input masked, blank for none" in output.err
+        assert "No key entered; assuming an unauthenticated/local endpoint." in output.out
+        assert "requires one" not in output.err
 
 
 def test_model_refuses_a_route_without_any_provider(
