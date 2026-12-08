@@ -87,10 +87,10 @@ def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(journal, "EVENT_TYPES", {"first.event": First, "second.event": Second})
     page = _generator()._journal()
     assert page.count("A tally both events keep.") == 1
-    assert "| `tally` | `int` | A tally both events keep. |" in page
+    assert "- `tally` (`int`): A tally both events keep." in page
     assert "### first.event\n\nThe first event.\n\nShared fields: `tally`.\n\n" in page
     assert "### second.event\n\nThe second event.\n\nShared fields: `tally` (optional)." in page
-    assert "| `note` | `str` | The first event's own note. |" in page
+    assert "- `note` (`str`): The first event's own note." in page
 
 
 def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> None:
@@ -112,12 +112,12 @@ def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> 
     assert "## Provider transcripts\n" in page
     section = page.split("## Provider transcripts\n", 1)[1].split("\n## ", 1)[0]
     assert "**Support: durable but private.**" in section
-    assert all(f"| `{key}` |" in section for key in json.loads(path.read_text()))
+    assert all(f"\n- `{key}` (" in section for key in json.loads(path.read_text()))
 
 
 def test_type_text_spells_a_private_module_by_its_public_name() -> None:
     """Python 3.13 prints `pathlib._local.Path`; the page spells `pathlib.Path` on every Python."""
-    assert _generator()._type_text("pathlib._local.Path | None") == "pathlib.Path \\| None"
+    assert _generator()._type_text("pathlib._local.Path | None") == "pathlib.Path | None"
 
 
 def test_child_activity_lists_its_allowed_words() -> None:
@@ -208,7 +208,7 @@ def test_ps_fields_document_separate_status_and_detail() -> None:
     generator = _generator()
     row_type = next(cls for cls in generator._models() if cls.__module__ == "agent6.ui.cli.ps_cmd")
     fields = {field.name: field.kind for field in generator.model_fields(row_type)}
-    assert fields["directory"] == "str \\| None"
+    assert fields["directory"] == "str | None"
     assert fields["status"] == fields["status_detail"] == "str"
 
 

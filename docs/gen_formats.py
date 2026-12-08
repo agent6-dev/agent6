@@ -62,7 +62,7 @@ def descriptions(doc: str) -> dict[str, str]:
 
 def _meaning(docs: dict[str, str], name: str, source: str) -> str:
     if meaning := docs.get(name):
-        return meaning.replace("|", "\\|")
+        return meaning
     raise FormatError(f"{source}: undocumented serialized field {name}")
 
 
@@ -288,7 +288,7 @@ def _type_text(value: Any) -> str:
     # Python 3.13 prints `pathlib._local.Path`; 3.12 and 3.14 print `pathlib.Path`.
     text = re.sub(r"\b(\w+)\._local\.", r"\1.", text)
     text = re.sub(r"agent6\.[\w.]+\.([A-Z]\w*)", r"\1", text)
-    return _optional_as_union(text).replace("|", "\\|")
+    return _optional_as_union(text)
 
 
 def _optional_as_union(text: str) -> str:
@@ -311,10 +311,8 @@ def _optional_as_union(text: str) -> str:
     return text
 
 
-def _table(fields: Iterable[Field]) -> str:
-    rows = ["| Field | Type | Meaning |", "| --- | --- | --- |"]
-    rows.extend(f"| `{f.name}` | `{f.kind}` | {f.meaning} |" for f in fields)
-    return "\n".join(rows)
+def _list(fields: Iterable[Field]) -> str:
+    return "\n".join(f"- `{f.name}` (`{f.kind}`): {f.meaning}" for f in fields)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -339,7 +337,7 @@ class Producer:
         fields = dictionary_fields(self.path, self.symbol, self.variable, self.branch)
         return (
             f"### {self.surface}\n\n{meaning}\n\n"
-            f"Source: `{self.module}.{self.symbol}`.\n\n" + _table(fields)
+            f"Source: `{self.module}.{self.symbol}`.\n\n" + _list(fields)
         )
 
 
@@ -523,7 +521,7 @@ def _model_section(cls: type[Any], private: bool) -> str:
     return (
         f"### {surface}\n\n{meaning}\n\n"
         f"Source: `{cls.__module__.removeprefix('agent6.')}.{cls.__name__}`.\n\n"
-        + _table(model_fields(cls))
+        + _list(model_fields(cls))
     )
 
 
@@ -565,7 +563,7 @@ def _journal() -> str:
         parts.append(
             "### Shared fields\n\nTwo or more events describe each field below the same way.\n"
             "An event lists the ones it carries on its `Shared fields:` line, where `(optional)` "
-            "marks a field that may be absent or null.\n\n" + _table(shared.values())
+            "marks a field that may be absent or null.\n\n" + _list(shared.values())
         )
     for event_type, record, fields in events:
         meaning = (inspect.getdoc(record) or "").split("\n\n")[0].replace("\n", " ")
@@ -583,7 +581,7 @@ def _journal() -> str:
             )
             section += f"\n\nShared fields: {', '.join(names)}."
         if own:
-            section += f"\n\n{_table(own)}"
+            section += f"\n\n{_list(own)}"
         parts.append(section)
     return "\n\n".join(parts)
 
@@ -610,9 +608,7 @@ def _record_fields(record: type[Any], prefix: str) -> list[Field]:
     for name, info in record.model_fields.items():
         optional = "" if info.is_required() else ", optional"
         nested, kind = _nested_record(info.annotation)
-        rows.append(
-            Field(prefix + name, kind + optional, (info.description or "").replace("|", "\\|"))
-        )
+        rows.append(Field(prefix + name, kind + optional, info.description or ""))
         if nested is not None:
             rows.extend(_record_fields(nested, f"{prefix}{name}{'[].' if kind == 'list' else '.'}"))
     return rows
@@ -631,7 +627,7 @@ def _nested_record(annotation: Any) -> tuple[type[Any] | None, str]:
 def _record_kind(annotation: Any) -> str:
     if typing.get_origin(annotation) is typing.Literal:
         return _type_text(annotation)
-    text = _type_text(annotation).replace("\\|", "|")
+    text = _type_text(annotation)
     base = text.replace(" | None", "")
     if " | " in base:
         return " or ".join(
@@ -737,10 +733,10 @@ def build_markdown() -> str:
         "the same notice, and a resumed session continues its transcript sequence above the "
         "saved one.\n"
         "Nothing is deleted automatically and nothing is compressed.\n\n"
-        + _table(model_fields(retention.Pruned))
+        + _list(model_fields(retention.Pruned))
         + "\n\n### Attempt record\n\n"
         + "Source: `providers.provider_types.TranscriptAttempt.write`.\n\n"
-        + _table(
+        + _list(
             dictionary_fields(
                 module_path("providers.provider_types"), "TranscriptAttempt.write", "payload"
             )
@@ -772,7 +768,7 @@ def build_markdown() -> str:
         "The run-end block also prints session-wide worker cache use from `CacheUsage`, "
         "shared with the receipt; see [Session receipts](usage.md#session-receipts).\n\n"
         "Source: `budget.BudgetTracker.format_summary`.\n\n"
-        + _table(
+        + _list(
             Field(name, "text", meaning)
             for name, meaning in descriptions(ast.get_docstring(summary) or "").items()
         )
@@ -785,7 +781,7 @@ def build_markdown() -> str:
         "The `row` additions belong to approvals and commits, not the snapshot root."
     )
     session_cls = importlib.import_module("agent6.viewmodel.session.records").SessionState
-    sections.append(_table(composed_fields(session_cls, SESSION[:1] + SESSION[2:])))
+    sections.append(_list(composed_fields(session_cls, SESSION[:1] + SESSION[2:])))
     sections.append(_sources(SESSION))
     sections.append(SESSION[1].render())
     sections.append(BUDGET.render())
@@ -795,7 +791,7 @@ def build_markdown() -> str:
         "with the computed fields below."
     )
     machine_cls = importlib.import_module("agent6.viewmodel.machine.state").MachineState
-    sections.append(_table(composed_fields(machine_cls, MACHINE)))
+    sections.append(_list(composed_fields(machine_cls, MACHINE)))
     sections.append(_sources(MACHINE))
     sections.append("## Web API\n\n**Support: public.**")
     sections.append(
@@ -812,7 +808,7 @@ def build_markdown() -> str:
         "### Reviewer choices\n\n"
         "`/api/config/reviewer_choices` returns the enum choices from "
         "`config.write.reviewer_choices`, keyed by reviewer field.\n\n"
-        + _table(
+        + _list(
             Field(name, "list[str]", reviewer.model_fields[name].description or "")
             for name in write.reviewer_choices()
         )
