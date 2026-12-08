@@ -16,6 +16,7 @@ from agent6 import paths
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import models, storage
+from agent6.mcp import protocol
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results, tool_errors
@@ -958,25 +959,32 @@ def test_serve_bounds_every_stdin_read(tmp_path: pathlib.Path) -> None:
     assert sizes and all(s == mod._MAX_LINE_BYTES + 1 for s in sizes)
 
 
+@pytest.mark.parametrize(
+    "meta", [None, {protocol.VERSION: "2026-07-28", protocol.CLIENT_CAPABILITIES: {}}]
+)
 def test_serve_drains_oversized_line_and_recovers(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, meta: dict[str, Any] | None
 ) -> None:
-    """An over-limit line is drained in bounded chunks to its newline; the next request is served.
+    """One invalid-request response covers the whole line, then the next request is served.
 
-    The stream recovers.
+    An unanswered line leaves its client waiting forever, in either era.
     """
-    from agent6.ui import mcp_server as mod
-
-    monkeypatch.setattr(mod, "_MAX_LINE_BYTES", 128)
     server = _server(tmp_path)
-    junk = b"x" * 500 + b"\n"
-    msg = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "initialize", "params": {}}).encode()
-    server._stdin = io.BytesIO(junk + msg + b"\n")
+    params = {} if meta is None else {"_meta": meta}
+    opening = "initialize" if meta is None else "server/discover"
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": opening, "params": params}).encode(),
+        b"x" * ((4 << 20) + 1),
+        json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/list", "params": params}).encode(),
+    ]
+    server._stdin = io.BytesIO(b"\n".join(lines) + b"\n")
     server._stdout = io.BytesIO()
     server.serve()
     server._stdout.seek(0)
     resps = [json.loads(line) for line in server._stdout.readlines()]
-    assert [r["id"] for r in resps] == [7]
+    assert [r["id"] for r in resps] == [1, None, 7]
+    assert resps[1]["error"] == {"code": -32600, "message": "request line exceeds 4 MiB"}
+    assert "tools" in resps[2]["result"]
 
 
 def test_list_sessions_skips_husks_like_every_other_listing(tmp_path: pathlib.Path) -> None:

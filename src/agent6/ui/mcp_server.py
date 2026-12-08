@@ -242,9 +242,14 @@ class MCPServer:
                 if not line:
                     return
                 if len(line) > _MAX_LINE_BYTES:
-                    # Drain the rest of the oversized line in bounded chunks, then drop it.
+                    # Drain the rest of the line in bounded chunks; its id is not looked for.
                     while line and not line.endswith(b"\n"):
                         line = self._stdin.readline(_MAX_LINE_BYTES + 1)
+                    error = {
+                        "code": mcp_client.INVALID_REQUEST,
+                        "message": f"request line exceeds {_MAX_LINE_BYTES >> 20} MiB",
+                    }
+                    self._write(_response(None, error=error))
                     continue
                 try:
                     msg = json_input.loads(line)
