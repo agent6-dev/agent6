@@ -12,6 +12,7 @@ from agent6 import directive, terminal
 from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_state, metric_rules
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
+from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch, ipc, journal
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
@@ -163,7 +164,7 @@ def ranked_opening(
     The run waits for its children and then for their judges, as no turn of its own runs
     meanwhile. The run applies its gate policy to the merged tree. No model call is made
     unless the operator steered: the run then goes on
-    with that steer, as a resume with a steer does later.
+    with that steer, as a resume with a steer does later. Without one, agent6 marks the tasks.
 
     Args:
         harness: The execution's harness, built with an opening.
@@ -201,6 +202,9 @@ def ranked_opening(
         if asked is not None or len(conversation) > size:
             return asked
     groups = [harness.parallel.merges(group) for group in started.groups]
+    # No model takes a turn to mark the tasks: agent6 marks each from its outcome.
+    for group in started.groups:
+        child_tasks.mark(harness.parallel, group)
     missing = len(groups) != len(harness.opening)
     summaries = [parallel_merge.rank_summary(group) for group in groups if group]
     if missing:

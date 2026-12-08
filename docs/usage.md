@@ -519,6 +519,7 @@ The parent's cursor moves to the next ready task or clears if none is ready.
 The child's return leaves the task open.
 Its note records how the child ended and what happened to its work.
 The return notice names the task ID for the parent to mark `passed` or `failed` with `update_task` after reading the report.
+With no parent model, as in `run --parallel`, agent6 marks the task itself: `passed` when the first-ranked attempt's verify result is `passed` or `not_applicable` and its work merged, stayed on its ref or changed nothing, otherwise `failed`.
 The queue line counts running children, queued tasks waiting to start and tasks awaiting a mark.
 The end receipt names any task still awaiting a mark.
 A refused launch leaves the task available.

@@ -491,7 +491,7 @@ The invariants:
 - Children end with the execution that started them (`ParallelDispatcher.close`).
 - A stopped child never merges by itself.
 - A completed dispatch releases its task and records the outcome as a note, with the commit if it merged.
-- The parent marks the task from the report with `update_task`.
+- The parent's model marks the task from the report with `update_task`; with no parent model, agent6 marks it from the ranking, the merge and the verify result.
   Compaction leaves tasks awaiting a mark alone.
 - Under agent6-owned git a task's only child merges into the parent chain, and of several attempts only the first-ranked does.
 - Under `git.control = "model"` every child keeps its ref.

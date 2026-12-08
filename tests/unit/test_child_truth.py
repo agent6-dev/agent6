@@ -118,10 +118,28 @@ def test_a_child_pass_does_not_cancel_the_parents_finish_gate(
     assert receipt["child_verification"] is None
 
 
-def test_model_git_task_waits_for_a_mark_with_its_retained_ref(
+def test_run_parallel_marks_its_task_from_the_ranking_the_merge_and_the_verify(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A retained ref supplies work to inspect, not a task verdict."""
+    """With no parent model to mark it, the task ended `awaiting parent mark`."""
+    parent = _run(tmp_path, monkeypatch, "agent6")
+    (record,) = child_dispatch.read_records(parent)
+    child = record.children[0].session_id
+    node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
+    assert node.status == "passed"
+    marked = f"marked passed by agent6, as no parent model reviewed it: {child} merged"
+    assert f"{marked}, verify passed" in node.notes
+    capsys.readouterr()
+    assert entry.cli_main(["sessions", "graph", parent.name]) == 0
+    assert "awaiting parent mark" not in capsys.readouterr().out
+    assert entry.cli_main(["sessions", "show", parent.name]) == 0
+    assert "open task" not in capsys.readouterr().out
+
+
+def test_model_git_task_is_marked_from_its_retained_ref_and_verify(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A retained ref supplies the work; with no parent model, the verify result marks it."""
     parent = _run(tmp_path, monkeypatch, "model")
     (record,) = child_dispatch.read_records(parent)
     merge = record.children[0].merge
@@ -129,11 +147,12 @@ def test_model_git_task_waits_for_a_mark_with_its_retained_ref(
         merge and children_cli._git(pathlib.Path.cwd(), "show", f"{merge.branch}:answer") == "done"
     )
     node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
-    assert node.status == "pending" and merge.branch in node.notes and not node.commit_sha
+    assert node.status == "passed" and merge.branch in node.notes and not node.commit_sha
+    assert "retained, verify passed" in node.notes
     assert entry.cli_main(["sessions", "show", parent.name]) == 0
     out = capsys.readouterr().out
     assert "no_child_result" not in out and f"retained on {merge.branch}" in out
-    assert "1 open task(s): write answer" in out
+    assert "open task" not in out
     assert not (pathlib.Path.cwd() / "answer").exists()
     assert entry.cli_main(["sessions", "show", parent.name, "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)

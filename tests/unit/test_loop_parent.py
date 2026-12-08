@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import pathlib
 import subprocess
 import types
@@ -1127,9 +1128,49 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
         "  session-p1-l1: 2 of 3; agent6/session-p1-l1 holds its work",
         "  session-p1-l2: first; merged into parent chain at "
         + _git(repo, "rev-parse", "refs/agent6/parent")[:12],
-        "  session-p1-l3: 3 of 3; agent6/session-p1-l3 holds its work"
-        " (1 open task(s): add a child file)",
+        "  session-p1-l3: 3 of 3; agent6/session-p1-l3 holds its work",
     ]
+
+
+def _child_ended(graph: curator.GraphCurator, sid: str, verification: str) -> None:
+    """Write a child's journal as its run ended, with its verify result."""
+    child = graph.layout.session_dir.parent / sid
+    child.mkdir(parents=True)
+    rows = [
+        {"type": "session.start", "mode": "run", "user_task": "add a child file"},
+        {"type": "session.stop", "reason": "finish_session", "verification": verification},
+    ]
+    (child / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+@pytest.mark.parametrize(
+    ("crowns", "verification", "status", "why"),
+    [
+        (True, "passed", "passed", "session-p1-l2 merged, verify passed"),
+        (True, "", "failed", "session-p1-l2 merged, verify unknown"),
+        (False, "", "failed", "no attempt ranked first"),
+    ],
+)
+def test_with_no_parent_model_agent6_marks_the_task_from_its_ranking_merge_and_verify(
+    tmp_path: pathlib.Path, crowns: bool, verification: str, status: str, why: str
+) -> None:
+    """`run --parallel` has no model to mark its task, which ended awaiting a parent mark."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    spawner = _FakeGroupSpawner(repo, "session", tmp_path / "wt")
+    graph = curator.GraphCurator(sessions_layout.SessionLayout(tmp_path / "state", "session"))
+    events = _FakeEvents(graph.layout.logs_path)
+    wf, _provider = _opening_wf(repo, spawner, events, order=(2, 1, 3), crowns=crowns, graph=graph)
+    if verification:
+        _child_ended(graph, "session-p1-l2", verification)
+
+    result = wf.run("add a child file")
+
+    (task,) = [node for node in graph.nodes().values() if node.parent_id is not None]
+    note = f"marked {status} by agent6, as no parent model reviewed it: {why}"
+    assert (task.status, task.awaiting_mark) == (status, False)
+    assert note in task.notes
+    assert "open task" not in result.summary
 
 
 def test_a_steer_sent_while_the_opening_ran_is_the_runs_next_work(tmp_path: pathlib.Path) -> None:

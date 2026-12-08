@@ -1,15 +1,26 @@
-"""Resolve the graph task a child dispatch or follow-up can take."""
+"""Resolve the graph task a child dispatch or follow-up can take; mark it when no model will."""
 
 from __future__ import annotations
 
+import pathlib
 from typing import TYPE_CHECKING
 
+import pydantic
+
+from agent6 import kinds
+from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.sessions import child_dispatch
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import tool_errors
+from agent6.viewmodel.session import log as session_log
 
 if TYPE_CHECKING:
     from agent6.harness.parallel import dispatch as parallel_dispatch
+
+# The merges that keep the first-ranked attempt's work, and the verify results that pass it.
+_KEPT = frozenset({"merged", "no_changes", "retained"})
+_PASSING = frozenset({"passed", "not_applicable"})
 
 
 def listed(dispatcher: parallel_dispatch.ParallelDispatcher, task_id: str) -> models.TaskNode:
@@ -69,3 +80,55 @@ def followup(
             return child.model_copy(update={"detached": True})
         listed(dispatcher, record.node_id)
     return child
+
+
+def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
+    """Mark a completed dispatch's task, for a run with no model to mark it.
+
+    The task passes when its first-ranked attempt, or its only one, kept its work and its
+    verify result is `passed` or `not_applicable`; otherwise it fails. The note and the run's
+    log say agent6 marked it.
+
+    Args:
+        dispatcher: The run that dispatched the task.
+        group: The dispatch's group id.
+    """
+    curator, session_dir = dispatcher.curator, dispatcher.session_dir
+    if curator is None or session_dir is None:
+        return
+    record = child_dispatch.read_record(child_dispatch.record_path(session_dir, group))
+    task_id = record.node_id
+    if not task_id or record.state != "complete" or any(c.detached for c in record.children):
+        return
+    if record.ranking is not None:
+        winner = record.ranking.winner
+        first = next((c for c in record.children if c.session_id == winner), None)
+    else:
+        first = record.children[0] if len(record.children) == 1 else None
+    status: models.NodeStatus = "failed"
+    why = "no attempt ranked first"
+    if first is not None:
+        merge = first.merge.status if first.merge is not None else "failed"
+        word = _verification(session_dir.parent, first.session_id)
+        if merge in _KEPT and word in _PASSING:
+            status = "passed"
+        why = f"{first.session_id} {merge.replace('_', ' ')}, verify {word or 'unknown'}"
+    note = f"marked {status} by agent6, as no parent model reviewed it: {why}"
+    try:
+        if curator.get(task_id).status not in order.OPEN_STATUSES:
+            return
+        curator.update_status(models.UpdateStatusIntent(id=task_id, new_status=status, note=note))
+    except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
+        dispatcher.log(f"PARALLEL: could not mark task {task_id}: {exc}")
+        return
+    dispatcher.log(f"PARALLEL: task {task_id} {note}")
+    dispatcher.emit_graph_snapshot()
+
+
+def _verification(bucket: pathlib.Path, session_id: str) -> kinds.Verification | None:
+    """Return a child's verify result as its journal records it; None when it records none."""
+    if not sessions_layout.is_safe_session_id(session_id):
+        return None
+    return session_log.scan_session_log(
+        bucket / session_id / sessions_layout.LOGS_NAME
+    ).verification
