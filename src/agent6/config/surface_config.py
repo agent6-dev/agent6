@@ -185,14 +185,17 @@ class WebConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: `host` is not loopback and `allow_non_loopback` is off.
+            pydantic.ValidationError: `host` is not loopback and `allow_non_loopback` is off,
+                refused at `host`.
         """
         if not is_loopback_host(self.host) and not self.allow_non_loopback:
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 f"[web].host = {self.host!r} is not loopback. Binding a non-loopback"
                 " address exposes the web UI's write surface; set [web]"
                 " allow_non_loopback = true to opt in (and prefer `tailscale serve`"
-                " in front of a 127.0.0.1 bind instead)."
+                " in front of a 127.0.0.1 bind instead).",
+                "host",
             )
         return self
 

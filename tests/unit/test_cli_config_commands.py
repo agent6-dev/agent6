@@ -1295,6 +1295,11 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("git.auto_stash_pop",),
             {"git": {"auto_merge": True}},
         ),
+        (
+            '[web]\nhost = "0.0.0.0"\nport = 9000\n',
+            ("web.host",),
+            {"web": {"port": 9000}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(
