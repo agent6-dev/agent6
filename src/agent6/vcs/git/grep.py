@@ -14,6 +14,7 @@ from agent6 import errors
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import policy as git_policy
 
 MAX_HITS = 100
 MAX_BYTES = 256 * 1024
@@ -37,7 +38,7 @@ class Hit:
     text: str
 
 
-def _collect(proc: subprocess.Popen[bytes], prefix: bytes) -> tuple[list[Hit], bool]:
+def _collect(proc: git_policy.Process, prefix: bytes) -> tuple[list[Hit], bool]:
     """Read both pipes under one deadline.
 
     Args:
@@ -127,15 +128,8 @@ def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[Hit], bool]
         *(() if worktree else (rev,)),
         "--",
     )
-    argv, env = git_command.invocation(repo, args)
-    with subprocess.Popen(
-        argv,
-        cwd=repo,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as proc:
+    argv, extra = git_command.invocation(repo, args)
+    with git_policy.start(argv, repo, extra=extra) as proc:
         try:
             return _collect(proc, b"" if worktree else f"{rev}:".encode())
         except subprocess.TimeoutExpired as exc:

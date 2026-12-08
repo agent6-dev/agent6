@@ -792,7 +792,7 @@ depends_on = ["agent6.errors", "agent6.path_safety", "agent6.vcs.backend", "agen
 
 [[modules]]
 path = "agent6.vcs.git.grep"
-depends_on = ["agent6.errors", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.history"]
+depends_on = ["agent6.errors", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.history", "agent6.vcs.git.policy"]
 
 [[modules]]
 path = "agent6.vcs.git.history"

@@ -26,7 +26,7 @@ def invocation(
     env_extra: dict[str, str] | None = None,
     repo: pathlib.Path | None = None,
 ) -> tuple[tuple[str, ...], dict[str, str]]:
-    """Build the argv and environment for a host-side git call.
+    """Build the argv and the environment entries of one git call.
 
     Args:
         cwd: The directory git runs in: the repository, unless `repo` names it.
@@ -35,20 +35,20 @@ def invocation(
         repo: The repository to harden when git runs elsewhere.
 
     Returns:
-        The hardened argv and the environment that supplies its driver overrides.
+        The hardened argv, and the entries `git_policy.start` adds to git's environment.
 
     Raises:
         GitError: The repository could not be hardened.
     """
-    env = git_policy.git_environment(env_extra)
+    extra = dict(env_extra or {})
     listed = git_policy.hardening(repo or cwd)
     # `init` and `clone` make a repository: they have no checkout to name, and `init` refuses one.
-    names_own = {"GIT_DIR", "GIT_WORK_TREE"} & env.keys() or args[:1] in (("init",), ("clone",))
+    names_own = {"GIT_DIR", "GIT_WORK_TREE"} & extra.keys() or args[:1] in (("init",), ("clone",))
     # Only `core.worktree` moves git off its checkout; a `repo` named apart was listed in its place.
     if not names_own and (listed.sets_work_tree or repo is not None):
         checkout = git_policy.work_tree(cwd)
         if checkout is not None:
-            env["GIT_WORK_TREE"] = checkout
+            extra["GIT_WORK_TREE"] = checkout
     hardening = listed.flags
     # Split temporary indexes otherwise write sharedindex files into the real git directory.
     if env_extra and "GIT_INDEX_FILE" in env_extra:
@@ -59,7 +59,7 @@ def invocation(
     if argv:
         argv[1:1] = git_policy.VERB_FLAGS.get(argv[0], ())
     # Drivers are blanked on every op: a list of driver-running verbs would enumerate badness.
-    return (git_policy.git(), *hardening, *argv), env
+    return (git_policy.git(), *hardening, *argv), extra
 
 
 def spawn(
@@ -88,18 +88,11 @@ def spawn(
         GitTimeoutError: The command got no answer within `GIT_TIMEOUT_S`.
         GitError: The repository could not be hardened.
     """
-    full_argv, env = invocation(cwd, args, env_extra, repo)
+    full_argv, extra = invocation(cwd, args, env_extra, repo)
     index_lock = (repo or cwd) / ".git" / "index.lock"
     lock_preexisted = index_lock.exists()
-    proc = subprocess.Popen(
-        full_argv,
-        cwd=cwd,
-        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-        # Bytes: diff and show emit raw file bytes, and a latin-1 file is not binary to git.
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-        process_group=0 if own_group else None,
+    proc = git_policy.start(
+        full_argv, cwd, extra=extra, stdin=stdin_text is not None, own_group=own_group
     )
     try:
         # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
@@ -122,7 +115,7 @@ def spawn(
             else:
                 proc.kill()
             proc.communicate()
-            if "GIT_INDEX_FILE" not in env and not lock_preexisted:
+            if "GIT_INDEX_FILE" not in extra and not lock_preexisted:
                 with contextlib.suppress(OSError):
                     index_lock.unlink(missing_ok=True)
         raise errors.GitTimeoutError(

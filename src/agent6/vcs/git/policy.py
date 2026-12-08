@@ -44,6 +44,71 @@ def git() -> str:
 GIT_FLOOR: tuple[int, int] = (2, 47)
 
 
+type Process = subprocess.Popen[bytes]
+
+
+def start(
+    argv: Sequence[str],
+    cwd: pathlib.Path,
+    *,
+    extra: dict[str, str] | None = None,
+    stdin: bool = False,
+    own_group: bool = False,
+) -> Process:
+    """Start one git process on pipes: the start of every git command agent6 runs.
+
+    Args:
+        argv: The full argv, git's path first.
+        cwd: The directory git runs in.
+        extra: Environment entries this call adds to `git_environment`'s.
+        stdin: Give git a pipe to read; otherwise it reads /dev/null.
+        own_group: Start git as the leader of a process group of its own.
+
+    Returns:
+        The process, its stdout and stderr on pipes.
+    """
+    return subprocess.Popen(
+        argv,
+        cwd=cwd,
+        stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+        # Bytes: diff and show emit raw file bytes, and a latin-1 file is not binary to git.
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=git_environment(extra),
+        process_group=0 if own_group else None,
+    )
+
+
+def fixed_query(
+    argv: Sequence[str], *, cwd: pathlib.Path | None = None, timeout: float
+) -> subprocess.CompletedProcess[str]:
+    """Run one fixed git query to its end, where `start` would start it.
+
+    Args:
+        argv: The full argv, git's path first.
+        cwd: The directory git runs in; None keeps this process's.
+        timeout: Seconds before git is killed.
+
+    Returns:
+        The finished process, its output decoded as file names are.
+
+    Raises:
+        TimeoutExpired: git gave no answer in time and was killed.
+        OSError: git did not start.
+    """
+    return subprocess.run(
+        argv,
+        cwd=cwd,
+        capture_output=True,
+        # A name that is no UTF-8 goes back onto git's argv byte for byte.
+        encoding="utf-8",
+        errors="surrogateescape",
+        timeout=timeout,
+        check=False,
+        env=git_environment(),
+    )
+
+
 @functools.cache
 def installed_version() -> tuple[int, ...] | None:
     """Return the version of the git on PATH, read once per process.
@@ -52,6 +117,7 @@ def installed_version() -> tuple[int, ...] | None:
         The version's numbers, or None when `git --version` cannot run or names none.
     """
     try:
+        # No repository: it starts on the host, wherever this process runs.
         proc = subprocess.run(
             [git(), "--version"],
             capture_output=True,
@@ -358,16 +424,7 @@ def _query(cwd: pathlib.Path, cause: str, *args: str) -> subprocess.CompletedPro
         GitError: git did not start, gave no answer or was killed.
     """
     try:
-        proc = subprocess.run(
-            [git(), "-C", str(cwd), *args],
-            capture_output=True,
-            # A name that is no UTF-8 goes back onto git's argv byte for byte.
-            encoding="utf-8",
-            errors="surrogateescape",
-            timeout=10,
-            check=False,
-            env=git_environment(),
-        )
+        proc = fixed_query([git(), "-C", str(cwd), *args], timeout=10)
     except subprocess.TimeoutExpired as exc:
         error = _refusal(cwd, cause, f"no answer within {exc.timeout:g}s")
         raise error from exc
@@ -546,15 +603,8 @@ def _git_dir_of(checkout: pathlib.Path) -> pathlib.Path | None:
         return pointer.resolve()
     try:
         # A `.git` file, a linked worktree's or a submodule's: git reads it.
-        proc = subprocess.run(
-            [git(), "rev-parse", "--resolve-git-dir", str(pointer)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-            cwd="/",
-            env=git_environment(),
-        )
+        argv = [git(), "rev-parse", "--resolve-git-dir", str(pointer)]
+        proc = fixed_query(argv, cwd=pathlib.Path("/"), timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     return pathlib.Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else None

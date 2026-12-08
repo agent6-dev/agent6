@@ -1250,11 +1250,13 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 <details markdown="1">
 <summary>Allowed host-side subprocesses by module</summary>
 
-- `vcs/git/command.py`: agent6's own git operations ([Git](#7-git)).
-- `vcs/git/grep.py`: signed-in Files content searches use the same hardened argv and environment.
-  A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.
-  The reader kills git at its deadline or when its results are cut ([Files limits](web.md#the-http-api)).
-- `vcs/git/policy.py`: shared hardening flags and hook/driver policy; its fixed git queries enumerate repo content drivers and `core.worktree`, and find the checkout a call names.
+- `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy:
+    - the runner's commands (`vcs/git/command.py`)
+    - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
+    - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
+      A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.
+      The reader kills git at its deadline or when its results are cut ([Files limits](web.md#the-http-api)).
+    - `git --version`, which reads no repository
 - `vcs/gitoxide/helper.py`: the agent6-gitoxide helper under `git.backend = "gitoxide"`, with no argument, an empty environment and `/` as its working directory.
   Paths and names travel in the JSON request on stdin, never in argv.
 - `sandbox/detect.py`: probes the host's sandboxing capabilities.

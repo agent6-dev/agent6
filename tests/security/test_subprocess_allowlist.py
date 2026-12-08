@@ -56,8 +56,6 @@ ALLOWED = {
     "ui/cli/completions_cmd.py",
     "ui/cli/history_cmds.py",
     "ui/cli/plan_watch.py",
-    "vcs/git/command.py",
-    "vcs/git/grep.py",
     "vcs/git/policy.py",
     "vcs/gitoxide/helper.py",
     "ui/cli/sessions_cmds.py",
