@@ -594,15 +594,22 @@ def test_session_bounds_outgoing_requests(tmp_path: pathlib.Path) -> None:
 def test_session_bounds_response_frames(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The protocol reader refuses a response beyond the escaped capture budget."""
+    """The protocol reader refuses a response beyond the escaped capture budget.
+
+    The peer writes until the reader closes its end; a clock on the peer killed it under load
+    before the reader saw the budget pass, and the read ended as a short frame instead.
+    """
     _peer(
         tmp_path,
         monkeypatch,
         "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),"
         " flush=True)\n"
         "sys.stdin.readline()\n"
-        'sys.stdout.write(\'{"id":1,"stdout":"\' + \'x\' * (128 * 1024 * 1024) '
-        '+ \'","returncode":0}\\n\'); sys.stdout.flush()\n',
+        "signal.alarm(0)\n"
+        "signal.signal(signal.SIGPIPE, signal.SIG_DFL)\n"
+        'sys.stdout.write(\'{"id":1,"stdout":"\')\n'
+        "while True:\n"
+        "    sys.stdout.write('x' * 65536)\n",
     )
     session = jail_session.JailSession.open(
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
