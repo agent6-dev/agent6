@@ -86,3 +86,23 @@ def test_a_non_linux_host_never_invokes_cargo(
     hook.__dict__["root"] = str(_ROOT)
     build_data: dict[str, Any] = {}
     hook.initialize("standard", build_data)  # returns without touching cargo
+
+
+def test_arch_named_launchers_alone_leave_the_wheel_pure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """The macOS wheel holds only `agent6-jail-<arch>`; the hook must not tag it for Linux."""
+    mod = _load_hook_module()
+    bundle = tmp_path / "src" / "agent6" / "sandbox" / "_bin"
+    bundle.mkdir(parents=True)
+    for arch in ("x86_64", "aarch64"):
+        (bundle / f"agent6-jail-{arch}").write_bytes(b"\x7fELF")
+    monkeypatch.setenv("AGENT6_SKIP_JAIL_BUILD", "1")
+    hook = mod.JailBuildHook.__new__(mod.JailBuildHook)
+    hook.__dict__["root"] = str(tmp_path)
+    build_data: dict[str, Any] = {}
+    hook.initialize("standard", build_data)
+    assert build_data == {}
+    (bundle / "agent6-jail").write_bytes(b"\x7fELF")
+    hook.initialize("standard", build_data)
+    assert build_data["tag"].startswith("py3-none-linux_")
