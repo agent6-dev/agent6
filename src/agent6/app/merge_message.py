@@ -204,7 +204,7 @@ def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
 
     An execution that ended on `finish_session` gives its finish summary, one that ended on
     `silent_finish` its closing answer. A child merged into the run's chain gives its own
-    statements where the run took it. A harness end, such as a settled stop, states no work.
+    statements where the run took it. A harness end, such as a metric plateau, states no work.
 
     Args:
         layout: The run's directory layout.

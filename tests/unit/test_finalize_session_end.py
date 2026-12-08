@@ -166,44 +166,6 @@ def test_a_budget_stop_prints_its_detail_once(
     assert _finalize.session_exit_code(result, harness_gate=True) == 3
 
 
-def test_a_settled_end_over_a_green_gate_says_the_worker_never_finished(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A settled end names no fixed threshold and offers a resume, never a passed headline."""
-    layout = _layout(
-        tmp_path,
-        "r-settled",
-        [
-            {"type": "session.start", "session_id": "r-settled", "user_task": "t"},
-            {"type": "session.stop", "reason": "verify_settled", "verification": "passed"},
-        ],
-    )
-    result = loop_snapshot.SessionResult(
-        completed=True,
-        reason="verify_settled",
-        summary="verify passed and the worker stopped making changes",
-        turns=9,
-        tool_calls=12,
-        verification="passed",
-    )
-    _finalize.print_session_end(
-        result,
-        layout=layout,
-        cwd=tmp_path,
-        budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
-        console_stream=False,
-        reporter=reporter.STDIO_REPORTER,
-    )
-    out = capsys.readouterr().out
-    assert out.split("\n")[1] == "finished · settled"
-    assert (
-        "the worker never called finish_session: the harness ended the run"
-        " when the tree stopped changing."
-    ) in out
-    assert "  if the task is unfinished:  agent6 resume r-settled" in out
-    assert _finalize.session_exit_code(result, harness_gate=True) == 0
-
-
 @pytest.mark.parametrize(
     ("reason", "headline"),
     [

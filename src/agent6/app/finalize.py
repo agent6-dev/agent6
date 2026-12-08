@@ -352,30 +352,6 @@ def _print_stale_gate(
 STALE_GATE_NOTE_MAX_CHARS = 200
 
 
-def _print_settled(
-    result: loop_snapshot.SessionResult,
-    *,
-    layout: sessions_layout.SessionLayout,
-    reporter: app_reporter.Reporter,
-) -> None:
-    """Say the harness ended the run over a green gate, and how to go on with it.
-
-    The run exits 0, so this block tells the operator the worker declared nothing done.
-
-    Args:
-        result: The session's result.
-        layout: The session's layout.
-        reporter: Receives the lines.
-    """
-    if result.reason != "verify_settled":
-        return
-    reporter.out(
-        "\nthe worker never called finish_session: the harness ended the run"
-        " when the tree stopped changing."
-    )
-    reporter.out(f"  if the task is unfinished:  agent6 resume {layout.session_id}")
-
-
 def settle_budget(budget: agent6_budget.BudgetTracker, events: event_log.EventSink) -> None:
     """Read each metered plan once more and journal the figure every end block and listing shows.
 
@@ -476,7 +452,6 @@ def print_session_end(
     _print_red_gate(result, layout=layout, reporter=reporter)
     _print_unverified(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
     _print_stale_gate(result, reporter=reporter)
-    _print_settled(result, layout=layout, reporter=reporter)
     reporter.out("")
     reporter.cost(budget.format_summary(include_stop_reason=result.reason != "budget_exhausted"))
     scan = session_log.scan_session_log(layout.logs_path)
