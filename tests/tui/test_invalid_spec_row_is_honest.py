@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pathlib
 
-from agent6.app.machine import bundle
+from agent6.app.machine import bundle, listing
 
 _VALID = """
 machine = "lint-and-test"
@@ -36,6 +36,14 @@ def test_an_unparsable_file_claims_no_name(tmp_path: pathlib.Path) -> None:
     assert row.spec == "invalid"
     assert row.states == "-"
     assert row.name == "-", f"invented a name: {row.name!r}"
+
+
+def test_an_unparsable_file_offers_no_start(tmp_path: pathlib.Path) -> None:
+    """An unparsable file's row offered Run, a start that could only fail."""
+    (tmp_path / "broken.asm.toml").write_text("this is not toml {{{", encoding="utf-8")
+    (row,) = listing.machine_rows(tmp_path, tmp_path / "state", ())
+    assert (row.name, row.file_label, row.spec) == ("-", "broken.asm.toml", "invalid")
+    assert row.start_actions == ()
 
 
 def test_a_valid_file_shows_its_declared_name(tmp_path: pathlib.Path) -> None:

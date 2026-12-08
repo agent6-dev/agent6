@@ -1257,7 +1257,10 @@ def test_a_row_the_keyboard_reaches_scrolls_clear_of_the_dock(
 def test_a_long_machine_file_name_wraps_inside_its_row(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
-    """A machine file's name wraps inside its row, leaving the Run button aligned."""
+    """A machine file's path names a file that does not parse, and a long one wraps in its row.
+
+    The title read "-" for each, and each row offered Run, a start that could only fail.
+    """
     names = (
         "ci.asm.toml",
         "release-notes-drafter-for-the-quarterly-platform-changelog.asm.toml",
@@ -1288,6 +1291,8 @@ def test_a_long_machine_file_name_wraps_inside_its_row(
         assert title["lines"] > 1 and title["lefts"] == 1 and title["fits"], title
         assert title["above"] == pytest.approx(one["above"], abs=0.5), title
         assert title["below"] == pytest.approx(one["below"], abs=0.5), title
+    assert page.locator(".machine-files .sub").count() == 0
+    assert page.locator(".machine-files button").count() == 0
     assert not errors
 
 

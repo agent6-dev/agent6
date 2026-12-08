@@ -425,6 +425,19 @@ def test_the_hub_lists_an_installed_machine_by_name_and_origin(tmp_path: pathlib
     }
 
 
+def test_an_unparsable_machine_file_offers_no_start(tmp_path: pathlib.Path) -> None:
+    """The hub offered Run on a file that does not parse, a start that could only fail."""
+    (tmp_path / "broken.asm.toml").write_text("this is not toml {{{", encoding="utf-8")
+    assert model.hub_payload(tmp_path)["machine_files"] == [
+        {
+            "path": str(tmp_path / "broken.asm.toml"),
+            "name": "-",
+            "file": "broken.asm.toml",
+            "actions": [],
+        }
+    ]
+
+
 def test_machine_file_actions_follow_the_declared_machine(tmp_path: pathlib.Path) -> None:
     """A parked wait with no worker can restart. A live wait cannot."""
     (tmp_path / "renamed.asm.toml").write_text(TINY_MACHINE)

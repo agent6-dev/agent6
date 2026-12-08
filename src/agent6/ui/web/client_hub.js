@@ -251,7 +251,10 @@ function machineFilesCard() {
     return b;
   };
   const paint = mf => itemRow((row, text) => {
-    text.append(el('div', 'title name', mf.name), el('div', 'sub', mf.file));
+    // A file that does not parse declares no name, so its path names it.
+    const named = mf.name !== '-';
+    text.append(el('div', 'title name', named ? mf.name : mf.file));
+    if (named) text.append(el('div', 'sub', mf.file));
     if (!mf.actions.length) return;
     const actions = el('div', 'item-actions');
     actions.append(...mf.actions.map(label => button(mf, label)));

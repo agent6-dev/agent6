@@ -1071,6 +1071,26 @@ def test_machines_page_lists_instances_with_their_files(
     asyncio.run(scenario())
 
 
+def test_an_unparsable_file_offers_no_run(tmp_path: pathlib.Path) -> None:
+    """R on an unparsable file's row asked "Run machine -?" for a start that could only fail."""
+    _write(tmp_path / "broken.asm.toml", "this is not toml {{{")
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(130, 35)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, machmod.MachinesScreen)
+            row = screen._selected_row()
+            assert row is not None and row.file_label == "broken.asm.toml"
+            assert screen.check_action("run", ()) is False
+            await pilot.press("R")
+            await pilot.pause()
+            assert app.screen is screen
+
+    asyncio.run(scenario())
+
+
 def test_machines_page_lists_an_installed_machine_by_its_origin(
     tmp_path: pathlib.Path, monkeypatch: object
 ) -> None:

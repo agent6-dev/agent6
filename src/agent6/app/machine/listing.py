@@ -33,7 +33,8 @@ class MachineRow:
         reason: A failed instance's reason, else "".
         current: The instance's current state; "" without an instance.
         mtime: The instance's last activity; 0.0 without one.
-        start_actions: The starts available for the authored file.
+        start_actions: The starts available for the authored file; none for a file that does
+            not parse.
     """
 
     name: str
@@ -193,7 +194,7 @@ def join_machine_rows(
                     reason="",
                     current="",
                     mtime=0.0,
-                    start_actions=starts.get(f.name, ("Run",)),
+                    start_actions=() if f.spec == "invalid" else starts.get(f.name, ("Run",)),
                 )
             )
     return rows
