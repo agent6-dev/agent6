@@ -386,6 +386,8 @@ fn worker(
             if final_status.is_none() {
                 let status = crate::status_result(pid as i32);
                 if status["running"] == false {
+                    // A status asked at the exit would beat the capture of the last output.
+                    captured.wait_for_end();
                     final_status = Some(status);
                 }
             }

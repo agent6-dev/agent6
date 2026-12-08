@@ -58,14 +58,19 @@ impl Capture {
             .clone()
     }
 
-    pub fn finish(&self) {
+    /// Wait for both streams to end, at most 2 s, and say whether they did: a process the
+    /// command left can hold a pipe open.
+    pub fn wait_for_end(&self) -> bool {
         let (count, ended) = &*self.drained;
         let count = count.lock().unwrap_or_else(|e| e.into_inner());
         let (count, _) = ended
             .wait_timeout_while(count, Duration::from_secs(2), |n| *n < 2)
             .unwrap_or_else(|e| e.into_inner());
-        if *count < 2 {
-            drop(count);
+        *count >= 2
+    }
+
+    pub fn finish(&self) {
+        if !self.wait_for_end() {
             self.buffer.lock().unwrap_or_else(|e| e.into_inner()).error =
                 "output capture ended early: a process still holds its pipe".into();
         }

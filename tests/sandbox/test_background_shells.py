@@ -75,6 +75,22 @@ def test_a_command_that_exits_on_its_own_reports_its_code(
     assert "bye" in output
 
 
+def test_an_ended_command_reads_as_over_once_its_output_has_ended(
+    shells: background.BackgroundShells, tmp_path: pathlib.Path
+) -> None:
+    """A status asked at the command's end said "exited" before its last output was captured.
+
+    The process the command leaves here writes after the command's own exit; the launcher
+    reports the end once both streams have ended, or 2 s after the exit.
+    """
+    script = "(sleep 0.3; echo late) & exit 7"
+    view = shells.start(("/bin/sh", "-c", script), _policy_for(tmp_path))
+    assert _wait_state(shells, view.id, "exited") == "exited"
+    after, output = shells.read(view.id, tail_lines=50)
+    assert after.returncode == 7
+    assert "late" in output
+
+
 def test_loss_of_the_launcher_leaves_the_command_outcome_unknown(
     shells: background.BackgroundShells, tmp_path: pathlib.Path
 ) -> None:
