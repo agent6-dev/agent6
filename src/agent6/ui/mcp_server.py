@@ -25,7 +25,7 @@ from typing import IO, Any
 
 import pydantic
 
-from agent6 import __version__, paths
+from agent6 import __version__, json_input, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -238,10 +238,9 @@ class MCPServer:
                         line = self._stdin.readline(_MAX_LINE_BYTES + 1)
                     continue
                 try:
-                    msg = json.loads(line)
-                except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
-                    # JSON-RPC answers an unparseable request with a parse error under a null id;
-                    # RecursionError is nesting past the parser's stack.
+                    msg = json_input.loads(line)
+                except json.JSONDecodeError:
+                    # JSON-RPC answers an unparseable request with a parse error under a null id.
                     self._write(_response(None, error=_PARSE_ERROR))
                     continue
                 if isinstance(msg, list) and msg:

@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx2
 
+from agent6 import json_input
 from agent6.tools import http_body
 
 # The stdio reader's bound, applied while the body arrives: `response.content` materializes
@@ -263,8 +264,8 @@ def _parse(raw: bytes, *, name: str) -> list[dict[str, Any]]:
     """
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     try:
-        message = json.loads(text)
-    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+        message = json_input.loads(text)
+    except json.JSONDecodeError as exc:
         raise MCPHttpError(f"server {name!r} sent invalid JSON: {exc}") from exc
     messages = message if isinstance(message, list) else [message]
     if not messages or not all(isinstance(m, dict) for m in messages):

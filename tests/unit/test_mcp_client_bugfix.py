@@ -479,8 +479,12 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
         mgr.close()
 
 
-def _deep_line_server_argv() -> tuple[str, ...]:
-    """A server that answers tools/call after a line nested a million arrays deep."""
+def _junk_line_server_argv(junk: str) -> tuple[str, ...]:
+    """A server that answers tools/call after a line `json.loads` cannot hold.
+
+    Args:
+        junk: A Python expression for the line: a literal would pass the 128 KiB argv limit.
+    """
     script = textwrap.dedent(
         """
         import json, sys
@@ -496,25 +500,28 @@ def _deep_line_server_argv() -> tuple[str, ...]:
             elif msg["method"] == "tools/list":
                 result = {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}
             else:
-                sys.stdout.write("[" * 1000000 + "]" * 1000000 + "\\n")
+                sys.stdout.write(JUNK + "\\n")
                 result = {"content": [{"type": "text", "text": "after"}]}
             send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
         """
     )
-    return (sys.executable, "-c", script)
+    return (sys.executable, "-c", f"JUNK = {junk}\n{script}")
 
 
-def test_a_line_nested_too_deep_to_parse_is_dropped_like_any_other() -> None:
-    """A line nested past the parser's stack is dropped, and the response after it arrives.
+@pytest.mark.parametrize(
+    "junk", ['"[" * 1000000 + "]" * 1000000', '"1" * 5000'], ids=["deep", "5000-digits"]
+)
+def test_a_line_nested_too_deep_to_parse_is_dropped_like_any_other(junk: str) -> None:
+    """A line nested past the parser's stack or holding a long integer is dropped.
 
-    `json.loads` raised RecursionError there, which ended the reader thread: the live server read
-    as dead, and every later call failed with "died before responding".
+    `json.loads` raised RecursionError or ValueError there, which ended the reader thread: the
+    live server read as dead, and every later call failed with "died before responding".
     """
     mgr = mcp_client.MCPManager.start(
         [
             mcp_client.MCPServerSpec(
                 name="deep",
-                command=_deep_line_server_argv(),
+                command=_junk_line_server_argv(junk),
                 startup_timeout_s=5.0,
                 call_timeout_s=5.0,
             )

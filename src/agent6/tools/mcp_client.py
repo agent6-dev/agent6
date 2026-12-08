@@ -31,7 +31,7 @@ import time
 from collections.abc import Callable, Iterable
 from typing import IO, Any
 
-from agent6 import __version__, child_env, kinds, portable
+from agent6 import __version__, child_env, json_input, kinds, portable
 from agent6.sandbox import jail
 from agent6.tools import mcp_http
 
@@ -986,9 +986,9 @@ class _MCPServer:
                     raw = stream.readline(_MAX_LINE_BYTES + 1)
                 continue
             try:
-                msg = json.loads(raw.decode("utf-8", errors="replace"))
-            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
-                continue  # RecursionError: nesting past the parser's stack
+                msg = json_input.loads(raw.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
             # A 2025-03-26 server may send a batch: an array of messages on one line.
             for one in msg if isinstance(msg, list) else [msg]:
                 if isinstance(one, dict):

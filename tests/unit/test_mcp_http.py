@@ -603,3 +603,20 @@ def test_a_server_that_answers_nothing_reads_as_silent_not_unreachable() -> None
     finally:
         release.set()
         httpd.shutdown()
+
+
+def test_a_body_holding_a_long_integer_names_the_limit() -> None:
+    """The reason named Python's own fix, `sys.set_int_max_str_digits()`."""
+    url, _seen, httpd = _serve(
+        None, body=b'{"jsonrpc": "2.0", "id": 1, "result": ' + b"1" * 5000 + b"}"
+    )
+    try:
+        with pytest.raises(tools_mcp_http.MCPHttpError) as raised:
+            tools_mcp_http.HttpTransport(name="s", url=url).send(
+                {"jsonrpc": "2.0", "id": 1}, timeout_s=5.0
+            )
+    finally:
+        httpd.shutdown()
+    assert str(raised.value) == (
+        "server 's' sent invalid JSON: an integer has 5000 digits; the limit is 4300"
+    )
