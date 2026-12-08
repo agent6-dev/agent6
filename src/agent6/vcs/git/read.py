@@ -8,6 +8,7 @@ import contextlib
 import dataclasses
 import os
 import pathlib
+import re
 import shutil
 import tempfile
 from collections.abc import Collection, Sequence
@@ -372,6 +373,32 @@ def branch_exists(path: pathlib.Path, name: str) -> bool:
     return git_command.run(
         path, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False
     ).ok
+
+
+def named_ref(path: pathlib.Path, rev: str) -> tuple[str, str] | None:
+    """Return the ref a revision starts from and the object it points at.
+
+    The name is the part before a `~`, `^`, `:` or `@{` suffix, which no ref name holds; an
+    empty one is HEAD, which names the branch it is on.
+
+    Args:
+        path: The repository.
+        rev: A revision, such as `main`, `feature~2` or `v1^{commit}`.
+
+    Returns:
+        The full ref name and its object id; None when the revision starts from no ref (a
+        commit id, or a detached HEAD).
+    """
+    name = re.split(r"[~^:]|@\{", rev, maxsplit=1)[0] or "HEAD"
+    # `--verify` takes one revision and refuses a flag-shaped one.
+    full = git_command.run(
+        path, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", name, check=False
+    )
+    ref = full.stdout.strip() if full.ok else ""
+    if not ref.startswith("refs/"):
+        return None
+    target = git_command.run(path, "rev-parse", "--verify", "--quiet", ref, check=False)
+    return (ref, target.stdout.strip()) if target.ok else None
 
 
 def valid_branch_name(name: str) -> bool:

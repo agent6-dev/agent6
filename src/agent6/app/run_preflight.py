@@ -421,7 +421,11 @@ def add_worktree(
     try:
         path = worktrees.place(start.cfg, start.repo, start.layout.session_id)
         checkout = fork_worktrees.add_session_worktree(
-            start.repo, path, start.base_sha, start.cfg.git.worktree.kind
+            start.repo,
+            path,
+            start.base_sha,
+            start.cfg.git.worktree.kind,
+            refs=start.review_world.refs if start.review_world is not None else (),
         )
     except errors.OperatorError as exc:
         reporter.refuse(str(exc))

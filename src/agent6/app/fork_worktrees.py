@@ -40,7 +40,12 @@ class Checkout:
 
 
 def add_session_worktree(
-    repo: pathlib.Path, path: pathlib.Path, sha: str, kind: Literal["clone", "linked"]
+    repo: pathlib.Path,
+    path: pathlib.Path,
+    sha: str,
+    kind: Literal["clone", "linked"],
+    *,
+    refs: Sequence[tuple[str, str]] = (),
 ) -> Checkout:
     """Make a session's own worktree, detached at the sha.
 
@@ -49,6 +54,8 @@ def add_session_worktree(
         path: Where the worktree goes.
         sha: The commit it starts at.
         kind: `[git.worktree].kind`: a clone of the repository, or a linked worktree of it.
+        refs: Refs a clone sets at the repository's objects, so the names the session was
+            given resolve there; a linked worktree shares the repository's refs.
 
     Returns:
         The worktree, with the git dir the session's jail grants from when it is linked.
@@ -64,6 +71,9 @@ def add_session_worktree(
         with contextlib.ExitStack() as rollback:
             rollback.callback(shutil.rmtree, path)
             git_ops.checkout_detached(path, sha)
+            # A clone turns the repository's branches into `origin/<name>`.
+            for ref, oid in refs:
+                git_ops.set_ref(path, ref, oid)
             origin = paths.checkout_root(repo)
             (path / ".git" / paths.SESSION_CLONE_ORIGIN).write_text(f"{origin}\n", encoding="utf-8")
             record = paths.session_clone_record(origin, path)

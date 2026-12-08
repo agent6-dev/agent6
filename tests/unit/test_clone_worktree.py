@@ -314,3 +314,45 @@ def test_a_marker_the_repository_does_not_confirm_names_no_repository(
     assert paths.session_clone_origin(stranger) is None
     assert paths.project_root(stranger) == stranger.resolve()
     assert paths.state_dir(stranger) != paths.state_dir(repo)
+
+
+class _Answers:
+    """Answer an ask at once, as a review that reads nothing more."""
+
+    def call(self, **_kw: Any) -> provider_types.ProviderResponse:
+        return provider_types.ProviderResponse(
+            text="a.py:1 looks right.",
+            tool_uses=(),
+            stop_reason="end_turn",
+            input_tokens=10,
+            output_tokens=5,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+        )
+
+
+@pytest.mark.parametrize("target", ["main...feature", "main..feature~0", "feature"])
+def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """`/review main...feature` ran in a clone holding only `origin/feature`.
+
+    The worker's `git diff main...feature` exited 128 there.
+    """
+    repo = _repo(tmp_path, monkeypatch)
+    _git(repo, "checkout", "-q", "--", "a.py")
+    _git(repo, "switch", "-qc", "feature")
+    (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
+    _git(repo, "add", "b.py")
+    _git(repo, "commit", "-qm", "feature")
+    _git(repo, "switch", "-q", "main")
+    monkeypatch.setattr(role_providers, "build_role_provider", lambda *_a, **_k: _Answers())
+
+    assert entry.cli_main(["ask", f"/review {target}"]) == 0
+
+    (ask,) = (paths.state_dir(repo) / "sessions/asks").iterdir()
+    clone = sessions_manifest.read_manifest(ask).worktree
+    assert clone is not None and fork_worktrees.is_clone(clone)
+    for name in ("main", "feature"):
+        assert _git(clone, "rev-parse", name) == _git(repo, "rev-parse", name)
+    assert "y = 1" in _git(clone, "diff", "main...feature")

@@ -11,7 +11,7 @@ import pathlib
 import shutil
 import tempfile
 import termios
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -173,9 +173,14 @@ def linked_worktrees(monkeypatch: pytest.MonkeyPatch) -> None:
     make = fork_worktrees.add_session_worktree
 
     def linked(
-        repo: pathlib.Path, path: pathlib.Path, sha: str, _kind: str
+        repo: pathlib.Path,
+        path: pathlib.Path,
+        sha: str,
+        _kind: str,
+        *,
+        refs: Sequence[tuple[str, str]] = (),
     ) -> fork_worktrees.Checkout:
-        return make(repo, path, sha, "linked")
+        return make(repo, path, sha, "linked", refs=refs)
 
     monkeypatch.setattr(fork_worktrees, "add_session_worktree", linked)
 

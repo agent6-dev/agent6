@@ -342,6 +342,7 @@ The argument always names the reviewed side: use `/review main...HEAD` for the c
 Start with `agent6 ask "/review main...HEAD"` for a review without edit tools, or `agent6 run "/review feature-x"` to allow fixes too.
 Both modes keep the session's sandbox, approvals and git control, and can run approved checks.
 A clean checkout at the range's head is reviewed in place; otherwise startup prepares a detached worktree at that head under `git.worktree.base_dir`.
+In a clone, each branch or tag the range names points where it does in the repository, so `git diff A...B` works there.
 A live session cannot change trees: a request for another tree names the `agent6 ask "/review TARGET"` command to start one.
 A bare run review cannot stash the changes it reviews; use ask or choose `git.dirty_tree = "include"`.
 The first message carries resolved revisions, a diff stat, up to 64 KiB of patch and the base tree's `AGENTS.md` rules.

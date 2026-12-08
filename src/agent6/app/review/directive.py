@@ -32,6 +32,8 @@ class ReviewWorld:
         head_branch: The local branch the reviewed head is, or "" for a commit or a tag.
         rules: The base tree's AGENTS.md text.
         diff: The whole comparison diff, which the review panel grounds its findings on.
+        refs: The refs the range names and the objects they point at, which a clone of the
+            repository sets so the names resolve there.
     """
 
     target: review_records.ReviewTarget
@@ -41,6 +43,7 @@ class ReviewWorld:
     head_branch: str = ""
     rules: str = ""
     diff: str = ""
+    refs: tuple[tuple[str, str], ...] = ()
 
 
 def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> ReviewWorld:
@@ -117,6 +120,9 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         parts.append(
             "Untracked repositories not in the patch: " + ", ".join(compared.untracked_repositories)
         )
+    # A bare `/review` has no names: it reviews the working tree in place.
+    sides = (base_name, head_name) if target else ()
+    refs = tuple(dict.fromkeys(ref for name in sides if (ref := git_read.named_ref(root, name))))
     return ReviewWorld(
         resolved,
         "\n\n".join(parts),
@@ -125,6 +131,7 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         head_branch=_head_branch(root, resolved, status, head_name),
         rules=rules.text,
         diff=compared.diff,
+        refs=refs,
     )
 
 

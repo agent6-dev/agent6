@@ -211,7 +211,7 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
 
 
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
-    """Point one of agent6's own refs at a sha with no checkout; branches use `create_branch_at`."""
+    """Point a ref at a sha with no checkout; the operator's branches use `create_branch_at`."""
     git_command.run(path, "update-ref", ref, sha)
 
 
