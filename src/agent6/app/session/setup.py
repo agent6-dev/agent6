@@ -214,7 +214,7 @@ class SandboxOverrides:
 
 
 def git_ops_policy(cfg: config_model.Config) -> git_policy.GitPolicy:
-    """Return the policy agent6's own git operations run under in a run or a merge.
+    """Return the policy agent6's own git operations run under with this config.
 
     Args:
         cfg: The resolved config.
@@ -238,20 +238,19 @@ def apply_git_ops_policy(cfg: config_model.Config) -> None:
     git_policy.set_policy(git_ops_policy(cfg))
 
 
-def defer_git_backend(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
-    """Give a command that sets no git policy the `git.backend` of its config.
+def defer_git_ops_policy(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
+    """Give a command the git policy of its config, loaded on its first git operation.
 
-    The config loads on the command's first git operation, so a command that runs none never
-    reads it. Repo hooks and drivers stay off, as for every command that is not a run or a merge.
+    A command that runs no git never reads the config.
 
     Args:
         cwd: The directory the command runs in.
         config_paths: The `--config FILE` layers.
     """
     git_policy.defer_policy(
-        lambda: git_policy.GitPolicy(
+        lambda: git_ops_policy(
             # `pack` and `unpack` run git beside a pack; the pack rule is each command's own.
-            backend=layer.load_effective(cwd, config_paths, allow_pack=True).config.git.backend
+            layer.load_effective(cwd, config_paths, allow_pack=True).config
         )
     )
 

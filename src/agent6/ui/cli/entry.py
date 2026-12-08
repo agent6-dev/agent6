@@ -1223,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
     args.config = cli_parser.config_files(args)
     from agent6.app.session import setup as session_setup
 
-    session_setup.defer_git_backend(pathlib.Path.cwd(), args.config)
+    session_setup.defer_git_ops_policy(pathlib.Path.cwd(), args.config)
     # `system` is host setup that runs as root and runs no LLM, so the root gate exempts it.
     if args.command != "system":
         root_rc = common._enforce_root_policy(getattr(args, "allow_root", False))

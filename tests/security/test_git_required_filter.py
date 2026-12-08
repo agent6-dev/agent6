@@ -14,12 +14,13 @@ import json
 import pathlib
 import shlex
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from typing import Any
 from unittest import mock
 
 import pytest
 
-from agent6 import errors
+from agent6 import errors, paths
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, loop_state, run_chain, run_checkpoint
@@ -27,6 +28,7 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
+from agent6.ui.cli import entry as cli_entry
 from agent6.ui.web import git_model
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
@@ -190,6 +192,41 @@ def test_a_filter_in_an_included_file_gets_that_file_and_no_command(
     said = caught.value.safe_message
     assert said.endswith("remove it from the repository's config: the section in .git/x.cfg")
     assert "--remove-section" not in said
+
+
+def _trust_drivers(root: pathlib.Path) -> None:
+    """Set both `[git]` keys in the repository's agent6 config, as `config set --repo` does."""
+    config = paths.repo_config_path(root)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[git]\nrun_repo_hooks = true\nrun_repo_drivers = true\n", encoding="utf-8")
+
+
+def _blanked(argv: Sequence[str]) -> bool:
+    """Return whether a git argv runs with the repository's hooks or filter `x` switched off."""
+    return "core.hooksPath=/dev/null" in argv or (
+        f"--config-env=filter.x.clean={git_policy.BLANK_ENV}" in argv
+    )
+
+
+def test_a_command_runs_git_under_its_configs_hook_and_driver_keys(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that sets no policy ran git with hooks and drivers off, whatever its config set."""
+    root = _rigged(tmp_path / "r")
+    _trust_drivers(root)
+    monkeypatch.chdir(root)
+    seen: list[tuple[str, ...]] = []
+    invocation = git_command.invocation
+
+    def recorded(*args: Any, **kwargs: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        argv, env = invocation(*args, **kwargs)
+        seen.append(argv)
+        return argv, env
+
+    monkeypatch.setattr(git_command, "invocation", recorded)
+    assert cli_entry.main(["config", "show"]) == 0
+    assert seen
+    assert not [argv for argv in seen if _blanked(argv)]
 
 
 def test_each_remedy_the_note_names_lets_the_read_run(
