@@ -192,7 +192,7 @@ class ResponsesProvider:
             extended_thinking: Ignored; this wire has no equivalent.
             reasoning_effort: A per-call effort over the provider's own.
             text_delta_callback: Receives visible text as it streams.
-            thinking_delta_callback: Receives reasoning summaries as they stream.
+            thinking_delta_callback: Receives reasoning summaries and raw reasoning as they stream.
             should_abort: Polled during a stream; True abandons the turn.
             should_interrupt: Polled during a stream; True ends the turn to steer.
             compaction: The history operation on a supporting endpoint.
@@ -298,7 +298,7 @@ class ResponsesProvider:
             facts: The attempt's identity and call context.
             body: The request body; `stream` is set on a copy.
             text_delta_callback: Receives visible text as it streams.
-            thinking_delta_callback: Receives reasoning summaries as they stream.
+            thinking_delta_callback: Receives reasoning summaries and raw reasoning as they stream.
             should_abort: Polled each watchdog tick; True abandons the turn.
             should_interrupt: Polled each watchdog tick; True ends the turn to steer.
 

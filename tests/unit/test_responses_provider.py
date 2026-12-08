@@ -462,3 +462,36 @@ def test_an_open_responses_error_type_keeps_the_status_its_table_gives(
         _provider().call(system="s", messages=[], text_delta_callback=print)
     assert (exc.value.status_code, provider_call.is_permanent(exc.value)) == (status, permanent)
     assert f"Responses stream error: {error_type}: no such model" in str(exc.value)
+
+
+def test_raw_reasoning_shows_when_the_item_carries_no_summary() -> None:
+    """The spec's `response.reasoning.delta` and an item's raw `content` were never shown."""
+    raw = {
+        "type": "reasoning",
+        "id": "rs_1",
+        "summary": [],
+        "content": [{"type": "reasoning_text", "text": "Read a.txt first."}],
+    }
+    summarised = {**raw, "id": "rs_2", "summary": [{"type": "summary_text", "text": "Plan."}]}
+    lines: list[str] = []
+    lines += _evt({"type": "response.reasoning.delta", "item_id": "rs_1", "delta": "Read a.txt"})
+    lines += _evt({"type": "response.output_item.done", "item": raw})
+    lines += _evt({"type": "response.output_item.done", "item": summarised})
+    lines += _evt({"type": "response.output_item.done", "item": _message("ok")})
+    lines += _evt(
+        {"type": "response.completed", "response": {"status": "completed", "usage": _USAGE}}
+    )
+    thinking: list[str] = []
+    with mock.patch(
+        "agent6.providers.stream_lifecycle.http_stream",
+        return_value=_FakeStreamResponse(lines=lines),
+    ):
+        resp = _provider().call(
+            system="s",
+            messages=[],
+            text_delta_callback=print,
+            thinking_delta_callback=thinking.append,
+        )
+    assert thinking == ["Read a.txt"]
+    shown = [b["thinking"] for b in resp.raw["content"] if b["type"] == "thinking"]
+    assert shown == ["Read a.txt first.", "Plan."]

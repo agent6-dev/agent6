@@ -34,6 +34,14 @@ REPLAY_KEY = "reasoning_replay"
 SEARCH_CALL = "web_search_call"
 # Each carries the final response object; `response.failed` carries an envelope instead.
 TERMINAL_EVENTS = frozenset({"response.completed", "response.done", "response.incomplete"})
+# Reasoning deltas: a summary's, and raw reasoning's under its Open Responses and OpenAI names.
+_REASONING_DELTAS = frozenset(
+    {
+        "response.reasoning.delta",
+        "response.reasoning_summary_text.delta",
+        "response.reasoning_text.delta",
+    }
+)
 MAX_OUTPUT_TOKENS_FIELD = "max_output_tokens"
 # Body keys the adapter or the harness owns; `extra_body` never reaches them: retention,
 # remote continuation, the output cap and the output format stay agent6's.
@@ -331,15 +339,25 @@ def usage_count(value: Any, field_name: str, *, label: str) -> int:
     return count
 
 
+def _parts_text(parts: Any) -> str:
+    """Return the text of a reasoning item's summary or content parts, a paragraph each."""
+    return "\n\n".join(
+        str(part["text"])
+        for part in parts or []
+        if isinstance(part, dict) and str(part.get("text", ""))
+    )
+
+
 def parse_output_items(
     items: list[Any], *, usage: Mapping[str, Any], stop_reason: str, label: str, route: str
 ) -> provider_types.ProviderResponse:
     """Parse the final output items into a response.
 
     `raw["content"]` holds one block per item in wire order: a message's text, a reasoning
-    item as a `thinking` block (its summary for display, the raw item under
-    `reasoning_replay` with this route for replay), a function_call as `tool_use`, a hosted
-    search call as a `web_search_call` block holding the raw item and this route.
+    item as a `thinking` block (its summary, else its raw content, for display; the raw
+    item under `reasoning_replay` with this route for replay), a function_call as
+    `tool_use`, a hosted search call as a `web_search_call` block holding the raw item and
+    this route.
 
     Args:
         items: The output items.
@@ -374,15 +392,11 @@ def parse_output_items(
                 text_parts.append(text)
                 blocks.append({"type": "text", "text": text})
         elif itype == "reasoning":
-            summary = "\n\n".join(
-                str(part["text"])
-                for part in item.get("summary") or []
-                if isinstance(part, dict) and str(part.get("text", ""))
-            )
             blocks.append(
                 {
                     "type": "thinking",
-                    "thinking": summary,
+                    "thinking": _parts_text(item.get("summary"))
+                    or _parts_text(item.get("content")),
                     REPLAY_KEY: {"wire": "responses", "route": route, "item": item},
                 }
             )
@@ -522,7 +536,7 @@ def consume_stream(  # noqa: PLR0912
         label: The API the errors name.
         error_of: Classifies a failure frame.
         text_delta_callback: Receives visible text as it streams.
-        thinking_delta_callback: Receives reasoning summaries as they stream.
+        thinking_delta_callback: Receives reasoning summaries and raw reasoning as they stream.
 
     Raises:
         ProviderError: A failed response or an unknown terminal status.
@@ -547,7 +561,7 @@ def consume_stream(  # noqa: PLR0912
                 if text_delta_callback is not None:
                     with contextlib.suppress(Exception):
                         text_delta_callback(piece)
-        elif kind in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
+        elif kind in _REASONING_DELTAS:
             piece = str(evt.get("delta", ""))
             if piece:
                 clock.mark_output()
