@@ -2208,6 +2208,53 @@ def test_a_worktree_holding_a_commit_no_ref_has_is_kept(tmp_path: pathlib.Path) 
     assert fork_worktrees.remove_fork_worktree(tmp_path, wt, (base,)) == (True, "")
 
 
+def _linked_worktree(repo: pathlib.Path) -> tuple[pathlib.Path, str]:
+    """Return a detached linked worktree of the repository, and the commit it is at."""
+    _init_repo(repo)
+    wt = repo.parent / f"{repo.name}-wt"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", str(wt)], cwd=repo, check=True)
+    return wt, git_read.head_commit(wt)[0]
+
+
+def test_a_worktree_whose_dirt_check_fails_on_the_disk_is_kept(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk failed the temporary index, and the failure read as a clean, removable tree."""
+    from agent6.app import fork_worktrees
+
+    wt, base = _linked_worktree(tmp_path)
+    (wt / "work.txt").write_text("uncommitted\n", encoding="utf-8")
+
+    def full(*_args: object, **_kwargs: object) -> str:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(git_read.tempfile, "mkdtemp", full)
+    phrase = "may hold work agent6 could not read: [Errno 28] No space left on device"
+    assert fork_worktrees.uncommitted_in_worktree(wt, (base,)) == phrase
+    assert fork_worktrees.remove_fork_worktree(tmp_path, wt, (base,)) == (False, phrase)
+    assert (wt / "work.txt").read_text(encoding="utf-8") == "uncommitted\n"
+
+
+def test_a_worktree_whose_head_cannot_be_read_is_kept(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed HEAD read skipped the check for a commit only the worktree's HEAD holds."""
+    from agent6.app import fork_worktrees
+
+    wt, base = _linked_worktree(tmp_path)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "by hand"], cwd=wt, check=True)
+
+    def unread(_path: pathlib.Path) -> tuple[str, str]:
+        raise errors.GitError("git branch failed: fatal: bad object HEAD")
+
+    monkeypatch.setattr(fork_worktrees.git_read, "head_commit", unread)
+    assert fork_worktrees.remove_fork_worktree(tmp_path, wt, (base,)) == (
+        False,
+        "may hold work git could not read: git branch failed: fatal: bad object HEAD",
+    )
+    assert wt.is_dir()
+
+
 def test_the_dirty_tree_lists_name_each_file_on_one_line() -> None:
     """Names git lists with `-z` printed raw: a newline in one forged a line of agent6's own.
 

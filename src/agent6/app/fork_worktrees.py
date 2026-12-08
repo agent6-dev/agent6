@@ -137,8 +137,10 @@ def remove_fork_worktree(
     """
     try:
         head = git_read.head_commit(worktree)[0] if worktree.is_dir() else ""
-    except (errors.GitError, OSError):
-        head = ""  # a vanished directory, or no git there: nothing of its own to keep
+    except (errors.GitError, OSError) as exc:
+        if worktree.is_dir():
+            return False, _unread(exc)
+        head = ""  # a vanished directory: nothing of its own to keep
     if (
         head
         and head not in tips
@@ -179,7 +181,7 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
 
     Returns:
         The keep-line phrase, or "" when HEAD or a tip covers it or the directory is gone.
-        A worktree git cannot read may hold work: its phrase gives git's reason.
+        A worktree that could not be read may hold work: its phrase gives the reason.
     """
     if not worktree.is_dir():
         return ""
@@ -190,16 +192,20 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
                 return ""
         # Named against the closest commit: against HEAD every file the run changed differs.
         held = min((git_read.chain_dirty_paths(worktree, tip, None, 5) for tip in tips), key=len)
-    except errors.GitError as exc:
-        reason = terminal.escape_unprintable("; ".join(str(exc).splitlines()))
-        return f"may hold work git could not read: {reason}"
-    except OSError:
+    except (errors.GitError, OSError) as exc:
         # git runs with cwd=worktree, so a directory that vanished is an OSError: not dirt.
-        return ""
+        return _unread(exc) if worktree.is_dir() else ""
     if not held:
         return ""
     named = ", ".join(map(terminal.printable_name, held[:4])) + (", ..." if len(held) > 4 else "")
     return f"holds work no commit has: {named}"
+
+
+def _unread(exc: errors.GitError | OSError) -> str:
+    """Return the keep-line phrase for a worktree that could not be read, its reason on one line."""
+    who = "git" if isinstance(exc, errors.GitError) else "agent6"
+    reason = terminal.escape_unprintable("; ".join(str(exc).splitlines()))
+    return f"may hold work {who} could not read: {reason}"
 
 
 def worktree_owners(
