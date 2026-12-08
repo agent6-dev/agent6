@@ -210,8 +210,9 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
         "[parallel] child child-1 stopped at the run's budget, not merged;"
         " agent6/child-1 holds 2 commit(s); conversation at last call: unknown; last ran: unknown."
     )
-    assert parallel_merge.end_notice(_res("failed", error="failed", ref="")) == (
-        "[parallel] child child-1 ended without a result: no result (failed)"
+    assert parallel_merge.end_notice(_res("failed", error="failed", ref="", commits=0)) == (
+        "[parallel] child child-1 ended without a result: no result (failed);"
+        " no branch (the run made no commit)"
     )
     text = parallel_merge.summary_text(
         _dispatch(),
