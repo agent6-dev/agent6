@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Annotated, Any, Literal, get_args
 from urllib import parse
 
 import pydantic
+import pydantic_core
 
 from agent6 import kinds
 from agent6.config import header_config, oauth_config, sandbox_config, validation
@@ -127,32 +128,57 @@ _BACKEND_DESCRIPTION = (
 )
 
 
-def _require_json_shaped(value: Any, path: str) -> None:
-    """Refuse a value JSON cannot carry, recursively.
+# A refused value under `extra_body`: its path in the table, the value, and why.
+_Refusal = tuple[tuple[str | int, ...], Any, str]
+
+
+def _refuse_at_keys(title: str, refusals: Iterable[_Refusal]) -> None:
+    """Raise each refusal at its own path, so `config fix` drops that key and keeps its siblings.
+
+    Args:
+        title: The model's name.
+        refusals: The refused values.
+
+    Raises:
+        pydantic.ValidationError: One error per refusal, when there is one.
+    """
+    errors = [
+        pydantic_core.InitErrorDetails(
+            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
+        )
+        for path, value, why in refusals
+    ]
+    if errors:
+        error = pydantic.ValidationError.from_exception_data(title, errors)
+        raise error
+
+
+def _unjsonable(value: Any, path: tuple[str | int, ...]) -> Iterator[_Refusal]:
+    """Yield each value JSON cannot carry, recursively.
 
     Args:
         value: The parsed TOML value.
-        path: The value's dotted path under `extra_body`, for the message.
+        path: The value's path under `extra_body`.
 
-    Raises:
-        ValueError: The value or a nested item is non-finite or has a non-JSON type.
+    Yields:
+        A refusal for a non-finite float or a value of a non-JSON type.
     """
+    shown = "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in path)
     if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"extra_body{path} holds a non-finite float, which JSON cannot carry")
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return
-    if isinstance(value, list):
+        yield path, value, f"extra_body{shown} holds a non-finite float, which JSON cannot carry"
+    elif isinstance(value, list):
         for i, item in enumerate(value):
-            _require_json_shaped(item, f"{path}[{i}]")
-        return
-    if isinstance(value, dict):
+            yield from _unjsonable(item, (*path, i))
+    elif isinstance(value, dict):
         for key, item in value.items():
-            _require_json_shaped(item, f"{path}.{key}")
-        return
-    raise ValueError(
-        f"extra_body{path} holds a {type(value).__name__}, which JSON cannot carry"
-        " (a TOML date/time is the usual cause); quote it as a string"
-    )
+            yield from _unjsonable(item, (*path, key))
+    elif value is not None and not isinstance(value, (str, int, float, bool)):
+        yield (
+            path,
+            value,
+            f"extra_body{shown} holds a {type(value).__name__}, which JSON cannot carry"
+            " (a TOML date/time is the usual cause); quote it as a string",
+        )
 
 
 def _idle_limit(seconds: float) -> float:
@@ -379,10 +405,10 @@ class _ProviderBase(pydantic.BaseModel):
             The table unchanged.
 
         Raises:
-            ValueError: A value is non-finite or has a non-JSON type, such as a TOML date or time.
+            pydantic.ValidationError: A value is non-finite or has a non-JSON type, such as a
+                TOML date or time.
         """
-        for key, value in v.items():
-            _require_json_shaped(value, f".{key}")
+        _refuse_at_keys(cls.__name__, _unjsonable(v, ()))
         return v
 
     @pydantic.field_validator("extra_body")
@@ -398,14 +424,13 @@ class _ProviderBase(pydantic.BaseModel):
             The table unchanged.
 
         Raises:
-            ValueError: The table names a key agent6 owns on this backend.
+            pydantic.ValidationError: The table names a key agent6 owns on this backend.
         """
         owned = kinds.EXTRA_BODY_OWNED.get(str(info.data.get("backend", "")), frozenset())
-        if named := sorted(owned & v.keys()):
-            it = "it" if len(named) == 1 else "them"
-            raise ValueError(
-                f"agent6 controls {', '.join(named)} on this backend; remove {it} from extra_body"
-            )
+        why = "agent6 controls {} on this backend; remove it from extra_body"
+        _refuse_at_keys(
+            cls.__name__, (((key,), v[key], why.format(key)) for key in sorted(owned & v.keys()))
+        )
         return v
 
     @pydantic.model_validator(mode="after")
@@ -612,10 +637,11 @@ class _TieredProviderEntry(PricedProviderEntry):
             The table unchanged.
 
         Raises:
-            ValueError: The table holds `service_tier`.
+            pydantic.ValidationError: The table holds `service_tier`.
         """
         if "service_tier" in v:
-            raise ValueError("set this entry's service_tier, not extra_body.service_tier")
+            why = "set this entry's service_tier, not extra_body.service_tier"
+            _refuse_at_keys(cls.__name__, [(("service_tier",), v["service_tier"], why)])
         return v
 
     @pydantic.model_validator(mode="after")

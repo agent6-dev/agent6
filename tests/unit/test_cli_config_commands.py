@@ -1106,6 +1106,29 @@ def test_fix_removes_the_metric_from_a_machine_overlay(iso: pathlib.Path) -> Non
     assert "harness.metric" not in machine.read_text()
 
 
+@pytest.mark.parametrize(
+    ("backend", "bad", "removed"),
+    [
+        ("anthropic", "stream = false", "extra_body.stream = false"),
+        ("anthropic", "top_k = inf", "extra_body.top_k = inf"),
+        ("openai", "service_tier = 'flex'", 'extra_body.service_tier = "flex"'),
+    ],
+)
+def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], backend: str, bad: str, removed: str
+) -> None:
+    """A refused `extra_body` key dropped the whole table, `temperature = 0.7` with it."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    entry = f'[providers.p]\nbackend = "{backend}"\n\n[providers.p.extra_body]\n'
+    gcfg.write_text(f"{entry}{bad}\ntemperature = 0.7\n", encoding="utf-8")
+    assert _run(["config", "fix"]) == 0
+    assert f"Removed providers.p.{removed}" in capsys.readouterr().out
+    assert _global_toml(iso)["providers"] == {
+        "p": {"backend": backend, "extra_body": {"temperature": 0.7}}
+    }
+
+
 def test_fix_drops_the_renamed_host_list_key_without_moving_its_value(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
