@@ -118,7 +118,7 @@ function makeComposer(id) {
         'Resume continues it with your instruction · Enter newline'), keys);
     } else if (finished) {
       ta.placeholder = 'continue this session…';
-      hint.replaceChildren(...enterHint('Enter resumes this session with the instruction (empty = just resume) · Shift+Enter newline',
+      hint.replaceChildren(...enterHint('Enter resumes this session with the instruction · Resume with none just resumes · Shift+Enter newline',
         'Resume continues this session with the instruction (empty = just resume) · Enter newline'), keys);
     } else {
       ta.placeholder = 'steer… (/ for directives)';
@@ -158,6 +158,8 @@ function makeComposer(id) {
     }
     if (!enterSends(e)) return;
     e.preventDefault();
+    // Enter sends only what is typed or attached; the button resumes an ended run bare.
+    if (!ta.value.trim() && !attached.count()) return;
     send(e.ctrlKey);
   };
   const send = runOnce(sendBtn, (now) => {

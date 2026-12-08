@@ -185,6 +185,38 @@ def test_a_sessions_button_waits_for_something_to_send(
     assert not errors
 
 
+def test_enter_in_an_empty_composer_resumes_nothing(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Enter in an ended run's empty composer resumed the run; only the Resume button does."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "short-AAA111", [OUT_OF_TURNS])
+    page, errors = open_page(port)
+    resumes: list[object] = []
+
+    def resume(route: Route) -> None:
+        resumes.append(route.request.post_data_json)
+        route.fulfill(json={})
+
+    page.route("**/api/session/*/resume", resume)
+    page.goto(f"http://127.0.0.1:{port}/#/session/short-AAA111")
+    entry = page.locator(".composer textarea")
+    expect(entry).to_have_attribute("placeholder", "continue this session…")
+    button = page.get_by_role("button", name="Resume", exact=True)
+    expect(button).to_be_enabled()
+    entry.press("Enter")
+    entry.press("Control+Enter")
+    page.wait_for_timeout(500)
+    assert resumes == []
+    expect(entry).to_be_focused()
+    expect(entry).to_have_value("")
+    with page.expect_request("**/api/session/short-AAA111/resume") as request:
+        button.click()
+    assert request.value.post_data_json == {"text": "", "preset": "", "model": ""}
+    assert not errors
+
+
 @pytest.mark.parametrize("press", ["click", "space", "tap"])
 def test_a_send_from_the_button_leaves_the_focus_in_the_entry(
     touch_page: TouchPage, port: int, tmp_path: pathlib.Path, press: str
