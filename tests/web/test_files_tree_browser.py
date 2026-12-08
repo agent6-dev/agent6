@@ -358,7 +358,11 @@ def test_the_file_note_shares_the_path_row_where_it_fits(
 def test_the_file_pane_draws_its_focus_ring_inside(
     open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
 ) -> None:
-    """The scrolling file pane's ring sat outside it, cut off at the screen's edges."""
+    """The scrolling file pane's ring sat outside it, cut off at the screen's edges.
+
+    In Chrome a scroller that holds a focusable control is no Tab stop of its own, so the
+    first stop is the pane's copy button; its ring lies inside the pane too.
+    """
     (tmp_path / "long.txt").write_text("".join(f"line {i}\n" for i in range(200)), encoding="utf-8")
     _git(tmp_path, "add", "long.txt")
     _git(tmp_path, "commit", "-m", "a long file")
@@ -367,12 +371,16 @@ def test_the_file_pane_draws_its_focus_ring_inside(
     page.wait_for_selector(".files-blame:enabled")
     page.locator(".files-blame").focus()
     page.keyboard.press("Tab")
-    ring = page.locator(".files-text").evaluate(
-        "e => e === document.activeElement && e.matches(':focus-visible')"
-        " && parseFloat(getComputedStyle(e).outlineOffset)"
-        " + parseFloat(getComputedStyle(e).outlineWidth)"
+    inside = page.locator(".files-text").evaluate(
+        """pane => {
+          const e = document.activeElement, s = getComputedStyle(e);
+          const grow = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
+          const r = e.getBoundingClientRect(), p = pane.getBoundingClientRect();
+          return pane.contains(e) && e.matches(':focus-visible') && r.left - grow >= p.left
+            && r.right + grow <= p.right && r.top - grow >= p.top;
+        }"""
     )
-    assert ring is not False and ring <= 0, ring
+    assert inside
     assert not errors
 
 
