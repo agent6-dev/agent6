@@ -8,6 +8,8 @@ import io
 import json
 from typing import Any
 
+import pytest
+
 from agent6.ui.acp import rpc
 from agent6.ui.acp import server as acp_server
 
@@ -74,6 +76,23 @@ def test_garbage_gets_a_parse_error_without_killing_the_connection() -> None:
     assert replies[0]["id"] is None
     assert replies[0]["error"]["code"] == rpc.PARSE_ERROR
     assert "invalid JSON" in replies[0]["error"]["message"]
+    assert replies[1]["id"] == 1
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        (b"1" * 5000, "invalid JSON: an integer has 5000 digits; the limit is 4300"),
+        (b"[" * 100_000 + b"]" * 100_000, "invalid JSON: the value nests too deeply to parse"),
+        (b'{"a": "\xff"}', "invalid JSON: Invalid UTF-8: line 1 column 8 (char 7)"),
+    ],
+    ids=["5000-digits", "deep", "not-utf8"],
+)
+def test_a_line_python_cannot_parse_gets_a_parse_error(line: bytes, why: str) -> None:
+    """The server exited without a reply: only syntax errors were caught."""
+    replies = _exchange(raw=line + b"\n" + json.dumps(_init()).encode() + b"\n")
+    assert replies[0]["id"] is None
+    assert replies[0]["error"] == {"code": rpc.PARSE_ERROR, "message": why}
     assert replies[1]["id"] == 1
 
 

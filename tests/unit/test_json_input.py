@@ -39,6 +39,29 @@ def test_bad_syntax_raises_as_json_loads_raises() -> None:
 
 
 @pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b'{"a": "\xff"}', "Invalid UTF-8: line 1 column 8 (char 7)"),
+        (b'{"a":\n "\xc3"}', "Invalid UTF-8: line 2 column 3 (char 8)"),
+    ],
+    ids=["first-line", "second-line"],
+)
+def test_bytes_that_do_not_decode_are_a_json_decode_error_at_their_place(
+    data: bytes, message: str
+) -> None:
+    """`json.loads` raises UnicodeDecodeError, which a `json.JSONDecodeError` handler misses."""
+    with pytest.raises(json.JSONDecodeError) as raised:
+        json_input.loads(data)
+    assert str(raised.value) == message
+
+
+def test_bytes_decode_as_json_loads_decodes_them() -> None:
+    """A UTF-8 byte order mark and UTF-16 decode, as `json.loads` decodes them."""
+    for data in (b'\xef\xbb\xbf{"a": 1}', '{"a": 1}'.encode("utf-16")):
+        assert json_input.loads(data) == {"a": 1}
+
+
+@pytest.mark.parametrize(
     ("text", "message"),
     [
         ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),

@@ -3,8 +3,9 @@
 """Parse JSON that agent6 did not write, refusing what Python cannot hold as malformed JSON.
 
 `json.loads` raises a plain `ValueError` for an integer past `sys.get_int_max_str_digits()`
-digits and `RecursionError` for deep nesting. A site that catches `json.JSONDecodeError` for
-bad syntax crashes on either; through `loads` both arrive as a `json.JSONDecodeError`.
+digits, `RecursionError` for deep nesting and `UnicodeDecodeError` for bytes in no encoding
+JSON allows. A site that catches `json.JSONDecodeError` for bad syntax crashes on each;
+through `loads` all three arrive as a `json.JSONDecodeError`.
 """
 
 from __future__ import annotations
@@ -87,10 +88,18 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
         The value.
 
     Raises:
-        JSONDecodeError: The text is not JSON, as `json.loads` raises it.
+        JSONDecodeError: The text is not JSON, as `json.loads` raises it, or bytes that do not
+            decode.
         JSONLimitError: The text nests too deeply or holds an integer too long for Python.
     """
-    if isinstance(text, str) and text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
+    if isinstance(text, bytes):
+        try:
+            text = text.decode(json.detect_encoding(text), "surrogatepass")  # as `json.loads` does
+        except UnicodeDecodeError as exc:
+            valid = exc.object[: exc.start].decode(exc.encoding, "surrogatepass")
+            name = exc.encoding.removesuffix("-sig").upper()
+            raise json.JSONDecodeError(f"Invalid {name}", valid, len(valid)) from exc
+    elif text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
         raise json.JSONDecodeError("Unexpected byte order mark (U+FEFF)", text, 0)
     with _limits_as_malformed(text):
         return json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)

@@ -18,7 +18,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any, BinaryIO
 
-from agent6 import __version__
+from agent6 import __version__, json_input
 from agent6.app import frontend
 from agent6.ui import operator_images
 from agent6.ui.acp import model, prompt, review, rpc, updates, wire
@@ -178,15 +178,9 @@ class ACPServer:
             The id, method and params, or None when there is nothing to act on.
         """
         try:
-            message = json.loads(line)
+            message = json_input.loads(line)
         except json.JSONDecodeError as exc:
-            self.reply(
-                None,
-                error=rpc.RpcError(
-                    rpc.PARSE_ERROR,
-                    f"invalid JSON: {exc.msg} at line {exc.lineno} column {exc.colno}",
-                ),
-            )
+            self.reply(None, error=rpc.RpcError(rpc.PARSE_ERROR, f"invalid JSON: {exc}"))
             return None
         if not isinstance(message, dict):
             self.reply(
