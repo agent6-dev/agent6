@@ -16,7 +16,7 @@ import shutil
 import stat
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from http import client
 from typing import Any
 
@@ -51,7 +51,7 @@ def port(repo: tuple[pathlib.Path, dict[str, str]]) -> Iterator[int]:
     yield from _serve(repo[0])
 
 
-def _serve(cwd: pathlib.Path) -> Iterator[int]:
+def _serve(cwd: pathlib.Path) -> Generator[int]:
     srv = web_server.WebServer(("127.0.0.1", 0), cwd, "", secret=signin.SECRET)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()

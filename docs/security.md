@@ -581,7 +581,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - The server renders folded state and drives typed contracts.
   New-work spawns fixed argv with the task behind `--`, and machine-run is allow-listed to authored files.
   Answers write only the addressed run's answer files (session id, answer id, and machine target state dir each validated to one path component).
-  A merge runs in the server process, its git under the `git.run_repo_hooks` and `git.run_repo_drivers` of the config that request loaded and no later request's.
+  A merge or a Git page request runs in the server process, its git under the `git.run_repo_hooks` and `git.run_repo_drivers` of the config that request loaded and no later request's.
   Prune and config-set are fixed agent6 subcommands.
 - No request carries an ambient credential, so no POST needs a cross-site guard: a cross-origin page cannot add the header without a preflight the server never answers.
   DNS rebinding is not covered (that needs a Host allow-list incompatible with the tailnet name): a rebound page holds no token (storage belongs to one origin), so it reaches the public routes and can try secrets at the login; keeping it out is left to the network layer.

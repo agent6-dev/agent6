@@ -923,7 +923,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self._ok_or_err(ok, {"message": msg}, msg)
 
     def _git_policy(self) -> contextlib.AbstractContextManager[None]:
-        """Return the git policy this request's config gives, built as a run's setup builds it.
+        """Install the git policy this request's config gives, built as a run's setup builds it.
+
+        Returns:
+            The context that holds the policy for the request.
 
         Raises:
             ConfigError: The config does not load.
