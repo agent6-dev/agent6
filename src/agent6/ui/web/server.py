@@ -27,7 +27,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import __version__, errors, json_input, kinds, pack
+from agent6 import __version__, errors, json_input, kinds, pack, unicode_text
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
@@ -177,8 +177,13 @@ class AnswerBody(_Body):
     images: list[ImageBody] = []
 
 
-# A draft entry takes a question's length cap; an answer has no cap of its own.
-_DraftEntry = Annotated[str, pydantic.StringConstraints(max_length=tools_schema.QUESTION_MAX_CHARS)]
+# A draft entry takes a question's length cap; an answer has no cap of its own. The cap reads
+# the text as Unicode, so a lone surrogate is made valid first, as the answer's store does.
+_DraftEntry = Annotated[
+    str,
+    pydantic.BeforeValidator(unicode_text.valid_unicode),
+    pydantic.StringConstraints(max_length=tools_schema.QUESTION_MAX_CHARS),
+]
 
 
 class DraftBody(_Body):

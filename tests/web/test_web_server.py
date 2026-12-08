@@ -731,6 +731,18 @@ def test_a_draft_round_trips_and_send_removes_it(
     assert not draft_file.exists()
 
 
+def test_a_draft_with_a_lone_surrogate_saves_as_its_answer_would(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """The draft's length check refused a lone surrogate the answer route takes as U+FFFD."""
+    _srv, port = server
+    _run_asking_one_question(tmp_path, "draft-run3")
+    status, body = _post(port, "/api/session/draft-run3/draft", {"id": "q1", "draft": ["a \ud800"]})
+    assert (status, body) == (200, {"ok": True, "message": "draft saved"})
+    _status, raw, _ = _get(port, "/api/session/draft-run3/draft?id=q1")
+    assert json.loads(raw) == {"draft": ["a \ufffd"]}
+
+
 def test_a_draft_is_refused_where_an_answer_is_and_past_a_questions_length(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:

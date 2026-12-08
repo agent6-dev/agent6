@@ -560,6 +560,7 @@ depends_on = [
   "agent6.ui.path_completion",
   "agent6.ui.spawn",
   "agent6.ui.telemetry",
+  "agent6.unicode_text",
   "agent6.vcs.git.diff",
   "agent6.vcs.git.fetch",
   "agent6.vcs.git.files",
