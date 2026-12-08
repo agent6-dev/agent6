@@ -227,11 +227,7 @@ def test_the_listing_a_header_mismatch_refreshes_skips_an_oversized_schema_too()
 
 
 def test_a_listing_nested_past_max_depth_is_dropped_and_the_server_fails_to_start() -> None:
-    """A schema 2,000 objects deep makes the listing line malformed JSON, which the reader drops.
-
-    The listing parsed, and the provider request's transcript copy, which recurses in Python,
-    ended the run with RecursionError before the first model call.
-    """
+    """A listing 2,000 levels deep times out with the nesting reason, not just a deadline."""
     spec = mcp_client.MCPServerSpec(
         name="s",
         command=(
@@ -244,7 +240,13 @@ def test_a_listing_nested_past_max_depth_is_dropped_and_the_server_fails_to_star
     )
     mgr = mcp_client.MCPManager.start([spec])
     try:
-        assert [f.error for f in mgr.failures] == ["server 's' timed out after 1.0s on tools/list"]
+        (failure,) = mgr.failures
+        prefix = (
+            "server 's' timed out after 1.0s on tools/list; "
+            "the server's last line was not valid JSON: "
+        )
+        assert failure.error.startswith(prefix)
+        assert "nest" in failure.error.removeprefix(prefix)
         assert mgr.descriptors() == ()
     finally:
         mgr.close()

@@ -596,6 +596,7 @@ def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -
                 result = {{"tools": [{{"name": "echo", "inputSchema": {{"type": "object"}}}}]}}
             elif msg["method"] == "tools/call":
                 head = '{{"jsonrpc": "2.0", "id": ' + json.dumps(msg["id"]) + ', "result": '
+                print("not JSON")
                 sys.stdout.write(head + {nested}.rstrip() + "}}\\n")
                 sys.stdout.flush()
                 continue
@@ -616,7 +617,13 @@ def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -
     )
     mgr = mcp_client.MCPManager.start([spec])
     try:
-        with pytest.raises(mcp_client.MCPError, match=r"timed out after 1\.0s on tools/call"):
+        with pytest.raises(
+            mcp_client.MCPError,
+            match=(
+                r"timed out after 1\.0s on tools/call; the server's last line was not valid JSON: "
+                r"the value is nested 151 levels deep; the limit is 100; the server was restarted"
+            ),
+        ):
             mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}deep__echo", {})
     finally:
         mgr.close()

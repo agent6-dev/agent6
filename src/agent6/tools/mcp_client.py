@@ -1499,7 +1499,11 @@ class _MCPServer:
                 continue
             try:
                 msg = json_input.loads(raw.decode("utf-8", errors="replace"))
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as exc:
+                reason = _bounded_inline_text(self._redact_secrets(str(exc)))
+                self._note_dropped_line(
+                    proc, f"the server's last line was not valid JSON: {reason}"
+                )
                 continue
             # A 2025-03-26 server may send a batch: an array of messages on one line.
             for one in msg if isinstance(msg, list) else [msg]:
