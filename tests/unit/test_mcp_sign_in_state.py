@@ -4,9 +4,7 @@
 
 from __future__ import annotations
 
-import calendar
 import dataclasses
-import os
 import pathlib
 import re
 import time
@@ -21,9 +19,10 @@ from agent6.providers import oauth_mcp
 from agent6.sandbox import detect
 from tests import mcp_sign_in_env as env
 
-# 12:00 UTC on these days reads 08:30 at UTC-3:30, a zone with no daylight time.
-_FUTURE = float(calendar.timegm((2030, 1, 15, 12, 0, 0)))
-_PAST = float(calendar.timegm((2020, 1, 15, 12, 0, 0)))
+# Expiry offsets from now, each 30 s inside its whole minute: a slow test reads the same words.
+_HOUR_OUT = 3600.0 - 30
+_MONTH_OUT = 30 * 86400.0 - 30
+_TWO_HOURS_PAST = -7200.0 + 30
 
 
 @pytest.fixture
@@ -31,17 +30,9 @@ def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[e
     yield from env.serve(monkeypatch, tmp_path)
 
 
-@pytest.fixture
-def local_zone(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    before = os.environ.get("TZ")
-    monkeypatch.setenv("TZ", "XST+3:30")
-    time.tzset()
-    yield
-    if before is None:
-        os.environ.pop("TZ", None)
-    else:
-        os.environ["TZ"] = before
-    time.tzset()
+def _store(fakes: env.Fakes, offset: float | None, **changes: Any) -> None:
+    """Store the sign-in expiring `offset` seconds from now; None stores no expiry."""
+    env.store(fakes, expires_at=None if offset is None else time.time() + offset, **changes)
 
 
 def _only_s(tmp_path: pathlib.Path, fakes: env.Fakes) -> list[str]:
@@ -56,26 +47,28 @@ def _only_s(tmp_path: pathlib.Path, fakes: env.Fakes) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("changes", "state"),
+    ("stored", "state"),
     [
         (None, ""),
-        ({"expires_at": _FUTURE}, "signed in (expires 08:30, refreshes)"),
-        ({"expires_at": _PAST}, "signed in (expired 08:30, refreshes)"),
-        ({"expires_at": _PAST, "refresh_token": ""}, "sign-in expired"),
-        ({"expires_at": None, "refresh_token": ""}, "signed in (no expiry)"),
+        ((_HOUR_OUT, {}), "signed in (expires in 1 h 0 min, refreshes)"),
+        ((_MONTH_OUT, {}), "signed in (expires in 30 d 0 h, refreshes)"),
+        ((_HOUR_OUT, {"refresh_token": ""}), "signed in (expires in 1 h 0 min)"),
+        ((_TWO_HOURS_PAST, {}), "signed in (expired 2 h 0 min ago, refreshes)"),
+        ((_TWO_HOURS_PAST, {"refresh_token": ""}), "sign-in expired"),
+        ((None, {"refresh_token": ""}), "signed in (no expiry)"),
     ],
 )
-@pytest.mark.usefixtures("local_zone")
-def test_mcp_list_shows_the_sign_in_in_local_time_and_dials_nothing(
+def test_mcp_list_shows_how_long_the_sign_in_lasts_and_dials_nothing(
     fakes: env.Fakes,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    changes: dict[str, Any] | None,
+    stored: tuple[float | None, dict[str, Any]] | None,
     state: str,
 ) -> None:
-    if changes is not None:
-        env.store(fakes, **changes)
+    """A sign-in's expiry reads as a duration, as a provider's does: a clock time names no day."""
+    if stored is not None:
+        _store(fakes, stored[0], **stored[1])
     config = env.write_config(tmp_path, fakes)
     code, out, _err = env.drive(capsys, monkeypatch, ["--config", str(config), "mcp", "list"])
     assert code == 0
@@ -171,7 +164,7 @@ def test_check_mcp_refreshes_a_stale_token_as_a_run_does_and_shows_the_new_state
     row = next(line for line in out.splitlines() if line.startswith("[PASS] mcp.s: "))
     assert re.fullmatch(
         r"\[PASS\] mcp\.s: 1 tool, protocol 2025-11-25, network: remote \(not jailed\),"
-        r" approve: \w+, signed in \(expires \d\d:\d\d, refreshes\)",
+        r" approve: \w+, signed in \(expires in 1 h 0 min, refreshes\)",
         row,
     )
     assert [f["grant_type"] for f in fakes.forms if f["path"] == "/token"] == ["refresh_token"]
@@ -197,37 +190,46 @@ def test_check_mcp_adds_no_state_for_a_server_without_a_sign_in(
 
 
 @pytest.mark.parametrize(
-    ("changes", "row", "refreshed"),
+    ("offset", "changes", "row", "refreshed"),
     [
         (
-            {"expires_at": _FUTURE},
-            r"mcp\.s +mcp +sign-in +signed in \(expires 08:30, refreshes\) +verified",
+            _HOUR_OUT,
+            {},
+            r"mcp\.s +mcp +sign-in +signed in \(expires in 1 h 0 min, refreshes\) +verified",
             False,
         ),
         (
-            {"expires_at": _PAST},
-            r"mcp\.s +mcp +sign-in +signed in \(expired 08:30, refreshes\) +verified",
+            _MONTH_OUT,
+            {},
+            r"mcp\.s +mcp +sign-in +signed in \(expires in 30 d 0 h, refreshes\) +verified",
+            False,
+        ),
+        (
+            _TWO_HOURS_PAST,
+            {},
+            r"mcp\.s +mcp +sign-in +signed in \(expired 2 h 0 min ago, refreshes\) +verified",
             True,
         ),
         (
-            {"expires_at": _PAST, "refresh_token": ""},
+            _TWO_HOURS_PAST,
+            {"refresh_token": ""},
             r"mcp\.s +mcp +sign-in +sign-in expired"
             r" +failed: server 's' needs a sign-in: run agent6 connect mcp\.s",
             False,
         ),
     ],
 )
-@pytest.mark.usefixtures("local_zone")
 def test_connect_status_has_a_row_per_signed_in_server_with_the_checks_answer(
     fakes: env.Fakes,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    offset: float,
     changes: dict[str, Any],
     row: str,
     refreshed: bool,
 ) -> None:
-    env.store(fakes, **changes)
+    _store(fakes, offset, **changes)
     fakes.valid = {"stored-access"}
     argv = [*_only_s(tmp_path, fakes), "connect", "--status"]
     code, out, _err = env.drive(capsys, monkeypatch, argv)

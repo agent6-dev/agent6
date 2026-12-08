@@ -15,6 +15,7 @@ from agent6.mcp import credential
 from agent6.providers import oauth_guard, oauth_protocol
 from agent6.tools import mcp_client
 from agent6.ui.cli import common, mcp_sign_in_flow
+from agent6.viewmodel import format
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -63,18 +64,20 @@ def sign_in_state(sign_in: mcp_sign_in.SignIn | None, *, now: float) -> str:
         now: The time, as Unix time.
 
     Returns:
-        `signed in (expires HH:MM, refreshes)` and its kin, with the local time;
-        `sign-in expired`; "" when none is stored.
+        `signed in (expires in 2 h 10 min, refreshes)` and its kin, in the provider rows'
+        `format.duration_words`; `sign-in expired`; "" when none is stored.
     """
     if sign_in is None:
         return ""
     refreshes = ", refreshes" if sign_in.refresh_token else ""
     if sign_in.expires_at is None:
         return f"signed in (no expiry{refreshes})"
-    clock = time.strftime("%H:%M", time.localtime(sign_in.expires_at))
-    if sign_in.expires_at > now:
-        return f"signed in (expires {clock}{refreshes})"
-    return f"signed in (expired {clock}{refreshes})" if refreshes else "sign-in expired"
+    remaining = sign_in.expires_at - now
+    if remaining > 0:
+        return f"signed in (expires in {format.duration_words(remaining)}{refreshes})"
+    if not refreshes:
+        return "sign-in expired"
+    return f"signed in (expired {format.duration_words(-remaining)} ago{refreshes})"
 
 
 def stored_state(name: str, srv: sandbox_config.MCPServerEntry) -> str:
