@@ -22,9 +22,10 @@ from typing import Literal
 
 from agent6.tools import edit_diag
 
+# A line number or count has at most 19 digits, the most a signed 64-bit count prints.
 _HUNK_RE = re.compile(
-    r"^@@ -(?P<old_start>\d+)(?:,(?P<old_count>\d+))? "
-    r"\+(?P<new_start>\d+)(?:,(?P<new_count>\d+))? @@"
+    r"^@@ -(?P<old_start>\d{1,19})(?:,(?P<old_count>\d{1,19}))? "
+    r"\+(?P<new_start>\d{1,19})(?:,(?P<new_count>\d{1,19}))? @@"
 )
 _NO_NEWLINE_MARKER = "\\ No newline at end of file"
 

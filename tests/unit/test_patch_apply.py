@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from agent6.tools import patch_apply
@@ -636,3 +638,10 @@ def test_v4a_mismatch_names_match_count_and_nearest_lines() -> None:
     assert "0 exact matches" in message
     assert "Expected lines:\n  1| needle" in message
     assert "Nearest on-disk lines 2-2:\n  2| needlf" in message
+
+
+def test_a_hunk_number_past_int_digit_limit_is_not_a_hunk_header() -> None:
+    """A model's hunk number past `int`'s digit limit failed the call as an internal error."""
+    digits = "9" * (sys.get_int_max_str_digits() + 1)
+    with pytest.raises(patch_apply.PatchError, match="Expected hunk header"):
+        patch_apply.parse_patch(f"--- a/f\n+++ b/f\n@@ -{digits},1 +1,1 @@\n-a\n+b\n")
