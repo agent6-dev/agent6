@@ -235,8 +235,8 @@ def run_task(
         model: The `--model` value that set the driving role.
         explicit_leaves: The config leaves the operator wrote, as dotted paths; a
             default this host cannot honour degrades, a written value refuses.
-        worktree: Whether the run works in its own linked worktree, added at HEAD's
-            commit under `[git.worktree].base_dir`; the checkout is then never touched.
+        worktree: Whether the run works in its own worktree (`git.worktree.kind`), added at
+            HEAD's commit under `[git.worktree].base_dir`; the checkout is then never touched.
         config_paths: The `--config` files, which an `/undo` fork is stamped under.
         effective: The config and its file origins before execution policy.
         reporter: Receives every refusal and note.

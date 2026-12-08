@@ -4,9 +4,9 @@
 
 A fork copies a source session's state as of a checkpoint into a fresh session
 with a new id, recording the lineage; the source is never mutated. A run fork is
-the repo at the checkpoint's committed HEAD in its own linked worktree (under
-`[git.worktree].base_dir`, recorded in the manifest, removed by `sessions prune` once
-merged) plus the conversation up to that turn; an uncommitted edit at the forked
+the repo at the checkpoint's committed HEAD in its own worktree (`git.worktree.kind`,
+under `[git.worktree].base_dir`, recorded in the manifest, removed by `sessions prune`
+once merged) plus the conversation up to that turn; an uncommitted edit at the forked
 turn is absent from the tree. The DAG is rebuilt at the checkpoint's
 `graph_version` by `graph.replay`, not copied. A plan or ask fork reads the
 operator's checkout. `/undo` (`app/undo.py`) adds no worktree: the fork keeps the
@@ -405,8 +405,8 @@ def create_fork(
 
     Writes the cloned checkpoint and DAG, the manifest, the refs cut at the
     checkpoint's committed HEAD, the lineage record and, for a run fork with
-    `worktree` set, a linked worktree detached at that sha. A plan or ask fork gets
-    no worktree either way.
+    `worktree` set, its own worktree (`git.worktree.kind`) detached at that sha. A plan or
+    ask fork gets no worktree either way.
 
     Args:
         config_paths: The `--config` files in command-line order; none means discovery alone.
@@ -416,7 +416,7 @@ def create_fork(
         cwd: The repository.
         sandbox_overrides: This invocation's sandbox flags.
         refuse_continuation: Why the continuation would refuse, see `_plan_fork`.
-        worktree: Whether a run fork gets its own linked worktree.
+        worktree: Whether a run fork gets its own worktree.
         checkout: With `worktree` off, the checkout the child works in; None for the
             operator's.
         checkout_untracked: The operator's untracked files in that checkout, which
