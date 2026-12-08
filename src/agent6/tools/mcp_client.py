@@ -320,6 +320,25 @@ def _spawn_server(
     )
 
 
+def _write_outbox(stdin: IO[bytes], outbox: queue.SimpleQueue[dict[str, Any] | None]) -> None:
+    """Write one process's queued messages until told to stop or the process is gone.
+
+    The pipe's one writer: a server that stops reading fills it, and a write blocked there must
+    not hold back the reader or outlast a call's timeout.
+
+    Args:
+        stdin: That process's stdin; a restart's new process never gets the old messages.
+        outbox: The messages, in order; None ends the writer.
+    """
+    while (message := outbox.get()) is not None:
+        line = json.dumps(message, separators=(",", ":")).encode("utf-8") + b"\n"
+        try:
+            stdin.write(line)
+            stdin.flush()
+        except (OSError, ValueError):
+            return  # the process is gone; ValueError is a closed stream
+
+
 def _reply_to(request: dict[str, Any]) -> dict[str, Any]:
     """Return agent6's response to a request a server sent: `ping` is the one it serves.
 
@@ -422,15 +441,13 @@ class _MCPServer:
     _survivors: set[int] = dataclasses.field(default_factory=set)
     _next_id: int = 1
     _id_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
-    # Concurrent tools/call threads would interleave pipe writes larger than PIPE_BUF.
-    _stdin_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     # One slot per in-flight request, registered before the write and filled only while
     # registered, so a late or unsolicited reply is dropped and the map stays bounded.
     _pending: dict[int, dict[str, Any] | None] = dataclasses.field(default_factory=dict)
     _pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
     _reader: threading.Thread | None = None
-    # The answers to a stdio server's requests, written off the reader; None ends the writer.
-    _replies: queue.SimpleQueue[dict[str, Any] | None] | None = None
+    # Every message for a stdio server's stdin, in order, for its one writer; None ends it.
+    _outbox: queue.SimpleQueue[dict[str, Any] | None] | None = None
     _stderr_reader: threading.Thread | None = None
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[MCPToolDescriptor, ...] = ()
@@ -496,10 +513,10 @@ class _MCPServer:
             )
             self._stderr_reader.start()
         if self._proc.stdin is not None:
-            self._replies = queue.SimpleQueue()
+            self._outbox = queue.SimpleQueue()
             threading.Thread(
-                target=self._write_replies,
-                args=(self._proc.stdin, self._replies),
+                target=_write_outbox,
+                args=(self._proc.stdin, self._outbox),
                 name=f"mcp-writer[{self.name}]",
                 daemon=True,
             ).start()
@@ -687,9 +704,9 @@ class _MCPServer:
             The pids the escapee sweep of this and every earlier close could not kill.
         """
         self._reader_stop.set()
-        if self._replies is not None:
-            self._replies.put(None)
-            self._replies = None
+        if self._outbox is not None:
+            self._outbox.put(None)
+            self._outbox = None
         if self._keeper_release is not None:
             self._keeper_release.set()
             self._keeper_release = None
@@ -809,7 +826,7 @@ class _MCPServer:
         with self._pending_cv:
             self._pending[req_id] = None
         try:
-            self._write_line(payload)
+            self._queue_line(payload)
             deadline = time.monotonic() + timeout_s
             with self._pending_cv:
                 while (response := self._pending[req_id]) is None:
@@ -853,7 +870,7 @@ class _MCPServer:
             except mcp_http.MCPHttpError as exc:
                 raise self._http_error(exc) from exc
             return
-        self._write_line(message)
+        self._queue_line(message)
 
     def _answer_server(self, message: dict[str, Any], timeout_s: float) -> None:
         """Answer a request an HTTP server sent before its response; drop a notification.
@@ -873,50 +890,21 @@ class _MCPServer:
         """Return a transport failure as the MCPError every caller handles, its text redacted."""
         return MCPError(self._redact_secrets(str(exc)))
 
-    def _write_line(self, obj: dict[str, Any]) -> None:
-        """Write one JSON-RPC message to the server's stdin.
+    def _queue_line(self, obj: dict[str, Any]) -> None:
+        """Queue one JSON-RPC message for the server's stdin.
 
         Args:
             obj: The message.
 
         Raises:
-            MCPError: The server is HTTP, gone, or its stdin closed.
+            MCPError: The server is HTTP, or gone.
         """
-        proc = self._proc
         if self.http is not None:
-            raise MCPError(f"server {self.name!r} is HTTP; _write_line is the stdio path")
-        if proc is None or proc.stdin is None:
+            raise MCPError(f"server {self.name!r} is HTTP; _queue_line is the stdio path")
+        outbox = self._outbox
+        if outbox is None:
             raise MCPError(f"server {self.name!r} is not writable (process gone)")
-        line = json.dumps(obj, separators=(",", ":")).encode("utf-8") + b"\n"
-        try:
-            with self._stdin_lock:
-                proc.stdin.write(line)
-                proc.stdin.flush()
-        except (BrokenPipeError, OSError) as exc:
-            said = self._stderr_tail(settle=True)
-            detail = f": {said}" if said else ""
-            raise MCPError(f"server {self.name!r} stdin closed: {exc}{detail}") from exc
-
-    def _write_replies(
-        self, stdin: IO[bytes], replies: queue.SimpleQueue[dict[str, Any] | None]
-    ) -> None:
-        """Write the answers to one process's requests until told to stop or the process is gone.
-
-        Off the reader, which must keep reading: a server sending requests faster than it reads
-        its stdin fills that pipe, and a blocked write would also hold back its responses.
-
-        Args:
-            stdin: That process's stdin; a restart's new process never gets the old answers.
-            replies: The answers, in order; None ends the writer.
-        """
-        while (reply := replies.get()) is not None:
-            line = json.dumps(reply, separators=(",", ":")).encode("utf-8") + b"\n"
-            try:
-                with self._stdin_lock:
-                    stdin.write(line)
-                    stdin.flush()
-            except (OSError, ValueError):
-                return  # the process is gone; ValueError is a closed stream
+        outbox.put(obj)
 
     def _read_loop(self) -> None:
         """Publish each response line into its pending slot until EOF or stop."""
@@ -924,7 +912,7 @@ class _MCPServer:
         if proc is None or proc.stdout is None:
             return
         stream = proc.stdout
-        replies = self._replies
+        outbox = self._outbox
         while not self._reader_stop.is_set():
             try:
                 # Bounded: an unbounded readline() would buffer a multi-GiB line before any check.
@@ -945,17 +933,17 @@ class _MCPServer:
             # A 2025-03-26 server may send a batch: an array of messages on one line.
             for one in msg if isinstance(msg, list) else [msg]:
                 if isinstance(one, dict):
-                    self._take(one, replies)
+                    self._take(one, outbox)
 
     def _take(
-        self, msg: dict[str, Any], replies: queue.SimpleQueue[dict[str, Any] | None] | None
+        self, msg: dict[str, Any], outbox: queue.SimpleQueue[dict[str, Any] | None] | None
     ) -> None:
         """Queue the answer to the server's request, or publish the response to one of ours."""
         if "method" in msg:
             # The server's own request, whose id can collide with one of ours, or a
             # notification, which gets no answer.
-            if "id" in msg and replies is not None:
-                replies.put(_reply_to(msg))
+            if "id" in msg and outbox is not None:
+                outbox.put(_reply_to(msg))
             return
         req_id = msg.get("id")
         if isinstance(req_id, int):

@@ -451,3 +451,38 @@ def test_a_server_that_stops_reading_cannot_hang_the_timeout_restart() -> None:
         assert "timed out" in str(outcome[0])
     finally:
         assert _within(30.0, mgr.close), "close hung"
+
+
+def test_a_call_too_large_for_a_server_that_stopped_reading_ends_within_its_timeout() -> None:
+    """A request write that the server never drains still times out on the call's clock.
+
+    The caller wrote the request itself and started the timeout after the write, which blocked
+    forever once the stdin pipe was full.
+    """
+    script = textwrap.dedent(
+        """
+        import json, sys, time
+        def send(msg):
+            print(json.dumps(msg), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if msg.get("method") == "initialize":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"protocolVersion": "2025-11-25", "capabilities": {}}})
+            elif msg.get("method") == "tools/list":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}})
+                time.sleep(3600)
+        """
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s", command=(sys.executable, "-c", script), startup_timeout_s=10.0, call_timeout_s=3.0
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        outcome = _within(30.0, lambda: mgr.call("mcp__s__t", {"blob": "x" * (1 << 20)}))
+        assert outcome, "the call hung past its timeout"
+        assert isinstance(outcome[0], mcp_client.MCPError)
+        assert "timed out" in str(outcome[0])
+    finally:
+        assert _within(30.0, mgr.close), "close hung"

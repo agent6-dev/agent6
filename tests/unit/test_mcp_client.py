@@ -323,27 +323,18 @@ def test_a_timeout_carries_the_servers_own_words() -> None:
 def test_a_broken_stdin_carries_the_servers_own_words() -> None:
     """A broken stdin carries the server's own words.
 
-    A server can print its startup failure and close stdin before the first request; reporting only
+    A server can print its startup failure and exit before the first request; reporting only
     Broken pipe hides the actionable failure.
     """
-    from agent6.sandbox import jail
-
-    proc = subprocess.Popen(
-        ["/bin/sh", "-c", "exit 1"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
-    proc.wait(timeout=5)
     srv = tools_mcp_client._MCPServer(
-        name="dead", command=("x",), startup_timeout_s=1.0, call_timeout_s=1.0
+        name="dead",
+        command=("/bin/sh", "-c", "echo 'executable was not found' >&2; exit 1"),
+        startup_timeout_s=10.0,
+        call_timeout_s=1.0,
     )
-    srv._proc = jail.JailedProcess(proc)
-    srv._errors = [b"executable was not found\n"]
     try:
         with pytest.raises(tools_mcp_client.MCPError, match="executable was not found"):
-            srv._write_line({"jsonrpc": "2.0"})
+            srv.start()
     finally:
         srv.close()
 
