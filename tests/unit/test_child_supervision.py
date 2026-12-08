@@ -285,9 +285,8 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
         poll_interval_s=0.01,
         limits=child_records.ChildLimits(deadline_at=time.time() - 1.0),
     )
-    assert res.end.state == "failed"
-    assert "deadline" in res.end.error and "killed" in res.end.error
-    assert "not imported" in res.end.error
+    assert (res.end.state, res.end.stopped_by) == ("failed", "deadline")
+    assert "killed" in res.end.error and "not imported" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
@@ -335,8 +334,8 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
         watch=watch,
     )
     assert polled == [(d, "attempt 1 spent-l1")]
-    assert res.end.state == "failed"
-    assert res.end.error.startswith("stopped at the run's budget; child")
+    assert (res.end.state, res.end.stopped_by) == ("failed", "budget")
+    assert res.end.words.startswith("stopped at the run's budget: no result (child")
     assert "killed" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)

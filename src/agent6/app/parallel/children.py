@@ -521,15 +521,14 @@ def run_child_to_completion(
         ):
             # Not reading its requests: ended by signal. The clone keeps its branch.
             how = child_wait.stop_child(res.pid)
-            by = _stopped_by(overdue=overdue, over_budget=over_budget)
             error = (
-                (child_records.STOP_WORDS[by] if by else "interrupted")
-                + "; child "
+                "child "
                 + ("was asked to stop and" if asked else "could not be asked to stop and")
                 + f" did not end within the grace; its process {how}; not imported"
                 " (its clone keeps its work)"
             )
-            end = child_records.ChildEnd("failed", error=error)
+            by = _stopped_by(overdue=overdue, over_budget=over_budget) or parent_stop_reason()
+            end = child_records.ChildEnd("failed", stopped_by=by, error=error)
             return child_records.ChildResult(spec, res.session_dir, res.branch, end, pid=res.pid)
     try:
         imported = parallel_results.import_child(

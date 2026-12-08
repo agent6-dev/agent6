@@ -1849,10 +1849,10 @@ def test_await_child_returns_when_should_stop_fires(
 def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
 ) -> None:
-    """An interrupted await asks the child to stop and returns ok=False without importing.
+    """An interrupted await asks the child to stop and returns a failed end without importing.
 
     The child keeps running detached; with hard_stop set the bounded grace is skipped: teardown is
-    prompt.
+    prompt. The end keeps what stopped the child, which only its error text held.
     """
     import os
     import threading
@@ -1888,8 +1888,11 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         should_stop=hard_stop.is_set,
         hard_stop=hard_stop,
     )
-    assert res.end.state == "failed"
-    assert "interrupted" in res.end.error
+    assert (res.end.state, res.end.stopped_by) == ("failed", "parent")
+    assert res.end.words.startswith(
+        "stopped by its parent: no result (child was asked to stop and did not end within the"
+        " grace; its process "
+    )
     assert ipc.stop_request_is_now(child_dir) is True  # the child was asked to stop at once
     assert child_dir.is_dir()  # nothing was moved/imported
 
@@ -2452,7 +2455,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         stop_is_now=lambda: bool(asked),  # the second stop arrives after the first was written
     )
     assert asked == [False, True]
-    assert res.end.state == "failed" and "interrupted" in res.end.error
+    assert (res.end.state, res.end.stopped_by) == ("failed", "parent")
     assert ipc.stop_request_is_now(child_dir)
 
 
