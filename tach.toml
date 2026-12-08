@@ -650,7 +650,7 @@ path = "agent6.sandbox.landlock"
 depends_on = []
 
 [[modules]]
-# The host list's match: which hosts a tool reaches without asking.
+# The host list's entries and their match: a leaf, so the config model reads it alone.
 path = "agent6.sandbox.hosts"
 depends_on = []
 
@@ -767,7 +767,8 @@ depends_on = ["agent6.config.validation"]
 # The [sandbox] and [mcp] models; paths for the private-dir grant refusals.
 path = "agent6.config.sandbox_config"
 # surface_config: is_loopback_host, shared with the web bind gate.
-depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.paths"]
+# sandbox.hosts: one rule for what a host-list entry is and how it matches.
+depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.paths", "agent6.sandbox.hosts"]
 
 [[modules]]
 # The [git] model: worktree policy, chain commits, merge and message styles.

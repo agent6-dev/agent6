@@ -16,6 +16,7 @@ import pydantic
 
 from agent6 import paths
 from agent6.config import surface_config, validation
+from agent6.sandbox import hosts
 
 
 class SandboxConfig(pydantic.BaseModel):
@@ -87,13 +88,39 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "hosts readable by `fetch` without approval; other hosts: prompt, refusal without "
             'an operator; empty: every fetch prompts; `sandbox.fetch_approved_hosts = ["*"]`: '
-            "any host; leading dot: subdomains allowed (`.readthedocs.io`); host entries only, "
-            "never URL prefixes; fixed fetch limits: https only, 1 MiB, redirects returned "
+            "any host; leading dot: subdomains allowed (`.readthedocs.io`); entries: host names "
+            "of letters, digits, hyphens and dots, case and a trailing dot ignored, "
+            "international names in their `xn--` form; a URL, a port or a path refused at load; "
+            "fixed fetch limits: https only, 1 MiB, redirects returned "
             "without following; tool hidden when jailed commands have host networking "
             '(`sandbox.network = "host"` or `sandbox.isolation` other than `"full"`); tool '
             'withheld from read-only machine agent states (`mode = "read_only"`)'
         ),
     )
+
+    @pydantic.field_validator("fetch_approved_hosts")
+    @classmethod
+    def _check_fetch_approved_hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse an entry that is not a host, since a URL or a port would match nothing.
+
+        Args:
+            v: The configured entries.
+
+        Returns:
+            The entries unchanged.
+
+        Raises:
+            ValueError: An entry is not `*`, a host name, or a dot and a host name.
+        """
+        for entry in v:
+            if not hosts.is_entry(entry):
+                raise ValueError(
+                    f"{entry!r} is not a host: an entry is '*', a host name such as 'pypi.org',"
+                    " or a dot and a host name such as '.pypi.org' for the domain and its"
+                    " subdomains"
+                )
+        return v
+
     # A read-only bind-remount; the harness's own commits run outside the jail and are unaffected.
     protect_git: Literal["auto", "on", "off"] = pydantic.Field(
         json_schema_extra={

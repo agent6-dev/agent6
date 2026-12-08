@@ -570,6 +570,17 @@ def test_add_rejects_a_value_masked_by_a_higher_layer(
     assert not gcfg.is_file() or "5" not in gcfg.read_text(encoding="utf-8")
 
 
+def test_add_refuses_a_host_entry_that_is_not_a_host(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A URL in the host list matched nothing and said nothing; the refusal quotes it."""
+    assert _refuse(["config", "add", "sandbox.fetch_approved_hosts", "https://pypi.org"]) == 2
+    err = capsys.readouterr().err
+    assert "sandbox.fetch_approved_hosts" in err
+    assert "'https://pypi.org' is not a host" in err
+    assert not (iso / "g" / "agent6" / "config.toml").is_file()
+
+
 def test_set_warns_when_another_layer_is_still_broken(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1055,6 +1066,11 @@ def _backdated(*roots: pathlib.Path) -> dict[pathlib.Path, tuple[int, bytes]]:
             ["add", "sandbox.fetch_approved_hosts", "5"],
         ),
         ([], ["add", "--machine-file", "m.asm.toml", "sandbox.fetch_approved_hosts", "5"]),
+        ([], ["add", "sandbox.fetch_approved_hosts", "https://pypi.org"]),
+        (
+            ["set", "sandbox.fetch_approved_hosts", '["*"]'],
+            ["add", "--machine-file", "m.asm.toml", "sandbox.fetch_approved_hosts", "pypi.org:443"],
+        ),
     ],
 )
 def test_a_refused_config_edit_writes_nothing(
