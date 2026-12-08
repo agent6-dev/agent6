@@ -138,8 +138,10 @@ function findingActions(card, entry, cards) {
   if (entry.finding.status === 'open') {
     const fix = el('button', 'mini'); card.fix = fix;
     fix.onclick = async () => {
-      const dead = cards._reviewDead;
-      if (fix.hasAttribute('aria-disabled') || (dead && !await confirmDialog('Resume this session to reproduce and fix ' + entry.finding.finding_id + '?', 'The finding stays open.', 'Resume to fix'))) return;
+      const dead = cards._reviewDead, id = entry.finding.finding_id;
+      if (fix.hasAttribute('aria-disabled') || !await (dead
+        ? confirmDialog('Resume this session to reproduce and fix ' + id + '?', 'The finding stays open.', 'Resume to fix')
+        : confirmDialog('Steer this run to reproduce finding ' + id + '?', 'The finding stays open.', 'Steer to fix'))) return;
       return send(fix, 'fix', {resume: dead});
     };
     row.appendChild(fix);
@@ -237,7 +239,9 @@ function makeFindings(cards) {
     host.appendChild(all);
     all.onclick = async () => {
       const dead = cards._reviewDead;
-      if (all.hasAttribute('aria-disabled') || (dead && !await confirmDialog('Resume this session to reproduce and fix every open finding?', 'The findings stay open.', 'Resume to fix'))) return;
+      if (all.hasAttribute('aria-disabled') || !await (dead
+        ? confirmDialog('Resume this session to reproduce and fix every open finding?', 'The findings stay open.', 'Resume to fix')
+        : confirmDialog('Steer this run to reproduce every open finding?', 'They stay open.', 'Steer to fix'))) return;
       all.setAttribute('aria-disabled', 'true');
       try {
         const result = await postJSON(cards._base + '/findings/fix', {all_open: true, request_id: findingRequestId(), resume: dead});

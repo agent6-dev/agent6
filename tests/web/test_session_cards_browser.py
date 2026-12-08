@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, journal, layout
+from agent6.sessions import event_log, journal, layout, process
 from tests import review_helpers
 from tests.web import (
+    captures,
     session_logs,
     test_files_preview_browser,
     test_review_evidence,
@@ -616,6 +619,62 @@ def test_a_resolved_finding_hands_the_focus_on(
     page.keyboard.press("Enter")
     page.wait_for_function("b => !b.isConnected", arg=pressed)  # the card repainted
     expect(card.get_by_role("button", name="Receipt", exact=True)).to_be_focused()
+    assert not errors
+
+
+@pytest.mark.parametrize(
+    ("name", "asked"),
+    [
+        ("Fix", "Steer this run to reproduce finding f1?"),
+        ("Fix all open", "Steer this run to reproduce every open finding?"),
+    ],
+)
+def test_a_fix_on_a_live_run_asks_before_it_steers(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    name: str,
+    asked: str,
+) -> None:
+    """A click on Fix steered a live run at once, while the TUI's `f` and `F` ask first."""
+    from playwright.sync_api import Route, expect
+
+    saved = review_helpers.reviewed_session(tmp_path)
+    process.write_worker_pid(saved.session_dir, os.getpid())
+    page, errors = open_page(port)
+    fixes: list[Any] = []
+
+    def fix(route: Route) -> None:
+        fixes.append(route.request.post_data_json)
+        queued = {"finding_id": "f1", "status": "queued", "message": "steer queued"}
+        route.fulfill(json={**queued, "results": [queued]})
+
+    page.route(re.compile(r".*/findings/(f1/)?fix$"), fix)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    button = page.locator(".card-findings").get_by_role("button", name=name, exact=True).first
+    button.focus()
+    page.keyboard.press("Enter")  # a press, as a click, sends nothing yet
+    page.wait_for_timeout(300)
+    assert fixes == []
+    dialog = page.get_by_role("alertdialog", name=asked)
+    expect(dialog).to_have_accessible_description(
+        "The finding stays open." if name == "Fix" else "They stay open."
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    if name == "Fix":
+        captures.save(page, "ui-keys-fix-live")
+        page.set_viewport_size({"width": 390, "height": 844})
+        captures.save(page, "ui-keys-fix-live")
+        page.set_viewport_size({"width": 1280, "height": 900})
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    page.wait_for_timeout(300)
+    assert fixes == []
+    button.click()
+    dialog.get_by_role("button", name="Steer to fix").click()
+    expect(dialog).to_be_hidden()
+    page.wait_for_timeout(300)
+    assert len(fixes) == 1 and fixes[0]["resume"] is False
     assert not errors
 
 
