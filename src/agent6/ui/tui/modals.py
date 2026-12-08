@@ -580,6 +580,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
         An all-empty Enter does nothing: its confirm takes a bare `y`, which the next
         keystroke of an answer being typed would give.
+
+        Args:
+            event: The Enter in an answer field.
         """
         idx = int((event.input.id or "ans-0").removeprefix("ans-"))
         if idx + 1 < len(self.questions):
