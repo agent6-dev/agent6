@@ -722,7 +722,7 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
         for child in record.children
     ):
         return None
-    readings: list[tuple[float, str, agent6_budget.PlanUsage]] = []
+    readings: list[tuple[int, str, agent6_budget.PlanUsage]] = []
     for directory in (session_dir, *lineage.descendants_of(session_dir)):
         for raw in tail.tail_events(directory / sessions_layout.LOGS_NAME, follow=False):
             if raw.get("type") != "budget.update":
@@ -735,13 +735,15 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
             if not provider or not account.windows:
                 continue
             # Balance readings have their own account and observation time.
+            at = account.observed_ns or int((events.event_epoch(raw.get("ts")) or 0.0) * 1e9)
             plan = agent6_budget.PlanUsage(
                 windows=tuple(
                     agent6_budget.PlanWindow(w.name, w.used_percent, w.window_minutes, w.resets_at)
                     for w in account.windows
-                )
+                ),
+                observed_ns=at,
             )
-            readings.append((events.event_epoch(raw.get("ts")) or 0.0, provider, plan))
+            readings.append((at, provider, plan))
     return agent6_budget.UsageSettlement(
         usd=scan.budget.session.usd,
         usd_observed_credits=scan.budget.session.usd_observed_credits,

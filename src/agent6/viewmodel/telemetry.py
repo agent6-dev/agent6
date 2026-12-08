@@ -611,7 +611,10 @@ class TelemetryFold:
             used_raw = event.get("plan_used_percent")  # the older flat key
         if (used := telemetry_records.as_number(used_raw)) is not None:
             provider = self.meter.label("provider", reading.get("provider"))
-            self.meter.gauge("agent6_plan_used_ratio", used / 100.0, now, provider=provider)
+            # A budget row repeats the session's latest reading, which can be older than the row.
+            observed = reading.get("observed_ns")
+            at = observed if isinstance(observed, int) and observed > 0 else now
+            self.meter.gauge("agent6_plan_used_ratio", used / 100.0, at, provider=provider)
 
     def _jail_degraded(self, step: telemetry_records.Step) -> None:
         fields: dict[str, telemetry_records.AttributeValue | None] = {}

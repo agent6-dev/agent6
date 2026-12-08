@@ -283,6 +283,6 @@ def _usage(
             credits_has=row.account.credits_has,
             credits_unlimited=row.account.credits_unlimited,
             credits_balance=row.account.credits_balance,
-            observed_at=events.event_epoch(raw.get("ts")) or 0.0,
+            observed_at=row.account.observed_ns / 1e9 or events.event_epoch(raw.get("ts")) or 0.0,
         )
     return dataclasses.replace(prior, session=session, execution=execution, account=reading)

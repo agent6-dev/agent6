@@ -312,3 +312,15 @@ def test_a_continued_child_charges_only_new_calls_and_keeps_the_credit_series(
     assert parent.snapshot().usd_observed_credits == 3
     assert parent.snapshot().usd_settled_children == 0.75
     assert parent.available().usd == 6.25
+
+
+def test_a_settled_childs_plan_reading_keeps_the_time_it_was_read(tmp_path: pathlib.Path) -> None:
+    """A child's reading took the settlement's time, so its parent journaled it as new."""
+    child = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    child.record_plan_preflight("p", budget.PlanUsage.single(40, 300, 0, observed_ns=5_000_000_000))
+    budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
+    settled = children.child_usage(tmp_path)
+    running = child_watch.running_usage(tmp_path)
+    assert settled is not None
+    assert [plan.observed_ns for _, plan in settled.plan_readings] == [5_000_000_000]
+    assert [plan.observed_ns for _, plan in running.plan_readings] == [5_000_000_000]

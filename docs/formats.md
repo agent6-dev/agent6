@@ -213,6 +213,7 @@ The tracker's accounting since this process began, its caps and the account's re
 - `account.credits_has` (`bool`): Whether the account holds purchased credits.
 - `account.credits_unlimited` (`bool`): Whether the credits are unlimited.
 - `account.credits_balance` (`str`): The credit balance as the backend sent it; empty when none.
+- `account.observed_ns` (`int, optional`): When agent6 received the reading, in Unix nanoseconds; 0 in a journal written before the reading carried its time.
 - `web_searches` (`int, optional`): Hosted web searches the provider billed on this tracker's own calls.
 
 ### checkpoint.committed
@@ -3737,7 +3738,7 @@ Source: `viewmodel.session.records.AccountReading`.
 - `credits_has` (`bool`): Whether the account holds purchased credits.
 - `credits_unlimited` (`bool`): Whether the credits are unlimited.
 - `credits_balance` (`str`): The credit balance as the backend sent it; "" when none.
-- `observed_at` (`float`): When the reading was journaled, as epoch seconds.
+- `observed_at` (`float`): When agent6 received the reading, as epoch seconds; in an older journal, when it was journaled.
 
 ### Question
 

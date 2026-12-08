@@ -262,7 +262,10 @@ def running_usage(child_dir: pathlib.Path) -> agent6_budget.UsageSettlement:
     account = usage.account
     readings: tuple[tuple[str, agent6_budget.PlanUsage], ...] = ()
     if account is not None and account.provider and account.windows:
-        readings = ((account.provider, agent6_budget.PlanUsage(windows=account.windows)),)
+        plan = agent6_budget.PlanUsage(
+            windows=account.windows, observed_ns=int(account.observed_at * 1e9)
+        )
+        readings = ((account.provider, plan),)
     return agent6_budget.UsageSettlement(
         usd=usage.usd_so_far,
         usd_observed_credits=usage.session.usd_observed_credits,

@@ -215,7 +215,8 @@ class AccountReading:
         credits_has: Whether the account holds purchased credits.
         credits_unlimited: Whether the credits are unlimited.
         credits_balance: The credit balance as the backend sent it; "" when none.
-        observed_at: When the reading was journaled, as epoch seconds.
+        observed_at: When agent6 received the reading, as epoch seconds; in an older journal,
+            when it was journaled.
     """
 
     provider: str = ""

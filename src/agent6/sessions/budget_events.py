@@ -46,6 +46,7 @@ def budget_update(budget: agent6_budget.BudgetTracker) -> journal.BudgetUpdate:
             credits_has=plan.has_credits,
             credits_unlimited=plan.credits_unlimited,
             credits_balance=plan.credits_balance,
+            observed_ns=plan.observed_ns,
         )
     return journal.BudgetUpdate(
         settled_children=tuple(sorted(snap.settled_children)),

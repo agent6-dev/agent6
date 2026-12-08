@@ -657,6 +657,29 @@ def test_merged_readings_keep_the_newest_not_the_last_written_session(
     assert 'agent6_plan_used_ratio{provider="p"} 0.7' in lines
 
 
+def test_a_cached_plan_reading_journaled_again_keeps_the_time_it_was_read(
+    repo: pathlib.Path,
+) -> None:
+    """A session's cached reading, journaled again later, hid another session's newer reading."""
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    older, newer = (
+        agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+        for _ in range(2)
+    )
+    older_sink = event_log.EventSink(runs / "older" / "logs.jsonl")
+    newer_sink = event_log.EventSink(runs / "newer" / "logs.jsonl")
+    for sink in (older_sink, newer_sink):
+        sink.emit(journal.SessionStart(user_task="t", mode="run", execution_id="e"))
+    plan = agent6_budget.PlanUsage.single
+    older.record_plan_preflight("p", plan(40, 300, 0, observed_ns=1_000_000_000))
+    budget_events.emit_budget_update(older, older_sink.emit)
+    newer.record_plan_preflight("p", plan(70, 300, 0, observed_ns=2_000_000_000))
+    budget_events.emit_budget_update(newer, newer_sink.emit)
+    budget_events.emit_budget_update(older, older_sink.emit)
+    lines = export.prometheus_text(repo).splitlines()
+    assert 'agent6_plan_used_ratio{provider="p"} 0.7' in lines
+
+
 def test_an_older_sessions_unpriced_spend_keeps_the_merged_cost_partial(
     repo: pathlib.Path,
 ) -> None:

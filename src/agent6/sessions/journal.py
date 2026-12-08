@@ -57,6 +57,13 @@ class AccountReading(pydantic.BaseModel):
     credits_balance: str = pydantic.Field(
         description="The credit balance as the backend sent it; empty when none."
     )
+    observed_ns: int = pydantic.Field(
+        default=0,
+        description=(
+            "When agent6 received the reading, in Unix nanoseconds;"
+            " 0 in a journal written before the reading carried its time."
+        ),
+    )
 
 
 class ApprovalAnswer(Event):
