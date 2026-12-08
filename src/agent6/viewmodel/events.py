@@ -338,7 +338,9 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 raise ValueError("graph.update nodes must be an object")
             cursor = raw.get("cursor")
             return journal.GraphUpdate(
-                nodes=nodes, cursor=cursor if isinstance(cursor, str) else None
+                # A node that is not an object is skipped, so the rest of the tree still shows.
+                nodes={nid: node for nid, node in nodes.items() if isinstance(node, dict)},
+                cursor=cursor if isinstance(cursor, str) else None,
             )
         case "diff.updated":
             cut = raw.get("truncated")

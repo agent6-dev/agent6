@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Literal
 import pydantic
 
 from agent6 import credit_usage, kinds, operator_input, review_records
+from agent6.graph import models
 
 
 class Event(pydantic.BaseModel):
@@ -610,11 +611,31 @@ class FinishRefusedVerify(Event):
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
 
 
+class GraphNode(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """One task node, projected to the fields the live viewers render."""
+
+    title: str = pydantic.Field(description="The task, one line.")
+    status: models.NodeStatus = pydantic.Field(description="The node's status.")
+    parent_id: str | None = pydantic.Field(description="The parent's id; null for the root.")
+    children: tuple[str, ...] = pydantic.Field(description="The child ids, in execution order.")
+    created_by: str = pydantic.Field(default="", description="The actor that added it.")
+    standing: bool = pydantic.Field(
+        default=False, description="Whether it is the never-passing fallback node."
+    )
+    held_by: tuple[str, ...] = pydantic.Field(
+        default=(), description="The ids of the live children it waits on."
+    )
+    notes: str = pydantic.Field(default="", description="Appended prose.")
+    awaiting_mark: bool = pydantic.Field(
+        default=False, description="Whether a child returned and the task waits for its parent."
+    )
+
+
 class GraphUpdate(Event):
     """The task graph and its current focus."""
 
     TYPE: ClassVar[str] = "graph.update"
-    nodes: dict[str, Any] = pydantic.Field(description="Task nodes keyed by identifier.")
+    nodes: dict[str, GraphNode] = pydantic.Field(description="Task nodes keyed by identifier.")
     cursor: str | None = pydantic.Field(
         default=None,
         description="Current task identifier; null when none is selected.",

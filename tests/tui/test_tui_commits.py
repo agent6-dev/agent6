@@ -69,15 +69,32 @@ def test_the_top_line_counts_tasks_as_of_the_selected_commit(
         {
             "type": "graph.update",
             "cursor": "t1",
-            "nodes": {"t1": {"title": "first", "parent_id": None, "status": "pending"}},
+            "nodes": {
+                "t1": {
+                    "title": "first",
+                    "parent_id": None,
+                    "status": "pending",
+                    "children": list[str](),
+                }
+            },
         },
         {"type": "checkpoint.committed", "turn": 1, "sha": "a" * 40, "subject": "one"},
         {
             "type": "graph.update",
             "cursor": "t2",
             "nodes": {
-                "t1": {"title": "first", "parent_id": None, "status": "passed"},
-                "t2": {"title": "second", "parent_id": None, "status": "pending"},
+                "t1": {
+                    "title": "first",
+                    "parent_id": None,
+                    "status": "passed",
+                    "children": list[str](),
+                },
+                "t2": {
+                    "title": "second",
+                    "parent_id": None,
+                    "status": "pending",
+                    "children": list[str](),
+                },
             },
         },
         {"type": "checkpoint.committed", "turn": 2, "sha": "b" * 40, "subject": "two"},

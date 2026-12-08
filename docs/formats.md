@@ -12,6 +12,7 @@ A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
 Nested dictionary keys use dots and array items use `[]`.
+`<key>` stands for each key of a dictionary keyed by identifier.
 
 ## Support levels
 
@@ -524,6 +525,15 @@ Shared fields: `turn`, `nudges_used`, `trigger`.
 The task graph and its current focus.
 
 - `nodes` (`object`): Task nodes keyed by identifier.
+- `nodes.<key>.title` (`str`): The task, one line.
+- `nodes.<key>.status` (`Literal['pending', 'in_progress', 'passed', 'failed', 'skipped', 'obsolete']`): The node's status.
+- `nodes.<key>.parent_id` (`str`): The parent's id; null for the root.
+- `nodes.<key>.children` (`list`): The child ids, in execution order.
+- `nodes.<key>.created_by` (`str, optional`): The actor that added it.
+- `nodes.<key>.standing` (`bool, optional`): Whether it is the never-passing fallback node.
+- `nodes.<key>.held_by` (`list, optional`): The ids of the live children it waits on.
+- `nodes.<key>.notes` (`str, optional`): Appended prose.
+- `nodes.<key>.awaiting_mark` (`bool, optional`): Whether a child returned and the task waits for its parent.
 - `cursor` (`str, optional`): Current task identifier; null when none is selected.
 
 ### jail.degraded

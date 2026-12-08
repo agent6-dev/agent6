@@ -125,7 +125,9 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
         case journal.GraphUpdate(nodes=nodes, cursor=cursor):
             return dataclasses.replace(
                 state,
-                tasks=task_tree_views(nodes, cursor),
+                tasks=task_tree_views(
+                    {nid: node.model_dump() for nid, node in nodes.items()}, cursor
+                ),
                 cursor_task_id=cursor,
             )
 

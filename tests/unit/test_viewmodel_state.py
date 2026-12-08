@@ -331,8 +331,18 @@ def test_graph_update_orders_multiple_roots_like_tree_order() -> None:
     The node map's iteration order is insertion order live and filesystem order after a resume.
     """
     nodes: dict[str, Any] = {
-        "01LATER00000000000000000A": {"title": "second", "parent_id": None, "children": []},
-        "01EARLY00000000000000000A": {"title": "first", "parent_id": None, "children": []},
+        "01LATER00000000000000000A": {
+            "title": "second",
+            "parent_id": None,
+            "status": "pending",
+            "children": [],
+        },
+        "01EARLY00000000000000000A": {
+            "title": "first",
+            "parent_id": None,
+            "status": "pending",
+            "children": [],
+        },
     }
     s = viewmodel_state.apply_event(viewmodel_state.initial_state(), _graph_event(nodes))
     assert [t.id for t in s.tasks] == ["01EARLY00000000000000000A", "01LATER00000000000000000A"]
@@ -341,7 +351,7 @@ def test_graph_update_orders_multiple_roots_like_tree_order() -> None:
 def test_graph_update_orders_ids_past_the_padding_like_tree_order() -> None:
     """Task 10000 follows task 9999; string order put it first, apart from the frontier's order."""
     nodes: dict[str, Any] = {
-        tid: {"title": tid, "parent_id": parent, "children": []}
+        tid: {"title": tid, "parent_id": parent, "status": "pending", "children": []}
         for tid, parent in (("10000", None), ("9999", None), ("10001", "gone"), ("9998", "gone"))
     }
     s = viewmodel_state.apply_event(viewmodel_state.initial_state(), _graph_event(nodes))
@@ -351,8 +361,18 @@ def test_graph_update_orders_ids_past_the_padding_like_tree_order() -> None:
 def test_graph_update_shows_an_orphan_after_the_roots_like_tree_order() -> None:
     """A node whose parent is missing is not a root; `tree_order` appends it after the roots."""
     nodes: dict[str, Any] = {
-        "01AAAA00000000000000000000": {"title": "orphan", "parent_id": "gone", "children": []},
-        "01BBBB00000000000000000000": {"title": "root", "parent_id": None, "children": []},
+        "01AAAA00000000000000000000": {
+            "title": "orphan",
+            "parent_id": "gone",
+            "status": "pending",
+            "children": [],
+        },
+        "01BBBB00000000000000000000": {
+            "title": "root",
+            "parent_id": None,
+            "status": "pending",
+            "children": [],
+        },
     }
     s = viewmodel_state.apply_event(viewmodel_state.initial_state(), _graph_event(nodes))
     assert [t.title for t in s.tasks] == ["root", "orphan"]
@@ -361,11 +381,14 @@ def test_graph_update_shows_an_orphan_after_the_roots_like_tree_order() -> None:
 def test_graph_update_latest_snapshot_replaces_prior() -> None:
     s = viewmodel_state.apply_event(
         viewmodel_state.initial_state(),
-        _graph_event({"r": {"title": "r", "parent_id": None, "children": []}}),
+        _graph_event({"r": {"title": "r", "parent_id": None, "status": "pending", "children": []}}),
     )
     assert len(s.tasks) == 1
     s = viewmodel_state.apply_event(
-        s, _graph_event({"r2": {"title": "r2", "parent_id": None, "children": []}})
+        s,
+        _graph_event(
+            {"r2": {"title": "r2", "parent_id": None, "status": "pending", "children": []}}
+        ),
     )
     assert tuple(t.id for t in s.tasks) == ("r2",)
 

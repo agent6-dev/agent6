@@ -180,9 +180,24 @@ def test_the_task_count_credits_an_obsolete_task_as_done(tmp_path: pathlib.Path)
             "type": "graph.update",
             "cursor": "t3",
             "nodes": {
-                "t1": {"title": "first", "parent_id": None, "status": "obsolete"},
-                "t2": {"title": "second", "parent_id": None, "status": "passed"},
-                "t3": {"title": "third", "parent_id": None, "status": "pending"},
+                "t1": {
+                    "title": "first",
+                    "parent_id": None,
+                    "status": "obsolete",
+                    "children": list[str](),
+                },
+                "t2": {
+                    "title": "second",
+                    "parent_id": None,
+                    "status": "passed",
+                    "children": list[str](),
+                },
+                "t3": {
+                    "title": "third",
+                    "parent_id": None,
+                    "status": "pending",
+                    "children": list[str](),
+                },
             },
         },
     ]

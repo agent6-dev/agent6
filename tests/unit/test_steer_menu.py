@@ -155,9 +155,24 @@ def test_status_counts_a_retired_task_as_done(
                     "type": "graph.update",
                     "cursor": "t3",
                     "nodes": {
-                        "t1": {"title": "first", "parent_id": None, "status": "obsolete"},
-                        "t2": {"title": "second", "parent_id": None, "status": "passed"},
-                        "t3": {"title": "third", "parent_id": None, "status": "pending"},
+                        "t1": {
+                            "title": "first",
+                            "parent_id": None,
+                            "status": "obsolete",
+                            "children": list[str](),
+                        },
+                        "t2": {
+                            "title": "second",
+                            "parent_id": None,
+                            "status": "passed",
+                            "children": list[str](),
+                        },
+                        "t3": {
+                            "title": "third",
+                            "parent_id": None,
+                            "status": "pending",
+                            "children": list[str](),
+                        },
                     },
                 },
             )

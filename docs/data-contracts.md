@@ -301,7 +301,7 @@ The task-graph nodes and the intents that mutate them.
 | `awaiting_mark` | `bool` | `False` |
 
 - **Written by:** graph/{curator, storage}
-- **Read by:** app/merge, graph/{order, replay}, harness/{advice, guards, loop}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, tools/{dag_tools, schema}, viewmodel/session/state
+- **Read by:** app/merge, graph/{order, replay}, harness/{advice, guards, loop}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal, tools/{dag_tools, schema}, viewmodel/session/state
 - **Guarded by:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py) (25 test files exercise it)
 
 ## Run/machine wire snapshot

@@ -611,7 +611,7 @@ def _record_fields(record: type[Any], prefix: str) -> list[Field]:
     docs = descriptions(inspect.getdoc(record) or "")
     for name, info in record.model_fields.items():
         optional = "" if info.is_required() else ", optional"
-        nested, kind = _nested_record(info.annotation)
+        nested, kind, joint = _nested_record(info.annotation)
         rows.append(
             Field(
                 prefix + name,
@@ -620,18 +620,18 @@ def _record_fields(record: type[Any], prefix: str) -> list[Field]:
             )
         )
         if nested is not None:
-            rows.extend(_record_fields(nested, f"{prefix}{name}{'[].' if kind == 'list' else '.'}"))
+            rows.extend(_record_fields(nested, f"{prefix}{name}{joint}"))
     return rows
 
 
-def _nested_record(annotation: Any) -> tuple[type[Any] | None, str]:
-    """Return the record an annotation nests (bare, optional or listed) and its JSON kind."""
+def _nested_record(annotation: Any) -> tuple[type[Any] | None, str, str]:
+    """Return the record an annotation nests, its JSON kind, and the joint to its field names."""
     for record in _types(annotation):
         text = _type_text(annotation)
-        return record, "list" if text.startswith(
-            ("collections.abc.Sequence", "tuple[")
-        ) else "object"
-    return None, _record_kind(annotation)
+        if text.startswith(("collections.abc.Sequence", "tuple[")):
+            return record, "list", "[]."
+        return record, "object", ".<key>." if text.startswith("dict[") else "."
+    return None, _record_kind(annotation), "."
 
 
 def _unconstrained(annotation: Any) -> Any:
@@ -675,6 +675,7 @@ A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
 Nested dictionary keys use dots and array items use `[]`.
+`<key>` stands for each key of a dictionary keyed by identifier.
 
 ## Support levels
 
