@@ -541,7 +541,7 @@ def test_an_html_previews_copy_message_copies_nothing(
     )
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/site/index.html")
     page.get_by_role("button", name="Preview", exact=True).click()
-    page.get_by_role("button", name="Run scripts", exact=True).click()
+    page.get_by_role("button", name="Run scripts…", exact=True).click()
     page.get_by_role("alertdialog").get_by_role("button", name="Run scripts", exact=True).click()
     send = page.locator(".files-preview iframe").content_frame.get_by_role("button")
     expect(send).to_have_text("Send")

@@ -958,7 +958,7 @@ def test_files_blame_groups_lines_and_loads_a_commit_card(
     assert bars[0] == bars[1]
     link = page.locator(".sl[data-line='1'] .blame-commit")
     assert (link.get_attribute("href") or "").endswith("?path=a.txt&line=1")
-    assert page.locator(".sl[data-line='4'] a").count() == 0
+    assert page.locator(".sl[data-line='4'] .blame-commit").count() == 0
     link.focus()
     # Playwright's own retry: the page's animation frames do not run in this headless browser.
     expect(page.locator(".blame-card .blame-title")).to_have_text("root commit")

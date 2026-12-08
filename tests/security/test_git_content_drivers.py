@@ -427,7 +427,7 @@ def test_blame_and_the_other_diff_family_verbs_do_not_run_a_repo_textconv(
 
 
 def test_blame_keeps_an_author_time_python_cannot_date(tmp_path: pathlib.Path) -> None:
-    """A commit dated past year 9999 raised `ValueError` out of blame; the row keeps the time."""
+    """A commit dated past year 9999 raised `ValueError` out of blame; the row reads git's date."""
     import os
 
     from agent6.vcs.git import files as git_files
@@ -443,7 +443,7 @@ def test_blame_keeps_an_author_time_python_cannot_date(tmp_path: pathlib.Path) -
     )
     head = _git(root, "rev-parse", "HEAD").stdout.strip()
     rows = git_files.blame_lines(root, head, "f.txt", b"v2\n", lines=1)
-    assert rows[0].sha == head and rows[0].date == "@100000000000000"
+    assert rows[0].sha == head and rows[0].date == "3170843-11-07T09:46:40Z"
 
 
 def test_blame_refuses_an_ignore_revs_file_outside_the_repository(tmp_path: pathlib.Path) -> None:

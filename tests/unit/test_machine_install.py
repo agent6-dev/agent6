@@ -287,7 +287,8 @@ def test_install_refuses_a_machine_whose_config_a_start_refuses(
     with pytest.raises(errors.OperatorError, match="is not a valid machine") as caught:
         entry.main(["machine", "install", str(machine)])
     assert f"{label}: Config validation failed" in str(caught.value)
-    assert "sandbox.network: Input should be 'auto', 'session' or 'host'" in str(caught.value)
+    values = "'auto', 'session', 'listed' or 'host'"
+    assert f"sandbox.network: Input should be {values}" in str(caught.value)
     assert not _home("say").exists()
 
 
