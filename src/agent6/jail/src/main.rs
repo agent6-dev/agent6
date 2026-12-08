@@ -15,7 +15,7 @@
 //! Exits 0 if it successfully ran the child (regardless of child exit code).
 //! Exits non-zero only when sandbox SETUP failed — in that case stderr explains why.
 
-use std::ffi::{CString, OsStr};
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -2367,8 +2367,6 @@ fn run_child(
     }
     let timeout = request_duration("timeout_s", spec.timeout_s)?;
     let checkin = request_duration("checkin_s", spec.checkin_s)?;
-    let _ = CString::new(spec.argv[0].as_encoded_bytes());
-    let _ = OsStr::new(""); // silence unused import on some targets
 
     let mut cmd = build_command(spec, cwd);
     apply_child_limits(&mut cmd, spec.memory_limit_mb);
