@@ -43,6 +43,7 @@ PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024

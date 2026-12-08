@@ -19,6 +19,7 @@ import dataclasses
 import json
 import pathlib
 import sys
+import traceback
 from collections.abc import Callable
 from typing import IO, Any
 
@@ -37,6 +38,8 @@ from agent6.viewmodel import listing
 
 _SERVER_NAME = "agent6"
 _INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid request"}
+# The client gets no path, type or text of a failure; the operator reads stderr.
+_INTERNAL_ERROR = {"code": mcp_client.INTERNAL_ERROR, "message": "internal error"}
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 
 
@@ -345,10 +348,13 @@ class MCPServer:
         if req_id is None:
             return
         try:
-            result = self._route(method, params)
-            self._reply(req_id, result=result)
+            self._reply(req_id, result=self._route(method, params))
         except _RpcError as exc:
             self._reply(req_id, error={"code": exc.code, "message": exc.message})
+        except Exception:
+            # Broad: any escaping failure ends the process and breaks the pipe for every client.
+            traceback.print_exc(file=sys.stderr)
+            self._reply(req_id, error=_INTERNAL_ERROR)
 
     def _route(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         """Return the result for one method.

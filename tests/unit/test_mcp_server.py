@@ -912,3 +912,36 @@ def test_the_server_runs_commands_through_a_prepared_session(tmp_path: pathlib.P
         assert server._dispatcher.execution_target is not None
     finally:
         server._dispatcher.close()
+
+
+def test_a_handler_failure_answers_internal_error_and_keeps_serving(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An exception other than a tool error answers -32603, and the next request is served.
+
+    It escaped `serve`, ending the process and breaking the pipe for every client. The answer
+    names no path, type or text from the exception; stderr keeps the detail for the operator.
+    """
+    server = _server(tmp_path, run_commands="allow")
+
+    def broken(name: str, args: dict[str, Any]) -> results.ToolResult:
+        raise OSError("/private/secret: permission denied")
+
+    monkeypatch.setattr(server._dispatcher, "dispatch", broken)
+    resps = _roundtrip(
+        server,
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}},
+            },
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+        ],
+    )
+    assert resps == [
+        {"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "internal error"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {}},
+    ]
+    assert "/private/secret" in capsys.readouterr().err
