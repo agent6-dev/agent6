@@ -191,9 +191,17 @@ def test_unreviewed_run_names_the_absent_panel(
     )
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/{session.name}")
-    expected = "unknown · freshness: unknown" if unreadable else "no panel ran"
-    review = page.locator(".card-findings .kv .k").filter(has_text=re.compile(r"^review$"))
-    expect(review.locator("+ .v")).to_have_text(expected)
+    card = page.locator(".card-findings")
+    if unreadable:
+        expect(card).to_contain_text("Cannot read review evidence:")
+        expect(card).not_to_contain_text("No review ran.")
+    else:
+        expect(card.get_by_text("No review ran.", exact=True)).to_be_visible()
+    expect(card.get_by_role("button", name="Receipt")).to_be_visible()
+    expect(card.get_by_role("combobox")).to_have_count(0)
+    assert "freshness:" not in card.inner_text()
+    assert "0 block" not in card.inner_text()
+    assert "no findings in this filter" not in card.inner_text()
     assert not errors
 
 

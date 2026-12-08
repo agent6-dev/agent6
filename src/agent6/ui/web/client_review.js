@@ -180,7 +180,8 @@ function reviewPanel(panel) {
   const line = el('div', 'muted', 'Panel ');
   line.append(copyText('panel id', panel.panel_id, panel.panel_id.slice(0, 12)), ': ' + panel.completion
     + (panel.reason ? ' (' + panel.reason + ')' : '')
-    + (result ? ' · worker finish ' + (result.blocked ? 'rejected' : 'not rejected') + ' (review.block_on=' + result.block_on + (result.disarmed ? ', rejection cap reached' : '') + ')' : ''));
+    + (result?.blocked ? ' · worker finish rejected (review.block_on=' + result.block_on + ')' : '')
+    + (result?.disarmed ? ' · rejection cap reached' : ''));
   line.title = panel.panel_id;
   block.appendChild(line);
   block.appendChild(reviewRules(panel));
@@ -230,8 +231,7 @@ function makeFindings(cards) {
       } catch (e) { if (dialog.open) receipt.replaceChildren(el('div', 'err', e.message)); }
     };
   }
-  const facts = el('div', 'kv'), summary = el('div', 'v'), merge = el('div', 'v');
-  facts.append(el('div', 'k', 'review'), summary, el('div', 'k', 'merge'), merge);
+  const facts = el('div', 'kv'), merge = el('div', 'v');
   const legacy = el('div', 'muted'), panels = el('div');
   host.append(facts, legacy);
   const all = el('button', 'mini');
@@ -259,7 +259,8 @@ function makeFindings(cards) {
     select.value = values[0];
   }
   const list = el('div'), empty = el('div', 'muted', 'no findings in this filter');
-  host.append(panels, pickerRow([['status', status], ['severity', severity]]), list, empty);
+  const filters = pickerRow([['status', status], ['severity', severity]]);
+  host.append(panels, filters, list, empty);
   const paintList = () => {
     const entries = reviewEntries(cards._review, '').filter(e =>
       (status.value === 'all' || e.finding.status === status.value) &&
@@ -267,17 +268,24 @@ function makeFindings(cards) {
     // Resolve and Reopen have different forms. Other changes update the record beside the form.
     patchRows(list, entries.map(e => ({key: e.finding.finding_id, data: e.finding.status, paint: () => el('span', 'finding')})));
     entries.forEach((e, i) => paintSessionFinding(list.children[i], e, cards));
-    list.hidden = !entries.length; empty.hidden = !!entries.length;
+    list.hidden = !entries.length; empty.hidden = filters.hidden || !!entries.length;
   };
   status.onchange = severity.onchange = paintList;
   return () => {
     const review = cards._review, held = document.activeElement;
-    counts.textContent = ['block', 'warn', 'nit'].map(s => (review.open_counts?.[s] || 0) + ' ' + s).join(' · ');
-    summary.textContent = review.summary || 'unknown';
     const guard = reviewMergeReason(review);
+    filters.hidden = !review.findings?.length;
+    const absent = !review.panels?.length && !guard && !review.legacy_notice;
+    counts.textContent = absent ? 'No review ran.' : filters.hidden ? ''
+      : ['block', 'warn', 'nit'].map(s => (review.open_counts?.[s] || 0) + ' ' + s).join(' · ');
+    counts.classList.toggle('finding-counts', !filters.hidden);
+    facts.replaceChildren();
+    if (review.panels?.length) facts.append(el('div', 'k', 'review'),
+      el('div', 'v', review.completion === 'skipped' ? review.summary : review.completion));
     const ids = review.merge_guard?.open_block_ids || [];
-    if (guard || !ids.length) merge.textContent = guard || 'no open block findings';
-    else merge.replaceChildren('Open block findings: ', ...ids.flatMap((id, i) => [i ? ', ' : '', copyText('finding id', id)]),
+    if (guard || ids.length) facts.append(el('div', 'k', 'merge'), merge);
+    if (guard) merge.textContent = guard;
+    else if (ids.length) merge.replaceChildren('Open block findings: ', ...ids.flatMap((id, i) => [i ? ', ' : '', copyText('finding id', id)]),
       '. Merge requires review.block_on = "none" or a resolution for each.');
     merge.classList.toggle('err', !!guard);
     legacy.textContent = review.legacy_notice || ''; legacy.hidden = !review.legacy_notice;

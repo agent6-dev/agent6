@@ -12,6 +12,7 @@
 /* The findings card: one 6px rhythm between its parts, and its buttons at their own width. */
 .card-findings .card-body { display: grid; gap: 0.375rem; justify-items: start; }
 .card-findings .card-body > div { justify-self: stretch; }
+.card-findings .kv:empty { display: none; }
 .card-findings .receipt:empty { display: none; }
 /* The receipt and each check's output: 12px boxes, a wrapped receipt line hanging under its start. */
 .receipt { display: grid; gap: 0.375rem; }

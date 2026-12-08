@@ -43,7 +43,9 @@ def test_the_drawers_key_value_blocks_share_one_value_column(
     from playwright.sync_api import expect
 
     stop = {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
-    session = session_logs.write_run(tmp_path, "fork-AAA111", [stop])
+    session = session_logs.write_run(
+        tmp_path, "fork-AAA111", [*review_helpers.panel_rows(block=1), stop]
+    )
     fork = {"session_id": session.name, "mode": "run", "parent_session_id": "base-AAA111"}
     (session / "manifest.json").write_text(json.dumps({**fork, "forked_from_turn": 3}))
     page, errors = open_page(port)

@@ -87,22 +87,21 @@ const patch = parseUnifiedDiff('diff --git a/old.txt b/new.txt\n'
 
 
 @pytest.mark.parametrize("unreadable", [False, True])
-def test_findings_card_uses_the_shared_review_summary(
+def test_findings_card_reports_an_absent_panel_or_the_read_error(
     tmp_path: pathlib.Path, unreadable: bool
 ) -> None:
     """The Findings card distinguishes an absent panel from unreadable journal evidence."""
     log = tmp_path / "logs.jsonl"
     log.write_text('{"type":' if unreadable else "")
     payload = review.as_dict(session_log.scan_session_log(log).review)
-    expected = "unknown · freshness: unknown" if unreadable else "no panel ran"
+    expected = "Cannot read review evidence:" if unreadable else "No review ran."
     _run(
         f"const review = {json.dumps(payload)}; const expected = {json.dumps(expected)};"
         + """
 const cards = {_id: 'run', _base: '/api/session/run', findings: el('div')};
 paintFindings(cards, {finished: true, review});
-const [summary] = cards.findings.querySelectorAll('.kv')[0].querySelectorAll('.v');
-assert.equal(summary.textContent, expected);
-if (expected.includes('no panel')) assert.ok(!cards.findings.textContent.includes('freshness:'));
+assert.ok(cards.findings.textContent.includes(expected));
+assert.ok(!cards.findings.textContent.includes('freshness:'));
 """
     )
 

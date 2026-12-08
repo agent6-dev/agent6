@@ -131,6 +131,9 @@ def test_hub_and_findings_tour(tour_page: Page, tmp_path: pathlib.Path) -> None:
     reviewed.click()
     findings = page.locator(".card-findings")
     expect(findings.locator(".finding-counts")).to_be_visible()
+    expect(findings.locator(".review-panel").first).to_contain_text("complete")
+    assert "freshness:" not in findings.inner_text()
+    assert "worker finish not rejected" not in findings.inner_text()
     expect(findings.locator(".finding-title")).to_have_text(
         [
             "warn · open · Percentile tests only exercise sorted inputs",
