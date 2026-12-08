@@ -20,7 +20,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import child_records, directive, kinds
+from agent6 import child_records, directive, kinds, path_safety
 from agent6.config import model as config_model
 from agent6.harness import (
     advice,
@@ -48,6 +48,7 @@ from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.tools import mcp_client, operator_prompts
+from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
 from agent6.viewmodel.session import status as session_status
@@ -120,6 +121,12 @@ class _StubDispatcher:
 
     def settle_background(self) -> None:
         """The turn boundary observes background commands; these tests start none."""
+
+    workspace: path_safety.Workspace | None = None  # `_wf` roots it where the run starts
+
+    def tool_context(self) -> Any:
+        """Return the file tools' boundary, which nested AGENTS.md reads go through."""
+        return types.SimpleNamespace(workspace=self.workspace)
 
 
 def _silent(_msg: str) -> None:
@@ -204,6 +211,10 @@ def _wf(
         "call": provider_call.CallSettings(retry_delay_s=0.01),  # keep tests fast
     }
     defaults.update(kw)
+    stub = defaults["dispatcher"]
+    if isinstance(stub, _StubDispatcher) and stub.workspace is None:
+        start = (root or pathlib.Path("/tmp")).resolve()  # the chain's folder, as above
+        stub.workspace = tools_policy.workspace_for(config_model.Config(), start)
     if not isinstance(getattr(defaults["dispatcher"], "execution_id", None), str):
         defaults["dispatcher"].execution_id = "test-execution"
     metric = defaults.pop("metric", None)
