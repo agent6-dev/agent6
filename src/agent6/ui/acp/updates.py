@@ -348,7 +348,9 @@ def replay(
 
 
 def operator_stopped(event: dict[str, Any]) -> bool:
-    """Return whether the row is the `session.stop` of a run the operator stopped."""
+    """Return whether the operator stopped this command or ended the run."""
+    if event.get("type") == "tool.result":
+        return event.get("stopped_by_operator") is True
     return (
         event.get("type") == "session.stop" and event.get("reason") in session_status.OPERATOR_STOPS
     )
@@ -388,8 +390,7 @@ def updates_for(
         streamed: The item is one delta of a message in flight, sent whole.
         objects_dir: The run's object directory; None sends an edit without its diffs.
         message_id: The id of the message the item is, or is a piece of; "" mints one.
-        cancelled: The operator stopped the run, so a call it never returned from reads
-            `cancelled`.
+        cancelled: The operator cut the call short.
 
     Returns:
         The updates, in sending order; none for a blank message.
@@ -504,9 +505,9 @@ def _tool_status(item: transcript_items.TranscriptItem, cancelled: bool) -> mode
     """Return the call's status; a call waiting on an answer is `paused`."""
     if item.ok is None:
         return "paused" if item.detail else "in_progress"
-    if item.ok:
-        return "completed"
-    return "cancelled" if cancelled else "failed"
+    if cancelled:
+        return "cancelled"
+    return "completed" if item.ok else "failed"
 
 
 def _tool_content(

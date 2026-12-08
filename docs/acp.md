@@ -38,6 +38,7 @@ An editor sees what `agent6 attach` shows: reasoning, each tool call and its out
 ACP v1 carries a tool call as two messages.
 
 - `tool_call` (`in_progress`) when the run dispatches it, `tool_call_update` (`completed` or `failed`, with the output) when its result lands
+- a command cut short by `session/cancel` reads `failed` under v1
 - a call names its tool (`name`) beside the call's title; built-in calls carry their ACP kind, and an edit result carries each written or deleted path as an absolute follow-along location, without a line
 - a call waiting on an approval or an `ask_user` answer is updated to `pending` while its prompt is open
   - once approved or answered, it goes back to `in_progress`

@@ -18,6 +18,7 @@ import select
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from typing import Any, override
 
@@ -172,7 +173,9 @@ class _Editor:
 
 
 @pytest.fixture
-def scripted(tmp_path: pathlib.Path) -> Iterator[tuple[_Provider, Callable[[int], _Editor]]]:
+def scripted(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+) -> Iterator[tuple[_Provider, Callable[[int], _Editor]]]:
     """Yield the scripted provider and a factory of editors on one repository."""
     exe = pathlib.Path(sys.executable).with_name("agent6")
     if not exe.is_file():
@@ -186,11 +189,12 @@ def scripted(tmp_path: pathlib.Path) -> Iterator[tuple[_Provider, Callable[[int]
     serving = threading.Thread(target=provider.serve_forever, daemon=True)
     serving.start()
     config = tmp_path / "config.toml"
+    commands = getattr(request, "param", "deny")
     config.write_text(
         '[providers.recorded]\nbackend = "openai"\nauth_style = "none"\n'
         f'base_url = "http://127.0.0.1:{provider.server_port}/v1"\n'
         '[models.default]\nmodel = "recorded/recorded"\n'
-        '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n',
+        f'[sandbox]\nisolation = "none"\nrun_commands = "{commands}"\n',
         encoding="utf-8",
     )
     editors: list[_Editor] = []
@@ -297,6 +301,41 @@ def test_only_the_outstanding_request_can_answer_its_id(
     assert editor.reply_to(active)["result"] == {"stopReason": "cancelled"}
     editor._write(duplicate)
     assert "sessions" in editor.reply_to(active)["result"], "an answered id is free again"
+
+
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+def test_a_stopped_command_reads_cancelled_live_and_on_replay(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """A command killed by the operator returned a tool result and was shown as completed."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    editor = connect(2)
+    session = _open(editor, repo)
+    provider.script.append(
+        _chunk("run_command", {"argv": ["sh", "-c", "touch started; exec sleep 60"]})
+    )
+    editor.send("session/prompt", {"sessionId": session, "prompt": _text("Wait.")})
+    ask = editor.until(lambda f: f.get("method") == "session/request_permission")[-1]
+    options = ask["params"]["options"]
+    once = next(o["optionId"] for o in options if o["kind"] == "allow_once")
+    editor._write(
+        {"id": ask["id"], "result": {"outcome": {"outcome": "selected", "optionId": once}}}
+    )
+    deadline = time.monotonic() + _WAIT_S
+    while not (repo / "started").exists():
+        assert time.monotonic() < deadline, editor.stderr.read_text()
+        time.sleep(0.02)
+    editor.notify("session/cancel", {"sessionId": session})
+    live = editor.until(_idle)
+    assert _updates(live, "state_update")[-1]["stopReason"] == "cancelled"
+    cursor = {"sessionId": session, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    resume = editor.send("session/resume", cursor)
+    replayed = editor.until(lambda f: f.get("id") == resume)
+    call_id = ask["params"]["subject"]["toolCall"]["toolCallId"]
+    for frames in (live, replayed):
+        call = [u for u in _updates(frames, "tool_call_update") if u["toolCallId"] == call_id]
+        assert call[-1]["status"] == "cancelled", call[-1]
 
 
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(

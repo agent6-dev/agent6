@@ -77,7 +77,7 @@ class Sending:
         objects_dir: The run's object directory; None sends an edit without its diffs.
         message_id: The id of the message the item becomes.
         call_message_id: The id of the model's message in flight.
-        cancelled: The item's row ends a run the operator stopped.
+        cancelled: The item's row records the operator stopping the command or the run.
     """
 
     paths: tuple[str, ...]
