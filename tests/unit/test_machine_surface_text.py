@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 import pytest
 
 from agent6.app.machine import host_preflight
 from agent6.config import layer, sandbox_config, surface_config, validation
 from agent6.config import model as config_model
-from agent6.machine import authoring
+from agent6.machine import authoring, predicate
 from agent6.machine import schema as machine_schema
 from agent6.tools import schema
 from agent6.ui.cli import entry
@@ -20,6 +21,19 @@ def test_authoring_guide_attributes_commits_to_the_harness() -> None:
     text = " ".join(authoring.build_authoring_prompt("Write a machine", attempt=1).split())
     assert "full edit and verify tool set; the harness commits its edits." in text
     assert "commit" not in schema.mode_tools("run").names
+
+
+def test_authoring_guide_examples_read_and_type_only_what_the_guide_declares() -> None:
+    """The branch example read `items` after the variables example renamed it `scan`."""
+    guide = authoring.MACHINE_AUTHOR_GUIDE
+    declared = set(re.findall(r"^ {4}([a-z][a-z0-9_]*) = \{ type = ", guide, re.MULTILINE))
+    for source in re.findall(r'\{ if = "([^"]+)"', guide):
+        for ref in predicate.parse_predicate(source).references:
+            assert ref.root in declared, (source, sorted(declared))
+    schemas = set(re.findall(r"^ {4}\[schemas\.([a-z0-9_]+)\]", guide, re.MULTILINE))
+    for type_ in re.findall(r'^ {4}[a-z0-9_]+ = \{ type = "([^"]+)"', guide, re.MULTILINE):
+        builtin = type_ in machine_schema.BUILTIN_TYPE_NAMES or type_.startswith("list[")
+        assert builtin or type_ in schemas, (type_, sorted(schemas))
 
 
 def test_pass_env_text_names_explicit_config_layers(tmp_path: pathlib.Path) -> None:

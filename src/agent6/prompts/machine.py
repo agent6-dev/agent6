@@ -59,6 +59,9 @@ Rules:
 Field types: `str`, `int`, `float`, `bool`, `list[<scalar>]`, `json`
 (opaque, not navigable), or the name of a `[schemas.*]` record (recursive).
 
+    [schemas.scan_result]
+    items = "list[str]"
+
     [schemas.verdict]
     approved = "bool"
     note = "str"
@@ -114,7 +117,7 @@ grammar. Terminal states end the machine.
     [states.check]
     kind = "branch"
     when = [
-      { if = "len(items) == 0", goto = "stop_ok" },
+      { if = "len(scan.items) == 0", goto = "stop_ok" },
       { else = true, goto = "record" },        # final `else` is REQUIRED
     ]
 
