@@ -247,6 +247,26 @@ def test_an_unset_effort_opens_its_editor_on_the_value_its_row_shows(
     assert not errors
 
 
+def test_an_inherited_rows_editor_opens_the_key_that_holds_it(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int
+) -> None:
+    """An inherited effort's editor offered an Unset that had nothing to remove."""
+    _global_config('[models.default]\nmodel = "a/m"\neffort = "high"\n')
+    page, errors = open_page(port)
+    _config(page, port)
+    row = page.locator('[data-key="models.planner.effort"]')
+    assert row.locator(".source").inner_text() == "models.default.effort (global)"
+    row.click()
+    dialog = page.get_by_role("dialog")
+    assert dialog.get_by_role("button", name="Unset").count() == 0
+    dialog.get_by_role("button", name="Open models.default.effort").click()
+    assert page.get_by_role("dialog").get_by_role("heading").inner_text() == (
+        "models.default.effort"
+    )
+    assert page.get_by_role("dialog").get_by_role("button", name="Unset").count() == 1
+    assert not errors
+
+
 def test_an_untouched_effort_editor_has_nothing_to_save(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:

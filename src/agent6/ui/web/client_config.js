@@ -511,7 +511,12 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
   // so it reverts to the next-lower one / the built-in default. (default-sourced
   // values have nothing to unset; flag/machine layers are not editable here.)
   let unsetBtn = null;
-  if (s.source === 'repo' || s.source === 'global' || (preset && s.source === 'preset')) {
+  // An inherited value is not set on this key: its row opens the key that holds it instead.
+  if (s.modified && s.source_key !== key) {
+    const openBtn = el('button', null, 'Open ' + s.source_key);
+    openBtn.onclick = () => { close(); editConfig(s.source_key, data[s.source_key], tables, refresh, data); };
+    row.appendChild(openBtn);
+  } else if (s.source === 'repo' || s.source === 'global' || (preset && s.source === 'preset')) {
     unsetBtn = el('button', null, 'Unset');
     // The model editor's title names the role: its Unset's name and hover text name the key.
     if (role) unsetBtn.setAttribute('aria-label', 'Unset ' + key);

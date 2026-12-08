@@ -57,9 +57,10 @@ class FormModal[ResultT](textual_screen.ModalScreen[ResultT]):
 class EditModal(FormModal[tuple[str, str, bool] | None]):
     """Edit one setting: a chooser for choices and bools, a text box otherwise.
 
-    The result is `(action, value, to_repo)` with the action "save", "unset", "add_entry" or
-    "remove_entry", or None on cancel. `entry_label` names the table the setting belongs to
-    (a provider, an MCP server, a skill or the reviewer roster) and offers its Add and Remove.
+    The result is `(action, value, to_repo)` with the action "save", "unset", "open" (the value
+    is the key that holds an inherited value), "add_entry" or "remove_entry", or None on cancel.
+    `entry_label` names the table the setting belongs to (a provider, an MCP server, a skill or
+    the reviewer roster) and offers its Add and Remove.
     """
 
     # No Enter to save: Enter on a chooser selects the highlighted option.
@@ -97,7 +98,7 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
             yield textual_widgets.Static(
                 text.Text(
                     f"type={s.py_type}  ·  default={config_view.format_value(s.default)}  "
-                    f"·  source={s.source}",
+                    f"·  source={s.source_label}",
                     style="dim",
                 )
             )
@@ -149,7 +150,10 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
             yield forms.ChoiceField(("global config", "repo config"), target, id="edit-target")
             with containers.Horizontal(id="edit-actions"):
                 yield forms.ActionItem("Save", "save")
-                yield forms.ActionItem("Unset override", "unset")
+                if s.modified and s.source_key != s.key:
+                    yield forms.ActionItem(f"Open {s.source_key}", "open_source")
+                else:
+                    yield forms.ActionItem("Unset override", "unset")
                 if self._entry_label:
                     yield forms.ActionItem(f"Add {self._entry_label}…", "add_entry")
                     yield forms.ActionItem(f"Remove {self._entry_label}", "remove_entry")
@@ -183,6 +187,12 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
         if not self._done:
             self._done = True
             self.dismiss(("unset", "", False))
+
+    def action_open_source(self) -> None:
+        """Hand the page the key that holds the inherited value: it opens that setting."""
+        if not self._done:
+            self._done = True
+            self.dismiss(("open", self._setting.source_key, False))
 
     def action_add_entry(self) -> None:
         """Hand the page the add: it opens the table's form."""

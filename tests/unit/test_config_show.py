@@ -607,3 +607,38 @@ def test_server_compaction_uses_the_entries_own_url_and_origin(tmp_path: pathlib
         assert row["value"] is value
         assert (row["source"] == "default") is (name != "opt")
     assert "providers.o.server_compaction" not in rows
+
+
+def test_an_inherited_role_field_names_the_key_that_holds_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An inherited `models.helper.effort` read `global`, so Unset on it looked like a no-op."""
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    gpath.write_text('[models.default]\nmodel = "o/m"\neffort = "high"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    view = config_view.build_config_view(layer.load_effective(tmp_path))
+    helper = next(s for s in view.settings if s.key == "models.helper.effort")
+    own = next(s for s in view.settings if s.key == "models.default.effort")
+    assert (helper.source, helper.source_key) == ("global", "models.default.effort")
+    assert helper.source_label == "models.default.effort (global)"
+    assert (own.source_key, own.source_label) == ("models.default.effort", "global")
+
+    assert cli_entry.main(["config", "show"]) == 0
+    row = next(ln for ln in capsys.readouterr().out.splitlines() if "models.helper.effort" in ln)
+    assert row.split() == [
+        "*",
+        "models.helper.effort",
+        '"high"',
+        "models.default.effort",
+        "(global)",
+    ]
+    assert cli_entry.main(["config", "get", "models.helper.effort"]) == 0
+    assert capsys.readouterr().out == (
+        'models.helper.effort = "high"  [models.default.effort (global)]\n'
+    )
+    assert cli_entry.main(["config", "unset", "models.helper.effort"]) == 0
+    assert capsys.readouterr().out == (
+        f"models.helper.effort is not set in {gpath};"
+        " its value comes from models.default.effort (global).\n"
+    )

@@ -64,7 +64,7 @@ agent6 model all openrouter/moonshotai/kimi-k2.6   # write the default and every
 `all` writes five tables at that layer.
 `--model` on run or ask overrides the worker role above every config layer; on plan it overrides the planner role.
 It does not replace the required default.
-`agent6 config show` shows each inherited leaf with the default's origin.
+`agent6 config show` names the key an inherited leaf takes its value from: `models.default.effort (global)`.
 An old worker-only config refuses without migration: rename `[models.worker]` to `[models.default]`.
 
 ## Your first run

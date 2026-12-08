@@ -81,10 +81,7 @@ class EffectiveConfig:
         winning = next((lyr for lyr in reversed(self.layers) if lyr.source == source), None)
         if winning is None or not winning.definitions:
             return winning
-        parts = io.split_key(leaf)
-        if len(parts) == 3 and parts[0] == "models" and parts[1] in kinds.MODEL_ROLES:
-            role = self.config.models.source_role(parts[1], parts[2])
-            leaf = io.render_key(("models", role, parts[2]))
+        leaf = source_key(self.config, leaf)
         if defined := winning.definitions.get(leaf):
             return defined
         # A mapping-valued setting takes its origin from the highest contributing file.
@@ -367,6 +364,37 @@ def config_leaves(config: config_model.Config) -> dict[str, Any]:
     return out
 
 
+def source_key(config: config_model.Config, leaf: str) -> str:
+    """Return the key that holds a leaf's value: a role's unset field names `models.default`.
+
+    Args:
+        config: The validated config.
+        leaf: The effective dotted leaf.
+
+    Returns:
+        The key to change for this leaf's value; the leaf itself unless it is inherited.
+    """
+    parts = io.split_key(leaf)
+    if len(parts) == 3 and parts[0] == "models" and parts[1] in kinds.MODEL_ROLES:
+        return io.render_key(("models", config.models.source_role(parts[1], parts[2]), parts[2]))
+    return leaf
+
+
+def source_text(leaf: str, key: str, layer: str) -> str:
+    """Return where a leaf's value comes from, as every surface prints it.
+
+    Args:
+        leaf: The dotted leaf shown.
+        key: The key that holds its value (`source_key`).
+        layer: The layer that set that key, as the surface names it.
+
+    Returns:
+        The layer, after the holding key when that is another key a layer set:
+        `models.default.effort (global)`.
+    """
+    return f"{key} ({layer})" if key != leaf and layer != "default" else layer
+
+
 def leaf_fix_hint(
     layers: list[Layer], source_of_leaf: dict[str, str]
 ) -> Callable[[str, str], str | None]:
@@ -427,13 +455,7 @@ def effective_from_layers(
     layer_order = [layer.source for layer in layers]
 
     def source_for(leaf: str) -> str:
-        parts = leaf.split(".")
-        if len(parts) == 3 and parts[0] == "models":
-            for role in kinds.MODEL_ROLES:
-                if parts[1] == role:
-                    source_role = config.models.source_role(role, parts[2])
-                    leaf = f"models.{source_role}.{parts[2]}"
-                    break
+        leaf = source_key(config, leaf)
         contributors = {
             source
             for path, source in source_of_leaf.items()

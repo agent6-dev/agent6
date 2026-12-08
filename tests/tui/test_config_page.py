@@ -1804,6 +1804,95 @@ def test_unset_names_the_layer_instead_of_claiming_the_default(repo: pathlib.Pat
     asyncio.run(scenario())
 
 
+def _inherited_effort(repo: pathlib.Path) -> config_view.ConfigSetting:
+    """Set `models.default.effort` globally and return the planner's inherited effort row."""
+    gpath = paths.global_config_path()
+    gpath.write_text(
+        _GLOBAL + '\n[models.default]\nmodel = "anthropic/claude-sonnet-4-5"\neffort = "high"\n',
+        encoding="utf-8",
+    )
+    view = config_view.build_config_view(layer.load_effective(repo, ()))
+    return next(s for s in view.settings if s.key == "models.planner.effort")
+
+
+def test_unset_on_an_inherited_row_names_the_key_that_holds_it(repo: pathlib.Path) -> None:
+    """Unset on an inherited effort reported an unset from the global config that never happened."""
+    setting = _inherited_effort(repo)
+    before = paths.global_config_path().read_text(encoding="utf-8")
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
+            screen.action_reset()
+            await pilot.pause()
+            notes = [n.message for n in app._notifications]
+            assert notes[-1] == (
+                "models.planner.effort is not set;"
+                " its value comes from models.default.effort (global)."
+            )
+
+    asyncio.run(scenario())
+    assert paths.global_config_path().read_text(encoding="utf-8") == before
+
+
+def test_an_inherited_rows_editor_opens_the_key_that_holds_it(repo: pathlib.Path) -> None:
+    """The editor of an inherited effort offered an Unset that had nothing to remove."""
+    setting = _inherited_effort(repo)
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            screen._edit(setting)
+            await pilot.pause()
+            editor = app.screen
+            assert isinstance(editor, config_forms.EditModal)
+            labels = [str(item.render()) for item in editor.query(forms.ActionItem)]
+            assert "Open models.default.effort" in labels
+            assert "Unset override" not in labels
+            editor.action_open_source()
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_forms.EditModal)
+            assert modal._setting.key == "models.default.effort"
+
+    asyncio.run(scenario())
+
+
+def test_unset_of_a_value_gone_from_its_file_says_nothing_was_removed(
+    repo: pathlib.Path,
+) -> None:
+    """A row loaded before its key left the file reported an unset that removed nothing."""
+    setting = next(
+        s
+        for s in config_view.build_config_view(layer.load_effective(repo, ())).settings
+        if s.key == "sandbox.run_commands"
+    )
+    assert setting.source == "global"
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            gpath = paths.global_config_path()
+            gpath.write_text(_GLOBAL.replace('run_commands = "allow"\n', ""), encoding="utf-8")
+            screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
+            screen.action_reset()
+            await pilot.pause()
+            notes = [n.message for n in app._notifications]
+            assert notes[-1] == "sandbox.run_commands is not set in the global config."
+
+    asyncio.run(scenario())
+
+
 def test_reset_on_a_profile_sourced_setting_tells_the_truth(repo: pathlib.Path) -> None:
     """A [presets.<name>] leaf renders modified with source "preset"; Reset says the preset owns it.
 

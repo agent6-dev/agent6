@@ -38,7 +38,7 @@ def model_lines(m: manifest.SessionManifest) -> tuple[str, ...]:
             effort = (
                 "provider default"
                 if brief.effort is None
-                else f"{brief.effort} ({brief.effort_source})"
+                else f"{brief.effort} from {brief.effort_source}"
             )
         lines.append(f"{role} {format.format_model_route(brief)} effort {effort}")
     return tuple(lines)

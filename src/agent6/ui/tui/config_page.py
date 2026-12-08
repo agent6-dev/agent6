@@ -821,6 +821,9 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             if action == "unset":
                 self._unset(setting)
                 return
+            if action == "open" and self._view is not None:
+                self._edit(next(s for s in self._view.settings if s.key == raw))
+                return
             if action == "add_entry":
                 self._add_for(setting)
                 return
@@ -873,6 +876,9 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         if self._selected_preset:
             self._unset_in_preset(setting)
             return
+        if setting.source_key != setting.key:
+            self.notify(f"{setting.key} is not set; its value comes from {setting.source_label}.")
+            return
         if setting.source not in ("global", "repo"):
             self.notify(
                 f"{setting.key} comes from the {setting.source} layer;"
@@ -881,13 +887,16 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             )
             return
         try:
-            err = write.unset_config_value(
+            result = write.unset_config_value(
                 self.repo_root, setting.key, to_repo=setting.source == "repo"
-            ).error
+            )
+            err, removed = result.error, result.removed
         except errors.OperatorError as exc:
-            err = str(exc)
+            err, removed = str(exc), False
         if err:
             self.notify(err, severity="error", timeout=8.0)
+        elif not removed:
+            self.notify(f"{setting.key} is not set in the {setting.source} config.")
         else:
             self.notify(
                 notices.write_message(

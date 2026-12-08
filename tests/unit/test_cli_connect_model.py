@@ -1649,8 +1649,12 @@ def test_a_role_that_inherits_the_default_says_so(
     lines = capsys.readouterr().out.splitlines()
     worker = next(line for line in lines if line.strip().startswith("worker"))
     planner = next(line for line in lines if line.strip().startswith("planner"))
-    assert "anthropic/claude-sonnet-4-5" in worker and worker.endswith("[default's, global]")
-    assert "anthropic/claude-sonnet-4-5" in planner and planner.endswith("[default's, global]")
+    assert "anthropic/claude-sonnet-4-5" in worker and worker.endswith(
+        "[models.default.model (global)]"
+    )
+    assert "anthropic/claude-sonnet-4-5" in planner and planner.endswith(
+        "[models.default.model (global)]"
+    )
 
 
 def test_a_number_outside_the_model_list_is_refused(

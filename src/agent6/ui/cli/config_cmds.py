@@ -413,7 +413,8 @@ def _cmd_config_get(
         shown = config_view.format_value(
             value, display_safe=schema.display_safe, mask_value=schema.mask_value
         )
-        print(f"{leaf} = {shown}  [{source}]")
+        held = layer_data.source_key(eff.config, leaf)
+        print(f"{leaf} = {shown}  [{layer_data.source_text(leaf, held, source)}]")
     return 0
 
 
@@ -515,12 +516,17 @@ def _cmd_config_unset(
         common.error(f"{err}")
         return 2
     # An unset repairs a config that no longer loads, so a failing validation must not block it.
+    holder = ""
     try:
         eff = _effective_with_overlay(config_paths, machine)
         schema = config_view.field_schema(type(eff.config), io.split_key(key))
-        known_leaf = layer.effective_leaf(eff, key) is not None or (
+        found = layer.effective_leaf(eff, key)
+        known_leaf = found is not None or (
             schema is not None and schema.py_type == "table" and not write.names_a_section(key)
         )
+        held = layer_data.source_key(eff.config, key)
+        if found is not None and held != key and found[1] != "default":
+            holder = layer_data.source_text(key, held, found[1])
     except validation.ConfigError:
         known_leaf = True
     if not known_leaf:
@@ -543,7 +549,8 @@ def _cmd_config_unset(
         common.error(f"unsetting {key} would leave an invalid config:\n{err}")
         return 2
     if not removed:
-        print(f"{key} is not set in {target}; nothing to unset.")
+        where = f"its value comes from {holder}" if holder else "nothing to unset"
+        print(f"{key} is not set in {target}; {where}.")
         return 0
     if machine is None:
         _warn_if_still_broken()

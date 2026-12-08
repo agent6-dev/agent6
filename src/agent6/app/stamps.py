@@ -16,7 +16,7 @@ from typing import Any
 from agent6 import __version__, evidence, kinds, portable, task_text
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
-from agent6.config import harness_config
+from agent6.config import harness_config, layer_data
 from agent6.config import model as config_model
 from agent6.models import registry
 from agent6.sessions import event_log, manifest
@@ -74,11 +74,11 @@ def _models_brief(
 ) -> manifest.ModelsBrief:
     """Return the execution's roles and reviewers with each effort's config origin."""
 
-    def role_source(role: kinds.RoleName) -> str:
-        source_role = cfg.models.source_role(role, "effort")
-        key = f"models.{source_role}.effort"
-        origin = sources.get(key, "configured")
-        return f"{key}, {origin}" if source_role != role else origin
+    def role_source(role: kinds.RoleName, leaf: str = "") -> str:
+        key = layer_data.source_key(cfg, f"models.{role}.effort")
+        return layer_data.source_text(
+            leaf or f"models.{role}.effort", key, sources.get(key, "configured")
+        )
 
     reviewer = cfg.models.resolve("reviewer")
     reviewers: dict[str, manifest.ModelBrief] = {}
@@ -88,7 +88,7 @@ def _models_brief(
             source = (
                 sources.get("review.reviewers", "configured")
                 if entry.effort is not None
-                else f"models.reviewer.effort, {role_source('reviewer')}"
+                else role_source("reviewer", "review.reviewers")
             )
             brief = _model_brief(cfg, entry.resolve(reviewer), source)
             if brief is not None:

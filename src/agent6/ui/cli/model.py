@@ -13,7 +13,7 @@ from typing import cast
 
 from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer, provider_config, secret_store, validation, write
+from agent6.config import io, layer, layer_data, provider_config, secret_store, validation, write
 from agent6.models import choices
 from agent6.providers import claude_code
 from agent6.ui.cli import common
@@ -105,13 +105,13 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
     show_roles: tuple[kinds.RoleName, ...] = kinds.MODEL_ROLES
     for r in show_roles:
         rm = eff.config.models.resolve(r)
-        source = eff.config.models.source_role(r)
-        src = eff.sources.get(f"models.{source}.model", "default")
+        leaf = f"models.{r}.model"
+        held = layer_data.source_key(eff.config, leaf)
         if rm is None:
             print(f"  {r:<9} (unset)")
         else:
             effort = rm.effort or "-"
-            origin = src if source == r else f"default's, {src}"
+            origin = layer_data.source_text(leaf, held, eff.sources.get(held, "default"))
             print(f"  {r:<9} {rm.provider}/{rm.model}  effort={effort}  [{origin}]")
     for provider in sorted({rm.provider for rm in eff.config.models.configured().values()}):
         _warn_unusable_provider(config_paths, provider)

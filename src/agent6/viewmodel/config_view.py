@@ -33,7 +33,10 @@ class ConfigSetting:
         effective_value: The resolved value; equal to `value` unless a caller resolved it.
         default: The built-in default; None when unknown or not static.
         source: The layer that set it: default, preset, global, repo, flag or machine.
-        source_label: The source for display, with the preset name and file where applicable.
+        source_key: The key that holds the value; `models.default.effort` on an inherited
+            `models.helper.effort`, else `key`.
+        source_label: The source for display: the layer, with the preset name and file where
+            applicable, after `source_key` when that is another key.
         edit_layer: The layer an editor selects for this setting.
         modified: A layer set it, so `source` is not "default".
         is_adaptive: `effective_value` was resolved away from the raw value.
@@ -61,6 +64,7 @@ class ConfigSetting:
     choice_meanings: dict[str, str] = dataclasses.field(default_factory=dict)
     # The role whose model picker the leaf opens; "" for every other leaf.
     model_role: str = ""
+    source_key: str = ""
     source_label: str = ""
     edit_layer: str = "global"
 
@@ -300,6 +304,7 @@ def build_config_view(
             if source == "preset":
                 file = origin.path if origin and origin.path else "built-in"
                 label = f"preset {eff.config.agent6.preset} ({file})"
+            holder = layer_data.source_key(eff.config, leaf)
             schema = field_schema(eff.config.__class__, io.split_key(leaf)) or FieldSchema()
             py_type, choices = schema.py_type, schema.choices
             if py_type == "Any":
@@ -317,7 +322,8 @@ def build_config_view(
                     effective_value=eff_val,
                     default=schema.default,
                     source=source,
-                    source_label=label,
+                    source_key=holder,
+                    source_label=layer_data.source_text(leaf, holder, label),
                     edit_layer="repo" if origin and origin.name == "repo" else "global",
                     # Provenance, not "differs from the default": a layer may pin that value.
                     modified=source != "default",
@@ -435,7 +441,9 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
         effective: The resolved config value, masked when secret.
         default: The built-in config default.
         source: The layer that supplied the value.
-        source_label: The source for display, with the name and defining file of a preset.
+        source_key: The key that holds the value; another key on an inherited role field.
+        source_label: The source for display, with the name and defining file of a preset,
+            after `source_key` when that is another key.
         edit_layer: The global or repo config an editor selects for Save.
         modified: Whether a config layer set the value.
         adaptive: Whether the effective value was resolved from an automatic setting.
@@ -462,6 +470,7 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
         else display_mapping(s.effective_value, display_safe=s.display_safe),
         "default": display_mapping(s.default, display_safe=s.display_safe),
         "source": s.source,
+        "source_key": s.source_key,
         "source_label": s.source_label,
         "edit_layer": s.edit_layer,
         "modified": s.modified,

@@ -55,7 +55,7 @@ def recorded_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pat
 
 def _assert_efforts(text: str) -> None:
     assert "worker chatgpt/gpt-6-astra effort provider default" in text
-    assert "reviewer chatgpt/gpt-6-astra effort xhigh (repo)" in text
+    assert "reviewer chatgpt/gpt-6-astra effort xhigh from repo" in text
     assert "helper chatgpt/gpt-6-astra effort provider default" in text
 
 
@@ -107,7 +107,7 @@ def test_web_start_policy_reads_recorded_effort(recorded_run: pathlib.Path) -> N
     _assert_efforts(line)
     # The page keeps each setting together, so roles need separate wrap points.
     assert "worker chatgpt/gpt-6-astra effort provider default" in line.split(" · ")
-    assert "reviewer chatgpt/gpt-6-astra effort xhigh (repo)" in line.split(" · ")
+    assert "reviewer chatgpt/gpt-6-astra effort xhigh from repo" in line.split(" · ")
 
 
 def test_headless_launch_prints_effort_without_a_console_view(
@@ -203,15 +203,15 @@ def test_resume_records_inheritance_and_each_review_verdict(
         },
     )
     line = policy.session_policy(recorded_run).line()
-    assert f"{role} chatgpt/gpt-6-astra effort max (models.default.effort, global)" in line
-    assert "helper chatgpt/gpt-6-astra effort max (models.default.effort, global)" in line
+    assert f"{role} chatgpt/gpt-6-astra effort max from models.default.effort (global)" in line
+    assert "helper chatgpt/gpt-6-astra effort max from models.default.effort (global)" in line
     assert (
-        "reviewer 1 (security) chatgpt/gpt-6-astra effort xhigh (models.reviewer.effort, repo)"
+        "reviewer 1 (security) chatgpt/gpt-6-astra effort xhigh from models.reviewer.effort (repo)"
         in line
     )
-    assert "reviewer 2 (bugs) chatgpt/gpt-6-astra effort off (repo)" in line
+    assert "reviewer 2 (bugs) chatgpt/gpt-6-astra effort off from repo" in line
     # A pinned reviewer inherits the reviewer role's effort like an unpinned one.
-    assert "reviewer 3 (bugs) chatgpt/other effort xhigh (models.reviewer.effort, repo)" in line
+    assert "reviewer 3 (bugs) chatgpt/other effort xhigh from models.reviewer.effort (repo)" in line
     other_role = "worker" if role == "planner" else "planner"
     assert f"{other_role} chatgpt/" not in line
 
@@ -219,9 +219,9 @@ def test_resume_records_inheritance_and_each_review_verdict(
 @pytest.mark.parametrize(
     "backend, model, expected",
     [
-        ("openai", "deepseek/deepseek-r1", "low (backend default)"),
+        ("openai", "deepseek/deepseek-r1", "low from backend default"),
         ("openai", "plain-model", "provider default"),
-        ("anthropic", "claude-sonnet-5", "off (backend default)"),
+        ("anthropic", "claude-sonnet-5", "off from backend default"),
         ("responses", "gpt-6-astra", "provider default"),
         ("claude_code", "claude-sonnet-5", "provider default"),
     ],
