@@ -469,6 +469,36 @@ def test_partial_refuses_an_explicit_hide_entry_it_cannot_mask(
     assert confine.check_hide_paths_support(cfg, "full", tmp_path) is None
 
 
+@pytest.mark.parametrize("server_network", ["host", "session"])
+def test_a_server_s_network_files_are_named_as_what_they_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, server_network: str
+) -> None:
+    """A host-network server's resolver and TLS files were named as its `extra_read_paths`."""
+    if not policy.host_network_reads():
+        pytest.skip("this host has no resolver or TLS files")
+    netfile = policy.host_network_reads()[0]
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    server = {"command": ["/bin/true"], "sandbox": {"network": server_network}}
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {"network": "session", "hide_paths": [str(netfile)]},
+            "mcp": {"enabled": True, "servers": {"fs": server}},
+        }
+    )
+    err = confine.check_hide_paths_support(cfg, "full", tmp_path)
+    if server_network == "session":
+        assert err is None
+        return
+    assert err == (
+        f"sandbox.hide_paths lists {str(netfile)!r}, and {str(netfile)!r} (what name resolution"
+        " and TLS verification read for [mcp.servers.fs]) lies inside it: a grant inside a"
+        " hidden path is bound through the mask and exposes that part of it. Drop the grant or"
+        " the entry."
+    )
+
+
 def test_a_plain_partial_run_neither_warns_nor_refuses(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -553,11 +553,12 @@ def _grant_regions(
         ]
         regions += [(p, "sandbox.extra_device_paths", False) for p in policy.extra_device_paths]
     network_reads = tools_policy.host_network_reads()
+    resolving = "what name resolution and TLS verification read"
     for p in policy.extra_ro_paths:
         if pathlib.Path(p) == worktree_git_dir:
             source = "the repository's .git, which this linked worktree points into"
         elif p in network_reads:
-            source = "what name resolution and TLS verification read"
+            source = resolving
         else:
             source = "sandbox.extra_read_paths"
         regions.append((pathlib.Path(p), source, False))
@@ -577,7 +578,13 @@ def _grant_regions(
         if spol is None:
             continue  # not jailed: a `url` or `unconfined` server
         regions += [
-            (pathlib.Path(p), f"mcp.servers.{name}.sandbox.extra_read_paths", False)
+            (
+                pathlib.Path(p),
+                f"{resolving} for [mcp.servers.{name}]"
+                if p in network_reads
+                else f"mcp.servers.{name}.sandbox.extra_read_paths",
+                False,
+            )
             for p in spol.extra_ro_paths
         ]
         # The server's working dir is the workspace, which its jail writes.
