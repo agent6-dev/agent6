@@ -594,6 +594,38 @@ def test_the_conversation_names_the_agent_state_it_shows(
     assert not errors
 
 
+def test_a_frame_leaves_the_parts_it_does_not_change(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Every frame rebuilt the summary, both lists and the conversation's title.
+
+    A rebuild drops a selection in them and detaches every node a reader holds.
+    """
+    from playwright.sync_api import expect
+
+    machine = _machine(tmp_path, "working", LOOP, [], _talk(1), alive=True)
+    page, errors = _open(open_page, port, "working")
+    expect(page.locator(".conv-card h2")).to_have_text("Current state · work")  # the first frame
+    parts = ".machine-grid .card > .sub > *, .machine-grid .tree, .conv-card h2 > *"
+    marked = page.evaluate(
+        "parts => { const found = document.querySelectorAll(parts);"
+        " for (const part of found) part.dataset.kept = 'yes'; return found.length; }",
+        parts,
+    )
+    assert marked == 5
+    call = {"actor": "worker", "model_call_id": "c9"}
+    with (machine / "states/0000-work/logs.jsonl").open("a") as log:
+        for row in [
+            {"type": "model.call", "model": "m", **call},
+            {"type": "model.text_delta", "text": "Reading the next file.", **call},
+        ]:
+            log.write(json.dumps(row) + "\n")
+    expect(page.locator(".conv-live")).to_contain_text("Reading the next file.")
+    kept = "parts => [...document.querySelectorAll(parts)].filter(p => p.dataset.kept).length"
+    assert page.evaluate(kept, parts) == marked
+    assert not errors
+
+
 def test_the_filled_button_is_the_verb_enter_sends(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

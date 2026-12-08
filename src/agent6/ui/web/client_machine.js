@@ -190,50 +190,56 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   // `spend` is the instance total, as `machine status` reports it, rendered server-side.
   const sp = m.spend || {};
   const cost = sp.text ? ' · ' + sp.text : '';
-  const status = pill(m.status_level, m.status_label);
-  status.title = m.status_label; // the pill shows two lines of a long reason
-  cards._summary.replaceChildren(
-    el('div', 'muted', `${esc(m.machine)} v${esc(m.version)} · current: ${esc(m.current)}${cost}`), status);
+  if (cardChanged(cards, 'summary', [m.machine, m.version, m.current, cost, m.status_level, m.status_label])) {
+    const status = pill(m.status_level, m.status_label);
+    status.title = m.status_label; // the pill shows two lines of a long reason
+    cards._summary.replaceChildren(
+      el('div', 'muted', `${esc(m.machine)} v${esc(m.version)} · current: ${esc(m.current)}${cost}`), status);
+  }
   // Each line leads with its mark, or its `[seq] `; a wrapped line continues under the text
   // after the lead (--hang: the lead's width).
-  structBody.innerHTML = '';
-  const tree = el('div', 'tree');
-  let cursor = null;
-  for (const st of m.states || []) {
-    const line = el('div', 'node' + (st.is_current ? ' cursor' : ''));
-    line.append(el('span', 'lead', st.mark + ' '), `${st.name}  (${st.kind})`); // machine_state_mark, server-side
-    if (st.is_current) cursor = line;
-    tree.appendChild(line);
+  if (cardChanged(cards, 'states', m.states || [])) {
+    structBody.innerHTML = '';
+    const tree = el('div', 'tree');
+    for (const st of m.states || []) {
+      const line = el('div', 'node' + (st.is_current ? ' cursor' : ''));
+      line.append(el('span', 'lead', st.mark + ' '), `${st.name}  (${st.kind})`); // machine_state_mark, server-side
+      tree.appendChild(line);
+    }
+    structBody.appendChild(tree);
   }
-  structBody.appendChild(tree);
 
-  // Emptying the pane resets its offset: read the reader's place first.
-  const follows = pathFollows(pathBody, ctx), kept = pathBody.scrollTop;
-  pathBody.innerHTML = '';
-  const path = el('div', 'tree');
   const transitions = m.transitions || [];
-  // Each lead is padded to the widest, so every transition starts in one column.
-  const width = transitions.reduce((w, t) => Math.max(w, `[${t.seq}] `.length), 0);
-  path.style.setProperty('--hang', width + 'ch');
-  for (const t of transitions) {
-    const lead = `[${t.seq}] `; // format_transition's prefix; the line is rendered server-side
-    const line = el('div', 'node');
-    line.append(el('span', 'lead', lead.padStart(width)), t.line.slice(lead.length));
-    path.appendChild(line);
+  if (cardChanged(cards, 'path', [transitions, m.ended, m.worker_lost, m.wait_line])) {
+    // Emptying the pane resets its offset: read the reader's place first.
+    const follows = pathFollows(pathBody, ctx), kept = pathBody.scrollTop;
+    pathBody.innerHTML = '';
+    const path = el('div', 'tree');
+    // Each lead is padded to the widest, so every transition starts in one column.
+    const width = transitions.reduce((w, t) => Math.max(w, `[${t.seq}] `.length), 0);
+    path.style.setProperty('--hang', width + 'ch');
+    for (const t of transitions) {
+      const lead = `[${t.seq}] `; // format_transition's prefix; the line is rendered server-side
+      const line = el('div', 'node');
+      line.append(el('span', 'lead', lead.padStart(width)), t.line.slice(lead.length));
+      path.appendChild(line);
+    }
+    if (!transitions.length) path.appendChild(el('div', 'muted', 'no transitions yet'));
+    // How the path ends or pauses, in the list's own type: an end, a stop it resumes from or a wait.
+    if (m.ended) path.appendChild(el('div', 'muted', `ended: ${m.ended.status} (${m.ended.reason}) at ${m.ended.state}`));
+    if (m.worker_lost) path.appendChild(el('div', 'muted', `stopped: ${esc(m.worker_lost.reason)} at ${esc(m.worker_lost.state)}; resumable`));
+    if (m.wait_line) path.appendChild(el('div', 'muted')).append(withCode(m.wait_line));
+    pathBody.appendChild(path);
+    if (follows) pathToEnd(pathBody, ctx); else pathBody.scrollTop = kept;
   }
-  if (!transitions.length) path.appendChild(el('div', 'muted', 'no transitions yet'));
-  // How the path ends or pauses, in the list's own type: an end, a stop it resumes from or a wait.
-  if (m.ended) path.appendChild(el('div', 'muted', `ended: ${m.ended.status} (${m.ended.reason}) at ${m.ended.state}`));
-  if (m.worker_lost) path.appendChild(el('div', 'muted', `stopped: ${esc(m.worker_lost.reason)} at ${esc(m.worker_lost.state)}; resumable`));
-  if (m.wait_line) path.appendChild(el('div', 'muted')).append(withCode(m.wait_line));
-  pathBody.appendChild(path);
-  if (follows) pathToEnd(pathBody, ctx); else pathBody.scrollTop = kept;
   // The conversation is the newest agent state's. Its dir is `<seq>-<state>`, seq being the
   // transition that execution makes, so the current state's own execution has the path's length.
   const [, seq, ran] = /^(\d+)-(.+)$/.exec(cards._state) || [];
-  const current = ran === m.current && Number(seq) === (m.transitions || []).length;
-  if (!ran) cards._conv_title.textContent = 'Conversation';
-  else cards._conv_title.replaceChildren(current ? 'Current state · ' : 'Last agent state · ', el('span', 'name', ran));
+  const current = ran === m.current && Number(seq) === transitions.length;
+  if (cardChanged(cards, 'convTitle', [ran, current])) {
+    if (!ran) cards._conv_title.textContent = 'Conversation';
+    else cards._conv_title.replaceChildren(current ? 'Current state · ' : 'Last agent state · ', el('span', 'name', ran));
+  }
 
   // Every control is gated and labelled from the wire refusals, the one
   // decision the CLI and the TUI run: a steer needs an open agent state, a
@@ -268,6 +274,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
     cards._hint.hidden = cards._input.disabled;
   }
   // After the dock takes its height, States scrolls a new current state into view (a phone's cards do not scroll).
+  const cursor = structBody.querySelector('.cursor');
   if (cursor && ctx.shownCurrent !== m.current) {
     ctx.shownCurrent = m.current;
     const box = structBody.getBoundingClientRect(), at = cursor.getBoundingClientRect();

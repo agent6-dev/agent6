@@ -87,8 +87,8 @@ def test_a_live_frame_leaves_the_cards_a_reader_is_using(
 ) -> None:
     """A frame rebuilds only the cards it changes, and the event log keeps the reader's place.
 
-    Every frame rebuilt every card: the event log snapped to its end, and a selection in the
-    run card or a node in the tool calls went with the old nodes.
+    Every frame rebuilt every card and the crumb: the event log snapped to its end, and a
+    selection in the run card or a node in the tool calls or the crumb went with the old nodes.
     """
     from playwright.sync_api import expect
 
@@ -106,6 +106,7 @@ def test_a_live_frame_leaves_the_cards_a_reader_is_using(
         document.querySelector('.card-log .card-body').scrollTop = 0;
         getSelection().selectAllChildren(document.querySelectorAll('.card-head .kv .v')[1]);
         document.querySelector('.card-tools .call').dataset.kept = 'yes';
+        for (const part of document.querySelectorAll('#crumb > *')) part.dataset.kept = 'yes';
     }"""
     )
     with (session / "logs.jsonl").open("a") as log:
@@ -114,9 +115,10 @@ def test_a_live_frame_leaves_the_cards_a_reader_is_using(
     kept = page.evaluate(
         """() => [document.querySelector('.card-log .card-body').scrollTop,
         getSelection().toString(),
-        document.querySelectorAll('.card-tools .call[data-kept]').length]"""
+        document.querySelectorAll('.card-tools .call[data-kept]').length,
+        document.querySelectorAll('#crumb > [data-kept]').length]"""
     )
-    assert kept == [0, "live-AAA111", 1]
+    assert kept == [0, "live-AAA111", 1, 2]
     assert not errors
 
 
