@@ -28,8 +28,8 @@ from agent6.providers import oauth, oauth_guard, oauth_protocol, provider_types
 _REFRESH_SKEW_S = 60.0
 # RFC 6749, section 3.3: scope-token = 1*( %x21 / %x23-5B / %x5D-7E ).
 _SCOPE_TOKEN = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]+")
-# The most characters `scope_wanted` stores; a scope that would pass it is dropped.
-_SCOPE_WANTED_CAP = 1024
+# The most characters `scope` or `scope_wanted` stores; a scope that would pass it is dropped.
+_SCOPE_CAP = 1024
 # The most characters of a sign-in service's text a problem shows.
 _REASON_CAP = 300
 
@@ -48,14 +48,14 @@ def fingerprint(url: str, oauth_client_id: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-def _scope_union(*texts: str) -> str:
+def scope_union(*texts: str) -> str:
     """Return the scopes in these space-separated texts, each once, in first-seen order.
 
     Args:
         *texts: Scope texts, a remote's included.
 
     Returns:
-        The RFC 6749 scope tokens among them, joined by spaces, at most `_SCOPE_WANTED_CAP`
+        The RFC 6749 scope tokens among them, joined by spaces, at most `_SCOPE_CAP`
         characters; any other word, and a scope that would pass the cap, is dropped.
     """
     kept: list[str] = []
@@ -65,7 +65,7 @@ def _scope_union(*texts: str) -> str:
         for word in text.split():
             if word in seen or not _SCOPE_TOKEN.fullmatch(word):
                 continue
-            if size + 1 + len(word) > _SCOPE_WANTED_CAP:
+            if size + 1 + len(word) > _SCOPE_CAP:
                 continue
             kept.append(word)
             seen.add(word)
@@ -166,7 +166,7 @@ class OAuthCredential:
                     stored = self._stored() if held else None
                     if stored is None:
                         return
-                    wanted = _scope_union(stored.scope, stored.scope_wanted, scopes)
+                    wanted = scope_union(stored.scope, stored.scope_wanted, scopes)
                     if wanted == stored.scope_wanted:
                         return
                     renewed = dataclasses.replace(stored, scope_wanted=wanted)
@@ -302,7 +302,7 @@ class OAuthCredential:
             refresh_token=fresh.refresh_token or stored.refresh_token,
             issued_at=now,
             expires_at=None if fresh.expires_in is None else now + fresh.expires_in,
-            scope=fresh.scope or stored.scope,
+            scope=scope_union(fresh.scope) or stored.scope,
         )
 
     def _needs_sign_in(self) -> str:

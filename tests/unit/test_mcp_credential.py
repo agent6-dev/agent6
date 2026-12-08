@@ -192,6 +192,29 @@ def test_a_refresh_answer_without_a_refresh_token_or_scope_keeps_the_stored_ones
     assert (saved.refresh_token, saved.scope) == (_REFRESH, "files:read")
 
 
+@pytest.mark.parametrize(
+    ("answered", "stored"),
+    [
+        (
+            'files:read\x07 bad"word files:write ' + "s" * 10_000,
+            "files:write",
+        ),
+        ('bad"word caf\u00e9 ' + "s" * 10_000, "files:read"),
+    ],
+)
+def test_a_refreshed_scope_is_stored_as_scope_tokens_inside_the_bound(
+    service: _Service, answered: str, stored: str
+) -> None:
+    """A sign-in service's `scope` is a remote's text; an answer with no usable scope keeps ours."""
+    _store(service, expires_at=_NOW)
+    service.scope = answered
+    assert _credential().bearer() == credential.Bearer("at-1")
+    saved = mcp_sign_in.load(_NAME)
+    assert saved is not None
+    assert saved.scope == stored
+    assert len(saved.scope) <= 1024
+
+
 def test_the_stored_client_authentication_rides_the_refresh(service: _Service) -> None:
     _store(service, expires_at=_NOW, client_auth="basic", client_secret=_CLIENT_SECRET)
     assert _credential().bearer() == credential.Bearer("at-1")
