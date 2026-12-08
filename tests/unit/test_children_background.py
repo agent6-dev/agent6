@@ -24,6 +24,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records, directive, token_usage
+from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
@@ -39,12 +40,15 @@ from agent6.harness import (
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
+from agent6.harness.parallel import repo as child_repo
 from agent6.harness.parallel import work as child_work
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.sessions import child_dispatch, event_log, ipc, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, tool_errors
+from agent6.ui.cli import parallel as cli_parallel
+from tests import child_env
 
 
 def _noop(*_args: object, **_kwargs: object) -> None:
@@ -1072,6 +1076,42 @@ def _listed_task(
         1,
     )
     return wf, children, graph
+
+
+def test_a_child_whose_clone_failed_leaves_its_task_available(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The watch's launch failure left the task awaiting a mark; a refused group left it free.
+
+    Both launch failures start nothing, so both leave the task available.
+    """
+    wf, _children, graph = _listed_task(tmp_path)
+    repo = tmp_path / "repo"
+
+    def no_clone(origin: pathlib.Path, worktree: pathlib.Path) -> None:
+        raise child_repo.ChildRepoError("git clone failed: disk full")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", no_clone)
+    wf.parallel.child_spawner = app_children.build_child_spawner(
+        child_env.config(),
+        repo,
+        graph.layout.state_dir,
+        explicit_leaves=frozenset(),
+        parent_session_id="run",
+        runtime=cli_parallel.child_runtime(),
+    )
+    work = child_work.ChildWork(wf)
+    assert work.start("", "", task_id="0002").children == ("run-p1-l1",)
+    assert wf.tool_turn
+    conversation, _, _ = wf.tool_turn
+    deadline = time.monotonic() + 10
+    while not wf.parallel.settle(conversation, 2):
+        assert time.monotonic() < deadline, "the launch failure never returned"
+        time.sleep(0.05)
+    (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
+    assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
+    node = graph.nodes()["0002"]
+    assert (node.status, node.held_by, node.awaiting_mark) == ("pending", (), False)
 
 
 def test_a_listed_task_is_held_before_launch_and_free_after_a_refusal(
