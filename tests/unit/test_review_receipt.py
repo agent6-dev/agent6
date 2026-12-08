@@ -185,6 +185,36 @@ def test_receipt_binds_pass_to_observed_tree(
     assert view.execution_id == "exec"
 
 
+def test_the_receipt_names_an_execution_once(tmp_path: pathlib.Path) -> None:
+    """The execution id prints once, beside its target, not again under the receipt's title."""
+    import json
+
+    from agent6 import kinds
+    from agent6.viewmodel import receipt
+
+    stamp = evidence.ExecutionTargetEvidence(
+        target_id="t1",
+        execution_id="e1",
+        target=kinds.ExecutionTargetStamp(
+            transport="local",
+            host_root=pathlib.Path("/work"),
+            command_root=pathlib.Path("/work"),
+            user="1000",
+            home="/home/op",
+            environment=kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
+        ),
+    )
+    rows = [
+        {"type": "execution.target", **evidence.TARGET.dump_python(stamp, mode="json")},
+        {"type": "session.start", "execution_id": "e1"},
+    ]
+    (tmp_path / "manifest.json").write_text("{}")
+    (tmp_path / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    view = receipt.read_receipt(tmp_path, tmp_path)
+    assert view.execution_id == "e1"
+    assert receipt.render(view).count("Execution: e1") == 1
+
+
 def test_legacy_receipt_marks_unknown_capture_and_no_gate(tmp_path: pathlib.Path) -> None:
     """Historical tails never imply complete output, and no gate never implies a pass."""
     import json

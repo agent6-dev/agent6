@@ -478,7 +478,6 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
         word += f" ({child.label})"
     lines = [
         f"Receipt {view.session_id}",
-        f"Execution: {view.execution_id or 'unknown'}",
         f"Source tip: {view.source_tip or 'unknown'}",
         environment_summary(view),
         *settings_lines(view.settings),
