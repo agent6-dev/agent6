@@ -134,7 +134,7 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
             metric=types.SimpleNamespace(goal=None),
         ),
@@ -198,7 +198,7 @@ def test_checkpoints_are_append_only(tmp_path: pathlib.Path) -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
             metric=types.SimpleNamespace(goal=None),
         ),
@@ -241,7 +241,7 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
             metric=types.SimpleNamespace(goal=None),
         ),

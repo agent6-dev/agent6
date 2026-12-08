@@ -10,11 +10,10 @@ import shlex
 import shutil
 
 from agent6 import kinds
-from agent6.app import confine
+from agent6.app import confine, worktree_setup
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
-from agent6.harness.prompt import repo_context
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common
@@ -228,17 +227,14 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     Returns:
         The rows.
     """
-    argv = list(cfg.harness.verify.command)
+    argv = list(cfg.harness.verify.argv)
+    if not argv and cfg.harness.verify.command != "auto":
+        detail = "[]: a run here goes gateless"
+        print(f"  {detail}")
+        return [kinds.DoctorCheck(name="verify.argv", status="INFO", detail=detail)]
     if not argv:
         # A run infers one from the deterministic tiers or goes gateless; say what this repo infers.
-        cwd, hide = pathlib.Path.cwd(), cfg.sandbox.hide_paths
-        inferred = verify_infer.infer_verify_command(
-            cwd,
-            repo_context.agents_md_chain(cwd, hide),
-            available=tool_paths.jail_resolves,
-            llm_call=None,
-            hide=hide,
-        )
+        inferred = worktree_setup.inferred_gate(cfg, pathlib.Path.cwd())
         passed = verify_infer.passed_over_text(inferred)
         nothing = "nothing here a run can use" if passed else "nothing here to infer from"
         detail = (

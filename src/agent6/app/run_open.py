@@ -212,7 +212,7 @@ def open_run(
         mode=mode,
         gate=(
             sessions_manifest.GateStamp(
-                command=cfg.harness.verify.command,
+                command=cfg.harness.verify.argv,
                 source=child_gate_source,
                 availability="pending",
             )

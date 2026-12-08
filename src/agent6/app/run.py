@@ -64,7 +64,7 @@ def infer_gate(
     Returns:
         The config with the gate this execution runs; dropped last when commands are withheld.
     """
-    configured_gate = bool(cfg.harness.verify.command)
+    configured_gate = bool(cfg.harness.verify.argv)
     # In the repository, never the run's worktree: a signal such as `.venv` is absent
     # there until the setup command builds it, and the gate is carried.
     cfg = preflight.infer_verify_if_unset(

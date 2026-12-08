@@ -712,6 +712,7 @@ _MISSING_BACKEND = (
 )
 
 
+_REMOVED_INFER = "removed config key; use harness.verify.command = [] for a gateless run"
 # A key an earlier release accepted, and what to write instead.
 _REPLACED_KEYS = {
     "context": "rename the context table to [compaction]; keep its keys and values",
@@ -719,9 +720,10 @@ _REPLACED_KEYS = {
     "git.commit.squash": "moved config key; use git.commit.squash_message",
     "harness.metric": validation.REMOVED_METRIC,
     "harness.parallel.max_lanes": "renamed config key; use harness.parallel.max_children",
+    "harness.verify.infer": _REMOVED_INFER,
     "harness.verify_at_start": "moved config key; use harness.verify.at_start",
     "harness.verify_command": "moved config key; use harness.verify.command",
-    "harness.verify_infer": "moved config key; use harness.verify.infer",
+    "harness.verify_infer": _REMOVED_INFER,
     "harness.verify_retries": "moved config key; use harness.verify.retries",
     "harness.verify_settled_stop_after": (
         "unknown config key; use harness.settled_stop_after with the same value"

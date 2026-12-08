@@ -116,7 +116,7 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"infer": False}},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
                 "review": {"when": "never"},
             }
         )

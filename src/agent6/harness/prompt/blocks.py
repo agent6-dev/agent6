@@ -317,7 +317,7 @@ def build_system_prompt(
         else ""
     )
     base = base.replace("__CONTAINER_RULE__", container_rule)
-    has_gate = bool(config.harness.verify.command) and allowed
+    has_gate = bool(config.harness.verify.argv) and allowed
     base = base.replace("__PLAN_VERIFY_RULE__", loop.PLAN_VERIFY_RULE if has_gate else "")
     base = base.replace("__READONLY_COMMAND_RULE__", loop.READONLY_COMMAND_RULE if allowed else "")
     base = base.replace(
@@ -348,7 +348,7 @@ def build_system_prompt(
         )
         return "\n".join(parts)
 
-    verify_argv = list(config.harness.verify.command) if has_gate else []
+    verify_argv = list(config.harness.verify.argv) if has_gate else []
     if verify_argv:
         parts.append(
             loop.V2_VERIFY_BLOCK_TEMPLATE.format(

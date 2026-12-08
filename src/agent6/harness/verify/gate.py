@@ -345,7 +345,7 @@ class VerifyGate:
 
         The deterministic inference tiers (an AGENTS.md fence, repo signals; never the model
         tier) run at each gateless commit until a command is found. Its adoption is reported.
-        `harness.verify.infer = false` pins gatelessness.
+        `harness.verify.command = []` pins gatelessness.
 
         Args:
             state: The execution's state.

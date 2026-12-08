@@ -65,7 +65,7 @@ def replay_gate(
         pinned = sessions_manifest.read_manifest(layout.session_dir).harness.gate
     # A resolved pin outranks a snapshot that predates adoption or un-adoption.
     replayed = pinned.command if pinned.availability != "pending" else snapshot.verify_command
-    execution_configured = bool(cfg.harness.verify.command)
+    execution_configured = bool(cfg.harness.verify.argv)
     reused = not execution_configured and bool(replayed)
     if reused:
         cfg = cfg.with_verify_command(replayed)
@@ -81,12 +81,12 @@ def replay_gate(
     if reused and not withheld:
         reporter.note(f"reusing this run's verify command: {preflight.gate_text(replayed)}")
     # The manifest says which gate this execution used.
-    if pinned.command != cfg.harness.verify.command and not withheld:
+    if pinned.command != cfg.harness.verify.argv and not withheld:
         # Both directions: the frozen system prompt names the old gate either way.
         reporter.note(
             "this run's verify gate changed:"
             f" was {preflight.gate_text(pinned.command)},"
-            f" now {preflight.gate_text(cfg.harness.verify.command)}"
+            f" now {preflight.gate_text(cfg.harness.verify.argv)}"
         )
     return cfg
 

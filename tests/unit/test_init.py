@@ -154,7 +154,7 @@ def test_init_saves_no_gate_the_sandbox_cannot_run(
     repo = _repo(tmp_path)
     (repo / "package.json").write_text('{"scripts": {"test": "jest"}}', encoding="utf-8")
     init_wizard.init_workspace(repo)
-    assert layer.load_effective(repo).config.harness.verify.command == ()
+    assert layer.load_effective(repo).config.harness.verify.command == "auto"
     out = capsys.readouterr().out
     assert (
         "passed over: package.json names `npm test --silent`, and the sandbox has no `npm`" in out

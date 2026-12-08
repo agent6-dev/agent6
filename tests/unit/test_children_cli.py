@@ -166,7 +166,7 @@ def test_three_listed_tasks_two_children_and_no_refill(
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": "model", "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"infer": False}},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
                 "review": {"when": "never"},
             }
         )
@@ -270,7 +270,7 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"infer": False}},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
                 "review": {"when": "never"},
             }
         )
@@ -449,7 +449,7 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"infer": False}},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
                 "review": {"when": "never"},
             }
         )
@@ -557,7 +557,7 @@ def test_a_reviewer_ranks_real_attempts_under_both_git_settings(
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
                 "harness": {
                     "parallel": {"tool": True, "judges": ["default"]},
-                    "verify": {"infer": False},
+                    "verify": {"command": []},
                 },
                 "review": {"when": "never", "max_turns": 5},
             }

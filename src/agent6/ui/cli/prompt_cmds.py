@@ -9,11 +9,9 @@ import pathlib
 from typing import Literal
 
 from agent6 import paths
+from agent6.app import worktree_setup
 from agent6.config import layer
 from agent6.harness.prompt import preview as prompt_preview
-from agent6.harness.prompt import repo_context
-from agent6.sandbox import tool_paths
-from agent6.tools import verify_infer
 
 
 def _cmd_prompt_show(
@@ -38,18 +36,13 @@ def _cmd_prompt_show(
     cwd = pathlib.Path.cwd()
     eff = layer.load_effective(cwd, config_paths)
     cfg = eff.config
-    if mode in ("run", "plan") and not cfg.harness.verify.command and cfg.harness.verify.infer:
-        # The gate shapes the prompt, so infer it as a run does; the LLM tier spends, so not here.
-        hide = cfg.sandbox.hide_paths
-        inferred = verify_infer.infer_verify_command(
-            cwd,
-            repo_context.agents_md_chain(cwd, hide),
-            available=tool_paths.jail_resolves,
-            llm_call=None,
-            hide=hide,
-        )
-        if inferred.argv:
-            cfg = cfg.with_verify_command(inferred.argv)
+    # The gate shapes the prompt, so infer it as a run does; the LLM tier spends, so not here.
+    if (
+        mode in ("run", "plan")
+        and cfg.harness.verify.command == "auto"
+        and (inferred := worktree_setup.inferred_gate(cfg, cwd).argv)
+    ):
+        cfg = cfg.with_verify_command(inferred)
     exchange = prompt_preview.model_exchange_for(cfg, cwd, mode, state_dir=paths.state_dir(cwd))
     print(_as_json(exchange) if as_json else _as_text(exchange))
     return 0

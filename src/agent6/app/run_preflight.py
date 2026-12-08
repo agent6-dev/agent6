@@ -261,7 +261,7 @@ def setup_and_gate(
         gate_refusal := worktree_setup.gate_refusal(
             cfg,
             repo,
-            cfg.harness.verify.command
+            cfg.harness.verify.argv
             if review_world is not None
             else worktree_setup.origin_gate(cfg, repo),
             worktree="a new worktree" if worktree else "a child's clone",

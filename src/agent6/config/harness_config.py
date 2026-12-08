@@ -298,23 +298,13 @@ class VerifyConfig(pydantic.BaseModel):
 
     model_config = validation.MODEL_CONFIG
 
-    # Repo-specific, so no global default; the inference lives in agent6.tools.verify_infer.
-    command: validation.Argv = pydantic.Field(
-        default=(),
+    # The inference lives in agent6.tools.verify_infer.
+    command: validation.Argv | Literal["auto"] = pydantic.Field(
+        default="auto",
         description=(
-            "step-success command; explicit value: pinned gate; unset: inferred and printed per "
-            "run ([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start"
-        ),
-    )
-    infer: bool = pydantic.Field(
-        default=True,
-        description=(
-            "verify-command inference when `harness.verify.command` is unset (AGENTS.md fence, "
-            "repo signals, model call); mid-run adoption for a gateless run creating a "
-            "recognizable project; adopted gate dropped and never re-adopted if unable to run "
-            "(exit 127 or missing module named by `-m`); `harness.verify.infer = false`: no "
-            "inference or adoption, run stays gateless; explicit `harness.verify.command` "
-            "unaffected"
+            "step-success command; `auto`: inferred and printed per run "
+            "([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start; "
+            "`[]`: a gateless run, nothing inferred or adopted; a command: that gate"
         ),
     )
     # Matches the jail's general 600s; a bench with a 2s gate detects a runaway edit sooner at 30.
@@ -369,6 +359,11 @@ class VerifyConfig(pydantic.BaseModel):
             "on the first red; pre-existing red not returned unless made green during this run"
         ),
     )
+
+    @property
+    def argv(self) -> tuple[str, ...]:
+        """The gate a run runs; empty for `[]` and for an unread `auto`."""
+        return () if self.command == "auto" else self.command
 
 
 class HarnessConfig(pydantic.BaseModel):

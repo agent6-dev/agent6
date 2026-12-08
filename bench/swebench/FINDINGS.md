@@ -11,7 +11,7 @@ Numbers are stated with their split, n and date; a sample is never the full set.
 - The container is the isolation: runs use `sandbox.isolation = "none"` inside SWE-bench's own Docker images (the jail has its own tests).
 - Splits: `sample_50.json` (Verified, seed 20260623, held out, never tuned on); `dev_slice_25.json` (25 of the 450 non-eval instances, the tuning slice); random draws by registered seed for coverage; SWE-rebench 2026_03 (110 instances, `fetch_rebench.py`, prebuilt images).
 - Caps: $1 of tokens per instance at list price, 1200 s wall, effort medium, concurrency 1 to 6 on 4 to 16 cores.
-- Verify is auto-detected per repo (pytest `-q -x`; django `runtests.py --parallel 2`), `harness.verify.timeout_s = 240`; `AGENT6_SB_VERIFY=none` runs gateless through `harness.verify.infer = false` (without it, adoption re-arms an inferred gate).
+- Verify is auto-detected per repo (pytest `-q -x`; django `runtests.py --parallel 2`), `harness.verify.timeout_s = 240`; `AGENT6_SB_VERIFY=none` runs gateless through `harness.verify.command = []` (with `"auto"`, adoption re-arms an inferred gate).
 - Every instance gets the same four-line AGENTS.md steering derivation over upstream-fix recall; the same file is planted for every agent compared.
 - `AGENT6_DETACHED_AWAY=deny`: an approval nobody can answer is denied instead of parking the run until the wall.
 - The patch is `git add -A` minus the files untracked at the base commit and agent6's own files, so a module the run created is submitted (four of the rebench 110 need one).

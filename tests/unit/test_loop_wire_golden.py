@@ -227,7 +227,6 @@ def _config() -> Any:
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
-                infer=True,
             ),
             metric=None,
             prompt=types.SimpleNamespace(decompose="off"),

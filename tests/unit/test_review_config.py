@@ -54,7 +54,7 @@ def test_configured_call_budget_reaches_the_reviewer(
     config.write_text(
         "[review]\nmax_turns = 2\n"
         'when = "periodic"\ninterval_turns = 1\n'
-        "[harness]\nmax_turns = 1\nverify.infer = false\n"
+        "[harness]\nmax_turns = 1\nverify.command = []\n"
         '[harness.prompt]\ndecompose = "off"\n',
         encoding="utf-8",
     )

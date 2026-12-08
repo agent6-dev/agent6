@@ -239,7 +239,8 @@ Every listing orders sessions by last activity, newest first.
 
 The verify command is the success gate.
 
-- Pin one with `harness.verify.command` or `agent6 init`; unset, each run infers one and prints it, or runs gateless when nothing is inferable.
+- Pin one with `harness.verify.command` or `agent6 init`; with `"auto"`, the default, each run infers one and prints it, or runs gateless when nothing is inferable.
+- `harness.verify.command = []` runs gateless: nothing is inferred or adopted.
 - By default the model can run it (`run_verify_command`) and the harness never does: an end that no run of the gate covers reads `unverified` and exits 0.
   `harness.verify.when = "finish"` makes the harness run it when `finish_session` arrives over an unverified tree, and `"turn"` after every editing turn.
 - With `harness.verify.at_start = true` and `harness.verify.when` set to `"finish"` or `"turn"`, a fresh run runs the gate once before its first turn, so a gate red at the base is known as that.
@@ -254,7 +255,7 @@ The verify command is the success gate.
 
 ### How a run finds the verify command
 
-With `harness.verify.command` unset, each run takes the first command it finds, in this order, and prints it:
+With `harness.verify.command = "auto"`, each run takes the first command it finds, in this order, and prints it:
 
 1. The `## Verify command` fenced block or inline `Verify:` line of the AGENTS.md nearest the working directory, from the git root down.
 2. A `verify.sh` at the repository root.
@@ -268,6 +269,7 @@ With `harness.verify.command` unset, each run takes the first command it finds, 
 - Files under `sandbox.hide_paths` count as absent.
 - A package.json test script that is a plain command runs directly when its runner is on the sandbox PATH but `npm` is not.
 - With nothing found, the run starts gateless and adopts the first gate of a recognizable project it creates.
+- An adopted gate that cannot run (exit 127, or a missing module named by `-m`) is dropped and never adopted again.
 
 ## Session findings
 

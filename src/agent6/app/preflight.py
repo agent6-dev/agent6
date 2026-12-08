@@ -661,10 +661,10 @@ def drop_gate_if_unrunnable(
     """
     if ipc.effective_run_commands(cfg.sandbox.run_commands, session_dir) != "deny":
         return cfg
-    if cfg.harness.verify.command:
+    if cfg.harness.verify.argv:
         reporter.note(
             "commands are withheld, and the verify gate is a command"
-            f" ({gate_text(cfg.harness.verify.command)}): running gateless, with no green gate."
+            f" ({gate_text(cfg.harness.verify.argv)}): running gateless, with no green gate."
         )
     return cfg.with_verify_command(())
 
@@ -700,14 +700,14 @@ def infer_verify_if_unset(
     Returns:
         The config with the verify command set, or unchanged.
     """
-    if mode not in ("run", "plan") or cfg.harness.verify.command:
+    if mode not in ("run", "plan") or cfg.harness.verify.argv:
         return cfg
-    if not cfg.harness.verify.infer:
-        # Pinned gateless: mid-run adoption reads the same knob and stays off too.
+    if cfg.harness.verify.command != "auto":
+        # Pinned gateless: mid-run adoption reads the same value and stays off too.
         events.emit(journal.VerifyInferred(command=[], source="disabled"))
         if mode == "run":
             reporter.note(
-                "harness.verify.infer = false: running gateless"
+                "harness.verify.command = []: running gateless"
                 " (per-turn commits, no green gate; nothing is inferred or adopted)."
             )
         return cfg

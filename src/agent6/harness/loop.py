@@ -2079,12 +2079,13 @@ class Harness:
         """Return the verify gate over the config's command."""
         verify = self.config.harness.verify
         return verify_gate.VerifyGate(
-            configured=tuple(verify.command),
+            configured=() if verify.command == "auto" else tuple(verify.command),
             when=verify.when,
             at_start=verify.at_start,
             retries=verify.retries,
             timeout_s=verify.timeout_s,
-            infer=verify.infer,
+            # `[]` pins gatelessness; `auto` or a command leaves mid-run adoption on.
+            infer=verify.command != (),
             hide=self.config.sandbox.hide_paths,
             mode=self.mode,
             chain=self.chain,

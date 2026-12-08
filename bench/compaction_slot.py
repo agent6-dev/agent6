@@ -129,7 +129,7 @@ def overlay(
         )
         + '[git.commit]\ncheckpoint_message = "agent6"\nsquash_message = "agent6"\n'
         '[review]\nwhen = "never"\n[harness]\nmax_turns = 100\nparallel.tool = false\n'
-        'verify.infer = false\nverify.at_start = false\nverify.when = "finish"\n'
+        'verify.at_start = false\nverify.when = "finish"\n'
         f"verify.command = {json.dumps(gate)}\n"
         '[compaction]\nsummarizer = "worker"\nelision_gists = false\n'
         + (

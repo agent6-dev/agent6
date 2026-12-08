@@ -198,7 +198,7 @@ class MCPServer:
             raise
         # Absent from tools/list either way; `_call_tool` names the reason to a client anyway.
         self._commands_withdrawn = config.sandbox.run_commands in ("ask", "deny")
-        self._gate_missing = not config.harness.verify.command
+        self._gate_missing = not config.harness.verify.argv
         specs = self._build_tools()
         if self._commands_withdrawn:
             specs = [t for t in specs if t.name not in _COMMAND_TOOLS]

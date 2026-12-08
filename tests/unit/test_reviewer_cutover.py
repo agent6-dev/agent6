@@ -375,7 +375,7 @@ when = "verify_fail"
 [harness.prompt]
 decompose = "off"
 [harness]
-verify.infer = false
+verify.command = []
 verify.when = "never"
 ''')
         rc = entry.cli_main(["--config", str(config), "ask", "/review"])

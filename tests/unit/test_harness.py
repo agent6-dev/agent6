@@ -1032,7 +1032,7 @@ def test_the_metric_is_sampled_once_per_state_of_the_tree(tmp_path: pathlib.Path
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -1131,7 +1131,6 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1217,7 +1216,6 @@ def test_drive_loop_tracks_turns_reached(tmp_path: pathlib.Path) -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1339,7 +1337,6 @@ def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Pa
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1402,7 +1399,6 @@ def test_fatal_provider_error_ends_the_run_with_its_text(tmp_path: pathlib.Path)
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1631,7 +1627,7 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -1690,7 +1686,7 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -1775,7 +1771,6 @@ def test_drive_loop_auto_metric_unexecutable_aborts_gracefully(tmp_path: pathlib
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1848,7 +1843,6 @@ def test_a_denied_auto_metric_is_withheld_for_the_rest_of_the_run(tmp_path: path
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -1952,7 +1946,6 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
             prompt=types.SimpleNamespace(decompose=False),
         ),
@@ -2036,7 +2029,6 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
             prompt=types.SimpleNamespace(decompose=False),
         ),
@@ -2088,7 +2080,6 @@ def test_worker_max_tokens_starvation_backoff() -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         )
     )
@@ -2125,7 +2116,6 @@ def test_worker_max_tokens_starvation_backoff() -> None:
                     retries=2,
                     command=("true",),
                     timeout_s=60.0,
-                    infer=True,
                 ),
             ),
         ),
@@ -2197,7 +2187,6 @@ def test_drive_loop_starvation_backoff_breaks_the_spiral(tmp_path: pathlib.Path)
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2282,7 +2271,6 @@ def test_drive_loop_finishes_on_metric_plateau(tmp_path: pathlib.Path) -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2379,7 +2367,6 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2478,7 +2465,6 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2653,7 +2639,6 @@ def test_drive_loop_verify_settled_nudges_then_stops(tmp_path: pathlib.Path) -> 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2726,7 +2711,6 @@ def test_drive_loop_settle_after_unreverified_edits_is_not_passed(tmp_path: path
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2865,7 +2849,6 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2922,7 +2905,6 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -2998,7 +2980,6 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3095,7 +3076,6 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3177,7 +3157,6 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3249,7 +3228,6 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3333,7 +3311,6 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3423,7 +3400,6 @@ def test_only_a_typed_target_allows_an_early_finish(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3543,7 +3519,6 @@ def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3575,7 +3550,6 @@ def test_worker_max_tokens_keeps_default_without_metric() -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -3606,7 +3580,6 @@ def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -4645,7 +4618,6 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
             prompt=types.SimpleNamespace(decompose=False),
         ),
@@ -4750,7 +4722,6 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
             prompt=types.SimpleNamespace(decompose=False),
         ),
@@ -5568,7 +5539,6 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
             prompt=types.SimpleNamespace(decompose=False),
         ),
@@ -5737,7 +5707,7 @@ def test_drive_loop_gateless_settles_after_commit(tmp_path: pathlib.Path) -> Non
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -5787,7 +5757,6 @@ def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
                 retries=2,
                 command=("pytest", "-q"),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -5843,7 +5812,7 @@ def test_save_resume_snapshot_degrades_on_unwritable_state_dir(tmp_path: pathlib
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -5935,7 +5904,7 @@ def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -6043,7 +6012,6 @@ def test_drive_loop_no_progress_nudges_on_identical_failures(tmp_path: pathlib.P
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6122,7 +6090,6 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6210,7 +6177,6 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6272,7 +6238,6 @@ def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6345,7 +6310,6 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6438,7 +6402,6 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6509,7 +6472,6 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6599,7 +6561,6 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6694,7 +6655,6 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6769,7 +6729,6 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -6962,7 +6921,6 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -7026,7 +6984,7 @@ def test_drive_loop_gateless_settle_never_claims_verify_passed(tmp_path: pathlib
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),  # GATELESS
         ),
     )
@@ -7095,7 +7053,7 @@ def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -7167,7 +7125,7 @@ def test_drive_loop_interactive_exit_ends_steer_exit(tmp_path: pathlib.Path) -> 
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -7239,7 +7197,7 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -7434,7 +7392,7 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
             root_task_id=None,
             original_task="t",
         )
-    assert tuple(wf.config.harness.verify.command) == ()  # still gateless
+    assert wf.config.harness.verify.argv == ()  # still gateless
     assert provider.adoption_notices == 0  # no false gate-flip message
     assert result.reason == "settled"
     assert "no verify command existed" in result.summary
@@ -7500,7 +7458,7 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -7563,7 +7521,7 @@ def test_reachability_note_never_fires_on_a_validation_error(tmp_path: pathlib.P
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -7701,7 +7659,6 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -8417,7 +8374,6 @@ def _loop_config() -> Any:
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -9526,7 +9482,6 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -9618,7 +9573,6 @@ def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pat
                 at_start=True,
                 retries=2,
                 command=("true",),
-                infer=False,
                 timeout_s=60.0,
             ),
         ),
@@ -9693,7 +9647,7 @@ def test_a_denied_gate_is_never_replaced_by_an_adopted_one(tmp_path: pathlib.Pat
     cfg = config_model.Config.model_validate(
         {
             "harness": {
-                "verify": {"command": ["configured-gate"], "when": "turn", "infer": True},
+                "verify": {"command": ["configured-gate"], "when": "turn"},
             }
         }
     )

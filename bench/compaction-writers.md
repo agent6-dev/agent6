@@ -34,7 +34,7 @@ effort = "low"
 [harness]
 max_turns = 20
 [harness.verify]
-infer = false
+command = []
 at_start = false
 when = "never"
 [harness.prompt]

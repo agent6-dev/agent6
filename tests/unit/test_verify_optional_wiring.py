@@ -218,7 +218,6 @@ def test_a_deny_after_a_red_gate_does_not_turn_the_run_green(tmp_path: pathlib.P
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -263,7 +262,7 @@ def test_a_gate_is_never_adopted_when_the_worker_cannot_run_one(tmp_path: pathli
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "deny"}})
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=session_dir)
     assert d.adopt_verify_command(("/bin/true",)) is False
-    assert d._config.harness.verify.command == ()
+    assert d._config.harness.verify.argv == ()
 
 
 def test_the_worker_gets_the_tool_for_a_gate_adopted_mid_run(tmp_path: pathlib.Path) -> None:
@@ -418,7 +417,7 @@ def test_resume_uses_the_gate_pin_newer_than_a_crash_snapshot(
     def _execution(
         _cfg: config_model.Config, _layout: object, inputs: execution.ExecutionInputs, **_kw: object
     ) -> execution.ExecutionEnd:
-        used.append(inputs.gate(_cfg, mock.MagicMock(), lambda _exe: True).harness.verify.command)
+        used.append(inputs.gate(_cfg, mock.MagicMock(), lambda _exe: True).harness.verify.argv)
         return execution.ExecutionEnd(0)
 
     monkeypatch.setattr(execution, "run_execution", _execution)
@@ -744,8 +743,8 @@ def test_budget_block_names_the_plan_meter_for_subscription_runs(tmp_path: pathl
     assert "plan percent" not in plain
 
 
-def test_verify_infer_false_pins_gatelessness_at_preflight(tmp_path: pathlib.Path) -> None:
-    """verify.infer = false skips every inference tier, so a run can be gateless on purpose."""
+def test_an_empty_verify_command_pins_gatelessness_at_preflight(tmp_path: pathlib.Path) -> None:
+    """`verify.command = []` skips every inference tier, so a run can be gateless on purpose."""
     import json
 
     from agent6 import budget as agent6_budget
@@ -765,14 +764,14 @@ def test_verify_infer_false_pins_gatelessness_at_preflight(tmp_path: pathlib.Pat
         transcript_sink=mock.MagicMock(),
         budget=budget,
     )
-    assert cfg_on.harness.verify.command, "the fence must infer when the knob is on"
+    assert cfg_on.harness.verify.argv, "the fence must infer for auto"
 
     off_log = tmp_path / "off.jsonl"
     cfg_off = preflight.infer_verify_if_unset(
         config_model.Config.model_validate(
             {
                 "harness": {
-                    "verify": {"infer": False},
+                    "verify": {"command": []},
                 }
             }
         ),
@@ -787,8 +786,8 @@ def test_verify_infer_false_pins_gatelessness_at_preflight(tmp_path: pathlib.Pat
     assert any(r["type"] == "verify.inferred" and r["source"] == "disabled" for r in rows)
 
 
-def test_verify_infer_false_pins_gatelessness_at_adoption(tmp_path: pathlib.Path) -> None:
-    """The same knob turns mid-run adoption off.
+def test_an_empty_verify_command_pins_gatelessness_at_adoption(tmp_path: pathlib.Path) -> None:
+    """The same value turns mid-run adoption off.
 
     Inside a container whose python3 lacks pytest the adopted gate was an always-red no-op.
     """
@@ -806,7 +805,7 @@ def test_verify_infer_false_pins_gatelessness_at_adoption(tmp_path: pathlib.Path
         config=config_model.Config.model_validate(
             {
                 "harness": {
-                    "verify": {"infer": False},
+                    "verify": {"command": []},
                 }
             }
         ),

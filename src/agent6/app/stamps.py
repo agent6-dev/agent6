@@ -185,8 +185,8 @@ def write_session_manifest(
     lineage = parallel_lineage()
     if gate is None:
         gate = manifest.GateStamp(
-            command=cfg.harness.verify.command,
-            source="configured" if cfg.harness.verify.command else "",
+            command=cfg.harness.verify.argv,
+            source="configured" if cfg.harness.verify.argv else "",
             availability="pending" if mode in ("run", "plan") else "ready",
         )
     m = manifest.SessionManifest(

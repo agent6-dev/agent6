@@ -78,13 +78,13 @@ fi
 CONDA_PY=$(ls /opt/miniconda3/envs/*/bin/python /opt/conda/envs/*/bin/python 2>/dev/null | head -1)
 CONDA_PY="${CONDA_PY:-python3}"
 # AGENT6_SB_VERIFY=none: a PINNED-GATELESS arm; the model self-verifies with
-# targeted run_command tests. verify.infer = false is required: with only an
-# unset harness.verify.command, mid-run adoption armed the inferred `python3 -m
-# pytest` whose interpreter lacks pytest, an always-red 0.0s no-op gate.
-# Needs a wheel that carries the knob (0.0.27 rejects unknown keys).
+# targeted run_command tests. verify.command = [] is required: with "auto",
+# mid-run adoption armed the inferred `python3 -m pytest` whose interpreter
+# lacks pytest, an always-red 0.0s no-op gate.
+# Needs a wheel where [] pins gatelessness (an older one infers from []).
 if [ "${AGENT6_SB_VERIFY:-}" = "none" ]; then
   AGENT6_SB_VERIFY=""
-  VERIFY_TOML="verify.infer = false"
+  VERIFY_TOML="verify.command = []"
 elif [ -z "${AGENT6_SB_VERIFY:-}" ]; then
   if [ -f /testbed/tests/runtests.py ]; then
     AGENT6_SB_VERIFY="$CONDA_PY tests/runtests.py --verbosity 1 --parallel 2"

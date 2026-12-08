@@ -44,7 +44,6 @@ def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -333,7 +332,6 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -405,7 +403,6 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )

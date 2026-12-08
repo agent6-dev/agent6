@@ -127,7 +127,7 @@ def test_snapshot_persists_completion_scalars(tmp_path: pathlib.Path) -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -165,7 +165,7 @@ def test_snapshot_preserves_run_lifetime_memory_state(tmp_path: pathlib.Path) ->
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -245,7 +245,7 @@ def test_snapshot_persists_and_restores_parallel_group_counter(tmp_path: pathlib
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -280,7 +280,7 @@ def test_snapshot_persists_and_restores_pins(tmp_path: pathlib.Path) -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -429,7 +429,7 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -518,7 +518,7 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -578,7 +578,7 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -659,7 +659,7 @@ def test_snapshot_written_after_tool_dispatch_advances_turn(tmp_path: pathlib.Pa
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -811,7 +811,6 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
                 retries=2,
                 command=("pytest", "-q"),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -883,7 +882,6 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
                 retries=2,
                 command=("pytest",),
                 timeout_s=60.0,
-                infer=True,
             ),
         ),
     )
@@ -925,7 +923,7 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), infer=True, timeout_s=60.0
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -1201,7 +1199,6 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
                 retries=2,
                 command=("make", "check"),
                 timeout_s=60.0,
-                infer=True,
             ),  # the operator pinned one since
         ),
     )
@@ -1275,7 +1272,7 @@ def test_an_adopted_gate_carries_into_the_next_execution(tmp_path: pathlib.Path)
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
         ),
     )
@@ -1534,7 +1531,7 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
             settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command=(), timeout_s=60.0, infer=True
+                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),  # dropped at execution start: commands are withheld
         ),
     )

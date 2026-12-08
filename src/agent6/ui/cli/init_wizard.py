@@ -18,9 +18,8 @@ import shlex
 from collections.abc import Callable
 
 from agent6 import errors, paths
+from agent6.app import worktree_setup
 from agent6.config import layer, write
-from agent6.harness.prompt import repo_context
-from agent6.sandbox import tool_paths
 from agent6.tools import verify_infer
 
 _EMPTY_CONFIG = """\
@@ -217,20 +216,14 @@ def _setup_verify_command(
 ) -> None:
     """Set `harness.verify.command` from the repo when unset, asking before an override."""
     effective = layer.load_effective(root, config_paths)
-    hide = effective.config.sandbox.hide_paths
     leaf = layer.effective_leaf(effective, "harness.verify.command")
-    value, source = leaf or ((), "default")
-    already = bool(value)
+    value, source = leaf or ("auto", "default")
+    already = value != "auto" and bool(value)
     if already:
         print(f"  harness.verify.command already set ({source}): {' '.join(value)}")
         if not ask("  Re-infer and replace it?", False):
             return
-    inferred = verify_infer.infer_verify_command(
-        root,
-        repo_context.agents_md_chain(root, hide),
-        available=tool_paths.jail_resolves,
-        hide=hide,
-    )
+    inferred = worktree_setup.inferred_gate(effective.config, root)
     if passed := verify_infer.passed_over_text(inferred):
         print(f"  passed over: {passed}")
     if not inferred.argv:
@@ -262,13 +255,7 @@ def _setup_agents_md(
 ) -> None:
     """Create a starter AGENTS.md, or append a verify section when the existing one lacks it."""
     agents = root / "AGENTS.md"
-    hide = layer.load_effective(root, config_paths).config.sandbox.hide_paths
-    inferred = verify_infer.infer_verify_command(
-        root,
-        repo_context.agents_md_chain(root, hide),
-        available=tool_paths.jail_resolves,
-        hide=hide,
-    )
+    inferred = worktree_setup.inferred_gate(layer.load_effective(root, config_paths).config, root)
     verify_hint = shlex.join(inferred.argv) or "# EDIT: your verify pipeline"
     if not agents.is_file():
         if ask("Create a starter AGENTS.md (how agents should work in this repo)?", True):

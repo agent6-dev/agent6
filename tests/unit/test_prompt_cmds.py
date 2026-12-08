@@ -100,7 +100,7 @@ def test_prompt_show_matches_a_fresh_runs_child_offers_with_commands_denied(
             '[models.default]\nmodel = "p/test"\n'
             '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
             f"[harness.parallel]\ntool = {str(parallel).lower()}\n"
-            '[harness.verify]\ninfer = false\n[review]\nwhen = "never"\n',
+            '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n',
             encoding="utf-8",
         )
         argv = ["--config", str(config)]

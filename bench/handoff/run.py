@@ -48,7 +48,7 @@ max_turns = 48
 parallel.tool = true
 parallel.max_children = {job.CHILDREN}
 parallel.judges = []
-verify.infer = false
+verify.command = []
 verify.when = "never"
 [review]
 when = "never"

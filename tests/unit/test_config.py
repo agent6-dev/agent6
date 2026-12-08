@@ -400,7 +400,7 @@ def test_role_temperature_out_of_range(tmp_path: pathlib.Path) -> None:
 
 
 def test_empty_verify_command_loads_and_is_runnable(tmp_path: pathlib.Path) -> None:
-    # verify_command is optional: `run` and `plan` infer one, so require_runnable allows empty.
+    # A gate is optional: `[]` runs gateless, so require_runnable allows it.
     body = _VALID_TOML.replace('verify.command = ["true"]', "verify.command = []")
     cfg = config_model.load_config(_write(tmp_path, body))
     assert cfg.harness.verify.command == ()

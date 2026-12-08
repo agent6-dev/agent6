@@ -49,7 +49,7 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
             "harness": {"command_checkin_s": 0},
         }
     )
-    assert not cfg.harness.verify.command
+    assert cfg.harness.verify.command == "auto"
     providers = session_runtime.SessionProviders(
         budget=session_setup.budget_tracker(cfg),
         rm_role=harness_config.RoleModel(provider="test", model="test"),
@@ -86,7 +86,7 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
         result = harness.dispatcher.run_verify()
         assert result.returncode == 0
         assert result.stdout == ("target gate\n" if target_has_tool else "fallback gate\n")
-        observed.append(harness.config.harness.verify.command)
+        observed.append(harness.config.harness.verify.argv)
         raise RuntimeError("initial gate checked")
 
     monkeypatch.setattr(session_runtime, "prepare_local_execution", prepare)

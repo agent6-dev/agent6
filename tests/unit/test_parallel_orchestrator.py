@@ -771,7 +771,7 @@ def test_child_setup_output_survives_import_and_a_failed_one_reaches_the_operato
                 "run_commands": "allow",
             },
             "harness": {
-                "verify": {"infer": False},
+                "verify": {"command": []},
             },
             "review": {"when": "never"},
             "git": {"worktree": {"setup_command": ["sh", "-c", command]}},
@@ -2498,7 +2498,7 @@ def test_model_parallel_import_keeps_child_commits(
                 "run_commands": "allow",
             },
             "harness": {
-                "verify": {"infer": False},
+                "verify": {"command": []},
                 # The mechanical order: this test is about what each attempt imports.
                 "parallel": {"judges": []},
             },

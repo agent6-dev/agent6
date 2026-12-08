@@ -1226,7 +1226,7 @@ def build_child_spawner(
 
         # The parent's manifest pins the gate the children's config carries.
         gate_source = ""
-        if cfg.harness.verify.command:
+        if cfg.harness.verify.argv:
             try:
                 gate_source = sessions_manifest.read_manifest(parent_dir).harness.gate.source
             except sessions_manifest.ManifestError:

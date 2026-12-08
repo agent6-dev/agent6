@@ -23,7 +23,7 @@ def _repo(tmp_path: pathlib.Path, url: str, *, tool: bool) -> pathlib.Path:
         f'[providers.local]\nbackend="openai"\nauth_style="none"\nbase_url="{url}"\n'
         '[models.default]\nmodel="local/m"\n'
         '[sandbox]\nisolation="none"\nrun_commands="ask"\n'
-        f"[harness.parallel]\ntool={str(tool).lower()}\n[harness.verify]\ninfer=false\n"
+        f"[harness.parallel]\ntool={str(tool).lower()}\n[harness.verify]\ncommand=[]\n"
         f'[review]\nwhen="never"\n[git.worktree]\nbase_dir="{tmp_path / "clones"}"\n'
     )
     return repo

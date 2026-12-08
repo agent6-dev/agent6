@@ -106,17 +106,30 @@ def _no_setup_text(path: str, worktree: str) -> str:
     )
 
 
-def origin_gate(cfg: config_model.Config, origin: pathlib.Path) -> tuple[str, ...]:
-    """Return the gate the config pins or the origin's own files give, with no model call."""
-    if cfg.harness.verify.command or not cfg.harness.verify.infer:
-        return cfg.harness.verify.command
+def inferred_gate(cfg: config_model.Config, origin: pathlib.Path) -> verify_infer.InferredVerify:
+    """Return the gate a run at the origin infers from its files, with no model call.
+
+    Args:
+        cfg: The config whose hidden paths the inference skips.
+        origin: The folder a run starts in.
+
+    Returns:
+        The command and the file it came from; an empty command when none is found.
+    """
     hide = cfg.sandbox.hide_paths
     return verify_infer.infer_verify_command(
         origin,
         repo_context.agents_md_chain(origin, hide),
         available=tool_paths.jail_resolves,
         hide=hide,
-    ).argv
+    )
+
+
+def origin_gate(cfg: config_model.Config, origin: pathlib.Path) -> tuple[str, ...]:
+    """Return the gate the config pins or the origin's own files give, with no model call."""
+    if cfg.harness.verify.command != "auto":
+        return cfg.harness.verify.argv
+    return inferred_gate(cfg, origin).argv
 
 
 def gate_refusal(
@@ -241,7 +254,7 @@ def prepare(
         return prepared
     argv = cfg.git.worktree.setup_argv
     result = prepared.result
-    gate = cfg.harness.verify.command
+    gate = cfg.harness.verify.argv
     path = _gate_path(gate)
     if not path or (root / path).exists():
         return prepared

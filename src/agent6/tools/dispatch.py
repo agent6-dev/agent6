@@ -409,7 +409,7 @@ class ToolDispatcher:
             cls.TOOL_NAME for cls in schema.ALL_TOOLS if self._tool_refusal(cls.TOOL_NAME) is None
         ]
         # A gateless run hides run_verify_command rather than offer a tool that would error.
-        if not self._config.harness.verify.command:
+        if not self._config.harness.verify.argv:
             names = [n for n in names if n != schema.RunVerifyInput.TOOL_NAME]
         names.extend(d.qualified_name for d in self.mcp_descriptors())
         return tuple(sorted(names))
@@ -817,7 +817,7 @@ class ToolDispatcher:
             ToolDeniedError: The operator did not approve.
             OperatorCommandUnexecutableError: The command cannot run in the jail.
         """
-        argv = self._config.harness.verify.command + extra_argv
+        argv = self._config.harness.verify.argv + extra_argv
         timeout_s = self._config.harness.verify.timeout_s
         record = evidence.VerificationEvidence(
             verify_id=uuid.uuid4().hex,
@@ -855,7 +855,7 @@ class ToolDispatcher:
         try:
             if refusal := self._tool_refusal(schema.RunVerifyInput.TOOL_NAME):
                 raise tool_errors.ToolDeniedError(refusal)
-            if not self._config.harness.verify.command:
+            if not self._config.harness.verify.argv:
                 raise tool_errors.ToolError("no verify command configured")
             self._approve_command("run_verify_command", argv)
             access = self._jail_access("verify_command")
