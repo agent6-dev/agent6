@@ -4,7 +4,8 @@
 
 A host on `sandbox.hosts` passes. Any other follows `sandbox.unlisted_hosts`: `deny` refuses
 it, `ask` puts it to the operator, whose answer for the host is remembered under the approval
-scope `host.<name>`. The gate looks nothing up: the lookup itself carries the name out.
+scope `host.<name>`, and whose "deny unlisted" refuses every other host too, for the session.
+The gate looks nothing up: the lookup itself carries the name out.
 """
 
 from __future__ import annotations
@@ -45,6 +46,25 @@ def scope(host: str) -> str | None:
     return f"{ipc.HOST_SCOPE_PREFIX}{name}" if net_safety.is_name(name) else None
 
 
+def _session_refusal(session_dir: pathlib.Path | None, host_scope: str | None) -> str:
+    """Return why the session's answers refuse an unlisted host.
+
+    Args:
+        session_dir: Where the session's answers live; None remembers none.
+        host_scope: The host's approval scope; None for a host that has none.
+
+    Returns:
+        The refusal, or "" when no answer refuses the host.
+    """
+    if session_dir is None:
+        return ""
+    if ipc.session_deny_set(session_dir, ipc.UNLISTED_HOSTS_SCOPE):
+        return "the operator denied unlisted hosts for the session"
+    if host_scope and ipc.session_deny_set(session_dir, host_scope):
+        return "the operator denied this host for the session"
+    return ""
+
+
 def check(
     host: str,
     prompt: str,
@@ -55,7 +75,7 @@ def check(
     answers: tuple[str, ...],
     call_id: int | None,
 ) -> Verdict:
-    """Pass a listed host, refuse a host the session denied, and ask about the rest.
+    """Pass a listed host, refuse one the session's answers deny, and ask about the rest.
 
     Args:
         host: The host in the ASCII form the request sends.
@@ -72,8 +92,8 @@ def check(
     if net_safety.is_listed(host, sandbox.hosts):
         return Verdict(allowed=True)
     host_scope = scope(host)
-    if session_dir is not None and host_scope and ipc.session_deny_set(session_dir, host_scope):
-        return Verdict(allowed=False, refusal="the operator denied this host for the session")
+    if refusal := _session_refusal(session_dir, host_scope):
+        return Verdict(allowed=False, refusal=refusal)
     if sandbox.unlisted_hosts == "deny":
         return Verdict(
             allowed=False, refusal='it is not in sandbox.hosts and sandbox.unlisted_hosts is "deny"'
@@ -82,4 +102,4 @@ def check(
     answer = prompts.approve(prompt, scope=host_scope, answers=offered, call_id=call_id)
     if answer.approved or not answer.standing:
         return Verdict(allowed=answer.approved)
-    return Verdict(allowed=False, refusal="the operator denied this host for the session")
+    return Verdict(allowed=False, refusal=_session_refusal(session_dir, host_scope))

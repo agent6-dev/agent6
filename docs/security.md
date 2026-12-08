@@ -668,8 +668,9 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - An "allow all" answer covers that server for the run, never the command tools or another server
 - A tool name matching no tool advertised by a configured server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
-- A `fetch` prompt for a host off `sandbox.hosts` offers "allow" for this URL once, "allow host", "deny" and "deny host".
+- A `fetch` prompt for a host off `sandbox.hosts` offers "allow" for this URL once, "allow host", "deny", "deny host" and "deny unlisted".
   A host answer is remembered under the scope `host.<name>` for the session: an allow until the next start at a terminal, a deny for the whole session.
+  "deny unlisted" refuses every host off `sandbox.hosts` for the whole session without asking, under the scope `host`; a listed host still passes.
   A host given as a literal IPv6 address has no scope and is asked about each time.
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
@@ -681,7 +682,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
   A command approval starts with the command line.
   An unattended machine auto-denies.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.
-  An "allow all" or "deny all" given on the run covers its children for that scope.
+  An "allow all" or "deny all" given on the run covers its children for that scope, and a "deny unlisted" covers their asks for any host.
 - `agent6 mcp serve` has no operator at all, so the tools that would prompt are not published.
   Under `run_commands = "ask"` or `"deny"` its command tools are absent from `tools/list`, and a client that names one is told which setting withheld it ([the tools](acp.md#as-an-mcp-server)).
 

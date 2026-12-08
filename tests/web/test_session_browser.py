@@ -113,14 +113,17 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow fetch: pypi.org /simple/",
-        "answers": ["yes", "session", "no", "session-deny"],
+        "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
         "scope": "host.pypi.org",
     }
     session_logs.write_run(tmp_path, "asking-AAA111", [ask], live=True)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/asking-AAA111")
     answers = page.locator(".prompt-box button")
-    expect(answers).to_have_text(["Allow", "Allow host", "Deny", "Deny host"])
+    expect(answers).to_have_text(["Allow", "Allow host", "Deny", "Deny host", "Deny unlisted"])
+    expect(page.locator(".prompt-box button.danger")).to_have_text(
+        ["Deny", "Deny host", "Deny unlisted"]
+    )
     assert not errors
 
 

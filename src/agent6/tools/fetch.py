@@ -194,8 +194,8 @@ def fetch_url(checked: Checked) -> Fetched:
         raise FetchRefusedError(f"could not fetch {checked.url}: {exc}") from exc
 
 
-# A fetch's ask offers this URL once, beside the answers for its host.
-ANSWERS = ipc.SCOPE_ANSWERS
+# A fetch's ask offers this URL once, beside the answers for its host and every unlisted host.
+ANSWERS = ipc.HOST_ANSWERS
 
 
 def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult:

@@ -235,8 +235,8 @@ class ChildWatch:
     ) -> str:
         """Return the parent's verdict, including a standing answer for the prompt's scope."""
         scope = prompt.scope
-        if scope and ipc.session_deny_set(self._parent_dir, scope):
-            return "session-deny"
+        if denied := self._standing_deny(scope):
+            return denied
         approved = self._prompts.approve(
             f"[{label}] {prompt.prompt}",
             scope=scope,
@@ -245,9 +245,27 @@ class ChildWatch:
         ).approved
         if scope and approved and ipc.session_allow_set(self._parent_dir, scope):
             return "session"
-        if scope and not approved and ipc.session_deny_set(self._parent_dir, scope):
-            return "session-deny"
+        if not approved and (denied := self._standing_deny(scope)):
+            return denied
         return "yes" if approved else "no"
+
+    def _standing_deny(self, scope: str | None) -> str:
+        """Return the parent's standing deny of the scope as the answer that set it.
+
+        Args:
+            scope: The child's prompt scope; None has none.
+
+        Returns:
+            `deny-unlisted` for a host while the parent denies every unlisted host,
+            `session-deny` for a scope the parent denies, else "".
+        """
+        if ipc.is_host_scope(scope) and ipc.session_deny_set(
+            self._parent_dir, ipc.UNLISTED_HOSTS_SCOPE
+        ):
+            return "deny-unlisted"
+        if scope and ipc.session_deny_set(self._parent_dir, scope):
+            return "session-deny"
+        return ""
 
 
 def running_usage(child_dir: pathlib.Path) -> agent6_budget.UsageSettlement:

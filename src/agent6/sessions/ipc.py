@@ -4,7 +4,7 @@
 
 The harness emits a prompt event to logs.jsonl and polls `<session_dir>/approvals/<id>.answer`;
 a front-end tails the log, shows the prompt, and writes the operator's literal choice
-(`yes`, `no`, `session`, `session-deny`) to that file. With no live claim under
+(`yes`, `no`, `session`, `session-deny`, `deny-unlisted`) to that file. With no live claim under
 `<session_dir>/frontends/` the harness falls back to stdin. Files rather than a socket: the
 log is already the cross-process contract, a front-end may crash without taking the harness
 down, and every front-end mirrors the same files. An answer is staged whole, fsync'd and
@@ -378,7 +378,7 @@ def write_answer(session_dir: pathlib.Path, prompt_id: str, answer: str) -> bool
     Args:
         session_dir: The session directory.
         prompt_id: The prompt id.
-        answer: `yes`, `no`, `session` or `session-deny`.
+        answer: `yes`, `no`, `session`, `session-deny` or `deny-unlisted`.
 
     Returns:
         False when another surface answered first; that answer stands.
@@ -468,12 +468,14 @@ def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
 
 # One marker per scope: a standing answer grants what its prompt said and no more. The command
 # tools share one scope; each MCP server has its own (a name is [A-Za-z0-9_-]+, a safe suffix);
-# each host has its own (a host name is letters, digits, hyphens and dots).
+# each host has its own (a host name is letters, digits, hyphens and dots), and the scope
+# `host` holds the deny for every host off `sandbox.hosts`.
 # Markers are not `*.answer`s: they survive a detached run's resumes, and an interactive start
 # drops the allow markers with the away mode.
 COMMAND_SCOPE = "command"
 MCP_SCOPE_PREFIX = "mcp."
 HOST_SCOPE_PREFIX = "host."
+UNLISTED_HOSTS_SCOPE = "host"
 SESSION_ALLOW_FILE = "session.allow"
 SESSION_DENY_FILE = "session.deny"
 
@@ -530,8 +532,9 @@ def session_allow_set(session_dir: pathlib.Path, scope: str) -> bool:
 def set_session_deny(session_dir: pathlib.Path, scope: str) -> None:
     """Record the operator's "none of this scope for the rest of the session" choice.
 
-    A session deny withdraws the tools rather than refusing each call, so the model stops
-    spending turns on a door that will not open.
+    A deny of the commands or an MCP server withdraws its tools rather than refusing each call,
+    so the model stops spending turns on a door that will not open. A host deny refuses each
+    call to the host: the tool still reaches the listed hosts.
 
     Args:
         session_dir: The session directory.
@@ -561,17 +564,19 @@ class Verdict:
 
     Attributes:
         approved: The call it answers runs: `yes` or `session`.
-        standing: The answer stands for the scope's later calls this session: `session` or
-            `session-deny` on a scoped prompt, recorded as the scope's marker.
+        standing: The answer stands for later calls this session: `session` or
+            `session-deny` on a scoped prompt, recorded as the scope's marker, or
+            `deny-unlisted` on a host's, recorded as the marker of `UNLISTED_HOSTS_SCOPE`.
     """
 
     approved: bool
     standing: bool
 
 
-# The answers a prompt offers, as the bridge spells them: one call's, and a scope's.
+# The answers a prompt offers, as the bridge spells them: one call's, a scope's, and a host's.
 ONE_CALL_ANSWERS = ("yes", "no")
 SCOPE_ANSWERS = ("yes", "session", "no", "session-deny")
+HOST_ANSWERS = (*SCOPE_ANSWERS, "deny-unlisted")
 
 
 def record_answer(
@@ -594,6 +599,9 @@ def record_answer(
     """
     if answer not in offered:
         answer = "no"
+    if answer == "deny-unlisted" and is_host_scope(scope):
+        # A deny for the session of every host off the list, this one included.
+        answer, scope = "session-deny", UNLISTED_HOSTS_SCOPE
     standing = False
     if scope and session_dir is not None and answer in {"session", "session-deny"}:
         mark = set_session_allow if answer == "session" else set_session_deny

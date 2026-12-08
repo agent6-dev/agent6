@@ -20,7 +20,7 @@ from agent6.app import frontend
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log, ipc, journal
-from agent6.tools import dispatch, operator_prompts, schema, tool_errors
+from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
 # The answers a scoped approval offers, the ones every front-end shares.
@@ -281,6 +281,9 @@ def test_an_approval_that_must_not_be_remembered_says_so(tmp_path: pathlib.Path)
     assert asked[-1][1:] == (_FOUR, True)
     approve("Allow fetch: docs.example /x", scope="host.docs.example")
     assert asked[-1][1:] == (("allow", "allow host", "deny", "deny host"), True)
+    approve("Allow fetch: docs.example /x", scope="host.docs.example", answers=fetch.ANSWERS)
+    host = ("allow", "allow host", "deny", "deny host", "deny unlisted")
+    assert asked[-1][1:] == (host, True)
 
 
 def test_the_editor_is_the_live_view_and_nothing_is_drawn() -> None:

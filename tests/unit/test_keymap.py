@@ -7,19 +7,25 @@ from __future__ import annotations
 from importlib import resources
 
 from agent6.sessions import ipc
+from agent6.tools import fetch
 from agent6.ui import keymap
 
 _SCOPED = keymap.offered(ipc.SCOPE_ANSWERS)
 
 
-def test_the_four_answers_and_their_order() -> None:
+def test_the_answers_and_their_order() -> None:
     assert [(e.key, e.answer) for e in keymap.APPROVAL_ANSWERS] == [
         ("y", "yes"),
         ("a", "session"),
         ("n", "no"),
         ("d", "session-deny"),
+        ("u", "deny-unlisted"),
     ]
-    assert [e.answer for e in keymap.APPROVAL_ANSWERS if e.standing] == ["session", "session-deny"]
+    assert [e.answer for e in keymap.APPROVAL_ANSWERS if e.standing] == [
+        "session",
+        "session-deny",
+        "deny-unlisted",
+    ]
 
 
 def test_the_cli_prompt_line_is_unchanged() -> None:
@@ -32,11 +38,14 @@ def test_the_cli_prompt_line_is_unchanged() -> None:
 
 def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
     """A host's standing answers say "host": "allow all" beside a host reads as every host."""
-    host = keymap.offered(ipc.SCOPE_ANSWERS, host=True)
+    host = keymap.offered(fetch.ANSWERS, host=True)
     assert keymap.approval_prompt_suffix(host) == (
-        "[y/N/a/d]  (a = allow host, d = deny host, this session): "
+        "[y/N/a/d/u]  (a = allow host, d = deny host, u = deny unlisted, this session): "
     )
-    assert [e.answer for e in host] == list(ipc.SCOPE_ANSWERS)
+    assert [e.answer for e in host] == [*ipc.SCOPE_ANSWERS, "deny-unlisted"]
+    for typed in ("u", "unlisted"):
+        assert keymap.answer_for(typed, host) == "deny-unlisted"
+    assert keymap.answer_for("u", _SCOPED) == "no"
 
 
 def test_a_prompt_offers_only_the_answers_it_lists() -> None:
@@ -78,9 +87,10 @@ def test_the_web_draws_the_answers_from_the_table() -> None:
     for label in ("'Allow all'", "'Deny all'", "'session-deny'"):
         assert label not in js
     assert '"hostLabel": "Allow host"' in page.CLIENT_JS
+    assert '"label": "Deny unlisted"' in page.CLIENT_JS
 
 
-def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
+def test_the_keymap_and_the_bridge_agree_on_the_values() -> None:
     """`record_answer` decides an answer's meaning without `ui.keymap`; the two are pinned here."""
     import pathlib
     from tempfile import mkdtemp
@@ -88,7 +98,7 @@ def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
     from agent6.sessions import ipc
 
     values = [entry.answer for entry in keymap.APPROVAL_ANSWERS]
-    assert values == ["yes", "session", "no", "session-deny"]
+    assert values == ["yes", "session", "no", "session-deny", "deny-unlisted"]
 
     # Which answers grant this call, and which persist for the scope.
     grants = {
@@ -96,11 +106,18 @@ def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
     }
     assert grants == {"yes", "session"}
     assert {entry.answer for entry in keymap.APPROVAL_ANSWERS if entry.grants} == grants
+    # The marker each standing answer on a host's ask writes; "deny-unlisted" covers every host.
+    markers = {
+        "session": ["session.allow.host.pypi.org"],
+        "session-deny": ["session.deny.host.pypi.org"],
+        "deny-unlisted": ["session.deny.host"],
+    }
     for entry in keymap.APPROVAL_ANSWERS:
         d = pathlib.Path(mkdtemp())
-        verdict = ipc.record_answer(d, entry.answer, "command", ipc.SCOPE_ANSWERS)
-        persisted = ipc.session_allow_set(d, "command") or ipc.session_deny_set(d, "command")
-        assert persisted == verdict.standing == entry.standing, entry.answer
+        verdict = ipc.record_answer(d, entry.answer, "host.pypi.org", fetch.ANSWERS)
+        written = sorted(path.name for path in ipc.approvals_path(d).glob("session.*"))
+        assert written == markers.get(entry.answer, []), entry.answer
+        assert verdict.standing == entry.standing == bool(written), entry.answer
 
 
 def test_an_unrecognised_answer_denies_and_persists_nothing() -> None:

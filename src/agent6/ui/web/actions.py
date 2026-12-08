@@ -126,7 +126,7 @@ def approve(cwd: pathlib.Path, session_id: str, prompt_id: str, answer: str) -> 
         cwd: The repository.
         session_id: The run.
         prompt_id: The prompt's id; refused unless that prompt is still open.
-        answer: `yes`, `no`, `session` or `session-deny`.
+        answer: `yes`, `no`, `session`, `session-deny` or `deny-unlisted`.
 
     Returns:
         Whether the answer landed, and the note or the refusal.
@@ -476,7 +476,7 @@ def machine_approve(
         cwd: The repository.
         name: The machine instance.
         prompt_id: The prompt's id; refused unless that prompt is still open.
-        answer: `yes`, `no`, `session` or `session-deny`.
+        answer: `yes`, `no`, `session`, `session-deny` or `deny-unlisted`.
         state: The state dir the client rendered, or "" for the newest.
 
     Returns:

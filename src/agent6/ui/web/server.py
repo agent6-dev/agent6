@@ -153,7 +153,7 @@ class ApproveBody(_Body):
     """
 
     id: str
-    answer: Literal["yes", "no", "session", "session-deny"]
+    answer: Literal["yes", "no", "session", "session-deny", "deny-unlisted"]
     state: str = ""
 
 

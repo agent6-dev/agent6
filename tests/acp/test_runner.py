@@ -561,6 +561,13 @@ def test_only_the_standing_answers_are_advertised_as_always() -> None:
     }
     # A prompt with no scope has no standing answer to advertise.
     assert runner.option_kind("allow all", False) == "allow_once"
+    # A host's ask names the host on its standing answers, and adds one for every unlisted host.
+    host = ("allow host", "deny host", "deny unlisted")
+    assert [runner.option_kind(text, True) for text in host] == [
+        "allow_always",
+        "reject_always",
+        "reject_always",
+    ]
 
 
 def test_the_stop_reason_is_one_acp_defines() -> None:

@@ -658,6 +658,7 @@ class ApprovalRow(containers.Vertical):
     ApprovalRow .answer-session { color: ansi_green; }
     ApprovalRow .answer-no { color: ansi_red; text-style: bold; }
     ApprovalRow .answer-session-deny { color: ansi_red; }
+    ApprovalRow .answer-deny-unlisted { color: ansi_red; }
     ApprovalRow _AnswerLabel:focus { background: $primary; color: $text; text-style: bold; }
     ApprovalRow _AnswerLabel:hover { background: $primary 30%; }
     """

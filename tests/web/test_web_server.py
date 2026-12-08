@@ -642,8 +642,9 @@ def test_quoted_skill_config_route_round_trip(
     assert not io.read_toml_file(paths.global_config_path()).get("skills", {}).get("state", {})
 
 
+@pytest.mark.parametrize("answer", ["yes", "deny-unlisted"])
 def test_approve_writes_answer_file(
-    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path, answer: str
 ) -> None:
     _srv, port = server
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "appr-run"
@@ -655,10 +656,10 @@ def test_approve_writes_answer_file(
     process.write_worker_pid(session_dir, os.getpid())
     # The watching browser's own claim; without one the answer would reach nobody.
     process.register_frontend(session_dir, os.getpid())
-    status, body = _post(port, "/api/session/appr-run/approve", {"id": "p1", "answer": "yes"})
+    status, body = _post(port, "/api/session/appr-run/approve", {"id": "p1", "answer": answer})
     assert status == 200
     assert body["ok"] is True
-    assert (session_dir / "approvals" / "p1.answer").read_text(encoding="utf-8") == "yes"
+    assert (session_dir / "approvals" / "p1.answer").read_text(encoding="utf-8") == answer
 
 
 def _run_asking_one_question(tmp_path: pathlib.Path, session_id: str) -> pathlib.Path:

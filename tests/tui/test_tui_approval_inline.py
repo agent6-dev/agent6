@@ -395,7 +395,10 @@ def test_escape_with_a_menu_open_closes_the_menu_not_the_view(tmp_path: pathlib.
 
 
 def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Path) -> None:
-    """A fetch's ask offers the answers its row lists, "allow host" in place of "allow all"."""
+    """A fetch's ask offers the answers its row lists, "allow host" in place of "allow all".
+
+    Its fifth answer, "deny unlisted", paints red as the other standing deny does.
+    """
     run = tmp_path / "live-run-HHHHHH"
     _live_run(run)
 
@@ -410,7 +413,7 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
                     "type": "approval.prompt",
                     "id": "ap1",
                     "prompt": "Allow fetch: pypi.org /simple/",
-                    "answers": ["yes", "session", "no", "session-deny"],
+                    "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
                     "scope": "host.pypi.org",
                 },
             )
@@ -418,10 +421,19 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
             assert await _row_shown(app, pilot)
             row = app._conv.query_one(composer.ApprovalRow)
             shown = [str(label.render()) for label in row.query(composer._AnswerLabel)]
-            assert shown == ["[y] allow", "[a] allow host", "[n] deny", "[d] deny host"]
+            assert shown == [
+                "[y] allow",
+                "[a] allow host",
+                "[n] deny",
+                "[d] deny host",
+                "[u] deny unlisted",
+            ]
+            label = row.query_one(".answer-deny-unlisted", widgets.Static)
+            (style,) = await waits.painted(pilot, label, "[u] deny unlisted")
+            assert style.color == _ANSI_RED
             await waits.focus_answers(app._conv, pilot)
-            await pilot.press("a")
-            assert await waits.answer_written(run, pilot) == "session"
+            await pilot.press("u")
+            assert await waits.answer_written(run, pilot) == "deny-unlisted"
 
     asyncio.run(scenario())
 

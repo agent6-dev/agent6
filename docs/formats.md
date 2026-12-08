@@ -147,7 +147,7 @@ The operator answered an approval request.
 Shared fields: `id`, `source`.
 
 - `approved` (`bool`): Whether the request was approved.
-- `standing` (`bool, optional`): Whether the answer covers the scope's later calls ("allow all", "deny all").
+- `standing` (`bool, optional`): Whether the answer covers the scope's later calls ("allow all", "deny all"), or every unlisted host's ("deny unlisted").
 - `call_id` (`int, optional`): The tool call the answer gates; null for a verify the harness runs.
 
 ### approval.prompt
@@ -157,7 +157,7 @@ A command is waiting for the operator's approval.
 Shared fields: `id`, `call_id` (optional).
 
 - `prompt` (`str`): The words presented to the operator.
-- `answers` (`list`): The answers offered, in order: yes, session, no or session-deny; any other answer denies.
+- `answers` (`list`): The answers offered, in order: yes, session, no, session-deny or, on a host's ask, deny-unlisted; any other answer denies.
 - `scope` (`str, optional`): What a standing answer covers: command, mcp.<server> or host.<name>; null for none.
 
 ### btw.answered
@@ -2749,7 +2749,7 @@ An approval answer.
 Source: `ui.web.server.ApproveBody`.
 
 - `id` (`str`): The prompt's id.
-- `answer` (`Literal['yes', 'no', 'session', 'session-deny']`): The operator's literal choice. The asking side decides what a session answer grants.
+- `answer` (`Literal['yes', 'no', 'session', 'session-deny', 'deny-unlisted']`): The operator's literal choice. The asking side decides what a session answer grants.
 - `state` (`str`): For a machine, the state dir the prompt was rendered from; "" is the newest.
 
 ### AnswerBody

@@ -322,7 +322,7 @@ def test_the_foreground_prompt_offers_the_answers_its_row_lists(
             "type": "approval.prompt",
             "id": "approval-1",
             "prompt": "Allow fetch: example.invalid /data",
-            "answers": ["yes", "session", "no", "session-deny"],
+            "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
             "scope": "host.example.invalid",
         },
         {"type": "approval.prompt", "id": "approval-2", "prompt": "Allow fetch: [::1] /data"},
@@ -333,7 +333,7 @@ def test_the_foreground_prompt_offers_the_answers_its_row_lists(
     attached = plan_watch._CliFrontEnd(tmp_path, _view())
     for event in attached.open_prompts_at_attach(log):
         attached.handle(event)
-    host = ("allow", "allow host", "deny", "deny host")
+    host = ("allow", "allow host", "deny", "deny host", "deny unlisted")
     assert seen == [host, ("allow", "deny"), host, ("allow", "deny")]
 
 

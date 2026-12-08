@@ -220,9 +220,10 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         help=(
             "Answer a run's question or approval without a terminal, through the answer file the"
             " TUI, the web and attach write. With no TEXT, list what is pending with its options;"
-            " else give one TEXT per question, in order. An approval takes yes, no, session or"
-            " session-deny, and is answered first unless --question is given. A queued question's"
-            " answer reaches the run at its next turn; an ended run's at its resume."
+            " else give one TEXT per question, in order. An approval takes one of the options it"
+            " lists (yes, no, session, session-deny, deny-unlisted), and is answered first unless"
+            " --question is given. A queued question's answer reaches the run at its next turn;"
+            " an ended run's at its resume."
         ),
     )
     answer_target = answer_p.add_argument("target", help=f"{common.SESSION_ID}.")
@@ -237,7 +238,10 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "answers",
         nargs="*",
         metavar="TEXT",
-        help="One TEXT per question, or an approval option: yes, no, session, session-deny.",
+        help=(
+            "One TEXT per question, or an approval option: yes, no, session, session-deny,"
+            " deny-unlisted."
+        ),
     )
 
 

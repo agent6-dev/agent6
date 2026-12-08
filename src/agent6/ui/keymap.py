@@ -52,6 +52,7 @@ APPROVAL_ANSWERS: tuple[Answer, ...] = (
     Answer(
         "d", "session-deny", "deny all", ("deny", "never"), standing=True, host_label="deny host"
     ),
+    Answer("u", "deny-unlisted", "deny unlisted", ("unlisted",), standing=True),
 )
 
 

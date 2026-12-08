@@ -88,7 +88,10 @@ class ApprovalAnswer(Event):
     approved: bool = pydantic.Field(description="Whether the request was approved.")
     standing: bool = pydantic.Field(
         default=False,
-        description='Whether the answer covers the scope\'s later calls ("allow all", "deny all").',
+        description=(
+            'Whether the answer covers the scope\'s later calls ("allow all", "deny all"),'
+            ' or every unlisted host\'s ("deny unlisted").'
+        ),
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
     call_id: int | None = pydantic.Field(
@@ -105,8 +108,8 @@ class ApprovalPrompt(Event):
     prompt: str = pydantic.Field(description="The words presented to the operator.")
     answers: tuple[str, ...] = pydantic.Field(
         description=(
-            "The answers offered, in order: yes, session, no or session-deny;"
-            " any other answer denies."
+            "The answers offered, in order: yes, session, no, session-deny or, on a host's"
+            " ask, deny-unlisted; any other answer denies."
         ),
     )
     scope: str | None = pydantic.Field(

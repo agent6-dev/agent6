@@ -148,7 +148,7 @@ It refuses while another live run drives the checkout.
 
 - A question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, answer saved).
 - `agent6 answer <id>` lists pending questions and the live approval with their prompts and options.
-- `agent6 answer <id> OPTION` answers the approval with `yes`, `no`, `session` or `session-deny` (session options only when offered).
+- `agent6 answer <id> OPTION` answers the approval with `yes`, `no`, `session`, `session-deny` or `deny-unlisted` (the last three only when offered).
   An approval takes priority unless `--question QID` is given.
 - `agent6 answer [--question QID] <id> TEXT...` answers one question set, one TEXT per question.
   A queued question's answer reaches the run at its next turn, an ended run's at its resume.
@@ -159,7 +159,7 @@ It refuses while another live run drives the checkout.
 
 Every front-end answers a prompt by writing one file in the session directory, and so can a script.
 
-- an approval reads `<session dir>/approvals/<id>.answer`: one of the answers its `approval.prompt` event lists in `answers`, from `yes`, `no`, `session` and `session-deny` (anything else denies; `session` and `session-deny` also apply to the scope's later calls)
+- an approval reads `<session dir>/approvals/<id>.answer`: one of the answers its `approval.prompt` event lists in `answers`, from `yes`, `no`, `session`, `session-deny` and `deny-unlisted` (anything else denies; `session` and `session-deny` also apply to the scope's later calls, `deny-unlisted` to every host off `sandbox.hosts`)
 - a question reads `<session dir>/questions/<id>.answer`: a JSON list of answers in the prompt's order
 - the prompt's `id` is in `logs.jsonl` (`approval.prompt`, `question.prompt`); write the file atomically (a sibling, then rename), the run consumes it as soon as it exists
 
