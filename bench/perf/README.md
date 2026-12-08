@@ -4,8 +4,8 @@ A $5-budget head-to-head between agent6 and claude-code on Anthropic's
 open-source [original_performance_takehome](https://github.com/anthropics/original_performance_takehome).
 Both agents are given the same task description (`TASK.md` is generated
 inline by each runner and is byte-for-byte identical), the same upstream
-commit, the same model (`claude-sonnet-4-5`), and an equal maximum
-budget. Whoever achieves the lowest `CYCLES:` count from
+commit, the same model (`claude-sonnet-4-5`), and the same $5 budget setting.
+Whoever achieves the lowest `CYCLES:` count from
 `python tests/submission_tests.py` wins.
 
 ## The task
@@ -70,32 +70,30 @@ not collide.
 
 ## Budget mapping
 
-claude-code accepts `--max-budget-usd` directly, and agent6's
-`[budget].max_usd` is the same currency, so both sides get the identical
-dollar cap (default $5, `AGENT6_PERF_MAX_USD`). `max_tokens_fallback`
-bounds any call the meter cannot price. Whichever cap fires first ends
-the run via the `BudgetExceeded` exit-3 path.
+Both runners default to $5: `CLAUDE_BUDGET_USD` sets claude-code's `--max-budget-usd`, and `AGENT6_PERF_MAX_USD` sets agent6's `[budget].max_usd`.
+Agent6 records spend after each call, so the last call can take the total past the setting.
+`max_tokens_fallback` limits total tokens for calls agent6 cannot price.
+Agent6 exits with status 3 on budget exhaustion.
 
-## Why both agents get an equal maximum budget
+## How the runners use the budget
 
 - claude-code is open-ended by design: it iterates until it stops or
   reaches the budget cap.
 - agent6's `harness.verify.command` is
   `pytest tests/submission_tests.py::CorrectnessTests`, which checks
   correctness only; `TASK.md` asks both agents to keep optimizing until
-  the cap. The comparison is "given at most $5, how good a cycle count
-  can you get".
+  the budget runs out.
 
 ## Recent results (guidance only: small N, high variance)
 
 Baseline is 147734 cycles; lower is better. "Speedup" is
 baseline ÷ final cycles. All runs are valid (anti-cheat checks passed).
 
-**agent6 + claude-sonnet-4-5 vs claude-code** (an equal maximum budget, ~$5):
+**agent6 + claude-sonnet-4-5 vs claude-code** ($5 configured for both runners):
 
 | runner / model            | runs | best  | worst | cost/run    |
 |---------------------------|------|-------|-------|-------------|
-| agent6 · sonnet-4.5       | 3    | 5664 (26.1×) | 20016 (7.4×) | $4.9–5.1 |
+| agent6 · sonnet-4.5       | 3    | 5664 (26.1×) | 20016 (7.4×) | $4.90–$5.10 |
 | claude-code · sonnet-4.5  | 1    | 5829 (25.3×) | —     | $2.42       |
 
 The three agent6 runs are on byte-identical code: 5664 / 8256 / 20016
@@ -103,12 +101,11 @@ cycles (7.4×–26.1×). The spread is the worker's stochastic search
 path, not a code change, so the result is a range, not a single number.
 agent6's best run (26.1×) edged out claude-code's single run (25.3×).
 
-**agent6 + open-weights models via OpenRouter** (single run, an equal
-maximum budget of $5 each via `AGENT6_PERF_MAX_USD=5`):
+**agent6 + open-weights models via OpenRouter** (one run per row, `AGENT6_PERF_MAX_USD=5` except for the Kimi K2.6 rerun):
 
 | model (OpenRouter slug)              | final  | speedup | spent | notes                              |
 |--------------------------------------|--------|---------|-------|------------------------------------|
-| moonshotai/kimi-k2.6                 | 14389  | 10.3×   | $2.32 | best open-weights; hit input cap   |
+| moonshotai/kimi-k2.6                 | 14389  | 10.3×   | $2.32 | token-capped rerun (`AGENT6_PERF_MAX_USD=0`); hit input cap |
 | deepseek/deepseek-v3.2               | 57376  | 2.6×    | $0.86 | stopped early (declared done)      |
 | qwen/qwen3-coder (480B A35B)         | 120864 | 1.2×    | $0.62 | stopped early                      |
 | moonshotai/kimi-k2-thinking          | 147734 | 1.0×    | $1.04 | no usable optimization             |
@@ -158,19 +155,10 @@ Takeaways, with the small-N / high-variance caveat firmly attached:
 - **The frontier gap is large.** Sonnet-4.5 reaches 7–26× and
   claude-code 25×; the best open-weights model (Kimi K2.6) managed
   ~10× on its strong run, and the rest landed at 1–2.6×.
-- **Most open-weights runs quit early.** Four of five declared the task
-  "done" or ran out of useful ideas well under the $5 cap (spending
-  $0.21–$1.04), rather than iterating to the budget like sonnet does.
-  Lower spend here reflects *giving up sooner*, not efficiency.
-- **A dollar budget is not a dollar floor.** agent6 stops when the
-  worker calls `finish_session`; the cap only bounds the *maximum* spend.
-- **Reasoning-heavy models need an output-weighted budget.** Kimi is
-  output-heavy, so the default 5:1 input:output split (see
-  `INPUT_TO_OUTPUT_RATIO_FOR_USD_BUDGET` in `src/agent6/budget.py`)
-  starved it: it hit the output ceiling at ~$1 with little progress.
-  The 10.3× figure above is a re-run with output-weighted token caps
-  (`AGENT6_PERF_MAX_IN=1500000 AGENT6_PERF_MAX_OUT=1150000`,
-  `AGENT6_PERF_MAX_USD=0`) so it could actually use the compute.
+- The four OpenRouter runs with a $5 setting spent $0.21–$1.04 each.
+- A worker can call `finish_session` before it reaches the budget.
+- With the 5:1 input:output token split, Kimi reached the output limit at about $1.
+  The 10.3× rerun used `AGENT6_PERF_MAX_IN=1500000` and `AGENT6_PERF_MAX_OUT=1150000`.
 
 Do not cite any single number here as a headline. Re-run the harness
 to measure for your own model/budget combination.
