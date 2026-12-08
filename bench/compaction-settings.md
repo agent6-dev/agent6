@@ -247,4 +247,8 @@ All 18 runs passed with the label and the steered rule.
   Their uncached input ranges overlapped.
   The short lookup counted input tokens across both executions instead.
 - Under the default keep caps the whole history fit, so `summarize` and `truncate` acted as `resend`: 6 runs of 56 turns and 2,171,547 to 2,178,922 total tokens (5 known).
+  `compaction_counts.measure` rejected these six because the recorded action differed from the requested mode.
+  The saved `cold_table.py` set the event mode to its action in memory and called the same counter with `resend` as the arm.
+  Its output kept the requested arm alongside the recorded action.
+  Those six, like the other twelve, ended with `finish_session`, a passing full verify and 24 of 24 stage groups passing.
 - With one kept turn, both reread files in every run; one run of each took 95 and 101 turns.
