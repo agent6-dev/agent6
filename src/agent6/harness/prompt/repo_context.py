@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+from collections.abc import Iterable
 
 from agent6 import errors, kinds, path_safety, review_records, terminal
 from agent6.vcs import review_rule_reader
@@ -73,28 +74,47 @@ def review_rules(
     return review_records.ReviewRules(tuple(sources), "\n\n".join(texts))
 
 
-def _agents_md_sources(
-    root: pathlib.Path, hide: tuple[str, ...]
-) -> tuple[tuple[pathlib.Path, str], ...]:
-    """Return the readable AGENTS.md files from the git root through root, in order.
+def read_agents_md(
+    base: pathlib.Path, directories: Iterable[pathlib.PurePath], hide: tuple[str, ...]
+) -> tuple[tuple[str, str], ...]:
+    """Return the readable AGENTS.md files of the given directories, in their order.
 
-    A file whose real path leaves the git root (the root itself outside git), or enters
-    `.git` or a hidden path, reads as absent.
+    A file whose real path leaves the base, or enters `.git` or a hidden path, reads as absent.
 
     Args:
-        root: The run's working directory.
+        base: The git root, or the run's working directory outside git.
+        directories: The directories, relative to the base.
         hide: `[sandbox].hide_paths`.
 
     Returns:
-        (path, text) pairs, toplevel first.
+        (name, text) pairs, each name relative to the base.
     """
-    base, directories = ancestor_directories(root)
     names = [(directory / "AGENTS.md").as_posix() for directory in directories]
-    return tuple(
-        (base / name, text)
-        for name in names
-        if (text := path_safety.read_workspace_text(base, name, hide))
-    )
+    read = [(name, path_safety.read_workspace_text(base, name, hide)) for name in names]
+    return tuple((name, text) for name, text in read if text)
+
+
+def _joined(start: pathlib.PurePath, sources: tuple[tuple[str, str], ...]) -> str:
+    """Return the start chain's texts joined, a file below the root under a heading naming it.
+
+    Args:
+        start: The run's working directory, relative to the git root.
+        sources: The chain, root first, from `read_agents_md`.
+
+    Returns:
+        The texts joined by blank lines.
+    """
+    parts: list[str] = []
+    for name, text in sources:
+        directory = pathlib.PurePosixPath(name).parent
+        if directory == pathlib.PurePosixPath():
+            parts.append(text)
+            continue
+        label = f"{directory.as_posix()}/"
+        if directory.as_posix() == start.as_posix():
+            label += " (this run's working directory)"
+        parts.append(f"# AGENTS.md in {label}\n\n{text}")
+    return "\n\n".join(parts)
 
 
 def agents_md_text(root: pathlib.Path, hide: tuple[str, ...] = ()) -> str:
@@ -111,18 +131,8 @@ def agents_md_text(root: pathlib.Path, hide: tuple[str, ...] = ()) -> str:
     Returns:
         The files' texts joined by blank lines, "" when none is readable.
     """
-    top = git_read.toplevel(root)
-    parts: list[str] = []
-    for path, text in _agents_md_sources(root, hide):
-        directory = path.parent.resolve()
-        if top is None or directory == top.resolve():
-            parts.append(text)
-            continue
-        label = f"{directory.relative_to(top.resolve()).as_posix()}/"
-        if directory == root.resolve():
-            label += " (this run's working directory)"
-        parts.append(f"# AGENTS.md in {label}\n\n{text}")
-    return "\n\n".join(parts)
+    base, directories = ancestor_directories(root)
+    return _joined(directories[-1], read_agents_md(base, directories, hide))
 
 
 def agents_md_notices(root: pathlib.Path, hide: tuple[str, ...] = ()) -> tuple[str, ...]:
@@ -139,23 +149,22 @@ def agents_md_notices(root: pathlib.Path, hide: tuple[str, ...] = ()) -> tuple[s
         The lines, empty when there is nothing to say.
     """
     out: list[str] = []
-    top = git_read.toplevel(root)
-    sources = _agents_md_sources(root, hide)
-    if top is not None and top.resolve() != root.resolve():
-        own = any(path.parent.resolve() == root.resolve() for path, _ in sources)
-        ancestors = [path for path, _ in sources if path.parent.resolve() != root.resolve()]
+    base, directories = ancestor_directories(root)
+    sources = read_agents_md(base, directories, hide)
+    start = (directories[-1] / "AGENTS.md").as_posix()
+    if len(directories) > 1:
+        own = any(name == start for name, _ in sources)
+        ancestors = [name for name, _ in sources if name != start]
         if ancestors:
             also = " plus this directory's" if own else ""
-            root_loaded = any(path.parent.resolve() == top.resolve() for path in ancestors)
             location = (
-                f", including the repo root's ({top})"
-                if root_loaded
-                else f" below the repo root ({top})"
+                f", including the repo root's ({base})"
+                if "AGENTS.md" in ancestors
+                else f" below the repo root ({base})"
             )
             files = f"{len(ancestors)} ancestor AGENTS.md file{'s' if len(ancestors) != 1 else ''}"
             out.append(f"loading {files}{location}{also}")
-    text = agents_md_text(root, hide)
-    total = len(text)
+    total = len(_joined(directories[-1], sources))
     if total > AGENTS_MD_WARN_CHARS:
         out.append(
             f"WARNING: AGENTS.md totals {total // 1000}k chars and rides in the"
@@ -220,6 +229,8 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
     """
     in_git = git_read.is_git_repo(root)
     st = git_read.status(root) if in_git else None
+    base, directories = ancestor_directories(root)
+    sources = read_agents_md(base, directories, hide)
     workspace = path_safety.host_workspace(root, hide)
     top = tuple(
         sorted(
@@ -240,7 +251,8 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         head_sha=st.head_sha if st is not None else "",
         file_count=len(tracked),
         top_level=top,
-        agents_md=agents_md_text(root, hide),
+        agents_md=_joined(directories[-1], sources),
+        agents_md_files=tuple(name for name, _ in sources),
         recent_log=git_read.recent_log(root, n=20) if in_git else "",
         repo_map=_build_repo_map(tracked),
         is_git=in_git,

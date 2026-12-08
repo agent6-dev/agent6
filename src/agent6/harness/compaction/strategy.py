@@ -110,7 +110,13 @@ class IdleStrategy(Protocol):
 
 @runtime_checkable
 class ClearingStrategy(Protocol):
-    """Name the tool results the endpoint clears on a worker request."""
+    """Name the tool results the endpoint clears on a worker request.
+
+    Attributes:
+        cleared: The tool-use ids of the results the endpoint clears on each request.
+    """
+
+    cleared: tuple[str, ...]
 
     def clearing(self, context: Context) -> provider_types.ClearToolResults | None:
         """Return the edit for the request about to be sent.

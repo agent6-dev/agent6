@@ -17,6 +17,7 @@ import uuid
 from agent6 import kinds, review_records
 from agent6.harness import (
     advice,
+    agents_md,
     finish_gates,
     guards,
     loop_conversation,
@@ -57,6 +58,7 @@ class LoopState:
             dispatched; names each group's children. Persisted.
         pins: Operator `/pin` instructions, re-injected verbatim after every tier-2
             restart, capped at PINS_MAX_CHARS in total. Persisted.
+        agents_md: The AGENTS.md files the run was given and what carries each. Persisted.
         spiral: The repeat-call guard (`spiral`).
         no_progress: The no-progress ladder.
         settled: The settled-stop guard.
@@ -90,6 +92,7 @@ class LoopState:
     last_steer: tuple[int, str] = (0, "")
     parallel_groups_dispatched: int = 0
     pins: list[str] = dataclasses.field(default_factory=list)
+    agents_md: agents_md.Given = dataclasses.field(default_factory=agents_md.Given)
     # The queued questions whose answers the model has read; a resume never repeats one.
     delivered_questions: list[str] = dataclasses.field(default_factory=list)
     # The journal keeps each observed change; the model hears only the boundary's presence.
@@ -138,6 +141,7 @@ def restore_completion_state(state: LoopState, snap: loop_snapshot.SessionSnapsh
     state.parallel_groups_dispatched = snap.parallel_groups_dispatched
     state.last_steer = snap.last_steer
     state.pins = list(snap.pins)
+    state.agents_md.carriers = dict(snap.agents_md)
     state.delivered_questions = list(snap.delivered_questions)
     if snap.metric_best_score is not None:
         # The saved best counts as one reading toward a plateau.

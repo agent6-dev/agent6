@@ -312,6 +312,7 @@ def save_resume_snapshot(
         gateless_ever_edited=state.settled.gateless_ever_edited,
         parallel_groups_dispatched=state.parallel_groups_dispatched,
         pins=tuple(state.pins),
+        agents_md=dict(state.agents_md.carriers),
         delivered_questions=tuple(state.delivered_questions),
         metric_revision=harness.metrics.revision,
         metric_best_score=best.score if best is not None else None,

@@ -131,6 +131,16 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `version` (`int`): Review-state version after the action.
 - `writer` (`Literal['worker', 'helper', 'endpoint']`): The summary writer.
 
+### agents_md.loaded
+
+**Support: public.** A path tool's touch gave the run an AGENTS.md from below its start folder.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | `str` | The AGENTS.md, relative to the git root. |
+| `size_bytes` | `int` | Its size in bytes of UTF-8. |
+| `whole` | `bool` | Whether its text rode the tool result; false when it did not fit under the tool-result cap and only its path and size did. |
+
 ### approval.answer
 
 The operator answered an approval request.

@@ -40,6 +40,7 @@ from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.harness import (
     advice,
+    agents_md,
     finish_gates,
     guards,
     loop_conversation,
@@ -265,7 +266,7 @@ class Harness:
         self._emit_start(start)
         if self.mode == "run" and self.events is not None:
             self.metrics.restore(self.events.path)
-        system, conversation, root_id = (
+        system, conversation, root_id, given = (
             self._open_task(user_task, images)
             if self.contract is None
             else self._open_contract(self.contract)
@@ -278,11 +279,12 @@ class Harness:
             root_task_id=root_id,
             original_task=user_task,
             operator_task=operator_task,
+            agents_md_files=given,
         )
 
     def _open_task(
         self, user_task: str, images: tuple[operator_input.ImageRef, ...] = ()
-    ) -> tuple[str, loop_conversation.Conversation, str | None]:
+    ) -> tuple[str, loop_conversation.Conversation, str | None, tuple[str, ...]]:
         """Open a worker's execution: the assembled system prompt, the task block, the root task.
 
         Args:
@@ -290,15 +292,15 @@ class Harness:
             images: The images the operator sent with the task.
 
         Returns:
-            The system prompt, the conversation holding the task block, and the root task's
-            id, None without a curator.
+            The system prompt, the conversation holding the task block, the root task's
+            id (None without a curator), and the AGENTS.md files the system prompt holds.
         """
         self.log("LOOP: LOAD_CONTEXT")
         self._prepare_rulings_file()
         repo = repo_context.load_repo_summary(self.chain.root, self.config.sandbox.hide_paths)
         if self.base_rules is not None:
             # The checkout is the reviewed head: its rules are evidence, the base's bind.
-            repo = dataclasses.replace(repo, agents_md=self.base_rules)
+            repo = dataclasses.replace(repo, agents_md=self.base_rules, agents_md_files=())
         system = prompt_blocks.build_system_prompt(
             config=self.config,
             repo=repo,
@@ -346,18 +348,19 @@ class Harness:
         conversation.notice(
             initial_user, origin=self.task_source, operator_words=(user_task,), images=loaded
         )
-        return system, conversation, root_id
+        return system, conversation, root_id, repo.agents_md_files
 
     def _open_contract(
         self, contract: kinds.ConversationContract
-    ) -> tuple[str, loop_conversation.Conversation, None]:
+    ) -> tuple[str, loop_conversation.Conversation, None, tuple[str, ...]]:
         """Open a bounded conversation: the contract's system prompt and opening, no task block.
 
         Args:
             contract: The contract.
 
         Returns:
-            The system prompt, the conversation holding the opening, and no root task.
+            The system prompt, the conversation holding the opening, no root task, and no
+            AGENTS.md.
         """
         self.dispatcher.allowed_tools = contract.allowed_tools
         self.log(
@@ -366,7 +369,7 @@ class Harness:
         )
         conversation = loop_conversation.Conversation()
         conversation.notice(contract.opening, origin="contract")
-        return contract.system, conversation, None
+        return contract.system, conversation, None, ()
 
     def _container_roots(self) -> tuple[str, str] | None:
         """Return the command and host roots when the commands run in a container, else None."""
@@ -528,6 +531,7 @@ class Harness:
         original_task: str,
         operator_task: str = "",
         resume_from: loop_snapshot.SessionSnapshot | None = None,
+        agents_md_files: tuple[str, ...] = (),
     ) -> loop_snapshot.SessionResult:
         """Drive the turns of one execution until a phase ends it.
 
@@ -543,6 +547,7 @@ class Harness:
             original_task: The task verbatim; the review panel grounds on it.
             operator_task: The operator's words before composition; "" when the same.
             resume_from: The snapshot a resumed execution restores; None for a fresh run.
+            agents_md_files: The AGENTS.md files a fresh run's system prompt holds.
 
         Returns:
             How the execution ended.
@@ -555,6 +560,7 @@ class Harness:
             tool_calls=tool_calls,
             root_task_id=root_task_id,
             system=system,
+            agents_md=agents_md.Given(dict.fromkeys(agents_md_files, agents_md.SYSTEM_PROMPT)),
         )
         loop_resume.seed_carryover(self, state, conversation, resume_from)
         if resume_from is None:
@@ -1261,9 +1267,22 @@ class Harness:
                 self._take(state, turn, ctx, guards.tool_error_ladder(turn, state, ctx))
             except tool_errors.OperatorCommandUnexecutableError as exc:
                 return self.unexecutable_abort(exc, turn=turn.number, state=state)
+            # The AGENTS.md files this call's touch gives ride after its bounded answer.
             turn.tool_results.append(
-                tool_effects.bounded_result(
-                    tu, content, served, attachment, result, self.compaction.tool_result_cap_bytes
+                agents_md.give(
+                    self,
+                    state,
+                    turn,
+                    tool_effects.bounded_result(
+                        tu,
+                        content,
+                        served,
+                        attachment,
+                        result,
+                        self.compaction.tool_result_cap_bytes,
+                    ),
+                    result,
+                    served if served is not None else content,
                 )
             )
             loop_resume.mark_turn(self, turn)

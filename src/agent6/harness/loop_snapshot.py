@@ -214,6 +214,8 @@ class SessionSnapshot(pydantic.BaseModel):
         parallel_groups_dispatched: The /parallel groups dispatched, run-lifetime because child
             ids embed the group number.
         pins: The operator's /pin texts, re-injected after every context restart.
+        agents_md: Each AGENTS.md the run was given, relative to the git root, and the id of
+            the tool result that carries it; "" for the system prompt.
         delivered_questions: The queued questions whose answers the model has read.
         head_sha: The chain tip at this turn, "" when git was unreadable; a fork cuts here and a
             resume checks it for divergence.
@@ -264,6 +266,7 @@ class SessionSnapshot(pydantic.BaseModel):
     standing_fruitless: int = 0
     parallel_groups_dispatched: int = 0
     pins: tuple[str, ...] = ()
+    agents_md: dict[str, str] = pydantic.Field(default_factory=dict)
     delivered_questions: tuple[str, ...] = ()
     head_sha: str = ""
     graph_version: int = 0

@@ -1,0 +1,326 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A path tool's first touch of a folder gives the run each AGENTS.md below its start folder."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import pathlib
+import subprocess
+import types
+from typing import Any
+from unittest import mock
+
+from agent6.app import execution_harness
+from agent6.config import model as config_model
+from agent6.harness import (
+    agents_md,
+    loop,
+    loop_conversation,
+    operator_bridge,
+    provider_call,
+    run_chain,
+)
+from agent6.harness.compaction import elision
+from agent6.harness.compaction import window as compaction_window
+from agent6.providers import provider_types
+from agent6.sessions import journal
+from agent6.tools import dispatch, results
+from agent6.viewmodel import transcript_text
+
+_API = "packages/api/AGENTS.md"
+_HEADING = "# AGENTS.md in packages/api/ (applies to packages/api/ and below)"
+_PACKAGES = "# AGENTS.md in packages/ (applies to packages/ and below)"
+_IDS = itertools.count()  # tool-use ids stay unique across a run and its resume
+
+
+def _layout(root: pathlib.Path) -> pathlib.Path:
+    """Write the nested layout: a root, a packages folder, and two packages with their own."""
+    repo = root / "repo"
+    for folder in ("packages/api/src", "packages/web"):
+        (repo / folder).mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("ROOT RULES\n", encoding="utf-8")
+    (repo / "packages/AGENTS.md").write_text("PACKAGES RULES\n", encoding="utf-8")
+    (repo / "packages/api/AGENTS.md").write_text("API RULES\n", encoding="utf-8")
+    (repo / "packages/web/AGENTS.md").write_text("WEB RULES\n", encoding="utf-8")
+    (repo / "packages/api/src/server.py").write_text("PORT = 8080\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    return repo
+
+
+def _resp(*calls: tuple[str, dict[str, Any]]) -> provider_types.ProviderResponse:
+    uses = tuple({"id": f"t{next(_IDS)}", "name": n, "input": a} for n, a in calls)
+    text = "" if calls else "done"
+    blocks = [{"type": "tool_use", **u} for u in uses] or [{"type": "text", "text": text}]
+    return provider_types.ProviderResponse(
+        text=text,
+        tool_uses=uses,
+        stop_reason="tool_use" if uses else "end_turn",
+        input_tokens=1,
+        output_tokens=1,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        raw={"content": blocks},
+    )
+
+
+class _Events:
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+        self.emitted: list[journal.Event] = []
+
+    def emit(self, event: journal.Event) -> None:
+        self.emitted.append(event)
+
+
+def _ask(
+    start: pathlib.Path,
+    session: pathlib.Path,
+    turns: list[list[tuple[str, dict[str, Any]]]],
+    *,
+    hide: tuple[str, ...] = (),
+    resume: bool = False,
+) -> tuple[mock.MagicMock, _Events]:
+    """Drive an ask session at `start` whose model makes one turn of calls per entry."""
+    session.mkdir(parents=True, exist_ok=True)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "none", "run_commands": "deny", "hide_paths": list(hide)}}
+    )
+    provider = mock.MagicMock()
+    provider.call.side_effect = [_resp(*calls) for calls in turns] + [_resp()]
+    events = _Events(session / "logs.jsonl")
+    wf = loop.Harness(
+        chain=run_chain.RunChain(start, ref=None, fallback_parent=None, per_turn=False),
+        config=cfg,
+        provider=provider,
+        dispatcher=dispatch.ToolDispatcher(
+            root=start, config=cfg, isolation="none", mode="ask", session_dir=session
+        ),
+        logger=lambda _m: None,
+        events=events,  # pyrefly: ignore[bad-argument-type]
+        resume_state_path=session / "loop_state.json",
+        bridge=operator_bridge.OperatorBridge(),
+        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+        mode="ask",
+        max_turns=10,
+        compaction=compaction_window.CompactionSettings(),
+    )
+    result = wf.resume() if resume else wf.run("look around")
+    assert result.reason == "answered", result
+    return provider, events
+
+
+def _results(provider: mock.MagicMock) -> dict[str, str]:
+    """Return each tool result's text, by tool-use id, as the last request sent it."""
+    out: dict[str, str] = {}
+    for message in provider.call.call_args_list[-1].kwargs["messages"]:
+        if message["role"] == "user" and isinstance(message["content"], list):
+            for block in message["content"]:
+                if block.get("type") == "tool_result":
+                    content = block["content"]
+                    out[block["tool_use_id"]] = (
+                        content if isinstance(content, str) else content[0]["text"]
+                    )
+    return out
+
+
+def _loaded(events: _Events) -> list[str]:
+    return [e.path for e in events.emitted if isinstance(e, journal.AgentsMdLoaded)]
+
+
+def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A read below the start folder carries each AGENTS.md on the way, once per run."""
+    repo = _layout(tmp_path)
+    provider, events = _ask(
+        repo,
+        tmp_path / "session",
+        [
+            [("read_file", {"path": "packages/api/src/server.py"})],
+            [("list_dir", {"path": "packages/api"}), ("list_dir", {"path": "packages/web"})],
+        ],
+    )
+
+    first, again, web = _results(provider).values()
+    answer, _, tail = first.partition("\n\n")
+    assert json.loads(answer)["content"] == "PORT = 8080\n"
+    assert tail == f"{_PACKAGES}\n\nPACKAGES RULES\n\n\n{_HEADING}\n\nAPI RULES\n"
+    assert "AGENTS.md in" not in again
+    assert web.endswith(
+        "# AGENTS.md in packages/web/ (applies to packages/web/ and below)\n\nWEB RULES\n"
+    )
+    assert _loaded(events) == [
+        "packages/AGENTS.md",
+        "packages/api/AGENTS.md",
+        "packages/web/AGENTS.md",
+    ]
+    system = provider.call.call_args_list[-1].kwargs["system"]
+    assert "ROOT RULES" in system and "API RULES" not in system
+
+
+def test_a_subfolder_start_gives_its_chain_then_loads_below_it(tmp_path: pathlib.Path) -> None:
+    """The start chain is in the system prompt; touches load only folders below the start."""
+    repo = _layout(tmp_path)
+    provider, events = _ask(
+        repo / "packages",
+        tmp_path / "session",
+        [[("outline", {"path": "api/src/server.py"})]],
+    )
+
+    system = provider.call.call_args_list[-1].kwargs["system"]
+    assert "ROOT RULES" in system and "PACKAGES RULES" in system
+    (only,) = _results(provider).values()
+    assert only.endswith(f"\n\n{_HEADING}\n\nAPI RULES\n")
+    assert _loaded(events) == ["packages/api/AGENTS.md"]
+
+
+def test_the_record_survives_a_resume(tmp_path: pathlib.Path) -> None:
+    """A resumed run is not given a file again while the result that carried it is in context."""
+    repo = _layout(tmp_path)
+    session = tmp_path / "session"
+    _ask(repo, session, [[("read_file", {"path": "packages/api/src/server.py"})]])
+
+    provider, events = _ask(
+        repo,
+        session,
+        [[("list_dir", {"path": "packages/api"}), ("list_dir", {"path": "packages/web"})]],
+        resume=True,
+    )
+
+    assert _loaded(events) == ["packages/web/AGENTS.md"]
+    assert sum(_HEADING in text for text in _results(provider).values()) == 1
+
+
+def test_hidden_and_escaping_files_are_never_read(tmp_path: pathlib.Path) -> None:
+    """A hidden AGENTS.md, a link out of the repository and a folder link out are skipped."""
+    repo = _layout(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "AGENTS.md").write_text("OUTSIDE RULES\n", encoding="utf-8")
+    (repo / "packages/web/AGENTS.md").unlink()
+    (repo / "packages/web/AGENTS.md").symlink_to(outside / "AGENTS.md")
+    (repo / "packages/out").symlink_to(outside)
+
+    provider, events = _ask(
+        repo,
+        tmp_path / "session",
+        [
+            [("read_file", {"path": "packages/api/src/server.py"})],
+            [("list_dir", {"path": "packages/web"}), ("list_dir", {"path": str(outside)})],
+        ],
+        hide=(str(repo / "packages/api/AGENTS.md"),),
+    )
+
+    assert _loaded(events) == ["packages/AGENTS.md"]
+    texts = "".join(_results(provider).values())
+    assert "API RULES" not in texts and "OUTSIDE RULES" not in texts
+
+
+def _harness_double(
+    repo: pathlib.Path, conversation: loop_conversation.Conversation, cleared: tuple[str, ...]
+) -> Any:
+    return types.SimpleNamespace(
+        base_rules=None,
+        contract=None,
+        chain=types.SimpleNamespace(root=repo),
+        config=config_model.Config(),
+        compaction=compaction_window.CompactionSettings(),
+        tool_turn=(conversation, None, 1),
+        compactor=types.SimpleNamespace(cleared=cleared, clearing=lambda _c: None),
+        emit=lambda _e: None,
+    )
+
+
+def _carried(repo: pathlib.Path, content: str, cleared: tuple[str, ...] = ()) -> list[str]:
+    """Return what an edit under packages/api gives when an earlier result `t1` held the file."""
+    conversation = loop_conversation.Conversation()
+    conversation.assistant([{"type": "tool_use", "id": "t1", "name": "list_dir", "input": {}}])
+    call = loop_conversation.ToolUse("t1", "list_dir", {})
+    conversation.results([loop_conversation.ToolResultItem("t1", content, call)])
+    given = {"AGENTS.md": agents_md.SYSTEM_PROMPT, "packages/AGENTS.md": "t1", _API: "t1"}
+    state: Any = types.SimpleNamespace(agents_md=agents_md.Given(given))
+    turn: Any = types.SimpleNamespace(tool_results=[])
+    patch = loop_conversation.ToolUse("t9", "apply_patch", {"patch": "..."})
+    edit = results.PatchResult(path="packages/api/src/server.py", bytes_written=1)
+    item = agents_md.give(
+        _harness_double(repo, conversation, cleared),
+        state,
+        turn,
+        loop_conversation.ToolResultItem("t9", "{}", patch),
+        edit,
+        "{}",
+    )
+    return [line for line in item.content.splitlines() if line.startswith("# AGENTS.md in")]
+
+
+def test_a_file_whose_carrier_was_compacted_is_given_again(tmp_path: pathlib.Path) -> None:
+    """Elision or endpoint clearing of the result that carried a file makes a touch re-add it."""
+    repo = _layout(tmp_path)
+    held = f"{{}}\n\n{_PACKAGES}\n\nP\n\n{_HEADING}\n\nA\n"
+
+    assert _carried(repo, held) == []
+    elided = elision.elision_placeholder("list_dir", {"path": "packages/api"})
+    assert _carried(repo, elided) == [_PACKAGES, _HEADING]
+    assert _carried(repo, held, cleared=("t1",)) == [_PACKAGES, _HEADING]
+
+
+def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> None:
+    """The cap bounds the whole result; a file that does not fit is named, never cut."""
+    call = loop_conversation.ToolUse("t1", "read_file", {"path": "a.py"})
+    small = json.dumps({"content": "x"})
+    loads = (agents_md.Load(_API, "A" * 1_000), agents_md.Load("packages/b/AGENTS.md", "B\n"))
+
+    item, whole = agents_md.append(
+        loop_conversation.ToolResultItem("t1", small, call), small, loads, cap=600
+    )
+
+    assert whole == (False, True)
+    assert item.content.startswith(small) and len(item.content.encode()) <= 600
+    assert f"{_HEADING}\n\nIts text (1,000 bytes) did not fit in this result." in item.content
+    assert item.content.endswith(
+        "# AGENTS.md in packages/b/ (applies to packages/b/ and below)\n\nB\n"
+    )
+
+    big = json.dumps({"content": "y" * 2_000})
+    capped = elision.cap_tool_result(big, tool_name="read_file", cap=600)
+    item, whole = agents_md.append(
+        loop_conversation.ToolResultItem("t1", capped, call), big, loads[:1], cap=600
+    )
+
+    assert whole == (False,) and len(item.content.encode()) <= 600
+    answer, _ = json.JSONDecoder().raw_decode(item.content)
+    assert answer["_tool_result_truncated"] and answer["head"].startswith('{"content": "yyy')
+
+
+def test_only_a_session_whose_prompt_holds_the_chain_loads_on_touch() -> None:
+    """A `/review` session and a contract conversation (panel reviewer, ranker) load none."""
+    worker: Any = types.SimpleNamespace(base_rules=None, contract=None)
+    review: Any = types.SimpleNamespace(base_rules="BASE RULES", contract=None)
+    contract: Any = types.SimpleNamespace(base_rules=None, contract=object())
+
+    assert agents_md.on_touch(worker)
+    assert not agents_md.on_touch(review) and not agents_md.on_touch(contract)
+
+
+def test_a_gist_reads_the_answer_without_the_appended_file() -> None:
+    """The distiller gets the file text, not a parse failure's raw payload."""
+    raw = json.dumps({"content": "PORT = 8080\n"}) + f"\n\n{_HEADING}\n\nAPI RULES\n"
+
+    assert elision.read_file_text_from_result(raw) == "PORT = 8080\n"
+
+
+def test_the_operator_sees_each_load() -> None:
+    """Every front-end's marker and a headless run's log name the file."""
+    loaded = journal.AgentsMdLoaded(path=_API, size_bytes=10, whole=True).model_dump()
+    named = journal.AgentsMdLoaded(path=_API, size_bytes=70_000, whole=False).model_dump()
+    lines: list[str] = []
+
+    execution_harness.headless_marker({"type": "agents_md.loaded", **loaded}, log=lines.append)
+
+    assert lines == [f"[agent6] loading {_API}"]
+    assert transcript_text.MARKER_BODIES["agents_md.loaded"](named) == (
+        f"WARNING: {_API} (70,000 bytes) did not fit in the tool result;"
+        " the model got its path and size, not its text"
+    )

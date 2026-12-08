@@ -349,8 +349,28 @@ def jail_degraded_body(event: dict[str, Any]) -> str:
     return f"sandbox degraded: {detail}" if detail else "sandbox degraded"
 
 
+def agents_md_loaded_body(event: dict[str, Any]) -> str:
+    """Return the line for an AGENTS.md a path tool's touch gave the run.
+
+    Args:
+        event: The `agents_md.loaded` event.
+
+    Returns:
+        The file loaded; for one that did not fit, that the model got its path and size only.
+    """
+    path = terminal.printable_name(str(event.get("path", "")))
+    if event.get("whole", True):
+        return f"loading {path}"
+    size = int(event.get("size_bytes", 0) or 0)
+    return (
+        f"WARNING: {path} ({size:,} bytes) did not fit in the tool result;"
+        " the model got its path and size, not its text"
+    )
+
+
 # Events that render as a marker between turns; a builder returning None renders nothing.
 MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
+    "agents_md.loaded": agents_md_loaded_body,
     "skills.warning": lambda event: f"skills: WARNING: {event.get('warning', '')}",
     "review.start": review.rules_notice,
     "mcp.server_unavailable": mcp_unavailable_body,

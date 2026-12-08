@@ -165,7 +165,7 @@ def elision_gist_placeholder(described: str, gist: str) -> str:
 def read_file_text_from_result(raw: str) -> str:
     """Return the file text inside a serialized read_file tool_result.
 
-    The distiller sees file text, not JSON escapes.
+    The distiller sees file text, not JSON escapes, nor an AGENTS.md appended after the JSON.
 
     Args:
         raw: The serialized result.
@@ -175,7 +175,7 @@ def read_file_text_from_result(raw: str) -> str:
         result, else the raw payload.
     """
     try:
-        data = json.loads(raw)
+        data, _ = json.JSONDecoder().raw_decode(raw)
     except (ValueError, TypeError):
         return raw
     if isinstance(data, dict):

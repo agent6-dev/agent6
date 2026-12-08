@@ -680,6 +680,8 @@ class RepoSummary:
             few KB; "" outside git.
         is_git: The root is a repository; `agent6 ask` runs anywhere, and the prompt
             names the situation instead of a fake repo header.
+        agents_md_files: The AGENTS.md files `agents_md` holds, relative to the git root,
+            root first.
     """
 
     root: pathlib.Path
@@ -691,6 +693,7 @@ class RepoSummary:
     recent_log: str
     repo_map: str = ""
     is_git: bool = True
+    agents_md_files: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

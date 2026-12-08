@@ -66,6 +66,20 @@ class AccountReading(pydantic.BaseModel):
     )
 
 
+class AgentsMdLoaded(Event):
+    """A path tool's touch gave the run an AGENTS.md from below its start folder."""
+
+    TYPE: ClassVar[str] = "agents_md.loaded"
+    path: str = pydantic.Field(description="The AGENTS.md, relative to the git root.")
+    size_bytes: int = pydantic.Field(description="Its size in bytes of UTF-8.")
+    whole: bool = pydantic.Field(
+        description=(
+            "Whether its text rode the tool result; false when it did not fit under the"
+            " tool-result cap and only its path and size did."
+        )
+    )
+
+
 class ApprovalAnswer(Event):
     """The operator answered an approval request."""
 
@@ -2130,6 +2144,7 @@ class WorktreeSetup(Event):
 
 
 EVENT_TYPES: dict[str, type[Event]] = {
+    "agents_md.loaded": AgentsMdLoaded,
     "approval.answer": ApprovalAnswer,
     "approval.prompt": ApprovalPrompt,
     "btw.answered": BtwAnswered,

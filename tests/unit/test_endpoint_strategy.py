@@ -360,7 +360,7 @@ def test_restored_signed_summary_does_not_change_the_task_author(
         task_source=source,
         resume_state_path=snap,
     )
-    system, conv, _ = wf._open_task(original)
+    system, conv, _, _ = wf._open_task(original)
     state = loop_state.LoopState(original, 0, system=system, operator_task=words)
     ctx = wf.compaction_context(conv, state, [])
     assert driver.Endpoint().summarize_and_restart(ctx)

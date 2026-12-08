@@ -141,8 +141,8 @@ The loop-owned conversation: typed messages over the provider wire.
 **Conversation** &mdash; The history as frozen messages plus the rolling cache-mark pair.
 
 - **Written by:** harness/loop
-- **Read by:** app/fork, harness/{loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
-- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (58 test files exercise it)
+- **Read by:** app/fork, harness/{agents_md, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
+- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (59 test files exercise it)
 
 ## SessionManifest
 
@@ -198,6 +198,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `standing_fruitless` | `int` | `0` |
 | `parallel_groups_dispatched` | `int` | `0` |
 | `pins` | `tuple[str, ...]` | `()` |
+| `agents_md` | `dict[str, str]` | `factory` |
 | `delivered_questions` | `tuple[str, ...]` | `()` |
 | `head_sha` | `str` | `''` |
 | `graph_version` | `int` | `0` |
@@ -220,8 +221,8 @@ Typed tool-handler results.
 Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListDirResult`, `OutlineResult`, `DefinitionsResult`, `ReferencesResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
 
 - **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, nav_tools, sessions, skill_tools}
-- **Read by:** app/review/actions, harness/{guards, memory_touch, metric_sampler, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
-- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (43 test files exercise it)
+- **Read by:** app/review/actions, harness/{agents_md, guards, memory_touch, metric_sampler, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
+- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (44 test files exercise it)
 
 ## Event union
 

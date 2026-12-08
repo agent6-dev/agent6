@@ -36,13 +36,14 @@ if TYPE_CHECKING:
 
 
 def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> None:
-    """Print warnings and child activity through the run's text log.
+    """Print warnings, AGENTS.md loads and child activity through the run's text log.
 
     Args:
         event: One journal event.
         log: The run's text logger.
     """
     if event.get("type") in (
+        "agents_md.loaded",
         "jail.degraded",
         "pack.quarantined",
         "parallel.child_activity",
