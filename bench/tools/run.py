@@ -45,6 +45,56 @@ TASKS = {
         "Which agent6 command runs a machine bundle's mock tests offline? Reply only with the command, without the bundle path.",
         "agent6 machine test",
     ),
+    "docs-budget-exit": Task(
+        "eval",
+        "In agent6, with which exit code does a run end when it hits a budget cap? Reply with just the number.",
+        "3",
+    ),
+    "docs-idle": Task(
+        "eval",
+        "In agent6, how many seconds is the default idle_compact_s for a provider with the anthropic backend? Reply with just the number.",
+        "240",
+    ),
+    "docs-keep-chars": Task(
+        "eval",
+        "In agent6, what is the default value of the compaction setting keep_recent_chars? Reply with just the number.",
+        "80000",
+    ),
+    "docs-panel-fraction": Task(
+        "eval",
+        "In agent6, below which remaining-budget fraction is the review panel skipped by default? Reply with just the number.",
+        "0.25",
+    ),
+    "docs-retries": Task(
+        "eval",
+        "With no config overrides, how many red finish certifications does the harness return to the model before accepting a red finish? Reply with just the number.",
+        "2",
+    ),
+    "docs-reviewer-minutes": Task(
+        "eval",
+        "In agent6, after how many minutes is a reviewer that is still running stopped? Reply with just the number.",
+        "30",
+    ),
+    "docs-reviewer-turns": Task(
+        "eval",
+        "In agent6, how many turns may one reviewer take by default? Reply with just the number.",
+        "20",
+    ),
+    "docs-root-env": Task(
+        "eval",
+        "In agent6, which environment variable permits running as root? Reply with just its name.",
+        "AGENT6_ALLOW_ROOT",
+    ),
+    "docs-settled": Task(
+        "eval",
+        "In agent6 with default settings, after how many consecutive turns with no edit and an unchanged tree does a plain run end as settled once its checks are green? Reply with just the number.",
+        "12",
+    ),
+    "docs-snapshots": Task(
+        "eval",
+        "In agent6, how many blackboard snapshots are kept per machine instance by default? Reply with just the number.",
+        "5",
+    ),
     "plan-cap": Task(
         "eval",
         "Which agent6 run flag caps ChatGPT subscription plan usage in percentage points? Reply only with the flag name.",
