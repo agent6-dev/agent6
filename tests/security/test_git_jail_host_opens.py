@@ -12,7 +12,9 @@ no jail reaches at either level.
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
+import subprocess
 import tempfile
 import threading
 import time
@@ -22,6 +24,7 @@ from typing import Any
 import pytest
 
 from agent6 import errors, installs, paths
+from agent6.tools import git_jail
 from agent6.ui.cli import machine_install
 from agent6.ui.cli import skills_cmds as cli_skills_cmds
 from agent6.vcs import review
@@ -525,3 +528,40 @@ def test_the_shallow_file_is_read_only_inside_the_jail(
 
     assert planted == ["1"], "the swap never ran: the rig pins nothing"
     assert "not a list of object ids" not in said, "the host read a file outside"
+
+
+def test_the_worktree_entry_lookup_takes_no_fifo_and_no_link(tmp_path: pathlib.Path) -> None:
+    """The open of a linked worktree's git jail read each `worktrees/*/gitdir` by name.
+
+    Commands of the main checkout can write those files where it has a record of its own: a
+    FIFO there hung the open, a link there was followed out of the git dir, and a NUL in the
+    path one names raised out of the lookup.
+    """
+    repo, worktree = tmp_path / "main", (tmp_path / "wt").resolve()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "side", str(worktree)], check=True)
+    entries = repo / ".git" / "worktrees"
+    (entries / "fifo").mkdir()
+    os.mkfifo(entries / "fifo" / "gitdir")
+    outside = tmp_path / "outside"
+    outside.write_text(f"{worktree / '.git'}\n", encoding="utf-8")
+    (entries / "link").mkdir()
+    (entries / "link" / "gitdir").symlink_to(outside)
+    (entries / "nul").mkdir()
+    (entries / "nul" / "gitdir").write_bytes(b"/x/\0y/.git\n")
+
+    found: list[pathlib.Path] = []
+    reader = threading.Thread(
+        target=lambda: found.append(git_jail.worktree_entry(worktree, repo / ".git")), daemon=True
+    )
+    reader.start()
+    reader.join(10)
+    hung = reader.is_alive()
+    if hung:
+        # A writer lets the blocked open return, so the thread ends.
+        os.close(os.open(entries / "fifo" / "gitdir", os.O_WRONLY | os.O_NONBLOCK))
+        reader.join(10)
+    assert not hung
+    assert found == [entries / "wt"]

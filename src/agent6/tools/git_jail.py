@@ -21,7 +21,7 @@ import tempfile
 import threading
 from collections.abc import Callable, Sequence
 
-from agent6 import kinds, paths
+from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_spawn
 from agent6.tools import policy
@@ -352,11 +352,17 @@ def for_checkout(
     return GitJail(jailed, folder)
 
 
+# A `gitdir` file holds one path: PATH_MAX and its newline.
+_GITDIR_LIMIT = 4097
+
+
 def worktree_entry(checkout: pathlib.Path, git_dir: pathlib.Path) -> pathlib.Path:
     """Return the entry of a repository git dir that git keeps for one linked worktree.
 
     Found from the git dir's own `worktrees/*/gitdir` files, which commands in the worktree
-    cannot write, never from the worktree's `.git` pointer, which they can.
+    cannot write, never from the worktree's `.git` pointer, which they can. Commands of the
+    main checkout can write those files where it has a record of its own: each is read through
+    `path_safety`, which follows no link, takes a regular file only and stops at one path.
 
     Args:
         checkout: The linked worktree.
@@ -371,12 +377,21 @@ def worktree_entry(checkout: pathlib.Path, git_dir: pathlib.Path) -> pathlib.Pat
     """
     here = checkout.resolve()
     found: list[pathlib.Path] = []
-    for entry in sorted((git_dir / "worktrees").glob("*")):
+    names: list[str] = []
+    try:
+        listed = path_safety.list_contained(path_safety.contain(git_dir, "worktrees"))
+        names = sorted(entry.name for entry in listed)
+    except (OSError, path_safety.ContainmentError):
+        pass  # no `worktrees` folder to list: no entry is found, and the refusal below says so
+    for name in names:
+        entry = git_dir / "worktrees" / name
         try:
-            named = entry / (entry / "gitdir").read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError):
-            continue
-        if named.name == ".git" and named.parent.resolve() == here:
+            gitdir = path_safety.contain(git_dir, pathlib.Path("worktrees", name, "gitdir"))
+            named = entry / path_safety.read_contained(gitdir, limit_chars=_GITDIR_LIMIT).strip()
+            mine = named.name == ".git" and named.parent.resolve() == here
+        except (OSError, ValueError, path_safety.ContainmentError):
+            continue  # unreadable, not text, or a NUL in the path it names: not this checkout's
+        if mine:
             found.append(entry)
     if len(found) == 1:
         return found[0]
