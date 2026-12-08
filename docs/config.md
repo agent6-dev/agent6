@@ -621,7 +621,7 @@ Discovery skips a skill that breaks this rule with a warning.
 | Field | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch for skills: `false` means no skill index in the prompt, no `use_skill` tool, and no slash commands. |
-| `extra_dirs` | `[]` | Additional directories scanned for skills, before the installed skills dir; a skill of the same name in an earlier dir wins. |
+| `extra_dirs` | `[]` | Additional directories scanned for skills, before the installed skills dir; a skill of the same name in an earlier dir wins. Each is absolute or starts with `~`. |
 | `state` | `{}` | per-skill state by name; layers merged key by key; written by `agent6 skills enable [--repo]` or `agent6 skills disable [--repo]`<ul><li><code>enabled</code>: Index skill and load on request</li><li><code>disabled</code>: Exclude skill from the run</li><li><code>always</code>: Include full skill in system prompt</li></ul> |
 
 When a skill must apply, use `always`, `/name`, or `--skill`.

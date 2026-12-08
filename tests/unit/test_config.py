@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 from typing import get_args
 
 import pydantic
@@ -247,6 +248,20 @@ def test_extra_read_paths_rejects_relative(tmp_path: pathlib.Path) -> None:
     )
     with pytest.raises(validation.ConfigError, match=r"extra_read_paths"):
         config_model.load_config(_write(tmp_path, body))
+
+
+def test_skills_extra_dirs_refuses_a_relative_entry(tmp_path: pathlib.Path) -> None:
+    """A relative entry resolved against the folder agent6 started in: skills varied by folder."""
+    body = f'{_VALID_TOML}\n[skills]\nextra_dirs = ["/opt/skills", "~/skills", "~"]\n'
+    cfg = config_model.load_config(_write(tmp_path, body))
+    assert cfg.skills.extra_dirs == ("/opt/skills", "~/skills", "~")
+    for bad in ("skills", "./skills", "../skills"):
+        body = f'{_VALID_TOML}\n[skills]\nextra_dirs = ["{bad}"]\n'
+        with pytest.raises(
+            validation.ConfigError,
+            match=rf"skills\.extra_dirs must be absolute or start with ~: '{re.escape(bad)}'",
+        ):
+            config_model.load_config(_write(tmp_path, body))
 
 
 def test_extra_write_paths_accepts_absolute_rejects_relative_and_traversal(

@@ -40,9 +40,29 @@ class SkillsConfig(pydantic.BaseModel):
         default=(),
         description=(
             "Additional directories scanned for skills, before the installed skills dir; a skill "
-            "of the same name in an earlier dir wins."
+            "of the same name in an earlier dir wins. Each is absolute or starts with `~`."
         ),
     )
+
+    @pydantic.field_validator("extra_dirs")
+    @classmethod
+    def _check_extra_dirs(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse a relative path: it would resolve against whatever folder agent6 started in.
+
+        Args:
+            v: The configured folders.
+
+        Returns:
+            The folders unchanged.
+
+        Raises:
+            ValueError: A folder is relative.
+        """
+        for p in v:
+            if not p.startswith(("/", "~")):
+                raise ValueError(f"skills.extra_dirs must be absolute or start with ~: {p!r}")
+        return v
+
     # One value per skill, so contradictory states are unrepresentable.
     state: dict[str, Literal["enabled", "disabled", "always"]] = pydantic.Field(
         json_schema_extra={
