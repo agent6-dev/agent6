@@ -133,3 +133,29 @@ fn a_file_larger_than_the_address_space_is_staged_as_a_stream() {
     assert_eq!(git(dir, &["rev-parse", &format!("{tree}:big.bin")]), blob);
     assert_eq!(git(dir, &["cat-file", "-s", blob.trim()]), format!("{}\n", 6u64 << 30));
 }
+
+/// A TERM while staging holds `index.lock`: gitoxide's handler removes the lock, then the
+/// helper ends by the signal, as git does.
+#[test]
+fn a_term_while_staging_leaves_no_lock() {
+    let s = Scratch::new("term");
+    let dir = s.path();
+    repo_with(dir, &[("a.txt", "a\n")]);
+    // Hashing a large file keeps the lock held long enough to signal.
+    std::fs::File::create(dir.join("big.bin")).unwrap().set_len(1 << 30).unwrap();
+    let input = request(Some(dir), json!([{"op": "add_to_index"}, {"op": "commit_index", "message": b64("staged")}]));
+    let mut child = start(&[], input.to_string().as_bytes(), &[]);
+    let lock = dir.join(".git/index.lock");
+    let begun = Instant::now();
+    while !lock.exists() {
+        assert!(child.try_wait().unwrap().is_none(), "the helper ended before it took the lock");
+        assert!(begun.elapsed() < Duration::from_secs(60), "the helper never took the lock");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let sent = std::process::Command::new("/usr/bin/kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success());
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(15), "{status:?}");
+    assert!(!lock.exists(), "index.lock is left behind");
+    assert_eq!(git(dir, &["log", "--format=%s"]), "first\n");
+}

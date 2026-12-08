@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.23.1"
-gix = { version = "=0.91.0", default-features = false, features = ["attributes", "blame", "blob-diff", "dirwalk", "excludes", "index", "max-performance", "merge", "parallel", "revision", "sha1", "sha256", "status", "worktree-mutation", "zlib-sirocco"] }
+gix = { version = "=0.91.0", default-features = false, features = ["attributes", "blame", "blob-diff", "dirwalk", "excludes", "index", "interrupt", "max-performance", "merge", "parallel", "revision", "sha1", "sha256", "status", "worktree-mutation", "zlib-sirocco"] }
 # The same gix-pack gix uses, with pack writing: a local fetch writes its objects as one pack.
 gix-pack = { version = "=0.78.0", default-features = false, features = ["generate", "streaming-input"] }
 libc = "0.2.191"

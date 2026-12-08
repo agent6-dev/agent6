@@ -50,6 +50,9 @@ fn main() -> ExitCode {
         eprintln!("agent6-gitoxide takes no arguments: it reads one JSON request on stdin and writes one JSON reply on stdout");
         return ExitCode::from(2);
     }
+    // On TERM, INT or QUIT, gitoxide removes the lock files this process holds, then the
+    // signal ends the process as it would have.
+    gix::tempfile::signal::setup(gix::tempfile::signal::handler::Mode::DeleteTempfilesOnTerminationAndRestoreDefaultBehaviour);
     let mut input = Vec::new();
     let reply = match std::io::stdin().lock().read_to_end(&mut input) {
         Ok(_) => answer(&input),
