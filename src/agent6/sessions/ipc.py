@@ -216,11 +216,12 @@ def clear_pending_answers(
 ) -> None:
     """Drop the bridge state an execution inherits, at its start; best-effort.
 
-    The `*.answer` files, the steer answer and marker (a phantom prompt no front-end
-    answers), and the stop and compact markers (an instant re-stop) go; only files older
-    than the start, less `TIMESTAMP_SLACK_S`: one written since belongs to the execution
-    that is starting. The answer to a question still pending in the journal stays: the new
-    execution delivers it. `keep_steer` preserves an unread instruction, not a control verb.
+    The `*.answer` files, the question drafts, the steer answer and marker (a phantom prompt
+    no front-end answers), and the stop and compact markers (an instant re-stop) go; only files
+    older than the start, less `TIMESTAMP_SLACK_S`: one written since belongs to the execution
+    that is starting. The answer and the draft of a question still pending in the journal stay:
+    the new execution delivers the answer. `keep_steer` preserves an unread instruction, not a
+    control verb.
     Front-end claims need no sweep: `frontend_is_live` prunes dead
     ones, and a live watcher's must survive so its modals stay wired up.
 
@@ -249,7 +250,7 @@ def clear_pending_answers(
     answers = (
         f
         for d in answer_dirs
-        for f in d.glob("*.answer")
+        for f in (*d.glob("*.answer"), *d.glob(f"*{_DRAFT_SUFFIX}"))
         if not (d.name == QUESTION_DIR_NAME and f.stem in keep_questions)
     )
     for path in (*answers, *(session_dir / name for name in markers)):
@@ -456,14 +457,18 @@ def clear_answer(session_dir: pathlib.Path, prompt_id: str) -> None:
 
 
 def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
-    """Drop a pre-existing answer to a question, as `clear_answer` does for a prompt.
+    """Drop a question's answer and draft, as `clear_answer` does for a prompt.
+
+    The harness calls it before a prompt is journaled and once the set is closed.
 
     Args:
         session_dir: The session directory.
         question_id: The question id.
     """
-    with contextlib.suppress(OSError):
-        _answer_path(questions_dir(session_dir), question_id).unlink(missing_ok=True)
+    directory = questions_dir(session_dir)
+    for path in (_answer_path(directory, question_id), _draft_path(directory, question_id)):
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
 
 
 # One marker per scope: a standing answer grants what its prompt said and no more. The command
@@ -794,6 +799,8 @@ def write_question_answers(
 ) -> bool:
     """Write the operator's answers to a question prompt, from a front-end.
 
+    This is Send: the set's draft goes whether this answer stands or another surface's does.
+
     Args:
         session_dir: The session directory.
         question_id: The question id.
@@ -805,16 +812,17 @@ def write_question_answers(
     Raises:
         ValueError: The question id is not a plain file name.
     """
-    return _publish_answer(
-        _answer_path(questions_dir(session_dir), question_id), json.dumps(list(answers))
-    )
+    directory = questions_dir(session_dir)
+    published = _publish_answer(_answer_path(directory, question_id), json.dumps(list(answers)))
+    _draft_path(directory, question_id).unlink(missing_ok=True)
+    return published
 
 
 def write_question_unanswered(session_dir: pathlib.Path, question_id: str, note: str) -> bool:
     """Write that nobody will answer a question prompt, from the session that dispatched the asker.
 
     A parent puts its child's question to its own operator; this is the outcome it hands
-    down when that operator gave none.
+    down when that operator gave none. The set's draft goes with it.
 
     Args:
         session_dir: The asking session's directory.
@@ -827,9 +835,12 @@ def write_question_unanswered(session_dir: pathlib.Path, question_id: str, note:
     Raises:
         ValueError: The question id is not a plain file name.
     """
-    return _publish_answer(
-        _answer_path(questions_dir(session_dir), question_id), json.dumps({_UNANSWERED: note})
+    directory = questions_dir(session_dir)
+    published = _publish_answer(
+        _answer_path(directory, question_id), json.dumps({_UNANSWERED: note})
     )
+    _draft_path(directory, question_id).unlink(missing_ok=True)
+    return published
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -901,6 +912,88 @@ def question_answers_written(session_dir: pathlib.Path, question_id: str) -> boo
         True when the answer file exists.
     """
     return _answer_path(session_dir / QUESTION_DIR_NAME, question_id).exists()
+
+
+_DRAFT_SUFFIX = ".draft"
+
+
+def _draft_path(directory: pathlib.Path, question_id: str) -> pathlib.Path:
+    """Return the contained `<id>.draft` path.
+
+    Args:
+        directory: The questions dir.
+        question_id: The question id.
+
+    Returns:
+        The path.
+
+    Raises:
+        ValueError: The id is not a plain file name.
+    """
+    return _contained(
+        directory, f"{question_id}{_DRAFT_SUFFIX}", untrusted=question_id, what="answer id"
+    )
+
+
+def write_question_draft(session_dir: pathlib.Path, question_id: str, draft: Sequence[str]) -> None:
+    """Save the operator's unsent answers to a question set, from a front-end.
+
+    A draft is the operator's unsent text and never an answer: nothing the run reads opens
+    it, and only Send (`write_question_answers`) turns it into one. The file is replaced
+    whole, mode 0600 as the answer file is; the last writer wins. A draft whose every entry
+    is empty is removed instead.
+
+    Args:
+        session_dir: The session directory.
+        question_id: The question id.
+        draft: One entry per question of the set, in order; "" for one not drafted.
+
+    Raises:
+        ValueError: The question id is not a plain file name.
+    """
+    target = _draft_path(questions_dir(session_dir), question_id)
+    if all(entry == "" for entry in draft):
+        target.unlink(missing_ok=True)
+        return
+    portable.atomic_write(target, json.dumps(list(draft)), mode=0o600)
+
+
+def read_question_draft(
+    session_dir: pathlib.Path, question_id: str, count: int
+) -> tuple[str, ...] | None:
+    """Return the operator's unsent answers to a question set, for a front-end to show.
+
+    A draft is the operator's unsent text and never an answer: no harness reader calls
+    this. A draft beside an answer outlived its Send, so it is removed here.
+
+    Args:
+        session_dir: The session directory.
+        question_id: The question id.
+        count: The number of questions in the set.
+
+    Returns:
+        One entry per question; None without a draft, or for a file that is not a JSON list
+        of `count` strings.
+
+    Raises:
+        ValueError: The question id is not a plain file name.
+    """
+    directory = session_dir / QUESTION_DIR_NAME
+    target = _draft_path(directory, question_id)
+    if _answer_path(directory, question_id).exists():
+        with contextlib.suppress(OSError):
+            target.unlink(missing_ok=True)
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, list):
+        return None
+    entries = cast("list[object]", data)
+    if len(entries) != count or not all(isinstance(entry, str) for entry in entries):
+        return None
+    return tuple(cast("list[str]", entries))
 
 
 def read_question_reply(

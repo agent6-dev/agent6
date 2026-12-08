@@ -397,6 +397,50 @@ def test_an_unanswered_question_carries_the_state_in_its_result(tmp_path: pathli
     assert not hasattr(operator_prompts, "UNANSWERED_NOTE")
 
 
+def test_a_closed_set_takes_its_draft_with_it(tmp_path: pathlib.Path) -> None:
+    """A set that closes unanswered (away mode deny) drops the draft an operator left on it."""
+    session_dir = tmp_path / "s"
+    events = _sink(session_dir)
+
+    def _away_deny(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
+        ipc.write_question_draft(session_dir, request.id, ["half typed"])
+        return operator_prompts.QuestionAnswer(
+            ("",), "away-deny", status="unanswered", note="away mode deny"
+        )
+
+    prompts = _prompts(session_dir, events, questioner=_away_deny)
+    assert prompts.ask((schema.UserQuestion(question="which?"),)).status == "unanswered"
+    assert ipc.read_question_draft(session_dir, "question-1", 1) is None
+    assert not (session_dir / "questions" / "question-1.draft").exists()
+
+
+def test_the_run_reads_no_draft_as_an_answer(tmp_path: pathlib.Path) -> None:
+    """A draft is never an answer: a waiting set still waits, a queued one stays pending.
+
+    The questioner here reads the answer bridge as a run's front-end questioner does.
+    """
+    session_dir = tmp_path / "s"
+    events = _sink(session_dir)
+    waited: list[ipc.QuestionReply | None] = []
+
+    def _bridge(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
+        ipc.write_question_draft(session_dir, request.id, ["drafted"])
+        waited.append(ipc.read_question_reply(session_dir, request.id, timeout_s=0.3, poll_s=0.05))
+        return operator_prompts.QuestionAnswer(
+            ("",), "await-frontend", status="unanswered", note="the wait was stopped"
+        )
+
+    prompts = _prompts(session_dir, events, questioner=_bridge)
+    question = (schema.UserQuestion(question="which?"),)
+    assert prompts.ask(question).answers == ("",)
+    assert waited == [None]
+    queued = prompts.ask(question, wait=False)
+    ipc.write_question_draft(session_dir, queued.id, ["drafted"])
+    assert prompts.collect_answers() == ()
+    assert [p.id for p in prompts.pending()] == [queued.id]
+    assert "drafted" not in (session_dir / "logs.jsonl").read_text(encoding="utf-8")
+
+
 def test_undelivered_answers_come_first_and_are_not_journaled_again(
     tmp_path: pathlib.Path,
 ) -> None:

@@ -15,8 +15,10 @@ from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
+from agent6.sessions import ipc
 from agent6.ui.cli import entry
 from agent6.viewmodel import listing
+from agent6.viewmodel.session import state as session_state
 
 _CONFIG = """
 [sandbox]
@@ -167,3 +169,54 @@ def test_a_queued_question_is_answered_on_disk_and_delivered_once_across_resumes
     events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert len([e for e in events if e["type"] == "question.answer"]) == 1
     assert "QUESTIONS PENDING" not in again
+
+
+_DRAFT = "draft-text-never-sent"
+
+
+def _resume_past_a_queued_question(
+    root: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    draft: bool,
+) -> tuple[str, str, list[str]]:
+    """Run to a queued question, maybe leave a draft on it, resume; return what the run saw.
+
+    Returns:
+        The resumed model call's messages (what a saved transcript holds), the journal, and the
+        journal's event types in order.
+    """
+    repo = _setup(root, monkeypatch)
+    session_id = "queued-DRAFT1"
+    session_dir = paths.state_dir(repo) / "sessions" / "runs" / session_id
+    first = _Scripted([_ask_queued(), _finish()])
+    monkeypatch.setattr(role_providers, "build_role_provider", _use(first))
+    assert entry.cli_main(["run", "--session-id", session_id, "task"]) == 0
+    if draft:
+        ipc.write_question_draft(session_dir, "question-1", [_DRAFT])
+    assert listing.finished_needs_new_work(session_dir)  # a draft is no new work
+    second = _Scripted([_finish()])
+    monkeypatch.setattr(role_providers, "build_role_provider", _use(second))
+    assert entry.cli_main(["resume", session_id, "--steer", "carry on"]) == 0
+    assert [q.id for q in session_state.pending_questions(session_dir)] == ["question-1"]
+    capsys.readouterr()
+    journal = (session_dir / "logs.jsonl").read_text(encoding="utf-8")
+    kinds = [json.loads(line)["type"] for line in journal.splitlines()]
+    return _dump(second.seen).replace(str(root), "ROOT"), journal, kinds
+
+
+def test_a_draft_reaches_neither_the_model_nor_the_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A queued set with a draft stays pending, and the run sees what it sees without one."""
+    seen_plain, _, kinds_plain = _resume_past_a_queued_question(
+        tmp_path / "plain", monkeypatch, capsys, draft=False
+    )
+    seen, journal, kinds = _resume_past_a_queued_question(
+        tmp_path / "drafted", monkeypatch, capsys, draft=True
+    )
+    assert seen.replace("drafted", "plain") == seen_plain.replace("drafted", "plain")
+    assert kinds == kinds_plain
+    assert "QUESTIONS PENDING" in seen
+    assert _DRAFT not in seen and _DRAFT not in journal

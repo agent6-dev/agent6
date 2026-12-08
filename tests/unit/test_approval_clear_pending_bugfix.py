@@ -126,6 +126,23 @@ def test_clear_pending_keeps_a_queued_questions_answer(tmp_path: pathlib.Path) -
     assert not ipc.answer_written(session_dir, "approval-1")
 
 
+def test_clear_pending_keeps_only_a_pending_questions_draft(tmp_path: pathlib.Path) -> None:
+    """A resume's sweep keeps the draft of a set the journal holds pending and drops the rest."""
+    session_dir = tmp_path / "run"
+    session_dir.mkdir()
+    ipc.write_question_draft(session_dir, "question-1", ["kept"])
+    ipc.write_question_draft(session_dir, "question-2", ["stale"])
+
+    ipc.clear_pending_answers(
+        session_dir, started_at=time.time() + 60, keep_questions=("question-1",)
+    )
+
+    assert ipc.read_question_draft(session_dir, "question-1", 1) == ("kept",)
+    assert ipc.read_question_draft(session_dir, "question-2", 1) is None
+    ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    assert ipc.read_question_draft(session_dir, "question-1", 1) is None
+
+
 def test_failed_setup_keeps_an_unread_instruction(tmp_path: pathlib.Path) -> None:
     assert ipc.submit_steer(tmp_path, "update the docs")
 

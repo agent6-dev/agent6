@@ -431,6 +431,9 @@ class OperatorPrompts:
                 unseen=answer.status == "unanswered",
             )
         )
+        if self._session_dir is not None:
+            # The set is closed, answered or not: an operator's draft for it goes.
+            ipc.clear_question_answers(self._session_dir, request.id)
         return dataclasses.replace(answer, answers=answers, id=request.id)
 
     def _open(self, request: QuestionRequest) -> None:
