@@ -87,6 +87,8 @@ def test_config_write_notices_name_a_shadowing_layer(
                 modal.action_save()
             elif operation == "unset":
                 screen.action_reset()
+                await pilot.pause()
+                await pilot.press("y")
             elif operation == "add_entry":
                 screen.action_add_provider()
                 await pilot.pause()

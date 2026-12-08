@@ -880,7 +880,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         )
 
     def action_reset(self) -> None:
-        """Unset the selected setting."""
+        """Unset the selected setting, after a confirm."""
         setting = self._current_setting()
         if setting is None:
             self.notify("Select a setting first.", severity="warning")
@@ -888,7 +888,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self._unset(setting)
 
     def _unset(self, setting: config_view.ConfigSetting) -> None:
-        """Remove the setting from the layer that set it, and say so.
+        """Confirm, then remove the setting from the layer that set it, and say so.
 
         A leaf from a preset or a `--config` file is modified but outside the two
         files an unset writes.
@@ -899,19 +899,40 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         if not setting.modified:
             self.notify(f"{setting.key} is already at its default.")
             return
-        if self._selected_preset:
-            self._unset_in_preset(setting)
-            return
-        if setting.source_key != setting.key:
+        preset = self._selected_preset
+        if not preset and setting.source_key != setting.key:
             self.notify(f"{setting.key} is not set; its value comes from {setting.source_label}.")
             return
-        if setting.source not in ("global", "repo"):
+        if not preset and setting.source not in ("global", "repo"):
             self.notify(
                 f"{setting.key} comes from the {setting.source} layer;"
                 " unset edits only the global and repo config.",
                 severity="warning",
             )
             return
+        key = write.preset_key(preset, setting.key)
+        where = "the repo or global config" if preset else f"the {setting.source} config"
+
+        def confirmed(yes: bool | None) -> None:
+            if not yes:
+                return
+            if preset:
+                self._unset_in_preset(setting)
+            else:
+                self._write_unset(setting)
+
+        self.app.push_screen(
+            modals.ConfirmModal(
+                f"Unset {key}?",
+                f"Remove {key} from {where}. A lower layer or the default then applies."
+                " agent6 keeps no copy of the value.",
+                confirm_label="Unset",
+            ),
+            confirmed,
+        )
+
+    def _write_unset(self, setting: config_view.ConfigSetting) -> None:
+        """Remove the setting from the global or repo config that set it, and say so."""
         try:
             result = write.unset_config_value(
                 self.repo_root, setting.key, to_repo=setting.source == "repo"

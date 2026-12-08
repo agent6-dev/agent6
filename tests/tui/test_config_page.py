@@ -287,7 +287,51 @@ def test_edit_unset_reverts_to_default(repo: pathlib.Path) -> None:
             assert isinstance(modal, config_forms.EditModal)
             modal.action_unset()
             await pilot.pause()
+            assert isinstance(app.screen, modals.ConfirmModal)
+            await pilot.press("y")
+            await pilot.pause()
             # Override removed -> back to the default, sourced as default.
+            assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
+                "ask",
+                "default",
+            )
+
+    asyncio.run(scenario())
+
+
+def test_d_asks_before_it_unsets_a_setting(repo: pathlib.Path) -> None:
+    """`d` alone never removes a value from a config file; Enter in its dialog keeps it."""
+    gpath = paths.global_config_path()
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tbl = app.screen.query_one("#tbl-sandbox", widgets.DataTable)
+            tbl.focus()
+            tbl.move_cursor(
+                row=next(
+                    r for r in range(tbl.row_count) if "run_commands" in str(tbl.get_row_at(r)[0])
+                )
+            )
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            confirm = app.screen
+            assert isinstance(confirm, modals.ConfirmModal)
+            said = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
+            assert said.startswith("Unset sandbox.run_commands?\n\n"), said
+            assert "from the global config" in said
+            assert confirm.focused is confirm.query_one("#no")
+            assert gpath.read_text() == _GLOBAL
+            await pilot.press("enter")
+            await pilot.pause()
+            assert isinstance(app.screen, config_page.ConfigScreen)
+            assert gpath.read_text() == _GLOBAL
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
             assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
                 "ask",
                 "default",
@@ -1807,6 +1851,8 @@ def test_unset_names_the_layer_instead_of_claiming_the_default(repo: pathlib.Pat
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
             await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
             assert layer.load_effective(repo).config.sandbox.run_commands == "allow"
             notes = [n.message for n in app._notifications]
             assert notes[-1] == "Unset sandbox.run_commands from repo config"
@@ -1897,6 +1943,8 @@ def test_unset_of_a_value_gone_from_its_file_says_nothing_was_removed(
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
             await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
             notes = [n.message for n in app._notifications]
             assert notes[-1] == "sandbox.run_commands is not set in the global config."
 
@@ -1928,6 +1976,8 @@ def test_reset_on_a_profile_sourced_setting_tells_the_truth(repo: pathlib.Path) 
             assert setting.source == "preset" and setting.modified
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
+            await pilot.pause()
+            await pilot.press("y")
             await pilot.pause()
             notes = [n.message for n in app._notifications]
             assert notes, "no notification fired"
