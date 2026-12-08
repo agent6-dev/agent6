@@ -992,7 +992,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.fetch_approved_hosts` settings
 - By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing approved hosts
 - Scripts live in a reviewed `scripts/` beside the `.asm.toml`
-    - `machine check` verifies `scripts/`, every entry under it and every static reference resolve inside the bundle (escaping symlinks rejected)
+    - `machine check` verifies `scripts/` resolves to a folder inside the bundle, and every entry and static reference resolves inside `scripts/` (escaping symlinks rejected)
 - Scripts are committed, never fetched or generated at run time
     - the `.asm.toml` and `scripts/` are read-only in every jail during a run
     - for a bundle outside the workspace, a `tool` state's jail holds its `scripts/` alone, and an `agent` state's jail none of it

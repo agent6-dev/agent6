@@ -499,6 +499,20 @@ def test_a_tool_jail_reads_an_outside_bundles_scripts_and_nothing_beside_them(
     assert read.returncode != 0 and "machine" not in read.stdout
 
 
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_an_outside_bundle_with_no_scripts_folder_runs_its_tool_states_clean(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The grant names a `scripts/` that does not exist; the jail runs the command, silently."""
+    (scratch / "bundle").mkdir()
+    (scratch / "repo").mkdir()
+    machine = _write(scratch / "bundle", TOOL_ONLY_MACHINE)
+    build = _outside_tool_policy(machine, scratch / "repo", isolation)
+    assert (machine.parent / "scripts") in build("", ("true",), 10.0, ()).extra_ro_paths
+    ran = jail.run_in_jail(build("", ("sh", "-c", "echo plain"), 10.0, ()))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "plain\n", "")
+
+
 @pytest.mark.parametrize("isolation", [_FULL, "partial", "none"])
 def test_check_test_and_run_take_an_outside_bundles_own_script(
     tmp_path: pathlib.Path,
@@ -592,7 +606,7 @@ def test_bundle_flags_escaping_command_ref(tmp_path: pathlib.Path) -> None:
     f = _write(tmp_path, text)
     spec = semantics.load_machine(f)
     problems = machine_bundle.validate_bundle(spec, f)
-    assert any("escapes the bundle" in p for p in problems)
+    assert any("resolves outside the bundle's scripts folder" in p for p in problems)
 
 
 def test_bundle_flags_symlink_escape(tmp_path: pathlib.Path) -> None:
@@ -622,6 +636,41 @@ def test_bundle_refuses_a_scripts_link_that_leaves_it(tmp_path: pathlib.Path, ta
     problems = machine_bundle.validate_bundle(semantics.load_machine(f), f)
     assert len(problems) == 1 and problems[0].startswith("scripts"), problems
     assert str(out.resolve()) in problems[0]
+
+
+@pytest.mark.parametrize("shape", ["entry", "command"])
+def test_bundle_refuses_a_script_that_leaves_the_scripts_folder(
+    tmp_path: pathlib.Path, shape: str
+) -> None:
+    """A tool jail of an outside bundle reads `scripts/` alone, so check refuses what is beside it.
+
+    `machine check` passed a script elsewhere in the bundle, which then ran only at levels where
+    the bundle's whole folder is readable.
+    """
+    beside = tmp_path / "lib" / "x.py"
+    beside.parent.mkdir()
+    beside.write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "scripts").mkdir()
+    command = '["true"]'
+    if shape == "entry":
+        (tmp_path / "scripts" / "x.py").symlink_to("../lib/x.py")
+    else:
+        command = '["python3", "scripts/../lib/x.py"]'
+    f = _write(tmp_path, TOOL_ONLY_MACHINE.replace('["true"]', command))
+    problems = machine_bundle.validate_bundle(semantics.load_machine(f), f)
+    assert len(problems) == 1 and problems[0].endswith(
+        f"scripts folder ({beside.resolve()}); refused"
+    ), problems
+
+
+def test_bundle_accepts_a_link_that_stays_in_the_scripts_folder(tmp_path: pathlib.Path) -> None:
+    """Only a script outside `scripts/` refuses: a link to another script there is accepted."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "say.py").write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "scripts" / "alias.py").symlink_to("say.py")
+    command = '["python3", "scripts/alias.py", "scripts/./say.py"]'
+    f = _write(tmp_path, TOOL_ONLY_MACHINE.replace('["true"]', command))
+    assert machine_bundle.validate_bundle(semantics.load_machine(f), f) == []
 
 
 def test_bundle_reports_circular_symlink_in_scripts(tmp_path: pathlib.Path) -> None:

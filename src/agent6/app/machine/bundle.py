@@ -2,10 +2,11 @@
 # Copyright 2026 Eric Lesiuta
 """Validate a machine's script bundle: the `.asm.toml` plus its sibling `scripts/`.
 
-Security boundary: `scripts/` and every entry under it resolve inside the bundle, and every static
-tool-command element naming a bundled script exists there. `machine check` and `test` run it
-offline; `machine run` and `create` run it again before any execution, so a symlink escaping
-the bundle is never read by a tool on an isolation level that cannot read-only bind the bundle.
+Security boundary: `scripts/` resolves to a folder inside the bundle, every entry under it and
+every static tool-command element naming a bundled script resolve inside that folder, and each
+named script exists. `machine check` and `test` run it offline; `machine run` and `create` run
+it again before any execution, so a symlink escaping the bundle is never read by a tool on an
+isolation level that cannot read-only bind the bundle.
 """
 
 from __future__ import annotations
@@ -75,12 +76,12 @@ def anchored_argv(argv: tuple[str, ...], scripts: pathlib.Path) -> tuple[str, ..
 
 
 def _check_scripts_dir(scripts_dir: pathlib.Path, bundle: pathlib.Path) -> list[str]:
-    """Return a problem when `scripts/` or an entry under it does not resolve inside the bundle."""
+    """Return a problem when `scripts/` leaves the bundle, or an entry leaves `scripts/`."""
     try:
         real = scripts_dir.resolve(strict=True)
     except (OSError, RuntimeError) as exc:  # RuntimeError: a symlink loop before 3.14
         return [f"scripts: {exc}"]
-    # A tool jail grants the resolved folder when the bundle is outside the working directory.
+    # A tool jail of a bundle outside the working directory reads this resolved folder alone.
     if bundle not in real.parents:
         return [f"scripts resolves to {real}, not a folder inside the bundle; refused"]
     if not scripts_dir.is_dir():
@@ -95,13 +96,15 @@ def _check_scripts_dir(scripts_dir: pathlib.Path, bundle: pathlib.Path) -> list[
         except (OSError, RuntimeError) as exc:  # RuntimeError: a symlink loop before 3.14
             problems.append(f"scripts/{rel}: {exc}")
             continue
-        if not resolved.is_relative_to(bundle):
-            problems.append(f"scripts/{rel} resolves outside the bundle ({resolved}); refused")
+        if not resolved.is_relative_to(real):
+            problems.append(
+                f"scripts/{rel} resolves outside the bundle's scripts folder ({resolved}); refused"
+            )
     return problems
 
 
 def _check_command_scripts(name: str, state: schema.ToolState, bundle: pathlib.Path) -> list[str]:
-    """Return a problem per static command element whose script is missing or escapes."""
+    """Return a problem per static command element whose script is missing or leaves `scripts/`."""
     problems: list[str] = []
     for element in state.command:
         if "{{" in element:
@@ -111,12 +114,15 @@ def _check_command_scripts(name: str, state: schema.ToolState, bundle: pathlib.P
             continue
         target = bundle / ref
         try:
-            resolved = target.resolve()
+            resolved, scripts = target.resolve(), (bundle / "scripts").resolve()
         except (OSError, RuntimeError) as exc:  # RuntimeError: circular symlink
             problems.append(f"state {name!r}: script {element!r}: {exc}")
             continue
-        if not resolved.is_relative_to(bundle):
-            problems.append(f"state {name!r}: script {element!r} escapes the bundle")
+        if not resolved.is_relative_to(scripts):
+            problems.append(
+                f"state {name!r}: script {element!r} resolves outside the bundle's scripts"
+                f" folder ({resolved}); refused"
+            )
         elif not target.exists():
             problems.append(f"state {name!r}: script {element!r} not found in bundle")
     return problems
