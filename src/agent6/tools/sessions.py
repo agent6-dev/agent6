@@ -502,6 +502,11 @@ def _family_page(
 ) -> results.SessionsResult | results.SessionEntriesResult:
     """Read records in the same store as this run's bound journal.
 
+    Args:
+        bound: The run's own session, when one is bound.
+        args: The tool's input.
+        local: The project's state dir; an id prefix resolves only in a store that is local.
+
     Returns:
         The family roster or one member's page.
 
