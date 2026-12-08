@@ -6,26 +6,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 from typing import override
 
 from textual import app as textual_app
 
-from agent6.sessions import layout
+from agent6.sessions import layout, process
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer
 
 
 def _session_dir(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A live run: only a live run detaches."""
     d = tmp_path / "run-x"
     d.mkdir()
-    events = [
-        {"type": "session.start", "user_task": "t", "ts": 1.0},
-        {"type": "session.stop", "reason": "finish_session", "verification": "passed", "ts": 2.0},
-    ]
-    (d / layout.LOGS_NAME).write_text(
-        "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
-    )
+    start = {"type": "session.start", "user_task": "t", "ts": 1.0}
+    (d / layout.LOGS_NAME).write_text(json.dumps(start) + "\n", encoding="utf-8")
+    process.write_worker_pid(d, os.getpid())
     return d
 
 
