@@ -30,8 +30,10 @@ function childRow(sid, card, readOnly) {
   const conversation = el('div');
   conversation.append(el('strong', 'sub', 'Recent conversation'), recent);
   const identity = copyText('session id', sid); identity.classList.add('sub');
+  // The merge commit the summary's button copies, whole, for a reader without that button.
+  const merged = el('div', 'sub');
   const task = el('div', 'copy-block');
-  body.append(link, identity, task, conversation);
+  body.append(link, identity, merged, task, conversation);
 
   const controls = el('div');
   const entry = el('textarea', 'field');
@@ -79,6 +81,11 @@ function childRow(sid, card, readOnly) {
       copies.dataset.values = JSON.stringify(values);
       copies.replaceChildren();
       for (const [what, value] of values) copyButton(copies, what, value);
+    }
+    if (merged.dataset.sha !== (c.merge?.sha || '')) {
+      merged.dataset.sha = c.merge?.sha || '';
+      merged.replaceChildren(...c.merge?.sha ? ['merge commit ', copyText('merge commit hash', c.merge.sha)] : []);
+      merged.hidden = !c.merge?.sha;
     }
     const meta = childFacts(c);
     if (facts.textContent !== meta) facts.textContent = meta;

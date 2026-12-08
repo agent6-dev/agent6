@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent6 import paths
-from agent6.sessions import event_log, journal, layout
+from agent6 import child_records, paths
+from agent6.sessions import child_dispatch, event_log, journal, layout
 from tests.web import (
     session_logs,
     test_children_browser,
@@ -487,3 +488,44 @@ def test_graph_rows_show_seven_digits_and_copy_the_whole_hash(
         "es => es.map(e => Math.round(e.getBoundingClientRect().right))"
     )
     assert len(ends) > 1 and len(set(ends)) == 1, ends
+
+
+def test_an_opened_child_shows_the_merge_commit_its_row_copies(
+    copy_page: Page, family: tuple[int, pathlib.Path], tmp_path: pathlib.Path
+) -> None:
+    """The row's button copied a merge commit that no view of the child showed."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = family
+    sha = "c0ffee" + "1" * 34
+    runs = layout.bucket_dir(paths.state_dir(tmp_path / "repo"), "runs")
+    child = child_dispatch.ChildRecord(
+        session_id="csv-reader-p2-l1",
+        number=1,
+        task="Check line endings",
+        end=child_records.ChildEnd("stopped", stopped_by="parent", ref="agent6/line-endings"),
+        merge=child_records.ChildMerge("merged", sha=sha),
+    )
+    record = child_dispatch.DispatchRecord(
+        identity="csv-reader-p2",
+        owner="exec",
+        turn=1,
+        base="a" * 40,
+        source="model",
+        state="complete",
+        node_id=None,
+        children=(child,),
+    )
+    child_dispatch.write_record(runs / test_children_browser.PARENT, record, now=time.time())
+    page.goto(f"http://127.0.0.1:{port}/#/session/{test_children_browser.PARENT}")
+    card = page.locator(".drawer .card-children")
+    card.locator(":scope > summary").click()
+    row = card.locator(".child-row").filter(has_text="Check line endings")
+    row.get_by_role("button", name="Copy merge commit hash", exact=True).click()
+    assert clipboard(page) == sha
+    row.locator(":scope > summary").click()
+    page.evaluate("navigator.clipboard.writeText('')")
+    row.locator(".child-body").get_by_role("button", name=sha, exact=True).click()
+    expect(row).to_have_attribute("open", "")
+    assert clipboard(page) == sha
