@@ -222,7 +222,7 @@ class Sessions:
             else sorted({s.cwd for s in self._by_id.values()})
         )
         bucket = kinds.session_bucket(ACP_MODE)
-        sessions: list[dict[str, Any]] = []
+        ranked: list[tuple[float, dict[str, Any]]] = []
         for cwd in cwds:
             state_dir = self.state_dir_for(cwd)
             rows, _winners = listing.rows_for(cwd, buckets=(bucket,))
@@ -232,22 +232,23 @@ class Sessions:
                 )
                 if listing.resume_blocker(saved.session_dir):
                     continue  # a parent, a child, a run without a checkpoint: not reopened
+                activity = row.group_last_activity
                 when = (
-                    datetime.datetime.fromtimestamp(
-                        row.group_last_activity, tz=datetime.UTC
-                    ).isoformat(timespec="seconds")
-                    if row.group_last_activity
+                    datetime.datetime.fromtimestamp(activity, tz=datetime.UTC).isoformat(
+                        timespec="seconds"
+                    )
+                    if activity
                     else None
                 )
-                sessions.append(
-                    {
-                        "sessionId": row.summary.session_id,
-                        "cwd": str(cwd),
-                        "title": row.summary.task_label.line(),
-                        "updatedAt": when,
-                    }
-                )
-        return {"sessions": sessions}
+                entry = {
+                    "sessionId": row.summary.session_id,
+                    "cwd": str(cwd),
+                    "title": row.summary.task_label.line(),
+                    "updatedAt": when,
+                }
+                ranked.append((activity, entry))
+        ranked.sort(key=lambda pair: pair[0], reverse=True)
+        return {"sessions": [entry for _, entry in ranked]}
 
     def resume(
         self, params: dict[str, Any], *, notify: Callable[[str, model.Update], None]

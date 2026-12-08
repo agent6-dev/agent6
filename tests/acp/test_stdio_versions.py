@@ -278,6 +278,23 @@ def test_a_stray_response_gets_no_reply(
     assert [frame["id"] for frame in frames] == [listed]
 
 
+def test_list_orders_runs_across_open_repositories_by_activity(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """Sorting each repository separately put the older repo's runs first."""
+    _provider, connect = scripted
+    editor = connect(1)
+    repo, other = tmp_path / "repo", tmp_path / "z-repo"
+    subprocess.run(["git", "clone", "-q", str(repo), str(other)], check=True)
+    older = _open(editor, repo)
+    newer = editor.reply_to(editor.send("session/new", {"cwd": str(other)}))["result"]["sessionId"]
+    for session in (older, newer):
+        prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
+        assert editor.reply_to(prompt)["result"]["stopReason"] == "end_turn"
+    listed = editor.reply_to(editor.send("session/list", {}))["result"]["sessions"]
+    assert [row["sessionId"] for row in listed] == [newer, older]
+
+
 def test_a_close_notification_closes_without_a_reply(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:
