@@ -1520,7 +1520,7 @@ class _MCPServer:
         req_id = msg.get("id")
         if type(req_id) is int:
             with self._pending_cv:
-                if req_id in self._pending:
+                if req_id in self._pending and self._pending[req_id] is None:
                     self._pending[req_id] = msg
                     self._pending_cv.notify_all()
 

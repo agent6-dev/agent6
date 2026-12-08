@@ -507,6 +507,20 @@ def test_a_boolean_response_id_does_not_answer_integer_one() -> None:
         srv.close()
 
 
+def test_two_responses_before_the_waiter_reads_its_slot_keep_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A duplicate arriving before the caller wakes cannot replace the published answer."""
+    srv = mcp_client._MCPServer("s", (), 1, 1)
+
+    def answer_twice(request: dict[str, Any]) -> None:
+        for result in ("first", "second"):
+            srv._take({"jsonrpc": "2.0", "id": request["id"], "result": result}, None)
+
+    monkeypatch.setattr(srv, "_queue_line", answer_twice)
+    assert srv._request("tools/call", {}, timeout_s=1) == "first"
+
+
 def _junk_line_server_argv(junk: str) -> tuple[str, ...]:
     """A server that answers tools/call after a line `json.loads` cannot hold.
 
