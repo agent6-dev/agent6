@@ -1204,7 +1204,7 @@ def test_parallel_dispatched_counts_children_when_the_event_carries_them() -> No
 def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
     """The console's marker lists the tasks of a dispatch the sink hands its listeners.
 
-    A listener gets the record's Python dump, where `tasks` is a tuple, and the marker named none.
+    A listener row that held `tasks` as a tuple named none.
     """
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     rows: list[dict[str, Any]] = []
@@ -1217,7 +1217,7 @@ def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
 def test_a_live_ranking_marker_lists_its_candidates(tmp_path: pathlib.Path) -> None:
     """The console's marker lists the candidates of a ranking the sink hands its listeners.
 
-    A listener gets the record's Python dump, where `ranking` is a tuple, and the marker had none.
+    A listener row that held `ranking` as a tuple listed none.
     """
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     rows: list[dict[str, Any]] = []

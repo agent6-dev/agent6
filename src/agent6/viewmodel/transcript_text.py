@@ -50,7 +50,7 @@ def call_preview(name: str, args: Any) -> str:
     if name != "apply_edit" or not isinstance(args, dict):
         return ""
     edits = args.get("edits")
-    if not isinstance(edits, (list, tuple)) or not edits:
+    if not isinstance(edits, list) or not edits:
         return ""
     first = edits[0]
     if not isinstance(first, dict):
@@ -90,10 +90,10 @@ def salient_arg(args: Any, *, limit: int | None = 60) -> str:
         return text if limit is None else clip(text, limit)
 
     argv = args.get("argv")
-    if isinstance(argv, (list, tuple)) and argv:
+    if isinstance(argv, list) and argv:
         return cut(shlex.join(str(a) for a in argv))
     questions = args.get("questions")
-    if isinstance(questions, (list, tuple)) and questions:
+    if isinstance(questions, list) and questions:
         first = questions[0]
         q = first.get("question", "") if isinstance(first, dict) else str(first)
         more = f" (+{len(questions) - 1})" if len(questions) > 1 else ""
@@ -120,7 +120,7 @@ def head_shows_every_arg(args: Any) -> bool:
     if not isinstance(args, dict) or not args:
         return True
     (key, value), *more = args.items()
-    if more or (key != "argv" and isinstance(value, (dict, list, tuple))):
+    if more or (key != "argv" and isinstance(value, (dict, list))):
         return False
     return salient_arg(args) == salient_arg(args, limit=None)
 
@@ -142,7 +142,7 @@ def parallel_dispatched_body(event: dict[str, Any]) -> str:
         names the tasks alone.
     """
     tasks_raw = event.get("tasks")
-    tasks = [str(t).strip() for t in tasks_raw] if isinstance(tasks_raw, (list, tuple)) else []
+    tasks = [str(t).strip() for t in tasks_raw] if isinstance(tasks_raw, list) else []
     n = len(tasks)
     if event.get("source") == "panel":
         head = f"dispatched {n} reviewer{'' if n == 1 else 's'} ({parallel_group_label(event)})"
@@ -169,7 +169,7 @@ def parallel_compared_body(event: dict[str, Any]) -> str:
         The head line naming who ranked, one line per candidate, then the judge's rationale.
     """
     raw = event.get("ranking")
-    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, (list, tuple)) else []
+    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
     by = str(event.get("ranked_by", "")).strip() or "?"
     head = f"compared {parallel_group_label(event)}: {len(rows)} candidate(s), ranked by {by}"
     lines = [head]
@@ -333,7 +333,7 @@ def web_search_body(event: dict[str, Any]) -> str:
     query = " ".join(str(event.get("query", "")).split())
     status = str(event.get("status") or "")
     raw = event.get("urls")
-    urls = [str(url) for url in raw] if isinstance(raw, (list, tuple)) else []
+    urls = [str(url) for url in raw] if isinstance(raw, list) else []
     head = (f"Search: {query}" if query else "Search") + (
         f" ({status})" if status not in ("", "completed") else ""
     )

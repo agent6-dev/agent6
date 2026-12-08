@@ -158,7 +158,7 @@ def _text(raw: dict[str, Any], key: str) -> str:
 
 
 def _strings(value: Any) -> tuple[str, ...]:
-    return tuple(str(x) for x in value) if isinstance(value, (list, tuple)) else ()
+    return tuple(str(x) for x in value) if isinstance(value, list) else ()
 
 
 def _reviewer_index(raw: dict[str, Any]) -> int | None:
@@ -529,7 +529,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             return journal.QuestionPrompt(
                 id=_text(raw, "id"),
                 questions=[q for q in questions if isinstance(q, dict)]
-                if isinstance(questions, (list, tuple))
+                if isinstance(questions, list)
                 else (),
                 call_id=_call_id(raw),
                 wait=raw.get("wait") is not False,

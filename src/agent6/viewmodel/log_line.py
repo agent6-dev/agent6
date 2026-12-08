@@ -32,20 +32,20 @@ def _render_arg_value(key: str, value: Any) -> str:
     """
     if key in format.PATH_KEYS and isinstance(value, str):
         return format.tool_path(value)
-    if key == "argv" and isinstance(value, (list, tuple)) and value:
+    if key == "argv" and isinstance(value, list) and value:
         return shlex.join(str(a) for a in value)
-    if key == "questions" and isinstance(value, (list, tuple)) and value:
+    if key == "questions" and isinstance(value, list) and value:
         first = value[0]
         q = first.get("question", "") if isinstance(first, dict) else str(first)
         return str(q) + (f" (+{len(value) - 1})" if len(value) > 1 else "")
-    if key == "edits" and isinstance(value, (list, tuple)) and value:
+    if key == "edits" and isinstance(value, list) and value:
         return ", ".join(_edit_kind(e) if isinstance(e, dict) else str(e) for e in value)
     return value if isinstance(value, str) else repr(value)
 
 
 def _as_list(value: Any) -> list[Any]:
     """Return an untrusted event field as a list, empty for any other type."""
-    return list(value) if isinstance(value, (list, tuple)) else []
+    return list(value) if isinstance(value, list) else []
 
 
 def render_args(args: dict[str, Any], *, max_value: int = 80) -> str:
@@ -73,7 +73,7 @@ def _holds_newline(value: Any) -> bool:
         return "\n" in value
     if isinstance(value, dict):
         return any(_holds_newline(v) for v in value.values())
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list):
         return any(_holds_newline(v) for v in value)
     return False
 

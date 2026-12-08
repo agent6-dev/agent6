@@ -220,7 +220,7 @@ class TranscriptFold:
             The flushed message, then the pins item; nothing when every pin was shown.
         """
         raw = [event.get("text", "")] if etype == "pin.added" else event.get("pins") or ()
-        texts = [str(t).strip() for t in raw] if isinstance(raw, (list, tuple)) else []
+        texts = [str(t).strip() for t in raw] if isinstance(raw, list) else []
         fresh = [t for t in texts if t and t not in self._pins_shown]
         if not fresh:
             return []

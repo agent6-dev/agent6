@@ -270,9 +270,7 @@ class PendingItems:
             key = f"verify:{verify_id or self._next_verify}"
         previous = self._pending.pop(key, (TranscriptItem("verify", call_id=str(key)), ""))[0]
         cmd = event.get("command")
-        command = (
-            shlex.join(str(a) for a in cmd) if isinstance(cmd, (list, tuple)) else previous.arg
-        )
+        command = shlex.join(str(a) for a in cmd) if isinstance(cmd, list) else previous.arg
         command = terminal.scrub_terminal_controls(command)
         detail = (
             ("waiting for approval" if event.get("approval_required") else "")
