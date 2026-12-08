@@ -89,16 +89,17 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
             id_cell += f" ({format.child_count(len(nested))})"
         rows.append(cells(row, id_cell))
     status_w = max(6, *(len(plain) for _, _, plain, *_ in rows))
+    usage_w = max(8, *(len(r[3]) for r in rows))
     id_w = max(2, *(len(r[4]) for r in rows))
     # The task column takes what a tty has left (floor 24); piped output keeps a fixed 60.
-    fixed = 11 + 2 + status_w + 2 + 8 + 2 + id_w + 2
+    fixed = 11 + 2 + status_w + 2 + usage_w + 2 + id_w + 2
     task_w = max(24, shutil.get_terminal_size().columns - fixed) if color else 60
-    print(f"{'updated':<11}  {'status':<{status_w}}  {'usage':<8}  {'id':<{id_w}}  task")
+    print(f"{'updated':<11}  {'status':<{status_w}}  {'usage':<{usage_w}}  {'id':<{id_w}}  task")
     for row, (when, styled, plain, usage, session_id, task) in zip(listing, rows, strict=True):
         pad = " " * (status_w - len(plain))
         task_lines = task.line(max_chars=task_w).splitlines()
         snip = task_lines[0] if task_lines else ""
-        print(f"{when:<11}  {styled}{pad}  {usage:<8}  {session_id:<{id_w}}  {snip}")
+        print(f"{when:<11}  {styled}{pad}  {usage:<{usage_w}}  {session_id:<{id_w}}  {snip}")
         for continuation in task_lines[1:]:
             print(" " * fixed + continuation)
         if children:

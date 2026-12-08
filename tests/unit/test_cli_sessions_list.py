@@ -924,3 +924,19 @@ assert entry.cli_main(['sessions', 'list', '--children']) == 0
 assert 'agent6.app.execution' not in sys.modules
 """
     subprocess.run([sys.executable, "-c", script], cwd=tmp_path, check=True)
+
+
+def test_long_usage_keeps_the_id_under_its_heading(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    runs = common._runs_dir(tmp_path)
+    _run(runs, "metered")
+    log = runs / "metered" / "logs.jsonl"
+    start, stop = log.read_text().splitlines()
+    usage = json.dumps({"type": "budget.update", "plan_observed_points": 2.5, "usd_total": 1.0})
+    log.write_text(f"{start}\n{usage}\n{stop}\n")
+    assert sessions_list.cmd_list() == 0
+    head, row = capsys.readouterr().out.splitlines()
+    assert "2.5pt + $1.00" in row
+    assert row.index("metered") == head.index("  id  ") + 2
