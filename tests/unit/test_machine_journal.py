@@ -9,7 +9,7 @@ import pathlib
 
 import pytest
 
-from agent6 import journal_tail
+from agent6 import journal_tail, json_input
 from agent6.machine import journal as machine_journal
 
 _DATA = pathlib.Path(__file__).parent / "data"
@@ -454,7 +454,7 @@ def _nested(depth: int) -> object:
 def test_a_value_at_the_nesting_limit_reads_back_from_every_record(tmp_path: pathlib.Path) -> None:
     """The JSON reader stops at 200 levels: the limit leaves room for each record's wrapper."""
     j = _journal(tmp_path)
-    limit = machine_journal.MAX_NESTING
+    limit = json_input.MAX_DEPTH
     value = _nested(limit)
     record = {"j": _nested(limit - 1)}
     wait = machine_journal.WaitFact(woke_by="signal", payload=value)
@@ -467,8 +467,8 @@ def test_a_value_at_the_nesting_limit_reads_back_from_every_record(tmp_path: pat
     j.write_snapshot(machine_journal.Snapshot(seq=0, state="s", blackboard={"v": value}))
     snapshot = j.latest_snapshot()
     assert snapshot is not None and snapshot.blackboard == {"v": value}
-    assert machine_journal.nesting_problem(value) is None
-    assert machine_journal.nesting_problem([value]) is not None
+    assert json_input.nesting_problem(value) is None
+    assert json_input.nesting_problem([value]) is not None
 
 
 def test_poke_writes_signal_consumed_by_take_signal(tmp_path: pathlib.Path) -> None:

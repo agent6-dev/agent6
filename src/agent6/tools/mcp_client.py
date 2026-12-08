@@ -127,8 +127,7 @@ _VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _MAX_QUALIFIED_TOOL_NAME_LEN = 64
 # A server minting fresh cursors forever would otherwise hold the handshake.
 _MAX_TOOL_PAGES = 64
-# Copying a provider request recurses in Python, two frames a level, so a schema near 500 levels
-# ends the run; real schemas nest a few dozen.
+# Under `json_input.MAX_DEPTH`, so a deep schema skips its tool where the ceiling drops the listing.
 _MAX_SCHEMA_DEPTH = 64
 
 

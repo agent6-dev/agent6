@@ -533,3 +533,44 @@ def test_a_line_nested_too_deep_to_parse_is_dropped_like_any_other(junk: str) ->
         mgr.close()
 
     assert result == {"content": [{"type": "text", "text": "after"}]}
+
+
+def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -> None:
+    """A result 150 levels deep parsed, then overflowed recursive readers further on.
+
+    The line is dropped as malformed JSON, so the call fails at its timeout.
+    """
+    nested = '"[" * 150 + "]" * 150 + "\\n"'
+    script = textwrap.dedent(
+        f"""
+        import json, sys
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                result = {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}
+            elif msg["method"] == "tools/list":
+                result = {{"tools": [{{"name": "echo", "inputSchema": {{"type": "object"}}}}]}}
+            else:
+                head = '{{"jsonrpc": "2.0", "id": ' + json.dumps(msg["id"]) + ', "result": '
+                sys.stdout.write(head + {nested}.rstrip() + "}}\\n")
+                sys.stdout.flush()
+                continue
+            sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}))
+            sys.stdout.write("\\n")
+            sys.stdout.flush()
+        """
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="deep",
+        command=(sys.executable, "-c", script),
+        startup_timeout_s=5.0,
+        call_timeout_s=1.0,
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        with pytest.raises(mcp_client.MCPError, match=r"timed out after 1\.0s on tools/call"):
+            mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}deep__echo", {})
+    finally:
+        mgr.close()

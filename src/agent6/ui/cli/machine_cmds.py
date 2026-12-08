@@ -337,12 +337,11 @@ def _cmd_machine_poke(
     elif data is not None:
         try:
             payload = json_input.loads(data, parse_constant=json_input.refuse_constant)
+        except json_input.JSONDepthError as exc:
+            common.error(f"--data {exc.problem}")
+            return 2
         except ValueError as exc:  # NaN and Infinity too
             common.error(f"--data is not valid JSON: {exc}")
-            return 2
-        problem = machine_journal.nesting_problem(payload)
-        if problem is not None:
-            common.error(f"--data {problem}")
             return 2
     else:
         payload = None

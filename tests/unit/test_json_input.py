@@ -78,3 +78,39 @@ def test_raw_decode_refuses_a_limit_as_malformed(text: str, message: str) -> Non
 
 def test_raw_decode_returns_the_value_and_where_it_ends() -> None:
     assert json_input.raw_decode('x {"a": "\t"} y', 2, strict=False) == ({"a": "\t"}, 12)
+
+
+@pytest.mark.parametrize(
+    ("text", "depth"), [("[" * 101 + "]" * 101, 101), ('{"a": ' + "[" * 150 + "]" * 150 + "}", 151)]
+)
+def test_a_value_nested_past_max_depth_is_a_json_decode_error(text: str, depth: int) -> None:
+    """A value Python parses still overflowed a recursive reader after the parse."""
+    message = f"the value is nested {depth} levels deep; the limit is 100"
+    with pytest.raises(json_input.JSONDepthError) as raised:
+        json_input.loads(text)
+    assert str(raised.value) == message and isinstance(raised.value, json.JSONDecodeError)
+    with pytest.raises(json_input.JSONDepthError, match=message):
+        json_input.raw_decode(f"x {text} y", 2)
+
+
+def test_a_value_at_max_depth_parses() -> None:
+    text = "[" * json_input.MAX_DEPTH + "]" * json_input.MAX_DEPTH
+    assert json_input.loads(text) == json.loads(text)
+    assert json_input.raw_decode(text + "{" * 200) == (json.loads(text), len(text))
+
+
+def test_a_text_with_few_brackets_is_not_walked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At most `MAX_DEPTH` opening brackets bounds the depth, so the walk is skipped."""
+    walked: list[object] = []
+
+    def walk(value: object) -> None:
+        walked.append(value)
+
+    monkeypatch.setattr(json_input, "nesting_problem", walk)
+    few = json.dumps({"rows": [[i] for i in range(98)]})  # 100 brackets
+    assert json_input.loads(few)["rows"][97] == [97]
+    assert json_input.raw_decode(few + " [" * 200)[0]["rows"][0] == [0]
+    assert walked == []
+    many = json.dumps({"rows": [[i] for i in range(99)]})
+    json_input.loads(many)
+    assert len(walked) == 1

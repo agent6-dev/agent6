@@ -1115,7 +1115,7 @@ depends_on = ["agent6.config.validation", "agent6.name_rule"]
 [[modules]]
 # Load + semantic validation; the cross-cutting rules over the model shapes.
 path = "agent6.machine.semantics"
-depends_on = ["agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.template"]
+depends_on = ["agent6.json_input", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.template"]
 
 [[modules]]
 path = "agent6.machine.graph"

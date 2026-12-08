@@ -19,7 +19,11 @@ from agent6.providers import anthropic, openai, provider_types, responses
 
 BIG = "1" * 5000
 DEEP = "[" * 100_000 + "]" * 100_000
-VALUES = pytest.mark.parametrize("value", [BIG, DEEP], ids=["5000-digits", "deep"])
+# Parses, then overflowed a recursive reader after the parse (`copy.deepcopy` of the call).
+NESTED_500 = "[" * 500 + "]" * 500
+VALUES = pytest.mark.parametrize(
+    "value", [BIG, DEEP, NESTED_500], ids=["5000-digits", "deep", "500-deep"]
+)
 TOOLS = [
     provider_types.ToolDefinition(
         name="read_file",
@@ -54,13 +58,17 @@ class _Stream:
         yield b""
 
 
+def _ignore(_text: str) -> None:
+    return None
+
+
 def _call(provider: Any, lines: list[str]) -> provider_types.ProviderResponse:
     with mock.patch("agent6.providers.stream_lifecycle.http_stream", return_value=_Stream(lines)):
         return provider.call(
             system="",
             messages=[{"role": "user", "content": "go"}],
             tools=TOOLS,
-            text_delta_callback=lambda _text: None,
+            text_delta_callback=_ignore,
         )
 
 
@@ -73,7 +81,9 @@ def _frames(*frames: dict[str, Any] | str) -> list[str]:
 
 
 def _chat(*deltas: dict[str, Any], finish: str, raw: str = "") -> provider_types.ProviderResponse:
-    chunks = [{"choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in deltas]
+    chunks: list[dict[str, Any]] = [
+        {"choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in deltas
+    ]
     chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
     chunks.append({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
     lines = _frames(*([raw] if raw else []), *chunks, "[DONE]")
@@ -176,12 +186,13 @@ def test_anthropic_a_frame_past_the_limits_is_a_provider_error(value: str) -> No
     [
         (BIG, "an integer has 5000 digits; the limit is 4300"),
         (DEEP, "the value nests too deeply to parse"),
+        (NESTED_500, "the value is nested 501 levels deep; the limit is 100"),
     ],
-    ids=["5000-digits", "deep"],
+    ids=["5000-digits", "deep", "500-deep"],
 )
 def test_anthropic_tool_input_past_the_limits_is_a_provider_error(value: str, why: str) -> None:
     """Tool input past the limits crashed the run, or read as a mismatched wire shape."""
-    block = {"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}
+    block: dict[str, Any] = {"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}
     delta = {"type": "input_json_delta", "partial_json": '{"x": ' + value + "}"}
     with pytest.raises(provider_types.ProviderError) as caught:
         _anthropic(

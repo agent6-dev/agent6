@@ -86,6 +86,10 @@ def reduce(
             )
         try:
             value: Any = json_input.loads(fact.stdout, parse_constant=json_input.refuse_constant)
+        except json_input.JSONDepthError as exc:
+            raise contracts.StateRuntimeError(
+                f"tool stdout for {state.output!r} {exc.problem}"
+            ) from exc
         except ValueError as exc:
             hint = ""
             if schema.var_type(spec, state.output) == "str":
@@ -93,9 +97,6 @@ def reduce(
             raise contracts.StateRuntimeError(
                 f"tool stdout is not valid JSON for {state.output!r}: {exc}{hint}"
             ) from exc
-        problem = machine_journal.nesting_problem(value)
-        if problem is not None:
-            raise contracts.StateRuntimeError(f"tool stdout for {state.output!r} {problem}")
         value = machine_journal.scrub_lone_surrogates(value)
         _store_output(spec, state.output, value, updated, where="tool stdout")
     elif (

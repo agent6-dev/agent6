@@ -5,7 +5,8 @@
 `json.loads` raises a plain `ValueError` for an integer past `sys.get_int_max_str_digits()`
 digits, `RecursionError` for deep nesting and `UnicodeDecodeError` for bytes in no encoding
 JSON allows. A site that catches `json.JSONDecodeError` for bad syntax crashes on each;
-through `loads` all three arrive as a `json.JSONDecodeError`.
+through `loads` all three arrive as a `json.JSONDecodeError`, and so does a value nested
+deeper than `MAX_DEPTH`, which the recursive readers after the parse cannot hold.
 """
 
 from __future__ import annotations
@@ -13,8 +14,11 @@ from __future__ import annotations
 import contextlib
 import json
 import sys
-from collections.abc import Callable, Iterator
-from typing import Any, NoReturn
+from collections.abc import Callable, Generator, Iterable
+from typing import Any, NoReturn, cast
+
+# pydantic reads a journal record 200 levels deep and `copy.deepcopy` overflows near 500.
+MAX_DEPTH = 100
 
 
 class JSONLimitError(json.JSONDecodeError):
@@ -26,6 +30,69 @@ class JSONLimitError(json.JSONDecodeError):
     def __init__(self, msg: str, doc: str | bytes) -> None:
         super().__init__(msg, doc if isinstance(doc, str) else "", 0)
         self.args = (msg,)  # no line and column: the limit is not at a position
+
+
+class JSONDepthError(JSONLimitError):
+    """The text parses, but the value nests deeper than `MAX_DEPTH`.
+
+    Attributes:
+        problem: The depth and the limit without a subject, as `nesting_problem` words them.
+    """
+
+    def __init__(self, problem: str, doc: str) -> None:
+        super().__init__(f"the value {problem}", doc)
+        self.problem = problem
+
+
+def nesting_problem(value: Any) -> str | None:
+    """Return why a parsed JSON value nests deeper than `MAX_DEPTH`.
+
+    Args:
+        value: The value; a scalar nests 0 levels, a flat list or object 1.
+
+    Returns:
+        The problem, naming the depth and the limit; None when the value fits.
+    """
+    deepest = 0
+    pending: list[tuple[Any, int]] = [(value, 0)]
+    while pending:  # a loop, not recursion: the values it refuses outrun Python's recursion limit
+        item, depth = pending.pop()
+        children: Iterable[Any]
+        if isinstance(item, dict):
+            children = cast("dict[str, Any]", item).values()
+        elif isinstance(item, list):
+            children = cast("list[Any]", item)
+        else:
+            continue
+        deepest = max(deepest, depth + 1)
+        pending.extend((child, depth + 1) for child in children)
+    if deepest <= MAX_DEPTH:
+        return None
+    return f"is nested {deepest} levels deep; the limit is {MAX_DEPTH}"
+
+
+def _within_depth(value: Any, text: str, start: int = 0, end: int | None = None) -> Any:
+    """Return the parsed value, refusing one that nests deeper than `MAX_DEPTH`.
+
+    Args:
+        value: The value parsed from `text[start:end]`.
+        text: The JSON text.
+        start: Where the value starts.
+        end: Where it ends; None for the end of the text.
+
+    Returns:
+        The value.
+
+    Raises:
+        JSONDepthError: The value nests deeper than `MAX_DEPTH`.
+    """
+    # Each level opens a bracket, so a text with few of them skips the walk for two C scans.
+    if text.count("[", start, end) + text.count("{", start, end) <= MAX_DEPTH:
+        return value
+    problem = nesting_problem(value)
+    if problem is not None:
+        raise JSONDepthError(problem, text)
+    return value
 
 
 class _LongIntegerError(Exception):
@@ -60,7 +127,7 @@ def refuse_constant(constant: str) -> NoReturn:
 
 
 @contextlib.contextmanager
-def _limits_as_malformed(text: str | bytes) -> Iterator[None]:
+def _limits_as_malformed(text: str | bytes) -> Generator[None]:
     """Raise Python's nesting and integer limits as `JSONLimitError`.
 
     Raises:
@@ -90,7 +157,8 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
     Raises:
         JSONDecodeError: The text is not JSON, as `json.loads` raises it, or bytes that do not
             decode.
-        JSONLimitError: The text nests too deeply or holds an integer too long for Python.
+        JSONLimitError: The text nests deeper than `MAX_DEPTH` or holds an integer too long for
+            Python.
     """
     if isinstance(text, bytes):
         try:
@@ -102,7 +170,8 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
     elif text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
         raise json.JSONDecodeError("Unexpected byte order mark (U+FEFF)", text, 0)
     with _limits_as_malformed(text):
-        return json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
+        value = json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
+    return _within_depth(value, text)
 
 
 def raw_decode(text: str, index: int = 0, *, strict: bool = True) -> tuple[Any, int]:
@@ -118,8 +187,10 @@ def raw_decode(text: str, index: int = 0, *, strict: bool = True) -> tuple[Any, 
 
     Raises:
         JSONDecodeError: No JSON value starts at `index`, as `raw_decode` raises it.
-        JSONLimitError: The value nests too deeply or holds an integer too long for Python.
+        JSONLimitError: The value nests deeper than `MAX_DEPTH` or holds an integer too long for
+            Python.
     """
     decoder = json.JSONDecoder(parse_int=_parse_int, strict=strict)
     with _limits_as_malformed(text):
-        return decoder.raw_decode(text, index)
+        value, end = decoder.raw_decode(text, index)
+    return _within_depth(value, text, index, end), end
