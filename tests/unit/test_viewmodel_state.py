@@ -577,6 +577,21 @@ def test_approval_prompt_then_answer() -> None:
     assert s.approvals[0].approved is True
 
 
+def test_a_later_executions_grant_leaves_an_earlier_denial_denied() -> None:
+    """Ids restart at approval-1 on resume: a standing grant's row repainted the old denial."""
+    s = viewmodel_state.initial_state()
+    for event in (
+        {"type": "session.start", "mode": "run"},
+        {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: date"},
+        {"type": "approval.answer", "id": "approval-1", "approved": False, "source": "stdin"},
+        {"type": "session.resume"},
+        {"type": "approval.answer", "id": "approval-1", "approved": True, "source": "session"},
+    ):
+        s = viewmodel_state.apply_event(s, event)
+    (date,) = s.approvals
+    assert (date.answered, date.approved) == (True, False)
+
+
 def test_diff_updated_stores_latest_patch() -> None:
     s = viewmodel_state.apply_event(
         viewmodel_state.initial_state(),

@@ -268,8 +268,11 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             return dataclasses.replace(state, approvals=(*state.approvals, ap))
 
         case journal.ApprovalAnswer(id=wanted_id, approved=approved):
+            # Ids restart each execution: an answer matches only a prompt still open.
             new = tuple(
-                dataclasses.replace(a, answered=True, approved=approved) if a.id == wanted_id else a
+                dataclasses.replace(a, answered=True, approved=approved)
+                if a.id == wanted_id and not a.answered
+                else a
                 for a in state.approvals
             )
             return dataclasses.replace(state, approvals=new)
