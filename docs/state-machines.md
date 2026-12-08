@@ -864,8 +864,9 @@ Any repository runs it by name: `agent6 machine run <name>`.
     - a name installed already refuses without `--force`, and one refusal installs nothing
 - `agent6 machine update [name]` installs again from the recorded origin
     - a copy edited since install is skipped; `install --force` replaces it
-    - a live instance of the old bundle refuses to continue and names `--restart`
+    - an instance started before the update refuses to continue at its next start, since its bundle changed, and names how to archive it
 - `agent6 machine remove <name>` deletes the folder
+- while an instance of the machine has a live worker, in any repository, `update`, `remove` and `install --force` refuse and name it: the worker runs the installed `scripts/`
 - the folder is named for the machine: a `machine` key that differs from its folder fails `machine check` and the run
 - a `tool` state's jail reads the machine's `scripts/`, read-only; an `agent` state's jail sees nothing of the folder
     - under `none` `sandbox.isolation` no jail runs, so nothing holds

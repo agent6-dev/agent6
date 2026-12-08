@@ -10,8 +10,9 @@ import subprocess
 
 import pytest
 
-from agent6 import errors, installs
+from agent6 import errors, installs, paths
 from agent6.machine import installed
+from agent6.sessions import process
 from agent6.ui.cli import completers, entry, machine_install
 
 SAY = """
@@ -50,6 +51,41 @@ def _bundle(folder: pathlib.Path, name: str = "say", script: str = 'print("hi")\
     (folder / "scripts" / "say.py").write_text(script, encoding="utf-8")
     machine = folder / f"{name}.asm.toml"
     machine.write_text(SAY.format(name=name), encoding="utf-8")
+    return machine
+
+
+WAITER = """
+machine = "waiter"
+version = 1
+initial = "poll"
+
+[budget]
+max_transitions = 5
+
+[states.poll]
+kind = "wait"
+delay_s = "3600"
+on = { tick = "act", signal = "act" }
+
+[states.act]
+kind = "tool"
+command = ["sh", "scripts/v.sh"]
+timeout_s = 30
+on = { ok = "done", nonzero = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "acted"
+"""
+
+
+def _waiter(folder: pathlib.Path) -> pathlib.Path:
+    """Write a machine that parks in a wait, then runs `scripts/v.sh`."""
+    (folder / "scripts").mkdir(parents=True, exist_ok=True)
+    (folder / "scripts" / "v.sh").write_text("echo v1\n", encoding="utf-8")
+    machine = folder / "waiter.asm.toml"
+    machine.write_text(WAITER, encoding="utf-8")
     return machine
 
 
@@ -397,3 +433,46 @@ def test_an_installed_machine_in_a_folder_of_another_name_is_invalid(
     assert entry.main(["machine", "check", "say"]) == 1
     out = capsys.readouterr()
     assert "machine 'say' is installed in the folder 'other'" in out.out + out.err
+
+
+def _parked_instance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Install the waiter, park an instance of it, and change its origin's script."""
+    machine = _waiter(tmp_path / "src")
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
+    _repo(tmp_path, monkeypatch)
+    assert entry.main(["machine", "run", "waiter", "--exit-on-wait"]) == 0
+    (instance,) = paths.state_base().glob("*/machines/waiter")
+    (tmp_path / "src" / "scripts" / "v.sh").write_text("echo v2\n", encoding="utf-8")
+    return machine, instance
+
+
+def test_a_dormant_instance_meets_the_drift_check_after_an_update(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An instance with no worker holds no update back; its next start refuses the new bundle."""
+    _parked_instance(tmp_path, monkeypatch)
+    assert machine_install.cmd_update("waiter", config_paths=()) == 0
+    capsys.readouterr()
+    assert entry.main(["machine", "run", "waiter", "--exit-on-wait"]) == 2
+    assert "scripts/v.sh differs from the instance's recorded copy" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("verb", ["update", "remove", "install"])
+def test_a_live_instance_holds_its_installed_machine(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    """An update swapped the scripts under a waiting worker, which woke and ran the new ones."""
+    machine, instance = _parked_instance(tmp_path, monkeypatch)
+    # This process stands in for the waiting worker: a live pid with its start time.
+    process.write_worker_pid(instance, os.getpid())
+    argv = {
+        "update": ["machine", "update", "waiter"],
+        "remove": ["machine", "remove", "waiter"],
+        "install": ["machine", "install", "--force", str(machine)],
+    }[verb]
+    with pytest.raises(errors.OperatorError, match="waiter is running in ") as caught:
+        entry.main(argv)
+    assert str(instance) in str(caught.value)
+    assert (_home("waiter") / "scripts" / "v.sh").read_text(encoding="utf-8") == "echo v1\n"

@@ -25,6 +25,7 @@ from agent6 import budget, errors, installs, name_rule, paths
 from agent6.app.machine import bundle, state_configs
 from agent6.config import layer_data
 from agent6.machine import installed, schema, semantics
+from agent6.sessions import layout, process
 from agent6.ui.cli import common
 from agent6.viewmodel.machine import state as machine_state
 
@@ -89,6 +90,30 @@ def _refuse_odd(machine_file: pathlib.Path, shown: pathlib.Path) -> None:
         raise errors.OperatorError(
             f"{shown}: a machine bundle holds plain files and folders only; refused: {names}"
         )
+
+
+def _refuse_live(name: str, verb: str) -> None:
+    """Refuse to change an installed machine while any instance of that name has a live worker.
+
+    A live worker runs the installed `scripts/` as they are when each tool state starts, so a
+    swap would run code its instance never recorded. A dormant instance meets the bundle drift
+    check at its next start instead.
+
+    Args:
+        name: The machine.
+        verb: The command, as the refusal names it.
+
+    Raises:
+        OperatorError: An instance of that name, in any repository, has a live worker.
+    """
+    for repo_state in sorted(paths.state_base().glob("*")):
+        instance = layout.machines_root(repo_state) / name
+        if process.worker_is_alive(instance):
+            repo = paths.repo_root_of_id(repo_state.name) or repo_state
+            raise errors.OperatorError(
+                f"{name} is running in {repo} (instance {instance}); {verb} would change the"
+                f" scripts it runs. Stop it first: `agent6 machine stop {name}` there."
+            )
 
 
 def _stage(machine_file: pathlib.Path) -> pathlib.Path:
@@ -234,8 +259,8 @@ def _install(
 ) -> list[schema.MachineSpec]:
     """Copy every machine a source offers to staging, check each copy, then swap each into place.
 
-    One refusal installs nothing: a bundle that does not check, two files of one name, or a
-    name installed already without `force`.
+    One refusal installs nothing: a bundle that does not check, two files of one name, a name
+    installed already without `force`, or one with a live instance.
 
     Args:
         files: The source's machine files.
@@ -274,6 +299,9 @@ def _install(
                 f"already installed: {', '.join(sorted(taken))}; use --force to replace"
                 " (nothing was installed)"
             )
+        for name in by_name:
+            if (installed.root() / name).exists():
+                _refuse_live(name, "install --force")
         for spec, staging in staged:
             _publish(staging, spec.machine, url=url, kind=kind, source_sha=source_sha)
     finally:
@@ -378,7 +406,8 @@ def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
         `updated`, `unchanged` or `skipped`, and the note a skip carries.
 
     Raises:
-        OperatorError: The clone or the origin's bundle refused.
+        OperatorError: The clone or the origin's bundle refused, or a live instance runs the
+            installed copy.
     """
     origin = installs.read_origin(folder)
     if origin is None or not origin.url:
@@ -395,6 +424,7 @@ def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
             spec = _checked(staging, source, config_paths)
             if bundle_digest(staging) == origin.sha256:
                 return "unchanged", ""
+            _refuse_live(folder.name, "update")
             _publish(staging, folder.name, url=origin.url, kind=origin.kind, source_sha=sha)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -466,8 +496,10 @@ def cmd_remove(name: str) -> int:
         The exit code, 0.
 
     Raises:
-        OperatorError: The name is invalid or not installed.
+        OperatorError: The name is invalid or not installed, or an instance of it is live.
     """
-    shutil.rmtree(_installed_folder(name))
+    folder = _installed_folder(name)
+    _refuse_live(name, "remove")
+    shutil.rmtree(folder)
     print(f"removed {name}")
     return 0
