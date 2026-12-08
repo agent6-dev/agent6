@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from html import parser
 from typing import override
 
@@ -204,6 +205,11 @@ def test_a_control_holding_a_reference_readers_disagree_on_is_not_filled(
         ("a&#xD800;b&#x110000;c", "a\ufffdb\ufffdc"),
         ("a&#x10FFFD;b", "a\U0010fffdb"),
         ("a&#" + "9" * 9 + ";b", "a\ufffdb"),
+        pytest.param(
+            "a&#" + "9" * sys.get_int_max_str_digits() + ";b",
+            "a\ufffdb",
+            id="a decimal reference at the reader's digit limit",
+        ),
     ],
 )
 def test_a_reference_every_reader_reads_as_a_browser_does_is_filled(
@@ -267,6 +273,23 @@ def test_a_control_the_reader_reads_as_unnamed_or_hidden_stays_unfilled(control:
     page = form(control)
     result = form_fill.fill(page, json.dumps({"q": "x", "\x01": "x"}), scripting=False)
     assert (result.text, result.controls) == (page, 0)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<input name="q">\n<a title="{}">a</a>',
+        '\n<input name="q" title="{}">',
+        '<input name="q">' + "x" * 9000 + "\n{}",
+    ],
+    ids=["a tag the fill does not read", "a control's tag", "text the reader reads whole"],
+)
+def test_a_numeric_reference_too_long_to_read_is_refused(body: str) -> None:
+    """The reader's `int` raised `ValueError` past its digit limit, and the fill let it escape."""
+    reference = "&#" + "9" * (sys.get_int_max_str_digits() + 1) + ";"
+    with pytest.raises(form_fill.FillError) as raised:
+        form_fill.fill(form(body.format(reference)), '{"q": "x"}', scripting=False)
+    assert str(raised.value) == "line 2 holds a numeric reference too long to read"
 
 
 def test_a_tag_the_fill_does_not_read_keeps_its_references() -> None:

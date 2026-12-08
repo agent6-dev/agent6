@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pathlib
+import sys
 from http import client
 from typing import Any
 
@@ -233,6 +234,14 @@ def test_the_fill_changes_neither_the_sandbox_nor_the_policy(
             b'<form method="post"><input name="a" data-url="a&#1;b"></form>',
             b'{"a": "1"}',
             "line 1 holds a reference to a character the fill cannot keep",
+        ),
+        pytest.param(
+            b'<form method="post"><input name="a">\n<a title="&#'
+            + b"9" * (sys.get_int_max_str_digits() + 1)
+            + b';">a</a></form>',
+            b'{"a": "1"}',
+            "line 2 holds a numeric reference too long to read",
+            id="a numeric reference too long to read",
         ),
         (
             b'<form method="get"><input name="a"></form>',

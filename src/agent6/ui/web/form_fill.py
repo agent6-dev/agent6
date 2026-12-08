@@ -16,6 +16,7 @@ import html.parser
 import json
 import re
 import string
+import sys
 from typing import Any, override
 
 from agent6 import json_input
@@ -315,8 +316,8 @@ class _Fill:
         """Read the page, handing the reader the markup between declarations a window at a time.
 
         Raises:
-            FillError: A tag never ends although the page holds a later `>`, or a select's
-                option text holds a reference the reader drops.
+            FillError: A tag never ends although the page holds a later `>`, a select's option
+                text holds a reference the reader drops, or a decimal reference is too long to read.
         """
         size = len(self.page)
         pos, window, declaration = 0, _WINDOW, self.next_declaration(0)
@@ -361,10 +362,23 @@ class _Fill:
 
         Returns:
             Where the reader stopped: `stop`, or the start of what it holds back.
+
+        Raises:
+            FillError: A decimal reference has more digits than the reader can convert.
+            ValueError: The reader or the fill failed for another reason.
         """
         self.base, self.base_line = pos, bisect.bisect_right(self.lines, pos) - 1
         self.tags.reset()
-        self.tags.feed(self.page[pos:stop])
+        try:
+            self.tags.feed(self.page[pos:stop])
+        except ValueError as exc:
+            # The reader's `int` refuses a reference past `sys.get_int_max_str_digits()` digits.
+            limit = sys.get_int_max_str_digits()
+            for match in _NUMERIC.finditer(self.page, self.offset(self.tags.getpos()), stop):
+                if limit and len(match[1] or "") > limit:
+                    reason = "holds a numeric reference too long to read"
+                    raise FillError(f"line {self.line(match.start())} {reason}") from exc
+            raise
         return self.offset(self.tags.getpos())
 
     def offset(self, pos: tuple[int, int]) -> int:
