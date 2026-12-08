@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 from typing import override
+
+import argcomplete
 
 from agent6 import __version__, paths
 from agent6.ui.cli import (
@@ -168,6 +171,42 @@ def _inject_default_verb(argv: list[str]) -> list[str]:
     if rest and argv[ci] in _BARE_DEFAULT_GROUPS and not rest[0].startswith("-"):
         return argv
     return [*argv[: ci + 1], default_verb, *rest]
+
+
+def completion_line(line: str, point: int, first_arg: int) -> tuple[str, int]:
+    """Return the completion line and cursor with the verb `_inject_default_verb` gives argv.
+
+    `agent6 ask --image sh<TAB>` completes as `agent6 ask query --image sh<TAB>`. While the
+    cursor is on the verb itself, as in `agent6 plan sh<TAB>`, the verbs complete.
+
+    Args:
+        line: The shell's `COMP_LINE`.
+        point: The shell's `COMP_POINT`, the cursor's index in the line.
+        first_arg: The index of the first argument among the line's words, as argcomplete's
+            `_ARGCOMPLETE` gives it.
+
+    Returns:
+        The line and cursor to complete.
+    """
+    _, current, _, words, _ = argcomplete.split_line(line, point)
+    typed = words[first_arg:]
+    ci = _command_index(typed)
+    if ci is None or typed[ci] not in _DEFAULT_VERBS:
+        return line, point
+    on_verb = ci == len(typed) - 1
+    if on_verb and not current.startswith("-"):
+        return line, point
+    probe = [*typed, current] if on_verb else typed
+    if _inject_default_verb(probe) == probe:
+        return line, point
+    command = typed[ci]
+    # Insert after the command's own word, not a copy inside quotes or a `--config` value.
+    for match in re.finditer(rf"(?<!\S){re.escape(command)}(?=\s)", line[:point]):
+        _, word, _, before, _ = argcomplete.split_line(line, match.end())
+        if word == command and len(before) == first_arg + ci:
+            verb = f" {_DEFAULT_VERBS[command][0]}"
+            return line[: match.end()] + verb + line[match.end() :], point + len(verb)
+    return line, point
 
 
 def _directories_epilog() -> str:

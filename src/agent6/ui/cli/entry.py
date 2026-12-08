@@ -1196,6 +1196,11 @@ _DISPATCH: dict[str, Callable[[argparse.Namespace], int]] = {
 def main(argv: list[str] | None = None) -> int:
     """Return the handler's exit code for the command line; unguarded, so tests see tracebacks."""
     parser = cli_parser.build_parser()
+    if "_ARGCOMPLETE" in os.environ:
+        line, point = cli_parser.completion_line(
+            os.environ["COMP_LINE"], int(os.environ["COMP_POINT"]), int(os.environ["_ARGCOMPLETE"])
+        )
+        os.environ["COMP_LINE"], os.environ["COMP_POINT"] = line, str(point)
     argcomplete.autocomplete(parser)
     raw = sys.argv[1:] if argv is None else argv
     # A bare `agent6` prints help rather than argparse's "required: <command>".
