@@ -21,7 +21,7 @@ from agent6.config import model as config_model
 from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
-from agent6.sandbox import jail
+from agent6.sandbox import detect, jail
 from agent6.sessions import layout
 from agent6.tools import policy as tools_policy
 
@@ -487,6 +487,8 @@ def test_a_tool_jail_reads_an_outside_bundles_scripts_and_nothing_beside_them(
     scratch: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
     """The tool jail reads the bundle's `scripts/`, cannot write it, nor read the machine file."""
+    if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
+        pytest.skip("partial isolation requires Landlock")
     machine = _bundle_beside_a_repository(scratch)
     build = _outside_tool_policy(machine, scratch / "repo", isolation)
     scripts = machine.parent / "scripts"
@@ -507,6 +509,8 @@ def test_an_outside_bundle_with_no_scripts_folder_runs_its_tool_states_clean(
     scratch: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
     """The grant names a `scripts/` that does not exist; the jail runs the command, silently."""
+    if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
+        pytest.skip("partial isolation requires Landlock")
     (scratch / "bundle").mkdir()
     (scratch / "repo").mkdir()
     machine = _write(scratch / "bundle", TOOL_ONLY_MACHINE)
@@ -527,6 +531,8 @@ def test_check_test_and_run_take_an_outside_bundles_own_script(
 
     A scratch folder off /tmp: below `full` every state writes the host's /tmp.
     """
+    if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
+        pytest.skip("partial isolation requires Landlock")
     from agent6.ui.cli import entry
 
     machine = _bundle_beside_a_repository(scratch)
