@@ -82,7 +82,7 @@ class Session:
     closed: bool = False
     settled: Callable[[], None] = lambda: None
     model: str = ""
-    effort: kinds.EffortLevel | None = None
+    effort: kinds.EffortSetting | None = None
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
 
     def is_running(self) -> bool:

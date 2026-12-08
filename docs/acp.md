@@ -173,7 +173,7 @@ A session is one conversation in one directory.
 
 - `model` (category `model`): the routes the configured providers offer, the list every other front-end's picker offers.
   Its current value is the route the next prompt runs: the picked one, else the one the run recorded, else the config's.
-- `effort` (category `thought_level`): `inherit`, which takes the config's effort, then `off`, `low`, `medium`, `high`, `xhigh` and `max`
+- `effort` (category `thought_level`): `inherit`, which takes the config's effort, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
   The pick applies from the next prompt, a prompt that resumes the run included.
   It changes no running turn and writes no config file.

@@ -20,9 +20,9 @@ MODEL = "model"
 EFFORT = "effort"
 # The effort value that takes the config's own.
 INHERIT = "inherit"
-# The level each other effort value names: the levels a role's `effort` allows.
-EFFORT_LEVELS: dict[str, kinds.EffortLevel] = {
-    level: level for level in typing.get_args(kinds.EffortLevel)
+# The setting each other effort value names: the values a role's `effort` allows.
+EFFORT_LEVELS: dict[str, kinds.EffortSetting] = {
+    level: level for level in typing.get_args(kinds.EffortSetting)
 }
 
 
@@ -33,7 +33,7 @@ def config_options(
     *,
     mode: str,
     model: str,
-    effort: kinds.EffortLevel | None,
+    effort: kinds.EffortSetting | None,
 ) -> list[dict[str, Any]]:
     """Return a session's complete `configOptions` list: the model, then the effort.
 

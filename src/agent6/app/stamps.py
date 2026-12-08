@@ -63,7 +63,7 @@ def _model_brief(
             "provider default"
             if effort is None
             else "backend default"
-            if rm.effort is None
+            if rm.level is None
             else source
         ),
     )

@@ -224,6 +224,25 @@ def _effort_config(tmp_path: pathlib.Path, body: str) -> layer_data.EffectiveCon
     return layer.load_effective(tmp_path, (cfg,))
 
 
+def test_a_role_returns_to_auto_beside_a_default_effort(tmp_path: pathlib.Path) -> None:
+    """A role could not leave `models.default.effort = "high"`: `"auto"` was refused."""
+    eff = _effort_config(
+        tmp_path,
+        '[providers.openrouter]\nbackend = "openai"\n'
+        'base_url = "https://openrouter.ai/api/v1"\n'
+        '[models.default]\nmodel = "openrouter/deepseek/deepseek-r1"\neffort = "high"\n'
+        '[models.helper]\neffort = "auto"\n',
+    )
+    helper = eff.config.models.resolve("helper")
+    assert helper is not None and helper.effort == "auto" and helper.level is None
+    assert registry.model_effort(eff.config, helper) == "low"
+    view = config_view.build_config_view(
+        eff, resolved=registry.resolved_adaptive_values(eff.config)
+    )
+    row = {s.key: s for s in view.settings}["models.helper.effort"]
+    assert config_view.display_value(row) == '"auto"  (low)'
+
+
 def test_an_unset_effort_shows_what_the_openai_wire_actually_sends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

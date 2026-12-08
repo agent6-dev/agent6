@@ -134,7 +134,8 @@ class ModelsConfig(pydantic.BaseModel):
             role: The role.
 
         Returns:
-            The resolved route and sampling settings, or None without a route.
+            The resolved route and sampling settings, or None without a route; an effort
+            neither sets is `auto`.
         """
         base = self.default.model_dump(exclude_unset=True) if self.default is not None else {}
         entry = getattr(self, role)
@@ -144,7 +145,7 @@ class ModelsConfig(pydantic.BaseModel):
             return None
         route = validation.model_route(base["model"])
         return harness_config.RoleModel.model_validate(
-            {**base, "provider": route.provider, "model": route.model}
+            {"effort": "auto", **base, "provider": route.provider, "model": route.model}
         )
 
     def source_role(self, role: kinds.RoleName, field: str = "model") -> kinds.RoleName:

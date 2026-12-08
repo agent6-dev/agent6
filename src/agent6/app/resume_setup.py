@@ -61,7 +61,7 @@ def load_config(
     *,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
-    effort: kinds.EffortLevel | None,
+    effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
 ) -> layer_data.EffectiveConfig:
     """Load the config this execution runs under, the recorded choices under its flags.
@@ -124,7 +124,7 @@ def start_parked(
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     steer: str,
-    effort: kinds.EffortLevel | None,
+    effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
 ) -> int:
     """Start a parked submission: nothing ever ran, so `run_task` starts it under the same id.
@@ -231,7 +231,7 @@ def resume_start(
     interactive: bool,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
-    effort: kinds.EffortLevel | None,
+    effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
 ) -> ResumeStart:
     """Load the config and resolve the policy this execution starts under.

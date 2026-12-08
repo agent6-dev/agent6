@@ -17,6 +17,7 @@ from agent6 import directive, kinds
 from agent6.config import validation
 
 _EFFORT_MEANINGS: dict[str, pydantic.JsonValue] = {
+    "auto": "Use the backend's level for the model",
     "off": "Disable reasoning effort",
     "low": "Use low reasoning effort",
     "medium": "Use medium reasoning effort",
@@ -64,15 +65,14 @@ class RoleModel(pydantic.BaseModel):
     )
     # Per wire: `reasoning.effort` on OpenAI-family models, `output_config.effort` or a thinking
     # budget on Anthropic ones.
-    effort: kinds.EffortLevel | None = pydantic.Field(
+    effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
         default=None,
         description=(
-            "Reasoning effort; an unsupported explicit level refuses the call; "
-            "unset in a role: inherits `models.default.effort`; unset "
-            'in the default: `effort = "low"` on openai-compatible reasoning models, no '
-            'thinking on Anthropic, none sent with `backend = "chatgpt"`, `"responses"` or '
-            '`"claude_code"` (the model\'s default), as printed by `agent6 config show`'
+            "Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` "
+            "on openai-compatible reasoning models, `off` on Anthropic, the model's own "
+            "default elsewhere; unset in a role: inherits `models.default.effort`; unset in "
+            "the default: `auto`"
         ),
     )
 
@@ -80,6 +80,11 @@ class RoleModel(pydantic.BaseModel):
     def _serialize_route(self, model: str) -> str:
         """Return the qualified settings leaf."""
         return f"{self.provider}/{model}" if model else ""
+
+    @property
+    def level(self) -> kinds.EffortLevel | None:
+        """The level a call requests; None for `auto` or unset: the backend works it out."""
+        return None if self.effort is None or self.effort == "auto" else self.effort
 
 
 class ReviewerConfig(pydantic.BaseModel):
@@ -102,7 +107,7 @@ class ReviewerConfig(pydantic.BaseModel):
             "override"
         ),
     )
-    effort: kinds.EffortLevel | None = pydantic.Field(
+    effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
         default=None,
         description=(

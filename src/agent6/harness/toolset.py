@@ -118,7 +118,7 @@ def parallel_description(cfg: config_model.Config) -> str:
         resolved = cfg.models.resolve(role)
         if resolved is None:
             continue
-        effort = resolved.effort if resolved.effort is not None else "the backend's default"
+        effort = resolved.level if resolved.level is not None else "the backend's default"
         temperature = (
             f"{resolved.temperature:g}"
             if resolved.temperature is not None

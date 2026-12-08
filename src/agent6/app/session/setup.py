@@ -256,7 +256,7 @@ def load_session_config(
     budget_overrides: BudgetOverrides | None = None,
     sandbox_overrides: SandboxOverrides | None = None,
     model: str | kinds.ModelRoute | None = None,
-    effort: kinds.EffortLevel | None = None,
+    effort: kinds.EffortSetting | None = None,
 ) -> layer_data.EffectiveConfig:
     """Load the config a session starts or resumes under, the same way at every entry point.
 

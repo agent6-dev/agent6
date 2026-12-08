@@ -189,7 +189,7 @@ def resume_task(
     steer: str = "",
     interactive: bool = False,
     model: str = "",
-    effort: kinds.EffortLevel | None = None,
+    effort: kinds.EffortSetting | None = None,
     merge_from: str = "",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> int:

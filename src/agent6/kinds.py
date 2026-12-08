@@ -28,6 +28,8 @@ RoleName = Literal["default", "helper", "planner", "reviewer", "worker"]
 MODEL_ROLES: tuple[RoleName, ...] = ("default", "helper", "planner", "reviewer", "worker")
 # The provider's reasoning setting; its meaning depends on the backend.
 EffortLevel = Literal["off", "low", "medium", "high", "xhigh", "max"]
+# A written effort: a level, or `auto` for the level each backend works out for the model.
+EffortSetting = Literal["auto", "off", "low", "medium", "high", "xhigh", "max"]
 ServiceTier = Literal["standard", "flex", "fast", "auto"]
 TIER_WIRE: dict[ServiceTier, str] = {
     "standard": "default",

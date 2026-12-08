@@ -2109,7 +2109,7 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
                 patch.setenv(name, value)
             effective = session_setup.load_session_config(cwd, (config_path,), mode="run")
             worker = effective.config.models.resolve("worker")
-            assert worker is not None and worker.effort is None and worker.temperature == 0.0
+            assert worker is not None and worker.effort == "auto" and worker.temperature == 0.0
             layout = sessions_layout.SessionLayout(
                 state_dir=_launch_of(env).record_state, session_id=spec.session_id
             )

@@ -430,7 +430,7 @@ class Config(pydantic.BaseModel):
             )
         return kinds.ModelSettings(
             kinds.ModelRoute(resolved.provider, resolved.model),
-            effort=resolved.effort,
+            effort=resolved.level,
             temperature=resolved.temperature,
         )
 
@@ -458,7 +458,7 @@ class Config(pydantic.BaseModel):
         worker = self.models.resolve("worker")
         return kinds.ModelSettings(
             self.model_route(text),
-            effort=worker.effort if worker is not None else None,
+            effort=worker.level if worker is not None else None,
             temperature=worker.temperature if worker is not None else 0.0,
         )
 
@@ -499,7 +499,7 @@ class Config(pydantic.BaseModel):
         """
         return self._with_role_leaf(role, "model", f"{route.provider}/{route.model}")
 
-    def with_model_effort(self, role: kinds.RoleName, effort: kinds.EffortLevel) -> Config:
+    def with_model_effort(self, role: kinds.RoleName, effort: kinds.EffortSetting) -> Config:
         """Return a copy whose role runs at an effort, keeping the role's route and temperature.
 
         Args:

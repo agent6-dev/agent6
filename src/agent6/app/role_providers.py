@@ -239,7 +239,7 @@ def build_role_provider(
         rm.provider,
         entry,
         model,
-        rm.effort,
+        rm.level,
         transcript_sink=transcript_sink.for_actor(actor or role)
         if transcript_sink is not None
         else None,
@@ -821,7 +821,7 @@ def resolve_reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
             review_gate.Reviewer(
                 focus=entry.focus,
                 settings=kinds.ModelSettings(
-                    kinds.ModelRoute(rm.provider, rm.model), rm.effort, rm.temperature
+                    kinds.ModelRoute(rm.provider, rm.model), rm.level, rm.temperature
                 ),
             )
         )

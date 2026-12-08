@@ -162,8 +162,8 @@ def decompose_default(model_id: str) -> bool:
 def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) -> str | None:
     """Return the reasoning effort a resolved role or reviewer carries.
 
-    The configured `[models.<role>].effort` when set, else each wire's default: `low` for an
-    OpenAI-compatible reasoning model, `off` (no thinking) for Anthropic.
+    The configured `[models.<role>].effort` level, else for `auto` each wire's default: `low`
+    for an OpenAI-compatible reasoning model, `off` (no thinking) for Anthropic.
 
     Args:
         cfg: The effective config.
@@ -179,13 +179,13 @@ def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) 
         return None
     match entry.backend:
         case "anthropic":
-            return rm.effort or "off"
+            return rm.level or "off"
         case "chatgpt" | "responses" | "claude_code":
-            return rm.effort
+            return rm.level
         case _:
             return openai.sent_reasoning_effort(
                 rm.model,
-                rm.effort,
+                rm.level,
                 direct_openai=entry.direct_vendor == "openai",
             )
 
@@ -205,7 +205,7 @@ def resolved_adaptive_values(cfg: config_model.Config) -> dict[str, object]:
     out: dict[str, object] = {}
     for role in kinds.MODEL_ROLES:
         role_model = cfg.models.resolve(role)
-        if role_model is None or role_model.effort is not None:
+        if role_model is None or role_model.level is not None:
             continue
         if (effort := model_effort(cfg, role_model)) is not None:
             out[f"models.{role}.effort"] = effort

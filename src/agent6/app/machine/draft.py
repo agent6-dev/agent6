@@ -237,7 +237,7 @@ def try_draft(
     # One ledger across attempts: each subprocess is otherwise a fresh tracker. -1 = unlimited.
     cfg = draft.cfg
     worker = cfg.models.resolve("worker")
-    effort = (worker.effort if worker else None) or "off"
+    effort = (worker.level if worker else None) or "off"
     create_cap = None if cfg.budget.max_usd == -1 else cfg.budget.max_usd
     plan_cap = None if cfg.budget.max_plan_points == -1 else cfg.budget.max_plan_points
     for next_attempt in range(1, max_attempts + 1):

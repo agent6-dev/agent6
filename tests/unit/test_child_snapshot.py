@@ -124,11 +124,34 @@ def test_snapshot_reloads_resolved_sampling(
     effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
     worker = effective.config.models.resolve("worker")
     assert worker is not None
-    assert worker.effort is None
+    assert worker.effort == "auto"  # the selected None reloads as the word for it
     assert worker.temperature == 0.0  # TOML cannot preserve the selected None.
     assert worker.model == "child"
     for role in ("planner", "reviewer", "helper"):
         assert effective.config.models.resolve(role) == cfg.models.resolve(role)
+
+
+def test_snapshot_keeps_a_roles_auto_effort(
+    child: child_records.ChildSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A role's `effort = "auto"` beside a default `"high"` reloads in the child as `"auto"`."""
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"p": {"backend": "openai", "base_url": "http://localhost:1/v1"}},
+            "models": {
+                "default": {"model": "p/base", "effort": "high"},
+                "helper": {"effort": "auto"},
+            },
+        }
+    )
+    path = worktrees.write_child_config(
+        cfg, child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
+    ).path
+    assert tomllib.loads(path.read_text())["models"]["helper"]["effort"] == "auto"
+    launch_env.mark_child(monkeypatch, path.parent, config=path)
+    effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
+    helper = effective.config.models.resolve("helper")
+    assert helper is not None and helper.effort == "auto"
 
 
 @pytest.mark.parametrize("internal", [True, False])
@@ -156,7 +179,7 @@ def test_only_internal_snapshot_discards_global_model_contributions(
     effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
     worker = effective.config.models.resolve("worker")
     assert worker is not None
-    assert worker.effort == (None if internal else "max")
+    assert worker.effort == ("auto" if internal else "max")
     assert worker.temperature == (0.0 if internal else 0.7)
     assert effective.sources["models.worker.effort"] == ("default" if internal else "global")
     assert effective.config.sandbox.isolation == "partial"
@@ -212,7 +235,7 @@ def test_snapshot_discards_preset_models_but_keeps_other_preset_values(
     launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
     effective = session_setup.load_session_config(child.worktree, (written.path,), mode="run")
     worker = effective.config.models.resolve("worker")
-    assert worker is not None and worker.effort is None
+    assert worker is not None and worker.effort == "auto"
     assert effective.sources["models.worker.effort"] == "default"
     assert effective.config.sandbox.protect_git == "off"
     assert effective.sources["sandbox.protect_git"] == "preset"

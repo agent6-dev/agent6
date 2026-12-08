@@ -589,6 +589,16 @@ def test_model_set_and_show(
     assert "claude-x" in out
 
 
+def test_model_saves_effort_auto(iso: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    """`--effort auto` was refused, so a role could not return to its model's own level."""
+    cfg = iso / "agent6" / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[providers.anthropic]\nbackend = "anthropic"\n')
+    assert cli_entry.main(["model", "worker", "anthropic/claude-x", "--effort", "auto"]) == 0
+    saved = tomllib.loads((tmp_path / "g" / "agent6" / "config.toml").read_text())
+    assert saved["models"]["worker"]["effort"] == "auto"
+
+
 @pytest.mark.parametrize("to_repo", [False, True])
 @pytest.mark.parametrize("effort", [None, "medium"])
 def test_model_change_preserves_the_target_layers_other_fields(

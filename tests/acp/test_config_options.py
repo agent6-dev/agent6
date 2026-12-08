@@ -42,7 +42,7 @@ model = "anthropic/worker-model"
 effort = "low"
 """
 
-_EFFORTS = ["inherit", "off", "low", "medium", "high", "xhigh", "max"]
+_EFFORTS = ["inherit", "auto", "off", "low", "medium", "high", "xhigh", "max"]
 
 
 class _Editor:
@@ -192,7 +192,7 @@ def test_a_set_option_answers_with_the_complete_list(
     [
         ("mode", "run", "unknown config option 'mode'; this session offers: model, effort"),
         ("model", "anthropic/no-such", "is not one of the 3 values 'model' offers"),
-        ("effort", "extreme", "is not one of the 7 values 'effort' offers"),
+        ("effort", "extreme", "is not one of the 8 values 'effort' offers"),
     ],
 )
 def test_an_unknown_option_or_value_is_refused_with_the_reason(
