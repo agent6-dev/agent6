@@ -997,7 +997,13 @@ depends_on = []
 [[modules]]
 # The clone, the staged swap and the install record `skills install` and `machine install` share.
 path = "agent6.installs"
-depends_on = ["agent6.errors", "agent6.paths", "agent6.portable", "agent6.vcs.git.fetch"]
+depends_on = [
+  "agent6.config.validation",
+  "agent6.errors",
+  "agent6.paths",
+  "agent6.portable",
+  "agent6.vcs.git.fetch",
+]
 
 [[modules]]
 # Pure prompt + template text (the strings agent6 sends to models). A leaf: it

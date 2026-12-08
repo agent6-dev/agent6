@@ -19,6 +19,7 @@ import shutil
 import tomllib
 
 from agent6 import errors, paths, portable
+from agent6.config import validation
 from agent6.vcs.git import fetch as git_fetch
 
 ORIGIN_DIR = ".origin"
@@ -88,6 +89,26 @@ def read_origin(folder: pathlib.Path) -> Origin | None:
     return Origin(
         **{f.name: str(raw.get(f.name, "")) for f in dataclasses.fields(Origin)},
     )
+
+
+def local_source(source: str, command: str) -> pathlib.Path:
+    """Return a source as a local path, `~` expanded; it need not exist.
+
+    Args:
+        source: The source the operator named.
+        command: The command, as the refusal names it.
+
+    Returns:
+        The path.
+
+    Raises:
+        OperatorError: A `~user` source names no user.
+    """
+    try:
+        validation.refuse_unknown_user(command, source)
+    except ValueError as exc:
+        raise errors.OperatorError(str(exc)) from None
+    return pathlib.Path(source).expanduser()
 
 
 def short_source(url: str) -> str:

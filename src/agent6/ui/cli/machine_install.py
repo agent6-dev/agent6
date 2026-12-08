@@ -337,7 +337,7 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
     Raises:
         OperatorError: The clone or a check refused; nothing was installed.
     """
-    local = pathlib.Path(source).expanduser()
+    local = installs.local_source(source, "machine install")
     if local.exists():
         url = str(local.resolve())
         kind = "dir" if local.is_dir() else "file"

@@ -362,7 +362,7 @@ def _cmd_skills_install(
     Raises:
         OperatorError: The fetch, clone or install refused.
     """
-    local = pathlib.Path(url).expanduser()
+    local = installs.local_source(url, "skills install")
     if local.exists():
         installed = _install_from_local(local, force=force)
     elif url.endswith(".md"):

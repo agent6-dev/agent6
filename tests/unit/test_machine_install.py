@@ -687,3 +687,13 @@ def test_a_refused_install_leaves_no_staging_folder(tmp_path: pathlib.Path) -> N
     with pytest.raises(errors.OperatorError, match="is not a valid machine"):
         machine_install.cmd_install(str(machine), force=False, config_paths=())
     assert list(installed.root().iterdir()) == []
+
+
+def test_an_install_path_that_names_an_unknown_user_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`machine install '~user/...'` for an unknown user crashed with a saved traceback."""
+    assert entry.cli_main(["machine", "install", "~agent6-no-such-user/m"]) == 2
+    err = capsys.readouterr().err
+    assert err == "ERROR: machine install: no user named in '~agent6-no-such-user/m'\n"
+    assert not installed.root().exists()

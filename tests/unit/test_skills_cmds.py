@@ -855,3 +855,15 @@ def test_the_records_folder_is_never_a_skill(
     ctx = dispatch.ToolDispatcher(root=workspace, config=config_model.Config()).tool_context()
     with pytest.raises(tool_errors.ToolError, match=r"skill '\.origin'; available: tidy$"):
         skill_tools.use_skill(ctx, {"name": ".origin"})
+
+
+def test_an_install_path_that_names_an_unknown_user_is_refused(
+    env: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`skills install '~user/...'` for an unknown user crashed with a saved traceback."""
+    from agent6.ui.cli import entry
+
+    assert entry.cli_main(["skills", "install", "~agent6-no-such-user/s"]) == 2
+    err = capsys.readouterr().err
+    assert err == "ERROR: skills install: no user named in '~agent6-no-such-user/s'\n"
+    assert not _installed(env, "s").parent.exists()
