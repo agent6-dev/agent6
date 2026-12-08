@@ -75,7 +75,11 @@ def _deny_then_approve_all_on_detach(
 ) -> None:
     ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
     monkeypatch.setattr(interact.portable, "has_controlling_tty", lambda: True)
-    monkeypatch.setattr(interact.steer_tty, "tty_prompt", lambda *_a, **_k: "a")
+
+    def _approve_all(*_args: object, **_kwargs: object) -> str:
+        return "a"
+
+    monkeypatch.setattr(interact.steer_tty, "tty_prompt", _approve_all)
     interact.prompt_detach_away_mode(session, frontend.approval_scopes(config_model.Config()))
 
 
