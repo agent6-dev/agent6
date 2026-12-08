@@ -460,6 +460,36 @@ def test_terminate_and_kill_end_the_command(
 
 
 @pytest.mark.parametrize("isolation", _LEVELS)
+def test_poll_reads_none_until_the_end_frame(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A git stream's reader asks `poll` whether git still runs, as it asks a `Popen`."""
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/sh", "-c", "read line; exit 3"], env=(), cwd=tmp_path)
+        assert proc.poll() is None
+        proc.stdin.write(b"\n")
+        proc.stdin.flush()
+        deadline = time.monotonic() + 10
+        while proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert proc.poll() == 3
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_with_block_closes_the_pipes_and_waits(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A git stream's reader starts git in a `with` block, as it starts a `Popen`."""
+    with _spawner(tmp_path, isolation) as spawner:
+        argv = ["/bin/sh", "-c", "echo up; exec sleep 30"]
+        with spawner.spawn(argv, env=(), cwd=tmp_path) as proc:
+            assert proc.stdout.readline() == b"up\n"
+            proc.kill()
+    assert proc.returncode == -signal.SIGKILL
+    assert proc.stdin.closed and proc.stdout.closed and proc.stderr.closed
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
 def test_an_exit_code_is_not_a_signal(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

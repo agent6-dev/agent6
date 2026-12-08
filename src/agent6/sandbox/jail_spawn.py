@@ -102,6 +102,29 @@ class SpawnedProcess:
         self._communicating = False
         self._output = (bytearray(), bytearray())
 
+    def __enter__(self) -> SpawnedProcess:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Close the three pipes, then wait for the end frame, as `Popen` does."""
+        self.stdout.close()
+        self.stderr.close()
+        self._close_stdin()
+        self.wait()
+
+    def poll(self) -> int | None:
+        """Return the exit code once the end frame arrived, else None, without waiting.
+
+        A failed call reads as None here; the next `wait` or `communicate` raises its reason.
+
+        Returns:
+            The exit code, or None.
+        """
+        if self.returncode is None and not self._failure:
+            with contextlib.suppress(subprocess.TimeoutExpired, jail.JailUnavailableError):
+                self._step(time.monotonic(), 0.0, pipes=False)
+        return self.returncode
+
     def wait(self, timeout: float | None = None) -> int:
         """Wait for the end frame.
 
