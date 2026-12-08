@@ -32,11 +32,12 @@ def read_commit_count(child_dir: pathlib.Path, child: ChildRecord | None = None)
         child: Its dispatch entry, when one records it.
 
     Returns:
-        The count its recorded end holds once that names a ref, else the live observation;
-        None without a measurement.
+        The count its recorded end holds once that names a ref and counts it, else the live
+        observation; None without a measurement.
     """
-    if child is not None and child.end is not None and child.end.ref:
-        return child.end.commits
+    end = child.end if child is not None else None
+    if end is not None and end.ref and end.commits is not None:
+        return end.commits
     try:
         count = int((child_dir / _COMMIT_COUNT).read_text(encoding="ascii"))
     except (OSError, ValueError):

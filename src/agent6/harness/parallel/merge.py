@@ -72,6 +72,22 @@ def _commits(count: int) -> str:
     return f"{count} commit" if count == 1 else f"{count} commits"
 
 
+def _held(end: child_records.ChildEnd) -> str:
+    """Return what holds a child's work, with its commit count when it is known."""
+    if end.commits is None:
+        return f"{end.ref} holds its work"
+    return f"{end.ref} holds {_commits(end.commits)}"
+
+
+def _stop_held(end: child_records.ChildEnd) -> str:
+    """Return what holds a stopped child's work, as its notice and its note say it."""
+    if not end.ref:
+        return "no commit imported"
+    if end.commits is None:
+        return f"{end.ref} holds its work"
+    return f"{end.ref} holds {end.commits} commit(s)"
+
+
 def stopped_words(end: child_records.ChildEnd) -> str:
     """Return how a stopped child stands: what stopped it, and what holds its work.
 
@@ -81,7 +97,7 @@ def stopped_words(end: child_records.ChildEnd) -> str:
     Returns:
         The words every surface of the parent uses for a stopped child.
     """
-    held = f"{end.ref} holds {end.commits} commit(s)" if end.ref else "no commit imported"
+    held = _stop_held(end)
     context = end.context
     size = f"{context.tokens} tokens" if context.tokens is not None else "unknown"
     age = (
@@ -97,11 +113,7 @@ def _unfinished(end: child_records.ChildEnd) -> str:
     """Return how a child with no result ended, and for a failed one what holds its commits."""
     if end.state != "failed":
         return end.words
-    held = (
-        f"{end.ref} holds {_commits(end.commits)}"
-        if end.ref
-        else "no branch (the run made no commit)"
-    )
+    held = _held(end) if end.ref else "no branch (the run made no commit)"
     return f"{end.words}; {held}"
 
 
@@ -130,7 +142,8 @@ def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
     if status == "retained":
         # Under model-owned git the model may have merged its chain ref itself.
         unknown = "; merge unknown" if end.ref == git_read.chain_ref_for(child.session_id) else ""
-        return f"{prefix}retained on {end.ref} ({_commits(end.commits)}){unknown}"
+        count = f" ({_commits(end.commits)})" if end.commits is not None else ""
+        return f"{prefix}retained on {end.ref}{count}{unknown}"
     return f"{prefix}no changes" if status == "no_changes" else "ended, task pending"
 
 
@@ -150,8 +163,7 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
         return f"{sid} ended; {work}: {end.words if end is not None else 'no end recorded'}"
     if end.state == "stopped" and (merge is None or merge.status != "merged"):
         stop = child_records.STOP_WORDS[end.stopped_by]
-        held = f"{end.ref} holds {end.commits} commit(s)" if end.ref else "no commit imported"
-        return f"{sid} {stop}; not merged; {held}"
+        return f"{sid} {stop}; not merged; {_stop_held(end)}"
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
         return f"{sid} finished with no changes{ranked}"
@@ -195,8 +207,8 @@ def end_notice(res: child_records.ChildResult) -> str:
         return f"[parallel] child {sid} ended without a result: {_unfinished(end)}"
     how = "finished" if end.state == "finished" else stopped_words(end)
     head = f"[parallel] child {sid} {how}."
-    if end.state == "finished" and end.ref and end.commits:
-        head += f" {end.ref} holds {_commits(end.commits)}."
+    if end.state == "finished" and end.ref and end.commits != 0:
+        head += f" {_held(end)}."
     report = res.report.strip()
     return f"{head}\nsummary: " + report.replace("\n", "\n  ") if report else head
 

@@ -885,7 +885,7 @@ def build_child_recoverer(
 
 def child_commits(
     origin: pathlib.Path, session_dir: pathlib.Path, imported: child_records.Imported
-) -> int:
+) -> int | None:
     """Return how many commits the imported tip holds beyond the child's recorded base.
 
     Args:
@@ -894,15 +894,18 @@ def child_commits(
         imported: What the import retained.
 
     Returns:
-        The count; 0 for a record-only import, a tip at the base, or an unrecorded base.
+        The count; 0 for a record-only import or a tip at the base; None when the base is
+        unrecorded or unreadable or git cannot count, so an uncounted tip still merges.
     """
     if not imported.tip:
         return 0
     try:
         base = sessions_manifest.read_manifest(session_dir).base_sha
     except sessions_manifest.ManifestError:
-        return 0
-    return (git_read.commit_count(origin, base, imported.tip) or 0) if base else 0
+        return None
+    if not base:
+        return None
+    return 0 if imported.tip == base else git_read.commit_count(origin, base, imported.tip)
 
 
 def build_rank_recorder(
@@ -983,7 +986,7 @@ def build_rank_recorder(
             briefs,
             outcome,
             rows=rows,
-            committed={res.spec.session_id: res.end.commits > 0 for res in results},
+            committed={res.spec.session_id: res.end.commits != 0 for res in results},
             model_refs=model_refs,
             merge_parents={ranking.winner: parent_dir.name} if ranking.winner else None,
             reporter=reporter,

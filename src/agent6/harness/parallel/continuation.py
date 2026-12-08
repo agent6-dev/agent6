@@ -104,7 +104,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
             child.number,
             instruction,
             fresh=not child.stopped_unmerged,
-            commits=child.end.commits if child.end is not None else 0,
+            commits=(child.end.commits or 0) if child.end is not None else 0,
         ),
     )
     started: list[child_records.StartedChild] = []

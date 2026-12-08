@@ -205,7 +205,8 @@ class ChildEnd:
         error: Why it never started or left no result; "" otherwise.
         ref: The ref in the parent's repository that holds its commits; "" when the import
             brought none.
-        commits: The commits on `ref` beyond the child's base; 0 when none or uncounted.
+        commits: The commits on `ref` beyond the child's base; 0 when it brought none; None
+            when `ref` holds a tip whose count is unknown.
         context: Its last measured conversation size and activity.
     """
 
@@ -213,7 +214,7 @@ class ChildEnd:
     stopped_by: StoppedBy = ""
     error: str = ""
     ref: str = ""
-    commits: int = 0
+    commits: int | None = 0
     context: ChildContext = ChildContext()
 
     @property

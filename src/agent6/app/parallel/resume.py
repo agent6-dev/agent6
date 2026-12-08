@@ -250,7 +250,7 @@ def recoverable(
         child.number,
         "",
         not child.stopped_unmerged,
-        child.end.commits if child.end is not None else 0,
+        (child.end.commits or 0) if child.end is not None else 0,
     )
     try:
         inspect(

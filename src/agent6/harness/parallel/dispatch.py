@@ -829,7 +829,8 @@ class ParallelDispatcher:
             if child.merge is not None or child.end is None:
                 continue
             end = child.end
-            held = end.ref and (end.commits or not self.chain.ref)
+            # An uncounted tip is held: git decides at the merge.
+            held = end.ref and (end.commits != 0 or not self.chain.ref)
             if record.merge_policy == "record_only" or not held:
                 merge = child_records.ChildMerge("no_changes")
             elif (

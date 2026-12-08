@@ -3517,7 +3517,7 @@ Source: `child_records.ChildEnd`.
 - `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): What on the parent's side stopped it: its parent, its deadline or the run's budget; "" when nothing there did. A `stopped` child with "" was stopped directly (`agent6 stop`, the Stop control, a signal).
 - `error` (`str`): Why it never started or left no result; "" otherwise.
 - `ref` (`str`): The ref in the parent's repository that holds its commits; "" when the import brought none.
-- `commits` (`int`): The commits on `ref` beyond the child's base; 0 when none or uncounted.
+- `commits` (`int | None`): The commits on `ref` beyond the child's base; 0 when it brought none; None when `ref` holds a tip whose count is unknown.
 - `context` (`ChildContext`): Its last measured conversation size and activity.
 
 ### ChildMerge

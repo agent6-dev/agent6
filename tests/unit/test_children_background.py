@@ -39,6 +39,7 @@ from agent6.harness import (
 )
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
+from agent6.harness.parallel import merge_request
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import repo as child_repo
 from agent6.harness.parallel import work as child_work
@@ -106,9 +107,11 @@ class _Children:
         text: str = "",
         report: str = "",
         stopped_by: child_records.StoppedBy | None = None,
+        base_recorded: bool = True,
     ) -> None:
         """End a child: with a commit of `path` on its branch, or with no change."""
         branch = f"agent6/{sid}"
+        session_dir = self.repo.parent / sid
         tip = ""
         if path:
             tree = self.repo.parent / f"wt-{sid}"
@@ -118,17 +121,25 @@ class _Children:
             _git(tree, "commit", "-q", "-m", f"{sid} work")
             _git(self.repo, "worktree", "remove", "--force", str(tree))
             tip = _git(self.repo, "rev-parse", branch)
+        commits = 1 if tip else 0
+        if tip and not base_recorded:
+            # The count an import reads for a child whose manifest recorded no base.
+            session_dir.mkdir(exist_ok=True)
+            manifest = {"version": 0, "session_id": sid, "mode": "run"}
+            (session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            imported = child_records.Imported(session_dir, ref=branch, tip=tip)
+            commits = app_children.child_commits(self.repo, session_dir, imported)
         number = int(sid.rsplit("-l", 1)[1])
         self.results[sid].set_result(
             child_records.ChildResult(
-                spec=child_records.ChildSpec(number, sid, self.repo.parent / sid, None),
-                session_dir=self.repo.parent / sid,
+                spec=child_records.ChildSpec(number, sid, session_dir, None),
+                session_dir=session_dir,
                 branch=branch,
                 end=child_records.ChildEnd(
                     "finished" if stopped_by is None else "stopped",
                     stopped_by=stopped_by or "",
                     ref=branch if tip else "",
-                    commits=1 if tip else 0,
+                    commits=commits,
                 ),
                 imported_tip=tip,
                 usage=agent6_budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0),
@@ -543,6 +554,27 @@ def test_a_tree_that_cannot_be_committed_merges_nothing_and_keeps_the_branch(
     assert "uncommitted work that could not be committed" in child.merge.error
     assert not (repo / "a.txt").exists()
     assert _git(repo, "rev-parse", "--verify", "agent6/root-p1-l1")
+
+
+@pytest.mark.parametrize(("stopped_by", "status"), [(None, "merged"), ("parent", "retained")])
+def test_a_child_whose_base_went_unrecorded_keeps_its_work(
+    tmp_path: pathlib.Path, stopped_by: child_records.StoppedBy | None, status: str
+) -> None:
+    """An uncounted child recorded `no_changes`: its commits never merged, nor were offered."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, children)
+    started = _start(dispatcher, ("", "write a"))
+    children.end("root-p1-l1", path="a.txt", stopped_by=stopped_by, base_recorded=False)
+
+    assert dispatcher.settle(loop_conversation.Conversation(), 2)
+
+    (child,) = _merged(dispatcher, started.groups[0])
+    assert child.end is not None and child.merge is not None
+    assert (child.end.commits, child.merge.status) == (None, status)
+    assert (repo / "a.txt").exists() == (status == "merged")
+    assert merge_request.available(child, model_git=False) == (status == "retained")
 
 
 def test_a_parents_uncommitted_work_is_committed_before_a_child_merges(
