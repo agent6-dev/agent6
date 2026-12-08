@@ -17,6 +17,8 @@ import re
 import socket
 from collections.abc import Callable
 
+import httpx2
+
 # An empty list means no host, so opting out is written down and shows in `config show`.
 ANY_HOST = "*"
 # A DNS label (RFC 1123): ASCII letters, digits and inner hyphens, 63 characters at most.
@@ -52,6 +54,21 @@ def is_entry(entry: str) -> bool:
     return len(name) <= _MAX_NAME and all(_LABEL.fullmatch(label) for label in name.split("."))
 
 
+def ascii_host(name: str) -> str | None:
+    """Return the host name in the ASCII form the HTTP client sends, IDNA for an international one.
+
+    Args:
+        name: The host name.
+
+    Returns:
+        The ASCII form, lowercased; None when the name has none.
+    """
+    try:
+        return httpx2.URL(scheme="https", host=name).raw_host.decode("ascii")
+    except httpx2.InvalidURL:
+        return None
+
+
 def is_listed(host: str, entries: tuple[str, ...]) -> bool:
     """Return whether an entry of the host list matches the host.
 
@@ -60,7 +77,7 @@ def is_listed(host: str, entries: tuple[str, ...]) -> bool:
     `notreadthedocs.io`. Case and a trailing dot are ignored on both sides.
 
     Args:
-        host: The parsed host.
+        host: The host in the ASCII form the request sends.
         entries: The host list.
 
     Returns:

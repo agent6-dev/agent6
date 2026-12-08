@@ -19,7 +19,6 @@ import dataclasses
 import ipaddress
 import time
 from typing import TYPE_CHECKING, Any
-from urllib import parse
 
 import httpx2
 
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
 # Beyond the cap the read is refused, never silently truncated.
 MAX_BYTES = 1 << 20
 TIMEOUT_S = 20.0
+_MAX_PORT = 65535
 # A binary blob is refused by what it is, not by extension.
 _TEXTUAL = ("text/", "application/json", "application/xml", "application/xhtml+xml")
 
@@ -64,12 +64,15 @@ class Checked:
     """A vetted URL that has not touched the network: the gate's input.
 
     Attributes:
-        url: The URL.
-        host: The parsed host, the name every check is proved against.
+        url: The parsed URL, the one the request is built from.
     """
 
-    url: str
-    host: str
+    url: httpx2.URL
+
+    @property
+    def host(self) -> str:
+        """The host in the ASCII form the request sends: the name every check is proved against."""
+        return self.url.raw_host.decode("ascii")
 
     def prompt(self) -> str:
         """Return the approval line: the parsed host, a port other than 443, the path and query.
@@ -79,14 +82,10 @@ class Checked:
         the path or dropping the query is consent to an exfiltration the operator never saw.
 
         Returns:
-            `<host>[:<port>] <path>[?<query>]`, the path "/" when the URL has none.
+            `<host>[:<port>] <path>[?<query>]`, as the request sends them.
         """
-        parts = parse.urlsplit(self.url)
-        tail = parts.path or "/"
-        if parts.query:
-            tail += f"?{parts.query}"
-        port = "" if parts.port in (None, 443) else f":{parts.port}"
-        return f"{self.host}{port} {tail}"
+        port = "" if self.url.port is None else f":{self.url.port}"
+        return f"{self.host}{port} {self.url.raw_path.decode('ascii')}"
 
 
 def check_url(url: str) -> Checked:
@@ -109,26 +108,28 @@ def check_url(url: str) -> Checked:
             or names a literal address that is not public.
     """
     try:
-        parts = parse.urlsplit(url)
-        _ = parts.port  # a port outside 0-65535 raises here, before the approval
-    except ValueError as exc:
-        # A malformed literal ("http://[::1") or a bad port reads like every other refusal.
+        parsed = httpx2.URL(url)
+    except httpx2.InvalidURL as exc:
+        # A malformed literal ("https://[::1") reads like every other refusal.
         raise FetchRefusedError(f"the URL cannot be read: {exc}") from exc
-    if parts.scheme != "https":
-        raise FetchRefusedError(f"only https is fetched, not {parts.scheme or 'a bare path'!r}")
-    if parts.username or parts.password:
+    # httpx accepts a port number past 65535, which names no port.
+    if parsed.port is not None and parsed.port > _MAX_PORT:
+        raise FetchRefusedError(f"the URL cannot be read: port {parsed.port} is out of range")
+    if parsed.scheme != "https":
+        raise FetchRefusedError(f"only https is fetched, not {parsed.scheme or 'a bare path'!r}")
+    if parsed.userinfo:
         # httpx turns userinfo into an Authorization header: a credential the model chose.
         raise FetchRefusedError("a URL with credentials in it is not fetched")
-    host = parts.hostname
-    if not host:
+    checked = Checked(url=parsed)
+    if not checked.host:
         raise FetchRefusedError("no host in the URL")
     try:
-        literal = ipaddress.ip_address(host)
+        literal = ipaddress.ip_address(checked.host)
     except ValueError:
-        return Checked(url=url, host=host)  # a name: resolved behind the gate
+        return checked  # a name: resolved behind the gate
     if not net_safety.is_public(literal):
-        raise FetchRefusedError(f"{host} is not a public address")
-    return Checked(url=url, host=host)
+        raise FetchRefusedError(f"{checked.host} is not a public address")
+    return checked
 
 
 def fetch_url(checked: Checked) -> Fetched:
@@ -136,12 +137,11 @@ def fetch_url(checked: Checked) -> Fetched:
 
     The host resolves here, behind every gate, to public addresses only, which keeps a fetch
     away from the cloud metadata endpoint (169.254.169.254), a loopback admin port and the
-    operator's LAN. The connection dials exactly the address chosen, with the original name in
-    SNI and Host, so the certificate is proved against the name and no second DNS answer can
-    move it. Handing the name onward lets two resolvers disagree: CPython's `getaddrinfo`
-    encodes an international name with IDNA2003 and httpx with UTS-46, so `ßeta.example.com`
-    vets as `sseta.example.com` and connects to `xn--eta-4ka.example.com`, a bypass needing no
-    race. Re-resolving also reopens the rebinding window.
+    operator's LAN. The connection dials exactly the address chosen, with the checked name in
+    SNI and Host, so the certificate is proved against that name and no second DNS answer can
+    move it. The checked name is the URL's host in the ASCII form httpx sends: given
+    `ßeta.example.com`, CPython's `getaddrinfo` encodes IDNA2003 and resolves
+    `sseta.example.com`, while httpx encodes IDNA2008 and sends `xn--eta-4ka.example.com`.
 
     Redirects are returned, not followed: a 30x hands its Location back for the model, which
     re-runs every check. Following them is how one allowed host becomes a proxy to every other.
@@ -157,14 +157,12 @@ def fetch_url(checked: Checked) -> Fetched:
             response is not text, the body is compressed, too large or too slow, or the request
             fails.
     """
-    parts = parse.urlsplit(checked.url)
-    port = 443 if parts.port is None else parts.port
+    port = 443 if checked.url.port is None else checked.url.port
     try:
         address = net_safety.resolve_public(checked.host, port)[0]
     except net_safety.AddressRefusedError as exc:
         raise FetchRefusedError(str(exc)) from exc
-    literal = f"[{address}]" if ":" in address else address
-    dialled = parts._replace(netloc=f"{literal}:{port}").geturl()
+    dialled = checked.url.copy_with(host=address)
     try:
         with (
             httpx2.Client(follow_redirects=False, timeout=TIMEOUT_S, verify=True) as client,
@@ -184,7 +182,7 @@ def fetch_url(checked: Checked) -> Fetched:
                 response, cap=MAX_BYTES, deadline=deadline, timeout_s=TIMEOUT_S
             )
             return Fetched(
-                url=checked.url,
+                url=str(checked.url),
                 status=response.status_code,
                 content_type=content_type,
                 body=body.decode(response.encoding or "utf-8", errors="replace"),

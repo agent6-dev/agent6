@@ -496,6 +496,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 
 - One https URL, GET, no redirects followed, no credential, text only, 1 MiB, 20 s.
 - Hosts on `sandbox.fetch_approved_hosts` are read without asking (empty by default); any other host prompts.
+  An international host is matched, looked up and sent in its ASCII form, so `bücher.de` is listed as `xn--bcher-kva.de`.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
 - Behind the gate the name resolves, and every address it yields must be global: loopback, the LAN, and `169.254.169.254` are refused, as is a URL naming one literally.
   An IPv6 address that carries an IPv4 address (IPv4-mapped, IPv4-compatible, NAT64, 6to4, Teredo) must carry a global one: a NAT64 translator delivers `64:ff9b::a9fe:a9fe` to `169.254.169.254`.

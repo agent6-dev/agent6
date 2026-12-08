@@ -136,7 +136,9 @@ def test_an_allowed_host_is_never_prompted_for(
         return pytest.fail("an allowed host must not prompt")
 
     def _fetched(checked: fetch.Checked) -> fetch.Fetched:
-        return fetch.Fetched(url=checked.url, status=200, content_type="text/plain", body="hello")
+        return fetch.Fetched(
+            url=str(checked.url), status=200, content_type="text/plain", body="hello"
+        )
 
     monkeypatch.setattr(fetch, "fetch_url", _fetched)
     cfg = config_model.Config.model_validate({"sandbox": {"fetch_approved_hosts": ["example.com"]}})
@@ -144,6 +146,52 @@ def test_an_allowed_host_is_never_prompted_for(
         root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
     )
     assert d.dispatch("fetch", {"url": "https://example.com/x"}).to_wire()["body"] == "hello"
+
+
+@pytest.mark.parametrize(
+    ("url", "ascii_host"),
+    [
+        ("https://bücher.de/x", "xn--bcher-kva.de"),
+        # The standard library's IDNA2003 spells this one `sseta.example.com`.
+        ("https://ßeta.example.com/x", "xn--eta-4ka.example.com"),
+    ],
+)
+def test_an_international_host_is_checked_in_the_form_the_request_sends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str, ascii_host: str
+) -> None:
+    """The listed entry, the name looked up, and the Host and SNI sent are one ASCII name."""
+    looked_up: list[object] = []
+    sent: list[httpx2.Request] = []
+
+    def _resolve(host: object, port: int, **_k: object) -> list[tuple[Any, ...]]:
+        looked_up.append(host)
+        return [(0, 0, 0, "", ("93.184.216.34", port))]
+
+    def _handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, headers={"content-type": "text/plain"}, stream=_Body(b"hi"))
+
+    real_client = httpx2.Client
+
+    def _client(**kwargs: Any) -> httpx2.Client:
+        return real_client(transport=httpx2.MockTransport(_handler), **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", _resolve)
+    monkeypatch.setattr(fetch.httpx2, "Client", _client)
+
+    def _loud(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        return pytest.fail("a listed host must not prompt")
+
+    cfg = config_model.Config.model_validate({"sandbox": {"fetch_approved_hosts": [ascii_host]}})
+    d = dispatch.ToolDispatcher(
+        root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
+    )
+    assert d.dispatch("fetch", {"url": url}).to_wire()["body"] == "hi"
+    assert looked_up == [ascii_host]
+    (request,) = sent
+    assert request.url.host == "93.184.216.34"
+    assert request.headers["host"] == ascii_host
+    assert request.extensions["sni_hostname"] == ascii_host
 
 
 def test_the_tool_is_hidden_when_commands_already_have_the_network(tmp_path: pathlib.Path) -> None:

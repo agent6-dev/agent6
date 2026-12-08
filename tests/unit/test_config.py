@@ -280,6 +280,18 @@ def test_fetch_approved_hosts_refuses_an_entry_that_is_not_a_host(tmp_path: path
     assert cfg.sandbox.fetch_approved_hosts == ("*", ".PyPI.org.")
 
 
+def test_an_international_host_entry_is_refused_naming_its_ascii_form() -> None:
+    """An entry matches the ASCII host a fetch sends, so the refusal names that form."""
+    from agent6.config import sandbox_config
+
+    for entry, ascii_form in (
+        ("bücher.de", "xn--bcher-kva.de"),
+        (".bücher.de", ".xn--bcher-kva.de"),
+    ):
+        with pytest.raises(pydantic.ValidationError, match=f"'{ascii_form}'"):
+            sandbox_config.SandboxConfig(fetch_approved_hosts=(entry,))
+
+
 def test_extra_read_paths_rejects_dotdot_traversal(tmp_path: pathlib.Path) -> None:
     # extra_read_paths are bind-mounted read and execute, so a `..` component is rejected.
     body = _VALID_TOML.replace(
