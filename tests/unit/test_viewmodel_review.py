@@ -131,12 +131,14 @@ def test_panel_notices_use_words_and_short_ids(
     panel = _panel("60caa1e5c123456789abcdef0123456789", findings=False)
     panel.update(block_on=rule, blocked=blocked, disarmed=disarmed)
     notice = review.notice_texts(panel)[0]
-    assert notice.splitlines() == [
-        "Panel 60caa1e5c123: complete",
-        f"Blocks on {words}.",
-        f"Worker finish: {'rejected' if blocked else 'not rejected'}.",
-        f"Rejection cap: {'reached' if disarmed else 'not reached'}.",
-    ]
+    expected = ["Panel 60caa1e5c123: complete"]
+    if blocked or disarmed:
+        expected.append(f"Blocks on {words}.")
+    if blocked:
+        expected.append("Worker finish: rejected.")
+    if disarmed:
+        expected.append("Rejection cap: reached.")
+    assert notice.splitlines() == expected
 
 
 def test_repeated_observation_preserves_resolution_and_history(tmp_path: pathlib.Path) -> None:

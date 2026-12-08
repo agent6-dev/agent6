@@ -287,7 +287,8 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         panel = next(p for p in self._view.panels if p.panel_id == observation.panel_id)
         if panel.result is not None:
             body += "\n" + review.panel_text(panel.result)
-        body += "\n" + review.rules_notice(panel)
+        if rules := review.rules_notice(panel):
+            body += "\n" + rules
         detail.update(body)
         self.query_one(diff_pane.DiffPane).show_review(self._cwd, panel.target, report.location)
 

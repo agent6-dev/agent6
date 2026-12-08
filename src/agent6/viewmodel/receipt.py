@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import pydantic
 
-from agent6 import budget, errors, evidence, token_usage
+from agent6 import budget, errors, evidence, terminal, token_usage
 from agent6.sessions import journal, manifest
 from agent6.vcs import commit_graph
 from agent6.vcs.git import read as git_read
@@ -538,6 +538,8 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
             f"Panel {panel.panel_id}: {panel.completion}; "
             f"reviewed head {target.head_tree if target else 'unknown'}"
         )
+        if target:
+            lines[-1] += f"; base tree {terminal.escape_unprintable(target.base_tree)}"
         for reviewer in panel.reviewers:
             if not reviewer.session_id:
                 continue

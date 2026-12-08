@@ -66,7 +66,7 @@ def test_cli_tui_and_acp_render_the_same_recorded_sources() -> None:
     item = items[0]
     expected = "AGENTS.md: blob abc123, 9 bytes"
     assert expected in item.body and "rules complete" in item.body
-    assert "base tree bt" in item.body
+    assert "base tree" not in item.body
     output = io.StringIO()
     console = console_render.ConsoleView(out=output, color=False)
     console.feed(event)
@@ -84,7 +84,7 @@ def test_incomplete_and_absent_notices_name_the_difference() -> None:
     failed = transcript.fold_transcript(
         [start_event(rule_sources=[], rules_complete=False, rules_reason="AGENTS.md: hidden")]
     )
-    assert absent and "No base rules exist." in absent[0].body
+    assert not absent
     assert failed and "AGENTS.md: hidden" in failed[0].body
     assert "rules incomplete" in failed[0].body
 
@@ -118,5 +118,6 @@ def test_rule_notices_escape_controls_without_losing_the_name(field: str) -> Non
         acp,
         log_line.format_log_line(event),
     ):
+        assert rendered is not None
         assert "\x1b" not in rendered and "\x07" not in rendered, repr(rendered)
         assert r"dir\u001b]52;c;c2VjcmV0\u0007/AGENTS.md" in rendered

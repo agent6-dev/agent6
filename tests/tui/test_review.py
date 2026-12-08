@@ -103,10 +103,7 @@ def test_finding_detail_uses_panel_words_and_short_ids(tmp_path: pathlib.Path) -
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
-            assert (
-                "Panel 60caa1e5c123: complete\nBlocks on nothing.\n"
-                "Worker finish: not rejected.\nRejection cap: not reached."
-            ) in detail
+            assert detail.endswith("Panel 60caa1e5c123: complete")
             assert panel_id not in detail
             assert "block_on=" not in detail
 
@@ -190,15 +187,14 @@ def test_selected_finding_shows_its_own_panels_rules(
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
-            assert f"base tree {base_tree}" in detail
+            assert base_tree not in detail
             assert "Panel panel:" in detail and "Panel later:" not in detail
             assert "Later rule set is hidden" not in detail
             if recorded:
                 assert "rules complete" in detail
                 assert f"AGENTS.md: blob {blob}, 35 bytes" in detail
             else:
-                assert "rule sources not recorded" in detail
-                assert "No base rules exist." not in detail
+                assert "rules" not in detail
 
     asyncio.run(scenario())
 

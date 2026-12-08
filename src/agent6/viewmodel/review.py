@@ -544,18 +544,21 @@ def panel_text(panel: review_records.ReviewPanel) -> str:
     Returns:
         One fact per line, with a twelve-character panel id.
     """
+    heading = f"Panel {panel.panel_id[:12]}: {panel.completion}"
+    if not (panel.blocked or panel.disarmed):
+        return heading
     rule = {
         "none": "nothing",
         "any": "any blocking reviewer",
         "all": "every reviewer blocking",
         "model_quorum": "a quorum of distinct models",
     }[panel.block_on]
-    return (
-        f"Panel {panel.panel_id[:12]}: {panel.completion}\n"
-        f"Blocks on {rule}.\n"
-        f"Worker finish: {'rejected' if panel.blocked else 'not rejected'}.\n"
-        f"Rejection cap: {'reached' if panel.disarmed else 'not reached'}."
-    )
+    lines = [heading, f"Blocks on {rule}."]
+    if panel.blocked:
+        lines.append("Worker finish: rejected.")
+    if panel.disarmed:
+        lines.append("Rejection cap: reached.")
+    return "\n".join(lines)
 
 
 def _panel_fate_text(kind: str, event: Mapping[str, Any]) -> str:
@@ -677,29 +680,28 @@ def as_dict(view: ReviewView) -> dict[str, Any]:
     return result
 
 
-def rules_notice(event: Mapping[str, Any] | PanelView) -> str:
+def rules_notice(event: Mapping[str, Any] | PanelView) -> str | None:
     """Render recorded rule sources for text surfaces.
 
     Args:
         event: A review start event or folded panel.
 
     Returns:
-        The source metadata and completeness, or a named validation failure.
+        Recorded sources or a read failure, otherwise None.
     """
     try:
         start = event if isinstance(event, PanelView) else _Start.model_validate(event)
     except pydantic.ValidationError as exc:
         return f"Review rules unavailable: {exc}"
+    if not start.rule_sources and start.rules_complete is not False and not start.rules_reason:
+        return None
     if start.rules_complete is None:
         status = "rule sources not recorded"
     else:
         status = "rules complete" if start.rules_complete else "rules incomplete"
-    base_tree = start.target.base_tree if start.target else "unrecorded"
-    lines = [f"Panel {start.panel_id[:12]}: {status} (base tree {base_tree})"]
+    lines = [f"Panel {start.panel_id[:12]}: {status}"]
     if start.rules_reason:
         lines.append(terminal.printable_name(start.rules_reason))
-    if start.rules_complete and not start.rule_sources:
-        lines.append("No base rules exist.")
     for source in start.rule_sources:
         name = terminal.printable_name(source.path)
         lines.append(f"{name}: blob {source.blob_id}, {source.supplied_bytes} bytes")

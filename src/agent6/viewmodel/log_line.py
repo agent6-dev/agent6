@@ -198,7 +198,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
     salient = ""
     match etype:
         case "review.start":
-            salient = review.rules_notice(event)
+            salient = review.rules_notice(event) or ""
         case "graph.update":
             nodes = event.get("nodes", {})
             salient = f"{len(nodes)} tasks" if isinstance(nodes, dict) else ""
