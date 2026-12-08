@@ -812,7 +812,7 @@ Parallel children were dispatched.
 Shared fields: `group`.
 
 - `children` (`int`): Number of children in the group.
-- `tasks` (`list`): Task previews (up to 200 characters each): one per work group or reviewer.
+- `tasks` (`list`): Task previews (up to 200 characters each, `…` marking a cut): one per work group or reviewer.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### parallel.failed

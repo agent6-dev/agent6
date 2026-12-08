@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, errors, token_usage
+from agent6 import child_records, directive, errors, task_text, token_usage
 from agent6.graph import curator as graph_curator
 from agent6.harness import run_chain, run_checkpoint
 from agent6.harness.parallel import merge as parallel_merge
@@ -333,7 +333,7 @@ class ParallelDispatcher:
             journal.ParallelDispatched(
                 group=record.identity,
                 children=len(children),
-                tasks=[child.task[:200] for child in tasks],
+                tasks=[task_text.clip_title(child.task) for child in tasks],
                 source=record.source,
             )
         )

@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -36,11 +37,12 @@ from agent6.harness import (
     run_chain,
 )
 from agent6.harness.parallel import dispatch as parallel_dispatch
+from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
-from agent6.sessions import child_dispatch, event_log, ipc
+from agent6.sessions import child_dispatch, event_log, ipc, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, tool_errors
 
@@ -465,6 +467,24 @@ def test_dirty_model_git_dispatch_names_the_caller_and_leaves_the_tree_alone(
         f"[parallel] {entry} requires a committed working tree under git.control = "
         '"model". Nothing dispatched.'
     )
+
+
+def test_a_long_task_is_cut_with_the_cut_marked(tmp_path: pathlib.Path) -> None:
+    """The roster row, the dispatch event and the task node each mark where a long task is cut."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    dispatcher = _dispatcher(repo, _Children(repo, "root"))
+    events: list[Any] = []
+    dispatcher.emit = events.append
+    task = "x" * 300 + "\nthe second line"
+    assert _start(dispatcher, ("", task)).children
+    (line,) = child_work.roster(dispatcher)
+    assert line.task == "x" * 79 + "…"
+    (dispatched,) = [e for e in events if isinstance(e, journal.ParallelDispatched)]
+    assert dispatched.tasks == ["x" * 199 + "…"]
+    curator = mock.MagicMock()
+    parallel_merge.add_parallel_node(curator, task, None, log=_noop)
+    assert curator.add_subtask.call_args.args[0].draft.title == "x" * 199 + "…"
 
 
 def test_the_cap_counts_the_children_still_running(tmp_path: pathlib.Path) -> None:

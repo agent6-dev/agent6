@@ -152,3 +152,18 @@ def test_an_id_that_vanished_is_logged_and_skipped(tmp_path: pathlib.Path) -> No
     refused = [e for e in events if e.get("type") == "task.request_refused"]
     assert [(e["kind"], e["text"]) for e in refused] == [("retire", "01MISSINGMISSINGMISSINGMIS")]
     assert refused[0]["error"]
+
+
+def test_a_long_refused_request_marks_its_cut(tmp_path: pathlib.Path) -> None:
+    """The refusal record cuts the request's text at 200 characters and marks the cut."""
+    _curator, session_dir, root, _kids, wf = _graph(tmp_path)
+    ipc.queue_request(session_dir, "retire", "X" * 300)
+
+    _take_requests(wf, root)
+
+    events = [
+        json.loads(line)
+        for line in (session_dir / "logs.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    (refused,) = [e for e in events if e.get("type") == "task.request_refused"]
+    assert refused["text"] == "X" * 199 + "…"

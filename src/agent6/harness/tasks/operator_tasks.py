@@ -52,7 +52,7 @@ class OperatorTasks:
             self.log(f"LOOP: {request.kind} request refused: {exc}")
             self.emit(
                 journal.TaskRequestRefused(
-                    kind=request.kind, text=request.text[:200], error=str(exc)
+                    kind=request.kind, text=task_text.clip_title(request.text), error=str(exc)
                 )
             )
             return False

@@ -1143,7 +1143,10 @@ class ParallelDispatched(Event):
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     children: int = pydantic.Field(description="Number of children in the group.")
     tasks: Sequence[Any] = pydantic.Field(
-        description="Task previews (up to 200 characters each): one per work group or reviewer.",
+        description=(
+            "Task previews (up to 200 characters each, `…` marking a cut): one per work group or"
+            " reviewer."
+        ),
     )
     source: str = pydantic.Field(
         default="operator",

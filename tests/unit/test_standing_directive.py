@@ -121,3 +121,23 @@ def test_no_goal_waiting_changes_nothing(tmp_path: pathlib.Path) -> None:
     _take_requests(wf, root)
 
     assert not [n for n in curator.nodes().values() if n.standing]
+
+
+def test_a_long_goal_in_the_re_entry_marks_its_cut(tmp_path: pathlib.Path) -> None:
+    """The re-entry nudge cuts a long standing goal at 120 characters and marks the cut."""
+    from agent6.harness.tasks import standing
+
+    curator, root, wf = _run(tmp_path)
+    goal = "keep the suite green " * 8
+    ipc.queue_request(curator.layout.session_dir, "standing", goal)
+    _take_requests(wf, root)
+    events: list[object] = []
+    reader = standing.Standing(
+        curator=curator,
+        patience=-1,
+        budget_remaining=lambda: None,
+        log=lambda _m: None,
+        emit=events.append,
+    )
+    found = reader.task()
+    assert found is not None and found[1] == goal.strip()[:119] + "…"
