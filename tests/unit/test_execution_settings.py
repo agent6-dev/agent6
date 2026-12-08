@@ -48,6 +48,19 @@ def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> 
     assert "web.metrics_route" not in rows
 
 
+def test_an_unset_effort_is_not_recorded_as_a_setting(tmp_path: pathlib.Path) -> None:
+    """A run's first line listed `models.default.effort=auto`, the default, as a setting."""
+    extra = tmp_path / "extra.toml"
+    extra.write_text(
+        '[providers.p]\nbackend="openai"\nbase_url="http://localhost:1"\n'
+        '[models.default]\nmodel="p/example"\n'
+    )
+    eff = setup.load_session_config(tmp_path, (extra,), mode="run")
+    keys = {r.key for r in execution_settings.observations(eff.config, eff)}
+    assert "models.default.model" in keys
+    assert not {key for key in keys if key.endswith(".effort")}
+
+
 def test_an_explicit_flag_is_the_source_even_when_the_file_value_matches(
     tmp_path: pathlib.Path,
 ) -> None:

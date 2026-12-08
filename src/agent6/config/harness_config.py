@@ -67,12 +67,11 @@ class RoleModel(pydantic.BaseModel):
     # budget on Anthropic ones.
     effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
-        default=None,
+        default="auto",
         description=(
             "Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` "
             "on openai-compatible reasoning models, `off` on Anthropic, the model's own "
-            "default elsewhere; unset in a role: inherits `models.default.effort`; unset in "
-            "the default: `auto`"
+            "default elsewhere; TOML omission: inherits `models.default.effort` in a role"
         ),
     )
 

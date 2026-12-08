@@ -145,7 +145,7 @@ class ModelsConfig(pydantic.BaseModel):
             return None
         route = validation.model_route(base["model"])
         return harness_config.RoleModel.model_validate(
-            {"effort": "auto", **base, "provider": route.provider, "model": route.model}
+            {**base, "provider": route.provider, "model": route.model}
         )
 
     def source_role(self, role: kinds.RoleName, field: str = "model") -> kinds.RoleName:
