@@ -242,7 +242,11 @@ class SpawnedProcess:
         except ConnectionResetError:
             chunk = b""
         if not chunk:
-            self._fail("the jail closed the command's channel before its end")
+            # A dead supervisor can close the channel too: its end is then the reason.
+            if select.select([self._launcher], [], [], 0)[0]:
+                self._fail("the jail supervisor ended before the command's end")
+            else:
+                self._fail("the jail closed the command's channel before its end")
             return
         self._frame.extend(chunk)
         if len(self._frame) > _END_LIMIT:

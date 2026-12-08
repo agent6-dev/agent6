@@ -582,3 +582,27 @@ def test_a_spawn_that_cannot_make_its_pipes_leaks_no_descriptor(
         monkeypatch.undo()
         assert set(pathlib.Path("/proc/self/fd").iterdir()) == before
         assert made == 3
+
+
+def test_a_channel_closed_by_a_dead_supervisor_names_the_supervisor() -> None:
+    """The channel's end and the launcher's end are both ready: the launcher's end is the reason."""
+    ours, theirs = socket.socketpair()
+    theirs.close()
+    launcher = subprocess.Popen(["/bin/true"])
+    os.waitid(os.P_PID, launcher.pid, os.WEXITED | os.WNOWAIT)
+    ends = [os.pipe() for _ in range(3)]
+    pipes = (
+        os.fdopen(ends[0][1], "wb"),
+        os.fdopen(ends[1][0], "rb"),
+        os.fdopen(ends[2][0], "rb"),
+    )
+    for fd in (ends[0][0], ends[1][1], ends[2][1]):
+        os.close(fd)
+    proc = jail_spawn.SpawnedProcess((b"/bin/true",), pipes, ours, os.pidfd_open(launcher.pid))
+    try:
+        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+            proc.wait(timeout=5)
+    finally:
+        for pipe in pipes:
+            pipe.close()
+        launcher.wait()
