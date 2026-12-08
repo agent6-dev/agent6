@@ -640,6 +640,14 @@ def test_a_name_that_does_not_resolve_is_unreachable_not_private() -> None:
     assert "not supported" not in str(refused.value)
 
 
+def test_a_name_that_resolves_to_nothing_is_unreachable_not_private() -> None:
+    guard = oauth_guard.Guard(resolve=_resolver(), sender=_Recorder(_OK))
+    with pytest.raises(provider_types.ProviderError, match="could not reach") as refused:
+        guard.request("GET", "https://auth.example.com/x")
+    assert "resolves to nothing" in str(refused.value)
+    assert "not supported" not in str(refused.value)
+
+
 @pytest.mark.parametrize(
     "url",
     [

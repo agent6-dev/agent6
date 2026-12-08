@@ -212,10 +212,9 @@ class Guard:
         else:
             try:
                 address = net_safety.resolve_public(host, port, self.resolve)[0]
+            except net_safety.LookupFailedError as exc:
+                raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
             except net_safety.AddressRefusedError as exc:
-                # A refused answer carries no cause; a failed lookup carries the resolver's error.
-                if exc.__cause__ is not None:
-                    raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
                 raise provider_types.ProviderError(
                     f"refused {url}: {exc}; a sign-in service at a private address is not supported"
                 ) from exc

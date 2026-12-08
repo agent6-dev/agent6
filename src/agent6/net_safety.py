@@ -34,6 +34,10 @@ class AddressRefusedError(Exception):
     """The host does not resolve, or an address is not public."""
 
 
+class LookupFailedError(AddressRefusedError):
+    """The host does not resolve to any address."""
+
+
 def is_entry(entry: str) -> bool:
     """Return whether the text is a host-list entry: `ANY_HOST`, a host name, or a dot and one.
 
@@ -175,14 +179,14 @@ def resolve_public(host: str, port: int, resolve: Resolver = lookup) -> tuple[st
         The addresses as text, in the resolver's order.
 
     Raises:
-        AddressRefusedError: The host does not resolve, resolves to nothing, or resolves to an
-            address that is not public.
+        LookupFailedError: The host does not resolve, or resolves to nothing.
+        AddressRefusedError: The host resolves to an address that is not public.
     """
     try:
         answers = resolve(host, port)
     except (OSError, UnicodeError) as exc:
         # `getaddrinfo` raises UnicodeError for a label it cannot encode, such as one past 63.
-        raise AddressRefusedError(f"{host} does not resolve: {exc}") from exc
+        raise LookupFailedError(f"{host} does not resolve: {exc}") from exc
     addresses: list[str] = []
     for answer in answers:
         address = ipaddress.ip_address(answer)
@@ -192,5 +196,5 @@ def resolve_public(host: str, port: int, resolve: Resolver = lookup) -> tuple[st
             )
         addresses.append(str(address))
     if not addresses:
-        raise AddressRefusedError(f"{host} resolves to nothing")
+        raise LookupFailedError(f"{host} resolves to nothing")
     return tuple(addresses)

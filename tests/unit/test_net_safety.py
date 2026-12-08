@@ -39,15 +39,22 @@ def test_one_private_answer_among_public_ones_refuses_the_host(private: str) -> 
         net_safety.resolve_public("example.com", 443, _answers("93.184.216.34", private))
 
 
-def test_no_answer_and_a_failed_lookup_are_refusals() -> None:
-    with pytest.raises(net_safety.AddressRefusedError, match="resolves to nothing"):
+def test_no_answer_and_a_failed_lookup_are_lookup_failures() -> None:
+    """A caller tells a host it cannot reach from one it refused by its error class alone."""
+    with pytest.raises(net_safety.LookupFailedError, match="resolves to nothing"):
         net_safety.resolve_public("example.com", 443, _answers())
 
     def _fails(_host: str, _port: int) -> list[str]:
         raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
 
-    with pytest.raises(net_safety.AddressRefusedError, match="does not resolve"):
+    with pytest.raises(net_safety.LookupFailedError, match="does not resolve"):
         net_safety.resolve_public("nowhere.invalid", 443, _fails)
+
+
+def test_a_private_answer_is_a_refusal_and_no_lookup_failure() -> None:
+    with pytest.raises(net_safety.AddressRefusedError) as refused:
+        net_safety.resolve_public("example.com", 443, _answers("10.0.0.5"))
+    assert not isinstance(refused.value, net_safety.LookupFailedError)
 
 
 def test_the_default_resolver_asks_the_system_for_tcp(monkeypatch: pytest.MonkeyPatch) -> None:
