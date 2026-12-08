@@ -155,6 +155,16 @@ def test_status_handles_unborn_head(tmp_path: pathlib.Path) -> None:
     assert st.untracked_count == 1
 
 
+def test_a_branch_whose_commit_git_cannot_read_is_not_unborn(tmp_path: pathlib.Path) -> None:
+    """HEAD's missing commit read as an unborn branch: an empty sha, every file new."""
+    _init_repo(tmp_path)
+    sha = git_read.head_commit(tmp_path)[0]
+    (tmp_path / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+    for read in (git_read.head_commit, git_read.status):
+        with pytest.raises(errors.GitError, match=f"HEAD names {sha}, which git cannot read"):
+            read(tmp_path)
+
+
 def test_status_names_no_branch_on_a_detached_head(tmp_path: pathlib.Path) -> None:
     """A detached checkout has no branch; the word HEAD names a revision, not a place."""
     _init_repo(tmp_path)

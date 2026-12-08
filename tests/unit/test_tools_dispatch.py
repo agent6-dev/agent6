@@ -3010,6 +3010,27 @@ def test_apply_edit_takes_one_edit_flat_the_way_the_claude_code_edit_tool_does(
     assert schema.wire_schema(schema.ApplyEditInput)["required"] == ["path"]
 
 
+def test_a_bare_dispatchers_tree_is_unmeasured_when_heads_commit_does_not_read(
+    tmp_path: pathlib.Path,
+) -> None:
+    """HEAD's missing commit read as an unborn branch, so the tree seeded from an empty index."""
+    import subprocess
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "a.txt").write_text("tracked\n", encoding="utf-8")
+    git("add", "a.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a")
+    sha = git("rev-parse", "HEAD")
+    (tmp_path / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    assert d._verification_tree() == ""
+
+
 def test_a_bare_dispatchers_tree_omits_hidden_paths(tmp_path: pathlib.Path) -> None:
     """Hidden paths are out of a bare dispatcher's identity; its own new files are in."""
     import subprocess

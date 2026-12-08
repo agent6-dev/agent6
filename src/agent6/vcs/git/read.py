@@ -350,17 +350,31 @@ def head_commit(path: pathlib.Path) -> tuple[str, str]:
         The sha, "" on an unborn branch, and the branch, "" on a detached HEAD.
 
     Raises:
-        GitError: git could not read HEAD.
+        GitError: git could not read HEAD, or HEAD names a commit git cannot read.
     """
     # `branch --show-current` names an unborn branch and prints nothing on a detached HEAD.
     branch = git_command.run(path, "branch", "--show-current").stdout.strip()
     args = ("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     res = git_command.run(path, *args, check=False)
-    # `--verify --quiet` exits 1, silently, when HEAD names no commit yet.
+    # `--verify --quiet` exits 1, silently, when HEAD names no commit or one git cannot read.
     if res.returncode not in (0, 1):
         error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
         raise error
-    return res.stdout.strip() if res.ok else "", branch
+    if res.ok:
+        return res.stdout.strip(), branch
+    # Unpeeled, HEAD verifies when its ref exists, whatever the object it names.
+    unpeeled = ("rev-parse", "--verify", "--quiet", "HEAD")
+    named = git_command.run(path, *unpeeled, check=False)
+    if named.returncode == 1:
+        return "", branch
+    error = (
+        errors.GitError(f"HEAD names {named.stdout.strip()}, which git cannot read as a commit")
+        if named.ok
+        else git_command.failure(
+            unpeeled, named.returncode, named.stdout, named.stderr, argv=named.argv
+        )
+    )
+    raise error
 
 
 def status(path: pathlib.Path, *, exclude: Collection[str] = ()) -> GitStatus:
