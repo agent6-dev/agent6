@@ -1012,6 +1012,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - **Where the token goes:** to the configured `url` only, in the `Authorization` header.
   A `url` server with `token_env`, or a plain `http://` `url` off this machine, gets no sign-in.
   A run refreshes the token at the stored token endpoint, through the guard, when it nears expiry and at most once per refused call.
+  `agent6 check mcp` and `agent6 connect --status` list the tools as a run does, so they may refresh too; `agent6 mcp list` and `agent6 connect mcp.<name> --status` never refresh.
   An MCP error text loses the access token, the refresh token and the client secret, and every token the request carried.
 - **Sign-out:** `--logout` and `agent6 mcp remove` revoke the refresh token, then the access token, when the service named a revocation endpoint, and delete the record either way.
   `mcp remove` signs out before it removes the entry, and keeps the entry when the record cannot be read or deleted.

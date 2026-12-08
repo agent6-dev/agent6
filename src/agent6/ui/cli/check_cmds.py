@@ -16,7 +16,7 @@ from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import host_gate, mcp_client, verify_infer
-from agent6.ui.cli import check_render, check_sandbox, common
+from agent6.ui.cli import check_render, check_sandbox, common, connect_mcp
 from agent6.vcs.git import policy as git_policy
 
 
@@ -222,10 +222,12 @@ def _mcp_rows(
             count = (
                 mcp_client.tool_count(len(tools)) if ok else "started but exposed no usable tools"
             )
+            # Read after the probe: the probe refreshes a stale token as a run does.
+            state = connect_mcp.stored_state(name, cfg.mcp.servers[name])
             detail = (
                 f"{count}, protocol {manager.protocol_version(name)},"
                 f" network: {manager.networks[name]},"
-                f" approve: {cfg.mcp.servers[name].approve}"
+                f" approve: {cfg.mcp.servers[name].approve}{', ' + state if state else ''}"
             )
             if notice := manager.probe_notice(name):
                 print(f"  {notice}")

@@ -456,8 +456,8 @@ def cmd_mcp_remove(
 def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     """Print the configured servers and how each is reached.
 
-    Reads config only: it never starts anything, so it says nothing about whether a server
-    currently works (`agent6 check mcp` does that).
+    Reads config and the stored sign-ins only: it never starts or dials anything, so it says
+    nothing about whether a server currently works (`agent6 check mcp` does that).
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
@@ -484,6 +484,8 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         print(f"  {name:<16} {how}{off}")
         if srv.token_env:
             print(f"  {'':<16} token from ${srv.token_env}")
+        if state := connect_mcp.stored_state(name, srv):
+            print(f"  {'':<16} {state}")
         if srv.pass_env:
             print(f"  {'':<16} env {' '.join(srv.pass_env)}")
     return 0

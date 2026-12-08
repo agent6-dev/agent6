@@ -77,6 +77,47 @@ def sign_in_state(sign_in: mcp_sign_in.SignIn | None, *, now: float) -> str:
     return f"signed in (expired {clock}{refreshes})" if refreshes else "sign-in expired"
 
 
+def stored_state(name: str, srv: sandbox_config.MCPServerEntry) -> str:
+    """Return the state of the server's stored sign-in, read now.
+
+    Args:
+        name: The server's name under `mcp.servers`.
+        srv: The server's entry.
+
+    Returns:
+        `sign_in_state`'s words; "" for a server with no sign-in or one that takes none
+        (`command`, `token_env`); why, when the sign-in cannot be read.
+    """
+    if not srv.url or srv.token_env:
+        return ""
+    try:
+        stored = mcp_sign_in_flow.stored_sign_in(name, srv)
+    except mcp_sign_in_flow.RefusedError as exc:
+        return f"sign-in unreadable: {mcp_sign_in_flow.shown(str(exc))}"
+    return sign_in_state(stored, now=time.time())
+
+
+def status_rows(cfg: config_model.Config) -> list[tuple[str, str, str, str, str, str]]:
+    """Return the `connect --status` row of each `url` server with a stored sign-in.
+
+    The live column is the check `check mcp` makes: the tools listed as a run lists them,
+    so a stale token refreshes.
+
+    Args:
+        cfg: The resolved config.
+
+    Returns:
+        Rows of name, backend, authentication, state, live and plan.
+    """
+    rows: list[tuple[str, str, str, str, str, str]] = []
+    for name, srv in cfg.mcp.servers.items():
+        if state := stored_state(name, srv):
+            listed, said = tool_listing(cfg, name, srv)
+            live = "verified" if listed else f"failed: {said}"
+            rows.append((f"mcp.{name}", "mcp", "sign-in", state, live, ""))
+    return rows
+
+
 def connect(
     argument: str,
     *,

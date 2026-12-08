@@ -16,7 +16,7 @@ from agent6 import json_input
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.models import cache
 from agent6.providers import chatgpt, claude_code, oauth, provider_types, token_command, transport
-from agent6.ui.cli import common
+from agent6.ui.cli import common, connect_mcp
 from agent6.viewmodel import format
 
 _LIVE_TIMEOUT_S = 7.0
@@ -151,6 +151,9 @@ def _plan_status(name: str, entry: provider_config.ProviderEntry, live: str) -> 
 def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
     """Print configured providers, local state and live checks, always returning zero.
 
+    With no provider named, a row `mcp.<name>` follows for each `url` MCP server with a
+    stored sign-in.
+
     Args:
         provider: A single configured name; empty lists all entries in config order.
         config_paths: Explicit config overlays.
@@ -159,20 +162,21 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         Zero, including when a credential or config cannot be read.
     """
     try:
-        entries = layer.load_effective(pathlib.Path.cwd(), config_paths).config.providers
+        cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
         secrets = secret_store.load_secrets()
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         common.error(str(exc))
     else:
         rows = [("name", "backend", "authentication", "state", "live", "plan")]
-        for name, entry in entries.items():
+        for name, entry in cfg.providers.items():
             if not provider or name == provider:
                 source, state = credential_status(name, entry, secrets)
                 live = _live_status(name, entry, secrets, state)
                 plan = _plan_status(name, entry, live)
                 rows.append((name, entry.backend, source, state, live, plan))
-        if provider and provider not in entries:
+        if provider and provider not in cfg.providers:
             common.warn(f"provider {provider!r} is not configured.")
+        rows.extend([] if provider else connect_mcp.status_rows(cfg))
         widths = [max(len(row[i]) for row in rows) for i in range(5)]
         for name, backend, source, state, live, plan in rows:
             print(

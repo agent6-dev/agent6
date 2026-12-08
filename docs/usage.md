@@ -25,6 +25,7 @@ On a terminal it ends by offering the default model when none is set, so `agent6
 `agent6 connect --status [NAME]` lists the configured providers' local credential state and a free live check, with the account and access-token expiry for bound sign-ins.
 A ChatGPT sign-in adds the account's plan reading: the binding window's used percent and when it resets.
 It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal.
+With no name, a row `mcp.<name>` follows for each `url` MCP server with a stored sign-in: its state, and the check `agent6 check mcp` makes.
 
 ```text
 name        backend      authentication   state                                live                  plan
@@ -101,6 +102,8 @@ tracker: 23 tools.
   `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
 - A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.
   A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
+- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires 14:05, refreshes)`, or `sign-in expired` when it holds no refresh token.
+  `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
 - What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
 
 ## Your first run
