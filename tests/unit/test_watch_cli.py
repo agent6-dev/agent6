@@ -7,7 +7,9 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import threading
 import time
+import types
 from typing import Any
 
 import pytest
@@ -15,6 +17,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import journal, process
 from agent6.ui.cli import entry
+from agent6.viewmodel import tail
 
 # A branch -> terminal machine: no model/jail, reaches a journaled end at once.
 TINY = """
@@ -457,11 +460,22 @@ def test_attach_to_a_run_whose_pid_file_is_gone_does_not_follow_forever(
     assert "crashed or killed" in capsys.readouterr().err
 
 
+def _idle_poll(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    idle = threading.Event()
+
+    def sleep(interval: float) -> None:
+        idle.set()
+        time.sleep(interval)
+
+    monkeypatch.setattr(tail, "time", types.SimpleNamespace(sleep=sleep))
+    return idle
+
+
 def test_attach_returns_nonzero_when_a_live_runs_worker_dies(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A worker that dies during the follow is an attach failure, not a clean end."""
-    import threading
+    idle = _idle_poll(monkeypatch)
 
     _make_run(tmp_path, "dying-run", [{"type": "session.start", "user_task": "t"}])
     monkeypatch.chdir(tmp_path)
@@ -473,9 +487,11 @@ def test_attach_returns_nonzero_when_a_live_runs_worker_dies(
         target=lambda: result.append(entry.main(["attach", "dying-run"])), daemon=True
     )
     watcher.start()
-    time.sleep(0.5)
-    (session_dir / "worker.pid").unlink()
-    watcher.join(timeout=5)
+    try:
+        assert idle.wait(5), "attach never reached the live tail"
+    finally:
+        (session_dir / "worker.pid").unlink()
+        watcher.join(timeout=5)
 
     assert not watcher.is_alive(), "attach followed a dead worker"
     assert result == [1]
@@ -628,18 +644,21 @@ def test_attach_raw_returns_when_the_run_dir_is_deleted_mid_follow(
 ) -> None:
     """The raw tail returns on EOF when the session dir is gone, not polling the path forever."""
     import shutil
-    import threading
 
+    idle = _idle_poll(monkeypatch)
     monkeypatch.chdir(tmp_path)
     _make_run(tmp_path, "gone-run", [{"type": "session.start", "user_task": "t"}])
     run_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "gone-run"
+    process.write_worker_pid(run_dir, os.getpid())
     rcs: list[int] = []
     t = threading.Thread(target=lambda: rcs.append(entry.main(["attach", "gone-run", "--raw"])))
     t.daemon = True
     t.start()
-    time.sleep(1.0)
-    shutil.rmtree(run_dir)
-    t.join(timeout=5)
+    try:
+        assert idle.wait(5), "attach never reached the raw tail"
+    finally:
+        shutil.rmtree(run_dir)
+        t.join(timeout=5)
     assert not t.is_alive(), "the raw tail is still polling the deleted session dir"
     assert rcs == [1]
 
