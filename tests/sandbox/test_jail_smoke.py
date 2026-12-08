@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -62,7 +63,7 @@ pytestmark = pytest.mark.needs_namespaces
 
 
 @pytest.fixture(scope="module")
-def jail_bin() -> pathlib.Path:
+def jail_bin() -> Iterator[pathlib.Path]:
     require_userns_jail()
     bin_path = _jail_binary()
     if bin_path is None:
@@ -80,8 +81,10 @@ def jail_bin() -> pathlib.Path:
         bin_path = _jail_binary()
         assert bin_path is not None
     _require_fresh(bin_path)
-    os.environ["AGENT6_JAIL_BIN"] = str(bin_path)
-    return bin_path
+    # `monkeypatch` is per test; the module's launcher goes back to the caller's when it ends.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("AGENT6_JAIL_BIN", str(bin_path))
+        yield bin_path
 
 
 def test_jail_runs_true(jail_bin: pathlib.Path, tmp_path: pathlib.Path) -> None:
