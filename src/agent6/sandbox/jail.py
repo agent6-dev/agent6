@@ -720,8 +720,11 @@ class JailedProcess:
         """
         proc = self.popen
         if proc.stdin is not None:
-            with contextlib.suppress(OSError):
-                proc.stdin.close()
+            # On its own thread: the flush, or a write blocked on another thread, waits forever on
+            # a child that stopped reading. The signals below end the child and so the write.
+            closer = threading.Thread(target=_close_quietly, args=(proc.stdin,), daemon=True)
+            closer.start()
+            closer.join(timeout=_STDIN_CLOSE_WAIT_S)
         if proc.poll() is None:
             # Its own group leader and held unreaped, so its pgid is its pid and cannot recycle.
             with contextlib.suppress(OSError):
@@ -735,6 +738,16 @@ class JailedProcess:
                     proc.wait(timeout=1.0)
         forget_launcher(proc.pid)
         return kill_escapees(self._before | {proc.pid})
+
+
+# How long a teardown waits for the child's stdin to close before it signals the child.
+_STDIN_CLOSE_WAIT_S = 1.0
+
+
+def _close_quietly(stream: IO[bytes]) -> None:
+    """Close a pipe to a child, ignoring the child being gone."""
+    with contextlib.suppress(OSError):
+        stream.close()
 
 
 def spawn_in_jail(

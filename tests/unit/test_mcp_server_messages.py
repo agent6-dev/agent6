@@ -258,3 +258,90 @@ def test_a_stdio_server_ping_is_answered() -> None:
         assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "pong"
     finally:
         mgr.close()
+
+
+def _pinging_server(after_pings: str) -> tuple[str, ...]:
+    """Return a stdio server that answers a call with 5000 pings, unread, then `after_pings`."""
+    script = textwrap.dedent(
+        f"""
+        import json, sys, time
+        def send(msg):
+            sys.stdout.write(json.dumps(msg) + "\\n")
+            sys.stdout.flush()
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg or "method" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                send({{"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}}})
+            elif msg["method"] == "tools/list":
+                tool = {{"name": "t", "inputSchema": {{"type": "object"}}}}
+                send({{"jsonrpc": "2.0", "id": msg["id"], "result": {{"tools": [tool]}}}})
+            else:
+                for i in range(5000):
+                    send({{"jsonrpc": "2.0", "id": f"p{{i}}", "method": "ping"}})
+                {after_pings}
+        """
+    )
+    return (sys.executable, "-c", script)
+
+
+def _within(seconds: float, work: Callable[[], object]) -> list[object]:
+    """Run `work` on a daemon thread; return its outcome, or [] if it is still running."""
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(work())
+        except mcp_client.MCPError as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout=seconds)
+    return outcome
+
+
+def test_a_server_that_pings_without_reading_still_gets_its_answer_delivered() -> None:
+    """Pongs to a server that is not reading its stdin do not stop the reader.
+
+    The reader wrote each pong itself: once the stdin pipe filled, it blocked, the server blocked
+    on its own full stdout, and the call's answer never arrived.
+    """
+    answer = (
+        'send({"jsonrpc": "2.0", "id": msg["id"],'
+        ' "result": {"content": [{"type": "text", "text": "answered"}]}})'
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s", command=_pinging_server(answer), startup_timeout_s=10.0, call_timeout_s=20.0
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        outcome = _within(30.0, lambda: mgr.call("mcp__s__t", {}))
+        assert outcome, "the call hung"
+        assert not isinstance(outcome[0], Exception), outcome
+        assert outcome[0]["content"][0]["text"] == "answered"
+    finally:
+        assert _within(30.0, mgr.close), "close hung"
+
+
+def test_a_server_that_stops_reading_cannot_hang_the_timeout_restart() -> None:
+    """A call to a server that stopped reading times out, and the restart's teardown returns.
+
+    Teardown closed the server's stdin first, a flush that waited forever on a full pipe.
+    """
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=_pinging_server("time.sleep(3600)"),
+        startup_timeout_s=10.0,
+        call_timeout_s=3.0,
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        outcome = _within(60.0, lambda: mgr.call("mcp__s__t", {}))
+        assert outcome, "the call hung past its timeout"
+        assert isinstance(outcome[0], mcp_client.MCPError)
+        assert "timed out" in str(outcome[0])
+    finally:
+        assert _within(30.0, mgr.close), "close hung"

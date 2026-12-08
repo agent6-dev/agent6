@@ -18,17 +18,17 @@ the dispatcher turns into a failed tool result.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import json
 import os
 import pathlib
+import queue
 import re
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import IO, Any
 
 from agent6 import __version__, child_env, kinds, portable
 from agent6.sandbox import jail
@@ -427,6 +427,8 @@ class _MCPServer:
     _pending: dict[int, dict[str, Any] | None] = dataclasses.field(default_factory=dict)
     _pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
     _reader: threading.Thread | None = None
+    # The answers to a stdio server's requests, written off the reader; None ends the writer.
+    _replies: queue.SimpleQueue[dict[str, Any] | None] | None = None
     _stderr_reader: threading.Thread | None = None
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[MCPToolDescriptor, ...] = ()
@@ -491,6 +493,14 @@ class _MCPServer:
                 daemon=True,
             )
             self._stderr_reader.start()
+        if self._proc.stdin is not None:
+            self._replies = queue.SimpleQueue()
+            threading.Thread(
+                target=self._write_replies,
+                args=(self._proc.stdin, self._replies),
+                name=f"mcp-writer[{self.name}]",
+                daemon=True,
+            ).start()
         # The reader starts before the first request so the initialize response cannot race it.
         self._reader = threading.Thread(
             target=self._read_loop,
@@ -674,6 +684,9 @@ class _MCPServer:
             The pids the escapee sweep of this and every earlier close could not kill.
         """
         self._reader_stop.set()
+        if self._replies is not None:
+            self._replies.put(None)
+            self._replies = None
         if self._keeper_release is not None:
             self._keeper_release.set()
             self._keeper_release = None
@@ -872,12 +885,34 @@ class _MCPServer:
             detail = f": {said}" if said else ""
             raise MCPError(f"server {self.name!r} stdin closed: {exc}{detail}") from exc
 
+    def _write_replies(
+        self, stdin: IO[bytes], replies: queue.SimpleQueue[dict[str, Any] | None]
+    ) -> None:
+        """Write the answers to one process's requests until told to stop or the process is gone.
+
+        Off the reader, which must keep reading: a server sending requests faster than it reads
+        its stdin fills that pipe, and a blocked write would also hold back its responses.
+
+        Args:
+            stdin: That process's stdin; a restart's new process never gets the old answers.
+            replies: The answers, in order; None ends the writer.
+        """
+        while (reply := replies.get()) is not None:
+            line = json.dumps(reply, separators=(",", ":")).encode("utf-8") + b"\n"
+            try:
+                with self._stdin_lock:
+                    stdin.write(line)
+                    stdin.flush()
+            except (OSError, ValueError):
+                return  # the process is gone; ValueError is a closed stream
+
     def _read_loop(self) -> None:
         """Publish each response line into its pending slot until EOF or stop."""
         proc = self._proc
         if proc is None or proc.stdout is None:
             return
         stream = proc.stdout
+        replies = self._replies
         while not self._reader_stop.is_set():
             try:
                 # Bounded: an unbounded readline() would buffer a multi-GiB line before any check.
@@ -899,9 +934,9 @@ class _MCPServer:
                 continue
             if "method" in msg:
                 # The server's own request, whose id can collide with one of ours, or a
-                # notification. A stdin that closed under the answer ends the server anyway.
-                with contextlib.suppress(MCPError):
-                    self._answer_server(msg)
+                # notification, which gets no answer.
+                if "id" in msg and replies is not None:
+                    replies.put(_reply_to(msg))
                 continue
             req_id = msg.get("id")
             if isinstance(req_id, int):
