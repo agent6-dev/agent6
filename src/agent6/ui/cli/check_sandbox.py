@@ -75,7 +75,7 @@ def _mcp_lines(
     )
     for name, srv in sorted(cfg.mcp.servers.items()):
         if not srv.enabled:
-            check_render.line(f"    {name}: ", "DISABLED")
+            check_render.line(f"    {name}: ", "disabled")
             continue
         sb = srv.sandbox
         if srv.url:

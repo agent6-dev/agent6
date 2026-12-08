@@ -575,7 +575,7 @@ def test_boundaries_report_names_each_mcp_server(
     out = capsys.readouterr().out
     assert "docs: http http://127.0.0.1:9000/mcp" in out
     assert "fs: spawned in the jail" in out and "paths ro+1 rw+0, network none" in out
-    assert "off: DISABLED" in out
+    assert "off: disabled" in out
     # The network the server GETS, never the configured word: `auto` is a
     # namespace of its own under `full`.
     assert "plain: spawned in the jail" in out and "paths ro+0 rw+0, network none" in out
