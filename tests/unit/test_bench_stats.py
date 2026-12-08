@@ -74,3 +74,18 @@ def test_quartiles_and_gmean() -> None:
     assert med == 3
     assert q1 < med < q3
     assert abs(stats.gmean([1, 10, 100]) - 10.0) < 1e-9  # geometric mean of 1,10,100
+
+
+def test_six_failed_tasks_can_score_below_the_untouched_baseline() -> None:
+    tasks = (
+        "click-unstyle",
+        "csv-rfc4180",
+        "html-strip",
+        "tinydb-search",
+        "url-rfc3986",
+        "werkzeug-safe-join",
+    )
+    report = stats.build_report([{"model": "worker", "task": t, "success": False} for t in tasks])
+
+    assert "0% (0/6)" in report
+    assert "non-zero floor" not in report

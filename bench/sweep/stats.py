@@ -437,12 +437,9 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append("## Reading the verify-pass rate")
     L.append("")
     L.append(
-        "The per-task matrix qualifies the aggregate. A suite can mix construction\n"
-        "tasks (a function is stubbed; the verify fails until it is restored) with\n"
-        "tasks whose basic checks pass at the start (a verify pass means leaving\n"
-        "them unbroken). A do-nothing or crashed run still passes verify on every\n"
-        "such task, so an aggregate verify-pass rate has a non-zero floor; the matrix\n"
-        "separates a mid-range score from a did-nothing run."
+        "The baseline is the verify-pass rate on the untouched tree.\n"
+        "The per-task matrix counts passes after each run.\n"
+        "A worker can break a passing check and score below the baseline."
     )
     L.append("")
     return "\n".join(L)

@@ -40,9 +40,8 @@ The six tasks (drawn from `bench/realworld/`) split into:
   tests a sanity check and asks for the full behaviour, and a verify pass
   means leaving them unbroken.
 
-Consequence: a do-nothing or crashed run still passes verify on these three
-tasks, so the aggregate verify-pass rate has a floor of 3/6. A mid-range score is read against
-the per-task matrix (the opus-4-8 anomaly below is an instance).
+On the untouched tree, verify passes for 3/6 tasks.
+A worker can break a passing check, so its verify-pass rate can fall below that baseline.
 
 ## Anomaly: the first opus-4-8 sweep
 
@@ -51,7 +50,7 @@ opus run exited at turn 1 with 0 tokens consumed: `claude-opus-4-8` rejects any
 `temperature` parameter (`400 "temperature is deprecated for this model"`);
 agent6 pinned `temperature` for determinism and treated 4xx as permanent,
 so no opus run executed. The 6 passes were the
-three tasks whose basic checks pass at the start, on untouched code (the floor above).
+three tasks whose basic checks pass at the start, on untouched code.
 
 The agent6 fix: on a 400 that names `temperature`, drop it and retry
 once, latching a per-provider flag for the rest of the run
