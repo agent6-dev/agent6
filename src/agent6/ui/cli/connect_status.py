@@ -102,7 +102,9 @@ def _live_status(
     except (httpx2.HTTPError, OSError, ValueError) as exc:
         live = f"unreachable: {' '.join(str(exc).split())[:200] or type(exc).__name__}"
     except (provider_types.ProviderError, secret_store.SecretsError) as exc:
-        live = f"refused: {' '.join(str(exc).split())[:200]}"
+        # A sign-in's renewal carries a network failure as the error's cause.
+        reached = not isinstance(exc.__cause__, httpx2.HTTPError | OSError)
+        live = f"{'refused' if reached else 'unreachable'}: {' '.join(str(exc).split())[:200]}"
     return live
 
 

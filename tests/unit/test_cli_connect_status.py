@@ -198,6 +198,29 @@ def test_status_renews_an_expired_sign_in_before_the_live_check(
         assert secret not in output.out + output.err
 
 
+def test_status_names_an_unreachable_token_endpoint_unreachable(
+    status_config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A renewal that could not reach the token endpoint read "refused"."""
+    status_config.write_text('[providers.work]\nbackend = "chatgpt"\n')
+    entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
+    grant = oauth.stored_grant_for(
+        oauth_protocol.TokenGrant("access-secret", "refresh-secret", 3600), entry, now=1000
+    )
+    secret_store.save_oauth_grant("work", grant)
+    monkeypatch.setattr(time, "time", lambda: 5000.0)
+
+    def request(method: str, url: str, **_: object) -> httpx2.Response:
+        assert method == "POST"
+        raise httpx2.ConnectError("connection refused")
+
+    monkeypatch.setattr(transport, "http_request", request)
+    assert cli_entry.main(["connect", "--status", "work"]) == 0
+    row = " ".join(capsys.readouterr().out.splitlines()[1].split())
+    token_url = oauth.profile_for(entry).token_endpoint
+    assert row.endswith(f"unreachable: could not reach {token_url}: connection refused")
+
+
 @pytest.mark.parametrize("signed_in", [True, False])
 def test_status_checks_claude_code_login_without_a_model_call(
     status_config: pathlib.Path,
