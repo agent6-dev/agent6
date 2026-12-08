@@ -2527,7 +2527,10 @@ def test_a_body_nested_deeply_is_the_clients_error(
     _srv, port = server
     deep = b"[" * 100_000 + b"]" * 100_000
     status, body = _post_raw(port, "/api/new", deep, {"Content-Type": "application/json"})
-    assert (status, body) == (400, {"error": "bad request: the value nests too deeply to parse"})
+    assert (status, body) == (
+        400,
+        {"error": "bad request: the value is nested 100000 levels deep; the limit is 100"},
+    )
 
 
 def test_prune_route_passes_the_squash_opt_in_through(

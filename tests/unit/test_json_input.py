@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from typing import NoReturn
 
 import pytest
 
@@ -22,7 +23,7 @@ def test_loads_returns_what_json_loads_returns() -> None:
     [
         ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),
         ("[-" + "1" * 4301 + "]", "an integer has 4301 digits; the limit is 4300"),
-        ("[" * 100_000 + "]" * 100_000, "the value nests too deeply to parse"),
+        ("[" * 100_000 + "]" * 100_000, "the value is nested 100000 levels deep; the limit is 100"),
     ],
     ids=["long-int", "long-negative-int", "deep-nesting"],
 )
@@ -65,7 +66,7 @@ def test_bytes_decode_as_json_loads_decodes_them() -> None:
     ("text", "message"),
     [
         ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),
-        ("[" * 100_000 + "]" * 100_000, "the value nests too deeply to parse"),
+        ("[" * 100_000 + "]" * 100_000, "the value is nested 100000 levels deep; the limit is 100"),
     ],
     ids=["long-int", "deep-nesting"],
 )
@@ -74,6 +75,44 @@ def test_raw_decode_refuses_a_limit_as_malformed(text: str, message: str) -> Non
     with pytest.raises(json.JSONDecodeError) as raised:
         json_input.raw_decode(f"x {text} y", 2)
     assert str(raised.value) == message
+
+
+def _overflow(*_args: object, **_kwargs: object) -> NoReturn:
+    raise RecursionError
+
+
+@pytest.mark.parametrize(
+    ("text", "depth"),
+    [("[" * 500 + "]" * 500, 500), ('{"a": "[[[", "b": ' + "[" * 200 + "]" * 200 + "}", 201)],
+    ids=["arrays", "brackets-in-a-string"],
+)
+def test_a_parser_overflow_names_the_depth_the_text_holds(
+    monkeypatch: pytest.MonkeyPatch, text: str, depth: int
+) -> None:
+    """An 8 MiB stack read `nests too deeply to parse` where a 16 MiB stack named the depth."""
+    monkeypatch.setattr(json, "loads", _overflow)
+    with pytest.raises(json_input.JSONDepthError) as raised:
+        json_input.loads(text)
+    assert str(raised.value) == f"the value is nested {depth} levels deep; the limit is 100"
+
+
+def test_a_parser_overflow_in_raw_decode_measures_the_value_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", _overflow)
+    text = "x " + "[" * 150 + "]" * 150 + " " + "[" * 300
+    with pytest.raises(json_input.JSONDepthError) as raised:
+        json_input.raw_decode(text, 2)
+    assert str(raised.value) == "the value is nested 150 levels deep; the limit is 100"
+
+
+def test_an_overflow_on_a_text_within_the_limit_stays_a_recursion_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The text is not why the stack ran out, so it is not refused as malformed."""
+    monkeypatch.setattr(json, "loads", _overflow)
+    with pytest.raises(RecursionError):
+        json_input.loads('["' + "[" * 500 + '"]')
 
 
 def test_raw_decode_returns_the_value_and_where_it_ends() -> None:

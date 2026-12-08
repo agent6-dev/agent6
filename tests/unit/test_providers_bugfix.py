@@ -91,7 +91,8 @@ def test_a_2xx_body_python_cannot_hold_is_a_retryable_provider_error() -> None:
     with provider_endpoint.serve(_DEEP) as (url, calls):
         provider = openai.OpenAIProvider(api_key="", model="m", base_url=url, auth_style="none")
         unreadable = (
-            "unreadable JSON response from OpenAI \\(status 200\\): the value nests too deeply"
+            "unreadable JSON response from OpenAI \\(status 200\\):"
+            " the value is nested 100000 levels deep"
         )
         with pytest.raises(provider_types.ProviderError, match=unreadable) as ei:
             provider.call(system="", messages=[{"role": "user", "content": "go"}])

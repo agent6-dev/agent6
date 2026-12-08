@@ -333,7 +333,7 @@ def test_a_refresh_refused_with_an_oauth_error_needs_a_sign_in_and_keeps_the_fil
         (
             (200, b"[" * 100_000 + b"]" * 100_000),
             "unreadable JSON response from http://127.0.0.1 token refresh (status 200):"
-            " the value nests too deeply to parse",
+            " the value is nested 100000 levels deep; the limit is 100",
         ),
         (
             (200, b"[" * 5_000 + b"]" * 5_000),

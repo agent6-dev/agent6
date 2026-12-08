@@ -290,7 +290,9 @@ def test_a_listing_python_cannot_hold_is_a_failed_listing(
     monkeypatch.setattr(transport, "http_request", _deep)
     reasons: list[str] = []
     assert models_cache.list_models(backend, entry, "sk", on_error=reasons.append) == []
-    assert reasons == [f"{backend} model listing: the value nests too deeply to parse"]
+    assert reasons == [
+        f"{backend} model listing: the value is nested 100000 levels deep; the limit is 100"
+    ]
 
 
 def test_a_listing_error_body_python_cannot_hold_reads_as_its_status(

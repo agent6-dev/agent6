@@ -891,7 +891,9 @@ def test_metadata_names_the_json_depth_limit() -> None:
     guard = oauth_guard.Guard(
         resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(200, content=_DEEP))
     )
-    with pytest.raises(provider_types.ProviderError, match="nests too deeply to parse"):
+    with pytest.raises(
+        provider_types.ProviderError, match="is nested 100000 levels deep; the limit is 100"
+    ):
         oauth_discovery.find_auth_server("https://auth.example.com", guard)
 
 
@@ -910,7 +912,9 @@ def test_registration_names_the_json_depth_limit() -> None:
     guard = oauth_guard.Guard(
         resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(201, content=_DEEP))
     )
-    with pytest.raises(provider_types.ProviderError, match="nests too deeply to parse"):
+    with pytest.raises(
+        provider_types.ProviderError, match="is nested 100000 levels deep; the limit is 100"
+    ):
         oauth_discovery.register(found, guard)
 
 

@@ -185,7 +185,7 @@ def test_anthropic_a_frame_past_the_limits_is_a_provider_error(value: str) -> No
     ("value", "why"),
     [
         (BIG, "an integer has 5000 digits; the limit is 4300"),
-        (DEEP, "the value nests too deeply to parse"),
+        (DEEP, "the value is nested 100001 levels deep; the limit is 100"),
         (NESTED_500, "the value is nested 501 levels deep; the limit is 100"),
     ],
     ids=["5000-digits", "deep", "500-deep"],

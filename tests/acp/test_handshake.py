@@ -83,7 +83,10 @@ def test_garbage_gets_a_parse_error_without_killing_the_connection() -> None:
     ("line", "why"),
     [
         (b"1" * 5000, "invalid JSON: an integer has 5000 digits; the limit is 4300"),
-        (b"[" * 100_000 + b"]" * 100_000, "invalid JSON: the value nests too deeply to parse"),
+        (
+            b"[" * 100_000 + b"]" * 100_000,
+            "invalid JSON: the value is nested 100000 levels deep; the limit is 100",
+        ),
         (b'{"a": "\xff"}', "invalid JSON: Invalid UTF-8: line 1 column 8 (char 7)"),
     ],
     ids=["5000-digits", "deep", "not-utf8"],

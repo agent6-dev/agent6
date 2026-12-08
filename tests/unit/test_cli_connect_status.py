@@ -262,7 +262,7 @@ def test_a_usage_reply_nested_deeply_reads_as_unread(
     monkeypatch.setattr(transport, "http_request", request)
     assert cli_entry.main(["connect", "--status", "work"]) == 0
     row = " ".join(capsys.readouterr().out.splitlines()[1].split())
-    assert row.endswith("verified unread: the value nests too deeply to parse")
+    assert row.endswith("verified unread: the value is nested 100000 levels deep; the limit is 100")
 
 
 def test_status_names_an_unreachable_token_endpoint_unreachable(
