@@ -166,6 +166,7 @@ def test_config_page_shows_the_worked_out_value(repo: pathlib.Path) -> None:
             cells = [str(ctx.get_row_at(r)[1]) for r in range(ctx.row_count)]
             assert any(re.fullmatch(r"\S+  \(\d+\)", c) for c in cells), cells
             # Its editor names the value a run uses beside the default and the source.
+            assert screen._view is not None
             setting = next(s for s in screen._view.settings if s.key == "compaction.drop_at_chars")
             screen._edit(setting)
             await pilot.pause()
