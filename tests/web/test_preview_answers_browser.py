@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.web import test_files_edit, test_files_preview_browser, test_web_browser
+from tests.web import (
+    test_files_edit,
+    test_files_preview_browser,
+    test_preview_answers,
+    test_web_browser,
+)
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -141,3 +146,35 @@ def test_the_save_dialog_lists_the_fields_written_and_removed(
     sync_api.expect(written.locator("li").last).to_have_text("and 5 more")
     sync_api.expect(removed.locator("li")).to_have_text(["kept"])
     sync_api.expect(dialog.locator("b")).to_have_count(0)
+
+
+def test_a_save_offers_to_tell_the_live_session_what_it_saved(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A Save could not tell the session working in this checkout; with none, no action shows."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "plans").mkdir()
+    (repo / "plans" / "tell.html").write_text(
+        '<form method="post"><input type="hidden" name="t" value="1"><button>Send</button></form>'
+    )
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plans/tell.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    send = page.locator(".files-preview iframe").content_frame.get_by_role("button", name="Send")
+    dialog = page.get_by_role("dialog", name="Save form answers?")
+    saved = page.locator(".toast", has_text="Saved plans/tell.answers.json")
+    send.click()
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    sync_api.expect(saved).to_be_visible()
+    sync_api.expect(saved.get_by_role("button")).to_have_count(0)
+    saved.evaluate("toast => toast.remove()")
+    test_preview_answers.live_run(repo, "here-run-AAAAAA")
+    send.click()
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    with page.expect_request("**/api/session/here-run-AAAAAA/steer") as told:
+        saved.get_by_role("button", name="Tell here-run-AAAAAA").click()
+    assert told.value.post_data_json == {
+        "text": "Saved form answers from plans/tell.html to plans/tell.answers.json."
+    }

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 from http import client
 
 import pytest
 
+from agent6 import paths
 from tests.unit import test_git_history
 from tests.web import test_files_edit, test_files_preview
 
@@ -96,6 +98,40 @@ def test_a_proposal_names_the_saved_fields_it_drops(
     status, result = test_files_preview.api(port, "/answers", key=page["key"])
     assert status == 200
     assert result["pending"]["dropped"] == dropped
+
+
+def live_run(repo: pathlib.Path, session_id: str, worktree: str = "") -> None:
+    """Make a run this process keeps alive, in the checkout or in a worktree."""
+    run = paths.state_dir(repo) / "sessions" / "runs" / session_id
+    run.mkdir(parents=True)
+    (run / "logs.jsonl").write_text("", encoding="utf-8")
+    manifest = {
+        "session_id": session_id,
+        "mode": "run",
+        **({"worktree": worktree} if worktree else {}),
+    }
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (run / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+
+
+def test_a_proposal_names_the_live_sessions_in_this_checkout(
+    served: tuple[pathlib.Path, int],
+) -> None:
+    """A Save could not offer to tell the session working in this checkout what it saved."""
+    repo, port = served
+    (repo / "tell.html").write_text("<form method=post></form>")
+    _, page = test_files_preview.api(port, rev="WORKTREE", path="tell.html")
+    proposals = []
+    for session_id, worktree in (("", ""), ("here-run-AAAAAA", ""), ("away-run-BBBBBB", "wt")):
+        if session_id:
+            live_run(repo, session_id, str(repo / worktree) if worktree else "")
+        assert submit(port, page["url"], "t=1") == 204
+        proposals.append(test_files_preview.api(port, "/answers", key=page["key"])[1]["pending"])
+    assert [proposal["sessions"] for proposal in proposals] == [
+        [],
+        ["here-run-AAAAAA"],
+        ["here-run-AAAAAA"],
+    ]
 
 
 def test_form_refuses_markdown_and_history(served: tuple[pathlib.Path, int]) -> None:

@@ -14,8 +14,9 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import errors
+from agent6 import errors, paths
 from agent6.ui.web import files_edit, git_model, markdown
+from agent6.viewmodel import listing
 
 _BOUNDARY = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'"
 DENY_CSP = f"sandbox; {_BOUNDARY}; form-action 'none'; script-src 'none'"
@@ -332,8 +333,10 @@ class Store:
             key: The preview's key.
 
         Attributes:
-            pending: A sibling path, the JSON text, its current disk digest and `dropped`, or null.
+            pending: A sibling path, the JSON text, its current disk digest, `dropped` and
+                `sessions`, or null.
             dropped: The field names the saved answers file holds and this submission lacks.
+            sessions: The live sessions working in this checkout, which a Save can tell.
 
         Returns:
             The proposal, or a null `pending` when no form was submitted.
@@ -352,6 +355,7 @@ class Store:
                 "text": page.pending,
                 "digest": saved["digest"],
                 "dropped": dropped,
+                "sessions": list(listing.live_sessions_in_checkout(paths.state_dir(self.repo))),
             }
         }
 

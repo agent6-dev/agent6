@@ -224,6 +224,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - it lists the field names the submit writes, then the saved names Save removes because the submit lacks them; each list shows at most 20 names, cut at 60 characters
 - Save writes `<page name>.answers.json` instead of editing the HTML, and the tree lists it; Cancel writes nothing
 - after a submit, the page keeps what was typed and ticked, whether you then save or cancel
+- after Save, the message offers **Tell <session>** for each live session working in this checkout, the sessions that refuse Git page writes; the click sends that session an ordinary message, `Saved form answers from <page> to <answers file>.`, and with no such session the message offers nothing
 - one field value becomes a string; repeated names become lists in submission order
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
 - the UI renews every 10 seconds; a failed renewal is tried again while those 30 seconds run, and the server's refusal closes the preview
@@ -344,7 +345,7 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
     - `POST /preview/<key>/<page>` accepts URL-encoded fields from the opened working-tree HTML frame, up to 1 MiB and 1024 fields, and answers `204 No Content`, so the frame keeps its page
     - this submission holds one proposal in memory and writes nothing
     - signed-in `POST /api/files/preview/answers` takes `{key}` and returns `{pending}` once per proposal; the UI asks each second while a working-tree HTML preview is open and no dialog is
-    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file, plus `dropped`: the names the saved file holds and the submission lacks
+    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file, plus `dropped`: the names the saved file holds and the submission lacks, and `sessions`: the live sessions working in this checkout
     - confirmation sends the displayed proposal to `/api/files/text`; a disk change refuses the save
     - markdown runs only its nonce-authorized owned script and escapes raw HTML
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list

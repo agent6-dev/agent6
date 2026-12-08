@@ -15,6 +15,25 @@ function plainFileClick(e) { return e.button === 0 && !e.ctrlKey && !e.metaKey &
 
 function closeFilePreview() { filesState.closePreview?.(); }
 
+// A Save offers to tell each live session in this checkout what it saved, as an ordinary message;
+// nothing is sent without the click.
+function savedAnswers(page, proposal) {
+  const said = toast('Saved ' + proposal.path, proposal.sessions.length ? 'hold' : undefined);
+  said.querySelectorAll('.files-tell').forEach(button => button.remove()); // the same message, held from an earlier Save
+  for (const id of proposal.sessions) {
+    const tell = el('button', 'mini files-tell', 'Tell ' + id);
+    tell.onclick = async () => {
+      tell.disabled = true;
+      try {
+        const d = await postJSON('/api/session/' + encodeURIComponent(id) + '/steer', {text: `Saved form answers from ${page} to ${proposal.path}.`});
+        tell.remove(); if (!said.querySelector('.files-tell')) said.remove();
+        toast(id + ': ' + (d.message || 'steer sent'));
+      } catch (e) { tell.disabled = false; toast(e.message, true); }
+    };
+    said.firstChild.append(' ', tell);
+  }
+}
+
 // Field names come from the page, which may be hostile: the list shows them as text, at most 20,
 // each cut at 60 characters.
 function fieldNames(names) {
@@ -90,7 +109,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         else await postJSON('/api/files/preview/remote', {key});
         if (closed) return;
         dialog.close();
-        if (form) toast('Saved ' + proposal.path);
+        if (form) savedAnswers(path, proposal);
         if (proposal) await afterSave(); else frame.src = opened.url;
       } catch (e) { error.textContent = e.message; accept.disabled = false; }
     };
