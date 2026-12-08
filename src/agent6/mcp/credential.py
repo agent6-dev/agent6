@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""The credential a `url` MCP server's requests carry: the contract the HTTP transport holds."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Protocol
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Bearer:
+    """What the next request carries: a token, a problem, or neither.
+
+    Attributes:
+        token: The access token to send; "" sends none.
+        problem: Why the call fails at once, naming the server; "" when the request may go.
+    """
+
+    token: str = dataclasses.field(default="", repr=False)
+    problem: str = ""
+
+    def __post_init__(self) -> None:
+        """Refuse a token and a problem together.
+
+        Raises:
+            ValueError: Both are set.
+        """
+        if self.token and self.problem:
+            raise ValueError("a bearer carries a token or a problem, never both")
+
+
+class Credential(Protocol):
+    """A server's sign-in as its requests see it.
+
+    No method raises for anything a server, a sign-in service or the stored file can cause:
+    a failure is a problem text. Two tool calls may use one credential at once.
+    """
+
+    def bearer(self) -> Bearer:
+        """Return what the next request carries, refreshing a token close to its expiry first."""
+        ...
+
+    def rejected(self, token: str) -> Bearer:
+        """Return what to carry after the server answered 401 to a request.
+
+        Args:
+            token: The token the refused request carried; "" when it carried none.
+        """
+        ...
+
+    def wants_scope(self, scopes: str) -> None:
+        """Record the scopes a 403 `insufficient_scope` named, for the next sign-in to ask for."""
+        ...
+
+    def secrets(self) -> tuple[str, ...]:
+        """Return every value an error text must never show, as they are now."""
+        ...

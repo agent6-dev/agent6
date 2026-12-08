@@ -287,12 +287,14 @@ depends_on = [
   "agent6.budget",
   "agent6.child_env",  # the claude_code child's curated environment
   "agent6.config.header_config",  # the extra_headers grammar the adapters render
+  "agent6.config.mcp_sign_in",  # the stored MCP sign-in a run refreshes
   "agent6.config.oauth_config",  # the configured issuer a stored grant is bound to
   "agent6.config.provider_config",  # is_openai_direct: the one rule for OpenAI's own address
   "agent6.config.secret_store",
   "agent6.config.surface_config",  # is_loopback_host: no ambient proxy carries a loopback bearer off the host
   "agent6.json_input",
   "agent6.kinds",
+  "agent6.mcp",  # credential: the contract the MCP transport holds
   "agent6.media",
   "agent6.net_safety",  # resolve_public: an MCP sign-in dials a remote-named host at a public address
   "agent6.paths",
