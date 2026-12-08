@@ -9,7 +9,7 @@ import os
 import pathlib
 import shutil
 import subprocess
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -621,7 +621,7 @@ def _hand_built(path: pathlib.Path, date: str, *parents: str) -> str:
     ],
 )
 def test_a_commit_date_reads_as_git_prints_it(
-    tmp_path: pathlib.Path, backend: str, date: str
+    tmp_path: pathlib.Path, backend: Literal["git", "gitoxide"], date: str
 ) -> None:
     """A date past Python's datetime raised in the twins, and git's blame read it as UTC."""
     build_history(tmp_path)
@@ -638,7 +638,7 @@ def test_a_commit_date_reads_as_git_prints_it(
 @pytest.mark.parametrize("backend", _BACKENDS)
 @pytest.mark.parametrize("seconds", ["9223372036854775808", "9" * 30])
 def test_a_commit_time_past_an_int64_reads_as_git_reads_it(
-    tmp_path: pathlib.Path, backend: str, seconds: str
+    tmp_path: pathlib.Path, backend: Literal["git", "gitoxide"], seconds: str
 ) -> None:
     """The helper failed a whole log on a time gix cannot hold, where git reads it as 0."""
     build_history(tmp_path)
