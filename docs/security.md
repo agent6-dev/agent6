@@ -1027,7 +1027,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 - An [installed machine](state-machines.md#installed-machines) is operator config, as an installed skill is: you choose the source, `machine install` runs nothing from it, checks the copy and prints what the machine can do
     - its folder is outside every workspace and every default grant, so under `full` and `partial` `sandbox.isolation` no jailed command can change it
     - a `sandbox.extra_write_paths` entry over the installed machines folder or inside it, or a workspace inside it, lets commands rewrite an installed machine: every jailed run, resume, machine and exec starts with a warning that says so, and `agent6 check sandbox` shows it; a workspace that holds the folder refuses the start ([Sandbox](#2-sandbox))
-    - its install record stores the source as a skill's does, without a credential typed into the URL ([Skills](#skills))
+    - as with [skills](#skills), install leaves `.git` out of the copy and stores the source URL without its password
     - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.fetch_approved_hosts` settings
 - By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing approved hosts

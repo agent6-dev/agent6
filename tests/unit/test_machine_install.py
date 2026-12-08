@@ -119,6 +119,23 @@ def test_install_copies_the_bundle_and_prints_what_it_can_do(
     assert installed_at > lines.index("            asks for SAY_TOKEN")
 
 
+def test_install_leaves_git_metadata_out_of_the_bundle(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout under scripts/ copied its .git/config into the installed machine."""
+    machine = _bundle(tmp_path / "src")
+    scripts = machine.parent / "scripts"
+    (scripts / ".git").mkdir()
+    (scripts / ".git" / "config").write_text('[remote "origin"]\n', encoding="utf-8")
+    (scripts / "nested").mkdir()
+    (scripts / "nested" / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
+    assert list(_home("say").rglob(".git")) == []
+    assert machine_install.cmd_update("say", config_paths=()) == 0
+    assert "  say  unchanged\n" in capsys.readouterr().out
+
+
 def test_install_from_a_folder_reads_it_as_a_repository(tmp_path: pathlib.Path) -> None:
     """The `.asm.toml` files in the folder and in its `machines/`, each with its own `scripts/`."""
     src = tmp_path / "src"

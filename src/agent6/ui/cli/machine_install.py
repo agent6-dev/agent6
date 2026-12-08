@@ -138,7 +138,9 @@ def _stage(machine_file: pathlib.Path) -> pathlib.Path:
     try:
         shutil.copyfile(machine_file, staging / installed.FILE, follow_symlinks=False)
         if scripts.is_dir():
-            shutil.copytree(scripts, staging / "scripts", symlinks=True)
+            shutil.copytree(
+                scripts, staging / "scripts", symlinks=True, ignore=shutil.ignore_patterns(".git")
+            )
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
         raise errors.OperatorError(f"could not copy {machine_file}: {exc}") from exc
