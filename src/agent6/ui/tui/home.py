@@ -226,7 +226,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def on_resize(self, _event: events.Resize) -> None:
         """Refill: the task column is sized to the width, which the mount-time fill lacked."""
-        self.action_refresh()
+        self._poll()
 
     def on_screen_resume(self) -> None:
         """Refill on return from a pushed screen, which also restores the sub-title."""

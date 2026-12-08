@@ -1850,24 +1850,30 @@ def test_the_composer_title_shows_its_brackets(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
-def test_the_menu_bar_title_keeps_the_tasks_brackets(tmp_path: pathlib.Path) -> None:
-    """The bar mirrors the app subtitle escaped, so a task's `[wip]` does not vanish as markup."""
+@pytest.mark.parametrize("exit_on_end", [False, True])
+def test_the_menu_bar_title_keeps_the_tasks_brackets(
+    tmp_path: pathlib.Path, exit_on_end: bool
+) -> None:
+    """The first conversation frame names the visible screen and treats the task as text."""
 
     async def scenario() -> None:
         (tmp_path / "logs.jsonl").write_text(
-            json.dumps(_ev(type="session.start", user_task="fix [wip] parser", mode="run")) + "\n",
+            json.dumps(_ev(type="session.start", user_task="fix [wip] parser", mode="run"))
+            + "\n"
+            + json.dumps(_ev(type="session.stop", reason="finish_session", verification="passed"))
+            + "\n",
             encoding="utf-8",
         )
-        app = tui_app.Agent6TUI(tmp_path)
+        app = tui_app.Agent6TUI(tmp_path, exit_on_end=exit_on_end)
         async with app.run_test(size=(120, 30)) as pilot:
-            for _ in range(30):
-                await pilot.pause()
-                if app.state.task_label.task:
-                    break
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation")
+            if exit_on_end:
+                await waits.wait_for(pilot, lambda: app._end_hold, "the end hold")
             await pilot.pause()
-            shown = app.screen.query_one(".app-title", widgets.Static).render()
-            text = shown.plain if isinstance(shown, rich_text.Text) else str(shown)
-            assert "[wip]" in text, text
+            title = app.screen._compositor.render_strips()[0].text
+            assert "conversation · fix [wip] parser" in title
+            if exit_on_end:
+                assert "passed · Ctrl+Q to leave" in title
 
     asyncio.run(scenario())
 

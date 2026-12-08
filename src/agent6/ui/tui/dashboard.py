@@ -508,6 +508,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
     def on_screen_resume(self) -> None:
         """Re-stamp the title and repaint the light parts on coming back on top."""
+        if not self.is_active:
+            return
         self.app.sub_title = self._tui.run_title()
         with contextlib.suppress(query.NoMatches):
             self.render_heartbeat()

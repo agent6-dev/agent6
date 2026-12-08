@@ -231,6 +231,14 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Return the dashboard's subtitle: the mode word and the task."""
         return self.screen_title(self.mode)
 
+    def _refresh_view_title(self) -> None:
+        """Update the visible run view without stamping over a viewer's title."""
+        screen = self._screen_or_none()
+        if screen is self._dash:
+            self.sub_title = self.run_title()
+        elif screen is self._conv:
+            self.sub_title = self.screen_title("conversation")
+
     def on_mount(self) -> None:
         """Claim the session, fold the log on disk, push both views and start the reader."""
         theme.setup_theme(self)  # apply the saved theme before the first paint
@@ -320,11 +328,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._prompts.reset()
             self._end_hold = False
             # The task is known and a resumed execution releases the hold: retitle the view.
-            screen = self._screen_or_none()
-            if screen is self._dash:
-                self.sub_title = self.run_title()
-            elif screen is self._conv:
-                self.sub_title = self.screen_title("conversation")
+            self._refresh_view_title()
         if event.get("type") in _STATUS_NOW_EVENTS:
             self._refresh_dir_status()
         # Replaying a finished run floods hundreds of events on open; the 0.2s tick repaints
@@ -444,7 +448,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             and not (stack and isinstance(stack[-1], textual_screen.ModalScreen))
         ):
             self._end_hold = True
-            self.sub_title = self.run_title()
+            self._refresh_view_title()
             self.notify(
                 f"{self.status_label} · Ctrl+Q to leave, or type below to continue the session",
                 timeout=8.0,

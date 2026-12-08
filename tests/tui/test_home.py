@@ -1679,6 +1679,24 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+def test_a_resize_does_not_stamp_the_hub_title_over_config(tmp_path: pathlib.Path) -> None:
+    import asyncio
+
+    from agent6.ui.tui import home as tui_home
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await pilot.press("c")
+            await pilot.pause()
+            await pilot.resize_terminal(120, 40)
+            await pilot.pause()
+            assert "config ·" in app.screen._compositor.render_strips()[0].text
+
+    asyncio.run(scenario())
+
+
 def test_the_hubs_columns_narrow_with_the_terminal(tmp_path: pathlib.Path) -> None:
     """A refill kept each column as wide as its widest past cell, so a narrower hub scrolled."""
     from textual import widgets
