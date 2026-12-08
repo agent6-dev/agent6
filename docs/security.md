@@ -1255,6 +1255,8 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.
   The reader kills git at its deadline or when its results are cut ([Files limits](web.md#the-http-api)).
 - `vcs/git/policy.py`: shared hardening flags and hook/driver policy; its fixed git queries enumerate repo content drivers and `core.worktree`, and find the checkout a call names.
+- `vcs/gitoxide/helper.py`: the agent6-gitoxide helper under `git.backend = "gitoxide"`, with no argument, an empty environment and `/` as its working directory.
+  Paths and names travel in the JSON request on stdin, never in argv.
 - `sandbox/detect.py`: probes the host's sandboxing capabilities.
 - `sandbox/container.py`: bounded `ps`/`inspect` discovery and the fixed installation bootstrap through operator-owned prefixes ([Container transport boundary](#container-transport-boundary)).
   Model argv travels only through the prepared `JailSession` channel, never through a host subprocess argv.

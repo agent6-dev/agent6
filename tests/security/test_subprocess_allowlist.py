@@ -59,6 +59,7 @@ ALLOWED = {
     "vcs/git/command.py",
     "vcs/git/grep.py",
     "vcs/git/policy.py",
+    "vcs/gitoxide/helper.py",
     "ui/cli/sessions_cmds.py",
     "ui/cli/system_cmds.py",
     "ui/notify.py",

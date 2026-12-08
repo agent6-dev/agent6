@@ -726,6 +726,11 @@ path = "agent6.vcs.backend"
 depends_on = ["agent6.errors", "agent6.vcs.git.policy"]
 
 [[modules]]
+# Starts the agent6-gitoxide helper and checks its reply; it reuses the git runner's limits.
+path = "agent6.vcs.gitoxide.helper"
+depends_on = ["agent6.errors", "agent6.json_input", "agent6.terminal", "agent6.vcs.backend", "agent6.vcs.git.command"]
+
+[[modules]]
 path = "agent6.vcs.git.command"
 depends_on = ["agent6.errors", "agent6.kinds", "agent6.vcs.git.policy"]
 
