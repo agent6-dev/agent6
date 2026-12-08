@@ -451,7 +451,8 @@ class ExecResult(ToolResult):
         timeout_s: The wall-clock cap the runner enforced, 0 when none.
         timed_out: The runner ended the command at its deadline.
         stopped_by_operator: The operator's immediate stop ended the command before it finished.
-        network: The connections the run's proxy refused since the previous command result.
+        network: The connections the run's proxy refused since the previous result that took
+            them, an unlisted host's with the outcome of its ask.
     """
 
     returncode: int | None

@@ -147,6 +147,7 @@ The two pre-run questions, an unsandboxed autorun and a new run on another run's
 - a command or an MCP tool call offers the four answers every front-end shares: "allow" (`allow_once`) and "deny" (`reject_once`) answer the one call, "allow all" (`allow_always`) grants that scope's later calls for the session, "deny all" (`reject_always`) withdraws the scope's tools for the session
 - the answer journals `standing: true` for "allow all", "deny all" and "deny unlisted"
 - an off-list `fetch` host offers "allow" (`allow_once`) for this URL, "allow host" (`allow_always`) and "deny host" (`reject_always`) for that host alone, "deny" (`reject_once`), and "deny unlisted" (`reject_always`) for every host off `sandbox.hosts`
+- an off-list host a command reached under `sandbox.network = "listed"` offers the same but "allow"
 - a standing "allow all", from the editor or an earlier front-end, answers each later call in that scope without asking the editor, and journals it as `approved: true` with `source: "session"` and the call's `call_id`
 
 ## Sessions

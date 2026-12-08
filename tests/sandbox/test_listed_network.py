@@ -7,9 +7,16 @@ Each probe prints what it saw, so a pass cannot come from a probe that never ran
 
 from __future__ import annotations
 
+import dataclasses
+import http.server
 import pathlib
+import shutil
+import socket
+import ssl
 import subprocess
+import threading
 import time
+from typing import Any, override
 
 import pytest
 
@@ -17,8 +24,8 @@ from agent6 import directive
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail
-from agent6.tools import dispatch, host_gate, results
+from agent6.sandbox import jail, proxy
+from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.tools import policy as tools_policy
 
 pytestmark = pytest.mark.needs_namespaces
@@ -56,7 +63,7 @@ def test_a_listed_command_finds_the_proxy_and_the_ca_store_and_no_resolver(
     tmp_path: pathlib.Path,
 ) -> None:
     """Node needs NODE_USE_ENV_PROXY; NO_PROXY keeps a sibling's dev server direct."""
-    net = session_setup.open_session_network(_CFG, "full", host_gate.Noted())
+    net = session_setup.open_session_network(_CFG, "full", host_gate.Noted(), None)
     try:
         printed = _jailed(tmp_path, net, _FINDS)
     finally:
@@ -88,7 +95,7 @@ except OSError as e:
 def test_a_listed_command_reaches_no_address_directly_and_looks_up_no_name(
     tmp_path: pathlib.Path,
 ) -> None:
-    net = session_setup.open_session_network(_CFG, "full", host_gate.Noted())
+    net = session_setup.open_session_network(_CFG, "full", host_gate.Noted(), None)
     try:
         printed = _jailed(tmp_path, net, _DIRECT)
     finally:
@@ -113,16 +120,34 @@ except OSError as e:
 def test_an_unlisted_host_is_refused_through_the_proxy_variables(tmp_path: pathlib.Path) -> None:
     """The run's own wiring: the variables lead to the door, and the refusal is noted."""
     noted = host_gate.Noted()
-    net = session_setup.open_session_network(_CFG, "full", noted)
+    net = session_setup.open_session_network(_CFG, "full", noted, None)
     try:
         printed = _jailed(tmp_path, net, _UNLISTED)
     finally:
         net.close()
     assert "Tunnel connection failed: 403 agent6: unlisted.test is not in sandbox.hosts" in printed
-    assert noted.take() == ("refused unlisted.test:443: not in sandbox.hosts.",)
+    assert noted.take().seen == (
+        proxy.Refusal("unlisted.test", 443, "unlisted.test is not in sandbox.hosts", unlisted=True),
+    )
 
 
-def _dispatcher(root: pathlib.Path, checkin_s: float = 30.0) -> dispatch.ToolDispatcher:
+class _Operator:
+    """Answers every approval the same way and keeps what it was asked."""
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.asked: list[str] = []
+
+    def __call__(
+        self, request: operator_prompts.ApprovalRequest, /
+    ) -> operator_prompts.ApprovalAnswer:
+        self.asked.append(request.prompt)
+        return operator_prompts.ApprovalAnswer(self.answer, "frontend")
+
+
+def _dispatcher(
+    root: pathlib.Path, checkin_s: float = 30.0, operator: _Operator | None = None
+) -> dispatch.ToolDispatcher:
     cfg = config_model.Config.model_validate(
         {
             "sandbox": {"network": "listed", "hosts": ["listed.test"], "run_commands": "allow"},
@@ -134,12 +159,18 @@ def _dispatcher(root: pathlib.Path, checkin_s: float = 30.0) -> dispatch.ToolDis
     )
     session_dir = root / "session"
     session_dir.mkdir()
+    prompts = operator_prompts.OperatorPrompts(
+        approver=operator or _Operator("no"), session_dir=session_dir
+    )
     return dispatch.ToolDispatcher(
         root=root,
         config=cfg,
         isolation="full",
         session_dir=session_dir,
-        command_access=session_runtime.prepare_local_execution(cfg, root, "full"),
+        prompts=prompts,
+        command_access=session_runtime.prepare_local_execution(
+            cfg, root, "full", session_dir=session_dir
+        ),
     )
 
 
@@ -172,9 +203,10 @@ def test_a_command_result_names_the_host_the_proxy_refused(tmp_path: pathlib.Pat
         after = _python(d, "pass")
     finally:
         d.close()
+    line = "refused unlisted.test:443: not in sandbox.hosts; not approved."
     assert (direct.stdout.strip(), direct.network) == ("200", ()), direct.stderr[-300:]
-    assert refused.network == ("refused unlisted.test:443: not in sandbox.hosts.",)
-    assert refused.to_wire()["network"] == ["refused unlisted.test:443: not in sandbox.hosts."]
+    assert refused.network == (line,)
+    assert refused.to_wire()["network"] == [line]
     assert after.network == ()
 
 
@@ -185,16 +217,98 @@ def test_a_handed_back_command_names_what_was_refused_so_far(tmp_path: pathlib.P
     finally:
         d.close()
     assert got.background_id, got
-    assert got.network == ("refused unlisted.test:443: not in sandbox.hosts.",)
+    assert got.network == ("refused unlisted.test:443: not in sandbox.hosts; not approved.",)
 
 
-def test_the_gate_and_the_metric_name_what_the_proxy_refused(tmp_path: pathlib.Path) -> None:
-    d = _dispatcher(tmp_path)
+def test_the_metric_names_what_the_gate_and_the_metric_reached(tmp_path: pathlib.Path) -> None:
+    """The gate takes nothing and asks nothing: its refusal waits for the next command result."""
+    operator = _Operator("no")
+    d = _dispatcher(tmp_path, operator=operator)
     d.metric = directive.MetricSpec("maximize", None, ("/usr/bin/python3", "-c", _UNLISTED))
     try:
         gate = d.dispatch("run_verify_command", {})
+        assert operator.asked == []
         metric = d.dispatch("run_metric_command", {})
     finally:
         d.close()
-    line = ["refused unlisted.test:443: not in sandbox.hosts."]
-    assert (gate.to_wire()["network"], metric.to_wire()["network"]) == (line, line)
+    assert "network" not in gate.to_wire()
+    line = ["refused unlisted.test:443: not in sandbox.hosts; not approved."]
+    assert metric.to_wire()["network"] == line
+    assert operator.asked == ["Allow host: unlisted.test, wanted inside this run's sandbox"]
+
+
+class _Hello(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "5")
+        self.end_headers()
+        self.wfile.write(b"hello")
+
+    @override
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+_ALLOWED = """
+import ssl, urllib.request
+context = ssl.create_default_context(cafile="cert.pem")
+try:
+    print(urllib.request.urlopen("https://allowed.test/", context=context, timeout=10).read())
+except OSError as e:
+    print(e)
+"""
+
+
+def test_an_allowed_host_is_reached_when_the_command_runs_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first run is refused and asked; after "allow host" the rerun reaches a TLS server."""
+    if shutil.which("openssl") is None:
+        pytest.skip("the openssl program is not installed")
+    subprocess.run(
+        [
+            *("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1"),
+            *("-keyout", "key.pem", "-out", "cert.pem", "-subj", "/CN=allowed.test"),
+            *("-addext", "subjectAltName=DNS:allowed.test"),
+        ],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Hello)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(tmp_path / "cert.pem", tmp_path / "key.pem")
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    far = server.server_address[1]
+    looked_up: list[str] = []
+    real_door = host_gate.door
+
+    def door(*args: Any) -> proxy.Policy:
+        def resolve(host: str, _port: int) -> list[str]:
+            looked_up.append(host)
+            return ["93.184.216.34"]
+
+        def dial(_address: tuple[str, int], timeout: float) -> socket.socket:
+            return socket.create_connection(("127.0.0.1", far), timeout)
+
+        return dataclasses.replace(real_door(*args), resolve=resolve, dial=dial)
+
+    monkeypatch.setattr(host_gate, "door", door)
+    operator = _Operator("session")
+    d = _dispatcher(tmp_path, operator=operator)
+    try:
+        first = _python(d, _ALLOWED)
+        again = _python(d, _ALLOWED)
+    finally:
+        d.close()
+        server.shutdown()
+    assert "403 agent6: allowed.test is not in sandbox.hosts" in first.stdout, first
+    assert first.network == (
+        "refused allowed.test:443: not in sandbox.hosts; allowed now for this session,"
+        " run the command again.",
+    )
+    assert operator.asked == ["Allow host: allowed.test, wanted inside this run's sandbox"]
+    assert (again.stdout.strip(), again.network) == ("b'hello'", ()), again
+    assert looked_up == ["allowed.test"], "the first run looked a name up"

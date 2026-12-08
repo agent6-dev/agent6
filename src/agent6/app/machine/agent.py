@@ -475,6 +475,8 @@ def run_one(
         req.root,
         isolation,
         name=f"machine-{req.transcript_dir.parent.name}",
+        # The door reads the host answers the state's gate records.
+        session_dir=req.events_log.parent if req.events_log is not None else None,
         extra_protect_paths=protect,
         shared_writes=req.shared_writes,
         mode="machine" if read_only else "run",

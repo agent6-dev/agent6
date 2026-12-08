@@ -36,7 +36,7 @@ from agent6.mcp import protocol
 from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import dispatch, mcp_client, tool_errors
+from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
 from agent6.viewmodel import listing, transcript_text
 
 _SERVER_INFO = {"name": "agent6", "version": __version__}
@@ -184,6 +184,11 @@ def _no_one_to_ask(config: config_model.Config) -> config_model.Config:
     return config.with_sandbox_overrides(no_commands=True)
 
 
+def _no_operator(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+    """Return a deny: nobody answers at the MCP boundary, and stdin carries the protocol."""
+    return operator_prompts.ApprovalAnswer("no", "headless")
+
+
 def _listable_sessions(agent6_dir: pathlib.Path) -> list[pathlib.Path]:
     """Return every session dir, newest first: the sessions the CLI and the web hub list."""
     return listing.session_dirs(agent6_dir, sessions_layout.SESSION_BUCKETS)
@@ -220,6 +225,8 @@ class MCPServer:
                 root=self._root,
                 config=_no_one_to_ask(config),
                 isolation=isolation,
+                # A host a command reached is asked about: nobody answers, so it stays refused.
+                prompts=operator_prompts.OperatorPrompts(approver=_no_operator),
                 command_access=access,
             )
         except BaseException:

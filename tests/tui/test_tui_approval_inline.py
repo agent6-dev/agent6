@@ -455,6 +455,46 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
     asyncio.run(scenario())
 
 
+def test_y_answers_nothing_on_a_commands_host_ask(tmp_path: pathlib.Path) -> None:
+    """A command's host ask offers four answers and no one-call allow: `y` writes no answer."""
+    run = tmp_path / "live-run-YYYYYY"
+    _live_run(run)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "Allow host: pypi.org, wanted inside this run's sandbox",
+                    "answers": ["session", "no", "session-deny", "deny-unlisted"],
+                    "scope": "host.pypi.org",
+                },
+            )
+            await waits.wait_for(
+                pilot,
+                lambda: bool(app._conv.query(".answer-no")),
+                "the row's answers mounted",
+                pump=app._conv._poll,
+            )
+            row = app._conv.query_one(composer.ApprovalRow)
+            shown = [str(label.render()) for label in row.query(composer._AnswerLabel)]
+            assert shown == ["[a] allow host", "[n] deny", "[d] deny host", "deny unlisted"]
+            app._conv.query_one("#conv-scroll").focus()
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            assert not (run / "approvals" / "ap1.answer").exists()
+            await pilot.press("n")
+            assert await waits.answer_written(run, pilot) == "no"
+
+    asyncio.run(scenario())
+
+
 def test_deny_unlisted_answers_on_a_click_and_binds_no_key(tmp_path: pathlib.Path) -> None:
     run = tmp_path / "live-run-UUUUUU"
     _live_run(run)

@@ -487,7 +487,10 @@ def wants_session_network(cfg: config_model.Config, isolation: kinds.IsolationLe
 
 
 def open_session_network(
-    cfg: config_model.Config, isolation: kinds.IsolationLevel, noted: host_gate.Noted
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    noted: host_gate.Noted,
+    session_dir: pathlib.Path | None,
 ) -> jail.SessionNetwork:
     """Open the run's session network; under `listed`, with the listed-hosts proxy as its door.
 
@@ -495,6 +498,8 @@ def open_session_network(
         cfg: The resolved config.
         isolation: The resolved isolation level.
         noted: Where the door's refusals go.
+        session_dir: Where the session's answers live, which the door reads; None passes the
+            list alone.
 
     Returns:
         The network.
@@ -504,7 +509,7 @@ def open_session_network(
     """
     if target_policy.resolve_network(cfg, isolation) != "listed":
         return jail.SessionNetwork.open()
-    return jail.SessionNetwork.open(door=host_gate.door(cfg.sandbox, noted))
+    return jail.SessionNetwork.open(door=host_gate.door(cfg.sandbox, noted, session_dir))
 
 
 def mcp_server_grants(

@@ -8,8 +8,9 @@ scope `host.<name>`, and whose "deny unlisted" refuses every other host too, for
 A literal address carries the scope `host`, which only "deny unlisted" answers. The gate looks
 nothing up: the lookup itself carries the name out.
 
-Under `sandbox.network = "listed"` the proxy's door passes the same list and refuses every
-other host; `Noted` keeps what it refused for the command's result.
+Under `sandbox.network = "listed"` the proxy's door passes the same list and, under `ask`, a
+host the session allows; it never asks. `Noted` keeps what it refused until a command's
+result, where the ask runs once per unlisted host.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import threading
+from collections.abc import Mapping
 
 from agent6 import net_safety
 from agent6.config import sandbox_config
@@ -26,6 +28,11 @@ from agent6.tools import operator_prompts
 
 # A command that tries many hosts gets this many lines, then a count.
 NOTED_LINES = 20
+
+# A command's ask offers no one-call allow: the connection is refused already.
+COMMAND_ANSWERS = ("session", "no", "session-deny", "deny-unlisted")
+
+_UNLISTED_DENIED = 'it is not in sandbox.hosts and sandbox.hosts_unlisted is "deny"'
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -64,58 +71,131 @@ _SESSION_REFUSALS = {
 }
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Taken:
+    """What the proxy refused since the previous take.
+
+    Attributes:
+        seen: Each refused connection, or a dropped connection's line, once, in the order
+            first noted.
+        more: How many more there were past `NOTED_LINES`.
+    """
+
+    seen: tuple[proxy.Refusal | str, ...] = ()
+    more: int = 0
+
+    def unlisted_hosts(self) -> tuple[str, ...]:
+        """Return each host the list refused, once, in the order first noted."""
+        refused = (r.host for r in self.seen if isinstance(r, proxy.Refusal) and r.unlisted)
+        return tuple(dict.fromkeys(refused))
+
+
 class Noted:
-    """The connections the proxy refused since the last `take`, one line each, from any thread."""
+    """The connections the proxy refused since the last `take`, from any thread."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._lines: dict[str, None] = {}
+        self._seen: dict[proxy.Refusal | str, None] = {}
         self._more = 0
 
     def refused(self, refusal: proxy.Refusal) -> None:
         """Note a refused connection."""
-        reason = "not in sandbox.hosts" if refusal.unlisted else refusal.reason
-        self._note(f"refused {refusal.host}:{refusal.port}: {reason}.")
+        self._note(refusal)
 
     def failed(self, exc: BaseException) -> None:
         """Note a connection the proxy dropped on an unexpected error."""
         self._note(f"the proxy dropped a connection on an error: {exc!r}")
 
-    def take(self) -> tuple[str, ...]:
-        """Return the lines noted since the last take, each once, and forget them.
-
-        Returns:
-            The lines in the order first noted, then how many more there were past
-            `NOTED_LINES`.
-        """
+    def take(self) -> Taken:
+        """Return what was noted since the last take, and forget it."""
         with self._lock:
-            lines, more = tuple(self._lines), self._more
-            self._lines.clear()
+            taken = Taken(seen=tuple(self._seen), more=self._more)
+            self._seen.clear()
             self._more = 0
-        return (*lines, f"and {more} more refused connections") if more else lines
+        return taken
 
-    def _note(self, line: str) -> None:
+    def _note(self, seen: proxy.Refusal | str) -> None:
         with self._lock:
-            if line in self._lines:
+            if seen in self._seen:
                 return
-            if len(self._lines) < NOTED_LINES:
-                self._lines[line] = None
+            if len(self._seen) < NOTED_LINES:
+                self._seen[seen] = None
             else:
                 self._more += 1
 
 
-def door(sandbox: sandbox_config.SandboxConfig, noted: Noted) -> proxy.Policy:
-    """Return the proxy's policy: a host on `sandbox.hosts` passes, every other is refused.
+def lines(taken: Taken, verdicts: Mapping[str, Verdict]) -> tuple[str, ...]:
+    """Return a command result's lines for what was taken.
+
+    Args:
+        taken: What the proxy refused since the previous result.
+        verdicts: The ask's verdict for each of `taken.unlisted_hosts()`.
+
+    Returns:
+        One line for each refusal or dropped connection, then the count of the rest.
+    """
+    out: list[str] = []
+    for seen in taken.seen:
+        if isinstance(seen, str):
+            out.append(seen)
+        elif not seen.unlisted:
+            out.append(f"refused {seen.host}:{seen.port}: {seen.reason}.")
+        else:
+            verdict = verdicts[seen.host]
+            if verdict.allowed:
+                why = "not in sandbox.hosts; allowed now for this session, run the command again"
+            else:
+                why = verdict.refusal or "not in sandbox.hosts; not approved"
+            out.append(f"refused {seen.host}:{seen.port}: {why}.")
+    if taken.more:
+        out.append(f"and {taken.more} more refused connections")
+    return tuple(out)
+
+
+def _settled(host: str, sandbox: sandbox_config.SandboxConfig) -> Verdict | None:
+    """Return the verdict the list or `sandbox.hosts_unlisted = "deny"` gives; None for `ask`."""
+    if net_safety.is_listed(host, sandbox.hosts):
+        return Verdict(allowed=True)
+    if sandbox.hosts_unlisted == "deny":
+        return Verdict(allowed=False, refusal=_UNLISTED_DENIED)
+    return None
+
+
+def passes(
+    host: str, sandbox: sandbox_config.SandboxConfig, session_dir: pathlib.Path | None
+) -> bool:
+    """Return whether the proxy's door lets a connection to the host through, without asking.
+
+    Args:
+        host: The CONNECT host, a validated name.
+        sandbox: The run's `[sandbox]` table.
+        session_dir: Where the session's answers live; None passes the list alone.
+
+    Returns:
+        True for a listed host, and under `ask` for a host the session allows.
+    """
+    settled = _settled(host, sandbox)
+    if settled is not None:
+        return settled.allowed
+    # The one reader of the markers: a deny of the host or of every unlisted host wins.
+    return session_dir is not None and ipc.standing_answer(session_dir, scope(host)) == "session"
+
+
+def door(
+    sandbox: sandbox_config.SandboxConfig, noted: Noted, session_dir: pathlib.Path | None
+) -> proxy.Policy:
+    """Return the proxy's policy: `passes` decides, and `noted` keeps each refusal.
 
     Args:
         sandbox: The run's `[sandbox]` table.
         noted: Where each refusal and failure goes.
+        session_dir: Where the session's answers live; None passes the list alone.
 
     Returns:
         The policy, with the system's resolver and dialer.
     """
     return proxy.Policy(
-        allowed=lambda host: net_safety.is_listed(host, sandbox.hosts),
+        allowed=lambda host: passes(host, sandbox, session_dir),
         refused=noted.refused,
         failed=noted.failed,
     )
@@ -145,12 +225,9 @@ def check(
     Returns:
         The verdict.
     """
-    if net_safety.is_listed(host, sandbox.hosts):
-        return Verdict(allowed=True)
-    if sandbox.hosts_unlisted == "deny":
-        return Verdict(
-            allowed=False, refusal='it is not in sandbox.hosts and sandbox.hosts_unlisted is "deny"'
-        )
+    settled = _settled(host, sandbox)
+    if settled is not None:
+        return settled
     host_scope = scope(host)
     offered = answers if ipc.is_host_scope(host_scope) else ipc.ONE_CALL_ANSWERS
     # `approve` answers from the session's standing answer, read again once the gate is free.

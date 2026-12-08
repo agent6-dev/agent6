@@ -257,6 +257,30 @@ def test_the_parking_note_names_no_fetch_when_the_run_has_none(
     )
 
 
+def test_the_parking_note_names_a_commands_connection_under_listed() -> None:
+    """Under `listed` a command's connection asks as a fetch does, but the note named a fetch."""
+    note = _note({"network": "listed"})
+    assert note is not None
+    assert (
+        'sandbox.hosts_unlisted = "ask" parks the run at a fetch or a command\'s connection'
+        " outside sandbox.hosts" in note
+    )
+    assert "AGENT6_DETACHED_AWAY=approve a host approval still waits for an answer" in note
+    asks = _note({"network": "listed"}, _ASKING_MCP)
+    assert asks is not None
+    assert "parks a fetch or a command's connection outside sandbox.hosts the same way" in asks
+    assert "but a host approval still waits for an answer" in asks
+    denies = _note(
+        {"network": "listed", "hosts_unlisted": "deny", "hosts": ["a.test"]}, _ASKING_MCP
+    )
+    assert denies is not None
+    assert (
+        "refuses a fetch or a command's connection outside sandbox.hosts without asking" in denies
+    )
+    no_commands = _note({"network": "listed", "run_commands": "deny"})
+    assert no_commands is not None and "command's connection" not in no_commands
+
+
 def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> None:
     """A headless run with settled commands is told what still parks.
 

@@ -318,7 +318,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         )
         budget = session.budget
         if session_setup.wants_session_network(cfg, inputs.isolation):
-            session_net = session_setup.open_session_network(cfg, inputs.isolation, noted)
+            session_net = session_setup.open_session_network(
+                cfg, inputs.isolation, noted, layout.session_dir
+            )
             process.write_session_netns_pid(layout.session_dir, session_net.holder_pid)
         if cfg.sandbox.isolation == "container":
             mounted = session_runtime.mounted_root(cfg, cwd, inputs.worktree_git_dir)

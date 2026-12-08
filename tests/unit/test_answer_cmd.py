@@ -491,6 +491,34 @@ def test_answer_refuses_invalid_approval_options(
     assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
 
 
+@pytest.mark.parametrize("typed", ["y", "yes"])
+def test_answer_refuses_yes_on_a_commands_host_ask(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str,
+) -> None:
+    """A command's host ask offers no one-call allow, so `yes` is not one of its words."""
+    layout = _run_with_events(
+        tmp_path,
+        monkeypatch,
+        [
+            {"type": "session.start", "mode": "run"},
+            {
+                "type": "approval.prompt",
+                "id": "approval-1",
+                "prompt": "Allow host: pypi.org, wanted inside this run's sandbox",
+                "answers": ["session", "no", "session-deny", "deny-unlisted"],
+                "scope": "host.pypi.org",
+            },
+        ],
+    )
+    assert cli_answer_cmd._cmd_answer("curious-fox", (typed,)) == 2
+    err = capsys.readouterr().err
+    assert "approval-1: give one option: no, session, session-deny, deny-unlisted." in err
+    assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
+
+
 def test_answer_completes_a_live_approval(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

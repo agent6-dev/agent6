@@ -275,7 +275,7 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
             policy = stack.enter_context(exec_policy(cwd, cfg, isolation, argv))
             # The network a run opens for its commands, for this one command.
             session_net = (
-                session_setup.open_session_network(cfg, isolation, host_gate.Noted())
+                session_setup.open_session_network(cfg, isolation, host_gate.Noted(), None)
                 if policy.network in ("session", "listed")
                 else None
             )

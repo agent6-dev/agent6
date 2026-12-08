@@ -355,6 +355,7 @@ def prepare_local_execution(
     name: str = "run",
     session_net: jail.SessionNetwork | None = None,
     noted: host_gate.Noted | None = None,
+    session_dir: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
     extra_protect_paths: tuple[pathlib.Path, ...] = (),
     shared_writes: tuple[pathlib.Path, ...] = (),
@@ -373,6 +374,8 @@ def prepare_local_execution(
         name: The session's temporary-directory label.
         session_net: An existing network shared with MCP servers; None creates one if needed.
         noted: Where `session_net`'s proxy notes what it refused; None for a network made here.
+        session_dir: Where the session's answers live, which the door of a network made here
+            reads; None passes the list alone.
         worktree_git_dir: The recorded repository git directory.
         extra_protect_paths: Additional read-only command paths.
         shared_writes: Other machine states' writable regions for grant resolution.
@@ -401,7 +404,7 @@ def prepare_local_execution(
             extra_ro_paths=reach.grants,
         )
         if policy.network in ("session", "listed") and session_net is None:
-            session_net = session_setup.open_session_network(cfg, isolation, noted)
+            session_net = session_setup.open_session_network(cfg, isolation, noted, session_dir)
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
         record_git_exposure(root, controls)

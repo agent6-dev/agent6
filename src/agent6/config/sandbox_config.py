@@ -64,7 +64,7 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "Jailed-command network; session and listed networking refuse unenforceable "
             "isolation; under listed, agent6's proxy is a command's one way out: https on port "
-            "443 to `sandbox.hosts`, every other host refused; "
+            "443 to `sandbox.hosts` and to hosts the session allows, every other host refused; "
             "commands share one launcher and can reach each other, with no per-command "
             "network isolation; machine-state overrides in its `config` table cannot widen "
             "this setting."
@@ -93,8 +93,7 @@ class SandboxConfig(pydantic.BaseModel):
         default=(),
         description=(
             "hosts readable by `fetch` without approval, and reachable by jailed commands "
-            'under `sandbox.network = "listed"`; other hosts: `sandbox.hosts_unlisted` for '
-            "`fetch`; "
+            'under `sandbox.network = "listed"`; other hosts: `sandbox.hosts_unlisted`; '
             '`sandbox.hosts = ["*"]`: any host; leading dot: subdomains allowed '
             "(`.readthedocs.io`); entries: host names of letters, digits, hyphens and dots, "
             "case and a trailing dot ignored, "
@@ -145,9 +144,11 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            "what `fetch` does with a host outside `sandbox.hosts`; `ask` requires someone to "
-            "answer and refuses without an operator; an answer for the host lasts the session, "
-            "an allow only until the next start at a terminal; "
+            'what `fetch`, and a jailed command under `sandbox.network = "listed"`, do with a '
+            "host outside `sandbox.hosts`; `ask` requires someone to answer and refuses without "
+            "an operator; a command's connection is refused and asked about when the command "
+            "returns, so an allow lets its rerun through; an answer for the host lasts the "
+            "session, an allow only until the next start at a terminal; "
             "`AGENT6_DETACHED_AWAY=approve` allows no host; `deny` with an empty "
             "`sandbox.hosts` withholds `fetch`; machine-state overrides in its `config` table "
             "cannot widen this setting."

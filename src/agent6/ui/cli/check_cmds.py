@@ -178,7 +178,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
             session_net = (
                 stack.enter_context(
                     contextlib.closing(
-                        session_setup.open_session_network(cfg, isolation, host_gate.Noted())
+                        session_setup.open_session_network(cfg, isolation, host_gate.Noted(), None)
                     )
                 )
                 if isolation == "full"

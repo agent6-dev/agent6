@@ -51,7 +51,7 @@ class JailAccess:
     skill_reach: skill_folders.SessionReach = dataclasses.field(
         default_factory=skill_folders.SessionReach
     )
-    # What the network's proxy refused, for the next command result to name.
+    # What the network's proxy refused, until the next `run_command` or metric result.
     noted: host_gate.Noted = dataclasses.field(default_factory=host_gate.Noted)
 
     def close(self) -> str:
@@ -176,7 +176,7 @@ def run_model_command(
     except jail.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
     if isinstance(outcome, kinds.CommandResult):
-        return result_format.exec_result(outcome, network=access.noted.take())
+        return result_format.exec_result(outcome)
     view = shells.adopt(outcome, session=access.session)
     stopped_by_operator = interrupted()
     if stopped_by_operator:
@@ -197,7 +197,6 @@ def run_model_command(
         exec_failed=False,
         background_id="" if stopped_by_operator else view.id,
         stopped_by_operator=stopped_by_operator,
-        network=access.noted.take(),
     )
 
 
@@ -290,28 +289,52 @@ def run_argv_in_jail(
         timeout_s=timeout_s,
         access=access,
     )
-    return result_format.exec_result(outcome, timeout_s=timeout, network=access.noted.take())
+    return result_format.exec_result(outcome, timeout_s=timeout)
+
+
+def _refused_connections(ctx: dispatch.ToolContext, access: JailAccess) -> tuple[str, ...]:
+    """Take what the proxy refused, ask once about each unlisted host, and return the lines.
+
+    Args:
+        ctx: The operator gate and the run's `[sandbox]` table.
+        access: The command session whose proxy noted the refusals.
+
+    Returns:
+        The result's `network` lines.
+    """
+    taken = access.noted.take()
+    verdicts = {
+        host: host_gate.check(
+            host,
+            f"Allow host: {host}, wanted inside this run's sandbox",
+            sandbox=ctx.config.sandbox,
+            session_dir=ctx.session_dir,
+            prompts=ctx.prompts,
+            answers=host_gate.COMMAND_ANSWERS,
+            call_id=ctx.call_id,
+        )
+        for host in taken.unlisted_hosts()
+    }
+    return host_gate.lines(taken, verdicts)
 
 
 def run_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ExecResult:
     """Return the outcome of a command the model chose, or its handle when detached."""
     args = schema.RunCommandInput.model_validate(raw)
     ctx.approve_command("run_command", args.argv)
+    access = ctx.jail_access("run_command")
     if args.background:
-        return start_detached(
-            args.argv,
-            get_background=ctx.get_background,
-            access=ctx.jail_access("run_command"),
-        )
+        return start_detached(args.argv, get_background=ctx.get_background, access=access)
     with waits.during():
-        return run_model_command(
+        res = run_model_command(
             args.argv,
             shells=ctx.shells,
             checkin=ctx.config.harness.command_checkin_s,
             interrupted=ctx.operator_wants_out_now,
             emit=ctx.emit,
-            access=ctx.jail_access("run_command"),
+            access=access,
         )
+    return dataclasses.replace(res, network=_refused_connections(ctx, access))
 
 
 def run_verify_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ExecResult:
@@ -362,7 +385,10 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
         )
     # Scored from the unclipped outcome: the display clip's marker matches a loose pattern.
     score = result_format.parse_metric_score(outcome.stdout, outcome.stderr, pattern=metric.pattern)
-    res = result_format.exec_result(outcome, timeout_s=timeout_s, network=access.noted.take())
+    res = dataclasses.replace(
+        result_format.exec_result(outcome, timeout_s=timeout_s),
+        network=_refused_connections(ctx, access),
+    )
     ctx.emit(
         journal.MetricEnd(
             command=list(argv),

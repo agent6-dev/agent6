@@ -75,7 +75,7 @@ def test_an_mcp_server_on_the_runs_network_finds_the_door(
 
 def test_the_door_passes_the_list_fetch_reads() -> None:
     door = host_gate.door(
-        _cfg("listed", hosts=[".example.com", "pypi.org"]).sandbox, host_gate.Noted()
+        _cfg("listed", hosts=[".example.com", "pypi.org"]).sandbox, host_gate.Noted(), None
     )
     assert [door.allowed(h) for h in ("example.com", "a.example.com", "pypi.org")] == [True] * 3
     assert [door.allowed(h) for h in ("notexample.com", "files.pythonhosted.org")] == [False] * 2
@@ -84,16 +84,15 @@ def test_the_door_passes_the_list_fetch_reads() -> None:
 def test_noted_says_each_refusal_once_and_forgets_on_take() -> None:
     noted = host_gate.Noted()
     unlisted = proxy.Refusal("files.pythonhosted.org", 443, "x is not in sandbox.hosts", True)
+    port = proxy.Refusal("a.test", 8443, "port 8443 is not served; only 443")
     noted.refused(unlisted)
     noted.refused(unlisted)
-    noted.refused(proxy.Refusal("a.test", 8443, "port 8443 is not served; only 443"))
+    noted.refused(port)
     noted.failed(ValueError("boom"))
-    assert noted.take() == (
-        "refused files.pythonhosted.org:443: not in sandbox.hosts.",
-        "refused a.test:8443: port 8443 is not served; only 443.",
-        "the proxy dropped a connection on an error: ValueError('boom')",
+    assert noted.take() == host_gate.Taken(
+        seen=(unlisted, port, "the proxy dropped a connection on an error: ValueError('boom')")
     )
-    assert noted.take() == ()
+    assert noted.take() == host_gate.Taken()
 
 
 def test_a_command_result_carries_its_refusals_on_the_wire() -> None:
@@ -111,5 +110,8 @@ def test_noted_counts_what_it_does_not_keep() -> None:
     for i in range(host_gate.NOTED_LINES + 3):
         noted.refused(proxy.Refusal(f"h{i}.test", 443, "", unlisted=True))
     taken = noted.take()
-    assert len(taken) == host_gate.NOTED_LINES + 1
-    assert taken[-1] == "and 3 more refused connections"
+    assert (len(taken.seen), taken.more) == (host_gate.NOTED_LINES, 3)
+    assert (
+        host_gate.lines(taken, dict.fromkeys(taken.unlisted_hosts(), host_gate.Verdict(False)))[-1]
+        == "and 3 more refused connections"
+    )

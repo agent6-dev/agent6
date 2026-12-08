@@ -17,7 +17,8 @@ from agent6 import portable
 from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
-from agent6.sessions import ipc, journal
+from agent6.sandbox import proxy
+from agent6.sessions import event_log, ipc, journal
 from agent6.tools import dispatch, fetch, host_gate, operator_prompts, tool_errors
 
 
@@ -383,3 +384,83 @@ def test_a_childs_literal_host_ask_after_deny_unlisted_is_not_put_to_the_operato
     relay.ChildWatch(prompts, parent_dir)(child, "child", "waiting")
     assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
     assert operator.asked == []
+
+
+def _child(
+    tmp_path: pathlib.Path, name: str, watch: relay.ChildWatch
+) -> tuple[pathlib.Path, operator_prompts.OperatorPrompts]:
+    """A child session's gate, whose ask the run's watch relays when the child waits on it."""
+    child = tmp_path / name
+    child.mkdir()
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    (child / "logs.jsonl").write_text(json.dumps(start) + "\n")
+    (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
+    (child / "worker.pid").write_text(str(os.getpid()))
+
+    def approver(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        watch(child, f"child {name}", "waiting")
+        return operator_prompts.ApprovalAnswer(
+            ipc.read_answer(child, request.id, timeout_s=0.0) or "no", "frontend"
+        )
+
+    sink = event_log.EventSink(child / "logs.jsonl")
+    return child, operator_prompts.OperatorPrompts(
+        approver=approver, journal=sink.emit, session_dir=child
+    )
+
+
+def _command_ask(
+    host: str, child: pathlib.Path, prompts: operator_prompts.OperatorPrompts
+) -> host_gate.Verdict:
+    """The ask a child's `run_command` puts about a host its proxy refused."""
+    return host_gate.check(
+        host,
+        f"Allow host: {host}, wanted inside this run's sandbox",
+        sandbox=config_model.Config().sandbox,
+        session_dir=child,
+        prompts=prompts,
+        answers=host_gate.COMMAND_ANSWERS,
+        call_id=1,
+    )
+
+
+def _door(child: pathlib.Path) -> proxy.Policy:
+    return host_gate.door(config_model.Config().sandbox, host_gate.Noted(), child)
+
+
+def test_allow_host_on_the_run_opens_a_childs_door_for_its_rerun(tmp_path: pathlib.Path) -> None:
+    """A child's door reads the child's own answers: a sibling is refused once, then not asked."""
+    parent_dir = tmp_path / "parent"
+    parent_dir.mkdir()
+    operator = _Operator("session")
+    watch = relay.ChildWatch(
+        operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir), parent_dir
+    )
+    first, first_gate = _child(tmp_path, "first", watch)
+    assert not _door(first).allowed("pypi.org")
+    assert _command_ask("pypi.org", first, first_gate).allowed
+    assert _door(first).allowed("pypi.org"), "the child's rerun is let through"
+    second, second_gate = _child(tmp_path, "second", watch)
+    assert not _door(second).allowed("pypi.org"), "the run's answer is not the child's door's"
+    assert _command_ask("pypi.org", second, second_gate).allowed
+    assert _door(second).allowed("pypi.org")
+    (asked,) = operator.asked
+    assert asked.prompt == "[child first] Allow host: pypi.org, wanted inside this run's sandbox"
+    assert (asked.scope, asked.answers) == ("host.pypi.org", host_gate.COMMAND_ANSWERS)
+
+
+def test_deny_unlisted_on_the_run_covers_a_childs_command(tmp_path: pathlib.Path) -> None:
+    parent_dir = tmp_path / "parent"
+    parent_dir.mkdir()
+    operator = _Operator("deny-unlisted")
+    watch = relay.ChildWatch(
+        operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir), parent_dir
+    )
+    first, first_gate = _child(tmp_path, "first", watch)
+    second, second_gate = _child(tmp_path, "second", watch)
+    denied = host_gate.Verdict(allowed=False, refusal=_UNLISTED_DENIED)
+    assert _command_ask("a.test", first, first_gate) == denied
+    assert _command_ask("b.test", second, second_gate) == denied
+    assert len(operator.asked) == 1
+    assert ipc.standing_answer(second, "host.c.test") == "deny-unlisted"
+    assert not _door(second).allowed("b.test")

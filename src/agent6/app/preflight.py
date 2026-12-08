@@ -564,11 +564,12 @@ def headless_parking_note(
     away: str,
     can_ask: bool,
 ) -> str | None:
-    """Note that a fetch or MCP approval would park a run nobody can answer.
+    """Note that a host or MCP approval would park a run nobody can answer.
 
     Commands are settled by `allow` or `deny`, but a call to an enabled MCP server whose
     `approve` is "ask" still asks, and so does a fetch outside `sandbox.hosts` under
-    `sandbox.hosts_unlisted = "ask"` when the run has `fetch`; that approval parks the run
+    `sandbox.hosts_unlisted = "ask"` when the run has `fetch`, and under
+    `sandbox.network = "listed"` a command's connection outside it; that approval parks the run
     until a front-end attaches.
 
     Args:
@@ -585,27 +586,32 @@ def headless_parking_note(
         return None
     mcp_asks = any(srv.approve == "ask" for srv in cfg.mcp.enabled_servers.values())
     has_fetch = target_policy.fetch_refusal(cfg, isolation) is None
+    commands_reach = (
+        target_policy.resolve_network(cfg, isolation) == "listed"
+        and cfg.sandbox.run_commands == "allow"
+    )
+    reach = "a fetch or a command's connection" if commands_reach else "a fetch"
+    approval = "a host approval" if commands_reach else "a fetch approval"
     if not mcp_asks:
         if not has_fetch or cfg.sandbox.hosts_unlisted == "deny":
             return None
         return (
             'no terminal, no front-end and no away-mode: sandbox.hosts_unlisted = "ask" parks'
-            " the run at a fetch outside sandbox.hosts until `agent6 attach` answers it."
-            " AGENT6_DETACHED_AWAY=deny auto-denies. Under AGENT6_DETACHED_AWAY=approve a fetch"
-            " approval still waits for an answer."
+            f" the run at {reach} outside sandbox.hosts until `agent6 attach` answers it."
+            f" AGENT6_DETACHED_AWAY=deny auto-denies. Under AGENT6_DETACHED_AWAY=approve {approval}"
+            " still waits for an answer."
         )
     if not has_fetch:
         fetch, approve = "", "grants the command and MCP scopes"
     elif cfg.sandbox.hosts_unlisted == "deny":
         fetch = (
-            ' sandbox.hosts_unlisted = "deny" refuses a fetch outside sandbox.hosts without asking.'
+            f' sandbox.hosts_unlisted = "deny" refuses {reach} outside sandbox.hosts'
+            " without asking."
         )
         approve = "grants the command and MCP scopes"
     else:
-        fetch = ' sandbox.hosts_unlisted = "ask" parks a fetch outside sandbox.hosts the same way.'
-        approve = (
-            "grants the command and MCP scopes, but a fetch approval still waits for an answer"
-        )
+        fetch = f' sandbox.hosts_unlisted = "ask" parks {reach} outside sandbox.hosts the same way.'
+        approve = f"grants the command and MCP scopes, but {approval} still waits for an answer"
     return (
         "no terminal, no front-end and no away-mode: an MCP call parks the run at its approval"
         f" until `agent6 attach` answers it.{fetch} AGENT6_DETACHED_AWAY=deny auto-denies."

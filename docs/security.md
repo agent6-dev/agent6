@@ -528,7 +528,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 - `auto` *(default)*: the run's own network where the host can give one, the host's with a warning where it cannot.
 - `session`: the run's own, enforced; refuses where the host cannot give one.
   Its members reach each other and nothing off the box.
-- `listed`: the run's own, plus https to the hosts in `sandbox.hosts` through agent6's proxy ([The listed-hosts proxy](#the-listed-hosts-proxy)); refuses where the host cannot give a run its own network.
+- `listed`: the run's own, plus https to the hosts in `sandbox.hosts` and the hosts the session allows, through agent6's proxy ([The listed-hosts proxy](#the-listed-hosts-proxy)); refuses where the host cannot give a run its own network.
 - `host`: the machine's network, with the host's resolver settings and CA store readable ([Threat model](#threat-model)).
 
 A run's commands share one launcher, so there is no per-command `sandbox.network = "none"`.
@@ -574,17 +574,26 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
 
 - It serves one request, `CONNECT <host>:443`, and refuses plain http, another port and a host that is not a plain DNS name, with the reason.
 - Four checks run in order before a byte reaches the far side (`sandbox/proxy.py`):
-    1. the host is on `sandbox.hosts`, matched as `fetch` matches it, before anything is looked up;
+    1. the host is on `sandbox.hosts`, matched as `fetch` matches it, or the session allows it (below), before anything is looked up;
     2. every address the name resolves to is public;
     3. the connection goes to the first checked address, by number;
     4. the TLS server name the client sends equals the `CONNECT` host, read through OpenSSL; then bytes are copied both ways, never decrypted.
-- A host not on `sandbox.hosts` is refused, whatever `sandbox.hosts_unlisted` says.
+- A host not on `sandbox.hosts` is refused at once unless the session allows it; the proxy's thread never asks.
+    - Under `sandbox.hosts_unlisted = "ask"` the proxy passes a host whose standing answer for `host.<name>` is "allow host".
+      A deny of the host, or "deny unlisted", wins over an allow.
+    - Under `sandbox.hosts_unlisted = "deny"` it passes the list alone and reads no answer.
+    - Under `ask`, once the command returns, its handler asks about each host refused since the previous result, on the loop's thread, through the gate `fetch` uses (`tools/host_gate.py`): `Allow host: <host>, wanted inside this run's sandbox`.
+      It offers "allow host", "deny", "deny host" and "deny unlisted"; the connection is refused already, so it offers no one-call allow.
+      After an allow, the result tells the model to run the command again.
 - A client sends the request head within 8 KiB and 10 s, and the TLS hello within 64 KiB and 10 s; a dial gives up after 10 s; 64 connections are served at once.
 - A command finds `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` set to `http://127.0.0.1:3128`, `NO_PROXY` and `no_proxy` set to `127.0.0.1,localhost,::1`, `NODE_USE_ENV_PROXY=1`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) read-only.
   No resolver file is bound.
-- A command's result lists, under `network`, each connection the proxy refused since the previous command result (`refused files.pythonhosted.org:443: not in sandbox.hosts.`), 20 at most, then a count.
-  A background command or an MCP server on the run's network has no result of its own, so its refusals show in the next one.
-- The proxy's connections leave from the agent process, to public addresses of listed hosts on port 443 only.
+- The result of `run_command` or `run_metric_command` lists, under `network`, each connection the proxy refused since the previous such result, 20 at most, then a count:
+    - `refused files.pythonhosted.org:443: not in sandbox.hosts; allowed now for this session, run the command again.`
+    - `refused files.pythonhosted.org:443: not in sandbox.hosts; not approved.`
+    - `refused files.pythonhosted.org:443: the operator denied this host for the session.`, or the gate's other reason.
+  A background command, the verify command, the setup command and an MCP server on the run's network have no such result, so their refusals show in the next one.
+- The proxy's connections leave from the agent process, to public addresses of listed or allowed hosts on port 443 only.
 - A machine `tool` state, and an MCP server on `auto` or `none`, has a network of its own with no proxy.
 
 Limits:
@@ -712,10 +721,11 @@ Limits:
   A host answer is remembered under the scope `host.<name>` for the session: an allow until the next start at a terminal, a deny for the whole session.
   "deny unlisted" refuses every host off `sandbox.hosts` for the whole session without asking, under the scope `host`; a listed host still passes.
   A host given as a literal IPv6 address carries the scope `host` with the one-call answers: it is asked about each time until "deny unlisted" refuses it.
+- A command's ask about a host its connection reached under `sandbox.network = "listed"` offers the same answers but the one-call allow, under the same scope: an answer given on a `fetch` covers a command, and the reverse.
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes that hold no answer).
-  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer when `sandbox.hosts_unlisted = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
+  Under `approve`, a fetch or a command's connection outside `sandbox.hosts` still waits for an answer when `sandbox.hosts_unlisted = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.
@@ -723,7 +733,8 @@ Limits:
   An unattended machine auto-denies.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.
   An "allow all" or "deny all" given on the run covers its children for that scope, and a "deny unlisted" covers their asks for any host.
-- `agent6 mcp serve` has no operator at all, so the tools that would prompt are not published.
+  A child's proxy reads the child's own answers, so after "allow host" on the run a child's first connection to that host is refused, and its ask takes the run's answer without asking.
+- `agent6 mcp serve` has no operator at all, so the tools that would prompt are not published, and a host a command reached under `listed` stays refused.
   Under `run_commands = "ask"` or `"deny"` its command tools are absent from `tools/list`, and a client that names one is told which setting withheld it ([the tools](acp.md#as-an-mcp-server)).
 
 ### 7. Git
