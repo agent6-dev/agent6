@@ -326,6 +326,64 @@ def test_a_stdio_answer_in_a_batch_reaches_the_call() -> None:
         mgr.close()
 
 
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-06-18"])
+def test_a_stdio_batch_of_requests_gets_one_array_of_answers_where_batches_exist(
+    version: str,
+) -> None:
+    """Under 2025-03-26 the answers to a batch go back as one array, with none for a notification.
+
+    The client answered each request on its own line, so a server waiting for the array hung.
+    A batch of 65 requests gets no answer there. Under a revision without batches, each request
+    still gets its own answer.
+    """
+    script = textwrap.dedent(
+        """
+        import json, sys
+        def send(msg):
+            print(json.dumps(msg), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg or "method" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                version = msg["params"]["protocolVersion"]
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"protocolVersion": version, "capabilities": {}}})
+            elif msg["method"] == "tools/list":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}})
+            elif msg["method"] == "tools/call":
+                # Past 64 answers a batch gets none, as answers past a full queue do.
+                send([{"jsonrpc": "2.0", "id": f"x{i}", "method": "ping"} for i in range(65)])
+                send([{"jsonrpc": "2.0", "id": "p1", "method": "ping"},
+                      {"jsonrpc": "2.0", "method": "notifications/message", "params": {}},
+                      {"jsonrpc": "2.0", "id": "p2", "method": "ping"}])
+                got = sys.stdin.readline().strip()
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"content": [{"type": "text", "text": got}]}})
+            else:
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "error": {"code": -32601, "message": "Method not found"}})
+        """
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(sys.executable, "-c", script),
+        startup_timeout_s=10.0,
+        call_timeout_s=5.0,
+        protocol_version=version,
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        assert mgr.failures == ()
+        got = json.loads(mgr.call("mcp__s__t", {})["content"][0]["text"])
+    finally:
+        mgr.close()
+    pong = [{"jsonrpc": "2.0", "id": f"p{i}", "result": {}} for i in (1, 2)]
+    first = {"jsonrpc": "2.0", "id": "x0", "result": {}}
+    assert got == (pong if version == "2025-03-26" else first)
+
+
 def test_an_http_server_request_with_an_unechoable_id_gets_no_answer(http_server: Any) -> None:
     """A request id that is not an integer or a string of at most 256 characters is not echoed.
 

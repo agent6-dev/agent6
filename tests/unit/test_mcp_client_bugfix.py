@@ -515,7 +515,7 @@ def test_two_responses_before_the_waiter_reads_its_slot_keep_the_first(
 
     def answer_twice(request: dict[str, Any]) -> None:
         for result in ("first", "second"):
-            srv._take({"jsonrpc": "2.0", "id": request["id"], "result": result}, None)
+            srv._take({"jsonrpc": "2.0", "id": request["id"], "result": result})
 
     monkeypatch.setattr(srv, "_queue_line", answer_twice)
     assert srv._request("tools/call", {}, timeout_s=1) == "first"

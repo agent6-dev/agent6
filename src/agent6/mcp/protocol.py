@@ -19,6 +19,8 @@ def stateless(version: str) -> bool:
 
 
 HANDSHAKE_VERSIONS = tuple(v for v in PROTOCOL_VERSIONS if not stateless(v))
+# The one revision with JSON-RPC batches.
+BATCH_VERSION = "2025-03-26"
 VERSION = "io.modelcontextprotocol/protocolVersion"
 CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 CLIENT_INFO = "io.modelcontextprotocol/clientInfo"

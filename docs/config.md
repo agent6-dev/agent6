@@ -752,6 +752,7 @@ A request for elicitation, sampling or roots fails: agent6 supplies none of thes
 On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
 After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
+Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
 A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
 A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.

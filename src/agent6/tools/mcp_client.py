@@ -461,7 +461,11 @@ def _spawn_server(
     )
 
 
-def _write_outbox(stdin: IO[bytes], outbox: queue.SimpleQueue[dict[str, Any] | None]) -> None:
+# A stdio server's stdin queue: a message, a 2025-03-26 array of answers, or None to stop.
+type _Outbox = queue.SimpleQueue[dict[str, Any] | list[dict[str, Any]] | None]
+
+
+def _write_outbox(stdin: IO[bytes], outbox: _Outbox) -> None:
     """Write one process's queued messages until told to stop or the process is gone.
 
     The pipe's one writer: a server that stops reading fills it, and a write blocked there must
@@ -617,7 +621,7 @@ class _MCPServer:
     _last_dropped_line: tuple[int, str] = (0, "")
     _reader: threading.Thread | None = None
     # Every message for a stdio server's stdin, in order, for its one writer; None ends it.
-    _outbox: queue.SimpleQueue[dict[str, Any] | None] | None = None
+    _outbox: _Outbox | None = None
     _stderr_reader: threading.Thread | None = None
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[MCPToolDescriptor, ...] = ()
@@ -1544,21 +1548,34 @@ class _MCPServer:
                 )
                 continue
             # A 2025-03-26 server may send a batch: an array of messages on one line.
-            for one in msg if isinstance(msg, list) else [msg]:
-                if isinstance(one, dict):
-                    self._take(one, outbox)
+            replies = [
+                reply
+                for one in (msg if isinstance(msg, list) else [msg])
+                if isinstance(one, dict) and (reply := self._take(one)) is not None
+            ]
+            # Only that revision answers with one array; past 64 answers it is dropped, as a full
+            # queue drops an answer.
+            if isinstance(msg, list) and self.protocol_version == protocol.BATCH_VERSION:
+                answers: list[Any] = [replies] if 0 < len(replies) <= _MAX_QUEUED_ANSWERS else []
+            else:
+                answers = replies
+            for answer in answers:
+                if outbox is not None and outbox.qsize() < _MAX_QUEUED_ANSWERS:
+                    outbox.put(answer)
 
-    def _take(
-        self, msg: dict[str, Any], outbox: queue.SimpleQueue[dict[str, Any] | None] | None
-    ) -> None:
-        """Queue the answer to the server's request, or publish the response to one of ours."""
+    def _take(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        """Publish the response to one of ours, or return the answer to the server's request.
+
+        Args:
+            msg: One message the server sent.
+
+        Returns:
+            agent6's answer; None for a response, a notification or an id it does not echo.
+        """
         if "method" in msg:
             # The server's own request, whose id can collide with one of ours, or a
             # notification, which gets no answer.
-            reply = None if protocol.stateless(self.protocol_version) else _reply_to(msg)
-            if reply is not None and outbox is not None and outbox.qsize() < _MAX_QUEUED_ANSWERS:
-                outbox.put(reply)
-            return
+            return None if protocol.stateless(self.protocol_version) else _reply_to(msg)
         req_id = msg.get("id")
         if type(req_id) is int:
             with self._pending_cv:
