@@ -78,7 +78,7 @@ class Checked:
         """Return the approval line: the parsed host, a port other than 443, the path and query.
 
         The host shown is the one the connection is proved against and the one
-        `fetch_approved_hosts` would name. A GET carries data out in its query string, so clipping
+        `sandbox.hosts` would name. A GET carries data out in its query string, so clipping
         the path or dropping the query is consent to an exfiltration the operator never saw.
 
         Returns:
@@ -198,7 +198,7 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
     """Fetch one URL: an allow-listed host reads, any other asks.
 
     Args:
-        ctx: The approved hosts and the operator approval gate.
+        ctx: The host list and the operator approval gate.
         raw: The tool call's arguments.
 
     Returns:
@@ -215,12 +215,11 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
         raise tool_errors.ToolError(str(exc)) from exc
     # The list is the standing approval; a GET can carry data out, so an unnamed host is the
     # operator's call. Nothing has resolved yet: the DNS query itself carries the name out.
-    if not net_safety.is_listed(
-        checked.host, ctx.config.sandbox.fetch_approved_hosts
-    ) and not ctx.approve(f"Allow fetch: {checked.prompt()}"):
+    if not net_safety.is_listed(checked.host, ctx.config.sandbox.hosts) and not ctx.approve(
+        f"Allow fetch: {checked.prompt()}"
+    ):
         raise tool_errors.ToolDeniedError(
-            f"fetch not approved for {checked.host}"
-            " (add it to sandbox.fetch_approved_hosts to allow it)"
+            f"fetch not approved for {checked.host} (add it to sandbox.hosts to allow it)"
         )
     try:
         got = fetch_url(checked)

@@ -265,19 +265,17 @@ def test_extra_write_paths_accepts_absolute_rejects_relative_and_traversal(
             config_model.load_config(_write(tmp_path, body))
 
 
-def test_fetch_approved_hosts_refuses_an_entry_that_is_not_a_host(tmp_path: pathlib.Path) -> None:
+def test_sandbox_hosts_refuses_an_entry_that_is_not_a_host(tmp_path: pathlib.Path) -> None:
     """A URL or a port in the list matched no host and said nothing."""
     for bad in ("https://pypi.org", "pypi.org:443"):
-        body = _VALID_TOML.replace(
-            'protect_git = "on"', f'protect_git = "on"\nfetch_approved_hosts = ["{bad}"]'
-        )
-        with pytest.raises(validation.ConfigError, match=rf"fetch_approved_hosts.*'{bad}'"):
+        body = _VALID_TOML.replace('protect_git = "on"', f'protect_git = "on"\nhosts = ["{bad}"]')
+        with pytest.raises(validation.ConfigError, match=rf"hosts.*'{bad}'"):
             config_model.load_config(_write(tmp_path, body))
     body = _VALID_TOML.replace(
-        'protect_git = "on"', 'protect_git = "on"\nfetch_approved_hosts = ["*", ".PyPI.org."]'
+        'protect_git = "on"', 'protect_git = "on"\nhosts = ["*", ".PyPI.org."]'
     )
     cfg = config_model.load_config(_write(tmp_path, body))
-    assert cfg.sandbox.fetch_approved_hosts == ("*", ".PyPI.org.")
+    assert cfg.sandbox.hosts == ("*", ".PyPI.org.")
 
 
 def test_an_international_host_entry_is_refused_naming_its_ascii_form() -> None:
@@ -289,7 +287,7 @@ def test_an_international_host_entry_is_refused_naming_its_ascii_form() -> None:
         (".bücher.de", ".xn--bcher-kva.de"),
     ):
         with pytest.raises(pydantic.ValidationError, match=f"'{ascii_form}'"):
-            sandbox_config.SandboxConfig(fetch_approved_hosts=(entry,))
+            sandbox_config.SandboxConfig(hosts=(entry,))
 
 
 def test_extra_read_paths_rejects_dotdot_traversal(tmp_path: pathlib.Path) -> None:

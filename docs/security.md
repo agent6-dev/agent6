@@ -502,7 +502,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 **`fetch`** is the model's only direct egress.
 
 - One https URL, GET, no redirects followed, no credential, text only, 1 MiB, 20 s.
-- Hosts on `sandbox.fetch_approved_hosts` are read without asking (empty by default); any other host prompts.
+- Hosts on `sandbox.hosts` are read without asking (empty by default); any other host prompts.
   An international host is matched, looked up and sent in its ASCII form, so `bücher.de` is listed as `xn--bcher-kva.de`.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
 - Behind the gate the name resolves, and every address it yields must be global: loopback, the LAN, and `169.254.169.254` are refused, as is a URL naming one literally.
@@ -515,7 +515,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 
 - The request's tool list names the provider's search tool; the agent6 process dials no new host, and a jailed command gains no network access.
 - A query is text the model chose, which can include workspace content, and it goes to the provider's search service.
-- `sandbox.fetch_approved_hosts` does not bound it, and neither does `sandbox.network`.
+- `sandbox.hosts` does not bound it, and neither does `sandbox.network`.
 - Results enter the context as untrusted text, like a file the agent reads.
 - An entry whose endpoint hosts no search refuses `web_search = true` at load: the `openai` and `claude_code` backends, and an `anthropic` or `responses` entry off the vendor's own address.
 
@@ -668,7 +668,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - The `fetch` off-list host prompt and the sandbox-off gate take no standing answer; both say so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant every standing scope).
-  Under `approve`, a fetch outside `sandbox.fetch_approved_hosts` still waits for an answer.
+  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.
@@ -1029,8 +1029,8 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
     - a `sandbox.extra_write_paths` entry over the installed machines folder or inside it, or a workspace inside it, lets commands rewrite an installed machine: every jailed run, resume, machine and exec starts with a warning that says so, and `agent6 check sandbox` shows it; a workspace that holds the folder refuses the start ([Sandbox](#2-sandbox))
     - as with [skills](#skills), install leaves `.git` out of the copy and stores the source URL without its password
     - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
-- `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.fetch_approved_hosts` settings
-- By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing approved hosts
+- `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.hosts` settings
+- By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing `sandbox.hosts`
 - Scripts live in a reviewed `scripts/` beside the `.asm.toml`
     - `machine check` verifies `scripts/` resolves to a folder inside the bundle, and every entry and static reference resolves inside `scripts/` (escaping symlinks rejected)
 - Scripts are committed, or installed by the operator; never fetched or generated at run time

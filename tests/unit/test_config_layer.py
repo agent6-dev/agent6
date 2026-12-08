@@ -161,6 +161,7 @@ def test_render_show_marks_overrides(repo: pathlib.Path) -> None:
         ('[harness]\nverify_when = "turn"\n', "harness.verify.when"),
         ("[harness]\nverify_at_start = true\n", "harness.verify.at_start"),
         ("[harness]\nverify_retries = 1\n", "harness.verify.retries"),
+        ('[sandbox]\nfetch_approved_hosts = ["pypi.org"]\n', "sandbox.hosts"),
     ],
 )
 def test_loader_names_the_new_home_of_a_moved_key(repo: pathlib.Path, old: str, new: str) -> None:
@@ -412,20 +413,12 @@ def test_set_config_value_rejects_a_masked_invalid_provider_base_url(repo: pathl
 
 
 def test_written_value_error_catches_an_invalid_container_element(tmp_path: pathlib.Path) -> None:
-    """An error under `sandbox.fetch_approved_hosts.0` is the written value's own."""
-    assert (
-        write.written_value_error("sandbox.fetch_approved_hosts", [5], repo_root=tmp_path)
-        is not None
-    )
+    """An error under `sandbox.hosts.0` is the written value's own."""
+    assert write.written_value_error("sandbox.hosts", [5], repo_root=tmp_path) is not None
     assert (
         write.written_value_error("providers.x.token_command", [1], repo_root=tmp_path) is not None
     )
-    assert (
-        write.written_value_error(
-            "sandbox.fetch_approved_hosts", ["ok.example"], repo_root=tmp_path
-        )
-        is None
-    )
+    assert write.written_value_error("sandbox.hosts", ["ok.example"], repo_root=tmp_path) is None
     assert (
         write.written_value_error("providers.x.token_command", ["gcloud"], repo_root=tmp_path)
         is None

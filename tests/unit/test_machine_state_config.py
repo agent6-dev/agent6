@@ -422,10 +422,10 @@ def test_a_key_with_no_rule_must_equal_the_operators(monkeypatch: pytest.MonkeyP
         ({"memory_limit_mib": 1024}, {"memory_limit_mib": 512}),
         ({"protect_git": "off"}, {"protect_git": "on"}),
         ({"home": "cache"}, {"home": "tmp"}),
-        ({"fetch_approved_hosts": ["*"]}, {"fetch_approved_hosts": ["docs.python.org"]}),
+        ({"hosts": ["*"]}, {"hosts": ["docs.python.org"]}),
         (
-            {"fetch_approved_hosts": ["a.example", "b.example"]},
-            {"fetch_approved_hosts": ["a.example"]},
+            {"hosts": ["a.example", "b.example"]},
+            {"hosts": ["a.example"]},
         ),
         ({"isolation": "auto"}, {"isolation": "full"}),
     ],
@@ -464,11 +464,11 @@ def test_an_overlay_may_narrow(operator: dict[str, Any], state: dict[str, Any]) 
         ({"protect_git": "on"}, {"protect_git": "off"}, "protect_git"),
         ({"home": "tmp"}, {"home": "cache"}, "home"),
         (
-            {"fetch_approved_hosts": ["a.example"]},
-            {"fetch_approved_hosts": ["*"]},
-            "fetch_approved_hosts",
+            {"hosts": ["a.example"]},
+            {"hosts": ["*"]},
+            "hosts",
         ),
-        ({}, {"fetch_approved_hosts": ["a.example"]}, "fetch_approved_hosts"),
+        ({}, {"hosts": ["a.example"]}, "hosts"),
     ],
 )
 def test_an_overlay_may_not_widen(
@@ -507,10 +507,10 @@ def test_an_overlay_may_not_widen(
             " `agent6 config add --repo sandbox.extra_read_paths /d`, or",
         ),
         (
-            {"fetch_approved_hosts": ["a.example"]},
-            {"fetch_approved_hosts": ["*"]},
-            'sandbox.fetch_approved_hosts = ["*"], wider than your config\'s ["a.example"]',
-            "(`agent6 config add --repo sandbox.fetch_approved_hosts '*'`, or",
+            {"hosts": ["a.example"]},
+            {"hosts": ["*"]},
+            'sandbox.hosts = ["*"], wider than your config\'s ["a.example"]',
+            "(`agent6 config add --repo sandbox.hosts '*'`, or",
         ),
     ],
 )

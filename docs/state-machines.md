@@ -635,7 +635,7 @@ Zero refuses calls on that meter.
 | key | an overlay may set |
 |---|---|
 | `extra_read_paths`, `extra_write_paths` | paths at or below one of yours, compared by real path (a symlink that leaves your tree is refused); a read entry may sit under your write list |
-| `extra_device_paths`, `fetch_approved_hosts` | a subset of your list, entry for entry |
+| `extra_device_paths`, `hosts` | a subset of your list, entry for entry |
 | `hide_paths` | every entry of yours, or a directory above it, plus more |
 | `network`, `isolation` | yours or tighter, compared by what the value resolves to on this host |
 | `run_commands` | yours or tighter (`allow`, then `ask`, then `deny`) |
@@ -847,7 +847,7 @@ It is an ordinary agent6 run handed this document's grammar, writing the `.asm.t
 
 - The drafting run uses the worker model's configured effort, or `off` when unset.
 - `sandbox.run_commands` governs the drafting run: the default (`ask`) requires approval; `deny` withholds command tools
-- where `fetch` is available, `sandbox.fetch_approved_hosts` lists the hosts it may read without approval (default: none)
+- where `fetch` is available, `sandbox.hosts` lists the hosts it may read without approval (default: none)
 - the drafting run starts in its own workspace, under the same sandbox settings as a run
 
 - the workspace is an empty git repo under `[git.worktree].base_dir` (where child clones and fork worktrees live)

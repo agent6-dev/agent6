@@ -141,7 +141,7 @@ def test_an_allowed_host_is_never_prompted_for(
         )
 
     monkeypatch.setattr(fetch, "fetch_url", _fetched)
-    cfg = config_model.Config.model_validate({"sandbox": {"fetch_approved_hosts": ["example.com"]}})
+    cfg = config_model.Config.model_validate({"sandbox": {"hosts": ["example.com"]}})
     d = dispatch.ToolDispatcher(
         root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
     )
@@ -182,7 +182,7 @@ def test_an_international_host_is_checked_in_the_form_the_request_sends(
     def _loud(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         return pytest.fail("a listed host must not prompt")
 
-    cfg = config_model.Config.model_validate({"sandbox": {"fetch_approved_hosts": [ascii_host]}})
+    cfg = config_model.Config.model_validate({"sandbox": {"hosts": [ascii_host]}})
     d = dispatch.ToolDispatcher(
         root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
     )

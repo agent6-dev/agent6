@@ -172,9 +172,7 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
 # bound when the operator's sandbox covers each of its entries. `hide_paths` runs the other
 # way, since hiding more is narrower: the overlay's sandbox covers each of the operator's.
 _COVERS: dict[str, Callable[[sandbox_config.SandboxConfig, str], bool]] = {
-    "fetch_approved_hosts": lambda sandbox, host: (
-        "*" in sandbox.fetch_approved_hosts or host in sandbox.fetch_approved_hosts
-    ),
+    "hosts": lambda sandbox, host: "*" in sandbox.hosts or host in sandbox.hosts,
     # Write implies read, so a read entry may sit under the write list.
     "extra_read_paths": lambda sandbox, path: _covered(
         path, (*sandbox.extra_read_paths, *sandbox.extra_write_paths)

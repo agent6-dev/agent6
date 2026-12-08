@@ -95,9 +95,7 @@ def test_machine_test_help_names_recursive_script_discovery(
 
 def test_fetch_description_limits_the_mode_restriction_to_read_only_states() -> None:
     """Fetch belongs to run states' tool set, not read-only machine agent states'."""
-    description = (
-        sandbox_config.SandboxConfig.model_fields["fetch_approved_hosts"].description or ""
-    )
+    description = sandbox_config.SandboxConfig.model_fields["hosts"].description or ""
     assert 'read-only machine agent states (`mode = "read_only"`)' in description
     assert "fetch" in schema.mode_tools("run").names
     assert "fetch" not in schema.mode_tools("read_only").names

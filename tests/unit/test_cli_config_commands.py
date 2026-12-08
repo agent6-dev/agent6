@@ -324,22 +324,19 @@ def test_config_profiles_user_shadow_replaces_builtin(
 
 
 def test_repo_list_edits_keep_values_inherited_from_global(iso: pathlib.Path) -> None:
-    assert (
-        _run(["config", "set", "sandbox.fetch_approved_hosts", '["one.example", "two.example"]'])
-        == 0
-    )
+    assert _run(["config", "set", "sandbox.hosts", '["one.example", "two.example"]']) == 0
 
-    assert _run(["config", "add", "--repo", "sandbox.fetch_approved_hosts", "three.example"]) == 0
+    assert _run(["config", "add", "--repo", "sandbox.hosts", "three.example"]) == 0
     repo = tomllib.loads((paths.state_dir(iso) / "config.toml").read_text(encoding="utf-8"))
-    assert repo["sandbox"]["fetch_approved_hosts"] == [
+    assert repo["sandbox"]["hosts"] == [
         "one.example",
         "two.example",
         "three.example",
     ]
 
-    assert _run(["config", "remove", "--repo", "sandbox.fetch_approved_hosts", "one.example"]) == 0
+    assert _run(["config", "remove", "--repo", "sandbox.hosts", "one.example"]) == 0
     repo = tomllib.loads((paths.state_dir(iso) / "config.toml").read_text(encoding="utf-8"))
-    assert repo["sandbox"]["fetch_approved_hosts"] == [
+    assert repo["sandbox"]["hosts"] == [
         "two.example",
         "three.example",
     ]
@@ -563,11 +560,11 @@ def test_add_rejects_a_value_masked_by_a_higher_layer(
 
     Under a masking repo overlay too.
     """
-    assert _run(["config", "set", "--repo", "sandbox.fetch_approved_hosts", '["ok.example"]']) == 0
+    assert _run(["config", "set", "--repo", "sandbox.hosts", '["ok.example"]']) == 0
     capsys.readouterr()
-    rc = _refuse(["config", "add", "sandbox.fetch_approved_hosts", "5"])
+    rc = _refuse(["config", "add", "sandbox.hosts", "5"])
     assert rc == 2
-    assert "fetch_approved_hosts" in capsys.readouterr().err
+    assert "hosts" in capsys.readouterr().err
     gcfg = iso / "g" / "agent6" / "config.toml"
     assert not gcfg.is_file() or "5" not in gcfg.read_text(encoding="utf-8")
 
@@ -576,9 +573,9 @@ def test_add_refuses_a_host_entry_that_is_not_a_host(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A URL in the host list matched nothing and said nothing; the refusal quotes it."""
-    assert _refuse(["config", "add", "sandbox.fetch_approved_hosts", "https://pypi.org"]) == 2
+    assert _refuse(["config", "add", "sandbox.hosts", "https://pypi.org"]) == 2
     err = capsys.readouterr().err
-    assert "sandbox.fetch_approved_hosts" in err
+    assert "sandbox.hosts" in err
     assert "'https://pypi.org' is not a host" in err
     assert not (iso / "g" / "agent6" / "config.toml").is_file()
 
@@ -1064,14 +1061,14 @@ def _backdated(*roots: pathlib.Path) -> dict[pathlib.Path, tuple[int, bytes]]:
         ),
         ([], ["set", "--machine-file", "m.asm.toml", "harness.metric.goal", "minimize"]),
         (
-            ["set", "sandbox.fetch_approved_hosts", '["ok.example"]'],
-            ["add", "sandbox.fetch_approved_hosts", "5"],
+            ["set", "sandbox.hosts", '["ok.example"]'],
+            ["add", "sandbox.hosts", "5"],
         ),
-        ([], ["add", "--machine-file", "m.asm.toml", "sandbox.fetch_approved_hosts", "5"]),
-        ([], ["add", "sandbox.fetch_approved_hosts", "https://pypi.org"]),
+        ([], ["add", "--machine-file", "m.asm.toml", "sandbox.hosts", "5"]),
+        ([], ["add", "sandbox.hosts", "https://pypi.org"]),
         (
-            ["set", "sandbox.fetch_approved_hosts", '["*"]'],
-            ["add", "--machine-file", "m.asm.toml", "sandbox.fetch_approved_hosts", "pypi.org:443"],
+            ["set", "sandbox.hosts", '["*"]'],
+            ["add", "--machine-file", "m.asm.toml", "sandbox.hosts", "pypi.org:443"],
         ),
     ],
 )
@@ -1107,3 +1104,15 @@ def test_fix_removes_the_metric_from_a_machine_overlay(iso: pathlib.Path) -> Non
         out.write('\n[config.harness.metric]\ncommand = ["true"]\n')
     assert _run(["config", "fix", "--machine-file", str(machine)]) == 0
     assert "harness.metric" not in machine.read_text()
+
+
+def test_fix_drops_the_renamed_host_list_key_without_moving_its_value(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` names and drops `sandbox.fetch_approved_hosts`; it writes no `sandbox.hosts`."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text('[sandbox]\nfetch_approved_hosts = ["pypi.org"]\n', encoding="utf-8")
+    assert _run(["config", "fix"]) == 0
+    assert 'Removed sandbox.fetch_approved_hosts = ["pypi.org"]' in capsys.readouterr().out
+    assert "pypi.org" not in gcfg.read_text(encoding="utf-8")

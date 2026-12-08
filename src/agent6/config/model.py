@@ -747,6 +747,7 @@ _REPLACED_KEYS = {
     "review.trigger": (
         'renamed config key; use review.when ("never", "verify_fail", "finish" or "periodic")'
     ),
+    "sandbox.fetch_approved_hosts": "renamed config key; use sandbox.hosts",
     "workspace": "moved config table; use [git.worktree]",
 }
 

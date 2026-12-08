@@ -1654,9 +1654,7 @@ def test_the_authoring_agent_drafts_in_a_workspace_of_its_own(
         '[providers.openrouter]\nbackend = "openai"\napi_key_env = "OR_KEY"\n'
         '[models.default]\nmodel = "openrouter/test-model"\neffort = "medium"\n'
         '[budget]\nmax_usd = 10\n[sandbox]\nisolation = "none"\n'
-        + (
-            f'run_commands = "{mode}"\nfetch_approved_hosts = ["docs.python.org"]\n' if mode else ""
-        ),
+        + (f'run_commands = "{mode}"\nhosts = ["docs.python.org"]\n' if mode else ""),
         encoding="utf-8",
     )
     monkeypatch.setenv("OR_KEY", "unused")
@@ -1703,7 +1701,7 @@ def test_the_authoring_agent_drafts_in_a_workspace_of_its_own(
     assert state not in root.parents, "the workspace sits outside the state dir"
     assert cfg.models.default is not None and cfg.models.default.model == "test-model"
     assert cfg.sandbox.run_commands == (mode or "ask")
-    assert cfg.sandbox.fetch_approved_hosts == (("docs.python.org",) if mode else ())
+    assert cfg.sandbox.hosts == (("docs.python.org",) if mode else ())
     # A workspace that never ran has no state dir; rmtree reported that like a failure.
     assert "the drafting workspace stays" not in capsys.readouterr().err
 

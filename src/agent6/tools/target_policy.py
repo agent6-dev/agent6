@@ -133,9 +133,9 @@ def effective_controls(
     )
     row("run_commands", sb.run_commands, "command permission; session approvals may change it")
     row(
-        "fetch_approved_hosts",
-        sb.fetch_approved_hosts,
-        "approved hosts bypass fetch approval; other hosts require approval"
+        "hosts",
+        sb.hosts,
+        "listed hosts bypass fetch approval; other hosts require approval"
         if full and sb.network != "host"
         else "fetch withheld on host networking",
     )
@@ -236,8 +236,8 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "agent6",
     )
     row(
-        "fetch_approved_hosts",
-        sb.fetch_approved_hosts,
+        "hosts",
+        sb.hosts,
         "fetch withheld; a command inside has the container's network",
         "container",
     )

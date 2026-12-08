@@ -83,11 +83,11 @@ class SandboxConfig(pydantic.BaseModel):
     )
     # Hosts, never URL prefixes: a prefix invites `evil.com/docs.python.org`.
     # A GET can encode data in its path, so an unlisted host is asked about.
-    fetch_approved_hosts: validation.StrTuple = pydantic.Field(
+    hosts: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
             "hosts readable by `fetch` without approval; other hosts: prompt, refusal without "
-            'an operator; empty: every fetch prompts; `sandbox.fetch_approved_hosts = ["*"]`: '
+            'an operator; empty: every fetch prompts; `sandbox.hosts = ["*"]`: '
             "any host; leading dot: subdomains allowed (`.readthedocs.io`); entries: host names "
             "of letters, digits, hyphens and dots, case and a trailing dot ignored, "
             "international names in their `xn--` form; a URL, a port or a path refused at load; "
@@ -98,9 +98,9 @@ class SandboxConfig(pydantic.BaseModel):
         ),
     )
 
-    @pydantic.field_validator("fetch_approved_hosts")
+    @pydantic.field_validator("hosts")
     @classmethod
-    def _check_fetch_approved_hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+    def _check_hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
         """Refuse an entry that is not a host, since a URL or a port would match nothing.
 
         Args:

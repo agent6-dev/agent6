@@ -795,7 +795,7 @@ web_search = true
     - A price listing's per-search rate prices them; a provider-reported cost or a subscription plan already covers them.
     - Without a rate the run says so at start and marks the dollar total a lower bound.
     - An Anthropic response holds at most one search, so `[budget].max_usd` is checked between searches; a Responses reply can hold several.
-- `sandbox.fetch_approved_hosts` and `sandbox.network` do not bound it.
+- `sandbox.hosts` and `sandbox.network` do not bound it.
   A query is text the model chose, which can include workspace content, and it goes to the provider's search service ([Network](security.md#5-network)).
 
 ## Model call actors

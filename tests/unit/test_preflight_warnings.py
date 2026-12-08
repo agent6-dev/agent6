@@ -188,7 +188,7 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
     """A headless run with settled commands is told what still parks.
 
     `--auto-approve` settles commands, so the refusal lets the run start; a fetch outside
-    `sandbox.fetch_approved_hosts` or an MCP call still asks, and with nobody to answer it the run
+    `sandbox.hosts` or an MCP call still asks, and with nobody to answer it the run
     parks until a front-end attaches. The start says so and names the away mode that auto-denies;
     a run that can be asked, or one with an away mode, gets no note.
     """
