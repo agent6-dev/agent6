@@ -1193,12 +1193,12 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - A skill is operator-installed config: install only from trusted sources
     - `skills install <url>` is an operator-initiated CLI fetch; what it installs enters the system prompt and tool results verbatim
     - an install copies the skill's folder without any `.git`, whose config holds the remote's address
-    - the install record (`.origin.toml`) stores a URL without its password, and an http(s) URL without its user, as every line that names the source prints it, a refusal included: a credential typed into the address serves that one fetch
+    - the install record (`.origin/<name>.toml` beside the skill's folder) stores a URL without its password, and an http(s) URL without its user, as every line that names the source prints it, a refusal included: a credential typed into the address serves that one fetch
     - a token in the address's query (`?token=…`) is part of the address: the record and those lines keep it
 - Nothing in a skill runs at install or load
     - its scripts run only through the jailed command path, subject to `run_commands`
 - `use_skill` is read-only and path-contained: the skill's own dir through a component-walked descriptor (any symlink hop or `..` inside it refused)
-    - a file or folder inside the skill whose name starts with a dot is refused: the install record (`.origin.toml`), a `.git`, an `.env`
+    - a file or folder inside the skill whose name starts with a dot is refused: a `.git`, an `.env`
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it
     - a skill whose `SKILL.md` resolves under one of those paths is not loaded for a run at all: its name, description and text stay out of the prompt's skill index, the `always` injection and `/name`, and the run logs a warning naming it; `agent6 skills list` still shows it
 - Jailed commands reach a listed skill's folder as `use_skill` serves it: they read and execute its files and cannot write them
@@ -1206,7 +1206,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - a session that offers `use_skill` (a run, a reviewer, a machine's `run` state) grants the files when its jail starts, for every enabled skill: the jail takes no grant later
     - a folder is granted whole when nothing in it is withheld, else entry by entry around what is withheld: a name that starts with a dot or is not UTF-8, a path under `sandbox.hide_paths` or an agent6 private directory, a link, anything that is neither a file nor a folder
     - a folder granted whole stays granted for the session: a file added to it from outside the session, a dot file included, is open to commands
-    - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder stays out of reach
+    - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder, the install record included, stays out of reach
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
     - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included, and every later run that finds the skill there loads what they wrote
     - every jailed run, resume, machine and exec starts with a warning for each folder skills are found in (the installed store, each `skills.extra_dirs` entry) that sits in such a region or behind a link in one, or holds one, and `agent6 check sandbox` shows the same warning

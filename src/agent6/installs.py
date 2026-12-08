@@ -3,7 +3,9 @@
 """Install a folder into the data directory from a source the operator names.
 
 `skills install` and `machine install` share it: the git clone, the staged swap and the
-`.origin.toml` install record, which `update` reads to fetch from the same source again.
+install record, which `update` reads to fetch from the same source again. The record of
+`<store>/<name>/` is `<store>/.origin/<name>.toml`: beside the folder, so the folder holds only
+what was installed, and under a dot name, which the name rule refuses as a skill or a machine.
 Nothing fetched is executed.
 """
 
@@ -20,7 +22,7 @@ import tomllib
 from agent6 import errors, paths, portable
 from agent6.vcs.git import policy as git_policy
 
-ORIGIN_FILE = ".origin.toml"
+ORIGIN_DIR = ".origin"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -70,38 +72,14 @@ def without_credential(url: str) -> str:
     return url[:start] + (f"{user}@{host}" if user else host) + url[end:]
 
 
-def write_origin(
-    folder: pathlib.Path, *, url: str, kind: str, source_sha: str, sha256: str
-) -> None:
-    """Write the folder's install record, stamped with the current time.
-
-    The record holds the source without a credential typed into it (`without_credential`).
-
-    Args:
-        folder: The installed folder.
-        url: The source.
-        kind: How the source was read.
-        source_sha: The cloned commit, or "".
-        sha256: The digest of the installed content.
-    """
-    fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    fields = {
-        "url": without_credential(url),
-        "kind": kind,
-        "source_sha": source_sha,
-        "fetched_at": fetched,
-        "sha256": sha256,
-    }
-    # An unescaped value leaves a record that does not parse, and `update` loses its source.
-    body = "".join(
-        f"{key} = {portable.toml_basic_string(value)}\n" for key, value in fields.items()
-    )
-    (folder / ORIGIN_FILE).write_text(body, encoding="utf-8")
+def record_path(folder: pathlib.Path) -> pathlib.Path:
+    """Return the install record of an installed folder: `.origin/<name>.toml` beside it."""
+    return folder.parent / ORIGIN_DIR / f"{folder.name}.toml"
 
 
 def read_origin(folder: pathlib.Path) -> Origin | None:
     """Return the folder's install record, or None when it has none or it does not parse."""
-    p = folder / ORIGIN_FILE
+    p = record_path(folder)
     if not p.is_file():
         return None
     try:
@@ -132,19 +110,70 @@ def short_source(url: str) -> str:
     return paths.home_contracted(url)
 
 
-def publish_staged(staging: pathlib.Path, target: pathlib.Path) -> None:
-    """Swap the fully built staging folder into place; the old install goes only now.
+def publish_staged(
+    staging: pathlib.Path,
+    target: pathlib.Path,
+    *,
+    url: str,
+    kind: str,
+    source_sha: str,
+    sha256: str,
+) -> None:
+    """Swap the fully built staging folder into place with its install record.
 
-    A staging folder's name starts with a dot, which the name rule refuses, so a crash's
-    leftover is never read as an installed one.
+    The old install goes only now. The record is written first, under the staging folder's
+    name, and renamed into place last: a failed write changes nothing. A staging name starts
+    with a dot, which the name rule refuses, so a crash's leftover is never read as installed.
 
     Args:
         staging: The built folder, beside the target.
         target: The installed folder.
+        url: The source; the record holds it without a credential typed into it.
+        kind: How the source was read.
+        source_sha: The cloned commit, or "".
+        sha256: The digest of the installed content.
+
+    Raises:
+        OSError: The record could not be written or the folder could not be swapped in.
     """
-    if target.exists():
-        shutil.rmtree(target)
-    staging.rename(target)
+    fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fields = {
+        "url": without_credential(url),
+        "kind": kind,
+        "source_sha": source_sha,
+        "fetched_at": fetched,
+        "sha256": sha256,
+    }
+    # An unescaped value leaves a record that does not parse, and `update` loses its source.
+    body = "".join(
+        f"{key} = {portable.toml_basic_string(value)}\n" for key, value in fields.items()
+    )
+    record = record_path(target)
+    paths.mkdir_for_real_user(record.parent)
+    pending = record.with_name(f"{staging.name}.toml")
+    try:
+        pending.write_text(body, encoding="utf-8")
+        paths.chown_to_real_user(pending)
+        if target.exists():
+            shutil.rmtree(target)
+        staging.rename(target)
+    except OSError:
+        pending.unlink(missing_ok=True)
+        raise
+    pending.replace(record)
+
+
+def remove(folder: pathlib.Path) -> None:
+    """Delete an installed folder and its install record.
+
+    The record goes first: one that outlived its folder would give a later folder of that
+    name its source.
+
+    Args:
+        folder: The installed folder.
+    """
+    record_path(folder).unlink(missing_ok=True)
+    shutil.rmtree(folder)
 
 
 def git_clone(url: str, dest: pathlib.Path) -> str:

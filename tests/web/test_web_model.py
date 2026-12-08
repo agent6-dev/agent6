@@ -410,10 +410,11 @@ def test_the_hub_lists_an_installed_machine_by_name_and_origin(tmp_path: pathlib
     """The hub shows the rows `agent6 machine` prints, named by machine, not by file."""
     (tmp_path / "renamed.asm.toml").write_text(TINY_MACHINE)
     home = installed.root() / "other"
-    home.mkdir(parents=True)
-    (home / installed.FILE).write_text(TINY_MACHINE.replace('"tiny"', '"other"'))
-    installs.write_origin(
-        home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
+    staging = installed.root() / ".staging-other"
+    staging.mkdir(parents=True)
+    (staging / installed.FILE).write_text(TINY_MACHINE.replace('"tiny"', '"other"'))
+    installs.publish_staged(
+        staging, home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
     )
     rows = {row["name"]: row for row in model.hub_payload(tmp_path)["machine_files"]}
     assert rows["tiny"]["file"] == "renamed.asm.toml"

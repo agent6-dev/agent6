@@ -854,8 +854,8 @@ The pack contains:
 
 - `pack.json`: version 1, UTC pack time, origin host, home, repo id and workspace, and each file's SHA256, UTC mtime and last shared hash.
 - `config/`: global `config.toml`, `ui.toml` and `secrets.toml`, or only `secrets.toml` with `--repo-config`.
-- `skills/`: installed skills from the data directory.
-- `machines/`: installed machines from the data directory.
+- `skills/`: installed skills and their install records from the data directory.
+- `machines/`: installed machines and their install records from the data directory.
 - `repo/`: the entire repository state directory, including repo config, sessions, asks, runs, memory, reviews and decisions, except `locks/`, `worktrees/` and `pack-base.json`.
 
 The cache, jail homes, worktrees and completions do not travel.

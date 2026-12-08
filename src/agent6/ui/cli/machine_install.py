@@ -31,7 +31,7 @@ from agent6.viewmodel.machine import state as machine_state
 
 
 def bundle_digest(folder: pathlib.Path) -> str:
-    """Return the digest of an installed bundle: each file but the install record, by path.
+    """Return the digest of an installed bundle: each file, by path.
 
     A command can name a script directly, so whether a file is executable is part of it.
 
@@ -43,11 +43,9 @@ def bundle_digest(folder: pathlib.Path) -> str:
     """
     lines = [
         f"{hashlib.sha256(p.read_bytes()).hexdigest()}"
-        f" {'x' if p.stat().st_mode & 0o111 else '-'} {rel}\n"
+        f" {'x' if p.stat().st_mode & 0o111 else '-'} {p.relative_to(folder).as_posix()}\n"
         for p in sorted(folder.rglob("*"), key=pathlib.PurePath.as_posix)
-        if (rel := p.relative_to(folder).as_posix()) != installs.ORIGIN_FILE
-        and p.is_file()
-        and not p.is_symlink()
+        if p.is_file() and not p.is_symlink()
     ]
     return hashlib.sha256("".join(lines).encode()).hexdigest()
 
@@ -185,7 +183,7 @@ def _checked(
 
 
 def _publish(staging: pathlib.Path, name: str, *, url: str, kind: str, source_sha: str) -> None:
-    """Write the install record into the staging folder and swap it into place.
+    """Swap the staging folder into place with its install record.
 
     Args:
         staging: The staged bundle.
@@ -198,11 +196,15 @@ def _publish(staging: pathlib.Path, name: str, *, url: str, kind: str, source_sh
         OperatorError: The write or the swap failed.
     """
     try:
-        installs.write_origin(
-            staging, url=url, kind=kind, source_sha=source_sha, sha256=bundle_digest(staging)
-        )
         paths.chown_to_real_user(staging)
-        installs.publish_staged(staging, installed.root() / name)
+        installs.publish_staged(
+            staging,
+            installed.root() / name,
+            url=url,
+            kind=kind,
+            source_sha=source_sha,
+            sha256=bundle_digest(staging),
+        )
     except OSError as exc:
         raise errors.OperatorError(f"could not install {name}: {exc}") from exc
 
@@ -536,7 +538,7 @@ def cmd_update(name: str, *, config_paths: tuple[pathlib.Path, ...]) -> int:
 
 
 def cmd_remove(name: str) -> int:
-    """Delete an installed machine; each instance keeps the bundle it recorded.
+    """Delete an installed machine and its install record; each instance keeps its bundle.
 
     Args:
         name: The machine.
@@ -549,6 +551,6 @@ def cmd_remove(name: str) -> int:
     """
     folder = _installed_folder(name)
     _refuse_live(name, "remove")
-    shutil.rmtree(folder)
+    installs.remove(folder)
     print(f"removed {name}")
     return 0

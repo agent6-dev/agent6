@@ -10,12 +10,13 @@ import pathlib
 
 import pytest
 
-from agent6 import kinds
+from agent6 import installs, kinds, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.context import skills
 from agent6.tools import dispatch, skill_folders, skill_tools, tool_errors
 from agent6.tools import policy as tools_policy
+from agent6.ui.cli import skills_cmds
 
 
 def _skill(base: pathlib.Path, name: str = "demo") -> skills.Skill:
@@ -91,6 +92,30 @@ def test_a_name_that_is_not_utf8_is_left_out(tmp_path: pathlib.Path, root: pathl
     (skill.dir / "scripts" / os.fsdecode(b"\xff.py")).write_text("x\n", encoding="utf-8")
     reach = _reach(skill, root)
     assert reach.grants == (skill.dir / "SKILL.md", skill.dir / "scripts" / "x.py")
+
+
+def test_an_installed_skill_is_granted_whole_and_no_install_record_is_served(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """The record inside an installed skill's folder split its grant into one per file.
+
+    Beside the folder, the record leaves an installed skill granted as a hand-made one is. Neither
+    it nor the `.origin.toml` an older install left inside reaches the model or a command.
+    """
+    assert skills_cmds._cmd_skills_install(str(_skill(tmp_path / "src").dir), force=False) == 0
+    folder = paths.data_dir() / "skills" / "demo"
+    record = installs.record_path(folder)
+    config = config_model.Config()
+    (installed,) = skill_tools.configured_skills(config).enabled
+    assert installed.dir == folder and record.is_file()
+    assert _reach(installed, root).grants == (folder,)
+    left = folder / ".origin.toml"
+    left.write_text(record.read_text(encoding="utf-8"), encoding="utf-8")
+    assert _reach(installed, root).grants == (folder / "SKILL.md", folder / "scripts")
+    ctx = dispatch.ToolDispatcher(root=root, config=config).tool_context()
+    for file in (".origin.toml", "../.origin/demo.toml", str(record), str(left)):
+        with pytest.raises(tool_errors.ToolError, match=r"escapes the skill|starts with \"\.\""):
+            skill_tools.use_skill(ctx, {"name": "demo", "file": file})
 
 
 def test_a_folder_whose_path_is_not_utf8_gets_no_grant(

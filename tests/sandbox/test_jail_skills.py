@@ -42,7 +42,10 @@ def scratch() -> Iterator[pathlib.Path]:
 
 
 def _demo_skill(base: pathlib.Path) -> pathlib.Path:
-    """Write a skill with a script, a reference, hidden entries and files beside its folder."""
+    """Write a skill with a script, a reference, hidden entries and files beside its folder.
+
+    The hidden entries include an older install's record; the current one sits beside the folder.
+    """
     folder = base / "skills" / "demo"
     (folder / "scripts").mkdir(parents=True)
     (folder / "refs").mkdir()
@@ -57,6 +60,9 @@ def _demo_skill(base: pathlib.Path) -> pathlib.Path:
     (folder / "refs" / "a.md").write_text("reference\n", encoding="utf-8")
     (folder / "refs" / ".env").write_text("TOKEN=hidden-env\n", encoding="utf-8")
     (folder / ".origin.toml").write_text('url = "hidden-origin"\n', encoding="utf-8")
+    (base / "skills" / ".origin").mkdir()
+    record = base / "skills" / ".origin" / "demo.toml"
+    record.write_text('url = "hidden-record"\n', encoding="utf-8")
     (base / "skills" / "beside.txt").write_text("beside-the-skill\n", encoding="utf-8")
     (base / "secrets.toml").write_text("beside-the-skills\n", encoding="utf-8")
     return folder
@@ -126,6 +132,7 @@ def test_a_used_skill_s_scripts_run_and_nothing_else_of_it_opens(
             run("cat", str(path))
             for path in (
                 folder / ".origin.toml",
+                folder.parent / ".origin" / "demo.toml",
                 folder / "refs" / ".env",
                 folder.parent / "beside.txt",
                 scratch / "secrets.toml",

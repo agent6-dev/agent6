@@ -96,7 +96,8 @@ def test_session_listing_survives_move(
 def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     """A pack carries global settings, installed skills and machines and repo payload.
 
-    It leaves out locks, transfer hashes and the staging folders a refused install left.
+    It carries the install records beside the installed folders and leaves out locks, transfer
+    hashes and the staging folders a refused install left.
     """
     root = tmp_path / "project"
     root.mkdir()
@@ -105,7 +106,8 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
         _write(cfg / name, name)
     _write(paths.data_dir() / "skills/demo/run.sh", mode=0o750)
     _write(paths.data_dir() / "machines/demo/scripts/step.py", mode=0o750)
-    _write(paths.data_dir() / "machines/demo/.origin.toml")
+    _write(paths.data_dir() / "skills/.origin/demo.toml")
+    _write(paths.data_dir() / "machines/.origin/demo.toml")
     # A refused install's staging folder, which the name rule tells from an installed one.
     _write(paths.data_dir() / "machines/.staging-x1/machine.asm.toml")
     _write(paths.data_dir() / "skills/.staging-x2/SKILL.md")
@@ -133,7 +135,8 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
         "config/secrets.toml",
         "skills/demo/run.sh",
         "machines/demo/scripts/step.py",
-        "machines/demo/.origin.toml",
+        "skills/.origin/demo.toml",
+        "machines/.origin/demo.toml",
         "repo/config.toml",
         "repo/sessions/runs/s1/journal.jsonl",
         "repo/memory/a.md",

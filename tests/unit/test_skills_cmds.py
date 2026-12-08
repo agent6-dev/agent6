@@ -15,8 +15,10 @@ from typing import Any, override
 import pytest
 
 from agent6 import errors, installs
+from agent6.config import model as config_model
 from agent6.config import write
 from agent6.context import skills
+from agent6.tools import dispatch, skill_tools, tool_errors
 from agent6.ui.cli import skills_cmds as cli_skills_cmds
 
 SKILL_MD = """---
@@ -46,6 +48,14 @@ def _write_skill_file(path: pathlib.Path, name: str) -> pathlib.Path:
 
 def _installed(tmp_path: pathlib.Path, name: str) -> pathlib.Path:
     return tmp_path / "data" / "agent6" / "skills" / name
+
+
+def _publish(tmp_path: pathlib.Path, name: str, *, url: str, kind: str) -> pathlib.Path:
+    """Install a one-file skill through the staged swap, recording the given source."""
+    staging = _installed(tmp_path, f".staging-{name}")
+    _write_skill_file(staging / "SKILL.md", name)
+    cli_skills_cmds._publish(staging, _installed(tmp_path, name), url=url, kind=kind, source_sha="")
+    return _installed(tmp_path, name)
 
 
 @pytest.mark.parametrize("action", ["always", "disable", "enable"])
@@ -88,8 +98,12 @@ class TestInstall:
     ) -> None:
         src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
         assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
-        assert (_installed(env, "tidy") / "SKILL.md").is_file()
-        assert (_installed(env, "tidy") / ".origin.toml").is_file()
+        # The folder holds the skill's own files; the record sits beside it.
+        assert [p.name for p in _installed(env, "tidy").iterdir()] == ["SKILL.md"]
+        assert installs.record_path(_installed(env, "tidy")) == (
+            env / "data" / "agent6" / "skills" / ".origin" / "tidy.toml"
+        )
+        assert installs.read_origin(_installed(env, "tidy")) is not None
         out = capsys.readouterr().out
         assert "Installed tidy" in out
         assert "Use when testing tidy." in out
@@ -135,7 +149,7 @@ class TestInstall:
         # file:// URLs hit git's local transport, no network involved
         assert cli_skills_cmds._cmd_skills_install(f"file://{repo}", force=False) == 0
         assert (_installed(env, "gg") / "SKILL.md").is_file()
-        origin = (_installed(env, "gg") / ".origin.toml").read_text()
+        origin = installs.record_path(_installed(env, "gg")).read_text()
         assert 'kind = "git"' in origin
         assert "source_sha" in origin
 
@@ -222,8 +236,9 @@ class TestUpdate:
         """`skills update ..` is refused before any path op; a renaming refetch rmtrees the name."""
         src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
         data = env / "data" / "agent6"
-        (data / "skills").mkdir(parents=True)
-        (data / ".origin.toml").write_text(f'url = "{src}"\nkind = "skillmd"\n', encoding="utf-8")
+        record = installs.record_path(data / "skills" / "..")
+        record.parent.mkdir(parents=True)
+        record.write_text(f'url = "{src}"\nkind = "skillmd"\n', encoding="utf-8")
         with pytest.raises(errors.OperatorError, match="invalid skill name"):
             cli_skills_cmds._cmd_skills_update("..")
         assert (data / "skills").is_dir()  # never touched
@@ -333,10 +348,12 @@ class TestStateCommands:
 
 class TestRemoveListComplete:
     def test_remove_installed(self, env: pathlib.Path) -> None:
+        """A record that outlived `skills remove` gave a later folder of that name its source."""
         src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
         assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
         assert cli_skills_cmds._cmd_skills_remove("tidy") == 0
         assert not _installed(env, "tidy").exists()
+        assert not installs.record_path(_installed(env, "tidy")).exists()
         with pytest.raises(errors.OperatorError, match="not installed"):
             cli_skills_cmds._cmd_skills_remove("tidy")
 
@@ -471,17 +488,13 @@ def test_force_reinstall_survives_a_copy_fault(
 
 
 @pytest.mark.parametrize("url", ['file:///tmp/we"ird\\path/skill', "file:///tmp/a\tb\x1bc/skill"])
-def test_origin_toml_round_trips_an_awkward_source(env: pathlib.Path, url: str) -> None:
+def test_the_record_round_trips_an_awkward_source(env: pathlib.Path, url: str) -> None:
     """A quote, a backslash or a control character in a source path is escaped in the origin.
 
     Written raw, a control character left an origin that did not parse, and `skills update`
     lost its source.
     """
-    skill = env / "data" / "agent6" / "skills" / "quoty"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: quoty\ndescription: d\n---\n", encoding="utf-8")
-    cli_skills_cmds._write_origin(skill, url=url, kind="dir", source_sha="")
-    origin = installs.read_origin(skill)
+    origin = installs.read_origin(_publish(env, "quoty", url=url, kind="dir"))
     assert origin is not None and origin.url == url
 
 
@@ -544,12 +557,8 @@ def test_an_update_drops_an_installed_git(env: pathlib.Path) -> None:
 def test_the_origin_stores_the_address_without_a_password(
     env: pathlib.Path, typed: str, stored: str
 ) -> None:
-    """A token typed into an install address reached `.origin.toml` as typed."""
-    skill = env / "data" / "agent6" / "skills" / "tokened"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: tokened\ndescription: d\n---\n", encoding="utf-8")
-    cli_skills_cmds._write_origin(skill, url=typed, kind="git", source_sha="")
-    origin = installs.read_origin(skill)
+    """A token typed into an install address reached the install record as typed."""
+    origin = installs.read_origin(_publish(env, "tokened", url=typed, kind="git"))
     assert origin is not None and origin.url == stored
 
 
@@ -592,7 +601,7 @@ def test_the_already_installed_refusal_names_the_source_without_its_credential(
     src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
     assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
     stored = 'url = "https://user:s3cret@example.invalid/x.git"\nkind = "git"\n'
-    (_installed(env, "tidy") / ".origin.toml").write_text(stored, encoding="utf-8")
+    installs.record_path(_installed(env, "tidy")).write_text(stored, encoding="utf-8")
     with pytest.raises(errors.OperatorError) as refused:
         cli_skills_cmds._cmd_skills_install(str(src), force=False)
     assert "(installed from example.invalid/x)" in str(refused.value)
@@ -626,6 +635,7 @@ def test_update_follows_an_upstream_rename(
     assert "renamed to new-name" in out
     assert _installed(env, "new-name").is_dir()
     assert not _installed(env, "old-name").exists()
+    assert not installs.record_path(_installed(env, "old-name")).exists()
 
 
 def test_install_names_a_surviving_disabled_state(
@@ -693,13 +703,13 @@ def test_an_installed_skill_md_address_keeps_no_password(env: pathlib.Path) -> N
         typed = url.replace("http://", "http://user:s3cret@")
         assert cli_skills_cmds._cmd_skills_install(typed, force=False) == 0
         assert seen["authorization"].startswith("Basic ")
-        origin_file = _installed(env, "remote") / ".origin.toml"
+        origin_file = installs.record_path(_installed(env, "remote"))
         assert "s3cret" not in origin_file.read_text(encoding="utf-8")
-        assert getattr(installs.read_origin(origin_file.parent), "url", None) == url
+        assert getattr(installs.read_origin(_installed(env, "remote")), "url", None) == url
         # An origin written with its password loses it at the next update.
         origin_file.write_text(f'url = "{typed}"\nkind = "skillmd"\n', encoding="utf-8")
         assert cli_skills_cmds._cmd_skills_update("remote") == 0
-        assert getattr(installs.read_origin(origin_file.parent), "url", None) == url
+        assert getattr(installs.read_origin(_installed(env, "remote")), "url", None) == url
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -822,3 +832,26 @@ def test_a_config_defect_reaches_the_crash_path_and_an_unreadable_config_degrade
     assert cli_skills_cmds._state_map(()) == {}
     assert cli_skills_cmds._cmd_skills_list() == 0
     assert "config unreadable" in capsys.readouterr().err
+
+
+def test_the_records_folder_is_never_a_skill(
+    env: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`skills update` took `.origin`, the install records' folder, for an installed skill."""
+    src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
+    assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
+    records = installs.record_path(_installed(env, "tidy")).parent
+    _write_skill_file(records / "SKILL.md", "origin")
+    capsys.readouterr()
+    assert cli_skills_cmds._cmd_skills_update("") == 0
+    assert cli_skills_cmds._cmd_skills_list() == 0
+    out, err = capsys.readouterr()
+    assert ".origin" not in out + err and "1 unchanged" in out and "1 skill\n" in out
+    for verb in (cli_skills_cmds._cmd_skills_update, cli_skills_cmds._cmd_skills_remove):
+        with pytest.raises(errors.OperatorError, match="invalid skill name"):
+            verb(".origin")
+    workspace = env / "ws"
+    workspace.mkdir()
+    ctx = dispatch.ToolDispatcher(root=workspace, config=config_model.Config()).tool_context()
+    with pytest.raises(tool_errors.ToolError, match=r"skill '\.origin'; available: tidy$"):
+        skill_tools.use_skill(ctx, {"name": ".origin"})

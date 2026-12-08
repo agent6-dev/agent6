@@ -5,8 +5,7 @@
 Install fetches operator-chosen skill content (a direct SKILL.md URL, a git repository,
 or a local path) into the user data dir. Nothing fetched is ever executed: skills are
 prompt text, trusted like config because the operator chose them. Each installed skill
-carries a `.origin.toml` provenance file, ignored by discovery, so `skills update` can
-re-fetch from the same source.
+has an install record beside its folder, so `skills update` can re-fetch from the same source.
 """
 
 from __future__ import annotations
@@ -58,10 +57,15 @@ def _search_dirs(
     return agent6_skills.skill_search_dirs(cfg.skills.extra_dirs, _installed_dir())
 
 
-def _write_origin(skill_dir: pathlib.Path, *, url: str, kind: str, source_sha: str) -> None:
-    """Write the skill's install record; its digest covers SKILL.md."""
-    digest = hashlib.sha256((skill_dir / "SKILL.md").read_bytes()).hexdigest()
-    installs.write_origin(skill_dir, url=url, kind=kind, source_sha=source_sha, sha256=digest)
+def _publish(
+    staging: pathlib.Path, target: pathlib.Path, *, url: str, kind: str, source_sha: str
+) -> None:
+    """Swap a staged skill into place with its install record, whose digest covers SKILL.md."""
+    digest = hashlib.sha256((staging / "SKILL.md").read_bytes()).hexdigest()
+    paths.chown_to_real_user(staging)
+    installs.publish_staged(
+        staging, target, url=url, kind=kind, source_sha=source_sha, sha256=digest
+    )
 
 
 def _fetch_url(url: str) -> str:
@@ -193,10 +197,7 @@ def _install_skill_dir(
     shutil.rmtree(staging, ignore_errors=True)
     try:
         shutil.copytree(src, staging, symlinks=True, ignore=shutil.ignore_patterns(".git"))
-        (staging / installs.ORIGIN_FILE).unlink(missing_ok=True)  # never inherit a copied origin
-        _write_origin(staging, url=url, kind=kind, source_sha=source_sha)
-        paths.chown_to_real_user(staging)
-        installs.publish_staged(staging, target)
+        _publish(staging, target, url=url, kind=kind, source_sha=source_sha)
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
         raise errors.OperatorError(f"could not install the skill from {src}: {exc}") from exc
@@ -226,9 +227,7 @@ def _install_skill_text(text: str, *, url: str, force: bool) -> str:
     try:
         staging.mkdir()
         (staging / "SKILL.md").write_text(text, encoding="utf-8")
-        _write_origin(staging, url=url, kind="skillmd", source_sha="")
-        paths.chown_to_real_user(staging)
-        installs.publish_staged(staging, target)
+        _publish(staging, target, url=url, kind="skillmd", source_sha="")
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
         raise errors.OperatorError(f"could not install the skill from {shown}: {exc}") from exc
@@ -447,7 +446,7 @@ def _refetch_skill(name: str, origin: installs.Origin) -> tuple[str, str]:
     Dispatches on the recorded kind, not on whether a path happens to exist: a local file or
     dir that was moved or deleted is a clean skip, not a failed HTTP fetch of the path. A
     skillmd origin whose frontmatter declares a different name is a rename: the skill
-    installs under the new name and the old directory goes.
+    installs under the new name, and the old directory and its install record go.
 
     Args:
         name: The installed skill.
@@ -488,7 +487,7 @@ def _refetch_skill(name: str, origin: installs.Origin) -> tuple[str, str]:
         return name, "(gone from origin)"
     installed = _install_skill_text(text, url=url, force=True)
     if installed != name:
-        shutil.rmtree(_installed_dir() / name, ignore_errors=True)
+        installs.remove(_installed_dir() / name)
     return installed, ""
 
 
@@ -513,7 +512,11 @@ def _cmd_skills_update(name: str) -> int:
     base = _installed_dir()
     if name and not (base / name).is_dir():
         raise errors.OperatorError(f"{name!r} is not installed")
-    targets = [base / name] if name else sorted(p for p in base.glob("*") if p.is_dir())
+    targets = (
+        [base / name]
+        if name
+        else sorted(p for p in base.glob("*") if name_rule.is_valid(p.name) and p.is_dir())
+    )
     if not targets:
         print("no skills installed. Install one with `agent6 skills install <url>`.")
         return 0
@@ -733,7 +736,7 @@ def _cmd_skills_disable(
 
 
 def _cmd_skills_remove(name: str, config_paths: tuple[pathlib.Path, ...] = ()) -> int:
-    """Delete the installed skill from the managed skills dir.
+    """Delete the installed skill and its install record from the managed skills dir.
 
     The name becomes a path component under that dir and an rmtree target, so it must be
     one safe component, the same gate install applies.
@@ -761,7 +764,7 @@ def _cmd_skills_remove(name: str, config_paths: tuple[pathlib.Path, ...] = ()) -
                 " remove it there or drop the dir from [skills].extra_dirs"
             )
         raise errors.OperatorError(f"{name!r} is not installed")
-    shutil.rmtree(target)
+    installs.remove(target)
     print(f"removed {name}")
     if state := _state_map(config_paths).get(name, ""):
         print(

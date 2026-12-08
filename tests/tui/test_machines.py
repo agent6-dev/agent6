@@ -1100,10 +1100,11 @@ def test_machines_page_lists_an_installed_machine_by_its_origin(
 
     monkeypatch.chdir(tmp_path)  # pyrefly: ignore[missing-attribute]
     home = installed.root() / "tiny"
-    home.mkdir(parents=True)
-    (home / installed.FILE).write_text(TINY, encoding="utf-8")
-    installs.write_origin(
-        home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
+    staging = installed.root() / ".staging-tiny"
+    staging.mkdir(parents=True)
+    (staging / installed.FILE).write_text(TINY, encoding="utf-8")
+    installs.publish_staged(
+        staging, home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
     )
     state = paths.state_dir(tmp_path)
 

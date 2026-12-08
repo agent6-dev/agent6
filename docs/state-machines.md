@@ -861,7 +861,8 @@ It is an ordinary agent6 run handed this document's grammar, writing the `.asm.t
 
 ### Installed machines
 
-An installed machine is a bundle in `$XDG_DATA_HOME/agent6/machines/<name>/`, by default `~/.local/share/agent6/machines/`: `machine.asm.toml`, the `scripts/` beside it, and the install record `.origin.toml`.
+An installed machine is a bundle in `$XDG_DATA_HOME/agent6/machines/<name>/`, by default `~/.local/share/agent6/machines/`: `machine.asm.toml` and the `scripts/` beside it.
+Its install record is `.origin/<name>.toml` beside the folder.
 Any repository runs it by name: `agent6 machine run <name>`.
 
 - `agent6 machine install <source> [--force]` takes a `.asm.toml` with the `scripts/` beside it, a folder, or a git repository URL
@@ -874,7 +875,7 @@ Any repository runs it by name: `agent6 machine run <name>`.
     - a copy edited since install is skipped; `install --force` replaces it
     - it refuses, as install does, an origin where two files declare the name, or where none does and a file does not load
     - an instance started before the update refuses to continue at its next start, since its bundle changed, and names how to archive it
-- `agent6 machine remove <name>` deletes the folder
+- `agent6 machine remove <name>` deletes the folder and its install record
 - while an instance of the machine has a live worker, in any repository, `update`, `remove` and `install --force` refuse and name it: the worker runs the installed `scripts/`
 - the folder is named for the machine: a `machine` key that differs from its folder fails `machine check` and the run
 - a `tool` state's jail reads the machine's `scripts/`, read-only; an `agent` state's jail sees nothing of the folder

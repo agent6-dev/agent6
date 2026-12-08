@@ -101,6 +101,9 @@ def test_install_copies_the_bundle_and_prints_what_it_can_do(
     home = _home("say")
     assert (home / "machine.asm.toml").read_text(encoding="utf-8") == machine.read_text()
     assert (home / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("hi")\n'
+    # The folder holds the bundle alone; the record sits beside it.
+    assert sorted(p.name for p in home.iterdir()) == ["machine.asm.toml", "scripts"]
+    assert installs.record_path(home) == installed.root() / ".origin" / "say.toml"
     origin = installs.read_origin(home)
     assert origin is not None
     assert (origin.url, origin.kind) == (str(machine.resolve()), "file")
@@ -129,13 +132,13 @@ def test_install_from_a_folder_reads_it_as_a_repository(tmp_path: pathlib.Path) 
 
 
 def test_a_machine_s_install_record_stores_the_address_without_a_password() -> None:
-    """A token typed into a machine's source URL reached `.origin.toml` as typed."""
+    """A token typed into a machine's source URL reached the install record as typed."""
     staging = installed.root() / ".staging-say"
     staging.mkdir(parents=True)
     (staging / installed.FILE).write_text(SAY.format(name="say"), encoding="utf-8")
     typed = "https://user:s3cret@example.invalid/machines.git"
     machine_install._publish(staging, "say", url=typed, kind="git", source_sha="")
-    record = (_home("say") / installs.ORIGIN_FILE).read_text(encoding="utf-8")
+    record = installs.record_path(_home("say")).read_text(encoding="utf-8")
     assert "s3cret" not in record
     origin = installs.read_origin(_home("say"))
     assert origin is not None and origin.url == "https://example.invalid/machines.git"
@@ -326,7 +329,28 @@ def test_a_forced_install_survives_a_copy_fault(
     with pytest.raises(errors.OperatorError, match="could not copy"):
         machine_install.cmd_install(str(machine), force=True, config_paths=())
     assert (_home("say") / "scripts" / "say.py").is_file()
-    assert [p.name for p in installed.root().iterdir()] == ["say"]
+    assert sorted(p.name for p in installed.root().iterdir()) == [".origin", "say"]
+
+
+def test_a_record_that_cannot_be_written_leaves_the_install_as_it_was(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The record is written before the swap, so a refused write keeps the old copy and record."""
+    machine = _bundle(tmp_path / "src")
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
+    record = installs.record_path(_home("say"))
+    before = record.read_text(encoding="utf-8")
+    (tmp_path / "src" / "scripts" / "say.py").write_text('print("v2")\n', encoding="utf-8")
+    record.parent.chmod(0o500)
+    try:
+        with pytest.raises(errors.OperatorError, match="could not install say"):
+            machine_install.cmd_install(str(machine), force=True, config_paths=())
+    finally:
+        record.parent.chmod(0o700)
+    assert (_home("say") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("hi")\n'
+    assert record.read_text(encoding="utf-8") == before
+    assert sorted(p.name for p in installed.root().iterdir()) == [".origin", "say"]
+    assert [p.name for p in record.parent.iterdir()] == ["say.toml"]
 
 
 def test_update_reads_updated_unchanged_and_skipped(
@@ -408,6 +432,29 @@ def test_remove_deletes_the_folder_and_a_missing_name_lists_the_installed(
     assert machine_install.cmd_remove("say") == 0
     assert "removed say" in capsys.readouterr().out
     assert not _home("say").exists()
+    # A record that outlived its folder gave a later folder of that name its source.
+    assert not installs.record_path(_home("say")).exists()
+
+
+def test_the_records_folder_is_never_a_machine(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`.origin`, the install records' folder, is no installed machine, whatever it holds."""
+    assert entry.main(["machine", "install", str(_bundle(tmp_path / "src"))]) == 0
+    _repo(tmp_path, monkeypatch)
+    records = installs.record_path(_home("say")).parent
+    (records / installed.FILE).write_text(SAY.format(name="origin"), encoding="utf-8")
+    assert installed.machine_files() == [_home("say") / installed.FILE]
+    assert completers._complete_installed_machines("") == ["say"]
+    capsys.readouterr()
+    assert entry.main(["machine", "update"]) == 0
+    assert entry.main(["machine"]) == 0
+    out = capsys.readouterr().out
+    assert ".origin" not in out and "1 unchanged" in out
+    for verb in ("update", "remove"):
+        with pytest.raises(errors.OperatorError, match=r"invalid machine name '\.origin'"):
+            entry.main(["machine", verb, ".origin"])
+    assert (records / "say.toml").is_file()
 
 
 def test_the_verbs_parse_and_complete_installed_names(tmp_path: pathlib.Path) -> None:

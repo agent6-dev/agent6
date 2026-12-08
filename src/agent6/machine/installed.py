@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The installed machines: `<data-dir>/machines/<name>/machine.asm.toml` and its `scripts/`.
 
-`agent6 machine install` copies a bundle there, beside its `.origin.toml` install record.
+`agent6 machine install` copies a bundle there; its install record is `.origin/<name>.toml`.
 Any repository runs an installed machine by its name, the name of its folder.
 """
 
