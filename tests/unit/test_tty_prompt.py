@@ -202,6 +202,47 @@ def test_ctrl_c_in_the_terminal_dialog_keeps_what_was_entered(tmp_path: pathlib.
     assert code == 0, buf[-800:]
 
 
+@pytest.mark.needs_dev_tty
+@pytest.mark.parametrize("many", [False, True], ids=["one", "set"])
+def test_every_answer_empty_asks_once_and_no_starts_over(many: bool) -> None:
+    """A bare Enter on every question sent empty answers with nothing asked first."""
+    questions = (schema.UserQuestion(question="Which port?"),)
+    if many:
+        questions += (schema.UserQuestion(question="Why?"),)
+    ask = b"Send empty answers? [y/N]: " if many else b"Send an empty answer? [y/N]: "
+    # Enter on each question and on a set's review, then the ask: Enter (no), then y.
+    rounds = [b"Which port?", *([b"Why?", b"Enter to send"] if many else [])]
+    steps = [*((marker, b"\n") for marker in rounds), (ask, b"\n")]
+    steps += [*((marker, b"\n") for marker in rounds), (ask, b"y\n")]
+
+    def child() -> int:
+        answers = interact.default_stdin_questioner(questions)
+        return 0 if answers == ("",) * len(questions) else 13
+
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        os._exit(child())
+    deadline = time.monotonic() + 15
+    buf, seen = b"", 0
+    try:
+        for marker, reply in steps:
+            while buf.find(marker, seen) < 0 and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.5)[0]:
+                    try:
+                        buf += os.read(master, 4096)
+                    except OSError:
+                        break
+            at = buf.find(marker, seen)
+            assert at >= 0, f"never saw {marker!r} after: {buf[seen:][-500:]!r}"
+            seen = at + len(marker)
+            os.write(master, reply)
+    finally:
+        code = _reap(pid, deadline)
+        os.close(master)
+    assert code == 0, buf[-800:]
+    assert buf.count(ask) == 2, buf[-800:]
+
+
 def test_stdin_questioner_returns_none_without_a_terminal() -> None:
     # A new session has no controlling terminal, the true headless case; run it
     # in a subprocess so an interactively-run pytest (which HAS a /dev/tty)

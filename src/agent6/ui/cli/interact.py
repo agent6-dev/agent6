@@ -443,7 +443,40 @@ def _ask_series(
     drafted: Sequence[str],
     keep: Callable[[list[str]], None],
 ) -> tuple[str, ...] | None:
-    """Ask the questions, then the review.
+    """Ask the questions; with every answer empty, ask before sending, and on no start over.
+
+    Args:
+        questions: The questions.
+        until: Ends the wait early once it holds.
+        drafted: The drafted answer per question, offered as its default.
+        keep: Saves the answers entered so far as the draft.
+
+    Returns:
+        The answers; None at end of input or once `until` held.
+    """
+    question = "Send empty answers?" if len(questions) > 1 else "Send an empty answer?"
+    while True:
+        answers = _answer_series(questions, until, drafted, keep)
+        if answers is None or any(answers):
+            return answers
+        typed = steer_tty.tty_prompt(
+            f"{question} {keymap.approval_prompt_suffix(keymap.YES_NO)}",
+            fall_back_to_stdin=False,
+            until=until,
+        )
+        if typed is None:
+            return None
+        if keymap.answer_for(typed, keymap.YES_NO) == "yes":
+            return answers
+
+
+def _answer_series(
+    questions: tuple[schema.UserQuestion, ...],
+    until: Callable[[], bool] | None,
+    drafted: Sequence[str],
+    keep: Callable[[list[str]], None],
+) -> tuple[str, ...] | None:
+    """Ask each question, then let the operator revise any answer in a series.
 
     Args:
         questions: The questions.
