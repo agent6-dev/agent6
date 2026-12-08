@@ -825,7 +825,9 @@ Limits:
         - a run's start line, `sessions show`, the receipt and the web and TUI session views read the controls their own session ran under: a session that ran with `.git` protected prints nothing, in a checkout with a record too
         - a container run of a child's clone or a linked worktree mounts the outermost checkout, whose `.git` its commands can then write: the session's own checkout and the mounted one each get a record
         - a linked worktree's record holds its repository git dir on a second line, from the first start that records it; agent6's git and the commands' jail take the dir from there and never read the `.git` file again
-        - a record that holds no git dir at a linked worktree takes the one its `.git` file names at the next start; agent6's git refuses in a checkout whose `.git` is a file and whose record holds none, a submodule's checkout among them
+        - a record that holds no git dir at a linked worktree takes the one its `.git` file names at the next start
+        - under a jail or a container, a start whose commands could write `.git` refuses, before it writes a record, in a checkout whose `.git` is a file and no linked worktree's: a submodule's checkout, a separate git dir
+        - where an older record is there in such a checkout, agent6's git refuses and names the record
         - a recorded git dir that is gone, or keeps no worktree entry for the checkout, refuses agent6's git and the start in one sentence naming the record file to delete; the next start then reads the `.git` file, which a command run there could have changed
 - The protected scope is the project's own `.git` at every isolation level (the in-process edit tools refuse writes under it; [File access](#3-file-access))
     - a nested `.git` (a vendored repo's, a submodule's) is workspace content, writable like any other file

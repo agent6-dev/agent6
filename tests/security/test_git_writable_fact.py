@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import subprocess
 from typing import Any
 from unittest import mock
 
@@ -13,6 +14,8 @@ import pytest
 from agent6 import evidence, kinds, paths
 from agent6.app import execution
 from agent6.app import reporter as app_reporter
+from agent6.app.machine import run as machine_run
+from agent6.app.machine import state_configs
 from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config
 from agent6.config import model as config_model
@@ -76,16 +79,14 @@ def test_the_checkout_keeps_the_record_under_a_later_config(
     (checkout / ".git").mkdir(parents=True)
     monkeypatch.chdir(checkout)
     protected = _controls({}, "full")
-    session_runtime.record_git_exposure(checkout, protected, None)
+    session_runtime.record_git_exposure(checkout, protected)
     assert not paths.git_exposure_record(checkout).exists()
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE not in capsys.readouterr().out
 
-    session_runtime.record_git_exposure(
-        checkout, _controls({"git": {"control": "model"}}, "full"), None
-    )
+    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
     first = paths.git_exposure_record(checkout).read_text(encoding="utf-8")
-    session_runtime.record_git_exposure(checkout, protected, None)
+    session_runtime.record_git_exposure(checkout, protected)
     assert paths.git_exposure_record(checkout).read_text(encoding="utf-8") == first
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE in capsys.readouterr().out
@@ -183,18 +184,16 @@ def test_each_start_records_the_level_its_commands_run_under(tmp_path: pathlib.P
     checkout = tmp_path / "repo"
     (checkout / ".git").mkdir(parents=True)
 
-    session_runtime.record_git_exposure(checkout, _controls({}, "partial"), None)
+    session_runtime.record_git_exposure(checkout, _controls({}, "partial"))
     assert _record(checkout) == "partial\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "none"), None)
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
     assert _record(checkout) == "none\n"
-    session_runtime.record_git_exposure(
-        checkout, _controls({"git": {"control": "model"}}, "full"), None
-    )
+    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
     assert _record(checkout) == "full\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "full"), None)
+    session_runtime.record_git_exposure(checkout, _controls({}, "full"))
     assert _record(checkout) == "full\n"
     container_run = _controls({"sandbox": {"isolation": "container"}}, "container")
-    session_runtime.record_git_exposure(checkout, container_run, None)
+    session_runtime.record_git_exposure(checkout, container_run)
     assert _record(checkout) == "container\n"
 
 
@@ -320,3 +319,57 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
         )
 
     assert [sender.isolation for sender in senders] == [detect.resolve_isolation("auto", env)]
+
+
+def test_a_machines_in_place_tool_records_a_linked_worktrees_git_dir(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A machine's in-place tool wrote a linked worktree's record with no git dir.
+
+    agent6's git then refused in that worktree, and the next start took the dir from a `.git`
+    file the machine's tools could have rewritten.
+    """
+    repo, worktree = tmp_path / "main", (tmp_path / "wt").resolve()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "side", str(worktree)], check=True)
+    build = machine_run.machine_tool_policy_factory(
+        {"": state_configs.StateConfig(config_model.Config(), "partial")},
+        worktree,
+        protect_paths=(),
+        data_dir=None,
+        shared_writes=(),
+    )
+
+    build("", ("true",), 5.0, ())
+    held = paths.GitExposure("partial", (repo / ".git").resolve())
+    assert paths.git_exposure(worktree) == held
+    # A tool rewrote the pointer: the next call keeps the dir the record holds.
+    (worktree / ".git").write_text(f"gitdir: {tmp_path / 'planted'}\n", encoding="utf-8")
+    build("", ("true",), 5.0, ())
+    assert paths.git_exposure(worktree) == held
+
+
+def test_a_start_refuses_a_git_file_that_is_no_linked_worktrees(tmp_path: pathlib.Path) -> None:
+    """A start in a submodule's checkout wrote a record, and agent6's git refused there after.
+
+    Its `.git` file names a git dir no record holds, so the git jail has nothing to open on:
+    the start refuses before commands get the access, and writes no record.
+    """
+    checkout, module = tmp_path / "super" / "sub", tmp_path / "super" / ".git" / "modules" / "sub"
+    checkout.mkdir(parents=True)
+    module.mkdir(parents=True)
+    (checkout / ".git").write_text("gitdir: ../.git/modules/sub\n", encoding="utf-8")
+
+    writable = _controls({}, "partial")
+    assert "names no linked worktree" in (
+        session_runtime.git_file_refusal(checkout, writable, None) or ""
+    )
+    assert session_runtime.git_file_refusal(checkout, _controls({}, "full"), None) is None
+    with pytest.raises(jail.JailUnavailableError, match="names no linked worktree"):
+        session_runtime.record_git_exposure(checkout, writable)
+    assert not paths.git_exposure_record(checkout).exists()
+    # At `none` no git runs in a jail: the record is the level alone.
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
+    assert paths.git_exposure(checkout) == paths.GitExposure("none", None)

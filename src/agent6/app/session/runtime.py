@@ -128,9 +128,18 @@ def select_isolation(
         reporter.refuse(str(exc))
         raise preflight.SessionRefusedError(2) from exc
     selected = resolve_isolation_or_refuse(cfg, env, reporter=reporter)
-    cfg_err = confine.startup_refusal(
-        cfg, selected, cwd, worktree_git_dir=worktree_git_dir, reporter=reporter
-    ) or _container_checkout_refusal(cfg, cwd, worktree_git_dir)
+    controls = (
+        target_policy.container_controls(cfg)
+        if cfg.sandbox.isolation == "container"
+        else target_policy.effective_controls(cfg, selected)
+    )
+    cfg_err = (
+        confine.startup_refusal(
+            cfg, selected, cwd, worktree_git_dir=worktree_git_dir, reporter=reporter
+        )
+        or _container_checkout_refusal(cfg, cwd, worktree_git_dir)
+        or git_file_refusal(cwd, controls, paths.linked_worktree_git_dir(cwd))
+    )
     if cfg_err is not None:
         reporter.refuse(cfg_err)
         raise preflight.SessionRefusedError(2)
@@ -327,31 +336,63 @@ class SessionTools:
 
 
 def record_git_exposure(
-    checkout: pathlib.Path,
-    controls: tuple[kinds.EffectiveControl, ...],
-    git_dir: pathlib.Path | None,
+    checkout: pathlib.Path, controls: tuple[kinds.EffectiveControl, ...]
 ) -> None:
     """Record that commands in a checkout could write its `.git`, before they get the access.
 
     The record is the checkout's, in agent6's state. Line 1 names the `sandbox.isolation` the
     commands run under; line 2 holds a linked worktree's repository git dir. Each start that
-    leaves `.git` writable writes it again, keeping a git dir already there: commands could
-    have rewritten the `.git` file the caller read it from. A later config that protects
-    `.git` leaves the record as it is.
+    leaves `.git` writable writes it again. The git dir is read from the `.git` file when the
+    record first takes one and kept from then on: commands could have rewritten that file.
+    A later config that protects `.git` leaves the record as it is.
 
     Args:
         checkout: The workspace the commands run in.
         controls: The effective controls the commands run under.
-        git_dir: The checkout's repository git dir, as its start read it, when the checkout
-            is a linked worktree; None for any other.
+
+    Raises:
+        JailUnavailableError: `git_file_refusal` refuses the checkout.
     """
     if not evidence.git_writable(controls):
         return
+    # The record's own git dir comes first, so one it holds stays.
+    git_dir = paths.linked_worktree_git_dir(checkout)
+    if (refusal := git_file_refusal(checkout, controls, git_dir)) is not None:
+        raise jail.JailUnavailableError(refusal)
     level = str({c.leaf: c.effective for c in controls}["sandbox.isolation"])
-    held = paths.git_exposure(checkout)
-    if held is not None and held.git_dir is not None:
-        git_dir = held.git_dir
     paths.write_git_exposure(checkout, paths.GitExposure(level, git_dir))
+
+
+def git_file_refusal(
+    checkout: pathlib.Path,
+    controls: tuple[kinds.EffectiveControl, ...],
+    git_dir: pathlib.Path | None,
+) -> str | None:
+    """Return why commands that could write `.git` cannot start in a checkout, else None.
+
+    agent6's git then runs in a jail that is told the git dir. A `.git` file names it, and
+    agent6 reads that file for a linked worktree only.
+
+    Args:
+        checkout: The workspace the commands would run in.
+        controls: The effective controls they would run under.
+        git_dir: The checkout's repository git dir, as `paths.linked_worktree_git_dir` read it.
+
+    Returns:
+        The refusal; None for a `.git` directory, a linked worktree, commands that cannot
+        write `.git`, and `sandbox.isolation = "none"`, where git runs in no jail.
+    """
+    level = {c.leaf: c.effective for c in controls}["sandbox.isolation"]
+    if not evidence.git_writable(controls) or level == "none" or git_dir is not None:
+        return None
+    if not (checkout / ".git").is_file():
+        return None
+    return (
+        f"{checkout / '.git'} is a file that names no linked worktree (a submodule's, or a"
+        " separate git dir's). Where commands can write .git, agent6's git needs a .git"
+        " directory or a linked worktree. Set sandbox.isolation = 'full' with"
+        " sandbox.protect_git = 'auto' or 'on': commands then cannot write .git."
+    )
 
 
 def prepare_local_execution(
@@ -414,7 +455,7 @@ def prepare_local_execution(
             session_net = session_setup.open_session_network(cfg, isolation, noted, session_dir)
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
-        record_git_exposure(root, controls, worktree_git_dir)
+        record_git_exposure(root, controls)
         session = jail_session.JailSession.open(policy, session_net=session_net, controls=controls)
     except BaseException:
         if temp is not None:
@@ -642,8 +683,7 @@ def prepare_container_execution(
     try:
         # The container mounts the workspace: a clone's commands can write its `.git` as well.
         for exposed in dict.fromkeys((root, checkout or root)):
-            own = worktree_git_dir if exposed == (checkout or root) else None
-            record_git_exposure(exposed, controls, own)
+            record_git_exposure(exposed, controls)
         container.check_checkout(acquired.discovery, checkout or root, worktree_git_dir)
         container.check_hidden_paths(acquired.discovery, cfg.sandbox.hide_paths)
         # Commands run in the session's own checkout, at its path under the mounted workspace.

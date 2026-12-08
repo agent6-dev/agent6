@@ -178,8 +178,10 @@ def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Open | None
             if git_dir is None and dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
                 raise jail.JailUnavailableError(
                     f"the .git of {checkout} is no directory, and its record"
-                    f" {paths.git_exposure_record(checkout)} holds no repository git dir;"
-                    " agent6 records one when a run starts in a linked worktree"
+                    f" {paths.git_exposure_record(checkout)} holds no repository git dir."
+                    " A run that starts in a linked worktree records one. For a submodule or a"
+                    " separate git dir, check the .git file, which a command run there could"
+                    " have changed, then delete the record"
                 )
             spawner = jail_spawn.Spawner.open(made.policy)
         except BaseException:
