@@ -148,6 +148,7 @@
   A package's `__init__.py` re-exports nothing.
 - **Errors**: fail loudly, through a custom exception class per subsystem; every `except` names what it catches and re-raises what it cannot handle.
 - **Versioning**: `__version__` in `src/agent6/__init__.py` is the single source of truth; everything else reads it.
+- **Changelog**: `CHANGELOG.md` follows [Keep a Changelog 2.0.0](https://keepachangelog.com/en/2.0.0/).
 - **A new runtime dependency is discussed first.**
   Current: `pydantic`, `httpx2`, `argcomplete`, `markdown-it-py`, `pyyaml`, the `tree-sitter` pair, `textual`, and `ruff` + `pyrefly` (they validate `machine create` output; `pyrefly` also checks this tree).
   `hatchling` builds.
