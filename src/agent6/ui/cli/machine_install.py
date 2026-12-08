@@ -18,7 +18,7 @@ import shlex
 import shutil
 import stat
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Any
 
 from agent6 import budget, errors, installs, name_rule, paths
@@ -309,7 +309,7 @@ def cmd_install(source: str, *, force: bool) -> int:
 
 
 @contextlib.contextmanager
-def _origin_files(origin: installs.Origin) -> Iterator[tuple[list[pathlib.Path], str]]:
+def _origin_files(origin: installs.Origin) -> Generator[tuple[list[pathlib.Path], str]]:
     """Yield the machine files a recorded origin offers now, and the commit for a clone.
 
     Args:
