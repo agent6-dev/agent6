@@ -56,7 +56,8 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 ## Run dashboard
 
 `Ctrl+D` toggles the dashboard: task graph beside live reasoning, tool calls with results, event log and latest commit diff side by side.
-Each pane names itself on its border: `run: <id>`, `children: N`, `tasks: done/total`, `<actor> output`, `tools: N`, `log` and `diff`.
+At full height the panes have border labels: `run: <id>`, `children: N` (when present), `tasks: done/total`, `<actor> output`, `tools: N`, `log` and `diff`.
+Below 28 rows the run summary has no border; `Tab` unfolds the row containing the focused pane.
 The run pane shows the status, usage, budget and plan on its first line and the latest [model call actor](usage.md#model-call-actors), its model and the task on its second.
 Before the first call it shows the driving role instead.
 It adds a line for where commands run only when that is not the local host, and the branch, fork lineage, pins, serving ports and a child's comparison when the run has them.
@@ -65,8 +66,8 @@ The children table refreshes every second and keeps the same child selected when
 Each row labels the attempt within its task or the reviewer within its panel.
 It shows the id, task, model route, status, current tool, turn, tokens, spend and elapsed seconds.
 The result column shows a work child's measured commits beyond start and the ref for stopped or retained work.
-For a child merged into its parent's chain, it names the parent and the commit on that chain.
 It also shows why a launch failed or how a reviewer ranked the attempts.
+For a child merged into its parent's chain, the status names the parent and the commit on that chain.
 
 - `Tab` to the table and use `↑` or `↓` to select a child.
 - Use `←` or `→` to read columns beyond the edge of the screen.
