@@ -485,6 +485,43 @@ def test_a_hosts_ask_at_80_columns_keeps_its_hint_on_one_line(tmp_path: pathlib.
     asyncio.run(scenario())
 
 
+def test_a_hosts_ask_at_60_columns_wraps_its_answers_whole(tmp_path: pathlib.Path) -> None:
+    """Five answers in one row ran past the edge under 71 columns, cutting `[u] deny unlisted`."""
+    run = tmp_path / "live-run-WWWWWW"
+    _live_run(run)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(60, 24)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "Allow fetch: pypi.org /simple/",
+                    "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
+                    "scope": "host.pypi.org",
+                },
+            )
+            app._conv._poll()
+            assert await _row_shown(app, pilot)
+            row = app._conv.query_one(composer.ApprovalRow)
+            hint = row.query_one(".answer-hint", widgets.Static)
+            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
+            answers = list(row.query(composer._AnswerLabel))
+            assert len(answers) == 5
+            drawn = [strip.text for strip in app.screen._compositor.render_strips()]
+            for label in answers:
+                assert label.region.right <= row.content_region.right, label.region
+                text = str(label.render())
+                assert text in drawn[label.region.y], (text, drawn[label.region.y])
+            assert len({label.region.y for label in answers}) == 2
+
+    asyncio.run(scenario())
+
+
 def test_a_non_standing_approvals_session_keys_type_the_letter(tmp_path: pathlib.Path) -> None:
     """An approval nobody may answer for the session offers no `a`/`d`; the letter is typed."""
     run = tmp_path / "live-run-EEEEEE"

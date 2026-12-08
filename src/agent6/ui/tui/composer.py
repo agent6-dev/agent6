@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast, overri
 
 from rich import markup
 from rich import text as rich_text
-from textual import app, binding, containers, content, events, widgets
+from textual import app, binding, containers, content, events, geometry, widget, widgets
+from textual import layout as textual_layout
 from textual import message as textual_message
 from textual import screen as textual_screen
 from textual.css import query
@@ -643,6 +644,62 @@ class _AnswerLabel(widgets.Static, can_focus=True):
         self.post_message(ApprovalRow.Answered(self.answer))
 
 
+class _Wrap(textual_layout.Layout):
+    """Lay one-line widgets left to right, starting a line where the next would pass the edge.
+
+    Margins are not read: each widget takes its content and gutter width.
+    """
+
+    name = "wrap"
+
+    @override
+    def arrange(
+        self,
+        parent: widget.Widget,
+        children: list[widget.Widget],
+        size: geometry.Size,
+        greedy: bool = True,
+    ) -> textual_layout.ArrangeResult:
+        """Place each child after the last, on a new line when it would not fit.
+
+        Args:
+            parent: The container.
+            children: The widgets to place, in order.
+            size: The container's content size; only its width bounds a line.
+            greedy: Unused: each child takes its own width.
+
+        Returns:
+            One placement per child, one row tall.
+        """
+        placements: list[textual_layout.WidgetPlacement] = []
+        x = y = 0
+        for child in children:
+            width = child.get_content_width(size, parent.app.size) + child.styles.gutter.width
+            if x and x + width > size.width:
+                x, y = 0, y + 1
+            region = geometry.Region(x, y, width, 1)
+            placements.append(
+                textual_layout.WidgetPlacement(
+                    region, geometry.NULL_OFFSET, geometry.NULL_SPACING, child
+                )
+            )
+            x += width
+        return placements
+
+
+class _Answers(containers.Container):
+    """The answers in a row that wraps, so a narrow terminal cuts none and drops none."""
+
+    DEFAULT_CSS = "_Answers { height: auto; }"
+    _WRAP = _Wrap()
+
+    @property
+    @override
+    def layout(self) -> textual_layout.Layout:
+        """Wrap the answers; textual reads a container's layout here."""
+        return self._WRAP
+
+
 class ApprovalRow(containers.Vertical):
     """The open approval docked above the composer: the command, when carried, over the answers.
 
@@ -652,7 +709,6 @@ class ApprovalRow(containers.Vertical):
 
     DEFAULT_CSS = """
     ApprovalRow { height: auto; padding: 0 1; background: $surface; }
-    ApprovalRow #approval-answers { height: auto; }
     ApprovalRow _AnswerLabel { width: auto; padding: 0 2 0 0; }
     ApprovalRow .answer-yes { color: ansi_green; text-style: bold; }
     ApprovalRow .answer-session { color: ansi_green; }
@@ -687,9 +743,9 @@ class ApprovalRow(containers.Vertical):
         """Yield the command, when carried, and the answers the prompt offers."""
         if self._prompt:
             yield widgets.Static(approval_text(self._prompt))
-        with containers.Horizontal(id="approval-answers"):
-            for entry in self._choices:
-                yield _AnswerLabel(entry.key, entry.answer, entry.label)
+        yield _Answers(
+            *(_AnswerLabel(e.key, e.answer, e.label) for e in self._choices), id="approval-answers"
+        )
         # Under the answers: beside five of them an 80-column row leaves it seven columns.
         yield widgets.Static(rich_text.Text(self._hint, style="dim"), classes="answer-hint")
 
