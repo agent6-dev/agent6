@@ -243,6 +243,60 @@ def test_a_role_returns_to_auto_beside_a_default_effort(tmp_path: pathlib.Path) 
     assert config_view.display_value(row) == '"auto"  (low)'
 
 
+def test_a_role_value_names_the_extra_body_key_that_replaces_it(tmp_path: pathlib.Path) -> None:
+    """A role's row read 0.2 while every call through its provider sent `extra_body`'s 0.7."""
+    eff = _effort_config(
+        tmp_path,
+        '[providers.openrouter]\nbackend = "openai"\n'
+        'base_url = "https://openrouter.ai/api/v1"\n'
+        "[providers.openrouter.extra_body]\ntemperature = 0.7\n"
+        '[providers.openrouter.extra_body.reasoning]\neffort = "high"\nexclude = true\n'
+        '[models.default]\nmodel = "openrouter/deepseek/deepseek-r1"\ntemperature = 0.2\n',
+    )
+    view = config_view.build_config_view(
+        eff, resolved=registry.resolved_adaptive_values(eff.config)
+    )
+    rows = {s.key: s for s in view.settings}
+    temperature = "providers.openrouter.extra_body.temperature"
+    assert rows["models.helper.temperature"].replaced_by == temperature
+    assert config_view.display_value(rows["models.helper.temperature"]) == "0.2  (replaced: 0.7)"
+    assert config_view.used_value(rows["models.helper.temperature"]) == f"0.7 from {temperature}"
+    assert config_view.display_value(rows[temperature]) == "0.7"
+    effort = "providers.openrouter.extra_body.reasoning.effort"
+    assert config_view.display_value(rows["models.default.effort"]) == '"auto"  (replaced: high)'
+    assert config_view.used_value(rows["models.default.effort"]) == f"high from {effort}"
+    # The table holding the effort keeps its other keys masked.
+    assert config_view.display_value(rows["providers.openrouter.extra_body.reasoning"]) == '"***"'
+
+
+def test_an_extra_body_value_of_another_type_never_prints(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a replacing number or effort word prints; any other `extra_body` value stays masked."""
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[providers.a]\nbackend = "anthropic"\n'
+        '[providers.a.extra_body]\ntemperature = "x7f3a-temperature"\n'
+        'api_key = "x7f3a-key"\n'
+        '[providers.a.extra_body.thinking]\ntype = "x7f3a-thinking"\n'
+        '[models.default]\nmodel = "a/claude-test"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    assert cli_entry.main(["--config", str(path), "config", "show"]) == 0
+    text = capsys.readouterr().out
+    assert cli_entry.main(["--config", str(path), "config", "show", "--json"]) == 0
+    settings = json.loads(capsys.readouterr().out)
+    assert "x7f3a" not in text and "x7f3a" not in json.dumps(settings)
+    row = settings["models.default.temperature"]
+    assert row["replaced_by"] == "providers.a.extra_body.temperature"
+    assert row["effective"] == "***"
+    assert row["uses"] == "*** from providers.a.extra_body.temperature"
+    assert settings["models.default.effort"]["uses"] == (
+        "*** from providers.a.extra_body.thinking.type"
+    )
+
+
 def test_an_unset_effort_shows_what_the_openai_wire_actually_sends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

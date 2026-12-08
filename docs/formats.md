@@ -1972,6 +1972,7 @@ Source: `viewmodel.config_view._leaf_json`.
 - `source` (`JSON`): The layer that supplied the value.
 - `source_key` (`JSON`): The key that holds the value; another key on an inherited role field.
 - `source_label` (`JSON`): The source for display, with the name and defining file of a preset, after `source_key` when that is another key.
+- `replaced_by` (`JSON`): The provider `extra_body` key a role's calls send in place of the value.
 - `edit_layer` (`JSON`): The global or repo config an editor selects for Save.
 - `modified` (`JSON`): Whether a config layer set the value.
 - `type` (`JSON`): The config editor's type name.
@@ -3791,7 +3792,7 @@ Source: `config.harness_config.ReviewerConfig`.
 - `focus` (`str`): A short review stance.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
 - `temperature` (`float | None`): sampling temperature; route's value when unset; `temperature = 0.0` an explicit override
-- `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
 
 ### ChildContext
 

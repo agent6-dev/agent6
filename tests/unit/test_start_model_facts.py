@@ -247,6 +247,35 @@ def test_start_uses_the_provider_effort_rule(
     assert "reviewer 1" not in line
 
 
+def test_start_names_the_extra_body_effort_that_replaces_the_role(
+    recorded_run: pathlib.Path,
+) -> None:
+    """A run read `effort high from global` while its provider's `extra_body` sent `low`."""
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {
+                "p": {
+                    "backend": "openai",
+                    "base_url": "https://example.test/v1",
+                    "extra_body": {"reasoning": {"effort": "low"}},
+                }
+            },
+            "models": {"default": {"model": "p/deepseek-r1", "effort": "high"}},
+            "review": {"when": "never"},
+        }
+    )
+    stamps.stamp_execution(
+        recorded_run,
+        cfg,
+        "run",
+        "full",
+        config_sources={"providers.p.extra_body.reasoning": "global"},
+    )
+    line = policy.session_policy(recorded_run).line()
+    key = "providers.p.extra_body.reasoning.effort"
+    assert f"worker p/deepseek-r1 effort low from {key} (global)" in line
+
+
 def test_old_model_facts_do_not_claim_provider_default(recorded_run: pathlib.Path) -> None:
     from agent6.sessions import manifest
 

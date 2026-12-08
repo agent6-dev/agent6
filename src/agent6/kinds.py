@@ -53,6 +53,8 @@ SETTING_WIRE_PATHS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "responses": {"effort": ("reasoning.effort",), "temperature": ("temperature",)},
 }
+# The request paths whose value is an effort word, which every surface may print.
+EFFORT_WORD_PATHS = frozenset({"output_config.effort", "reasoning.effort", "reasoning_effort"})
 # Per backend, the request keys agent6 owns: a provider's `extra_body` naming one does not load.
 # Another value there would change the model's tools, the response shape the parser reads,
 # or what the endpoint keeps.

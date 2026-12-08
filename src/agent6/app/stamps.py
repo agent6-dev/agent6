@@ -49,18 +49,24 @@ def _policy_stamp(cfg: config_model.Config, isolation: str) -> manifest.PolicySt
 
 
 def _model_brief(
-    cfg: config_model.Config, rm: harness_config.RoleModel | None, source: str
+    cfg: config_model.Config,
+    rm: harness_config.RoleModel | None,
+    source: str,
+    sources: Mapping[str, str],
 ) -> manifest.ModelBrief | None:
     """Return the effective effort and origin, or None without a route."""
     if rm is None:
         return None
     effort = registry.model_effort(cfg, rm)
+    replaced = registry.replacement(cfg, rm, "effort")
     return manifest.ModelBrief(
         provider=rm.provider,
         model=rm.model,
         effort=effort,
         effort_source=(
-            "provider default"
+            f"{replaced.key} ({sources.get(replaced.leaf, 'configured')})"
+            if replaced is not None
+            else "provider default"
             if effort is None
             else "backend default"
             if rm.level is None
@@ -90,14 +96,14 @@ def _models_brief(
                 if entry.effort is not None
                 else role_source("reviewer", "review.reviewers")
             )
-            brief = _model_brief(cfg, entry.resolve(reviewer), source)
+            brief = _model_brief(cfg, entry.resolve(reviewer), source, sources)
             if brief is not None:
                 reviewers[f"reviewer {index} ({entry.focus})"] = brief
     role = kinds.session_kind(mode).role
     return manifest.ModelsBrief(
-        driver=_model_brief(cfg, cfg.models.resolve(role), role_source(role)),
-        reviewer=_model_brief(cfg, reviewer, role_source("reviewer")),
-        helper=_model_brief(cfg, cfg.models.resolve("helper"), role_source("helper")),
+        driver=_model_brief(cfg, cfg.models.resolve(role), role_source(role), sources),
+        reviewer=_model_brief(cfg, reviewer, role_source("reviewer"), sources),
+        helper=_model_brief(cfg, cfg.models.resolve("helper"), role_source("helper"), sources),
         reviewers=reviewers,
         driver_from_flag=driver_from_flag,
     )

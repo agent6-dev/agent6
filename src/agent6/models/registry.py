@@ -9,13 +9,15 @@ table omits. Lookups never raise and never touch the network.
 
 from __future__ import annotations
 
+import dataclasses
 import re
+from typing import Literal, get_args
 
 from agent6 import kinds
-from agent6.config import harness_config
+from agent6.config import harness_config, io, provider_config
 from agent6.config import model as config_model
 from agent6.models import cache
-from agent6.providers import openai
+from agent6.providers import openai, wire
 
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
@@ -25,6 +27,7 @@ __all__ = [
     "context_window",
     "decompose_default",
     "model_effort",
+    "replacement",
     "resolved_adaptive_values",
 ]
 
@@ -159,11 +162,59 @@ def decompose_default(model_id: str) -> bool:
     return family.startswith(DECOMPOSE_WIN_MODEL_FAMILIES)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Replacement:
+    """A provider's `extra_body` leaf that replaces a role setting for the role's calls.
+
+    Attributes:
+        key: The replacing key, `providers.<name>.extra_body.<path>`.
+        leaf: The config leaf that holds it, `providers.<name>.extra_body.<first part>`.
+        value: The key's value when it has the setting's type (a number, an effort word);
+            None when it stays masked, as every other `extra_body` value does.
+    """
+
+    key: str
+    leaf: str
+    value: float | str | None
+
+
+def replacement(
+    cfg: config_model.Config,
+    rm: harness_config.RoleModel | None,
+    setting: Literal["effort", "temperature"],
+) -> Replacement | None:
+    """Return the `extra_body` leaf of the role's provider that replaces one of its settings.
+
+    Args:
+        cfg: The effective config.
+        rm: The resolved route and sampling settings.
+        setting: The role setting.
+
+    Returns:
+        The leaf, or None when the provider leaves the setting to the role.
+    """
+    entry = cfg.providers.get(rm.provider) if rm is not None else None
+    if rm is None or entry is None or isinstance(entry, provider_config.ClaudeCodeProviderEntry):
+        return None
+    found = wire.taking_leaf(entry.backend, entry.extra_body, setting)
+    if found is None:
+        return None
+    path, value = found
+    prefix = ("providers", rm.provider, "extra_body")
+    key, leaf = io.render_key((*prefix, *path)), io.render_key((*prefix, path[0]))
+    if setting == "temperature":
+        typed = isinstance(value, (int, float)) and not isinstance(value, bool)
+    else:
+        typed = ".".join(path) in kinds.EFFORT_WORD_PATHS and value in get_args(kinds.EffortLevel)
+    return Replacement(key, leaf, value if typed and isinstance(value, (int, float, str)) else None)
+
+
 def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) -> str | None:
     """Return the reasoning effort a resolved role or reviewer carries.
 
-    The configured `[models.<role>].effort` level, else for `auto` each wire's default: `low`
-    for an OpenAI-compatible reasoning model, `off` (no thinking) for Anthropic.
+    The provider's `extra_body` effort when it names one, else the configured
+    `[models.<role>].effort` level, else for `auto` each wire's default: `low` for an
+    OpenAI-compatible reasoning model, `off` (no thinking) for Anthropic.
 
     Args:
         cfg: The effective config.
@@ -177,6 +228,8 @@ def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) 
     entry = cfg.providers.get(rm.provider)
     if entry is None:
         return None
+    if (replaced := replacement(cfg, rm, "effort")) is not None:
+        return replaced.value if isinstance(replaced.value, str) else None
     match entry.backend:
         case "anthropic":
             return rm.level or "off"

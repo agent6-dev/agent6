@@ -17,9 +17,12 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 import pydantic
 import pydantic_core
 
+from agent6 import kinds
 from agent6.config import io, layer_data, layer_presets
 from agent6.config import layer as config_layer
+from agent6.config import model as config_model
 from agent6.models import choices as models_choices
+from agent6.models import registry
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -38,6 +41,8 @@ class ConfigSetting:
             `models.helper.effort`, else `key`.
         source_label: The source for display: the layer, with the preset name and file where
             applicable, after `source_key` when that is another key.
+        replaced_by: The provider `extra_body` key a role's calls send in place of this value;
+            "" when none replaces it.
         edit_layer: The layer an editor selects for this setting.
         modified: A layer set it, so `source` is not "default".
         py_type: str, int, bool, float, choice, list or table.
@@ -65,6 +70,7 @@ class ConfigSetting:
     model_role: str = ""
     source_key: str = ""
     source_label: str = ""
+    replaced_by: str = ""
     edit_layer: str = "global"
 
 
@@ -344,6 +350,9 @@ def build_config_view(
     resolved = resolved or {}
     leaves = layer_data.config_leaves(eff.config)
     entry_defaults = _entry_defaults(eff)
+    replaced = _replacements(eff.config)
+    # A replacing value of its setting's type prints at its own key too; the rest stays masked.
+    shown = {r.leaf for r in replaced.values() if r.value is not None and r.key == r.leaf}
     by_section: dict[str, list[str]] = {}
     for leaf in leaves:
         by_section.setdefault(io.split_key(leaf)[0], []).append(leaf)
@@ -369,6 +378,8 @@ def build_config_view(
                 if choices is not None:
                     py_type = "choice"
             eff_val = resolved.get(leaf, value)
+            if (by := replaced.get(leaf)) is not None:
+                eff_val = by.value
             settings.append(
                 ConfigSetting(
                     key=leaf,
@@ -379,6 +390,7 @@ def build_config_view(
                     source=source,
                     source_key=holder,
                     source_label=layer_data.source_text(leaf, holder, label),
+                    replaced_by=by.key if by is not None else "",
                     edit_layer="repo" if origin and origin.name == "repo" else "global",
                     # Provenance, not "differs from the default": a layer may pin that value.
                     modified=source != "default",
@@ -387,7 +399,7 @@ def build_config_view(
                     description=schema.description,
                     choice_meanings=schema.choice_meanings,
                     display_safe=schema.display_safe,
-                    mask_value=schema.mask_value,
+                    mask_value=schema.mask_value and leaf not in shown,
                     model_role=models_choices.model_picker_role(leaf) or "",
                 )
             )
@@ -434,11 +446,31 @@ def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
     return value
 
 
+def _replacements(cfg: config_model.Config) -> dict[str, registry.Replacement]:
+    """Return each role setting a provider's `extra_body` replaces, by the role's leaf."""
+    out: dict[str, registry.Replacement] = {}
+    for role in kinds.MODEL_ROLES:
+        rm = cfg.models.resolve(role)
+        for setting in ("effort", "temperature"):
+            if (found := registry.replacement(cfg, rm, setting)) is not None:
+                out[f"models.{role}.{setting}"] = found
+    return out
+
+
+def _replacing(s: ConfigSetting) -> str:
+    """Return the replacing `extra_body` value as text, `***` when it stays masked."""
+    value = s.effective_value
+    return value if isinstance(value, str) else "***" if value is None else format_value(value)
+
+
 def used_value(s: ConfigSetting) -> str:
     """Return the value a run uses when it differs from the written one, else "".
 
-    A string prints bare, as a worked-out word: `"auto"  (full)`.
+    A string prints bare, as a worked-out word: `"auto"  (full)`. A value a provider's
+    `extra_body` replaces names that key: `0.7 from providers.x.extra_body.temperature`.
     """
+    if s.replaced_by:
+        return f"{_replacing(s)} from {s.replaced_by}"
     shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
     used = format_value(s.effective_value, display_safe=s.display_safe, mask_value=s.mask_value)
     if used == shown:
@@ -447,8 +479,13 @@ def used_value(s: ConfigSetting) -> str:
 
 
 def display_value(s: ConfigSetting) -> str:
-    """Return the value column: the written value, then the value a run uses when it differs."""
+    """Return the value column: the written value, then the value a run uses when it differs.
+
+    A replaced value reads `0.2  (replaced: 0.7)`; `uses` names the replacing key.
+    """
     shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
+    if s.replaced_by:
+        return f"{shown}  (replaced: {_replacing(s)})"
     used = used_value(s)
     return f"{shown}  ({used})" if used else shown
 
@@ -510,6 +547,7 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
         source_key: The key that holds the value; another key on an inherited role field.
         source_label: The source for display, with the name and defining file of a preset,
             after `source_key` when that is another key.
+        replaced_by: The provider `extra_body` key a role's calls send in place of the value.
         edit_layer: The global or repo config an editor selects for Save.
         modified: Whether a config layer set the value.
         type: The config editor's type name.
@@ -532,12 +570,13 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
     return {
         "value": "***" if s.mask_value else display_mapping(s.value, display_safe=s.display_safe),
         "effective": "***"
-        if s.mask_value
+        if s.mask_value or (s.replaced_by and s.effective_value is None)
         else display_mapping(s.effective_value, display_safe=s.display_safe),
         "default": display_mapping(s.default, display_safe=s.display_safe),
         "source": s.source,
         "source_key": s.source_key,
         "source_label": s.source_label,
+        "replaced_by": s.replaced_by,
         "edit_layer": s.edit_layer,
         "modified": s.modified,
         "type": s.py_type,
