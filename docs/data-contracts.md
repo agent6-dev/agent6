@@ -80,7 +80,7 @@ Public fields: [Formats](formats.md#web-api).
 
 - **Written by:** ui/web/server
 - **Read by:** ui/cli/web_cmds, ui/web/{actions, sse}
-- **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py) (14 test files exercise it)
+- **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py) (13 test files exercise it)
 
 ## Review read model
 
@@ -142,7 +142,7 @@ The loop-owned conversation: typed messages over the provider wire.
 
 - **Written by:** harness/loop
 - **Read by:** app/fork, harness/{agents_md, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
-- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (60 test files exercise it)
+- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (62 test files exercise it)
 
 ## SessionManifest
 
@@ -222,7 +222,7 @@ Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaRes
 
 - **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, nav_tools, sessions, skill_tools}
 - **Read by:** app/review/actions, harness/{agents_md, guards, memory_touch, metric_sampler, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
-- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (48 test files exercise it)
+- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (47 test files exercise it)
 
 ## Event union
 
@@ -234,7 +234,7 @@ Public fields: [Formats](formats.md#journal).
 
 - **Written by:** viewmodel/events
 - **Read by:** app/parallel/children, app/review/recap, harness/parallel/recovery, ui/acp/updates, ui/cli/{ask, console_render, machine_cmds, plan_watch, repl}, ui/tui/machines, viewmodel/{listing, log_line, review, telemetry, transcript, transcript_items, transcript_text}, viewmodel/session/{core, log, patches, state}
-- **Guarded by:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl) (11 test files exercise it)
+- **Guarded by:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl) (10 test files exercise it)
 
 ## MachineSpec
 

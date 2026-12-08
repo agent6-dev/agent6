@@ -56,6 +56,7 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 
 - A run is one conversation: one system prompt, one model driving tool calls, a harness around it.
 - The harness dispatches the tools, snapshots the state and meters the budget.
+- Text enters the conversation and the session as valid Unicode (`unicode_text.py`): a split surrogate pair joins into its character, and a lone surrogate becomes U+FFFD.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop.py` holds the turn: the request, the model call, the tool dispatch, what the tools did, and the ends.
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
