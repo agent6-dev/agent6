@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import errors, kinds
 from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import tool_errors
+from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 
 if TYPE_CHECKING:
@@ -86,8 +87,9 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     """Mark a completed dispatch's task, for a run with no model to mark it.
 
     The task passes when its first-ranked attempt, or its only one, kept its work and its
-    verify result is `passed` or `not_applicable`; otherwise it fails. The note and the run's
-    log say agent6 marked it.
+    verify result is `passed` or `not_applicable`; otherwise it fails. A retained ref passes
+    only when it holds the tree the attempt's gate passed. The note and the run's log say
+    agent6 marked it.
 
     Args:
         dispatcher: The run that dispatched the task.
@@ -109,10 +111,13 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     why = "no attempt ranked first"
     if first is not None:
         merge = first.merge.status if first.merge is not None else "failed"
-        word = _verification(session_dir.parent, first.session_id)
-        if merge in _KEPT and word in _PASSING:
-            status = "passed"
+        branch = first.merge.branch if first.merge is not None else ""
+        word, certified = _verification(session_dir.parent, first.session_id)
         why = f"{first.session_id} {merge.replace('_', ' ')}, verify {word or 'unknown'}"
+        if merge == "retained" and word == "passed" and not _holds(dispatcher, branch, certified):
+            why += f"; {branch} does not hold the verified work"
+        elif merge in _KEPT and word in _PASSING:
+            status = "passed"
     note = f"marked {status} by agent6, as no parent model reviewed it: {why}"
     try:
         if curator.get(task_id).status not in order.OPEN_STATUSES:
@@ -125,10 +130,26 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     dispatcher.emit_graph_snapshot()
 
 
-def _verification(bucket: pathlib.Path, session_id: str) -> kinds.Verification | None:
-    """Return a child's verify result as its journal records it; None when it records none."""
+def _verification(bucket: pathlib.Path, session_id: str) -> tuple[kinds.Verification | None, str]:
+    """Return a child's verify result and the tree its final gate passed, as its journal says.
+
+    Args:
+        bucket: The directory holding the child's session.
+        session_id: The child.
+
+    Returns:
+        The verify result, None when the journal records none, and the tree, "" when none.
+    """
     if not sessions_layout.is_safe_session_id(session_id):
-        return None
-    return session_log.scan_session_log(
-        bucket / session_id / sessions_layout.LOGS_NAME
-    ).verification
+        return None, ""
+    scan = session_log.scan_session_log(bucket / session_id / sessions_layout.LOGS_NAME)
+    final = (v for v in scan.verifications if v.verify_id == scan.final_verify_id)
+    return scan.verification, next((v.tree_after or "" for v in final if v.stable_tree), "")
+
+
+def _holds(dispatcher: parallel_dispatch.ParallelDispatcher, ref: str, tree: str) -> bool:
+    """Return whether the ref's tree is this tree; False when git cannot read the ref."""
+    try:
+        return bool(tree) and git_read.tree_sha(dispatcher.chain.root, ref) == tree
+    except errors.GitError:
+        return False

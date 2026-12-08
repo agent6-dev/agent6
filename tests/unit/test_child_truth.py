@@ -28,10 +28,12 @@ def _run(
     *,
     when: str = "never",
     edit: bool = True,
+    commit: bool = True,
 ) -> pathlib.Path:
     """Run `run --parallel 1` whose child writes `answer` (or, without `edit`, changes nothing).
 
     The child runs the gate (`answer` exists, or `README.md` without `edit`) and finishes.
+    Under model-owned git it commits first, unless `commit` is off.
     """
     repo = tmp / "repo"
     repo.mkdir()
@@ -48,9 +50,10 @@ def _run(
         turn = children_cli._turn(body) + (0 if edit else 1)
         if turn == 0:
             return [("apply_edit", {"path": "answer", "old_string": "", "new_string": "done\n"})]
-        if control == "model" and turn == 1:
+        committed = control == "model" and commit
+        if committed and turn == 1:
             return children_cli._commit()
-        if turn == (2 if control == "model" else 1):
+        if turn == (2 if committed else 1):
             return [("run_verify_command", {})]
         return [("finish_session", {"summary": "wrote answer"})]
 
@@ -195,6 +198,25 @@ def test_model_git_task_is_marked_from_its_retained_ref_and_verify(
     assert entry.cli_main(["sessions", "show", record.children[0].session_id]) == 0
     child = capsys.readouterr().out
     assert merge.branch in child and " · unmerged" not in child
+
+
+def test_model_git_task_fails_when_its_kept_ref_lacks_the_verified_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The child verified `answer` in its worktree and never committed it; the task read `passed`.
+
+    The import takes the child's commits, so its kept ref held only `README.md`.
+    """
+    parent = _run(tmp_path, monkeypatch, "model", commit=False)
+    (record,) = child_dispatch.read_records(parent)
+    (child,) = record.children
+    node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
+    assert child.merge is not None and child.merge.status == "retained"
+    kept = children_cli._git(pathlib.Path.cwd(), "ls-tree", "--name-only", child.merge.branch)
+    assert kept == "README.md"
+    assert node.status == "failed"
+    held = f"retained, verify passed; {child.merge.branch} does not hold the verified work"
+    assert held in node.notes
 
 
 def test_show_distinguishes_a_parent_chain_merge_from_a_checkout_merge(
