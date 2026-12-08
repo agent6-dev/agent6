@@ -386,8 +386,8 @@ def ask_one_stdin(
     if ans is None:
         return None
     ans = ans.strip() or drafted
-    if ans.isdigit() and 1 <= int(ans) <= len(q.options):
-        return q.options[int(ans) - 1]
+    if (index := operator_prompts.chosen_index(ans, len(q.options))) is not None:
+        return q.options[index]
     return ans
 
 
@@ -510,8 +510,7 @@ def _answer_series(
             return None
         if not pick.strip():
             break
-        if pick.strip().isdigit() and 1 <= int(pick.strip()) <= len(questions):
-            j = int(pick.strip()) - 1
+        if (j := operator_prompts.chosen_index(pick.strip(), len(questions))) is not None:
             revised = ask_one_stdin(questions[j], until=until)
             if revised is None:
                 return None

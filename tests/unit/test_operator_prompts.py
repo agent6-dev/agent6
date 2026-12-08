@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import sys
 import threading
 from concurrent import futures
 from typing import Any
@@ -21,6 +22,7 @@ from agent6 import terminal
 from agent6.config import model as config_model
 from agent6.sessions import event_log, ipc, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors
+from agent6.ui.cli import interact, steer_tty
 
 _SRC = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6"
 
@@ -592,3 +594,53 @@ def test_a_second_prompt_waits_until_the_first_is_answered(tmp_path: pathlib.Pat
         "approval.prompt",
         "approval.answer",
     ]
+
+
+_LONG = "9" * (sys.get_int_max_str_digits() + 1)
+# What each pick prompt reads a typed line as: an option's number picks it, other text answers.
+_TYPED = pytest.mark.parametrize(
+    ("typed", "answer"),
+    [("2", "b"), (_LONG, _LONG), ("\u00b2", "\u00b2")],
+    ids=["a number", "past the int digit limit", "a digit int does not read"],
+)
+
+
+@_TYPED
+def test_the_stdin_questioner_reads_only_a_short_number_as_a_pick(
+    monkeypatch: pytest.MonkeyPatch, typed: str, answer: str
+) -> None:
+    """A line `isdigit` passed and `int` refused raised ValueError out of the questioner."""
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: typed)
+    question = schema.UserQuestion(question="q?", options=("a", "b"))
+    request = operator_prompts.QuestionRequest(id="question-1", questions=(question,), call_id=1)
+    assert operator_prompts._default_questioner(request).answers == (answer,)
+
+
+@_TYPED
+def test_the_terminal_question_reads_only_a_short_number_as_a_pick(
+    monkeypatch: pytest.MonkeyPatch, typed: str, answer: str
+) -> None:
+    """A line `isdigit` passed and `int` refused raised ValueError out of the terminal dialog."""
+    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_args, **_kwargs: typed)
+    question = schema.UserQuestion(question="q?", options=("a", "b"))
+    assert interact.ask_one_stdin(question) == answer
+
+
+@pytest.mark.parametrize(
+    ("lines", "answers"),
+    [
+        (["x", "y", "2", "z", ""], ("x", "z")),
+        (["x", "y", _LONG, ""], ("x", "y")),
+        (["x", "y", "\u00b2", ""], ("x", "y")),
+    ],
+    ids=["a number", "past the int digit limit", "a digit int does not read"],
+)
+def test_the_review_reads_only_a_short_number_as_an_answer_to_change(
+    monkeypatch: pytest.MonkeyPatch, lines: list[str], answers: tuple[str, ...]
+) -> None:
+    """A pick `isdigit` passed and `int` refused raised ValueError out of the review."""
+    typed = iter(lines)
+    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_args, **_kwargs: next(typed))
+    questions = (schema.UserQuestion(question="first?"), schema.UserQuestion(question="second?"))
+    assert interact.default_stdin_questioner(questions) == answers

@@ -176,6 +176,24 @@ def _default_approver(request: ApprovalRequest, /) -> ApprovalAnswer:  # pragma:
     return ApprovalAnswer("yes" if ans in {"y", "yes"} else "no", "stdin")
 
 
+def chosen_index(typed: str, count: int) -> int | None:
+    """Return the 0-based index a typed number from 1 to `count` names, or None for other text.
+
+    A number is at most 5 ASCII digits: `isdigit` also passes `²` and 4,301 digits, which `int`
+    refuses.
+
+    Args:
+        typed: The operator's stripped line.
+        count: How many choices the prompt listed.
+
+    Returns:
+        The index, or None when the text names no choice.
+    """
+    if typed.isascii() and typed.isdigit() and len(typed) <= 5 and 1 <= int(typed) <= count:
+        return int(typed) - 1
+    return None
+
+
 def _default_questioner(request: QuestionRequest, /) -> QuestionAnswer:  # pragma: no cover
     """Ask on stdin, one numbered prompt per question, when no front-end is wired.
 
@@ -199,8 +217,8 @@ def _default_questioner(request: QuestionRequest, /) -> QuestionAnswer:  # pragm
             ans = input("\n".join(lines) + "\n> ").strip()
         except EOFError:
             ans = ""
-        if ans.isdigit() and 1 <= int(ans) <= len(q.options):
-            ans = q.options[int(ans) - 1]
+        if (index := chosen_index(ans, len(q.options))) is not None:
+            ans = q.options[index]
         answers.append(ans)
     return QuestionAnswer(tuple(answers), "stdin")
 
