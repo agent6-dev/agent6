@@ -203,7 +203,7 @@ def _resume_past_a_queued_question(
     capsys.readouterr()
     journal = (session_dir / "logs.jsonl").read_text(encoding="utf-8")
     kinds = [json.loads(line)["type"] for line in journal.splitlines()]
-    return _dump(second.seen).replace(str(root), "ROOT"), journal, kinds
+    return json.dumps(second.seen).replace(str(root), "ROOT"), journal, kinds
 
 
 def test_a_draft_reaches_neither_the_model_nor_the_record(

@@ -1039,7 +1039,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
     """
     from agent6.sessions import ipc
 
-    question = {
+    question: dict[str, object] = {
         "type": "question.prompt",
         "id": "question-1",
         "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}],
