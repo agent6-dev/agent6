@@ -738,7 +738,8 @@ agent6 first sends `server/discover` at revision 2026-07-28.
 At that revision each request carries the client's revision and capabilities instead of a session id.
 Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
 The start line and `agent6 check mcp` show the agreed revision.
-`protocol_version = "auto"` waits up to `startup_timeout_s` for a stdio server to answer discovery before trying the handshake.
+`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
+If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
 To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
 If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
 On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
@@ -790,7 +791,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
 | `servers.<name>.approve` | `"ask"` | Approval policy for this server's tools; prompts show the model's arguments; session answer "allow all": this server only for the run, not command tools or sibling servers; "deny all": tools withdrawn from the next turn; `--auto-approve`: `approve = "allow"` for the run; no deny mode, tools withheld with `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
-| `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools. |
+| `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
 | `servers.<name>.call_timeout_s` | `60.0` | Seconds one `tools/call` may take before it fails; a spawned server is restarted after a timeout. |
 | `servers.<name>.http_trust_env` | `false` | ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server; `http_trust_env = false`: no proxy routing of a local server's bearer token; opt-in for a server reachable only through the environment's proxy |
 

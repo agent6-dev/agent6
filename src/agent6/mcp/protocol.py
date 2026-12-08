@@ -22,6 +22,8 @@ HANDSHAKE_VERSIONS = tuple(v for v in PROTOCOL_VERSIONS if not stateless(v))
 VERSION = "io.modelcontextprotocol/protocolVersion"
 CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 CLIENT_INFO = "io.modelcontextprotocol/clientInfo"
+# How long a stdio server gets to answer `server/discover` before agent6 tries the handshake.
+DISCOVER_WAIT_S = 10.0
 HEADER_MISMATCH = -32020
 MISSING_CAPABILITY = -32021
 UNSUPPORTED_VERSION = -32022

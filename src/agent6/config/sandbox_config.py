@@ -543,7 +543,10 @@ class MCPServerEntry(pydantic.BaseModel):
     startup_timeout_s: float = pydantic.Field(
         gt=0.0,
         default=10.0,
-        description=("Seconds to wait for discovery, the handshake or a page of tools."),
+        description=(
+            "Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets "
+            f"at most {protocol.DISCOVER_WAIT_S:g} seconds to answer discovery."
+        ),
     )
     call_timeout_s: float = pydantic.Field(
         gt=0.0,

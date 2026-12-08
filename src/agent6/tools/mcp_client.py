@@ -723,9 +723,11 @@ class _MCPServer:
             _LegacyPeerError: The answer is not a discovery result.
         """
         self.protocol_version = version
-        result = self._exchange(
-            "server/discover", {}, timeout_s=min(self.startup_timeout_s, within_s)
-        )
+        timeout_s = min(self.startup_timeout_s, within_s)
+        if self.http is None:
+            # Silence is how an older stdio server answers; the official Python SDK waits 10 s.
+            timeout_s = min(timeout_s, protocol.DISCOVER_WAIT_S)
+        result = self._exchange("server/discover", {}, timeout_s=timeout_s)
         if not isinstance(result, dict) or not isinstance(result.get("capabilities"), dict):
             raise _LegacyPeerError(f"server {self.name!r} returned no discovery result")
         return self._select_version(result.get("supportedVersions"))
@@ -737,9 +739,11 @@ class _MCPServer:
             MCPError: Restarting a peer that exited during the probe failed.
         """
         legacy = protocol.HANDSHAKE_VERSIONS[0]
+        timed_out = False
         try:
             selected = self._probe()
         except MCPTimeoutError as exc:
+            timed_out = True
             reason = (
                 f"{exc}; trying initialize. Pin mcp.servers.{self.name}.protocol_version"
                 " to skip the server/discover wait"
@@ -762,7 +766,7 @@ class _MCPServer:
                 return
             reason = f"server/discover listed handshake revision {selected}"
             legacy = selected
-        self._fallback(legacy, reason)
+        self._fallback(legacy, reason, rediscover=timed_out)
 
     def _probe(self) -> str:
         """Return the shared revision, retrying one recognized version error.
@@ -791,8 +795,14 @@ class _MCPServer:
                     raise
                 retried = True
 
-    def _fallback(self, legacy: str, reason: str) -> None:
+    def _fallback(self, legacy: str, reason: str, *, rediscover: bool) -> None:
         """Try a handshake, preserving the probe's answer if both fail.
+
+        Args:
+            legacy: The handshake revision to request.
+            reason: Why the probe settled no revision, kept in the error.
+            rediscover: The probe timed out, so a server that refuses `initialize` may be a slow
+                stateless one: it gets `server/discover` once more, whatever the error code.
 
         Raises:
             MCPError: Neither request established a protocol revision.
@@ -803,11 +813,15 @@ class _MCPServer:
             failure = f"{reason}; initialize failed: {exc}"
             if (
                 isinstance(exc, _ResponseError)
-                and exc.code == protocol.UNSUPPORTED_VERSION
+                and (rediscover or exc.code == protocol.UNSUPPORTED_VERSION)
                 and exc.status != 401
             ):
                 try:
-                    version = self._select_version(exc.data.get("supported"))
+                    version = (
+                        protocol.PROTOCOL_VERSIONS[0]
+                        if rediscover
+                        else self._select_version(exc.data.get("supported"))
+                    )
                     if protocol.stateless(version):
                         self.protocol_version = self._discover(version)
                         if protocol.stateless(self.protocol_version):

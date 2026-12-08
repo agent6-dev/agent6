@@ -556,7 +556,8 @@ agent6 first sends `server/discover` at revision 2026-07-28.
 At that revision each request carries the client's revision and capabilities instead of a session id.
 Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
 The start line and `agent6 check mcp` show the agreed revision.
-`protocol_version = "auto"` waits up to `startup_timeout_s` for a stdio server to answer discovery before trying the handshake.
+`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
+If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
 To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
 If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
 On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.

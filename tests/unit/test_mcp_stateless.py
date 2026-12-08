@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import time
 
 import pytest
 
 from agent6 import __version__
+from agent6.mcp import protocol
 from agent6.tools import mcp_client
 from tests import mcp_peer
 
@@ -180,3 +182,91 @@ for line in sys.stdin:
                 "server/discover" in line and "mcp.servers.s.protocol_version" in line
                 for line in logs
             )
+
+
+def _stdio_peer(*, discover: str, initialize: str, delay_s: float = 0) -> mcp_client.MCPServerSpec:
+    """Return a stdio server that reads nothing for `delay_s`, then answers as told.
+
+    Args:
+        discover: "silent", or the revisions its discovery result lists, comma-separated.
+        initialize: "error" for -32601, else the revision its handshake answers.
+        delay_s: How long it waits before it reads its first request.
+    """
+    script = f"""import json, sys, time
+time.sleep({delay_s})
+for line in sys.stdin:
+    msg = json.loads(line)
+    if 'id' not in msg:
+        continue
+    if msg['method'] == 'server/discover':
+        if {discover!r} == 'silent':
+            continue
+        versions = {discover!r}.split(',')
+        answer = {{'result': {{'supportedVersions': versions, 'capabilities': {{}}}}}}
+    elif msg['method'] == 'initialize':
+        answer = (
+            {{'error': {{'code': -32601, 'message': 'Method not found'}}}}
+            if {initialize!r} == 'error'
+            else {{'result': {{'protocolVersion': {initialize!r}}}}}
+        )
+    else:
+        answer = {{'result': {{'tools': []}}}}
+    print(json.dumps({{'jsonrpc': '2.0', 'id': msg['id'], **answer}}), flush=True)
+"""
+    return mcp_client.MCPServerSpec("s", (sys.executable, "-c", script), 60, 5)
+
+
+def test_a_silent_server_gets_initialize_after_the_discovery_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 60 s start budget, as `mcp add` sets, still sends `initialize` at the discovery cap.
+
+    The probe waited the whole start budget, so `mcp add` waited 60 s on an older server.
+    """
+    monkeypatch.setattr(protocol, "DISCOVER_WAIT_S", 0.3)
+    began = time.monotonic()
+    with contextlib.closing(
+        mcp_client.MCPManager.start([_stdio_peer(discover="silent", initialize=_L)])
+    ) as manager:
+        took = time.monotonic() - began
+        assert not manager.failures
+        assert manager.protocol_version("s") == _L
+        notice = manager.probe_notice("s")
+    assert took < 30
+    assert "timed out after 0.3s on server/discover" in notice
+    assert "mcp.servers.s.protocol_version" in notice
+
+
+@pytest.mark.parametrize(
+    ("discover", "initialize", "era"), [(_M, "error", _M), (f"{_M},{_L}", _L, _L)]
+)
+def test_a_server_slower_than_the_discovery_cap_starts(
+    monkeypatch: pytest.MonkeyPatch, discover: str, initialize: str, era: str
+) -> None:
+    """A server that reads its first request after the cap starts in an era it speaks.
+
+    Behind the timed-out probe, `initialize` reaches a 2026-07-28-only server, which may refuse it
+    with any code: `server/discover` goes out once more.
+    """
+    monkeypatch.setattr(protocol, "DISCOVER_WAIT_S", 0.3)
+    spec = _stdio_peer(discover=discover, initialize=initialize, delay_s=1.5)
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+        assert not manager.failures
+        assert manager.protocol_version("s") == era
+
+
+def test_a_refused_handshake_after_a_silent_probe_names_both_probes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The start error keeps the first probe's wait, the refusal and the second probe's wait."""
+    monkeypatch.setattr(protocol, "DISCOVER_WAIT_S", 0.3)
+    spec = _stdio_peer(discover="silent", initialize="error")
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+        (failure,) = manager.failures
+    assert failure.error.startswith("server 's' timed out after 0.3s on server/discover")
+    assert (
+        "initialize failed: server 's' initialize returned error: Method not found" in failure.error
+    )
+    assert failure.error.endswith(
+        "; server/discover failed: server 's' timed out after 0.3s on server/discover"
+    )
