@@ -573,6 +573,8 @@ def _dispatch_answer(args: argparse.Namespace) -> int:
     """Return the exit code of `agent6 answer`."""
     from agent6.ui.cli import answer_cmd
 
+    if args.target is None:
+        return answer_cmd._cmd_answer_open(args.question)
     return answer_cmd._cmd_answer(args.target, tuple(args.answers), question_id=args.question)
 
 

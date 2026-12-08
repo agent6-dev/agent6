@@ -552,3 +552,99 @@ def test_question_beside_an_approval_prints_an_explicit_selector(
     assert cli_answer_cmd._cmd_answer("curious-fox", ("8080",), "question-1") == 0
     assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1) == ("8080",)
     assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
+
+
+def _second_run(repo: pathlib.Path, session_id: str, *, live: bool) -> pathlib.Path:
+    """Write another run of the repository asking one queued question."""
+    layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id=session_id)
+    layout.ensure()
+    events = [
+        {"type": "session.start", "mode": "run", "user_task": "t"},
+        {
+            "type": "question.prompt",
+            "id": "question-1",
+            "questions": [{"question": "Keep the cache?", "options": ["yes", "no"]}],
+            "wait": False,
+        },
+    ]
+    layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    if live:
+        process.write_worker_pid(layout.session_dir, os.getpid())
+    return layout.session_dir
+
+
+def test_answer_with_no_session_lists_every_open_set(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each run's open set is listed, numbered, the set its run waits on first."""
+    first = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
+    second = _second_run(pathlib.Path.cwd(), "steady-owl-BBBB22", live=False)
+    ipc.write_question_draft(second, "question-1", ["no"])
+
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "1) curious-fox-AAAA11 question-1 (waiting): 1 question(s)",
+        "  1. Which port?",
+        "  answer with: agent6 answer curious-fox-AAAA11 --question question-1 TEXT",
+        "2) steady-owl-BBBB22 question-1"
+        " (the run has ended; a resume reads the answer; draft saved): 1 question(s)",
+        "  1. Keep the cache?",
+        "     options: yes, no",
+        "     draft: no",
+        "  answer with: agent6 answer steady-owl-BBBB22 --question question-1 TEXT",
+    ]
+    assert not ipc.question_answers_written(first.session_dir, "question-1")
+
+
+def test_answer_with_no_session_and_no_open_set_says_so(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare `agent6 answer` in a repository with no open set prints one line."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.chdir(tmp_path)
+
+    assert entry.main(["answer"]) == 0
+    assert capsys.readouterr().out == "No question is open.\n"
+    assert entry.main(["answer", "--question", "question-1"]) == 2
+    assert "--question needs a session" in capsys.readouterr().err
+
+
+def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """On a terminal the list asks which set, then puts its questions with its draft."""
+    _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
+    second = _second_run(pathlib.Path.cwd(), "steady-owl-BBBB22", live=True)
+    from agent6.ui.cli import interact, steer_tty
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_a, **_k: "2")
+    asked: list[tuple[str, pathlib.Path | None, str]] = []
+
+    def questioner(
+        questions: tuple[object, ...], *, session_dir: pathlib.Path | None, question_id: str
+    ) -> tuple[str, ...] | None:
+        asked.append((str(questions), session_dir, question_id))
+        return ("yes",)
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", questioner)
+
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+
+    assert [(d, q) for _text, d, q in asked] == [(second, "question-1")]
+    assert "Keep the cache?" in asked[0][0]
+    assert ipc.read_question_answers(second, "question-1", timeout_s=1.0) == ("yes",)
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == [
+        "answered steady-owl-BBBB22 question-1; the run reads it at its next turn",
+        "  1. yes",
+    ]
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", lambda *_a, **_k: None)
+    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_a, **_k: "1")
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "question-1 left unanswered"

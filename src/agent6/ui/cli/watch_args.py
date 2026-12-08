@@ -219,15 +219,21 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "answer",
         help=(
             "Answer a run's question or approval without a terminal, through the answer file the"
-            " TUI, the web and attach write. With no TEXT, list what is pending with its options"
-            " and any saved draft; else give one TEXT per question, in order: they are sent as"
-            " the answer and replace the draft. An approval takes one of the options it"
-            " lists (yes, no, session, session-deny, deny-unlisted), and is answered first unless"
-            " --question is given. A queued question's answer reaches the run at its next turn;"
-            " an ended run's at its resume."
+            " TUI, the web and attach write. With no session, list every open question set of"
+            " the repository; on a terminal, pick one and answer its questions one by one. With"
+            " no TEXT, list what is pending with its options and any saved draft; else give one"
+            " TEXT per question, in order: they are sent as the answer and replace the draft."
+            " An approval takes one of the options it lists (yes, no, session, session-deny,"
+            " deny-unlisted), and is answered first unless --question is given. A queued"
+            " question's answer reaches the run at its next turn; an ended run's at its resume."
         ),
     )
-    answer_target = answer_p.add_argument("target", help=f"{common.SESSION_ID}.")
+    answer_target = answer_p.add_argument(
+        "target",
+        nargs="?",
+        default=None,
+        help=f"{common.SESSION_ID}; omit it to list every open set.",
+    )
     common.bind_completer(answer_target, completers._complete_answerable_ids)
     answer_p.add_argument(
         "--question",
