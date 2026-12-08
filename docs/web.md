@@ -235,6 +235,7 @@ Start a machine on the State machines page and watch the current state stream, a
   - a `select` selects each option whose value the file holds; a single select the file lacks keeps the page's default, and a `multiple` select the file lacks selects nothing
   - fields that share a name take a saved list's items in page order, and boxes and options match by value; where the counts differ, the rest keep the page's default
   - `hidden`, `password`, `file`, `submit`, `button`, `reset` and `image` inputs, and a control with a `form` attribute, keep the page's values
+  - the page shows none of the saved answers when a control's tag holds a reference with no semicolon before a letter, digit or `=`, such as `&sect` in `?id=1&section=2`; write `&amp;` for a literal `&`
   - the bar names the answers file the page shows; otherwise it says why the page shows none of it, for example a file that is not a JSON object of text and lists of text, a page that is not UTF-8, or a line of markup the fill cannot read
 - **Answer pages:** an answer page is one form, since a Send writes the file whole; a Send button can sit in every card, and a tick box per card can mark the card ready
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal

@@ -165,6 +165,55 @@ def test_a_control_the_fill_never_touches_keeps_the_page_bytes(control: str) -> 
 
 
 @pytest.mark.parametrize(
+    ("control", "answers"),
+    [
+        ('<input name="q" data-url="?id=1&section=2&copy=3">', {"q": "x"}),
+        ('<input type="checkbox" name="t" value="a&ampb">', {"t": "a&ampb"}),
+        ('<input type="radio" name="r&notx" value="1">', {"r&notx": "1"}),
+        ('<select name="s"><option value="x&copy=1">x</select>', {"s": "x&copy=1"}),
+        ('<select name="s&lt2"><option>x</select>', {"s&lt2": "x"}),
+        ('<textarea name="n" title="&amp=">x</textarea>', {"n": "v"}),
+    ],
+)
+def test_a_control_holding_a_reference_readers_disagree_on_is_not_filled(
+    control: str, answers: dict[str, str]
+) -> None:
+    """CPython 3.13.0 read `&section=` as `§ion=`, so a filled tag changed an attribute it kept."""
+    with pytest.raises(form_fill.FillError) as raised:
+        form_fill.fill(form("\n" + control), json.dumps(answers), scripting=False)
+    assert str(raised.value) == "line 2 holds a character reference without its semicolon"
+
+
+@pytest.mark.parametrize(
+    ("source", "written"),
+    [
+        ("?a=1&b=2", "?a=1&amp;b=2"),
+        ("AT&T", "AT&amp;T"),
+        ("?x=1&lang=en", "?x=1&amp;lang=en"),
+        ("&copy;2026", "\u00a92026"),
+        ("&copy", "\u00a9"),
+        ("&copy 2026", "\u00a9 2026"),
+        ("&notin;", "\u2209"),
+        ("&#169=", "\u00a9="),
+        ("&#x41z", "Az"),
+    ],
+)
+def test_a_reference_every_reader_reads_as_a_browser_does_is_filled(
+    source: str, written: str
+) -> None:
+    """A filled tag keeps each other attribute's value as a browser reads it from the page."""
+    page = form(f'<input name="q" data-x="{source}">')
+    assert filled(page, {"q": "v"}) == form(f'<input name="q" data-x="{written}" value="v">')
+
+
+def test_a_tag_the_fill_does_not_read_keeps_its_references() -> None:
+    """Only a tag whose values the fill reads is checked for references."""
+    other = '<input type="hidden" name="h" value="?id=1&section=2"><a href="?a&copy=1">a</a>'
+    page = form(other + '<input name="q">')
+    assert filled(page, {"q": "v", "h": "w"}) == form(other + '<input name="q" value="v">')
+
+
+@pytest.mark.parametrize(
     "opening",
     [
         "<form>",

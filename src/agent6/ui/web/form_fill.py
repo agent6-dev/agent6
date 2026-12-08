@@ -11,6 +11,7 @@ import bisect
 import collections
 import dataclasses
 import functools
+import html.entities
 import html.parser
 import json
 import re
@@ -48,6 +49,9 @@ _TAG_START = re.compile(r"</?[A-Za-z]")
 _COMMENT_END = re.compile(r"--!?>")
 _ASCII_SPACE = re.compile(r"[\t\n\f\r ]+")
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+# Reference names the HTML standard also reads without their semicolon.
+_LEGACY = frozenset(name for name in html.entities.html5 if not name.endswith(";"))
+_REFERENCE = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(.?)", re.DOTALL)
 # Characters handed to a fresh reader; the window doubles while reading runs on unbroken, so
 # each restart copies about as much as was read since the last one.
 _WINDOW = 1 << 10
@@ -149,6 +153,28 @@ def _rebuilt(tag: str, attrs: Attributes, name: str, value: str | None) -> str:
         f" {key}" if val is None else f' {key}="{html.escape(val)}"' for key, val in out
     )
     return f"<{tag}{rendered}>"
+
+
+def _misread(tag: str) -> bool:
+    """Return whether a tag holds a reference some CPython releases decode unlike a browser.
+
+    In an attribute, a browser keeps a name read without its semicolon as text when a letter,
+    digit or `=` follows it; the reader of CPython 3.13.0, among others, decodes it.
+
+    Args:
+        tag: The start tag as the page spells it.
+
+    Returns:
+        Whether such a reference appears anywhere in the tag.
+    """
+    for name, after in _REFERENCE.findall(tag):
+        if after == ";" and f"{name};" in html.entities.html5:
+            continue
+        if name in _LEGACY and after != "=":
+            continue
+        if any(name[:end] in _LEGACY for end in range(2, len(name) + 1)):
+            return True
+    return False
 
 
 def _value(option: _Option) -> str:
@@ -477,6 +503,9 @@ class _Fill:
             tag: The tag name.
             attrs: The attributes in page order.
             first: Each attribute's first value.
+
+        Raises:
+            FillError: A named select or its option holds a reference a release may misread.
         """
         if tag == "form":
             if self.form is None:  # a browser ignores a form inside a form
@@ -486,10 +515,14 @@ class _Fill:
             self.input(at, end, attrs, first)
         elif tag == "select":
             name = self.name(first)
+            if name is not None:
+                self.refuse_misread(at, end)
             self.select = _Select(name, "multiple" in first)
         elif self.select is not None and tag in {"hr", "optgroup", "option"}:
             self.select.open = None
             if tag == "option":
+                if self.select.name is not None:
+                    self.refuse_misread(at, end)
                 value = (first["value"] or "") if "value" in first else None
                 option = _Option(at, end, attrs, value, "selected" in first)
                 self.select.options.append(option)
@@ -531,6 +564,20 @@ class _Fill:
             return None
         return name or None
 
+    def refuse_misread(self, at: int, end: int) -> None:
+        """Refuse a tag the fill reads when a CPython release may misread its references.
+
+        Args:
+            at: The tag's offset.
+            end: The offset after it.
+
+        Raises:
+            FillError: The tag holds a reference that a browser keeps as text.
+        """
+        if _misread(self.page[at:end]):
+            reason = "holds a character reference without its semicolon"
+            raise FillError(f"line {self.line(at)} {reason}")
+
     def textarea(self, at: int, end: int, first: dict[str, str | None]) -> None:
         """Fill a textarea with its saved text, then read on at its end tag.
 
@@ -540,11 +587,14 @@ class _Fill:
             first: Each attribute's first value.
 
         Raises:
-            FillError: The filled textarea has no end tag.
+            FillError: The tag holds a reference a release may misread, or the filled textarea
+                has no end tag.
             _Resume: Always, at the end tag.
         """
         stop = self.raw_end("textarea", end)
         name = self.name(first)
+        if name is not None:
+            self.refuse_misread(at, end)
         saved = self.answers.get(name) if name is not None else None
         if name is not None and saved is not None:
             index = self.taken[name]
@@ -569,11 +619,15 @@ class _Fill:
             end: The offset after it.
             attrs: The attributes in page order.
             first: Each attribute's first value.
+
+        Raises:
+            FillError: The tag holds a reference a release may misread.
         """
         name = self.name(first)
         kind = (first.get("type") or "").translate(_ASCII_LOWER)
         if name is None or kind in _NEVER_FILLED:
             return
+        self.refuse_misread(at, end)
         saved = self.answers.get(name)
         if kind in {"checkbox", "radio"}:
             if saved is None and kind == "radio":  # a group with a choice always sends it
