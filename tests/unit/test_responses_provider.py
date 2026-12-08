@@ -516,3 +516,18 @@ def test_an_html_error_page_without_a_content_type_reads_as_its_title() -> None:
     assert str(exc.value) == (
         "Responses API error 524: models.example | 524: A timeout occurred (HTML page not shown)"
     )
+
+
+def test_a_429_for_a_spent_balance_fails_at_once() -> None:
+    """A 429 naming `insufficient_quota` was retried as a rate limit."""
+    reply = httpx2.Response(
+        status_code=429,
+        request=httpx2.Request("POST", f"{_BASE}/responses"),
+        json={"error": {"code": "insufficient_quota", "message": "You exceeded your quota."}},
+    )
+    with (
+        mock.patch("agent6.providers.transport.http_post", return_value=reply),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert exc.value.status_code == 402

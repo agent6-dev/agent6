@@ -229,6 +229,29 @@ def envelope_detail(err: object) -> str:
     return str(err)
 
 
+def error_status(status: int, body: str) -> int:
+    """Return an HTTP error's status; on a 429, a body naming another 4xx sets it.
+
+    A spent balance or a plan without the usage (`insufficient_quota`,
+    `usage_not_included`) can arrive as a 429, and no wait mends either.
+
+    Args:
+        status: The HTTP status.
+        body: The error body.
+
+    Returns:
+        The status the retry policy reads.
+    """
+    if status != 429:
+        return status
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return status
+    named = envelope_status(data.get("error")) if isinstance(data, dict) else None
+    return named if named is not None and 400 <= named < 500 else status
+
+
 _HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
@@ -533,7 +556,7 @@ class ProviderCall:
             return None
         exc = provider_types.ProviderError(
             f"{self.api_label} API error {resp.status_code}: {error_excerpt(resp, detail)}",
-            status_code=resp.status_code,
+            status_code=error_status(resp.status_code, detail),
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
         )

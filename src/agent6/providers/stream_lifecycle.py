@@ -450,7 +450,7 @@ class SseCall:
                     raise provider_types.ProviderError(
                         f"{self.api_label} API error {resp.status_code}: "
                         f"{transport.error_excerpt(resp, safe_body)}",
-                        status_code=resp.status_code,
+                        status_code=transport.error_status(resp.status_code, error_body),
                         tier_refused=provider_types.refuses_service_tier(
                             error_body, resp.status_code
                         ),

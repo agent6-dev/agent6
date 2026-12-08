@@ -338,6 +338,34 @@ def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> Non
     assert len(files) == 1
 
 
+@pytest.mark.parametrize(
+    ("status", "error", "expected"),
+    [
+        (429, {"code": "insufficient_quota", "message": "no credits"}, 402),
+        (429, {"type": "usage_not_included", "message": "not in your plan"}, 402),
+        (429, {"type": "usage_limit_reached", "resets_in_seconds": 60}, 429),
+        (429, {"code": "rate_limit_exceeded"}, 429),
+        (503, {"code": "insufficient_quota"}, 503),
+    ],
+)
+def test_a_429_takes_the_status_its_body_names(
+    status: int, error: dict[str, object], expected: int
+) -> None:
+    """A 429 for a spent balance or a plan without the usage was retried for minutes."""
+    resp = _ErrorResponse(
+        status_code=status,
+        body=json.dumps({"error": error}),
+        headers={"content-type": "application/json"},
+    )
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        pytest.raises(provider_types.ProviderError) as ei,
+    ):
+        _call().run(_drain)
+    assert ei.value.status_code == expected
+    assert str(ei.value).startswith(f"OpenAI API error {status}: ")
+
+
 def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -> None:
     """A gateway's 504 page printed its markup into the run output."""
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
