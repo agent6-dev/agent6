@@ -4,14 +4,19 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import pathlib
 import sys
 import textwrap
 from typing import Any
 
+import pydantic
+import pytest
+
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.config import sandbox_config
 from agent6.sessions import event_log
 from agent6.tools import mcp_client
 from agent6.viewmodel import log_line, transcript_text
@@ -182,3 +187,31 @@ def test_the_journal_line_names_the_tool_without_letting_it_repaint_the_terminal
     body = r"tool 'a\x1b[2Jb' of MCP server 's' is not offered to the model: why"
     assert transcript_text.MARKER_BODIES["mcp.tools_skipped"](event) == body
     assert r"s: 1 not offered: 'a\x1b[2Jb'" in log_line.format_log_line(event)
+
+
+def test_every_server_name_the_config_accepts_routes_to_itself() -> None:
+    """A model tool name routes back to its own server for every name the config accepts.
+
+    `a_` was accepted, and its `mcp__a___t` routed to server `a`. Every refused name misroutes
+    for some tool, so the refusal is no wider than the routing needs.
+    """
+    names = ["".join(p) for n in range(1, 5) for p in itertools.product("a_-", repeat=n)]
+    tools = ["t", "_t", "__t", "a.b", "-"]
+
+    def routes_to_itself(name: str) -> bool:
+        return all(
+            mcp_client.server_of(mcp_client.MCPToolDescriptor(name, t, "", {}).qualified_name)
+            == name
+            for t in tools
+        )
+
+    accepted = {n for n in names if not sandbox_config.mcp_server_name_refusal(n)}
+    assert {"_a", "a-", "-"} <= accepted
+    assert not {"a_", "_", "a__b"} & accepted
+    assert {n for n in names if routes_to_itself(n)} == accepted
+
+
+def test_a_server_name_ending_in_an_underscore_is_refused_at_load() -> None:
+    """The config refuses the name with the reason instead of starting a server that misroutes."""
+    with pytest.raises(pydantic.ValidationError, match="must not contain '__' or end in '_'"):
+        config_model.Config.model_validate({"mcp": {"servers": {"a_": {"command": ["x"]}}}})

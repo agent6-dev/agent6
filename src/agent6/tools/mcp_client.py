@@ -92,8 +92,9 @@ def server_of(qualified_name: str) -> str:
     """Return the server of a `mcp__<server>__<tool>` name.
 
     The split is on the first double underscore after the prefix, so a tool name containing
-    "__" survives; a server name cannot contain one (`mcp_server_name_refusal`). The tool half
-    is the model's spelling: the server's own name comes from the registered descriptor.
+    "__" survives; a server name cannot contain one or end in "_" (`mcp_server_name_refusal`).
+    The tool half is the model's spelling: the server's own name comes from the registered
+    descriptor.
 
     Args:
         qualified_name: The tool name the model called.

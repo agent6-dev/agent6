@@ -635,9 +635,10 @@ def mcp_server_name_refusal(name: str) -> str:
     """Return why the name cannot be an MCP server key, or "".
 
     Routing splits `mcp__<name>__<tool>` on the first `__` after the prefix, so the key is
-    identifier-shaped and `__`-free. `agent6 mcp add` refuses on this before it writes:
-    the name becomes a TOML table header, and one carrying `]` and a newline could open a
-    table of its own choosing.
+    identifier-shaped, `__`-free and does not end in `_` (`a_` makes `mcp__a___t`, which splits
+    as `a`). A leading `_` is fine: the prefix is cut first. `agent6 mcp add` refuses on this
+    before it writes: the name becomes a TOML table header, and one carrying `]` and a newline
+    could open a table of its own choosing.
 
     Args:
         name: The proposed key.
@@ -648,10 +649,10 @@ def mcp_server_name_refusal(name: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
         # An ASCII fullmatch: no Unicode look-alikes, no trailing newline.
         return f"[mcp.servers.<name>] keys must be [A-Za-z0-9_-]+: {name!r}"
-    if "__" in name:
+    if "__" in name or name.endswith("_"):
         return (
-            f"[mcp] server name must not contain '__' (it separates server"
-            f" from tool in mcp__<server>__<tool>): {name!r}"
+            "[mcp] server name must not contain '__' or end in '_' (the model's tool name"
+            f" mcp__<server>__<tool> splits at the first '__'): {name!r}"
         )
     return ""
 
