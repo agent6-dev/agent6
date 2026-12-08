@@ -1248,6 +1248,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - a token in the address's query (`?token=…`) is part of the address: the record and those lines keep it
 - Nothing in a skill runs at install or load
     - its scripts run only through the jailed command path, subject to `run_commands`
+    - its frontmatter is read by PyYAML's pure-Python parser into text, lists and maps: a tag such as `!!python/object` constructs nothing, and the block's limits are in [config.md](config.md#skills)
 - `use_skill` is read-only and path-contained: the skill's own dir through a component-walked descriptor (any symlink hop or `..` inside it refused)
     - a file or folder inside the skill whose name starts with a dot is refused: a `.git`, an `.env`
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it

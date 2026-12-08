@@ -5,25 +5,36 @@
 A skill is a directory holding a `SKILL.md` whose frontmatter carries `name`
 and `description`. A leaf: it scans, parses the two fields and applies the
 operator's state map; where the content goes is the consumers' business. The
-frontmatter parser covers the scalar, quoted, folded and literal forms the two
-fields use, not YAML; anything unparseable is a warning, never a crash.
+frontmatter is YAML, read by PyYAML's pure-Python parser into text, lists and
+maps; a block it refuses is a warning, never a crash.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import pathlib
-import re
 import stat
 from collections.abc import Mapping, Sequence
 
-from agent6 import name_rule
+import yaml
+from yaml import reader as yaml_reader
+
+from agent6 import errors, name_rule
 
 # The name rule, as discovery's warning and the skills verbs' refusals print it.
 SKILL_NAME_RULE = f"a skill name must be {name_rule.RULE}, and equal its skill directory name"
 # The agentskills.io description limit: the prompt's skill index lists a description up to it.
 DESCRIPTION_MAX_CHARS = 1024
-_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
+# The frontmatter block agent6 parses, in characters; a longer one is refused unparsed.
+FRONTMATTER_MAX_CHARS = 16_384
+# Deeper lists and maps are refused: measured skills nest 6 at most, and depth slows PyYAML.
+FRONTMATTER_MAX_DEPTH = 8
+# The keys agent6 reads, as text.
+_TEXT_KEYS = ("name", "description")
+
+
+class FrontmatterError(errors.OperatorError):
+    """A SKILL.md frontmatter block that agent6 does not read."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -58,56 +69,128 @@ class ResolvedSkills:
     warnings: tuple[str, ...]
 
 
-def parse_frontmatter(text: str) -> tuple[dict[str, str], list[str]]:
-    """Parse a SKILL.md's leading frontmatter block.
+def parse_frontmatter(text: str) -> dict[str, str]:
+    """Return the text values of a SKILL.md frontmatter's top-level keys.
+
+    A key agent6 does not read may hold a list or a map; it is left out.
 
     Args:
         text: The whole SKILL.md.
 
     Returns:
-        The fields and the warnings; a missing or unclosed block yields no fields and
-        a warning.
-    """
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}, ["no frontmatter block (file must start with ---)"]
-    try:
-        end = next(
-            i
-            for i, line in enumerate(lines[1:], start=1)
-            if line == line.lstrip() and line.strip() == "---"
-        )
-    except StopIteration:
-        return {}, ["unclosed frontmatter block (no closing ---)"]
+        Each top-level key whose value is text.
 
-    fields: dict[str, str] = {}
-    warnings: list[str] = []
-    i = 1
-    while i < end:
-        line = lines[i]
-        if not line.strip() or line.lstrip().startswith("#"):
-            i += 1
-            continue
-        m = _KEY_RE.match(line)
-        if m is None:
-            warnings.append(f"unparseable frontmatter line {i + 1}: {line.strip()!r}")
-            i += 1
-            continue
-        key, value = m.group(1), m.group(2).strip()
-        if value in (">", ">-", "|", "|-"):
-            block: list[str] = []
-            i += 1
-            while i < end and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
-                block.append(lines[i].strip())
-                i += 1
-            joiner = " " if value.startswith(">") else "\n"
-            fields[key] = joiner.join(b for b in block if b).strip()
-            continue
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        fields[key] = value
-        i += 1
-    return fields, warnings
+    Raises:
+        FrontmatterError: The block is missing, unclosed, over the size cap or refused, or
+            `name` or `description` is not text.
+    """
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        raise FrontmatterError("no frontmatter block (file must start with ---)")
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), None)
+    if end is None:
+        raise FrontmatterError("unclosed frontmatter block (no closing ---)")
+    block = "".join(lines[1:end])
+    if len(block) > FRONTMATTER_MAX_CHARS:
+        raise FrontmatterError(
+            f"the frontmatter block is {len(block):,} characters,"
+            f" over the {FRONTMATTER_MAX_CHARS:,} agent6 reads"
+        )
+    values = _read_map(block)
+    for key in _TEXT_KEYS:
+        if not isinstance(values.get(key, ""), str):
+            raise FrontmatterError(f"frontmatter key {key!r} is not text")
+    return {key: value for key, value in values.items() if isinstance(value, str)}
+
+
+def _read_map(block: str) -> dict[str, object]:
+    """Build the block's map from PyYAML's parser events, refusing as they arrive.
+
+    The base loader's parser constructs nothing; this pass builds text, lists and maps
+    only, so a tag changes nothing.
+
+    Args:
+        block: The frontmatter between its `---` lines; it starts on the file's line 2.
+
+    Returns:
+        The top-level map, empty for an empty block.
+
+    Raises:
+        FrontmatterError: The block is not YAML, or `_refusal` refuses one of its nodes.
+    """
+    documents: list[object] = []
+    stack: list[dict[str, object] | list[object]] = [documents]  # the open collections
+    keys: list[str | None] = [None]  # each open map's key that awaits its value
+    try:
+        for event in yaml.parse(block, Loader=yaml.BaseLoader):
+            if isinstance(event, yaml.CollectionEndEvent):
+                stack.pop()
+                keys.pop()
+            if not isinstance(event, yaml.NodeEvent):
+                continue
+            top, key = stack[-1], keys[-1]
+            if why := _refusal(event, top, key, len(stack)):
+                raise FrontmatterError(f"{_where(event)}: {why}")
+            if isinstance(event, yaml.ScalarEvent) and isinstance(top, dict) and key is None:
+                keys[-1] = event.value
+                continue
+            value: str | dict[str, object] | list[object] = []
+            if isinstance(event, yaml.ScalarEvent):
+                value = event.value
+            elif isinstance(event, yaml.MappingStartEvent):
+                value = {}
+            if isinstance(top, list):
+                top.append(value)
+            elif key is not None:
+                top[key] = value
+                keys[-1] = None
+            if not isinstance(value, str):
+                stack.append(value)
+                keys.append(None)
+    except yaml.MarkedYAMLError as exc:
+        raise FrontmatterError(f"{_where(exc)}: not YAML: {exc.problem}") from exc
+    except yaml_reader.ReaderError as exc:
+        line = block.count("\n", 0, exc.position) + 2
+        raise FrontmatterError(f"frontmatter line {line}: not YAML: {exc.reason}") from exc
+    root = documents[0] if documents else dict[str, object]()
+    assert isinstance(root, dict)  # _refusal admits one document, a map
+    return root
+
+
+def _refusal(
+    event: yaml.NodeEvent, top: dict[str, object] | list[object], key: str | None, depth: int
+) -> str | None:
+    """Return why the reader refuses a node where it stands, or None.
+
+    Args:
+        event: A scalar, an alias, or the start of a list or a map.
+        top: The innermost open collection: a map, a list, or the list of documents.
+        key: The key that awaits a value when `top` is a map.
+        depth: How many collections are open, the list of documents included.
+
+    Returns:
+        The reason, or None to read the node.
+    """
+    if isinstance(event, yaml.AliasEvent) or event.anchor is not None:
+        return "an anchor or alias, which agent6 does not read"
+    if isinstance(top, dict) and key is None:
+        if not isinstance(event, yaml.ScalarEvent):
+            return "a key that is not text"
+        return f"duplicate key {event.value!r}" if event.value in top else None
+    if depth == 1 and (top or not isinstance(event, yaml.MappingStartEvent)):
+        return "a second document" if top else "not a map of keys"
+    if isinstance(event, yaml.CollectionStartEvent) and depth > FRONTMATTER_MAX_DEPTH:
+        return f"nested deeper than {FRONTMATTER_MAX_DEPTH} levels"
+    return None
+
+
+def _where(source: yaml.Event | yaml.MarkedYAMLError) -> str:
+    """Return the file line an event or a parser error names; the block starts on line 2."""
+    if isinstance(source, yaml.Event):
+        mark = source.start_mark
+    else:
+        mark = source.problem_mark or source.context_mark
+    return f"frontmatter line {mark.line + 2}" if mark else "frontmatter"
 
 
 def _load_skill(
@@ -133,20 +216,23 @@ def _load_skill(
     except (OSError, UnicodeDecodeError) as exc:
         # Discovery runs at startup; one unreadable file must not take down every run.
         return None, [f"{path}: unreadable ({exc})"]
-    fields, warnings = parse_frontmatter(text)
+    try:
+        fields = parse_frontmatter(text)
+    except FrontmatterError as exc:
+        return None, [f"{path}: {exc}"]
     name = fields.get("name", "")
     description = fields.get("description", "")
     if not name or not description:
-        return None, [f"{path}: missing required frontmatter name/description", *warnings]
+        return None, [f"{path}: missing required frontmatter name/description"]
     if not name_rule.is_valid(name) or name != skill_dir.name:
         return None, [f"{path}: invalid skill name {name!r}: {SKILL_NAME_RULE}"]
-    prefixed = [f"{path}: {w}" for w in warnings]
+    warnings: list[str] = []
     if (length := len(" ".join(description.split()))) > DESCRIPTION_MAX_CHARS:
-        prefixed.append(
+        warnings.append(
             f"{path}: the description is {length} characters; the skill index lists the"
             f" first {DESCRIPTION_MAX_CHARS}, the limit of the Agent Skills format"
         )
-    return Skill(name=name, description=description, dir=skill_dir, text=text), prefixed
+    return Skill(name=name, description=description, dir=skill_dir, text=text), warnings
 
 
 def _mode(path: pathlib.Path) -> int | None:

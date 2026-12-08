@@ -194,6 +194,15 @@ class TestInstall:
         with pytest.raises(errors.OperatorError, match="frontmatter"):
             cli_skills_cmds._cmd_skills_install(str(bad), force=False)
 
+    def test_a_refused_frontmatter_keeps_its_reason(self, env: pathlib.Path) -> None:
+        """The line reader installed a skill whose name was given twice, under the last one."""
+        bad = env / "bad.md"
+        bad.write_text("---\nname: tidy\nname: tidy\ndescription: d\n---\n", encoding="utf-8")
+        with pytest.raises(errors.OperatorError) as exc:
+            cli_skills_cmds._cmd_skills_install(str(bad), force=False)
+        assert str(exc.value) == f"{bad}: frontmatter line 3: duplicate key 'name'"
+        assert not _installed(env, "tidy").exists()
+
     def test_unreadable_source_refuses_in_the_shared_voice(
         self, env: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

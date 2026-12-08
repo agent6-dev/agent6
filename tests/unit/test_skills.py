@@ -42,52 +42,199 @@ Respond terse like smart caveman.
 
 class TestParseFrontmatter:
     def test_plain_fields(self) -> None:
-        fields, warnings = skills.parse_frontmatter(PLAIN)
+        fields = skills.parse_frontmatter(PLAIN)
         assert fields["name"] == "tidy"
         assert fields["description"] == "Use when output should be terse."
-        assert warnings == []
 
     def test_folded_description_joins_lines(self) -> None:
-        fields, warnings = skills.parse_frontmatter(FOLDED)
+        fields = skills.parse_frontmatter(FOLDED)
         assert fields["name"] == "caveman"
         assert (
             fields["description"] == "Ultra-compressed communication mode. Cuts output tokens "
-            "while keeping full technical accuracy."
+            "while keeping full technical accuracy.\n"
         )
         # unknown keys are surfaced, not errors (ecosystem skills carry extras)
         assert fields["extra_key"] == "ignored-value"
-        assert warnings == []
 
     def test_quoted_value(self) -> None:
         text = '---\nname: x\ndescription: "Use when, quoted."\n---\n'
-        fields, _ = skills.parse_frontmatter(text)
+        fields = skills.parse_frontmatter(text)
         assert fields["description"] == "Use when, quoted."
 
     def test_literal_block(self) -> None:
         text = "---\nname: x\ndescription: |\n  line one\n  line two\n---\n"
-        fields, _ = skills.parse_frontmatter(text)
-        assert fields["description"] == "line one\nline two"
+        fields = skills.parse_frontmatter(text)
+        assert fields["description"] == "line one\nline two\n"
 
     def test_indented_separator_inside_literal_description_is_content(self) -> None:
         text = (
             "---\nname: x\ndescription: |\n"
             "  Use when prose contains a divider.\n  ---\n  Keep this line too.\n---\nbody\n"
         )
-        fields, warnings = skills.parse_frontmatter(text)
+        fields = skills.parse_frontmatter(text)
         assert fields["description"] == (
-            "Use when prose contains a divider.\n---\nKeep this line too."
+            "Use when prose contains a divider.\n---\nKeep this line too.\n"
         )
-        assert warnings == []
 
-    def test_missing_frontmatter_warns(self) -> None:
-        fields, warnings = skills.parse_frontmatter("no frontmatter at all\n")
-        assert fields == {}
-        assert warnings
+    def test_missing_frontmatter_is_refused(self) -> None:
+        with pytest.raises(skills.FrontmatterError, match="no frontmatter block"):
+            skills.parse_frontmatter("no frontmatter at all\n")
 
-    def test_unclosed_frontmatter_warns(self) -> None:
-        fields, warnings = skills.parse_frontmatter("---\nname: x\n")
-        assert fields == {}
-        assert warnings
+    def test_unclosed_frontmatter_is_refused(self) -> None:
+        with pytest.raises(skills.FrontmatterError, match="unclosed frontmatter block"):
+            skills.parse_frontmatter("---\nname: x\n")
+
+    def test_the_base_loader_reads_every_scalar_as_text(self) -> None:
+        """`safe_load` would read `yes` as True and `1.10` as the number 1.1."""
+        text = "---\nname: x\ndescription: yes\nversion: 1.10\nempty:\n---\n"
+        assert skills.parse_frontmatter(text) == {
+            "name": "x",
+            "description": "yes",
+            "version": "1.10",
+            "empty": "",
+        }
+
+    def test_a_tag_constructs_nothing(self, tmp_path: pathlib.Path) -> None:
+        """A Python tag stays inert: an unsafe loader would run `os.mkdir` here."""
+        target = tmp_path / "made"
+        text = (
+            "---\nname: x\ndescription: !!binary aGVsbG8=\n"
+            f"run: !!python/object/apply:os.mkdir [{target}]\n"
+            "kind: !!python/object:builtins.object {}\nset: !!set {a, b}\n---\n"
+        )
+        assert skills.parse_frontmatter(text) == {"name": "x", "description": "aGVsbG8="}
+        assert not target.exists()
+
+    def test_a_block_over_the_cap_is_refused_before_parsing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cap = skills.FRONTMATTER_MAX_CHARS
+        head = "name: x\ndescription: "
+        at_cap = f"---\n{head}{'d' * (cap - len(head) - 1)}\n---\n"
+        assert len(skills.parse_frontmatter(at_cap)["description"]) == cap - len(head) - 1
+
+        def _never(*args: object, **kwargs: object) -> object:
+            raise AssertionError("the parser saw a block over the cap")
+
+        monkeypatch.setattr(skills.yaml, "parse", _never)
+        over = f"---\n{head}{'d' * (cap - len(head))}\n---\n"
+        with pytest.raises(skills.FrontmatterError, match="16,385 characters, over the 16,384"):
+            skills.parse_frontmatter(over)
+
+    @pytest.mark.parametrize(
+        ("body", "reason"),
+        [
+            ("- name\n", "frontmatter line 2: not a map of keys"),
+            ("[name, x]: y\n", "frontmatter line 2: a key that is not text"),
+            ("name: [x]\n", "frontmatter key 'name' is not text"),
+            ("name: x\ndescription: {a: b}\n", "frontmatter key 'description' is not text"),
+            ("name: x\n...\n--- y\n", "frontmatter line 4: a second document"),
+            ("name: &n x\n", "frontmatter line 2: an anchor or alias"),
+            ("name: x\ndescription: caf\x07\n", "frontmatter line 3: not YAML: special"),
+        ],
+        ids=[
+            "list",
+            "list-key",
+            "list-name",
+            "map-description",
+            "second-document",
+            "anchor",
+            "control",
+        ],
+    )
+    def test_refusals_name_the_line_and_why(self, body: str, reason: str) -> None:
+        with pytest.raises(skills.FrontmatterError) as exc:
+            skills.parse_frontmatter(f"---\n{body}---\n")
+        assert str(exc.value).startswith(reason)
+
+    def test_nesting_is_refused_past_the_bound(self) -> None:
+        depth = skills.FRONTMATTER_MAX_DEPTH
+        inner = "[" * (depth - 1) + "]" * (depth - 1)
+        assert skills.parse_frontmatter(f"---\nname: x\nk: {inner}\n---\n") == {"name": "x"}
+        with pytest.raises(skills.FrontmatterError, match=f"nested deeper than {depth} levels"):
+            skills.parse_frontmatter(f"---\nname: x\nk: [{inner}]\n---\n")
+
+
+# Each SKILL.md body between its fences, and the description discovery reads from it.
+_READ = {
+    "trailing-comment": ("description: Use when terse.  # a note\n", "Use when terse."),
+    "keep-block": ("description: >+\n  Use when\n  terse.\n\n", "Use when terse.\n\n"),
+    "strip-block": ("description: |-\n  Use when\n  terse.\n", "Use when\nterse."),
+    "wrapped-plain": (
+        "description: Use when the output\n  should be terse.\n",
+        "Use when the output should be terse.",
+    ),
+    "escaped-quote": ('description: "Use when \\"terse\\" helps."\n', 'Use when "terse" helps.'),
+    "binary-tag": ("description: !!binary VXNl\n", "VXNl"),
+    "list-and-map-extras": (
+        "description: Use when terse.\nallowed-tools:\n  - Bash\nmetadata: {a: [b, c]}\n",
+        "Use when terse.",
+    ),
+}
+
+# Each SKILL.md body between its fences, and the start of the warning that refuses it.
+_REFUSED = {
+    "invalid-flow": ("description: [invalid\n", "frontmatter line 4: not YAML: expected"),
+    "duplicate-key": (
+        "description: one\ndescription: two\n",
+        "frontmatter line 4: duplicate key 'description'",
+    ),
+    "alias": ("description: &d Use when.\nsummary: *d\n", "frontmatter line 3: an anchor or alias"),
+    "tab-indent": (
+        "description: Use when.\n\tsummary: x\n",
+        "frontmatter line 4: not YAML: found character '\\t'",
+    ),
+    "second-document": (
+        "description: Use when.\n--- {a: b}\n",
+        "frontmatter line 4: a second document",
+    ),
+    "list-description": ("description: [Use, when]\n", "frontmatter key 'description' is not text"),
+    "too-deep": (
+        f"description: Use when.\nk: {'[' * 8}{']' * 8}\n",
+        "frontmatter line 4: nested deeper",
+    ),
+    "over-the-cap": (
+        f"description: {'d' * 16_384}\n",
+        "the frontmatter block is 16,409 characters, over the 16,384",
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "description"), _READ.values(), ids=_READ.keys())
+def test_discovery_reads_yaml_frontmatter(
+    tmp_path: pathlib.Path, body: str, description: str
+) -> None:
+    """The line reader kept a comment, an escaped quote and `>+`, and cut a wrapped value short."""
+    _write_skill(tmp_path, "tidy", f"---\nname: tidy\n{body}---\nbody\n")
+    found, warnings = skills.discover_skills([tmp_path])
+    assert [s.description for s in found] == [description]
+    assert warnings == ()
+
+
+@pytest.mark.parametrize(("body", "reason"), _REFUSED.values(), ids=_REFUSED.keys())
+def test_discovery_refuses_what_it_cannot_read_and_says_where(
+    tmp_path: pathlib.Path, body: str, reason: str
+) -> None:
+    """The line reader loaded each of these, keeping the last duplicate and `[invalid` as text."""
+    path = _write_skill(tmp_path, "tidy", f"---\nname: tidy\n{body}---\nbody\n") / "SKILL.md"
+    found, warnings = skills.discover_skills([tmp_path])
+    assert found == ()
+    assert len(warnings) == 1
+    assert warnings[0].startswith(f"{path}: {reason}"), warnings
+
+
+def test_discovery_refuses_a_byte_order_mark_before_the_fence(tmp_path: pathlib.Path) -> None:
+    path = _write_skill(tmp_path, "tidy", "\ufeff" + PLAIN) / "SKILL.md"
+    found, warnings = skills.discover_skills([tmp_path])
+    assert found == ()
+    assert warnings == (f"{path}: no frontmatter block (file must start with ---)",)
+
+
+def test_discovery_reads_crlf_line_ends(tmp_path: pathlib.Path) -> None:
+    _write_skill(tmp_path, "tidy", PLAIN.replace("\n", "\r\n"))
+    found, warnings = skills.discover_skills([tmp_path])
+    assert [s.description for s in found] == ["Use when output should be terse."]
+    assert warnings == ()
 
 
 class TestDiscoverSkills:

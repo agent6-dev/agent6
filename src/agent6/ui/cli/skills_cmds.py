@@ -122,10 +122,13 @@ def _skill_name_from_text(text: str, source: str) -> str:
         The name, safe as one path component.
 
     Raises:
-        OperatorError: The frontmatter lacks a name or description, or the name breaks
-            the skill name syntax or length rule.
+        OperatorError: The frontmatter is refused or lacks a name or description, or the
+            name breaks the skill name syntax or length rule.
     """
-    fields, _warnings = agent6_skills.parse_frontmatter(text)
+    try:
+        fields = agent6_skills.parse_frontmatter(text)
+    except agent6_skills.FrontmatterError as exc:
+        raise errors.OperatorError(f"{source}: {exc}") from exc
     name, description = fields.get("name", ""), fields.get("description", "")
     if not name or not description:
         raise errors.OperatorError(
