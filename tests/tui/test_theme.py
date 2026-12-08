@@ -300,19 +300,21 @@ async def _select_theme(
     await pilot.pause()
 
 
-def test_picker_preview_on_select_and_esc_keeps(cfg: pathlib.Path) -> None:
+def test_picker_esc_restores_the_opening_theme(cfg: pathlib.Path) -> None:
+    settings.save_theme("grimm")
+
     async def scenario() -> None:
         app = _Host()
         async with app.run_test() as pilot:
             await pilot.pause()
-            assert app.theme == "agent6-dark"
-            app.push_screen(theme.ThemePicker())
+            assert app.theme == "grimm"
+            theme.open_theme_picker(app)
             await pilot.pause()
             await _select_theme(pilot, app.screen.query_one(forms.ChoiceField), "nord")
             assert app.theme == "nord"  # Space applies the highlighted theme live
             await pilot.press("escape")
             await pilot.pause()
-            assert app.theme == "nord"  # Esc keeps the previewed theme (no restore)
+            assert app.theme == settings.get_theme() == "grimm"
 
     asyncio.run(scenario())
 
@@ -322,7 +324,7 @@ def test_picker_enter_keeps_and_persists(cfg: pathlib.Path) -> None:
         app = _Host()
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(theme.ThemePicker())
+            theme.open_theme_picker(app)
             await pilot.pause()
             await _select_theme(pilot, app.screen.query_one(forms.ChoiceField), "dracula")
             await pilot.press("enter")  # confirm + close
@@ -338,7 +340,7 @@ def test_picker_selects_extra_builtin_and_persists(cfg: pathlib.Path) -> None:
         app = _Host()
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(theme.ThemePicker())
+            theme.open_theme_picker(app)
             await pilot.pause()
             await _select_theme(pilot, app.screen.query_one(forms.ChoiceField), "alice")
             assert app.theme == "alice"  # listed and applied live
@@ -356,7 +358,7 @@ def test_picker_backdrop_click_closes(cfg: pathlib.Path) -> None:
         app = _Host()
         async with app.run_test(size=(80, 30)) as pilot:
             await pilot.pause()
-            app.push_screen(theme.ThemePicker())
+            theme.open_theme_picker(app)
             await pilot.pause()
             assert isinstance(app.screen, theme.ThemePicker)
             await pilot.click(offset=geometry.Offset(2, 2))  # click the backdrop, outside the box

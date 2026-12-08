@@ -429,11 +429,11 @@ def setup_theme(app: textual_app.App[Any]) -> None:
 
 def open_theme_picker(app: textual_app.App[Any]) -> None:
     """Push the theme picker."""
-    app.push_screen(ThemePicker())
+    app.push_screen(ThemePicker(app.theme))
 
 
 class ThemePicker(screen.ModalScreen[None]):
-    """A live-previewing theme chooser; Enter and Esc both keep the previewed theme.
+    """A live-previewing theme chooser; Enter keeps the theme and Esc restores it.
 
     `setup_theme`'s signal hook persists the choice, so nothing here writes to disk.
     """
@@ -457,6 +457,11 @@ class ThemePicker(screen.ModalScreen[None]):
     """
     )
 
+    def __init__(self, opening_theme: str) -> None:
+        """Remember the theme to restore on cancel."""
+        super().__init__()
+        self._opening_theme = opening_theme
+
     def on_mount(self) -> None:
         """Focus the list without scrolling it, so it opens at the top."""
         self.query_one(forms.ChoiceField).focus(scroll_visible=False)
@@ -468,7 +473,7 @@ class ThemePicker(screen.ModalScreen[None]):
         Yields:
             The title, the choice list and the hint.
         """
-        current = self.app.theme
+        current = self._opening_theme
         names = sorted(self.app.available_themes)
         if current not in names:
             names.insert(0, current)
@@ -480,7 +485,7 @@ class ThemePicker(screen.ModalScreen[None]):
                 yield forms.ChoiceField(tuple(names), current, id="theme-list")
             # Two lines: the 44-wide box would wrap one mid-phrase.
             yield textual_widgets.Static(
-                text.Text("↑↓ highlight · Space select\nEsc or click outside closes", style="dim"),
+                text.Text("↑↓ highlight · Space select\nEsc or click outside cancels", style="dim"),
                 id="theme-hint",
             )
 
@@ -493,7 +498,8 @@ class ThemePicker(screen.ModalScreen[None]):
         self.dismiss(None)
 
     def action_cancel(self) -> None:
-        """Close, keeping the previewed theme."""
+        """Restore the theme in force when the picker opened."""
+        self.app.theme = self._opening_theme
         self.dismiss(None)
 
     def on_click(self, event: events.Click) -> None:
