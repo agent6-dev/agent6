@@ -24,7 +24,8 @@ import pytest
 from agent6 import kinds
 from agent6.sandbox import jail, jail_spawn
 
-_LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
+# No test here asserts a boundary (paths, network, /proc), so `none` runs every one.
+_LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial", "none"]
 # Every descriptor the command holds, found without /proc: `partial` grants a command none.
 _OPEN_FDS = (
     "import os\n"
