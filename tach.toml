@@ -143,6 +143,7 @@ depends_on = [
   "agent6.machine.dryrun",
   "agent6.machine.engine",
   "agent6.machine.graph",
+  "agent6.machine.installed",
   "agent6.machine.journal",
   "agent6.machine.schema",
   "agent6.machine.semantics",
@@ -1115,6 +1116,11 @@ depends_on = ["agent6.machine.contracts", "agent6.machine.execution", "agent6.ma
 [[modules]]
 path = "agent6.machine.live_world"
 depends_on = ["agent6.kinds", "agent6.machine.contracts", "agent6.machine.journal", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sessions.layout"]
+
+[[modules]]
+# The installed machines' folder under the data dir.
+path = "agent6.machine.installed"
+depends_on = ["agent6.name_rule", "agent6.paths"]
 
 [[modules]]
 path = "agent6.machine.dryrun"

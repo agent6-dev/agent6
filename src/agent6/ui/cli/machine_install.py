@@ -1,0 +1,446 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""`agent6 machine install`, `update` and `remove`: machines any repository runs by name.
+
+Install copies a machine bundle, the `.asm.toml` and the `scripts/` beside it, into
+`<data-dir>/machines/<name>/` with an install record, as `skills install` does for a skill.
+Nothing from the machine runs at install: install checks it and prints what it can do.
+"""
+
+from __future__ import annotations
+
+import collections
+import contextlib
+import hashlib
+import json
+import pathlib
+import shlex
+import shutil
+import stat
+import tempfile
+from collections.abc import Iterator
+from typing import Any
+
+from agent6 import budget, errors, installs, name_rule, paths
+from agent6.app.machine import bundle
+from agent6.config import layer_data
+from agent6.machine import installed, schema, semantics
+from agent6.ui.cli import common
+from agent6.viewmodel.machine import state as machine_state
+
+
+def bundle_digest(folder: pathlib.Path) -> str:
+    """Return the digest of an installed bundle: each file but the install record, by path.
+
+    Args:
+        folder: The installed machine's folder, or its staging copy.
+
+    Returns:
+        The SHA-256 of one `<file digest>  <path>` line per file, in path order.
+    """
+    lines = [
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {rel}\n"
+        for p in sorted(folder.rglob("*"), key=pathlib.PurePath.as_posix)
+        if (rel := p.relative_to(folder).as_posix()) != installs.ORIGIN_FILE
+        and p.is_file()
+        and not p.is_symlink()
+    ]
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
+def _not_plain(machine_file: pathlib.Path) -> list[pathlib.Path]:
+    """Return what the bundle holds that is not a plain file or folder.
+
+    Install copies the machine file and `scripts/` alone, so nothing else is read.
+
+    Args:
+        machine_file: The `.asm.toml`.
+
+    Returns:
+        Each symbolic link or special file, in path order.
+    """
+    scripts = machine_file.parent / "scripts"
+    entries = [machine_file]
+    if scripts.is_symlink() or scripts.exists():
+        entries.append(scripts)
+    if scripts.is_dir() and not scripts.is_symlink():
+        entries.extend(sorted(scripts.rglob("*")))
+    return [
+        p for p in entries if not (stat.S_ISREG(mode := p.lstat().st_mode) or stat.S_ISDIR(mode))
+    ]
+
+
+def _refuse_odd(machine_file: pathlib.Path, shown: pathlib.Path) -> None:
+    """Refuse a bundle that holds a link or a special file.
+
+    Args:
+        machine_file: The `.asm.toml` whose bundle is read.
+        shown: The `.asm.toml` the message names.
+
+    Raises:
+        OperatorError: The bundle holds one, or cannot be read.
+    """
+    try:
+        odd = _not_plain(machine_file)
+    except OSError as exc:
+        raise errors.OperatorError(f"could not read {shown}: {exc}") from exc
+    if odd:
+        names = ", ".join(str(shown.parent / p.relative_to(machine_file.parent)) for p in odd)
+        raise errors.OperatorError(
+            f"{shown}: a machine bundle holds plain files and folders only; refused: {names}"
+        )
+
+
+def _stage(machine_file: pathlib.Path) -> pathlib.Path:
+    """Copy one bundle to a new staging folder among the installed ones, following no link.
+
+    Args:
+        machine_file: The source `.asm.toml`.
+
+    Returns:
+        The staging folder: `machine.asm.toml` and the `scripts/` copy.
+
+    Raises:
+        OperatorError: The bundle holds a link or a special file, or the copy failed.
+    """
+    _refuse_odd(machine_file, machine_file)
+    base = installed.root()
+    paths.mkdir_for_real_user(base)
+    # A dot name fails the name rule, so a crash's leftover is never read as installed.
+    staging = pathlib.Path(tempfile.mkdtemp(prefix=".staging-", dir=base))
+    scripts = machine_file.parent / "scripts"
+    try:
+        shutil.copyfile(machine_file, staging / installed.FILE, follow_symlinks=False)
+        if scripts.is_dir():
+            shutil.copytree(scripts, staging / "scripts", symlinks=True)
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise errors.OperatorError(f"could not copy {machine_file}: {exc}") from exc
+    return staging
+
+
+def _checked(staging: pathlib.Path, source: pathlib.Path) -> schema.MachineSpec:
+    """Return the machine a staged copy declares, once it passes what install checks.
+
+    The copy is checked rather than its source, so the bytes checked are the bytes installed.
+
+    Args:
+        staging: The staged bundle.
+        source: The source `.asm.toml`, which messages name.
+
+    Returns:
+        The parsed machine.
+
+    Raises:
+        OperatorError: The copy holds a link or a special file, the machine does not load, or
+            a script it names is missing or leaves its `scripts/` folder.
+    """
+    machine_file = staging / installed.FILE
+    _refuse_odd(machine_file, source)
+    try:
+        spec = semantics.load_machine(machine_file)
+    except schema.MachineError as exc:
+        problems = exc.problems
+    else:
+        problems = bundle.validate_bundle(spec, machine_file)
+        if not problems:
+            return spec
+    lines = "".join(f"\n  - {p}" for p in problems)
+    raise errors.OperatorError(f"{source} is not a valid machine:{lines}")
+
+
+def _publish(staging: pathlib.Path, name: str, *, url: str, kind: str, source_sha: str) -> None:
+    """Write the install record into the staging folder and swap it into place.
+
+    Args:
+        staging: The staged bundle.
+        name: The machine's name.
+        url: The source, for the record.
+        kind: How the source was read: `file`, `dir` or `git`.
+        source_sha: The cloned commit, or "".
+
+    Raises:
+        OperatorError: The write or the swap failed.
+    """
+    try:
+        installs.write_origin(
+            staging, url=url, kind=kind, source_sha=source_sha, sha256=bundle_digest(staging)
+        )
+        paths.chown_to_real_user(staging)
+        installs.publish_staged(staging, installed.root() / name)
+    except OSError as exc:
+        raise errors.OperatorError(f"could not install {name}: {exc}") from exc
+
+
+def _sandbox_sets(config: dict[str, Any]) -> list[str]:
+    """Return each `sandbox` key a config table sets, with its value."""
+    if "sandbox" not in config:
+        return []
+    leaves = layer_data.flatten_leaves({"sandbox": config["sandbox"]})
+    return [f"sets {key} = {json.dumps(value, default=str)}" for key, value in leaves.items()]
+
+
+def _state_line(state: schema.StateSpec) -> str:
+    """Return a state's kind and, for a tool state, the command it runs."""
+    if isinstance(state, schema.ToolState):
+        return f"tool: {shlex.join(state.command)}"
+    if isinstance(state, schema.AgentState):
+        return f"agent, mode {state.mode}"
+    return state.kind
+
+
+def capabilities(spec: schema.MachineSpec) -> list[str]:
+    """Return what a machine can do: its states, budget, commands, variables and sandbox keys.
+
+    Args:
+        spec: The machine.
+
+    Returns:
+        A header line, then one line per state and per thing it asks for or sets.
+    """
+    cap = spec.budget.max_usd
+    spend = f" or {budget.format_usd(cap)} of spend" if cap is not None else "; no spend cap"
+    header = (
+        f"{spec.machine}: {common.plural(len(spec.states), 'state')}; stops after"
+        f" {common.plural(spec.budget.max_transitions, 'transition')}{spend}"
+    )
+    rows: list[tuple[str, str]] = []
+    for name, state in spec.states.items():
+        rows.append((name, _state_line(state)))
+        if isinstance(state, schema.ToolState) and state.pass_env:
+            rows.append(("", f"asks for {', '.join(state.pass_env)}"))
+        if isinstance(state, (schema.AgentState, schema.ToolState)):
+            rows.extend(("", line) for line in _sandbox_sets(state.config))
+    rows.extend(("[config]", line) for line in _sandbox_sets(spec.config))
+    width = max(len(name) for name, _ in rows)
+    return [header, *(f"  {name:<{width}}  {text}" for name, text in rows)]
+
+
+def _install(
+    files: list[pathlib.Path], *, url: str, kind: str, source_sha: str, force: bool
+) -> list[schema.MachineSpec]:
+    """Copy every machine a source offers to staging, check each copy, then swap each into place.
+
+    One refusal installs nothing: a bundle that does not check, two files of one name, or a
+    name installed already without `force`.
+
+    Args:
+        files: The source's machine files.
+        url: The source, for the install record.
+        kind: How the source was read: `file`, `dir` or `git`.
+        source_sha: The cloned commit, or "".
+        force: Replace an installed machine of the same name.
+
+    Returns:
+        The installed machines.
+
+    Raises:
+        OperatorError: The source offers no machine, or a refusal above.
+    """
+    if not files:
+        raise errors.OperatorError(
+            f"no machines found in {url} (expected *.asm.toml in it or in its machines/)"
+        )
+    staged: list[tuple[schema.MachineSpec, pathlib.Path]] = []
+    try:
+        for f in files:
+            staging = _stage(f)
+            staged.append((_checked(staging, f), staging))
+        by_name: dict[str, list[pathlib.Path]] = collections.defaultdict(list)
+        for f, (spec, _) in zip(files, staged, strict=True):
+            by_name[spec.machine].append(f)
+        for name, named in by_name.items():
+            if len(named) > 1:
+                raise errors.OperatorError(
+                    f"{len(named)} machine files declare {name!r}"
+                    f" ({', '.join(str(f) for f in named)}); nothing was installed"
+                )
+        if not force and (taken := [n for n in by_name if (installed.root() / n).exists()]):
+            raise errors.OperatorError(
+                f"already installed: {', '.join(sorted(taken))}; use --force to replace"
+                " (nothing was installed)"
+            )
+        for spec, staging in staged:
+            _publish(staging, spec.machine, url=url, kind=kind, source_sha=source_sha)
+    finally:
+        # A published folder was renamed away; this removes the rest.
+        for _, staging in staged:
+            shutil.rmtree(staging, ignore_errors=True)
+    return [spec for spec, _ in staged]
+
+
+def cmd_install(source: str, *, force: bool) -> int:
+    """Install the machines a file, a folder or a git repository offers.
+
+    A folder, or a clone, is read as `agent6 machine` reads a repository: the `.asm.toml` files
+    in it and in its `machines/` folder.
+
+    Args:
+        source: A `.asm.toml` file, a folder, or a git URL.
+        force: Replace an installed machine of the same name.
+
+    Returns:
+        The exit code, 0.
+
+    Raises:
+        OperatorError: The clone or a check refused; nothing was installed.
+    """
+    local = pathlib.Path(source).expanduser()
+    if local.exists():
+        url = str(local.resolve())
+        kind = "dir" if local.is_dir() else "file"
+        files = machine_state.machine_files(local) if kind == "dir" else [local]
+        specs = _install(files, url=url, kind=kind, source_sha="", force=force)
+    else:
+        with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
+            clone = pathlib.Path(tmp) / "repo"
+            sha = installs.git_clone(source, clone)
+            files = machine_state.machine_files(clone)
+            specs = _install(files, url=source, kind="git", source_sha=sha, force=force)
+        url = source
+    for spec in sorted(specs, key=lambda s: s.machine):
+        lines = capabilities(spec)
+        print(common.sgr(lines[0], "1"))
+        print("\n".join(lines[1:]))
+    names = ", ".join(sorted(s.machine for s in specs))
+    print(f"Installed {common.sgr(names, '1')} from {installs.short_source(url)}")
+    print(common.sgr("Run one in any repository with `agent6 machine run <name>`.", "2"))
+    return 0
+
+
+@contextlib.contextmanager
+def _origin_files(origin: installs.Origin) -> Iterator[tuple[list[pathlib.Path], str]]:
+    """Yield the machine files a recorded origin offers now, and the commit for a clone.
+
+    Args:
+        origin: The install record.
+
+    Yields:
+        The files, none when a local origin is gone, and the clone's commit or "".
+
+    Raises:
+        OperatorError: The clone failed.
+    """
+    if origin.kind == "git":
+        with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
+            clone = pathlib.Path(tmp) / "repo"
+            sha = installs.git_clone(origin.url, clone)
+            yield machine_state.machine_files(clone), sha
+        return
+    local = pathlib.Path(origin.url)
+    if origin.kind == "dir":
+        yield (machine_state.machine_files(local) if local.is_dir() else []), ""
+    else:
+        yield ([local] if local.is_file() else []), ""
+
+
+def _declaring(files: list[pathlib.Path], name: str) -> pathlib.Path | None:
+    """Return the first file that loads and declares the name, or None."""
+    for f in files:
+        with contextlib.suppress(schema.MachineError):
+            if semantics.load_machine(f).machine == name:
+                return f
+    return None
+
+
+def _update_one(folder: pathlib.Path) -> tuple[str, str]:
+    """Install one machine again from its recorded origin when the origin changed it.
+
+    Args:
+        folder: The installed machine's folder.
+
+    Returns:
+        `updated`, `unchanged` or `skipped`, and the note a skip carries.
+
+    Raises:
+        OperatorError: The clone or the origin's bundle refused.
+    """
+    origin = installs.read_origin(folder)
+    if origin is None or not origin.url:
+        return "skipped", "(no origin recorded)"
+    if bundle_digest(folder) != origin.sha256:
+        command = shlex.join(("agent6", "machine", "install", "--force", origin.url))
+        return "skipped", f"(edited since install; `{command}` replaces it)"
+    with _origin_files(origin) as (files, sha):
+        source = _declaring(files, folder.name)
+        if source is None:
+            return "skipped", "(gone from origin)"
+        staging = _stage(source)
+        try:
+            _checked(staging, source)
+            if bundle_digest(staging) == origin.sha256:
+                return "unchanged", ""
+            _publish(staging, folder.name, url=origin.url, kind=origin.kind, source_sha=sha)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+    return "updated", ""
+
+
+def _installed_folder(name: str) -> pathlib.Path:
+    """Return an installed machine's folder.
+
+    Args:
+        name: The machine, as typed.
+
+    Returns:
+        The folder.
+
+    Raises:
+        OperatorError: The name breaks the name rule, or no machine of that name is installed.
+    """
+    if not name_rule.is_valid(name):
+        raise errors.OperatorError(f"invalid machine name {name!r} ({schema.MACHINE_NAME_RULE})")
+    folder = installed.root() / name
+    if not folder.is_dir():
+        names = ", ".join(f.parent.name for f in installed.machine_files()) or "none"
+        raise errors.OperatorError(f"{name!r} is not installed; installed: {names}")
+    return folder
+
+
+def cmd_update(name: str) -> int:
+    """Fetch one installed machine, or every one, from its origin and print a row for each.
+
+    A copy edited since install is skipped: `install --force` replaces it.
+
+    Args:
+        name: The machine, or "" for every installed one.
+
+    Returns:
+        The exit code, 0.
+
+    Raises:
+        OperatorError: The name is invalid or not installed, or an origin refused.
+    """
+    targets = [_installed_folder(name)] if name else [f.parent for f in installed.machine_files()]
+    if not targets:
+        print("no machines installed. Install one with `agent6 machine install <source>`.")
+        return 0
+    width = max(len(folder.name) for folder in targets)
+    counts = {"updated": 0, "unchanged": 0, "skipped": 0}
+    for folder in targets:
+        try:
+            status, note = _update_one(folder)
+        except errors.OperatorError as exc:
+            raise errors.OperatorError(f"{folder.name}: {exc}") from exc
+        counts[status] += 1
+        line = f"  {folder.name:<{width}}  {f'{status}  {note}'.rstrip()}"
+        print(line if status == "updated" else common.sgr(line, "2"))
+    print(common.sgr(", ".join(f"{n} {k}" for k, n in counts.items() if n), "1"))
+    return 0
+
+
+def cmd_remove(name: str) -> int:
+    """Delete an installed machine; each instance keeps the bundle it recorded.
+
+    Args:
+        name: The machine.
+
+    Returns:
+        The exit code, 0.
+
+    Raises:
+        OperatorError: The name is invalid or not installed.
+    """
+    shutil.rmtree(_installed_folder(name))
+    print(f"removed {name}")
+    return 0

@@ -1080,6 +1080,7 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
     from agent6.ui.cli import (
         machine_check,
         machine_cmds,
+        machine_install,
         preflight_prompts,
     )
 
@@ -1127,6 +1128,11 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
             config_paths=args.config,
             budget_overrides=session_setup.BudgetOverrides.from_args(args),
         )
+    if args.machine_command == "install":
+        return machine_install.cmd_install(args.source, force=args.force)
+    by_name = {"update": machine_install.cmd_update, "remove": machine_install.cmd_remove}
+    if args.machine_command in by_name:
+        return by_name[args.machine_command](args.name)
     raise AssertionError("unreachable")  # pragma: no cover -- machine subparser is required
 
 

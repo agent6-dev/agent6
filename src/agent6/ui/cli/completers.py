@@ -16,6 +16,7 @@ from agent6.app import resume_record
 from agent6.app.review import actions as review_actions
 from agent6.config import io, layer, layer_data, layer_presets, validation, write
 from agent6.config import model as config_model
+from agent6.machine import installed
 from agent6.models import choices as models_choices
 from agent6.sessions import id, layout, process
 from agent6.ui.cli import common, config_secrets
@@ -116,6 +117,12 @@ def _complete_skills(prefix: str, **_kw: object) -> list[str]:
         for n in skills_cmds.resolved_skill_names_for_completion(pathlib.Path.cwd())
         if n.startswith(prefix)
     ]
+
+
+@_never_raises
+def _complete_installed_machines(prefix: str, **_kw: object) -> list[str]:
+    """Return the installed machine names."""
+    return [f.parent.name for f in installed.machine_files() if f.parent.name.startswith(prefix)]
 
 
 @_never_raises

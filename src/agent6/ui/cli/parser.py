@@ -69,7 +69,21 @@ _DEFAULT_VERBS: dict[str, tuple[str, frozenset[str]]] = {
     "machine": (
         "list",
         frozenset(
-            {"list", "check", "test", "graph", "run", "status", "poke", "stop", "replay", "create"}
+            {
+                "check",
+                "create",
+                "graph",
+                "install",
+                "list",
+                "poke",
+                "remove",
+                "replay",
+                "run",
+                "status",
+                "stop",
+                "test",
+                "update",
+            }
         ),
     ),
 }

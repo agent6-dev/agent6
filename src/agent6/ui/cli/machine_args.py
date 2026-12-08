@@ -169,3 +169,29 @@ def _add_machine_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Maximum draft->check->fix attempts before giving up (default: 3).",
     )
     common._add_budget_flags(machine_create)
+    machine_install = common._sub(
+        machine_sub,
+        "install",
+        help=(
+            "Install machines any repository runs by name: a .asm.toml with the scripts/ beside"
+            " it, a folder, or a git repository URL. Runs nothing; prints what each can do."
+        ),
+    )
+    machine_install.add_argument(
+        "source", help="A .asm.toml file, a folder, or a git repository URL."
+    )
+    machine_install.add_argument(
+        "--force", action="store_true", help="Replace an installed machine of the same name."
+    )
+    machine_update = common._sub(
+        machine_sub, "update", help="Fetch installed machines again from their origins."
+    )
+    machine_update_name = machine_update.add_argument(
+        "name", nargs="?", default="", help="Machine to update (default: every installed one)."
+    )
+    common.bind_completer(machine_update_name, completers._complete_installed_machines)
+    machine_remove = common._sub(
+        machine_sub, "remove", help="Delete an installed machine from the data dir."
+    )
+    machine_remove_name = machine_remove.add_argument("name", help="Installed machine name.")
+    common.bind_completer(machine_remove_name, completers._complete_installed_machines)
