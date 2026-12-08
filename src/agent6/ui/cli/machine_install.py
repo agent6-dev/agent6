@@ -281,7 +281,8 @@ def _install(
     """
     if not files:
         raise errors.OperatorError(
-            f"no machines found in {url} (expected *.asm.toml in it or in its machines/)"
+            f"no machines found in {installs.without_credential(url)}"
+            " (expected *.asm.toml in it or in its machines/)"
         )
     stagings: list[pathlib.Path] = []
     staged: list[tuple[schema.MachineSpec, pathlib.Path]] = []
@@ -344,7 +345,7 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
         with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(source, clone)
-            files = _source_files(clone, source)
+            files = _source_files(clone, installs.without_credential(source))
             specs = _install(
                 files,
                 url=source,
@@ -399,7 +400,7 @@ def _origin_files(origin: installs.Origin) -> Generator[tuple[list[pathlib.Path]
         with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(origin.url, clone)
-            yield _source_files(clone, origin.url), sha
+            yield _source_files(clone, installs.without_credential(origin.url)), sha
         return
     local = pathlib.Path(origin.url)
     if origin.kind == "dir":
@@ -460,7 +461,8 @@ def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
     if origin is None or not origin.url:
         return "skipped", "(no origin recorded)"
     if bundle_digest(folder) != origin.sha256:
-        command = shlex.join(("agent6", "machine", "install", "--force", origin.url))
+        source = installs.without_credential(origin.url)
+        command = shlex.join(("agent6", "machine", "install", "--force", source))
         return "skipped", f"(edited since install; `{command}` replaces it)"
     with _origin_files(origin) as (files, sha):
         source = _declaring(files, folder.name)

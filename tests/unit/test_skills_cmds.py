@@ -643,14 +643,16 @@ def test_enable_clears_a_state_leaf_whose_skill_is_gone(
         cli_skills_cmds._cmd_skills_enable("nonexistent", always=False, repo=False)
 
 
-def _serve_bytes(body: bytes) -> tuple[str, dict[str, str], server.ThreadingHTTPServer]:
+def _serve_bytes(
+    body: bytes, status: int = 200
+) -> tuple[str, dict[str, str], server.ThreadingHTTPServer]:
     """A loopback server answering every GET with *body*: (url, seen headers, server)."""
     seen: dict[str, str] = {}
 
     class _Handler(server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             seen.update({k.lower(): v for k, v in self.headers.items()})
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("content-type", "text/markdown")
             self.send_header("content-length", str(len(body)))
             self.end_headers()
@@ -683,6 +685,27 @@ def test_an_installed_skill_md_address_keeps_no_password(env: pathlib.Path) -> N
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+@pytest.mark.parametrize("answer", ["not found", "closed port", "git"])
+def test_a_refused_install_names_the_source_without_its_credential(
+    env: pathlib.Path, answer: str
+) -> None:
+    """A refusal naming the source printed the password typed into it; git's own line drops it."""
+    url, _seen, httpd = _serve_bytes(b"gone", status=404)
+    if answer != "not found":
+        httpd.shutdown()
+        httpd.server_close()  # the port refuses from here on
+    typed = url.replace("http://", "http://user:s3cret@")
+    if answer == "git":
+        typed = typed.replace("/SKILL.md", "/x.git")
+    try:
+        with pytest.raises(errors.OperatorError) as refused:
+            cli_skills_cmds._cmd_skills_install(typed, force=False)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert "s3cret" not in str(refused.value) and "user@" not in str(refused.value)
 
 
 def test_a_remote_skill_is_capped_while_it_arrives_not_after(

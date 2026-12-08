@@ -43,10 +43,11 @@ class Origin:
     sha256: str
 
 
-def _without_credential(url: str) -> str:
+def without_credential(url: str) -> str:
     """Return a source without its URL's password, and an http(s) URL without its user too.
 
-    A token is typed as either the user or the password of an http(s) URL.
+    A token is typed as either the user or the password of an http(s) URL. The record and
+    every line that names a source use this form; only the fetch takes the URL as typed.
     """
     netloc = parse.urlsplit(url).netloc if "://" in url else ""
     userinfo, at, host = netloc.rpartition("@")
@@ -62,7 +63,7 @@ def write_origin(
 ) -> None:
     """Write the folder's install record, stamped with the current time.
 
-    The record holds the source without a credential typed into it (`_without_credential`).
+    The record holds the source without a credential typed into it (`without_credential`).
 
     Args:
         folder: The installed folder.
@@ -73,7 +74,7 @@ def write_origin(
     """
     fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     fields = {
-        "url": _without_credential(url),
+        "url": without_credential(url),
         "kind": kind,
         "source_sha": source_sha,
         "fetched_at": fetched,
@@ -105,7 +106,7 @@ def short_source(url: str) -> str:
 
     A record written with its credential is labelled without it.
     """
-    url = _without_credential(url).removesuffix(".git")
+    url = without_credential(url).removesuffix(".git")
     for scheme in ("https://", "http://", "ssh://", "git://"):
         if url.startswith(scheme):
             url = url[len(scheme) :]
@@ -161,6 +162,6 @@ def git_clone(url: str, dest: pathlib.Path) -> str:
     except subprocess.CalledProcessError as exc:
         note = git_policy.unsupported_note()
         lead = f"{note}\n" if note else ""
-        message = f"{lead}git clone of {url} failed: {exc.stderr.strip()}"
+        message = f"{lead}git clone of {without_credential(url)} failed: {exc.stderr.strip()}"
         raise errors.OperatorError(message) from exc
     return head.stdout.strip()

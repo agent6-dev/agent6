@@ -79,6 +79,7 @@ def _fetch_url(url: str) -> str:
     Raises:
         OperatorError: The fetch was refused, failed, or the body is not UTF-8.
     """
+    shown = installs.without_credential(url)
     try:
         with httpx2.stream(
             "GET",
@@ -93,13 +94,17 @@ def _fetch_url(url: str) -> str:
                 resp, cap=_FETCH_MAX_BYTES, deadline=deadline, timeout_s=_FETCH_TIMEOUT_S
             )
     except http_body.BodyRefusedError as exc:
-        raise errors.OperatorError(f"{url}: {exc}") from exc
+        raise errors.OperatorError(f"{shown}: {exc}") from exc
+    except httpx2.HTTPStatusError as exc:
+        # httpx's own message repeats the URL as typed, its credential included.
+        status = f"HTTP {exc.response.status_code} {exc.response.reason_phrase}"
+        raise errors.OperatorError(f"could not fetch {shown}: {status}") from exc
     except httpx2.HTTPError as exc:
-        raise errors.OperatorError(f"could not fetch {url}: {exc}") from exc
+        raise errors.OperatorError(f"could not fetch {shown}: {exc}") from exc
     try:
         return body.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise errors.OperatorError(f"{url}: not UTF-8 text: {exc}") from exc
+        raise errors.OperatorError(f"{shown}: not UTF-8 text: {exc}") from exc
 
 
 def _skill_name_from_text(text: str, source: str) -> str:
@@ -212,7 +217,8 @@ def _install_skill_text(text: str, *, url: str, force: bool) -> str:
     Raises:
         OperatorError: The write failed or the name is already installed without `--force`.
     """
-    name = _skill_name_from_text(text, url)
+    shown = installs.without_credential(url)
+    name = _skill_name_from_text(text, shown)
     target = _refuse_existing(name, force=force)
     paths.mkdir_for_real_user(target.parent)
     staging = target.parent / f".staging-{name}"
@@ -225,7 +231,7 @@ def _install_skill_text(text: str, *, url: str, force: bool) -> str:
         installs.publish_staged(staging, target)
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
-        raise errors.OperatorError(f"could not install the skill from {url}: {exc}") from exc
+        raise errors.OperatorError(f"could not install the skill from {shown}: {exc}") from exc
     return name
 
 
@@ -331,7 +337,10 @@ def _install_from_git(url: str, *, force: bool) -> list[str]:
         sha = installs.git_clone(url, clone)
         dirs = _repo_skill_dirs(clone)
         if not dirs:
-            raise errors.OperatorError(f"no skills found in {url} (expected skills/*/SKILL.md)")
+            raise errors.OperatorError(
+                f"no skills found in {installs.without_credential(url)}"
+                " (expected skills/*/SKILL.md)"
+            )
         _refuse_any_existing(dirs, force=force)
         return [
             _install_skill_dir(d, url=url, kind="git", source_sha=sha, force=force) for d in dirs
@@ -363,7 +372,8 @@ def _cmd_skills_install(
         installed = _install_from_git(url, force=force)
     if not installed:
         raise errors.OperatorError(
-            f"no skills found in {url} (expected SKILL.md or skills/*/SKILL.md)"
+            f"no skills found in {installs.without_credential(url)}"
+            " (expected SKILL.md or skills/*/SKILL.md)"
         )
     skills, _ = agent6_skills.discover_skills([_installed_dir()])
     by_name = {s.name: s for s in skills}

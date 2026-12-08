@@ -141,6 +141,14 @@ def test_a_machine_s_install_record_stores_the_address_without_a_password() -> N
     assert origin is not None and origin.url == "https://example.invalid/machines.git"
 
 
+def test_a_refused_clone_names_the_source_without_its_credential(tmp_path: pathlib.Path) -> None:
+    """A refusal naming the source printed the password typed into it; git's own line drops it."""
+    typed = f"file://user:s3cret@localhost{tmp_path}/missing.git"
+    with pytest.raises(errors.OperatorError) as refused:
+        machine_install.cmd_install(typed, force=False, config_paths=())
+    assert "s3cret" not in str(refused.value)
+
+
 def _git_repo(folder: pathlib.Path) -> None:
     for argv in (
         ["git", "init", "-q", "-b", "main"],
