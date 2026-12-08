@@ -494,7 +494,9 @@ class Steering:
         state: loop_state.LoopState,
         steer_text: str,
     ) -> bool:
-        """Handle a `/parallel` steer: dispatch a valid one, answer a malformed one and continue.
+        """Handle a `/parallel` steer: dispatch a valid one, answer a refused one and continue.
+
+        A refusal reaches the model and, as steer feedback, the operator who sent it.
 
         Args:
             conversation: The run's conversation.
@@ -508,11 +510,15 @@ class Steering:
         try:
             segments = agent6_directive.parse_directive(steer_text)
         except agent6_directive.DirectiveError as exc:
-            conversation.notice(self.parallel().refused(f"nothing dispatched: {exc}").message)
-            return True
-        if segments is None:
-            return False
-        # The children run while the run goes on; the boundary after they end merges their work.
-        started = self.parallel().dispatch(conversation, turn, state, segments, source="operator")
+            started = self.parallel().refused(f"nothing dispatched: {exc}")
+        else:
+            if segments is None:
+                return False
+            # The children run while the run goes on; the boundary after they end merges their work.
+            started = self.parallel().dispatch(
+                conversation, turn, state, segments, source="operator"
+            )
         conversation.notice(started.message)
+        if not started.children:
+            self.emit(journal.SteerFeedback(text=started.message))
         return True

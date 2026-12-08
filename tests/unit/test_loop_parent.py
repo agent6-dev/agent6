@@ -783,6 +783,7 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
     _init_repo(repo)
     graph = _FakeGraph()
     spawner = _FakeGroupSpawner(repo, "run-cap", tmp_path / "wt")
+    events = _FakeEvents(tmp_path / "run-cap" / "logs.jsonl")
     provider = mock.MagicMock()
     provider.call.side_effect = _three_reads()
     wf = _build_wf(
@@ -791,16 +792,16 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
         steer_text="/parallel 2 -- a\n/parallel 2 -- b\n/parallel 2 -- c",
         child_spawner=spawner,
         graph=graph,
+        events=events,
     )
     wf.run("start")
     assert spawner.calls == []
     assert not [n for n in graph.entries.values() if n.created_by == "steering"]
     texts = _user_texts(_final_messages(provider))
-    assert any(
-        "this asks for 6 children with 0 running, over [harness.parallel].max_children = 4" in t
-        and "nothing dispatched" in t
-        for t in texts
-    )
+    refusal = "this asks for 6 children with 0 running, over [harness.parallel].max_children = 4"
+    assert any(refusal in t and "nothing dispatched" in t for t in texts)
+    # The operator who sent the steer reads the refusal in the run's journal.
+    assert [refusal in f["text"] for f in events.of("steer.feedback")] == [True]
 
 
 def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
@@ -907,16 +908,21 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
 def test_invalid_parallel_directive_dispatches_nothing_and_names_the_reason(
     tmp_path: pathlib.Path, text: str, reason: str
 ) -> None:
+    """A refused `/parallel` steer reaches the operator's journal with its reason."""
     repo = tmp_path / "repo"
     _init_repo(repo)
     spawner = _FakeGroupSpawner(repo, "run-x", tmp_path / "wt")
+    events = _FakeEvents(tmp_path / "run-x" / "logs.jsonl")
     provider = mock.MagicMock()
     provider.call.side_effect = _three_reads()
-    wf = _build_wf(repo, provider, steer_text=text, child_spawner=spawner)
+    wf = _build_wf(repo, provider, steer_text=text, child_spawner=spawner, events=events)
     wf.run("start")
     assert spawner.calls == []  # nothing dispatched
     texts = _user_texts(_final_messages(provider))
     assert any("nothing dispatched" in t and reason in t for t in texts)
+    (feedback,) = events.of("steer.feedback")
+    assert "nothing dispatched" in feedback["text"] and reason in feedback["text"]
+    assert ".;" not in feedback["text"]
 
 
 def test_dirty_tree_is_auto_committed_then_dispatched(tmp_path: pathlib.Path) -> None:

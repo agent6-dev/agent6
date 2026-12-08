@@ -479,6 +479,7 @@ A selector is an exact role name (`default`, `worker`, `planner`, `reviewer`, `h
 The spec ends at a whitespace-delimited `--` token.
 Without `--`, the whole segment is task text for one default child, even if it starts with a path, a number or a model name.
 A bare `--`, a missing task, or more children than `[harness.parallel].max_children` allows to run at once, counting the children already running, is refused with the reason.
+The run's conversation shows the operator the refusal of a `/parallel` steer, and the journal keeps it as `steer.feedback`.
 
 ```text
 /parallel src/x.py: add a test

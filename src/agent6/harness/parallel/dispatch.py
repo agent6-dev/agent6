@@ -174,7 +174,7 @@ class ParallelDispatcher:
         try:
             tasks = [segment_children(seg, state.pins, limit=self.max_children) for seg in segments]
         except directive.DirectiveError as exc:
-            return self.refused(f"bad /parallel spec: {exc}; nothing dispatched.")
+            return self.refused(f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched.")
         # The cap counts earlier dispatches' running children, before any commit, node or clone.
         asked, running = sum(len(children) for children in tasks), self.running()
         if asked + running > self.max_children:
