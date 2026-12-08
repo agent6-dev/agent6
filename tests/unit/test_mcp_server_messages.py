@@ -21,6 +21,11 @@ from agent6.tools import mcp_client, mcp_http
 _Answer = Callable[[dict[str, Any], server.BaseHTTPRequestHandler], None]
 
 
+# Request ids agent6 does not echo, then ones it answers.
+_UNANSWERED_IDS: tuple[Any, ...] = ("x" * 257, True, 1.5, None, [1], {"a": 1})
+_ANSWERED_IDS: tuple[Any, ...] = (7, "y" * 256)
+
+
 def _event(message: dict[str, Any]) -> bytes:
     return b"event: message\ndata: " + json.dumps(message).encode() + b"\n\n"
 
@@ -321,6 +326,71 @@ def test_a_stdio_answer_in_a_batch_reaches_the_call() -> None:
         mgr.close()
 
 
+def test_an_http_server_request_with_an_unechoable_id_gets_no_answer(http_server: Any) -> None:
+    """A request id that is not an integer or a string of at most 256 characters is not echoed.
+
+    Every request was answered with its id, however large, so a server chose what agent6 holds.
+    """
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        for req_id in (*_UNANSWERED_IDS, *_ANSWERED_IDS):
+            handler.wfile.write(_event({"jsonrpc": "2.0", "id": req_id, "method": "ping"}))
+        handler.wfile.write(_event(_result(request, "done")))
+
+    url, posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "done"
+    finally:
+        mgr.close()
+    assert [m["id"] for m in posted if "result" in m or "error" in m] == list(_ANSWERED_IDS)
+
+
+def test_a_stdio_server_request_with_an_unechoable_id_gets_no_answer() -> None:
+    """A stdio server's request id that is not an integer or a short string gets no answer.
+
+    Every request was answered with its id, however large, and queued for a server that need not
+    read it.
+    """
+    script = textwrap.dedent(
+        f"""
+        import json, sys
+        def send(msg):
+            print(json.dumps(msg), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg or "method" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                send({{"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}}})
+            elif msg["method"] == "tools/list":
+                tool = {{"name": "t", "inputSchema": {{"type": "object"}}}}
+                send({{"jsonrpc": "2.0", "id": msg["id"], "result": {{"tools": [tool]}}}})
+            else:
+                for req_id in {list(_UNANSWERED_IDS + _ANSWERED_IDS)!r}:
+                    send({{"jsonrpc": "2.0", "id": req_id, "method": "ping"}})
+                ids = [json.loads(sys.stdin.readline())["id"] for _ in range({len(_ANSWERED_IDS)})]
+                text = json.dumps(ids)
+                send({{"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {{"content": [{{"type": "text", "text": text}}]}}}})
+        """
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(sys.executable, "-c", script),
+        startup_timeout_s=10.0,
+        call_timeout_s=10.0,
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        text = mgr.call("mcp__s__t", {})["content"][0]["text"]
+        assert json.loads(text) == list(_ANSWERED_IDS)
+    finally:
+        mgr.close()
+
+
 def test_a_stdio_server_ping_is_answered() -> None:
     """A stdio server that pings before it answers a call gets `{}` back, as the spec requires.
 
@@ -428,6 +498,32 @@ def test_a_server_that_pings_without_reading_still_gets_its_answer_delivered() -
         result = outcome[0]
         assert isinstance(result, dict), outcome
         assert result["content"][0]["text"] == "answered"
+    finally:
+        assert _within(30.0, mgr.close), "close hung"
+
+
+def test_a_server_that_floods_requests_without_reading_leaves_the_outbox_at_its_bound() -> None:
+    """Answers wait for a server that stopped reading only up to the outbox's bound.
+
+    The reader queued an answer to every request, so a server that sent requests and never read
+    its stdin grew the agent's memory without limit.
+    """
+    answer = (
+        'send({"jsonrpc": "2.0", "id": msg["id"],'
+        ' "result": {"content": [{"type": "text", "text": "answered"}]}})'
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s", command=_pinging_server(answer), startup_timeout_s=10.0, call_timeout_s=20.0
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        outcome = _within(30.0, lambda: mgr.call("mcp__s__t", {}))
+        assert outcome, "the call hung"
+        assert isinstance(outcome[0], dict), outcome
+        # The answer follows the 5000 pings on the one reader, so every ping has been taken.
+        outbox = mgr._servers["s"]._outbox
+        assert outbox is not None
+        assert outbox.qsize() <= 64, outbox.qsize()
     finally:
         assert _within(30.0, mgr.close), "close hung"
 

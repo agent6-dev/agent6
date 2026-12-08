@@ -48,6 +48,10 @@ INTERNAL_ERROR = -32603
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024
+# A server's request is answered only under an id agent6 would hold at most this large.
+_MAX_REQUEST_ID_CHARS = 256
+# At this many messages waiting, a stdio server has stopped reading: its request is dropped.
+_MAX_QUEUED_ANSWERS = 64
 
 # A description rides in every provider request and a result floods the context, so both are
 # bounded at this trust boundary; the result cap matches fetch.MAX_BYTES.
@@ -340,15 +344,22 @@ def _write_outbox(stdin: IO[bytes], outbox: queue.SimpleQueue[dict[str, Any] | N
             return  # the process is gone; ValueError is a closed stream
 
 
-def _reply_to(request: dict[str, Any]) -> dict[str, Any]:
+def _reply_to(request: dict[str, Any]) -> dict[str, Any] | None:
     """Return agent6's response to a request a server sent: `ping` is the one it serves.
 
     Args:
-        request: The server's request.
+        request: The server's request or notification.
 
     Returns:
-        An empty result for `ping`, else a method-not-found error.
+        An empty result for `ping`, else a method-not-found error; None for a notification, and
+        for an id that is neither an integer nor a string of at most 256 characters.
     """
+    req_id = request.get("id")
+    if not (
+        (isinstance(req_id, int) and not isinstance(req_id, bool))
+        or (isinstance(req_id, str) and len(req_id) <= _MAX_REQUEST_ID_CHARS)
+    ):
+        return None  # a line may be 8 MiB, and the echo would hold that much per request
     if request.get("method") == "ping":
         return {"jsonrpc": "2.0", "id": request["id"], "result": {}}
     error = {"code": METHOD_NOT_FOUND, "message": "Method not found"}
@@ -908,8 +919,8 @@ class _MCPServer:
         Raises:
             MCPError: The answer could not be sent.
         """
-        if "id" in message:
-            self._send_one_way(_reply_to(message), timeout_s=timeout_s)
+        if (reply := _reply_to(message)) is not None:
+            self._send_one_way(reply, timeout_s=timeout_s)
 
     def _http_error(self, exc: mcp_http.MCPHttpError) -> MCPError:
         """Return a transport failure as the MCPError every caller handles, its text redacted."""
@@ -967,8 +978,9 @@ class _MCPServer:
         if "method" in msg:
             # The server's own request, whose id can collide with one of ours, or a
             # notification, which gets no answer.
-            if "id" in msg and outbox is not None:
-                outbox.put(_reply_to(msg))
+            reply = _reply_to(msg)
+            if reply is not None and outbox is not None and outbox.qsize() < _MAX_QUEUED_ANSWERS:
+                outbox.put(reply)
             return
         req_id = msg.get("id")
         if isinstance(req_id, int):
