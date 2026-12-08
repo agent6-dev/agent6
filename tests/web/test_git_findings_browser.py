@@ -286,3 +286,26 @@ def test_a_rule_separates_findings_without_framing_each_one(
     assert edges[0] == ["0px", "0px", "0px"]
     assert all(edge == ["0px", "1px", "0px"] for edge in edges[1:])
     assert not errors
+
+
+def test_a_finding_on_a_line_of_code_keeps_its_own_surface(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A finding inside a diff lost its box with the list's and read as a line of the diff."""
+    from playwright.sync_api import expect
+
+    port, revs = evidence
+    page, errors = open_page(port)
+    page.goto(
+        f"http://127.0.0.1:{port}/#/git/compare/{revs['base']}..{revs['head']}"
+        "?panel=panel&finding=head&path=new.txt&side=head"
+    )
+    card = page.locator('.git-diff .finding[data-finding="head"]')
+    expect(card).to_be_visible()
+    look = card.evaluate(
+        "e => { const s = getComputedStyle(e); return [s.borderTopWidth, s.borderLeftWidth,"
+        " s.borderLeftColor === s.borderTopColor, s.paddingLeft !== '0px',"
+        " s.backgroundColor !== 'rgba(0, 0, 0, 0)']; }"
+    )
+    assert look == ["1px", "1px", True, True, True]
+    assert not errors
