@@ -65,6 +65,14 @@ _SESSION_GIT_VERBS = frozenset({"fork", "merge", "undo"})
 _DRAFT_GIT_VIEWS = frozenset({"diff", "events"})
 
 
+def _config_invalid(action: str, exc: validation.ConfigError) -> str:
+    """Return the config page's refusal for a config that does not load, in the TUI's words."""
+    return (
+        f"Config is invalid, so it can't be {action}. Run `agent6 config fix` in a terminal"
+        f" to drop invalid entries, then try again.\n{exc}"
+    )
+
+
 def _body_limit(path: str) -> int:
     """Return the most bytes a POST to the path may carry."""
     if path == "/api/files/text":
@@ -1013,7 +1021,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self._send_json({"ok": True, **payload})
 
     def _route_config_post(self, path: str) -> None:
-        """Dispatch config leaf, entry and roster writes."""
+        """Dispatch config leaf, entry and roster writes; an invalid config answers 422."""
+        try:
+            ok, msg = self._config_write(path)
+        except validation.ConfigError as exc:
+            self._send_json({"ok": False, "error": _config_invalid("saved", exc)}, status=422)
+            return
+        self._ok_or_err(ok, {"message": msg}, msg)
+
+    def _config_write(self, path: str) -> tuple[bool, str]:
+        """Return a config write's outcome: whether it landed, and its message."""
         if path == "/api/config/entry":
             body = EntryBody.model_validate(self._read_body())
             ok, msg = actions.add_entry(
@@ -1068,7 +1085,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 ok, msg = actions.set_config(
                     self.cwd, body.key, body.value, repo=body.repo, config_paths=self.config_paths
                 )
-        self._ok_or_err(ok, {"message": msg}, msg)
+        return ok, msg
 
     def _login(self) -> None:
         """Answer a sign-in: the token for the server's secret, 403 for any other.
@@ -1342,7 +1359,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             read()
             return
         if path == "/api/config":
-            self._send_json(model.config_payload(self.cwd, self.config_paths))
+            self._send_config()
             return
         if path == "/api/config/entry_tables":
             self._send_json(
@@ -1411,6 +1428,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_draft(parts[2], parts[3] if len(parts) > 3 else "")
             return
         self._send_json({"error": f"not found: {path}"}, status=404)
+
+    def _send_config(self) -> None:
+        """Send the config page's rows; a config that does not load answers 422."""
+        try:
+            self._send_json(model.config_payload(self.cwd, self.config_paths))
+        except validation.ConfigError as exc:
+            self._send_json({"error": _config_invalid("opened", exc)}, status=422)
 
     def _send_review_panel(self, review_id: str, sub: str) -> None:
         """Send a review panel: its summary, a file's diff, or a file's text."""

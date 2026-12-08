@@ -568,6 +568,31 @@ def test_config_endpoint(server: tuple[web_server.WebServer, int]) -> None:
     assert {"value", "effective", "default", "source", "modified"} <= set(sample)
 
 
+def test_the_config_page_names_config_fix_for_a_config_that_does_not_load(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The config page's read and its save answered 500 with the bare validation error."""
+    _srv, port = server
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text("[git]\nrun_repo_drivers = 3\n", encoding="utf-8")
+    hint = (
+        "Config is invalid, so it can't be {}. Run `agent6 config fix` in a terminal"
+        " to drop invalid entries, then try again.\nConfig validation failed:"
+    )
+    status, body, _ = _get(port, "/api/config")
+    assert status == 422
+    error = json.loads(body)["error"]
+    assert error.startswith(hint.format("opened"))
+    assert "git.run_repo_drivers: Input should be a valid boolean" in error
+    status, data = _post(port, "/api/config", {"key": "git.run_repo_drivers", "value": "true"})
+    assert (status, data["ok"]) == (422, False)
+    assert str(data["error"]).startswith(hint.format("saved"))
+
+
 def test_config_endpoint_sets_typed_values_and_unsets_to_the_next_layer(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
