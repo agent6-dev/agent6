@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import budget, child_records, evidence, terminal
+from agent6 import budget, child_records, evidence, grammar, terminal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
@@ -171,7 +171,8 @@ def parallel_compared_body(event: dict[str, Any]) -> str:
     raw = event.get("ranking")
     rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
     by = str(event.get("ranked_by", "")).strip() or "?"
-    head = f"compared {parallel_group_label(event)}: {len(rows)} candidate(s), ranked by {by}"
+    count = grammar.plural(len(rows), "candidate")
+    head = f"compared {parallel_group_label(event)}: {count}, ranked by {by}"
     lines = [head]
     for rank, r in enumerate(rows, start=1):
         cost = r.get("cost_usd")

@@ -1176,7 +1176,7 @@ def test_parallel_compared_renders_the_ranking() -> None:
         ]
     )
     assert item.kind == "marker"
-    assert "compared group fan: 3 candidate(s), ranked by judge" in item.body
+    assert "compared group fan: 3 candidates, ranked by judge" in item.body
     assert "1. fan-l2  passed  $0.05" in item.body
     assert "2. fan-l1  failed  $0.07" in item.body
     assert "3. fan-l3  passed  1pt" in item.body
