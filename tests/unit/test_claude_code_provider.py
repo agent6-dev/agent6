@@ -230,6 +230,21 @@ def test_child_env_is_curated(tmp_path: pathlib.Path, monkeypatch: pytest.Monkey
         assert env[name] == value
 
 
+def test_a_line_nested_deeply_is_an_error_and_the_reader_lives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tool_use line nested 100,000 deep killed the reader thread; the round idled out."""
+    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 10.0)
+    tool_use = {"id": "t1", "name": "read_file", "input": {"path": "a"}, "deep_input": 100_000}
+    binary, _cap = _install(tmp_path, {"turns": [[_round(tool_uses=[tool_use])]]})
+    provider = _provider(binary)
+    try:
+        with pytest.raises(provider_types.ProviderError, match="claude wrote a non-JSON line"):
+            provider.call(system="s", messages=USER0, tools=TOOLS)
+    finally:
+        provider.close()
+
+
 def test_handshake_answers_mcp_initialize_first_and_advertises_tools_verbatim(
     tmp_path: pathlib.Path,
 ) -> None:

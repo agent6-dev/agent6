@@ -33,6 +33,8 @@ Scenario keys (all optional):
 - `can_use_tool`: ask `can_use_tool` before every `tools/call`; a deny is echoed
   as the CLI's own `is_error` tool_result and the `tools/call` is never sent.
 - `ping`: send an MCP `ping` request after `tools/list`.
+- a tool use's `deep_input`: its assistant line carries the input nested this many levels
+  deep, as raw JSON.
 - a tool use's `refused`: the CLI's own error text; the fake echoes it as an
   `is_error` tool_result and never sends the `tools/call`, as the CLI does
   for input it cannot parse or validate; `refused_late` sends the same echo
@@ -73,8 +75,11 @@ def _capture(obj: dict[str, Any]) -> None:
             fh.write(json.dumps(obj) + "\n")
 
 
-def _emit(obj: dict[str, Any]) -> None:
-    sys.stdout.buffer.write((json.dumps(obj) + "\n").encode())
+def _emit(obj: dict[str, Any], *, deep: int = 0) -> None:
+    line = json.dumps(obj)
+    if deep:  # `json.dumps` cannot nest this deep, so the raw text replaces a marker
+        line = line.replace('"<deep>"', "[" * deep + "]" * deep)
+    sys.stdout.buffer.write((line + "\n").encode())
     sys.stdout.buffer.flush()
 
 
@@ -222,7 +227,9 @@ class _Fake:
             }
         )
 
-    def assistant_line(self, message_id: str, block: dict[str, Any], usage: dict[str, Any]) -> None:
+    def assistant_line(
+        self, message_id: str, block: dict[str, Any], usage: dict[str, Any], *, deep: int = 0
+    ) -> None:
         _emit(
             {
                 "type": "assistant",
@@ -238,7 +245,8 @@ class _Fake:
                 "parent_tool_use_id": None,
                 "session_id": SESSION_ID,
                 "uuid": "u",
-            }
+            },
+            deep=deep,
         )
 
     def stream(self, event: dict[str, Any]) -> None:
@@ -406,7 +414,9 @@ class _Fake:
                     "delta": {"type": "input_json_delta", "partial_json": ""},
                 }
             )
-            self.assistant_line(message_id, block, start_usage)
+            deep = int(tool_use.get("deep_input", 0))
+            shown = {**block, "input": "<deep>"} if deep else block
+            self.assistant_line(message_id, shown, start_usage, deep=deep)
             self.stream({"type": "content_block_stop", "index": index})
             index += 1
             if tool_use.get("refused"):

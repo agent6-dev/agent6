@@ -21,6 +21,7 @@ from typing import Any
 
 import agent6
 from agent6 import budget as agent6_budget
+from agent6 import json_input
 from agent6.providers import claude_code_wire, provider_types, stream_lifecycle
 
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -273,7 +274,7 @@ def read_stdout(s: Session) -> None:
             s.lines.put({"type": "_agent6_error", "text": "claude wrote a line over 8 MiB"})
             continue
         try:
-            msg = json.loads(raw.decode("utf-8", errors="replace"))
+            msg = json_input.loads(raw.decode("utf-8", errors="replace"))
         except ValueError:
             s.lines.put(
                 {"type": "_agent6_error", "text": f"claude wrote a non-JSON line: {raw[:200]!r}"}
