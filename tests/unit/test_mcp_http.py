@@ -620,3 +620,22 @@ def test_a_body_holding_a_long_integer_names_the_limit() -> None:
     assert str(raised.value) == (
         "server 's' sent invalid JSON: an integer has 5000 digits; the limit is 4300"
     )
+
+
+@pytest.mark.parametrize("reply_id", [1, 2, True, None])
+def test_only_a_4xx_error_for_this_request_is_protocol_data(reply_id: object) -> None:
+    """request-metadata: keep the version error's data as well as the HTTP status."""
+    error = {"code": -32022, "message": "unsupported", "data": {"supported": ["v"]}}
+    url, _, httpd = _serve({"jsonrpc": "2.0", "id": reply_id, "error": error}, status=400)
+    try:
+        with pytest.raises(tools_mcp_http.MCPHttpError) as caught:
+            tools_mcp_http.HttpTransport(name="s", url=url).send(
+                {"jsonrpc": "2.0", "id": 1, "method": "server/discover"}, timeout_s=5
+            )
+        assert caught.value.status == 400
+        assert caught.value.rpc_error == (
+            error if type(reply_id) is int and reply_id == 1 else None
+        )
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

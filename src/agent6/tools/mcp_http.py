@@ -58,6 +58,39 @@ def _clean_session_id(value: str) -> str:
 class MCPHttpError(Exception):
     """The server could not be reached, or answered with something unusable."""
 
+    def __init__(
+        self, message: str, *, status: int | None = None, rpc_error: dict[str, Any] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.rpc_error = rpc_error
+
+
+def _response_error(body: bytes, request_id: object) -> dict[str, Any] | None:
+    """Return a 4xx body's JSON-RPC error only when it answers this request."""
+    try:
+        reply = json_input.loads(body)
+    except json.JSONDecodeError:
+        return None
+    if (
+        not isinstance(reply, dict)
+        or reply.get("jsonrpc") != "2.0"
+        or request_id is None
+        or type(reply.get("id")) is not type(request_id)
+        or reply["id"] != request_id
+        or "result" in reply
+        or "method" in reply
+    ):
+        return None
+    error = reply.get("error")
+    if (
+        isinstance(error, dict)
+        and type(error.get("code")) is int
+        and isinstance(error.get("message"), str)
+    ):
+        return error
+    return None
+
 
 class MCPSessionExpiredError(MCPHttpError):
     """A stateful server answered a request carrying this transport's session id with 404.
@@ -217,12 +250,24 @@ class HttpTransport:
                 )
                 if not 200 <= response.status_code < 300:
                     # A 3xx is no JSON-RPC answer either; the body's own words are kept, bounded.
-                    detail = http_body.gather(chunks).decode("utf-8", errors="replace").strip()
+                    body = http_body.gather(chunks)
+                    error = (
+                        _response_error(body, payload.get("id"))
+                        if 400 <= response.status_code < 500
+                        else None
+                    )
+                    detail = (
+                        error["message"]
+                        if error
+                        else body.decode("utf-8", errors="replace").strip()
+                    )
                     if len(detail) > _MAX_ERROR_DETAIL_CHARS:
                         detail = detail[:_MAX_ERROR_DETAIL_CHARS] + " …[agent6: truncated]"
                     suffix = f": {detail}" if detail else ""
                     raise MCPHttpError(
-                        f"server {self.name!r} returned HTTP {response.status_code}{suffix}"
+                        f"server {self.name!r} returned HTTP {response.status_code}{suffix}",
+                        status=response.status_code,
+                        rpc_error=error,
                     )
                 # A stateless server sends no id, so this leaves session_id "".
                 assigned = _clean_session_id(response.headers.get("mcp-session-id", ""))
