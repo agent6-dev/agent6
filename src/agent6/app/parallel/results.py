@@ -8,7 +8,7 @@ import contextlib
 import pathlib
 import threading
 
-from agent6 import child_records
+from agent6 import child_records, grammar
 from agent6.app import compare as app_compare
 from agent6.app import finalize, stamps
 from agent6.app import reporter as app_reporter
@@ -111,7 +111,9 @@ def carry_back(
     carried, known = memory.merge_decisions(child_state, origin_state)
     if carried or known:
         already = f", {known} already recorded" if known else ""
-        reporter.note(f"{label}: {carried} recorded decision(s) carried over{already}")
+        reporter.note(
+            f"{label}: {grammar.plural(carried, 'recorded decision')} carried over{already}"
+        )
     held_dir = dest / "memory-held"
     merge = memory.merge_memory(child_state, origin_state, held_dir=held_dir)
     used, read = memory.merge_use(

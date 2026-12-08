@@ -16,7 +16,7 @@ import dataclasses
 import os
 import pathlib
 
-from agent6 import errors, task_text, terminal
+from agent6 import errors, grammar, task_text, terminal
 from agent6 import paths as agent6_paths
 from agent6.app import fork, fork_worktrees, resume_record
 from agent6.app import reporter as app_reporter
@@ -450,8 +450,8 @@ def _report_rewind(
     paths = rewound.put_back
     if paths:
         reporter.note(
-            f"put {len(paths)} path(s) back to {turn}: {_shown(paths)} (HEAD and the index are"
-            " untouched)"
+            f"put {grammar.plural(len(paths), 'path')} back to {turn}: {_shown(paths)}"
+            " (HEAD and the index are untouched)"
         )
     elif not rewound.left:
         reporter.note(f"the checkout already matches {turn}")

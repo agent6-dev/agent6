@@ -15,6 +15,7 @@ import dataclasses
 import pathlib
 from collections.abc import Callable
 
+from agent6 import grammar
 from agent6.app.machine import state_configs
 from agent6.config import validation
 from agent6.machine import installed, schema, semantics
@@ -218,5 +219,5 @@ def summarize_machine_file(
             problems.extend(exc.problems)
         except (validation.ConfigError, detect.IsolationUnavailableError) as exc:
             problems.append(str(exc))
-    verdict = "valid" if not problems else f"{len(problems)} issue(s)"
+    verdict = "valid" if not problems else grammar.plural(len(problems), "issue")
     return MachineFileSummary(spec.machine, str(len(spec.states)), verdict)

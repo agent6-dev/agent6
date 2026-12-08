@@ -2440,6 +2440,7 @@ def test_carry_back_names_the_kept_dir_only_when_it_holds_something(
     memory.add(origin_state, "d-fact", "D first.")
     child_state = tmp_path / "child-state"
     memory.seed_store(origin_state, child_state)
+    memory.record_decision(child_state, question="Which file?", answer="a.txt", session="child")
     memory.remove(child_state, "d-fact")
     (memory.memory_dir(origin_state) / "d-fact.md").write_text("D per the origin.\n")
     dest = tmp_path / "dest"
@@ -2447,6 +2448,7 @@ def test_carry_back_names_the_kept_dir_only_when_it_holds_something(
         child_state, origin_state, dest, label="attempt 2", reporter=reporter.STDIO_REPORTER
     )
     err = capsys.readouterr().err
+    assert "attempt 2: 1 recorded decision carried over" in err
     assert "attempt 2: memory held back (changed here too, or the name is taken): d-fact" in err
     assert "kept at" not in err and not (dest / "memory-held").exists()
 

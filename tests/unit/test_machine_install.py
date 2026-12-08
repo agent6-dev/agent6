@@ -524,7 +524,7 @@ def test_a_machine_whose_config_a_start_refuses_lists_with_an_issue(
     label = _refused_overlay(_bundle(_repo(tmp_path, monkeypatch)), where)
     assert entry.main(["machine"]) == 0
     (row,) = [line for line in capsys.readouterr().out.splitlines() if " say " in line]
-    assert row.split()[3:6] == ["say", "1", "issue(s)"]
+    assert row.split()[3:6] == ["say", "1", "issue"]
     assert entry.main(["machine", "check", "say"]) == 1
     out = capsys.readouterr()
     assert f"{label}: Config validation failed" in out.out + out.err
@@ -537,7 +537,7 @@ def test_a_machine_wider_than_the_operators_config_lists_with_an_issue(
     _bundle(_repo(tmp_path, monkeypatch))
     assert entry.main(["machine"]) == 0
     (row,) = [line for line in capsys.readouterr().out.splitlines() if " say " in line]
-    assert row.split()[3:6] == ["say", "1", "issue(s)"]
+    assert row.split()[3:6] == ["say", "1", "issue"]
     assert entry.main(["machine", "check", "say"]) == 1
     out = capsys.readouterr()
     assert "[states.speak.config] sets sandbox.network" in out.out + out.err
@@ -568,7 +568,7 @@ def test_listing_reads_the_operator_config_once(
 
     operator.write_text("not TOML\n", encoding="utf-8")
     rows = listing.join_machine_rows(repo, [], (operator,))
-    assert [r.spec for r in rows] == ["1 issue(s)"] * 3
+    assert [r.spec for r in rows] == ["1 issue"] * 3
     assert reads == 2
 
 

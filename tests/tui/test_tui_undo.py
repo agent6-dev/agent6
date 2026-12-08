@@ -118,7 +118,7 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
         forked_under.append(config_paths)
         rep = _k["reporter"]
         assert isinstance(rep, reporter.Reporter)
-        rep.note("put 2 path(s) back to turn 1 (abc123): a.txt (HEAD and the index are untouched)")
+        rep.note("put 2 paths back to turn 1 (abc123): a.txt (HEAD and the index are untouched)")
         return ("fork-child-BBBBBB", "the message taken back")
 
     monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
@@ -144,7 +144,7 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
             assert forked_under == [(tmp_path / "custom.toml",)]
             # The rewind notice reaches the screen, as it reaches a `run -i` terminal.
             shown = [n.message for n in app._notifications]
-            assert any("put 2 path(s) back to turn 1" in m for m in shown), shown
+            assert any("put 2 paths back to turn 1" in m for m in shown), shown
             app.submit_instruction("the message, edited")
             await app.workers.wait_for_complete()
             assert spawned == [("fork-child-BBBBBB", "the message, edited")]

@@ -619,7 +619,7 @@ def test_machine_check_and_list_report_the_refusal_a_run_gives_under_container_i
     summary = machine_bundle.summarize_machine_file(
         mfile, repo, (explicit,), detect.probed_environment()
     )
-    assert summary.spec == "1 issue(s)"
+    assert summary.spec == "1 issue"
 
 
 def test_machine_create_refuses_under_container_isolation(

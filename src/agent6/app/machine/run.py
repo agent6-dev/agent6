@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 
 import pydantic
 
-from agent6 import budget, errors, kinds, pack, paths
+from agent6 import budget, errors, grammar, kinds, pack, paths
 from agent6.app import confine, preflight, worktree_setup, worktrees
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
@@ -512,10 +512,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         code = _archive_for_restart(root, cwd, spec.machine, reporter)
         if code is not None:
             return code
-    if any(
+    asking_states = sum(
         state.mode == "run" and configs.states[name].config.sandbox.run_commands == "ask"
         for name, state in agent_states.items()
-    ):
+    )
+    if asking_states:
         # An unattended machine auto-denies every run_command under 'ask'.
         always = (
             f'set sandbox.run_commands = "allow" in {config_paths[-1]}'
@@ -523,7 +524,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             else "set `agent6 config set --repo sandbox.run_commands allow`"
         )
         reporter.note(
-            "this machine has mode='run' agent state(s) and"
+            f"this machine has {grammar.plural(asking_states, "mode='run' agent state")} and"
             " sandbox.run_commands='ask'; an unattended machine auto-denies"
             f" run_command. Approve for this invocation with --auto-approve, or {always}"
             " to always allow. Edits and the auto-commit need no approval; verify shares"

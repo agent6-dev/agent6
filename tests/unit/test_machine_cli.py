@@ -1763,6 +1763,7 @@ def test_run_warns_on_mode_run_states_under_ask_policy(
     code = entry.main(["machine", "run", str(f)])
     err = capsys.readouterr().err
     assert code == 2  # no worker configured: refused right after the note
+    assert "this machine has 1 mode='run' agent state and" in err
     assert "auto-denies" in err and "--auto-approve" in err
 
 

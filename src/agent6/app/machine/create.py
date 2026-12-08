@@ -16,7 +16,7 @@ import shutil
 import uuid
 from collections.abc import Callable
 
-from agent6 import errors, kinds, path_safety, paths, portable
+from agent6 import errors, grammar, kinds, path_safety, paths, portable
 from agent6.app import confine, preflight, worktrees
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent, bundle
@@ -268,7 +268,7 @@ def publish_draft(
     # The default path clobbers nothing, scripts included; `-o` replaces existing targets.
     if draft.output is None and existing:
         draft.stop("output_collision")
-        reporter.err("REFUSING to overwrite existing file(s):")
+        reporter.err(f"REFUSING to overwrite {grammar.plural(len(existing), 'existing file')}:")
         for clash in existing:
             reporter.err(f"  {clash}")
         reporter.err(f"The validated bundle is in {workspace}; it is also on stdout.")
@@ -294,7 +294,7 @@ def publish_draft(
             reporter.err(f"  - {problem}")
         return 1
     draft.stop("machine_created", verification="passed")
-    scripts_note = f" + {len(valid.scripts)} script(s)" if valid.scripts else ""
+    scripts_note = f" + {grammar.plural(len(valid.scripts), 'script')}" if valid.scripts else ""
     replaced_note = (
         f"; replaced {', '.join(repr(str(path)) for path in existing)}" if existing else ""
     )

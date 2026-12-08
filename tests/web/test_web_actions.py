@@ -1018,7 +1018,7 @@ def test_undo_hands_the_page_the_rewind_notice(
         _config: object, _sid: str, *, cwd: pathlib.Path, reporter: reporter.Reporter
     ) -> tuple[str, str]:
         reporter.note(
-            "put 1 path(s) back to turn 1 (abc123): a.txt (HEAD and the index are untouched)"
+            "put 1 path back to turn 1 (abc123): a.txt (HEAD and the index are untouched)"
         )
         return "fork-BBBB22", "again"
 
@@ -1026,4 +1026,4 @@ def test_undo_hands_the_page_the_rewind_notice(
     payload, err = actions.undo_session(tmp_path, "done-AAAA11", (tmp_path / "custom.toml",))
     assert err == "" and payload is not None
     assert payload["new_session_id"] == "fork-BBBB22" and payload["undone_text"] == "again"
-    assert payload["notice"].startswith("put 1 path(s) back to turn 1")
+    assert payload["notice"].startswith("put 1 path back to turn 1")

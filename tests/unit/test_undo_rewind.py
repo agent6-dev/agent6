@@ -278,7 +278,7 @@ def test_undo_puts_back_only_the_paths_the_run_changed(
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("run-AAAA11"))
     assert tip is not None and _git(repo, "show", f"{tip}:a.txt") == "three\noperator note"
     text = "\n".join(said)
-    assert "put 2 path(s) back" in text and "): gen.txt, more.txt (HEAD" in text
+    assert "put 2 paths back" in text and "): gen.txt, more.txt (HEAD" in text
     assert "left as yours: a.txt, same.txt" in text
 
 

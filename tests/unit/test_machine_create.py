@@ -367,7 +367,7 @@ def test_create_keeps_one_plan_point_ledger_across_attempts(
     argv = ["machine", "create", "--max-plan-points", "30", "--max-attempts", "3", "Greet the user"]
     assert entry.main(argv) == 1
     err = capsys.readouterr().err
-    assert "max_plan_points (30) exhausted after 2 attempt(s) (40 plan points)" in err
+    assert "max_plan_points (30) exhausted after 2 attempts (40 plan points)" in err
     assert "40 plan points (in=" in err
 
 
@@ -758,7 +758,7 @@ def test_create_refuses_to_overwrite_default_path(
     out = capsys.readouterr()
     # untouched
     assert existing.read_text(encoding="utf-8") == "# do not clobber\n"
-    assert "REFUSING to overwrite" in out.err
+    assert "REFUSING to overwrite 1 existing file:" in out.err
     # validated draft dumped to stdout
     assert out.out.startswith('machine = "greeter"')
 
@@ -944,7 +944,7 @@ def test_create_never_valid_exits_1(
     code = entry.main(["machine", "create", "Greet the user", "--max-attempts", "2"])
     assert code == 1
     out = capsys.readouterr()
-    assert "no valid machine after 2 attempt(s)" in out.err
+    assert "no valid machine after 2 attempts" in out.err
     assert "Last diagnostics:" in out.err
     # the failed draft stays whole in the workspace, which the failure names
     assert "The last draft is in " in out.err
@@ -1184,8 +1184,8 @@ def test_create_attempts_share_one_budget_ledger(
     assert code == 1  # no valid draft, and no third full-budget attempt
     assert caps == [10.0, 4.0]
     err = capsys.readouterr().err
-    assert "exhausted" in err
-    assert "no valid machine after 2 attempt(s)" in err
+    assert "exhausted after 2 attempts (spent " in err
+    assert "no valid machine after 2 attempts" in err
     logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
     events = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
     end = next(e for e in events if e["type"] == "session.stop")
@@ -1215,7 +1215,7 @@ def test_create_writes_script_bundle(
     # The gate may rewrite the scripts (ruff --fix), so content is compared.
     written = script.read_text(encoding="utf-8")
     assert written.startswith("import json") and "print(json.dumps({}))" in written
-    assert "1 script(s)" in out.err
+    assert " + 1 script." in out.err
 
 
 def test_create_refuses_to_overwrite_existing_script(
@@ -1239,7 +1239,7 @@ def test_create_refuses_to_overwrite_existing_script(
     code = entry.main(["machine", "create", "Run a script"])
     assert code == 2  # a refusal
     out = capsys.readouterr()
-    assert "REFUSING to overwrite" in out.err
+    assert "REFUSING to overwrite 1 existing file:" in out.err
     assert "scripts/run.py" in out.err  # the clashing path is named
     assert (tmp_path / "scripts" / "run.py").read_text(encoding="utf-8") == sentinel
     assert not (tmp_path / "scripted.asm.toml").exists()  # no half-written bundle
@@ -1827,7 +1827,7 @@ def test_an_operator_stop_ends_create_instead_of_retrying(
     monkeypatch.setattr(agent, "build_machine_agent_runner", fake_build)
     assert entry.main(["machine", "create", "Greet the user", "--max-attempts", "3"]) == 1
     assert attempts == 1
-    assert "no valid machine after 1 attempt(s)" in capsys.readouterr().err
+    assert "no valid machine after 1 attempt." in capsys.readouterr().err
 
 
 def test_create_under_a_zero_dollar_cap_still_runs_its_first_attempt(

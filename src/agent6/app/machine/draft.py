@@ -8,7 +8,7 @@ import dataclasses
 import pathlib
 from collections.abc import Callable
 
-from agent6 import budget, kinds, path_safety
+from agent6 import budget, grammar, kinds, path_safety
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import check, scriptcheck
 from agent6.config import model as config_model
@@ -245,14 +245,15 @@ def try_draft(
         if spend.usd > 0 and create_cap is not None and spend.usd >= create_cap:
             reporter.err(
                 f"machine create: budget max_usd (${create_cap}) exhausted after"
-                f" {draft.attempt} attempt(s)"
+                f" {grammar.plural(draft.attempt, 'attempt')}"
                 f" (spent {budget.format_usd(spend.usd, partial=spend.partial)}); stopping."
             )
             break
         if spend.plan > 0 and plan_cap is not None and spend.plan >= plan_cap:
             reporter.err(
                 f"machine create: budget max_plan_points ({plan_cap:g}) exhausted after"
-                f" {draft.attempt} attempt(s) ({spend.plan:g} plan points); stopping."
+                f" {grammar.plural(draft.attempt, 'attempt')}"
+                f" ({spend.plan:g} plan points); stopping."
             )
             break
         draft.attempt = next_attempt
@@ -293,7 +294,7 @@ def try_draft(
     draft.report_spend()
     if valid is None:
         draft.stop("no_valid_machine")
-        reporter.err(f"FAILED: no valid machine after {draft.attempt} attempt(s).")
+        reporter.err(f"FAILED: no valid machine after {grammar.plural(draft.attempt, 'attempt')}.")
         if diagnostics:
             reporter.err("Last diagnostics:")
             for problem in diagnostics:
