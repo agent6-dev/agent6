@@ -294,6 +294,7 @@ v2 rules agent6 does not meet:
 `agent6 mcp serve` speaks MCP over stdio, so another agent (an editor's own, or a second agent6 with `[mcp.servers]`) can use agent6's jail and run state.
 The cwd's config decides everything: the sandbox the commands run in, and which tools exist at all.
 At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
+Under `container`, serve from [agent6 inside the container](cli.md#agent6-inside-the-container).
 
 At revision `2026-07-28`, a client can send `server/discover`, `tools/list` or `tools/call` without a handshake.
 Each request needs `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`.

@@ -49,7 +49,9 @@ File tools, credentials and session records stay on the host; the start block sh
 The receipt names the environment each check ran in and whether the container was left running; `container.stop` runs only for a container the run started, after every attached run ended.
 Children, reviewers, forks and `--worktree` runs get their worktrees under `container.worktree_base_dir` (`.agent6/worktrees` in the project), which the container mounts; agent6 keeps that directory out of git through `.git/info/exclude`.
 With `git.worktree.kind = "linked"`, a fork or a `--worktree` run refuses when the container mounts the workspace at another path than the host's, because a linked worktree names its repository by the host path; a clone, the default, runs at any path.
-`agent6 exec`, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create` refuse under container isolation (for a shell, use the runtime's own exec).
+`agent6 exec`, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create` refuse under container isolation, and a run refuses a spawned MCP server without `unconfined = true`.
+For a shell, use the runtime's own exec.
+For the others, [install agent6 inside the container](#agent6-inside-the-container).
 `agent6 machine check`, `agent6 machine test` and `agent6 machine list` report the refusal a machine run gives.
 
 ```toml
@@ -59,6 +61,32 @@ isolation = "container"
 [container]
 runtime = ["sudo", "-n", "docker"]
 ```
+
+### agent6 inside the container
+
+agent6 installed in the container runs there, in its own jail, what container isolation refuses: a run with spawned MCP servers, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create`.
+Install it as on a Linux host ([Installation](installation.md)).
+`uv tool install --python 3.13` fetches Python 3.13 when the image lacks it.
+Its config, sessions and provider key are the container's: a run there refuses until the variable its `api_key_env` names is set inside, for example with `podman exec -e NAME=value`.
+
+The level depends on what the container allows (measured with rootless Podman 5.7.0):
+
+- default options: `sandbox.isolation = "partial"` works.
+  `auto` resolves to `full`, where a run and `agent6 mcp serve` fail at start because the jail cannot mount its own `/proc` ([known limitations](security.md#known-limitations)).
+- `--security-opt 'unmask=/proc/*'`: `full` works.
+
+For Docker and rootful Podman, see the [measured levels](security.md#effective-controls).
+`agent6 check sandbox` inside the container names the level and fails its `jail_proc` probe when the jail has no `/proc`.
+
+An MCP client starts the server through the runtime's exec, in the workspace's path inside the container:
+
+```sh
+podman exec -i -w /workspaces/proj <container> agent6 mcp serve
+```
+
+`sandbox.run_commands = "allow"` in the container's config publishes its command tools ([As an MCP server](acp.md#as-an-mcp-server)).
+A machine starts the same way: `podman exec -w /workspaces/proj <container> agent6 machine run <name>`.
+`docker exec` takes the same `-i`, `-w` and `-e` flags.
 
 ### Go build cache
 

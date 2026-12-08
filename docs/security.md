@@ -188,11 +188,11 @@ That failure does not necessarily mean user namespaces are blocked.
 Config, flag, and env var are operator-only; the model reaches neither argv nor env.
 
 Inside a container the same probes decide the level.
-Measured 2026-10-27 on an Ubuntu 26.04 host in `mcr.microsoft.com/devcontainers/base:ubuntu`, `sandbox.isolation = "auto"` resolves to:
+On an Ubuntu 26.04 host in `mcr.microsoft.com/devcontainers/base:ubuntu`, `sandbox.isolation = "auto"` resolves to:
 
-- `partial` under Docker 29.1.3, and `full` with both `--security-opt seccomp=unconfined` and `--security-opt apparmor=unconfined`
-- `full` under rootless Podman 5.7.0
-- `partial` under rootful Podman 5.7.0, and `full` with `--security-opt apparmor=unconfined`
+- `partial` under Docker 29.1.3, and `full` with both `--security-opt seccomp=unconfined` and `--security-opt apparmor=unconfined` (measured 2026-10-27)
+- `full` under rootless Podman 5.7.0, where a run and `agent6 mcp serve` need `--security-opt 'unmask=/proc/*'` to start (measured 2026-12-07, [known limitations](#known-limitations))
+- `partial` under rootful Podman 5.7.0, and `full` with `--security-opt apparmor=unconfined` (measured 2026-10-27)
 
 On Ubuntu (`kernel.apparmor_restrict_unprivileged_userns = 1`), `full` under Docker or rootful Podman also needs `agent6 system apparmor install` on the host or that sysctl at 0; rootless Podman does not.
 Each `--security-opt` flag on this page turns off a protection of the container itself (its seccomp filter, AppArmor profile or `/proc` masks) for every process in it.
@@ -1091,6 +1091,8 @@ There is no launcher transfer, model-command execution, mount creation, containe
 
 ### Container transport boundary
 
+Under `container`, what runs for the model runs inside the container, what agent6 cannot start there refuses and names the ways out, and agent6's own git, with its copy out of a child's clone, stays on the host.
+
 **Host jail bypass is deliberate.** `sandbox.isolation = "container"` runs every command inside the selected container, where `container.prepare` launches the existing Rust `none` branch, not the host jail; the operator chooses it by name, and the start block says so.
 The runtime and container configuration are the command boundary: agent6 adds no namespaces, Landlock rules, seccomp filters, mounts or `/dev` nodes there.
 The launcher still enforces per-command memory limits, owns job handles, captures output and cleans up its descendants.
@@ -1251,8 +1253,11 @@ The structural defenses above confine a model that follows an injection.
 - A budget cap bounds the next call, not the bill: provider metering can report an overshoot after a call, and the budget a run's children share promises no exact upstream monetary cutoff.
 
 - seccomp is required; kernels that block it from unprivileged callers make the jail fail closed.
-- Under `full` `sandbox.isolation` in a Docker or Podman container, the jail's `/proc` is empty and `ps` fails.
-  Docker's `--security-opt systempaths=unconfined` or Podman's `--security-opt unmask=ALL` lets the jail mount its own `/proc`.
+- Under `full` `sandbox.isolation`, the jail cannot mount its own `/proc` in a container that masks `/proc` paths, as Docker and Podman do by default.
+  `agent6 check sandbox` then fails its `jail_proc` probe.
+  A run and `agent6 mcp serve` fail at start: their jail session reads `/proc/thread-self/children`.
+  A machine's `tool` state runs, with an empty `/proc` where `ps` fails.
+  Docker's `--security-opt systempaths=unconfined` or Podman's `--security-opt 'unmask=/proc/*'` lets the jail mount its own `/proc`.
   Under Podman's default seccomp profile, jailed commands also see the container's hostname.
 - In a devcontainer the XDG state base is ephemeral (lost on rebuild): mount a volume at the state dir or point `XDG_STATE_HOME` at one
 - agent6 installed inside the project it works on (pip into the project's own venv) puts the running agent's code in the jail's writable workspace
