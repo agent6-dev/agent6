@@ -102,6 +102,7 @@ def apply_spawned_away_default(session_dir: pathlib.Path, scopes: tuple[str, ...
     Without it a spawned run with no terminal waits on every approval for a viewer; `deny`
     answers them. An away mode on the session dir is the operator's own detach answer and wins:
     overwriting a chosen 'deny' with 'wait' would block the run on an approval nobody answers.
+    A standing answer is the operator's own too: `approve` grants only a scope that holds none.
 
     Args:
         session_dir: The session dir.
@@ -113,7 +114,8 @@ def apply_spawned_away_default(session_dir: pathlib.Path, scopes: tuple[str, ...
     if away == "approve":
         # approve is never stored in away.mode (deny|wait): it is an allow marker per scope.
         for scope in scopes:
-            ipc.set_session_allow(session_dir, scope)
+            if not ipc.standing_answer(session_dir, scope):
+                ipc.set_session_allow(session_dir, scope)
     elif away in ipc.AWAY_MODES:
         ipc.set_away_mode(session_dir, away)
 

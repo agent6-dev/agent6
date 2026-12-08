@@ -18,6 +18,7 @@ from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sessions import ipc, journal
 from agent6.tools import dispatch, fetch, operator_prompts, tool_errors
+from agent6.ui.cli import interact
 
 _DENY_ALL_TEXT = 'not approved: the operator answered "deny all" for commands this session'
 
@@ -69,10 +70,21 @@ def test_the_last_answer_for_a_scope_replaces_the_other(tmp_path: pathlib.Path) 
     assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.deny.command"]
 
 
-def _deny_then_approve(session: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _deny_then_approve_all_on_detach(
+    session: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    monkeypatch.setattr(interact.portable, "has_controlling_tty", lambda: True)
+    monkeypatch.setattr(interact.steer_tty, "tty_prompt", lambda *_a, **_k: "a")
+    interact.prompt_detach_away_mode(session, frontend.approval_scopes(config_model.Config()))
+
+
+def _deny_then_a_start_under_approve(
+    session: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
-    frontend.apply_spawned_away_default(session, frontend.approval_scopes(config_model.Config()))
+    frontend.settle_away_mode(session, config_model.Config(), can_ask=False)
 
 
 def _approve_then_deny(session: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,7 +101,12 @@ def _torn_pair(session: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(
     ("setup", "allowed"),
-    [(_deny_then_approve, True), (_approve_then_deny, False), (_torn_pair, False)],
+    [
+        (_deny_then_approve_all_on_detach, True),
+        (_deny_then_a_start_under_approve, False),
+        (_approve_then_deny, False),
+        (_torn_pair, False),
+    ],
 )
 def test_the_gate_the_policy_and_the_relay_agree_on_a_commands_markers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, setup: Any, allowed: bool
@@ -278,3 +295,25 @@ def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) ->
     holder.join(5)
     asking.join(5)
     assert [answer.approved for answer in while_held] == [True]
+
+
+@pytest.mark.parametrize("denied", [ipc.COMMAND_SCOPE, "mcp.notes"])
+def test_a_start_under_approve_keeps_a_scopes_deny_all(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, denied: str
+) -> None:
+    """A launcher's `AGENT6_DETACHED_AWAY=approve` replaced the operator's "deny all"."""
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"notes": {"command": ["true"]}}}}
+    )
+    ipc.record_answer(tmp_path, "session-deny", denied, ipc.SCOPE_ANSWERS)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
+    after_one = sorted(p.name for p in ipc.approvals_path(tmp_path).iterdir())
+    frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
+    after_two = sorted(p.name for p in ipc.approvals_path(tmp_path).iterdir())
+    answers = {
+        scope: ipc.standing_answer(tmp_path, scope) for scope in frontend.approval_scopes(cfg)
+    }
+    granted = {scope: "session" for scope in answers if scope != denied}
+    assert answers == {**granted, denied: "session-deny"}
+    assert after_two == after_one
