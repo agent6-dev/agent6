@@ -294,6 +294,7 @@ Five tools, of which a default config publishes two:
 | `apply_patch_in_sandbox` (a patch, then the gate) | either of the two above |
 
 `run_commands = "ask"` withholds the command tools: the MCP boundary has no operator to prompt.
+A call to an unknown or withheld tool gets JSON-RPC error `-32602` (invalid params), which names the reason.
 
 ```jsonc
 // Zed: settings.json -- agent6's jail as another agent's tool surface

@@ -190,8 +190,12 @@ def test_unknown_method_returns_rpc_error(tmp_path: pathlib.Path) -> None:
     assert "nonsense" in resps[0]["error"]["message"]
 
 
-def test_unknown_tool_returns_rpc_error(tmp_path: pathlib.Path) -> None:
-    server = _server(tmp_path)
+def test_an_unknown_or_withdrawn_tool_is_invalid_params(tmp_path: pathlib.Path) -> None:
+    """An unknown tool is -32602 (invalid params), as the spec's tools page shows.
+
+    It was -32601, the code for an unknown method, and `tools/call` is a method this server has.
+    """
+    server = _server(tmp_path)  # the fixture's "deny" withdraws the command tools
     resps = _roundtrip(
         server,
         [
@@ -199,11 +203,45 @@ def test_unknown_tool_returns_rpc_error(tmp_path: pathlib.Path) -> None:
                 "jsonrpc": "2.0",
                 "id": 4,
                 "method": "tools/call",
-                "params": {"name": "no_such_tool", "arguments": {}},
+                "params": {"name": name, "arguments": {}},
             }
+            for name in ("no_such_tool", "run_in_sandbox")
         ],
     )
-    assert resps[0]["error"]["code"] == -32601
+    assert [r["error"]["code"] for r in resps] == [-32602, -32602]
+
+
+def test_ping_gets_an_empty_result(tmp_path: pathlib.Path) -> None:
+    """The spec requires the receiver of a `ping` to answer with an empty result.
+
+    `ping` was an unknown method (-32601).
+    """
+    resps = _roundtrip(_server(tmp_path), [{"jsonrpc": "2.0", "id": "p1", "method": "ping"}])
+    assert resps == [{"jsonrpc": "2.0", "id": "p1", "result": {}}]
+
+
+def test_a_message_that_is_no_request_answers_invalid_request(tmp_path: pathlib.Path) -> None:
+    """A batch, or an object whose method is not a string, answers -32600 (invalid request).
+
+    Both were dropped without an answer, leaving the client waiting on its request; a response
+    sent to this server still gets nothing, as JSON-RPC requires.
+    """
+    server = _server(tmp_path)
+    server._stdin = io.BytesIO(
+        b'[{"jsonrpc":"2.0","id":1,"method":"ping"}]\n'
+        b'{"jsonrpc":"2.0","id":2,"method":7}\n'
+        b'{"jsonrpc":"2.0","id":3,"result":{}}\n'
+        b'{"jsonrpc":"2.0","id":4,"method":"ping"}\n'
+    )
+    server._stdout = io.BytesIO()
+    server.serve()
+    server._stdout.seek(0)
+    replies = [json.loads(line) for line in server._stdout.readlines()]
+    assert [(r["id"], r.get("error", {}).get("code")) for r in replies] == [
+        (None, -32600),
+        (2, -32600),
+        (4, None),
+    ]
 
 
 def test_notifications_produce_no_response(tmp_path: pathlib.Path) -> None:

@@ -36,6 +36,7 @@ from agent6.tools import dispatch, mcp_client, tool_errors
 from agent6.viewmodel import listing
 
 _SERVER_NAME = "agent6"
+_INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid request"}
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 
 
@@ -222,9 +223,9 @@ class MCPServer:
                     msg = json.loads(line)
                 except json.JSONDecodeError:
                     # JSON-RPC answers an unparseable request with a parse error under a null id.
-                    self._reply(None, error={"code": -32700, "message": "parse error"})
-                    continue
-                if not isinstance(msg, dict):
+                    self._reply(
+                        None, error={"code": mcp_client.PARSE_ERROR, "message": "parse error"}
+                    )
                     continue
                 self._handle(msg)
         finally:
@@ -318,13 +319,23 @@ class MCPServer:
             ),
         ]
 
-    def _handle(self, msg: dict[str, Any]) -> None:
-        """Answer one request; a notification, which has no id, gets nothing."""
+    def _handle(self, msg: Any) -> None:
+        """Answer one request; a notification, which has no id, or a response gets nothing.
+
+        Anything else is an invalid request, answered under its id when it has one.
+        """
+        if not isinstance(msg, dict):
+            # A JSON-RPC batch too: this server takes one message per line.
+            self._reply(None, error=_INVALID_REQUEST)
+            return
         method = msg.get("method")
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
+        if method is None and ("result" in msg or "error" in msg):
+            return  # a response: this server sends no requests
         if not isinstance(method, str):
+            self._reply(req_id, error=_INVALID_REQUEST)
             return
         if req_id is None:
             return
@@ -360,6 +371,8 @@ class MCPServer:
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": _SERVER_NAME, "version": __version__},
             }
+        if method == "ping":
+            return {}
         if method == "tools/list":
             return {
                 "tools": [
@@ -373,7 +386,7 @@ class MCPServer:
             }
         if method == "tools/call":
             return self._call_tool(params)
-        raise _RpcError(-32601, f"unknown method: {method!r}")
+        raise _RpcError(mcp_client.METHOD_NOT_FOUND, f"unknown method: {method!r}")
 
     def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         """Run one tool call.
@@ -399,21 +412,21 @@ class MCPServer:
                     else "the operator disabled commands"
                 )
                 raise _RpcError(
-                    -32601,
+                    mcp_client.INVALID_PARAMS,
                     f"{name} is withdrawn: [sandbox].run_commands = {mode!r} ({detail})",
                 )
             if isinstance(name, str) and name in _GATE_TOOLS and self._gate_missing:
                 raise _RpcError(
-                    -32601,
+                    mcp_client.INVALID_PARAMS,
                     f"{name} is withdrawn: this workspace has no"
                     " harness.verify.command, so there is no gate to run",
                 )
-            raise _RpcError(-32601, f"unknown tool: {name!r}")
+            raise _RpcError(mcp_client.INVALID_PARAMS, f"unknown tool: {name!r}")
         if raw_args is not None and not isinstance(raw_args, dict):
-            raise _RpcError(-32602, "arguments must be an object")
+            raise _RpcError(mcp_client.INVALID_PARAMS, "arguments must be an object")
         violation = _schema_violation(args, self._tools[name].input_schema, "arguments")
         if violation is not None:
-            raise _RpcError(-32602, violation)
+            raise _RpcError(mcp_client.INVALID_PARAMS, violation)
         try:
             payload = self._tools[name].handler(args)
         except (tool_errors.ToolError, tool_errors.OperatorCommandUnexecutableError) as exc:

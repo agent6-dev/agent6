@@ -38,8 +38,11 @@ from agent6.tools import mcp_http
 # any of them; `agent6 mcp serve` answers the client's own when it is listed, else the first.
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
-# JSON-RPC's code for a method the receiver does not serve.
+# JSON-RPC 2.0's error codes, as the MCP schema names them.
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024
