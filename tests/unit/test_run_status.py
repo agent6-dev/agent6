@@ -1532,19 +1532,19 @@ def test_show_says_a_timed_out_gate_timed_out(
 def test_show_says_why_a_stale_run_with_no_snapshot_cannot_be_resumed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A run that never reached a turn gets the reason, not a resume command resume refuses."""
+    """A missing resume snapshot says nothing about how many turns ran."""
     _make_run(
         tmp_path,
         monkeypatch,
         [
             {"ts": _ts(40), "type": "session.start", "mode": "run"},
-            {"ts": _ts(30), "type": "tool.call", "turn": 1},
+            {"ts": _ts(30), "type": "turn.start", "turn": 1},
         ],
     )
     assert sessions_show._cmd_status("winsome-dawn") == 0
     out = capsys.readouterr().out
     assert "resume with:" not in out
-    assert "resume:     it never reached its first turn" in out
+    assert "resume:     no resume snapshot; start the task again" in out
 
 
 def test_show_names_why_a_run_whose_manifest_broke_cannot_be_resumed(

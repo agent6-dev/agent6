@@ -659,9 +659,7 @@ def resume_blocker(session_dir: pathlib.Path) -> str:
         if blocker := manifest_resume_blocker(m, session_dir.name):
             return blocker
     if not (session_dir / "loop_state.json").is_file():
-        return (
-            "it never reached its first turn, so there is nothing to resume; start the task again"
-        )
+        return "no resume snapshot; start the task again"
     return ""
 
 
