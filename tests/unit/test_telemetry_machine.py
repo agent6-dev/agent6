@@ -38,6 +38,7 @@ def worker() -> list[dict[str, Any]]:
             "ts": "2026-07-16T00:00:04+00:00",
             "usd_total": 0.25,
             "usd_own_calls": 0.25,
+            "usd_partial": False,
         },
         {
             "type": "session.stop",
