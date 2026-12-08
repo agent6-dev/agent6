@@ -314,7 +314,40 @@ def test_cli_refuses_a_reasoning_override_before_spending(
     out, err = capsys.readouterr()
     assert not sent, f"sent {sent}; calls: {out}"
     assert code == 1 and not out
-    assert "extra_body.reasoning" in err and "--effort" in err
+    assert "extra_body.reasoning.effort" in err and "--effort" in err
+
+
+def test_cli_replays_beside_an_extra_body_key_that_leaves_the_effort(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    responses_config: pathlib.Path,
+) -> None:
+    """`extra_body.reasoning.summary`, which leaves the effort to `--effort`, refused a replay."""
+    env.record_review(tmp_path, "first", env.responses_body())
+    with responses_config.open("a") as file:
+        file.write('[providers.p.extra_body.reasoning]\nsummary = "detailed"\n')
+    sent: list[dict[str, Any]] = []
+
+    def post(url: str, *, content: bytes, **kwargs: Any) -> httpx2.Response:
+        sent.append(json.loads(content)["reasoning"])
+        message = {"type": "message", "content": [{"type": "output_text", "text": answer()}]}
+        return httpx2.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [message],
+                "usage": {"input_tokens": 18, "output_tokens": 9},
+            },
+        )
+
+    monkeypatch.setattr(transport, "http_post", post)
+    code = replay.main(
+        [str(tmp_path), "--config", str(responses_config), "--model", "p/m", "--effort", "high"]
+    )
+    _, err = capsys.readouterr()
+    assert code == 0, err
+    assert sent and all(r == {"effort": "high", "summary": "detailed"} for r in sent)
 
 
 def test_a_provider_failure_leaves_a_call_record_not_a_pass(

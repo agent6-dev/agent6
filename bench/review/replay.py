@@ -15,7 +15,7 @@ from agent6 import budget, kinds, terminal
 from agent6.app import preflight, role_providers
 from agent6.app.session import setup
 from agent6.config import layer, provider_config, validation
-from agent6.providers import anthropic, chatgpt, openai, provider_types, responses
+from agent6.providers import anthropic, chatgpt, openai, provider_types, responses, wire
 
 HTTPProvider = (
     anthropic.AnthropicProvider
@@ -123,12 +123,11 @@ def main(argv: list[str] | None = None) -> int:
         entry = cfg.providers[route.provider]
         if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
             raise validation.ConfigError("select an HTTP provider, not a local Claude Code process")
-        for key in ("output_config", "reasoning", "reasoning_effort", "thinking"):
-            if key in entry.extra_body:
-                raise validation.ConfigError(
-                    f"remove providers.{route.provider}.extra_body.{key} for replay;"
-                    " set reasoning effort with --effort only"
-                )
+        if (taking := wire.taking_leaf(entry.backend, entry.extra_body, "effort")) is not None:
+            raise validation.ConfigError(
+                f"remove providers.{route.provider}.extra_body.{'.'.join(taking[0])} for replay;"
+                " set reasoning effort with --effort only"
+            )
         settings = kinds.ModelSettings(route, None if args.effort == "default" else args.effort)
         cfg = cfg.with_model_settings("reviewer", settings)
         if refusal := preflight.budget_preflight(cfg, [(route.provider, route.model)]):
