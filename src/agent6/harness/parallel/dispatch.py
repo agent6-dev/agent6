@@ -573,6 +573,12 @@ class ParallelDispatcher:
     def record(self, group: str) -> child_dispatch.DispatchRecord:
         """Return a dispatch's record as last written.
 
+        Args:
+            group: The dispatch's identity, which names its record file.
+
+        Returns:
+            The record.
+
         Raises:
             DispatchRecordError: There is no session dir, or the record cannot be read.
         """
