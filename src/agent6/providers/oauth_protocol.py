@@ -23,6 +23,7 @@ from urllib import parse
 
 import httpx2
 
+from agent6 import json_input
 from agent6.providers import provider_types, transport
 
 TOKEN_TIMEOUT_S = 30.0
@@ -357,7 +358,7 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
         ProviderError: The body is not JSON or a field is unusable.
     """  # noqa: DOC501  # the ValueError is raised and caught in the same try
     try:
-        data: Any = resp.json()
+        data: Any = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(
             f"{label} token {operation} returned a non-JSON body"
@@ -760,7 +761,7 @@ def start_device_grant(
             f" {transport.error_excerpt(resp, resp.text, lambda text: text, limit=200)}"
         )
     try:
-        data: Any = resp.json()
+        data: Any = json_input.loads(resp.content)
         uri = str(data["verification_uri"])
         complete = str(data.get("verification_uri_complete") or "")
         if parse.urlsplit(complete).scheme != "https":
@@ -870,7 +871,7 @@ def poll_device_grant(
 def error_code_of(resp: httpx2.Response) -> str:
     """Return the error code a response body carries; "" when it has none."""
     try:
-        err = resp.json().get("error")
+        err = json_input.loads(resp.content).get("error")
     except (ValueError, AttributeError):
         return ""
     return str(err.get("code") if isinstance(err, dict) else err or "")
@@ -893,7 +894,7 @@ def jwt_claims(token: str) -> dict[str, Any]:
         return {}
     payload = parts[1] + "=" * (-len(parts[1]) % 4)
     try:
-        decoded: Any = json.loads(
+        decoded: Any = json_input.loads(
             base64.b64decode(payload.encode("ascii"), altchars=b"-_", validate=True)
         )
     except ValueError:

@@ -71,10 +71,8 @@ def test_a_401_recovers_the_credential_once_even_beside_an_adaptation_slot(
     class _Unauthorized:
         status_code = 401
         text = '{"error": "bad token"}'
+        content = b'{"error": "bad token"}'
         headers = httpx2.Headers()
-
-        def json(self) -> dict[str, Any]:
-            return {"error": "bad token"}
 
     def fake_post(url: str, *, headers: dict[str, str], **_kw: Any) -> _Unauthorized:
         sent.append(headers["authorization"])
@@ -173,10 +171,8 @@ def test_a_403_that_the_credential_cannot_mend_is_final(monkeypatch: pytest.Monk
     class _Forbidden:
         status_code = 403
         text = "no"
+        content = b"{}"
         headers = httpx2.Headers()
-
-        def json(self) -> dict[str, Any]:
-            return {}
 
     def fake_post(url: str, *, headers: dict[str, str], **_kw: Any) -> _Forbidden:
         sent.append(headers["authorization"])

@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx2
 
+from agent6 import json_input
 from agent6.providers import oauth_profile, oauth_protocol, provider_types, transport
 
 CHATGPT_ISSUER = "https://auth.openai.com"
@@ -86,7 +87,7 @@ def start_device_auth(issuer: str, client_id: str) -> DeviceAuth | None:
             f" {transport.error_excerpt(resp, resp.text, lambda text: text, limit=200)}"
         )
     try:
-        data: Any = resp.json()
+        data: Any = json_input.loads(resp.content)
         device_id = data["device_auth_id"]
         user_code = data["user_code"]
         interval = max(5.0, float(data.get("interval") or 5.0))
@@ -149,7 +150,7 @@ def poll_device_auth(
             raise oauth_protocol.redirect_refusal(resp, operation="device poll", label=_LABEL)
         if resp.status_code < 400:
             try:
-                data: Any = resp.json()
+                data: Any = json_input.loads(resp.content)
                 code = data["authorization_code"]
                 verifier = data["code_verifier"]
             except (ValueError, KeyError, TypeError) as exc:

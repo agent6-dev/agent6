@@ -17,14 +17,9 @@ from agent6.providers import oauth_chatgpt, oauth_protocol, provider_types, tran
 class _Resp:
     def __init__(self, status_code: int, body: object) -> None:
         self.status_code = status_code
-        self._body = body
         self.text = body if isinstance(body, str) else json.dumps(body)
+        self.content = self.text.encode()
         self.headers: dict[str, str] = {}
-
-    def json(self) -> object:
-        if isinstance(self._body, str):
-            return json.loads(self._body)
-        return self._body
 
 
 def _jwt(claims: dict[str, Any]) -> str:

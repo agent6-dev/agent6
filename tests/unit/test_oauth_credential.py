@@ -52,14 +52,9 @@ def _entry(**overrides: Any) -> provider_config.OpenAIProviderEntry:
 class _Resp:
     def __init__(self, status: int, body: object, text: str | None = None) -> None:
         self.status_code = status
-        self._body = body
+        self.content = json.dumps(body).encode()
         self.text = text if text is not None else str(body)
         self.headers = httpx2.Headers()
-
-    def json(self) -> object:
-        if isinstance(self._body, Exception):
-            raise self._body
-        return self._body
 
 
 def _store(

@@ -106,10 +106,8 @@ def test_credential_requests_follow_no_redirect(monkeypatch: pytest.MonkeyPatch)
     class _Resp:
         status_code = 200
         text = "{}"
+        content = b'{"access_token": "AT", "expires_in": 60}'
         headers = httpx2.Headers()
-
-        def json(self) -> dict[str, Any]:
-            return {"access_token": "AT", "expires_in": 60}
 
     class _Stream(_Resp):
         request: None = None
@@ -152,9 +150,6 @@ def test_a_redirecting_token_endpoint_is_refused_without_a_second_request(
         text = ""
         headers = httpx2.Headers({"location": "https://elsewhere.example/token"})
 
-        def json(self) -> dict[str, Any]:
-            raise ValueError("no body")
-
     def fake_post(
         url: str, data: dict[str, str], timeout_s: float, headers: dict[str, str] | None = None
     ) -> _Redirect:
@@ -178,9 +173,6 @@ def test_a_redirecting_model_endpoint_is_refused_without_a_second_request(
         status_code = 307
         text = ""
         headers = httpx2.Headers({"location": "https://elsewhere.example/v1/chat/completions"})
-
-        def json(self) -> dict[str, Any]:
-            raise ValueError("no body")
 
     def fake_post(url: str, **_kw: Any) -> _Redirect:
         calls.append(url)

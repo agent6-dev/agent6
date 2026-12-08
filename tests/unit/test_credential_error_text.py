@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 from typing import Any
@@ -25,12 +26,9 @@ from agent6.providers import (
 class _Resp:
     def __init__(self, status: int, body: object, text: str | None = None, **headers: str) -> None:
         self.status_code = status
-        self._body = body
+        self.content = json.dumps(body).encode()
         self.text = text if text is not None else str(body)
         self.headers = httpx2.Headers(headers)
-
-    def json(self) -> object:
-        return self._body
 
 
 def test_a_grant_whose_token_cannot_ride_a_header_is_refused_without_its_value() -> None:

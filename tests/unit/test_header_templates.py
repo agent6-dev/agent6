@@ -253,10 +253,8 @@ def test_every_attempt_mints_its_own_request_id_and_reports_it(
     class _Unauthorized:
         status_code = 401
         text = "{}"
+        content = b"{}"
         headers = httpx2.Headers()
-
-        def json(self) -> dict[str, Any]:
-            return {}
 
     def fake_post(url: str, *, headers: dict[str, str], **_kw: Any) -> _Unauthorized:
         seen.append(headers["x-id"])
@@ -467,10 +465,8 @@ def test_an_oauth_targeted_template_reaches_the_token_endpoint_and_a_literal_doe
         class _R:
             status_code = 200
             text = "{}"
+            content = b'{"access_token": "AT2", "expires_in": 3600}'
             headers = httpx2.Headers()
-
-            def json(self) -> dict[str, Any]:
-                return {"access_token": "AT2", "expires_in": 3600}
 
         return _R()
 

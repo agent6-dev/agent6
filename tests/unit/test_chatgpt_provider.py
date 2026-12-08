@@ -622,10 +622,7 @@ def test_401_refreshes_the_credential_once_and_retries(
         class R:
             status_code = 200
             text = ""
-
-            @staticmethod
-            def json() -> dict[str, Any]:
-                return {"access_token": "AT1", "refresh_token": "RT2", "expires_in": 3600}
+            content = b'{"access_token": "AT1", "refresh_token": "RT2", "expires_in": 3600}'
 
         return R()
 

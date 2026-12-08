@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import json
 import pathlib
 import stat
 import subprocess
@@ -1331,14 +1332,15 @@ class _TokenResp:
     status_code = 200
     text = ""
 
-    @staticmethod
-    def json() -> dict[str, object]:
-        return {
+    @property
+    def content(self) -> bytes:
+        grant = {
             "access_token": _grant_jwt(),
             "refresh_token": "RT1",
             "expires_in": 3600,
             "id_token": "",
         }
+        return json.dumps(grant).encode()
 
 
 def test_connect_chatgpt_paste_flow_signs_in_and_writes_config(

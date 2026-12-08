@@ -291,10 +291,6 @@ class OAuthCredential:
             if exc.status_code in (400, 401):
                 raise _UnusableError(credential.needs_sign_in(self._name)) from None
             raise _UnusableError(self._cannot_refresh(str(exc), hidden)) from None
-        except RecursionError:
-            # `refresh_grant` reads the answer with `resp.json()`, which overflows on deep nesting.
-            reason = f"{stored.token_endpoint} answered JSON nested too deeply to read"
-            raise _UnusableError(self._cannot_refresh(reason)) from None
         now = self._now()
         return dataclasses.replace(
             stored,

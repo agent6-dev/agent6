@@ -12,6 +12,7 @@ from urllib import parse
 
 import httpx2
 
+from agent6 import json_input
 from agent6.config import oauth_config
 from agent6.providers import oauth_protocol, provider_types, transport
 
@@ -117,7 +118,7 @@ def run_exchange(
             status_code=resp.status_code,
         )
     try:
-        data: Any = resp.json()
+        data: Any = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError("credential exchange returned a non-JSON body") from exc
     token = data.get(exchange.access_token_field) if isinstance(data, dict) else None

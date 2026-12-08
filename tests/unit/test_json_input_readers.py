@@ -36,10 +36,6 @@ _OUTSIDE = (
 
 # Files whose plain reads are not converted yet; the scan skips them.
 _SKIPPED = (
-    "providers/oauth_chatgpt.py",
-    "providers/oauth_exchange.py",
-    "providers/oauth_mcp.py",
-    "providers/oauth_protocol.py",
     "tools/mcp_client.py",
     "tools/mcp_http.py",
     "ui/mcp_server.py",

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import json
 import pathlib
 import threading
 import urllib.request
@@ -43,12 +44,9 @@ redirect_uri = "http://127.0.0.1:0/auth/callback"
 class _Resp:
     def __init__(self, status: int, body: object) -> None:
         self.status_code = status
-        self._body = body
+        self.content = json.dumps(body).encode()
         self.text = str(body)
         self.headers = httpx2.Headers()
-
-    def json(self) -> object:
-        return self._body
 
 
 @pytest.fixture

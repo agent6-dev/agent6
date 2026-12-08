@@ -330,7 +330,7 @@ def test_a_refresh_refused_with_an_oauth_error_needs_a_sign_in_and_keeps_the_fil
         ((200, b"<html>"), "token refresh returned a non-JSON body"),
         ((200, b'{"token_type": "Bearer"}'), "token refresh response carried no access_token"),
         ((302, b""), "token refresh redirected (HTTP 302)"),
-        ((200, b"[" * 100_000 + b"]" * 100_000), "answered JSON nested too deeply to read"),
+        ((200, b"[" * 100_000 + b"]" * 100_000), "token refresh returned a non-JSON body"),
     ],
 )
 def test_a_refresh_that_fails_otherwise_says_why_and_keeps_the_file(
