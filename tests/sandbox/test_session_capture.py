@@ -4,7 +4,7 @@ import dataclasses
 import os
 import pathlib
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from unittest import mock
 
 import pytest
@@ -27,12 +27,22 @@ def session(
         owner.close()
 
 
+def wait_for_output(read: Callable[[], str], text: str) -> None:
+    deadline = time.monotonic() + 5
+    while text not in (output := read()):
+        assert time.monotonic() < deadline, (text, output)
+        time.sleep(0.01)
+
+
 def handback(session: jail_session.JailSession) -> kinds.BackgroundHandoff:
     result = session.run(
         ("/bin/sh", "-c", "printf 'before\\n'; sleep 30"), checkin_s=0.05, timeout_s=0.3
     )
     assert isinstance(result, kinds.BackgroundHandoff), result
     assert "log" not in {field.name for field in dataclasses.fields(result)}
+    wait_for_output(
+        lambda: session.read_background(result.handle, offset=0).data.decode("ascii"), "before\n"
+    )
     return result
 
 
@@ -67,7 +77,7 @@ def test_explicit_background_uses_original_argv(
                 argv, lambda a, rw: kinds.JailPolicy(cwd=tmp_path, argv=a), session=session
             )
         assert started == [argv]
-        assert "direct" in shells.read(view.id, tail_lines=10, wait_s=0.1)[1]
+        wait_for_output(lambda: shells.read(view.id, tail_lines=10)[1], "direct")
     finally:
         shells.stop_all()
 
