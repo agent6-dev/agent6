@@ -143,7 +143,7 @@ class JailBuildHook(BuildHookInterface):
         `py3-none-linux_x86_64` tag — the only native artifact is the bundled
         `agent6-jail` binary, which does not depend on the Python ABI, so a
         single wheel covers every interpreter satisfying `requires-python`
-        (3.12, 3.13, 3.14, …). The CI workflow then retags `linux_*` to the
+        (3.13, 3.14, …). The CI workflow then retags `linux_*` to the
         publishable manylinux/musllinux tags for PyPI (honest because the
         static musl binary has no glibc dependency).
         """
