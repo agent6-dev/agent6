@@ -247,6 +247,19 @@ def _open(editor: _Editor, repo: pathlib.Path) -> str:
     return str(created["sessionId"])
 
 
+def test_a_connection_serving_v1_requests_cannot_switch_to_v2(
+    scripted: tuple[_Provider, Callable[[int], _Editor]],
+) -> None:
+    """A late handshake cannot change the wire format of a connection already serving v1."""
+    _provider, connect = scripted
+    editor = connect(1)
+    assert editor.reply_to(editor.send("session/list", {}))["result"] == {"sessions": []}
+    late = editor.reply_to(editor.send("initialize", {"protocolVersion": 2}))
+    assert late.get("error", {}).get("code") == -32600, late
+    missing = editor.reply_to(editor.send("session/close", {"sessionId": "absent"}))
+    assert missing["error"]["code"] == -32602, "the connection still speaks v1"
+
+
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:

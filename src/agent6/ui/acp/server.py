@@ -541,8 +541,7 @@ class ACPServer:
 
         Raises:
             RpcError: The protocol version is not an integer from 0 to 65535, no version
-                served is that low, or a v2 connection repeats `initialize` after another
-                request.
+                served is that low, or the client negotiates v2 after another request.
         """
         requested = params.get("protocolVersion")
         if (
@@ -553,9 +552,9 @@ class ACPServer:
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS, "protocolVersion must be an integer from 0 to 65535"
             )
-        if self._used and self.protocol_version >= 2:
+        if self._used and (self.protocol_version >= 2 or requested >= 2):
             raise rpc.RpcError(
-                rpc.INVALID_REQUEST, "initialize cannot be repeated after another request"
+                rpc.INVALID_REQUEST, "initialize must come before other requests to use v2"
             )
         served = [version for version in VERSIONS if version <= requested]
         if not served:

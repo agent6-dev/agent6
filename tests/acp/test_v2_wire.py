@@ -274,7 +274,7 @@ def test_a_v2_connection_refuses_what_v2_forbids() -> None:
     )
     assert [r.get("error", {}).get("code") for r in replies] == [None, -32600, -32601, -32600]
     assert "null" in replies[1]["error"]["message"]
-    assert "repeated" in replies[3]["error"]["message"]
+    assert "before other requests" in replies[3]["error"]["message"]
 
 
 def test_initialize_can_repeat_before_any_other_request() -> None:

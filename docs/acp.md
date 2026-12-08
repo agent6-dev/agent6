@@ -22,7 +22,7 @@ agent6 serves ACP v1 and v2, one version per connection.
 
 - `initialize` selects the highest version agent6 serves that is at most the `protocolVersion` the editor requests: 1 selects v1, 2 or more selects v2
 - a request for 0 answers `-32022` with `data.supported: [1, 2]`
-- an editor that sends no `initialize` is served as v1
+- an editor that sends a request before `initialize` is served as v1 and cannot switch to v2 on that connection
 - v2 is the protocol's Preview; agent6 follows its `schema-v2.0.0-beta.3`
 
 The sections below describe v1.
