@@ -43,7 +43,7 @@ def system_prompt_for(
     """
     repo = repo_context.load_repo_summary(root, config.sandbox.hide_paths)
     # Agent mode assembles without repo context: one gate for every recall block.
-    recall = None if mode == "read_only" else state_dir
+    recall = None if mode == "read_only" or config.harness.memory == "off" else state_dir
     return prompt_blocks.build_system_prompt(
         config=config,
         repo=repo,

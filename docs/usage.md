@@ -845,6 +845,10 @@ A child task names its source when recorded; `task` means the author is unknown.
 The report names any skipped records over 1 MiB.
 After compaction the restart notice names the session id when the model can use `read_session`.
 
+With `harness.memory = "write"` (the default), modes can read facts and a run can edit them.
+`"read"` keeps the index and operator rulings but grants no fact writes; `"off"` skips both facts and rulings, including when seeding children.
+The setting does not change the operator's `agent6 memory` or `agent6 sessions review` commands.
+
 ### Web search
 
 `providers.<name>.web_search = true` offers the provider's own hosted web search on the worker's run and ask turns.

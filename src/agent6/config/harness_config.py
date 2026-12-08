@@ -440,14 +440,30 @@ class HarnessConfig(pydantic.BaseModel):
             "time"
         ),
     )
+    memory: Literal["write", "read", "off"] = pydantic.Field(
+        default="write",
+        json_schema_extra={
+            "choice_meanings": {
+                "write": "Read facts and let a run write",
+                "read": "Read facts without writing",
+                "off": "Skip facts and operator rulings",
+            }
+        },
+        description=(
+            '`harness.memory = "write"`: every mode reads facts, a run writes; '
+            '`harness.memory = "read"`: every mode reads facts, no mode writes; '
+            'both read and record operator rulings; `harness.memory = "off"`: neither facts '
+            "nor rulings are read or written; `read_session` reads only this session"
+            " and its children"
+        ),
+    )
     # Measured in bench/longhorizon/FINDINGS.md: most memory writes follow this notice.
     memory_advisory: bool = pydantic.Field(
         default=True,
         description=(
             "one notice per run at the first red-to-green verify with no repo-memory write, "
             "inviting a durable repo fact; cost about two turns on a short fix; "
-            "`harness.memory_advisory = false`: no notice, memory still readable and writable "
-            "by the model"
+            'only under `harness.memory = "write"`; `harness.memory_advisory = false`: no notice'
         ),
     )
 

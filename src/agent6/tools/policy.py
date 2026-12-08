@@ -442,8 +442,7 @@ def workspace_for(
     Args:
         config: The run's config.
         root: The workspace root.
-        memory_dir: The per-repo memory dir, model-writable by design through the in-process
-            tools only; `jail_policy` never mounts it.
+        memory_dir: The per-repo memory dir for the in-process tools; the jail never mounts it.
         grants: The run's resolved grants; resolved here when None.
 
     Returns:
@@ -454,13 +453,15 @@ def workspace_for(
         grants = resolve_grants(config, root)
     readable = tuple(real for _path, real in grants.read)
     writable = tuple(real for _path, real in grants.write)
-    mem = (memory_dir.resolve(),) if memory_dir is not None else ()
+    mem = (
+        (memory_dir.resolve(),) if memory_dir is not None and config.harness.memory != "off" else ()
+    )
     return path_safety.Workspace(
         root=root.resolve(),
         denied=tuple(p.resolve() for p in denied),
         # Write implies read, matching the grants the jail mounts.
         read_roots=(*readable, *writable, *mem),
-        write_roots=(*writable, *mem),
+        write_roots=(*writable, *mem) if config.harness.memory == "write" else writable,
         exempt=mem,
     )
 

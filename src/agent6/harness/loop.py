@@ -113,7 +113,7 @@ class Harness:
         curator: The task graph; None runs without task persistence (bench and one-off runs).
         budget: The budget tracker the provider shares; None degrades the metric plateau rule
             to fixed counts.
-        state_dir: The per-repo state dir holding the memory store; None runs memory-less.
+        state_dir: The per-repo state dir for memory and rulings; None when memory is off.
         max_turns: The cap on turns for this execution (-1 unbounded); a resumed
             execution re-arms it.
         finish_validator: A machine state's finish contract, returning the problems with a
@@ -218,6 +218,8 @@ class Harness:
 
     def __post_init__(self) -> None:
         """Hand the dispatcher the run's children, which the loop owns."""
+        if self.state_dir is not None and self.config.harness.memory == "off":
+            self.state_dir = None
         if self.compactor is None:
             self.compactor = compaction_driver.default_strategy(self.compaction.endpoint)
         self.dispatcher.metric = None
@@ -1518,7 +1520,9 @@ class Harness:
             verify_retries=self.gate.retries,
             finish_validator=self.finish_validator,
             metric=self.dispatcher.metric if self.metrics.active else None,
-            memory_advisory=self.state_dir is not None and self.config.harness.memory_advisory,
+            memory_advisory=self.state_dir is not None
+            and self.config.harness.memory == "write"
+            and self.config.harness.memory_advisory,
             end_rejected=lambda turn, ending: self.review_gate.end_rejected(
                 state, turn, ending=ending
             ),

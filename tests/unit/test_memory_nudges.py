@@ -260,9 +260,11 @@ def test_a_finish_after_a_recovery_is_honoured_at_once() -> None:
 def test_the_flip_advisory_follows_the_config_key() -> None:
     """`harness.memory_advisory = false` sends no advisory at a recovery; the default sends it."""
     assert config_model.Config.model_validate({}).harness.memory_advisory is True
-    cases: tuple[tuple[dict[str, bool], list[str]], ...] = (
+    cases: tuple[tuple[dict[str, bool | str], list[str]], ...] = (
         ({}, [nudges.MEMORY_FLIP_NUDGE]),
         ({"memory_advisory": False}, []),
+        ({"memory": "read"}, []),
+        ({"memory": "off"}, []),
     )
     for harness, sent in cases:
         wf = _wf(config=config_model.Config.model_validate({"harness": harness}))

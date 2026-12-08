@@ -142,12 +142,14 @@ def file_tool_rows(ws: path_safety.Workspace, grants: tools_policy.Grants) -> li
         if ws.is_denied(path):
             return "--"
         for mode, roots in (("rw", ws.write_roots), ("ro", ws.read_roots)):
+            if mode == "rw" and ws.is_denied(path, write=True):
+                continue
             if any(path_safety.path_within(path, p) for p in (ws.root, *roots)):
                 return mode
         return "--"
 
     rows = [Row("rw", ws.root, "workspace"), *_grant_rows(grants)]
-    rows += [Row("rw", p, "repo memory, inside the hidden state dir") for p in ws.exempt]
+    rows += [Row(access(p), p, "repo memory, inside the hidden state dir") for p in ws.exempt]
     rows += [Row("--", p, "hidden") for p in ws.denied]
     rows = with_defaults(
         rows,

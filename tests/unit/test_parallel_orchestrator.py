@@ -20,6 +20,7 @@ import os
 import pathlib
 import threading
 import time
+import tomllib
 import types
 from collections.abc import Callable
 from typing import Any
@@ -590,14 +591,15 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
     assert not any("pwn" in word or "detail" in word for word in argv)
 
 
+@pytest.mark.parametrize("value", ["write", "read", "off"])
 def test_a_child_is_seeded_with_the_repos_memory(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime, value: str
 ) -> None:
     """A child clones the repo, so its state dir is new and its memory empty.
 
     The children ran blind to the facts and rulings every other run on that repo gets.
     """
-    cfg = config_model.Config()
+    cfg = config_model.Config.model_validate({"harness": {"memory": value}})
     origin_state = paths.state_dir(origin)
     memory.add(origin_state, "house-style", "Docstrings end in a period.")
     memory.record_decision(
@@ -616,7 +618,7 @@ def test_a_child_is_seeded_with_the_repos_memory(
         settings=None,
     )
     app_children.bridge_spawner(
-        spec, "task", explicit_leaves=frozenset(), cfg=cfg, origin=origin,
+        spec, "task", explicit_leaves=frozenset({"harness.memory"}), cfg=cfg, origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
         group_id="fan", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
@@ -624,6 +626,12 @@ def test_a_child_is_seeded_with_the_repos_memory(
     )  # fmt: skip
 
     child_state = paths.state_dir(spec.worktree)
+    config = child_launch.launch_dir(origin_state, "fan") / "child-1-config.toml"
+    assert tomllib.loads(config.read_text())["harness"]["memory"] == value
+    if value == "off":
+        assert not memory.memory_dir(child_state).exists()
+        assert not memory.decisions_path(child_state).exists()
+        return
     assert "house-style" in memory.index_text(child_state)
     assert "Docstrings end in a period." in memory.show(child_state, "house-style")
     assert "Ship the rename?" in memory.decisions_text(child_state)

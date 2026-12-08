@@ -58,7 +58,7 @@ def test_run_mode_always_carries_the_memory_header(tmp_path: pathlib.Path) -> No
     memory = out.split("<memory>")[1].split("</memory>")[0]
     assert "edit tools" in memory
     assert "deleted" in memory
-    assert "first line concise" in prompt_blocks.memory_block("", "/state/memory", mode="run")
+    assert "first line concise" in prompt_blocks.memory_block("", "/state/memory", writes=True)
 
 
 def test_an_execution_keeps_its_recent_facts_and_its_draw(tmp_path: pathlib.Path) -> None:

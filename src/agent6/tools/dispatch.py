@@ -216,7 +216,7 @@ class ToolDispatcher:
         self._config = config
         # Memory files are read and edited with the ordinary tools, in-process only.
         mem = memory.memory_dir(state_dir) if state_dir is not None else None
-        if mem is not None:
+        if mem is not None and config.harness.memory == "write":
             # The grant's target must exist: the model cannot mkdir outside the jail.
             paths.mkdir_for_real_user(mem)
         # Resolved once: the session's commands and the file tools hold the same directories.

@@ -106,8 +106,8 @@ class Workspace:
             alike; a denial beats every grant.
         read_roots: `extra_read_paths` plus `extra_write_paths`, the trees the jail mounts too.
         write_roots: `extra_write_paths`.
-        exempt: agent6's own carve-outs from `denied`, exactly the per-repo memory dir, which
-            is model-writable by design; an exempt path still needs a grant to be reachable.
+        exempt: The per-repo memory carve-out from `denied`; only a write grant on the
+            carve-out itself exempts it for writes.
     """
 
     root: pathlib.Path
@@ -123,18 +123,19 @@ class Workspace:
         implicit = (pathlib.Path(os.path.realpath(p)) for p in paths.hidden_paths())
         object.__setattr__(self, "denied", tuple(dict.fromkeys((*self.denied, *implicit))))
 
-    def _denying(self, abs_path: pathlib.Path) -> pathlib.Path | None:
+    def _denying(self, abs_path: pathlib.Path, *, write: bool = False) -> pathlib.Path | None:
         """Return the denied root covering the path, or None; the one owner of the verdict."""
-        if any(path_within(abs_path, e) for e in self.exempt):
-            return None
+        for tree in self.exempt:
+            if path_within(abs_path, tree):
+                return tree if write and tree not in self.write_roots else None
         for d in self.denied:
             if path_within(abs_path, d):
                 return d
         return None
 
-    def is_denied(self, abs_path: pathlib.Path) -> bool:
+    def is_denied(self, abs_path: pathlib.Path, *, write: bool = False) -> bool:
         """Return whether the path lies under a denied root and no exemption."""
-        return self._denying(abs_path) is not None
+        return self._denying(abs_path, write=write) is not None
 
     def resolve_read(self, candidate: str) -> SafePath:
         """Contain a path for reading.
@@ -162,15 +163,17 @@ class Workspace:
         Raises:
             ContainmentError: The path escapes the workspace and every write grant, or is denied.
         """
-        return self._resolve(candidate, (self.root, *self.write_roots))
+        return self._resolve(candidate, (self.root, *self.write_roots), write=True)
 
-    def _resolve(self, candidate: str, bases: tuple[pathlib.Path, ...]) -> SafePath:
+    def _resolve(
+        self, candidate: str, bases: tuple[pathlib.Path, ...], *, write: bool = False
+    ) -> SafePath:
         sp = (
             self._in_grant(candidate, bases)
             if candidate.startswith("/")
             else resolve_in_root(self.root, candidate)
         )
-        self._refuse_denied(sp, candidate)
+        self._refuse_denied(sp, candidate, write=write)
         return sp
 
     def _in_grant(self, candidate: str, bases: tuple[pathlib.Path, ...]) -> SafePath:
@@ -194,9 +197,11 @@ class Workspace:
             f"Absolute paths are only allowed inside a granted path: {candidate!r}"
         )
 
-    def _refuse_denied(self, sp: SafePath, candidate: str) -> None:
+    def _refuse_denied(self, sp: SafePath, candidate: str, *, write: bool) -> None:
         # Refused, not answered empty: a tool result can carry an error where a jail mask cannot.
-        d = self._denying(sp.abs_path) or self._denying(self.root / candidate)
+        d = self._denying(sp.abs_path, write=write) or self._denying(
+            self.root / candidate, write=write
+        )
         if d is not None:
             raise ContainmentError(
                 f"Path is absent (hidden from this run): {candidate!r} (under {d})"

@@ -292,7 +292,8 @@ def bridge_spawner(
     except (child_launch.LaunchError, OSError) as exc:
         return _never_started(spec, spec.worktree, branch, str(exc))
     # The clone's state dir is empty; the origin's memory and rulings are seeded into it.
-    memory.seed_store(paths.state_dir(origin), clone.state)
+    if cfg.harness.memory != "off":
+        memory.seed_store(paths.state_dir(origin), clone.state)
     # The child's record lives in the origin's state from its first event.
     child_dir = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
     log = child_dir / sessions_layout.LOGS_NAME
