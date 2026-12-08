@@ -936,10 +936,7 @@ def resolved_config_values(
         out["compaction.drop_at_chars"] = config_view.Resolved(drop)
         out["compaction.summarize_at_chars"] = config_view.Resolved(summarize)
         out["compaction.keep_recent_chars"] = config_view.Resolved(keep)
-    if (
-        cfg.harness.verify.command == "auto"
-        and (gate := worktree_setup.inferred_gate(cfg, cwd)).argv
-    ):
+    if cfg.harness.verify.auto and (gate := worktree_setup.inferred_gate(cfg, cwd)).argv:
         out["harness.verify.command"] = config_view.Resolved(gate.argv, gate.source)
     if cfg.git.worktree.setup_command == "auto" and (
         stated := worktree_setup.stated_setup(cfg, cwd)

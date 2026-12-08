@@ -39,7 +39,7 @@ def _cmd_prompt_show(
     # The gate shapes the prompt, so infer it as a run does; the LLM tier spends, so not here.
     if (
         mode in ("run", "plan")
-        and cfg.harness.verify.command == "auto"
+        and cfg.harness.verify.auto
         and (inferred := worktree_setup.inferred_gate(cfg, cwd).argv)
     ):
         cfg = cfg.with_verify_command(inferred)

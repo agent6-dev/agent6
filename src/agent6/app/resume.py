@@ -65,7 +65,7 @@ def replay_gate(
         pinned = sessions_manifest.read_manifest(layout.session_dir).harness.gate
     # A resolved pin outranks a snapshot that predates adoption or un-adoption.
     replayed = pinned.command if pinned.availability != "pending" else snapshot.verify_command
-    execution_configured = cfg.harness.verify.command != "auto"
+    execution_configured = not cfg.harness.verify.auto
     reused = not execution_configured and bool(replayed)
     if reused:
         cfg = cfg.with_verify_command(replayed)

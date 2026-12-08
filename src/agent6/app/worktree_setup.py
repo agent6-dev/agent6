@@ -143,7 +143,7 @@ def inferred_gate(cfg: config_model.Config, origin: pathlib.Path) -> verify_infe
 
 def origin_gate(cfg: config_model.Config, origin: pathlib.Path) -> tuple[str, ...]:
     """Return the gate the config pins or the origin's own files give, with no model call."""
-    if cfg.harness.verify.command != "auto":
+    if not cfg.harness.verify.auto:
         return cfg.harness.verify.argv
     return inferred_gate(cfg, origin).argv
 

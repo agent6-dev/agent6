@@ -711,7 +711,7 @@ def infer_verify_if_unset(
     """
     if mode not in ("run", "plan") or cfg.harness.verify.argv:
         return cfg
-    if cfg.harness.verify.command != "auto":
+    if not cfg.harness.verify.auto:
         # Pinned gateless: mid-run adoption reads the same value and stays off too.
         events.emit(journal.VerifyInferred(command=[], source="disabled"))
         if mode == "run":

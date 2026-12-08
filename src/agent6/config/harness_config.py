@@ -369,6 +369,11 @@ class VerifyConfig(pydantic.BaseModel):
         """The gate a run runs; empty for `[]` and for an unread `auto`."""
         return () if self.command == "auto" else self.command
 
+    @property
+    def auto(self) -> bool:
+        """Whether agent6 works the gate out: inferred on a start, the recorded one on resume."""
+        return self.command == "auto"
+
 
 class HarnessConfig(pydantic.BaseModel):
     """The `[harness]` table."""

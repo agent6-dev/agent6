@@ -1563,6 +1563,28 @@ def test_a_fork_whose_gate_is_on_an_untracked_path_refuses_before_its_worktree_e
     assert "a fork's new worktree" in err
 
 
+def test_a_fork_under_an_empty_verify_command_never_checks_its_sources_gate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`[]` fell back to the source's recorded gate and refused over its missing `.venv`."""
+    in_checkout = _FINISH_GATE.replace("[sandbox]", '[git]\ndirty_tree = "include"\n\n[sandbox]')
+    repo = _repo(tmp_path, monkeypatch, config=in_checkout)
+    _untracked_venv(repo)
+    _pin_gate(repo)
+    _script(monkeypatch, _edit("new.txt", "one\n"))
+    assert cli_entry.cli_main(["run", "--session-id", "wt-GATE05", "add new.txt"]) == 0
+    (paths.state_dir(repo) / "config.toml").write_text(
+        "[harness]\nverify.command = []\n", encoding="utf-8"
+    )
+    capsys.readouterr()
+
+    assert cli_entry.cli_main(["fork", "wt-GATE05", "--session-id", "wt-FORK05", "--no-run"]) == 0
+    err = capsys.readouterr().err
+
+    assert "the verify gate runs" not in err
+    assert sessions_manifest.read_manifest(_run_dir(repo, "wt-FORK05")).worktree is not None
+
+
 def test_a_setup_on_resume_leaves_the_runs_own_files_in_its_commits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

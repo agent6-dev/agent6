@@ -452,7 +452,7 @@ def create_fork(
             plan.cfg,
             cwd,
             # Config outranks the source's pin on the fork's first execution.
-            plan.cfg.harness.verify.argv or plan.gate.command,
+            plan.gate.command if plan.cfg.harness.verify.auto else plan.cfg.harness.verify.argv,
             worktree="a fork's new worktree",
             at=plan.forked_from_sha or None,
         )

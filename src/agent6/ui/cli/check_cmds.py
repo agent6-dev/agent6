@@ -243,7 +243,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         The rows.
     """
     argv = list(cfg.harness.verify.argv)
-    if not argv and cfg.harness.verify.command != "auto":
+    if not argv and not cfg.harness.verify.auto:
         detail = "[]: a run here goes gateless"
         print(f"  {detail}")
         return [kinds.DoctorCheck(name="verify.argv", status="INFO", detail=detail)]
