@@ -1388,6 +1388,23 @@ def test_a_configured_setup_command_outranks_the_agents_md_block(
     assert "setup_command not set;" not in err
 
 
+def test_an_empty_setup_command_runs_nothing_beside_the_agents_md_block(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`[]` read as unset, so the repository's setup block ran where the operator set none."""
+    repo = _repo(tmp_path, monkeypatch, config=_COMMANDS)
+    _commit_agents_md(repo, "echo from-agents-md > .setup-ran")
+    _with_setup(repo, "[]")
+    _script(monkeypatch)
+
+    assert cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-SETU10", "task"]) == 0
+
+    worktree = sessions_manifest.read_manifest(_run_dir(repo, "wt-SETU10")).worktree
+    assert worktree is not None
+    assert not (worktree / ".setup-ran").exists()
+    assert not _setup_events(repo, "wt-SETU10")
+
+
 _FAKE_PYTHON = "#!/bin/sh\nexit 0\n"
 _BUILD_VENV = (
     '["sh", "-c", "mkdir -p .venv/bin && printf \'#!/bin/sh\\\\nexit 0\\\\n\' > .venv/bin/python'

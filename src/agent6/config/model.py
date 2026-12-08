@@ -571,17 +571,17 @@ class Config(pydantic.BaseModel):
         data["harness"]["verify"]["command"] = list(argv)
         return Config.model_validate(data)
 
-    def with_setup_command(self, argv: tuple[str, ...]) -> Config:
+    def with_setup_command(self, argv: tuple[str, ...] | Literal["auto"]) -> Config:
         """Return a copy whose `git.worktree.setup_command` is the argv AGENTS.md states.
 
         Args:
-            argv: The setup command.
+            argv: The setup command, or `auto` to carry a start's unresolved value.
 
         Returns:
             The config with the setup command set.
         """
         data = self.model_dump(mode="python")
-        data["git"]["worktree"]["setup_command"] = list(argv)
+        data["git"]["worktree"]["setup_command"] = argv if argv == "auto" else list(argv)
         return Config.model_validate(data)
 
     def cleartext_credential_endpoints(self) -> tuple[str, ...]:

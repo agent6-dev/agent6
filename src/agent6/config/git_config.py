@@ -158,20 +158,24 @@ class GitWorktreeConfig(pydantic.BaseModel):
             "needs the workspace mounted at its host path; children and reviewers are clones."
         ),
     )
-    setup_command: validation.Argv = pydantic.Field(
-        default=(),
+    setup_command: validation.Argv | Literal["auto"] = pydantic.Field(
+        default="auto",
         description=(
             "environment-setup command for a new worktree as argv, no shell (pipeline "
             'form: `["sh", "-c", "a && b"]`); `run --worktree` and fork worktrees, child and '
             "machine-state clones: tracked files only, no untracked `.venv` or `node_modules`; "
             "command run once in each worktree before the first turn, under the run's command "
             "sandbox (same isolation, network and grants); nonzero exit or 600-second timeout: "
-            "session ended before any turn; unset: the `## Setup command` fenced block of the "
+            "session ended before any turn; `auto`: the `## Setup command` fenced block of the "
             "AGENTS.md nearest the working directory that has one, parsed like "
-            "`## Verify command`, command and file printed; no configured command or setup "
-            "block: nothing run"
+            "`## Verify command`, command and file printed, else nothing run; `[]`: nothing run"
         ),
     )
+
+    @property
+    def setup_argv(self) -> tuple[str, ...]:
+        """The command a new worktree runs; empty for `[]` and for an unread `auto`."""
+        return () if self.setup_command == "auto" else self.setup_command
 
 
 class GitConfig(pydantic.BaseModel):

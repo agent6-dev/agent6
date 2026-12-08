@@ -525,7 +525,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             )
         for name, resolved in configs.states.items():
             state_cfg = resolved.config
-            if state_cfg.git.worktree.setup_command and state_cfg.sandbox.run_commands == "ask":
+            if state_cfg.git.worktree.setup_argv and state_cfg.sandbox.run_commands == "ask":
                 reporter.refuse(
                     f"state {name!r} needs workspace setup, but sandbox.run_commands='ask'; "
                     "use --auto-approve or set sandbox.run_commands='allow' to allow setup"

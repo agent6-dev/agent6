@@ -62,7 +62,7 @@ def read_if_unset(
         The config, its setup command set from the `## Setup command` block of the AGENTS.md
         nearest the origin that has one.
     """
-    if cfg.git.worktree.setup_command:
+    if cfg.git.worktree.setup_command != "auto":
         return cfg
     chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
     stated = verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md)
@@ -142,10 +142,15 @@ def gate_refusal(
         and when commands are withheld, which leaves the run gateless.
     """
     path = _gate_path(gate)
-    if not path or cfg.sandbox.run_commands == "deny" or cfg.git.worktree.setup_command:
+    if not path or cfg.sandbox.run_commands == "deny" or cfg.git.worktree.setup_argv:
         return None
-    chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
-    if verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md) is not None:
+    if cfg.git.worktree.setup_command == "auto" and (
+        verify_infer.nearest_command(
+            repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at),
+            verify_infer.setup_from_agents_md,
+        )
+        is not None
+    ):
         return None
     if path in git_read.tree_paths(origin, at or "HEAD"):
         return None
@@ -234,7 +239,7 @@ def prepare(
     prepared = setup(cfg, runner=runner, reporter=reporter)
     if prepared.problem is not None or runner.command_policy() == "deny":
         return prepared
-    argv = cfg.git.worktree.setup_command
+    argv = cfg.git.worktree.setup_argv
     result = prepared.result
     gate = cfg.harness.verify.command
     path = _gate_path(gate)
@@ -263,7 +268,7 @@ def setup(
     Returns:
         The command result and any setup failure.
     """
-    argv = cfg.git.worktree.setup_command
+    argv = cfg.git.worktree.setup_argv
     if runner.command_policy() == "deny":
         if argv:
             line = shlex.join(argv)
