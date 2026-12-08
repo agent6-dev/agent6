@@ -50,6 +50,8 @@ def workdir(tmp_path: pathlib.Path) -> pathlib.Path:
         ("agent6 plan --preset ", "review"),
         ("agent6 ask --im", "--image"),
         ("agent6 --config c.toml ask --image sh", "shots/"),
+        ('agent6 "ask" --image sh', "shots/"),
+        ("agent6 'plan' --preset ", "review"),
     ],
 )
 def test_a_flag_after_an_implied_verb_completes(

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import pathlib
-import re
 from typing import override
 
 import argcomplete
@@ -214,12 +213,14 @@ def completion_line(line: str, point: int, first_arg: int) -> tuple[str, int]:
     if _inject_default_verb(probe) == probe:
         return line, point
     command = typed[ci]
-    # Insert after the command's own word, not a copy inside quotes or a `--config` value.
-    for match in re.finditer(rf"(?<!\S){re.escape(command)}(?=\s)", line[:point]):
-        _, word, _, before, _ = argcomplete.split_line(line, match.end())
-        if word == command and len(before) == first_arg + ci:
+    # Insert at the end of the command's own word, quoted or not, as the shell splits the line.
+    for end in range(1, point):
+        if not line[end].isspace() or line[end - 1].isspace():
+            continue
+        prequote, word, _, before, _ = argcomplete.split_line(line, end)
+        if not prequote and word == command and len(before) == first_arg + ci:
             verb = f" {_DEFAULT_VERBS[command][0]}"
-            return line[: match.end()] + verb + line[match.end() :], point + len(verb)
+            return line[:end] + verb + line[end:], point + len(verb)
     return line, point
 
 
