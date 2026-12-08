@@ -260,17 +260,22 @@ def _capture_query(
     return buffers[proc.stdout.fileno()], buffers[proc.stderr.fileno()]
 
 
+def runtime_path(name: str) -> pathlib.Path | None:
+    """Return the absolute path of the container prefix's executable, or None."""
+    exe = shutil.which(name)
+    return pathlib.Path(exe).absolute() if exe else None
+
+
 def _runtimes(prefix: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
     if prefix:
-        if exe := shutil.which(prefix[0]):
-            return ((str(pathlib.Path(exe).absolute()), *prefix[1:]),)
+        if path := runtime_path(prefix[0]):
+            return ((str(path), *prefix[1:]),)
         raise ContainerRuntimeUnavailableError(
             f"runtime executable {prefix[0]!r} is unavailable; set container.runtime"
         )
     found: dict[tuple[int, int], tuple[str, ...]] = {}
     for name in ("docker", "podman"):
-        if exe := shutil.which(name):
-            path = pathlib.Path(exe).absolute()
+        if path := runtime_path(name):
             try:
                 info = path.stat()
             except OSError as exc:
@@ -730,10 +735,10 @@ def prepare(
             raise ContainerError("container.exec must not allocate a tty (-t) for the JSON channel")
         if not discovery.exec:
             raise ContainerError("container.exec is empty after selection")
-        executable = shutil.which(discovery.exec[0])
+        executable = runtime_path(discovery.exec[0])
         if executable is None:
             raise ContainerError(f"container.exec executable {discovery.exec[0]!r} is missing")
-        prefix = (str(pathlib.Path(executable).absolute()), *discovery.exec[1:])
+        prefix = (str(executable), *discovery.exec[1:])
         env = child_env.without_provider_keys(
             child_env.curated_env(desktop=False, passthrough=_RUNTIME_ENV)
         )

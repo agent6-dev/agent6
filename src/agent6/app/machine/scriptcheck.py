@@ -25,13 +25,19 @@ from agent6 import kinds
 from agent6.app import reporter as app_reporter
 from agent6.sandbox import jail
 
-__all__ = ["OfflineTestOutcome", "available_tools", "lint_and_typecheck", "run_offline_tests"]
+__all__ = [
+    "OfflineTestOutcome",
+    "available_tools",
+    "lint_and_typecheck",
+    "resolve_tool",
+    "run_offline_tests",
+]
 
 _TEST_SUFFIX = "_test.py"
 _MAX_DIAG_LINES = 30
 
 
-def _resolve_tool(name: str) -> pathlib.Path | None:
+def resolve_tool(name: str) -> pathlib.Path | None:
     """Return a checker's binary (`ruff`, `pyrefly`), or None when it is absent.
 
     `uvx` is no source: it downloads the tool, and the jail has no network.
@@ -58,7 +64,7 @@ def _offline_gap(isolation: kinds.IsolationLevel) -> str:
 
 def available_tools() -> list[str]:
     """Return which of ruff and pyrefly resolve in this environment."""
-    return [name for name in ("ruff", "pyrefly") if _resolve_tool(name) is not None]
+    return [name for name in ("ruff", "pyrefly") if resolve_tool(name) is not None]
 
 
 def _trim(text: str) -> str:
@@ -213,13 +219,13 @@ def lint_and_typecheck(
         return []
     base = scripts_dir.resolve()
     problems: list[str] = []
-    if ruff := _resolve_tool("ruff"):
+    if ruff := resolve_tool("ruff"):
         problem = _lint(ruff, base, ruff_config_from, fix=fix)
         if problem:
             problems.append(problem)
     else:
         reporter.err("note: ruff not installed; script lint skipped")
-    if pyrefly := _resolve_tool("pyrefly"):
+    if pyrefly := resolve_tool("pyrefly"):
         real = sorted(
             base / p.relative_to(scripts_dir)
             for p in scripts_dir.rglob("*.py")

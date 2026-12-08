@@ -9,8 +9,12 @@ check passes rather than failing against a `full` jail the agent would never use
 from __future__ import annotations
 
 import collections
+import os
 import pathlib
 import re
+import shlex
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -180,6 +184,47 @@ def test_commands_report_the_background_log_grant_beneath_hidden_state(
 
 def _row(checks: list[kinds.DoctorCheck], name: str) -> kinds.DoctorCheck:
     return next(c for c in checks if c.name == name)
+
+
+def test_host_programs_show_the_git_the_command_started(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The git row names the executable used for the checkout, even with two on PATH."""
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    real = shutil.which("git")
+    assert real is not None
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(f'#!/bin/sh\necho "$0" > "$0.used"\nexec {shlex.quote(real)} "$@"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent), prepend=os.pathsep)
+    _force_profile(monkeypatch, "partial")
+
+    assert check_cmds._cmd_check((), section="sandbox") == 0
+    used = fake.with_suffix(".used").read_text().strip()
+    assert used == str(fake)
+    assert re.search(rf"^    git +{re.escape(used)}(?:  \(|$)", capsys.readouterr().out, re.M)
+
+
+def test_host_programs_report_missing_executables(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unresolved name, including the bare agent6 spawn fallback, is not a found path."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(sys, "argv", ["python"])
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
+    _force_profile(monkeypatch, "none")
+
+    check_sandbox.check_sandbox_section(config_model.Config())
+    out = capsys.readouterr().out
+    for name in ("agent6", "git", "notify-send", "pyrefly", "rg", "ruff"):
+        assert re.search(rf"^    {name} +not found(?:  \(|$)", out, re.M), name
 
 
 def _commands_block(out: str) -> list[str]:

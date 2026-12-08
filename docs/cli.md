@@ -433,7 +433,7 @@ agent6 config show telemetry            # every key with its origin
 ## Other commands
 
 ```sh
-agent6 check [section]                               # sandbox (isolation, boundaries, probes), config (provider keys), MCP, verify
+agent6 check [section]                               # sandbox (isolation, host program paths, boundaries, probes), config (provider keys), MCP, verify
 agent6 init [--yes] [--ecosystem E]                  # the setup wizard: per-repo config, verify command, .gitignore, AGENTS.md
 agent6 memory add|list|show|remove                   # the index renders each fact's first non-empty line
 agent6 memory list --json                           # prints a JSON array with name, first_line, written_by, written_at, edited_by, edited_at, reads and last_read_by (unknown provenance is null).

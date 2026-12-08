@@ -22,6 +22,11 @@ from agent6 import child_env, errors, host_path, terminal
 from agent6.vcs.git import jailed
 
 
+def git_path() -> str | None:
+    """Return the first git on PATH, or None."""
+    return shutil.which("git")
+
+
 def git() -> str:
     """Return the git executable's path: the program of every git command agent6 starts.
 
@@ -35,7 +40,7 @@ def git() -> str:
     backend = current_policy().backend
     if backend != "git":
         raise errors.OperatorError(f'agent6 starts no git under git.backend = "{backend}"')
-    executable = shutil.which("git")
+    executable = git_path()
     if executable is None:
         note = f". {skipped}" if (skipped := host_path.skipped_warning()) else ""
         raise errors.GitError(f"git executable not found on PATH{note}")

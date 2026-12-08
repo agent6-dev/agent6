@@ -25,6 +25,11 @@ from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, history_transcripts, task_tree
 
 
+def rg_path() -> str | None:
+    """Return the ripgrep executable on PATH, or None."""
+    return shutil.which("rg")
+
+
 def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
     """Search a session's record, or every session's, with rg and print the hits.
 
@@ -36,7 +41,7 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
     Returns:
         The exit code: 0 with hits, 1 with none, 2 on resolution or search errors.
     """
-    rg = shutil.which("rg")
+    rg = rg_path()
     if rg is None:
         common.error(
             "`rg` (ripgrep) is required for `agent6 history search`. "

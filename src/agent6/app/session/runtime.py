@@ -546,6 +546,7 @@ class ContainerReport:
 
     Attributes:
         detail: The container, user and workspace path, or the opaque prefix.
+        program: The executable at the head of the selected exec prefix.
         exposures: Host paths and sockets the container mounts from outside the workspace.
         skipped: Each runtime discovery could not ask, why, and the runtime it used.
         writable: The host folders the container mounts writable; None behind a manual exec
@@ -553,6 +554,7 @@ class ContainerReport:
     """
 
     detail: str
+    program: str
     exposures: tuple[str, ...]
     skipped: tuple[str, ...] = ()
     writable: tuple[str, ...] | None = None
@@ -582,7 +584,9 @@ def describe_container(cfg: config_model.Config, root: pathlib.Path) -> Containe
         if target.container_id is not None
         else None
     )
-    return ContainerReport(detail, container.exposures(found), found.skipped, writable)
+    return ContainerReport(
+        detail, found.exec[0], container.exposures(found), found.skipped, writable
+    )
 
 
 def prepare_container_execution(

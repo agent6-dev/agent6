@@ -14,14 +14,17 @@ from collections.abc import Mapping
 from agent6 import errors, evidence, host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
 from agent6.app import confine, fork_worktrees
+from agent6.app.machine import scriptcheck
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.sandbox import detect, jail, landlock
+from agent6.sandbox import container, detect, jail, landlock
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, target_policy
-from agent6.ui.cli import check_render, common, sandbox_paths
+from agent6.ui import notify, spawn
+from agent6.ui.cli import check_render, common, connect_oauth, history_cmds, sandbox_paths
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
 _FILE_TOOLS = (
@@ -186,6 +189,33 @@ def _header(
     _git_exposure(target_policy.effective_controls(cfg, selected))
     if (skipped := host_path.skipped_warning()) is not None:
         check_render.line("  ", skipped, warning=True)
+
+
+def _host_programs(runtime: str | None = None) -> None:
+    """Print the paths used to start programs, including the selected container prefix."""
+    programs: list[tuple[str, str | pathlib.Path | None, str]] = [
+        ("git", git_policy.git_path(), ""),
+        ("agent6-jail", jail.locate_jail_binary(), "sandbox launcher"),
+        ("agent6", spawn.agent6_path(), "child sessions"),
+        ("ruff", scriptcheck.resolve_tool("ruff"), "machine script checks"),
+        ("pyrefly", scriptcheck.resolve_tool("pyrefly"), "machine script checks"),
+        ("rg", history_cmds.rg_path(), "history search"),
+        ("notify-send", notify.notify_send_path(), "desktop notifications"),
+    ]
+    if runtime is not None:
+        programs.append(
+            (pathlib.Path(runtime).name, container.runtime_path(runtime), "container runtime")
+        )
+    if opener := connect_oauth.browser_opener():
+        programs.append((*opener, "sign-in links"))
+
+    print()
+    check_render.line(f"  {common.sgr('host programs:', '1')}")
+    width = max(len(name) for name, _, _ in programs)
+    for name, path, use in programs:
+        prefix = f"    {name:<{width}}  {path or 'not found'}"
+        check_render.line(prefix + ("  " if use else ""), f"({use})" if use else "", hang=width + 6)
+    print()
 
 
 def _probe(
@@ -450,9 +480,11 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     try:
         report = session_runtime.describe_container(cfg, root)
     except jail.JailUnavailableError as exc:
+        runtime = None if cfg.container.runtime == "auto" else cfg.container.runtime[0]
         check_render.result("FAIL", "container.discovery", str(exc))
         out.append(kinds.DoctorCheck(name="container.discovery", status="FAIL", detail=str(exc)))
     else:
+        runtime = report.program
         writable = report.writable
         check_render.result("PASS", "container.discovery", report.detail)
         out.append(
@@ -472,7 +504,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         detail = "every explicit setting works inside a container"
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="PASS", detail=detail))
     out += _folder_rows(cfg, ws.root, skill_folders.container_regions(ws.root, writable))
-    print()
+    _host_programs(runtime)
     check_render.line(f"  {common.sgr('effective controls', '1')} ", "(as a run resolves them):")
     for control in target_policy.container_controls(cfg):
         reason = f"; {control.reason}" if control.reason else ""
@@ -510,6 +542,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         selected = detect.resolve_isolation(cfg.sandbox.isolation, env)
     except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
         check_render.result("FAIL", "isolation selection", str(exc))
+        _host_programs()
         return [kinds.DoctorCheck(name="sandbox.isolation", status="FAIL", detail=str(exc))]
     if cfg.sandbox.isolation == "container":
         return _container_section(cfg)
@@ -526,8 +559,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         cfg, root, memory_dir=memory.memory_dir(agent6_paths.state_dir(root)), grants=grants
     )
     # The same ladder every run applies: an explicit knob this host cannot honour refuses.
-    refusal = confine.startup_refusal(cfg, selected, ws.root)
-    if refusal is not None:
+    if (refusal := confine.startup_refusal(cfg, selected, ws.root)) is not None:
         detail = f"a run would refuse: {refusal}"
         check_render.result("FAIL", "a run would refuse", refusal)
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="FAIL", detail=detail))
@@ -544,7 +576,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
     writes = tools_policy.write_grants(cfg, ws.root, grants)
     out += _folder_rows(cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes))
-    print()
+    _host_programs()
     for legend in (
         "sys: system paths, including granted device nodes",
         "net: files supporting host name resolution and TLS verification",

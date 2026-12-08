@@ -512,6 +512,43 @@ def test_check_sandbox_inspects_the_container_and_starts_nothing(
     assert calls == ["ps", "inspect"]
 
 
+def test_host_programs_show_the_runtime_that_matched_the_workspace(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first runtime on PATH need not own the selected container."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "bin").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(workspace)
+    docker = fake_runtime.runtime(workspace)
+    docker.replies({"stdout": ""})
+    podman = fake_runtime.runtime(workspace, "podman")
+    fake_runtime.ready(podman, fake_runtime.inspect_row(workspace))
+
+    check_sandbox.check_sandbox_section(_cfg())
+    rows = [line.split(maxsplit=1) for line in capsys.readouterr().out.splitlines()]
+    assert ["podman", f"{podman.path}  (container runtime)"] in rows
+    assert [call["argv"][0] for call in podman.calls()] == ["ps", "inspect"]
+
+
+@pytest.mark.parametrize("setting", ["exec", "runtime"])
+def test_host_programs_name_a_missing_container_prefix(
+    setting: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An explicit container program missing from PATH has a row of its own."""
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container"}, "container": {setting: ["my-runtime", "arg"]}}
+    )
+    check_sandbox.check_sandbox_section(cfg)
+    rows = [line.split(maxsplit=1) for line in capsys.readouterr().out.splitlines()]
+    assert ["my-runtime", "not found  (container runtime)"] in rows
+
+
 _MACHINE_REFUSAL = (
     "sandbox.isolation = 'container' is for runs: a machine's states run their commands"
     " on this host. Set sandbox.isolation to a local level for machines, or run agent6"

@@ -123,10 +123,10 @@ def test_a_checker_writes_nothing_but_the_scripts_ruff_fixes(
     )
     probe.chmod(0o755)
 
-    def _resolve_tool(_name: str) -> pathlib.Path:
+    def resolve_tool(_name: str) -> pathlib.Path:
         return probe
 
-    monkeypatch.setattr(scriptcheck, "_resolve_tool", _resolve_tool)
+    monkeypatch.setattr(scriptcheck, "resolve_tool", resolve_tool)
     assert scriptcheck.lint_and_typecheck(tmp_path / "scripts", "full") == []
     written = {path.name for path in (tmp_path, tmp_path / "scripts") for path in path.iterdir()}
     assert written == {"scripts", "tools", "ok.py"}

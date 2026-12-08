@@ -29,8 +29,8 @@ from agent6.ui import operator_images
 from agent6.viewmodel import listing, tail
 
 
-def agent6_exe() -> str:
-    """Return the agent6 executable of this install, falling back to the one on PATH."""
+def agent6_path() -> str | None:
+    """Return this install's agent6 executable, else the one on PATH, else None."""
     argv0 = pathlib.Path(sys.argv[0])
     if argv0.name.startswith("agent6") and argv0.exists():
         return str(argv0.resolve())
@@ -38,7 +38,12 @@ def agent6_exe() -> str:
     beside = pathlib.Path(sys.executable).with_name("agent6")
     if beside.exists():
         return str(beside.resolve())
-    return shutil.which("agent6") or "agent6"
+    return shutil.which("agent6")
+
+
+def agent6_exe() -> str:
+    """Return the executable for a spawn, using the bare name when no path was found."""
+    return agent6_path() or "agent6"
 
 
 def agent6_argv(config_paths: tuple[pathlib.Path, ...]) -> list[str]:

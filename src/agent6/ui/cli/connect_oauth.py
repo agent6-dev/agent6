@@ -191,6 +191,14 @@ def gui_browser_available() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+def browser_opener() -> tuple[str, str | None] | None:
+    """Return the URL opener's name and path, or None where the shell opens URLs itself."""
+    if sys.platform == "win32":
+        return None
+    name = "open" if sys.platform == "darwin" else "xdg-open"
+    return name, shutil.which(name)
+
+
 def open_browser(url: str) -> bool:
     """Hand the sign-in URL to the platform's URL opener, found on PATH.
 
@@ -206,13 +214,14 @@ def open_browser(url: str) -> bool:
     Returns:
         Whether an opener was started; False leaves the printed URL as the way in.
     """
-    if sys.platform == "win32":
+    program = browser_opener()
+    if program is None:
         startfile = getattr(os, "startfile", None)
         if startfile is None:
             return False
         startfile(url)  # the shell's own URL handler, no command line involved
         return True
-    opener = shutil.which("open" if sys.platform == "darwin" else "xdg-open")
+    _, opener = program
     if opener is None:
         return False
     try:

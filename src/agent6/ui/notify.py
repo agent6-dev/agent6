@@ -14,6 +14,11 @@ import shutil
 import subprocess
 
 
+def notify_send_path() -> str | None:
+    """Return the notify-send executable on PATH, or None."""
+    return shutil.which("notify-send")
+
+
 def desktop_notify(title: str, body: str = "") -> bool:
     """Send a desktop notification when `notify-send` is on PATH.
 
@@ -24,7 +29,7 @@ def desktop_notify(title: str, body: str = "") -> bool:
     Returns:
         True when launched, False when unavailable, so a caller can ring a bell instead.
     """
-    exe = shutil.which("notify-send")
+    exe = notify_send_path()
     if exe is None:
         return False
     try:

@@ -1318,6 +1318,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 </details>
 
 agent6 looks for the programs it starts by name on its own PATH without the entries inside a run's workspace, where a jailed command could write a file named `git` (`host_path.py`).
+`agent6 check sandbox` lists each built-in program with the path it found, or `not found`.
 
 - At its start, and when a front-end takes a workspace, agent6 drops from its process environment each PATH entry whose path passes through the checkout: an entry inside it, a link into it, a link inside it that points out.
 - An empty or relative entry counts from the directory agent6 started in.
