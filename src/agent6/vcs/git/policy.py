@@ -99,10 +99,10 @@ def fixed_query(
     timeout: float | None,
     repo: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run one fixed git query to its end, where `start` would start it.
+    """Run one fixed git query, or one fixed file command, to its end, where `start` would start it.
 
     Args:
-        argv: The full argv, git's path first.
+        argv: The full argv: git's path first, or `/bin/sh` for `command.file_command`.
         cwd: The directory git runs in; None keeps this process's on the host, and enters
             `repo` in a jail.
         timeout: Seconds before git is killed; None waits for its end.

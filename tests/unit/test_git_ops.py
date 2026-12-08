@@ -864,9 +864,9 @@ class _HungGit:
 
 
 def _hang_the_op_only(fake: _HungGit) -> object:
-    """A Popen replacement that hangs only the git op, not the runner's two probes before it."""
+    """A Popen replacement that hangs only the git op, not the runner's probes or file command."""
     real = git_command.subprocess.Popen
-    probes = {"--get-regexp", "--show-toplevel"}  # the driver names, the work tree
+    probes = {"--get-regexp", "--show-toplevel", "/bin/sh"}  # driver names, work tree, lock
 
     def fake_popen(*a: object, **k: object) -> object:
         argv = a[0] if a else k.get("args", [])

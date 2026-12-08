@@ -312,7 +312,7 @@ def test_a_linked_shallow_file_is_refused(tmp_path: pathlib.Path) -> None:
     copy = tmp_path / "copy"
 
     with pytest.raises(errors.GitError, match="is a link"):
-        git_fetch._copy_shallow(link, copy, "sha1")
+        git_fetch._copy_shallow(tmp_path, link, copy, "sha1")
 
     assert not copy.exists()
 

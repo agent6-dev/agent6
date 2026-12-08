@@ -259,6 +259,7 @@ def _ignore_revs_copies(path: pathlib.Path, into: pathlib.Path, hide: tuple[str,
         if len(data) > _IGNORE_REVS_MAX_BYTES:
             return "blame refused: blame.ignoreRevsFile exceeds 1 MiB"
         copy = into.joinpath(*parts)
+        # Only this loop makes folders here: no jail can write blame's work tree.
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_bytes(data)
     return ""
@@ -339,8 +340,9 @@ def blame_rows(
     working = rev == git_history.WORKTREE
     args = ("--contents", "-") if working else ()
     revs = () if working else (rev,)
+    # agent6 writes the work tree's copies by name, where a jail can only read them.
     with tempfile.TemporaryDirectory(
-        prefix="agent6-blame-", dir=git_command.temp_root(path)
+        prefix="agent6-blame-", dir=git_command.read_only_root(path)
     ) as tmp:
         if reason := _ignore_revs_copies(path, pathlib.Path(tmp), hide):
             raise errors.GitError(reason)

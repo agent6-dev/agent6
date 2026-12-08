@@ -135,7 +135,7 @@ def keep_out_of_git(root: pathlib.Path) -> pathlib.Path | None:
         return None
     try:
         excluded = git_ops.exclude_locally(root, ".agent6/")
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         raise errors.PackError(f"{root / '.git/info/exclude'}: {exc}") from exc
     if excluded is not None:
         paths.chown_to_real_user(excluded)

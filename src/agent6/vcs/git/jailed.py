@@ -27,6 +27,11 @@ class Jail(Protocol):
         """The jail's own temp folder, read-write inside it, where agent6 makes git's."""
         ...
 
+    @property
+    def config(self) -> pathlib.Path:
+        """The jail's config folder, read-only inside it, where agent6 makes blame's work tree."""
+        ...
+
     def spawn(
         self, argv: Sequence[str], *, env: dict[str, str], cwd: pathlib.Path
     ) -> jail_spawn.SpawnedProcess:

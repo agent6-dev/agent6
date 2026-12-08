@@ -334,7 +334,7 @@ def _install_from_git(url: str, *, force: bool) -> list[str]:
     Raises:
         OperatorError: The clone failed, the repository holds no skill, or an install refused.
     """
-    with tempfile.TemporaryDirectory(prefix="agent6-skill-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="agent6-skill-", dir=paths.private_temp()) as tmp:
         clone = pathlib.Path(tmp) / "repo"
         sha = installs.git_clone(url, clone)
         dirs = _repo_skill_dirs(clone)
@@ -464,7 +464,7 @@ def _refetch_skill(name: str, origin: installs.Origin) -> tuple[str, str]:
     """
     url, kind = origin.url, origin.kind
     if kind == "git":
-        with tempfile.TemporaryDirectory(prefix="agent6-skill-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agent6-skill-", dir=paths.private_temp()) as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(url, clone)
             src = _source_declaring(_repo_skill_dirs(clone), name)

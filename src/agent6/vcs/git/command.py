@@ -11,7 +11,7 @@ import signal
 import subprocess
 from collections.abc import Sequence
 
-from agent6 import errors, kinds
+from agent6 import errors, kinds, paths
 from agent6.vcs.git import jailed
 from agent6.vcs.git import policy as git_policy
 
@@ -105,8 +105,8 @@ def spawn(
         killed = _end(proc, own_group=own_group)
         # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
         if killed and "GIT_INDEX_FILE" not in extra and not lock_preexisted:
-            with contextlib.suppress(OSError):
-                index_lock.unlink(missing_ok=True)
+            with contextlib.suppress(OSError, errors.GitError):
+                file_command(repo or cwd, 'rm -f -- "$1"', str(index_lock))
         if isinstance(exc, subprocess.TimeoutExpired):
             raise errors.GitTimeoutError(
                 f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
@@ -148,22 +148,130 @@ def _stop(proc: git_policy.Process, *, kill: bool, own_group: bool) -> None:
         proc.terminate()
 
 
-def temp_root(repo: pathlib.Path) -> pathlib.Path | None:
+def temp_root(repo: pathlib.Path) -> pathlib.Path:
     """Return where agent6 makes a temp folder its git at a repository reads or writes.
+
+    agent6's Python makes and removes folders there, and opens no file in them by name.
 
     Args:
         repo: The repository.
 
     Returns:
-        The jail's own temp folder at or under a recorded checkout; None, `tempfile`'s
-        default, where git runs on the host.
+        The jail's own temp folder at or under a recorded checkout; agent6's private one,
+        which no jail reaches, where git runs on the host.
 
     Raises:
         GitJailMissingError: A record covers the repository, and this process set up no jail.
         GitError: The jail cannot open.
+        OSError: The private temp folder cannot be made.
     """
     found = git_policy.jail_at(repo)
-    return None if found is None else found.jail.temp
+    return paths.private_temp() if found is None else found.jail.temp
+
+
+def read_only_root(repo: pathlib.Path) -> pathlib.Path:
+    """Return where agent6 makes a folder that its git at a repository reads and never writes.
+
+    agent6's Python writes files there by name: no jail can write the folder.
+
+    Args:
+        repo: The repository.
+
+    Returns:
+        The jail's own config folder, read-only inside it, at or under a recorded checkout;
+        agent6's private temp folder where git runs on the host.
+
+    Raises:
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
+        GitError: The jail cannot open.
+        OSError: The private temp folder cannot be made.
+    """
+    found = git_policy.jail_at(repo)
+    return paths.private_temp() if found is None else found.jail.config
+
+
+def file_command(repo: pathlib.Path, script: str, *args: str) -> str:
+    """Run one fixed `sh` script on a repository's own files, where its git runs.
+
+    Under a record, a jailed command can turn any name in the checkout, its `.git` or the
+    jail's temp folder into a link: the script follows it inside the jail, never on the host.
+
+    Args:
+        repo: The repository.
+        script: The script, which reads its operands as `$1`, `$2` and so on.
+        *args: The operands.
+
+    Returns:
+        The script's stdout.
+
+    Raises:
+        OSError: The script failed; its stderr is the reason.
+        GitTimeoutError: It got no answer within `GIT_TIMEOUT_S`.
+        GitError: The jail cannot open or run it.
+    """
+    try:
+        done = git_policy.fixed_query(
+            ["/bin/sh", "-c", script, "sh", *args], repo=repo, timeout=GIT_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise errors.GitTimeoutError(
+            f"a file command on {repo} got no answer within {GIT_TIMEOUT_S:.0f}s"
+        ) from exc
+    if done.returncode != 0:
+        raise OSError(done.stderr.strip() or f"sh exited {done.returncode}")
+    return done.stdout
+
+
+def copy_index(repo: pathlib.Path, copy: pathlib.Path) -> None:
+    """Copy the repository's index with its times, where its git runs; with no index, nothing.
+
+    The copy keeps the index's mtime: git re-hashes an entry recorded in the index file's own
+    second, and a copy with a fresh mtime would trust it unchecked.
+
+    Args:
+        repo: The repository.
+        copy: The copy's path, in a folder made under `temp_root`.
+
+    Raises:
+        GitError: git could not name the index, or the copy failed.
+    """
+    listed = run(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout
+    index = listed.rstrip("\n")
+    try:
+        file_command(repo, '[ ! -f "$1" ] || exec cp -p -- "$1" "$2"', index, str(copy))
+    except OSError as exc:
+        raise errors.GitError(f"cannot copy the index of {repo}: {exc}") from exc
+
+
+# Appends `$2` as a line of `$1` and prints `added`, unless a line of `$1` trimmed equals it.
+_ADD_LINE = (
+    'if [ -e "$1" ]; then'
+    ' sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//" -- "$1" | grep -qxF -e "$2" && exit;'
+    ' [ ! -s "$1" ] || [ -z "$(tail -c 1 -- "$1")" ] || printf "\\n" >> "$1" || exit;'
+    ' else mkdir -p -- "${1%/*}" || exit; fi;'
+    ' printf "%s\\n" "$2" >> "$1" && echo added'
+)
+
+
+def add_line(repo: pathlib.Path, file: pathlib.Path, line: str) -> bool:
+    """Append a line to one of a repository's own files where its git runs, unless it holds it.
+
+    A line of the file equal to it once trimmed counts as held.
+
+    Args:
+        repo: The repository.
+        file: The file, absolute; a missing folder is made.
+        line: The line, without its newline.
+
+    Returns:
+        Whether the line was added.
+
+    Raises:
+        OSError: The file cannot be read or written.
+        GitTimeoutError: The script got no answer within `GIT_TIMEOUT_S`.
+        GitError: The jail cannot open or run it.
+    """
+    return file_command(repo, _ADD_LINE, str(file), line).strip() == "added"
 
 
 def failure(

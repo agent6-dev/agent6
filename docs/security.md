@@ -801,6 +801,8 @@ Limits:
 - Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
+    - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
+    - the host still reads a session clone's `.git/agent6-origin` and a linked worktree's `.git` file and `commondir` by name, and under `git.backend = "gitoxide"` the helper opens the repository on the host
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
     - a process that set up no jail for its git refuses git there, naming the checkout; a linked worktree with a record gets no jail, so agent6's git there fails
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
@@ -1259,6 +1261,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy, on the host or, at or under a checkout with a `.git` access record, in that checkout's jail through `sandbox/jail_spawn.py`.
   On the host, git starts in a session of its own, so neither git nor ssh can ask a question on the operator's terminal:
     - the runner's commands (`vcs/git/command.py`)
+    - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
       A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.

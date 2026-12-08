@@ -233,6 +233,22 @@ def state_base(user: RealUser | None = None) -> pathlib.Path:
     return _user_dir(user, "XDG_STATE_HOME", ".local", "state")
 
 
+def private_temp() -> pathlib.Path:
+    """Return agent6's own temp folder, `<state base>/tmp`, making it if it is missing.
+
+    The host's `/tmp` is writable to every `partial` jail; the jail masks the state base.
+
+    Returns:
+        The folder.
+
+    Raises:
+        OSError: The folder cannot be made.
+    """
+    folder = state_base() / "tmp"
+    mkdir_for_real_user(folder)
+    return folder
+
+
 def private_dirs() -> tuple[pathlib.Path, ...]:
     """Return the directories a jailed command must never see: the config dir and the state base.
 

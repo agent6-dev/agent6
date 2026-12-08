@@ -505,19 +505,16 @@ def worktree_files(path: pathlib.Path, base: str) -> tuple[ChangedFile, ...]:
     Raises:
         GitError: The base cannot be read.
     """
-    with tempfile.TemporaryDirectory(
-        prefix="agent6-worktree-diff-", dir=git_command.temp_root(path)
-    ) as tmp:
-        index_copy = pathlib.Path(tmp) / "index"
-        real_index = pathlib.Path(
-            git_command.run(
-                path, "rev-parse", "--path-format=absolute", "--git-path", "index"
-            ).stdout.rstrip("\n")
-        )
-        # Keep the mtime so Git re-hashes entries from the index file's own second.
-        if real_index.is_file():
-            shutil.copy2(real_index, index_copy)
+    # `rmtree` follows no link a jailed command left; `TemporaryDirectory` before 3.15 does.
+    tmp = pathlib.Path(
+        tempfile.mkdtemp(prefix="agent6-worktree-diff-", dir=git_command.temp_root(path))
+    )
+    try:
+        index_copy = tmp / "index"
+        git_command.copy_index(path, index_copy)
         rows = list(_changed(path, _WORKTREE, (base,), {"GIT_INDEX_FILE": str(index_copy)}))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     names = git_command.nul_fields(path, "ls-files", "-z", "--others", "--exclude-standard")
     for name in names:
         if not name:

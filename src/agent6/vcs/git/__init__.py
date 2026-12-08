@@ -6,6 +6,8 @@ Part of `vcs`: it imports `sandbox` and no layer above it.
 At or under a checkout with a `.git` access record, git starts in that checkout's jail
 (`jailed`), which the `GitPolicy.jail` the composition root hands over opens
 (`tools/git_jail.py`).
+There, agent6 opens no file by name in the checkout, its `.git` or the jail's temp folder:
+fixed `/bin/sh` scripts do that work in the jail (`command.file_command`).
 Main modules: `command`, `policy`, `ops`, `read`, `history`, `files`, `fetch`, `snapshots`.
 """
 

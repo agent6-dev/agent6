@@ -556,22 +556,14 @@ def selection(
     """
     dirty_submodules: tuple[str, ...] = ()
     untracked_repositories: tuple[str, ...] = ()
-    with tempfile.TemporaryDirectory(
-        prefix="agent6-review-", dir=git_command.temp_root(repo)
-    ) as directory:
-        tmp = pathlib.Path(directory)
+    # `rmtree` follows no link a jailed command left; `TemporaryDirectory` before 3.15 does.
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-review-", dir=git_command.temp_root(repo)))
+    try:
         env = {"GIT_INDEX_FILE": str(tmp / "index")}
         if head_commit:
             git_command.run(repo, "read-tree", head_tree, env_extra=env)
         else:
-            index = pathlib.Path(
-                git_command.run(
-                    repo, "rev-parse", "--path-format=absolute", "--git-path", "index"
-                ).stdout.rstrip("\n")
-            )
-            if index.is_file():
-                # The index mtime tells Git which cached entries need a racy-entry recheck.
-                shutil.copy2(index, tmp / "index")
+            git_command.copy_index(repo, tmp / "index")
         listing = (
             "ls-files",
             "-z",
@@ -644,6 +636,8 @@ def selection(
                     repo, "update-index", "-z", "--index-info", stdin_text=restored, env_extra=env
                 )
             head_tree = git_command.run(repo, "write-tree", env_extra=env).stdout.strip()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return Selection(head_tree, hidden, selected, dirty_submodules, untracked_repositories)
 
 

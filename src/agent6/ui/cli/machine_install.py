@@ -346,7 +346,7 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
             files, url=url, kind=kind, source_sha="", force=force, config_paths=config_paths
         )
     else:
-        with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agent6-machine-", dir=paths.private_temp()) as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(source, clone)
             files = _source_files(clone, installs.without_credential(source))
@@ -401,7 +401,7 @@ def _origin_files(origin: installs.Origin) -> Generator[tuple[list[pathlib.Path]
         OperatorError: The clone failed.
     """
     if origin.kind == "git":
-        with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agent6-machine-", dir=paths.private_temp()) as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(origin.url, clone)
             yield _source_files(clone, installs.without_credential(origin.url)), sha

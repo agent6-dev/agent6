@@ -1393,15 +1393,7 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
     )
     try:
         index_copy = tmp / "index"
-        real_index = pathlib.Path(
-            git_command.run(
-                path, "rev-parse", "--path-format=absolute", "--git-path", "index"
-            ).stdout.rstrip("\n")
-        )
-        # The copy keeps the index's mtime: git re-hashes an entry recorded in the index
-        # file's own second, and a copy with a fresh mtime would trust it unchecked.
-        if real_index.is_file():
-            shutil.copy2(real_index, index_copy)
+        git_command.copy_index(path, index_copy)
         env = {"GIT_INDEX_FILE": str(index_copy)}
         add_to_index(path, "-N", specs=(".",), exclude=sorted(exclude), env_extra=env)
         return git_command.run(path, "diff", base_sha, "--", ".", *specs, env_extra=env).stdout

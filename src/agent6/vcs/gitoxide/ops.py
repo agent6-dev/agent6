@@ -16,6 +16,7 @@ from collections.abc import Collection, Sequence
 import pydantic
 
 from agent6 import errors, kinds
+from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
@@ -165,6 +166,12 @@ def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
 def exclude_file(path: pathlib.Path) -> pathlib.Path:
     """Return the repository's own exclude file, `info/exclude` under its git dir."""
     return gitoxide_read.git_common_dir(path) / "info" / "exclude"
+
+
+def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
+    """Return the exclude file once a pattern is added where agent6's git runs; None if held."""
+    target = exclude_file(path).absolute()
+    return target if git_command.add_line(path, target, pattern) else None
 
 
 def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:

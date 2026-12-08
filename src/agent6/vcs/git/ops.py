@@ -140,10 +140,14 @@ def _drop_by_sha(path: pathlib.Path, sha: str) -> None:
         )
 
 
+@backend.routed
 def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
     """Add an ignore pattern to the repository's own exclude file, which no commit carries.
 
     agent6 keeps its own paths out of git here, never in a `.gitignore` the project shares.
+
+    The file is under `.git`, which a jailed command may write: it is read and appended where
+    the repository's git runs.
 
     Args:
         path: The repository.
@@ -154,15 +158,11 @@ def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
 
     Raises:
         OSError: The file cannot be read or written.
+        GitError: git could not name the file, or the jail cannot open.
     """
-    target = exclude_file(path)
-    text = target.read_text(encoding="utf-8") if target.exists() else ""
-    if pattern in {line.strip() for line in text.splitlines()}:
-        return None
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a", encoding="utf-8") as out:
-        out.write(("" if not text or text.endswith("\n") else "\n") + pattern + "\n")
-    return target
+    # Absolute: in a jail the script runs from the checkout, not from this process's folder.
+    target = exclude_file(path).absolute()
+    return target if git_command.add_line(path, target, pattern) else None
 
 
 @backend.routed

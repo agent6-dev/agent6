@@ -15,7 +15,6 @@ The sending side of a fetch from a workspace's clone runs under that workspace's
 from __future__ import annotations
 
 import dataclasses
-import errno
 import os
 import pathlib
 import re
@@ -315,10 +314,8 @@ def scratch_fetch(
             str(scratch),
         )
         (scratch / "objects" / "info" / "alternates").write_text(f"{objects}\n", encoding="utf-8")
-        shallow = pathlib.Path(common, "shallow")
-        if shallow.is_file():
-            # A shallow clone's boundary: without it git walks into history the clone lacks.
-            _copy_shallow(shallow, scratch / "shallow", hashes)
+        # A shallow clone's boundary: without it git walks into history the clone lacks.
+        _copy_shallow(path, pathlib.Path(common, "shallow"), scratch / "shallow", hashes)
         serving = (
             ()
             if sender is None
@@ -359,7 +356,7 @@ def scratch_fetch(
             raise errors.GitError(f"fetch from {source} failed: {_with_terminal_note(said)}")
         written = _ref_tips(scratch, env=env)
         try:
-            _adopt_packs(scratch / "objects" / "pack", pathlib.Path(objects, "pack"))
+            _adopt_packs(path, scratch / "objects" / "pack", pathlib.Path(objects, "pack"))
         except OSError as exc:
             raise errors.GitError(f"cannot write under the repository's .git: {exc}") from exc
     finally:
@@ -424,35 +421,44 @@ def _with_terminal_note(said: str) -> str:
     )
 
 
-def _copy_shallow(source: pathlib.Path, target: pathlib.Path, hashes: str) -> None:
+# Prints `link`, nothing for no file, or `file` and then at most `$2` bytes of it.
+_READ_SHALLOW = (
+    'if [ -L "$1" ]; then echo link;'
+    ' elif [ -f "$1" ]; then echo file; exec head -c "$2" -- "$1"; fi'
+)
+_SHALLOW_LIMIT = 1 << 24
+
+
+def _copy_shallow(
+    repo: pathlib.Path, source: pathlib.Path, target: pathlib.Path, hashes: str
+) -> None:
     """Copy a shallow file's object ids, and refuse a link or a file that holds anything else.
 
-    A jailed command that can write `.git` can link the file to any other. Git writes the
-    file itself, never a link, and quotes a line it cannot read as an object id.
+    A jailed command that can write `.git` can link the file, or `.git` itself, to any other:
+    it is read where the repository's git runs. Git writes the file itself, never a link, and
+    quotes a line it cannot read as an object id.
 
     Args:
+        repo: The repository.
         source: The repository's shallow file.
         target: The scratch repository's.
         hashes: The repository's object format, which sets an id's length.
 
     Raises:
         GitError: The file is a link, or a line is no object id; the reason quotes no line.
-        OSError: The file cannot be opened for another reason.
+        OSError: The file cannot be read for another reason.
     """
     width = 40 if hashes == "sha1" else 64
-    object_id = re.compile(rb"[0-9a-f]{%d}\n?" % width)
-    try:
-        opened = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError as exc:
-        if exc.errno != errno.ELOOP:
-            raise
-        raise errors.GitError(f"{source} is a link; nothing was fetched") from exc
-    with os.fdopen(opened, "rb") as lines, target.open("wb") as copy:
-        # At most one id and its newline per read: no other line is ever held whole.
-        while line := lines.readline(width + 2):
-            if object_id.fullmatch(line) is None:
-                raise errors.GitError(f"{source} is not a list of object ids; nothing was fetched")
-            copy.write(line.rstrip(b"\n") + b"\n")
+    read = git_command.file_command(repo, _READ_SHALLOW, str(source), str(_SHALLOW_LIMIT + 1))
+    kind, _, text = read.partition("\n")
+    if kind == "link":
+        raise errors.GitError(f"{source} is a link; nothing was fetched")
+    if kind != "file":
+        return
+    ids = text.splitlines()
+    if len(text) > _SHALLOW_LIMIT or not all(re.fullmatch(f"[0-9a-f]{{{width}}}", i) for i in ids):
+        raise errors.GitError(f"{source} is not a list of object ids; nothing was fetched")
+    target.write_text("".join(f"{i}\n" for i in ids), encoding="ascii")
 
 
 @backend.routed
@@ -509,22 +515,39 @@ def _lines(path: pathlib.Path, *args: str, env: dict[str, str] | None = None) ->
     return os.fsdecode(out).removesuffix("\n").split("\n") if out else []
 
 
-def _adopt_packs(source: pathlib.Path, target: pathlib.Path) -> None:
-    """Move every pack of a directory into another, each index last.
+# Copies each pack of `$1` that `$2` lacks into it under a temp name, then renames it.
+_ADOPT_PACKS = (
+    'mkdir -p -- "$2" || exit; for pack in "$1"/pack-*.pack; do [ -f "$pack" ] || continue;'
+    " name=${pack##*/}; name=${name%.pack}; for suffix in pack rev idx; do"
+    " part=$1/$name.$suffix; staged=$2/tmp_agent6_$name.$suffix; final=$2/$name.$suffix;"
+    ' if [ -f "$part" ] && [ ! -e "$final" ]; then'
+    ' cp -- "$part" "$staged" && mv -f -- "$staged" "$final" || exit; fi; done; done'
+)
+
+
+def _adopt_packs(repo: pathlib.Path, source: pathlib.Path, target: pathlib.Path) -> None:
+    """Copy every pack of a directory into another, each index last, where the repo's git runs.
 
     A pack is named for its content, so an existing name is the same pack. Git reads a
-    pack once its index exists, so the index lands after the pack it describes.
+    pack once its index exists, so the index lands after the pack it describes. The packs
+    first move to a folder that git can read and no jail can write.
 
     Args:
+        repo: The repository.
         source: The scratch repository's pack directory.
         target: The repository's pack directory.
+
+    Raises:
+        OSError: A pack cannot be moved or copied.
+        GitError: The jail cannot open.
     """
-    target.mkdir(parents=True, exist_ok=True)
-    for pack in sorted(source.glob("pack-*.pack")):
-        for suffix in (".pack", ".rev", ".idx"):
-            part = pack.with_suffix(suffix)
-            final = target / part.name
-            if part.is_file() and not final.exists():
-                staged = target / f"tmp_agent6_{part.name}"
-                shutil.move(part, staged)
-                staged.replace(final)
+    if not source.is_dir():
+        return
+    stage = pathlib.Path(
+        tempfile.mkdtemp(prefix="agent6-packs-", dir=git_command.read_only_root(repo))
+    )
+    try:
+        shutil.move(source, stage / "pack")
+        git_command.file_command(repo, _ADOPT_PACKS, str(stage / "pack"), str(target))
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)

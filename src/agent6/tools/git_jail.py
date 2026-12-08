@@ -68,7 +68,8 @@ class GitJail:
     Attributes:
         policy: The policy, naming no command.
         folder: The folder under agent6's state holding the jail's `tmp` (read-write: temp
-            indexes and `TMPDIR`) and `config` (read-only: the git config agent6 wrote).
+            indexes and `TMPDIR`) and `config` (read-only: the git config agent6 wrote, and
+            blame's work trees).
     """
 
     policy: kinds.JailPolicy
@@ -95,6 +96,11 @@ class Open:
     def temp(self) -> pathlib.Path:
         """The jail's own temp folder, read-write inside it, where agent6 makes git's."""
         return self.jail.folder / "tmp"
+
+    @property
+    def config(self) -> pathlib.Path:
+        """The jail's config folder, read-only inside it, where agent6 makes blame's work tree."""
+        return self.jail.folder / "config"
 
     def spawn(
         self, argv: Sequence[str], *, env: dict[str, str], cwd: pathlib.Path
