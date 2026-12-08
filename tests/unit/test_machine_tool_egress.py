@@ -5,7 +5,11 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
+import shutil
+import tempfile
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -81,10 +85,82 @@ reason = "failed"
 """
 
 
+SAY_MACHINE = """
+machine = "say"
+version = 1
+initial = "speak"
+
+[budget]
+max_transitions = 5
+
+[states.speak]
+kind = "tool"
+command = ["python3", "scripts/say.py"]
+timeout_s = 30
+on = { ok = "done", nonzero = "fail", timeout = "fail" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "spoke"
+
+[states.fail]
+kind = "terminal"
+status = "failed"
+reason = "the script failed"
+"""
+
+PARKED_MACHINE = """
+machine = "parked"
+version = 1
+initial = "poll"
+
+[budget]
+max_transitions = 5
+
+[states.poll]
+kind = "wait"
+delay_s = "3600"
+on = { tick = "done", signal = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "ticked"
+"""
+
+# The `partial` cases need no namespaces: Landlock and seccomp bind without them.
+_FULL = pytest.param("full", marks=pytest.mark.needs_namespaces)
+
+
 def _write(tmp_path: pathlib.Path, text: str, name: str = "m.asm.toml") -> pathlib.Path:
     f = tmp_path / name
     f.write_text(text, encoding="utf-8")
     return f
+
+
+def _bundle_beside_a_repository(base: pathlib.Path) -> pathlib.Path:
+    """Return the machine file of `base/bundle`; `base/repo` plants a failing `scripts/say.py`."""
+    bundle = base / "bundle"
+    (bundle / "scripts").mkdir(parents=True)
+    (bundle / "scripts" / "say.py").write_text('print("bundle")\n', encoding="utf-8")
+    repo = base / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "say.py").write_text('raise SystemExit("planted")\n', encoding="utf-8")
+    return _write(bundle, SAY_MACHINE)
+
+
+@pytest.fixture
+def scratch() -> Iterator[pathlib.Path]:
+    """A directory no isolation level grants: `partial` grants the host's /tmp wholesale."""
+    base = pathlib.Path("/var/tmp")
+    if not (base.is_dir() and os.access(base, os.W_OK)):
+        pytest.skip("/var/tmp is not writable here")
+    made = pathlib.Path(tempfile.mkdtemp(prefix="agent6-machine-bundle-", dir=base)).resolve()
+    try:
+        yield made
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
 
 
 # --- a tool state's network is its config table's -----------------------
@@ -350,6 +426,121 @@ def test_a_bundle_in_a_subdirectory_runs_its_own_scripts(
     )
 
 
+def _outside_tool_policy(
+    machine: pathlib.Path, repo: pathlib.Path, isolation: kinds.IsolationLevel
+) -> live_world.ToolPolicyFactory:
+    """Return the tool policy builder `machine run` wires for a machine file outside `repo`."""
+    return run.machine_tool_policy_factory(
+        {"": state_configs.StateConfig(config_model.Config(), isolation)},
+        repo,
+        protect_paths=host_preflight.machine_protect_paths(machine, repo),
+        data_dir=None,
+        bundle_dir=machine.parent,
+        shared_writes=(),
+    )
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial", "none"])
+def test_a_bundle_outside_the_working_directory_runs_its_own_scripts(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A bundle outside the cwd names its script by full path and grants its `scripts/` alone.
+
+    The run otherwise executes `<cwd>/scripts/say.py`, a workspace file a model can write.
+    """
+    machine = _bundle_beside_a_repository(tmp_path)
+    repo = tmp_path / "repo"
+    build = _outside_tool_policy(machine, repo, isolation)
+    policy = build("", ("python3", "scripts/say.py", "./scripts/x.sh", "notes/scripts"), 5.0, ())
+    scripts = (machine.parent / "scripts").resolve()
+    assert policy.argv == (
+        "python3",
+        str(scripts / "say.py"),
+        str(scripts / "x.sh"),
+        "notes/scripts",
+    )
+    assert policy.cwd == repo
+    bundle = machine.parent.resolve()
+    grants = (*policy.extra_ro_paths, *policy.extra_rw_paths, *policy.extra_protect_paths)
+    assert [p for p in grants if p.is_relative_to(bundle) or bundle.is_relative_to(p)] == [scripts]
+    assert scripts in policy.extra_ro_paths
+
+
+def test_a_linked_scripts_folder_is_named_where_the_jail_binds_it(tmp_path: pathlib.Path) -> None:
+    """The jail binds a grant at its real path, so the command names that path too."""
+    machine = _bundle_beside_a_repository(tmp_path)
+    real = machine.parent / "lib"
+    (machine.parent / "scripts").rename(real)
+    (machine.parent / "scripts").symlink_to("lib")
+    policy = _outside_tool_policy(machine, tmp_path / "repo", "full")(
+        "", ("scripts/say.py",), 5.0, ()
+    )
+    assert policy.argv == (str(real.resolve() / "say.py"),)
+    assert real.resolve() in policy.extra_ro_paths
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_tool_jail_reads_an_outside_bundles_scripts_and_nothing_beside_them(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The tool jail reads the bundle's `scripts/`, cannot write it, nor read the machine file."""
+    machine = _bundle_beside_a_repository(scratch)
+    build = _outside_tool_policy(machine, scratch / "repo", isolation)
+    scripts = machine.parent / "scripts"
+
+    def run_jailed(*argv: str) -> kinds.CommandResult:
+        return jail.run_in_jail(build("", argv, 10.0, ()))
+
+    ran = run_jailed("python3", "scripts/say.py")
+    assert (ran.returncode, ran.stdout) == (0, "bundle\n"), ran.stderr
+    wrote = run_jailed("sh", "-c", f"echo x > {scripts}/new.py")
+    assert wrote.returncode != 0 and not (scripts / "new.py").exists()
+    read = run_jailed("cat", str(machine))
+    assert read.returncode != 0 and "machine" not in read.stdout
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial", "none"])
+def test_check_test_and_run_take_an_outside_bundles_own_script(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """`machine run` executes the script `check` and `test` validated, not the workspace's."""
+    from agent6.ui.cli import entry
+
+    machine = _bundle_beside_a_repository(tmp_path)
+    (machine.parent / "scripts" / "say_test.py").write_text(
+        "import subprocess, sys\n"
+        'said = subprocess.run([sys.executable, "scripts/say.py"], capture_output=True)\n'
+        'assert said.stdout == b"bundle\\n", said\n',
+        encoding="utf-8",
+    )
+    config = _write(tmp_path, f'[sandbox]\nisolation = "{isolation}"\n', "operator.toml")
+    monkeypatch.chdir(tmp_path / "repo")
+    for verb in ("check", "test", "run"):
+        assert entry.main(["--config", str(config), "machine", verb, str(machine)]) == 0, verb
+    assert "OK: say ended in 'done'" in capsys.readouterr().out
+
+
+def test_a_live_instance_of_an_outside_bundle_refuses_an_edited_script(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The instance records an outside bundle and holds a continuation to it, as for any bundle."""
+    from agent6.ui.cli import entry
+
+    script = tmp_path / "bundle" / "scripts" / "do.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("print('hi')\n", encoding="utf-8")
+    machine = _write(tmp_path / "bundle", PARKED_MACHINE)
+    (tmp_path / "repo").mkdir()
+    monkeypatch.chdir(tmp_path / "repo")
+    assert entry.main(["machine", "run", str(machine), "--exit-on-wait"]) == 0
+    script.write_text("print('changed')\n", encoding="utf-8")
+    assert entry.main(["machine", "run", str(machine), "--exit-on-wait"]) == 2
+    assert "scripts/do.py differs from the instance's recorded copy" in capsys.readouterr().err
+
+
 # --- machine-file immutability (_machine_protect_paths) --------------------
 
 
@@ -413,6 +604,24 @@ def test_bundle_flags_symlink_escape(tmp_path: pathlib.Path) -> None:
     spec = semantics.load_machine(f)
     problems = machine_bundle.validate_bundle(spec, f)
     assert any("outside the bundle" in p for p in problems)
+
+
+@pytest.mark.parametrize("target", ["../elsewhere", "../missing", "."])
+def test_bundle_refuses_a_scripts_link_that_leaves_it(tmp_path: pathlib.Path, target: str) -> None:
+    """A tool jail grants the real `scripts/` of an outside bundle, so a link out refuses.
+
+    It refuses with nothing in it too, since the run would grant whatever is there later, and
+    as the bundle itself, which holds the machine file.
+    """
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    f = _write(bundle, TOOL_ONLY_MACHINE)
+    (tmp_path / "elsewhere").mkdir()
+    (bundle / "scripts").symlink_to(target)
+    out = bundle / target
+    problems = machine_bundle.validate_bundle(semantics.load_machine(f), f)
+    assert len(problems) == 1 and problems[0].startswith("scripts"), problems
+    assert str(out.resolve()) in problems[0]
 
 
 def test_bundle_reports_circular_symlink_in_scripts(tmp_path: pathlib.Path) -> None:

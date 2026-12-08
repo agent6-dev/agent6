@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Validate a machine's script bundle: the `.asm.toml` plus its sibling `scripts/`.
 
-Security boundary: every entry under `scripts/` resolves inside the bundle, and every static
+Security boundary: `scripts/` and every entry under it resolve inside the bundle, and every static
 tool-command element naming a bundled script exists there. `machine check` and `test` run it
 offline; `machine run` and `create` run it again before any execution, so a symlink escaping
 the bundle is never read by a tool on an isolation level that cannot read-only bind the bundle.
@@ -37,34 +37,52 @@ def _bundle_script_ref(element: str) -> str | None:
     return None
 
 
-def anchored_argv(
-    argv: tuple[str, ...], bundle: pathlib.Path, cwd: pathlib.Path
-) -> tuple[str, ...]:
-    """Return a tool's argv with each bundle script spelled from the jail's cwd.
+def scripts_path(bundle: pathlib.Path, cwd: pathlib.Path) -> pathlib.Path:
+    """Return the bundle's `scripts/` as a tool command spells it from the jail's cwd.
 
-    `validate_bundle` resolves `scripts/x` against the bundle, so a bundle in a subdirectory
-    of the working directory runs the scripts the check validated.
+    `validate_bundle` checks `scripts/x` in the bundle, so the run names the same file.
 
     Args:
-        argv: The rendered command.
         bundle: The directory holding the machine file.
         cwd: The jail's working directory.
 
     Returns:
-        The argv; unchanged when the bundle is the cwd, or sits outside it.
+        A path relative to `cwd` for a bundle at or under it, so a per-call clone runs its own
+        copy; else the resolved absolute path, which the tool jail grants read-only.
     """
     try:
-        offset = bundle.resolve().relative_to(cwd.resolve())
+        return bundle.resolve().relative_to(cwd.resolve()) / "scripts"
     except ValueError:
-        return argv
+        return (bundle / "scripts").resolve()
+
+
+def anchored_argv(argv: tuple[str, ...], scripts: pathlib.Path) -> tuple[str, ...]:
+    """Return a tool's argv with each bundle script spelled under `scripts`.
+
+    Args:
+        argv: The rendered command.
+        scripts: The bundle's `scripts/`, from `scripts_path`.
+
+    Returns:
+        The argv, every other element unchanged.
+    """
     return tuple(
-        str(offset / ref) if (ref := _bundle_script_ref(element)) is not None else element
+        str(scripts / pathlib.Path(ref).relative_to("scripts"))
+        if (ref := _bundle_script_ref(element)) is not None
+        else element
         for element in argv
     )
 
 
 def _check_scripts_dir(scripts_dir: pathlib.Path, bundle: pathlib.Path) -> list[str]:
-    """Return a problem per entry under `scripts/` that does not resolve inside the bundle."""
+    """Return a problem when `scripts/` or an entry under it does not resolve inside the bundle."""
+    try:
+        real = scripts_dir.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:  # RuntimeError: a symlink loop before 3.14
+        return [f"scripts: {exc}"]
+    # A tool jail grants the resolved folder when the bundle is outside the working directory.
+    if bundle not in real.parents:
+        return [f"scripts resolves to {real}, not a folder inside the bundle; refused"]
     if not scripts_dir.is_dir():
         return ["bundle 'scripts' exists but is not a directory"]
     problems: list[str] = []
@@ -120,7 +138,7 @@ def validate_bundle(spec: schema.MachineSpec, machine_path: pathlib.Path) -> lis
         return [f"cannot resolve bundle directory for {machine_path}: {exc}"]
     problems: list[str] = []
     scripts_dir = bundle / "scripts"
-    if scripts_dir.exists():
+    if scripts_dir.is_symlink() or scripts_dir.exists():
         problems.extend(_check_scripts_dir(scripts_dir, bundle))
     for name, state in spec.states.items():
         if isinstance(state, schema.ToolState):

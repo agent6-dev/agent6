@@ -197,9 +197,9 @@ def machine_tool_policy_factory(
     """Return the per-call tool-jail policy builder for a machine.
 
     The one shared `jail_policy` over the state's own config, plus the machine deltas (the
-    bundle's protect paths, the data dir's grant and `$AGENT6_MACHINE_DATA_DIR`), so operator
-    grants, `protect_git`, hidden paths, env and tool mounts hold in a tool jail as in a run
-    command.
+    bundle's protect paths, the read grant on the `scripts/` of a bundle outside `cwd`, the data
+    dir's grant and `$AGENT6_MACHINE_DATA_DIR`), so operator grants, `protect_git`, hidden
+    paths, env and tool mounts hold in a tool jail as in a run command.
 
     Args:
         states: The resolved config of each state, bounded at startup.
@@ -216,6 +216,9 @@ def machine_tool_policy_factory(
         The builder.
     """
     env_base = result_format.passthrough_env()
+    scripts = None if bundle_dir is None else bundle.scripts_path(bundle_dir, cwd)
+    # A bundle outside `cwd` is outside every jail: its tool jails read its `scripts/` alone.
+    scripts_grant = (scripts,) if scripts is not None and scripts.is_absolute() else ()
     extra_rw: tuple[pathlib.Path, ...] = ()
     if data_dir is not None:
         # extra_rw_paths mount at their real locations on every isolation level.
@@ -248,8 +251,8 @@ def machine_tool_policy_factory(
         if resolved is None:
             raise jail.JailUnavailableError(f"no config was resolved for state {state!r}")
         cfg, isolation = resolved.config, resolved.isolation
-        if bundle_dir is not None:
-            argv = bundle.anchored_argv(argv, bundle_dir, cwd)
+        if scripts is not None:
+            argv = bundle.anchored_argv(argv, scripts)
         env = {**env_base, **{k: os.environ[k] for k in pass_env if k in os.environ}}
         # A tool's processes die with its state, so its network is its own, never a shared one.
         network = target_policy.resolve_network(cfg, isolation)
@@ -260,6 +263,7 @@ def machine_tool_policy_factory(
             argv,
             timeout_s=timeout_s,
             network="host" if network == "host" else "none",
+            extra_ro_paths=scripts_grant,
             extra_rw_paths=extra_rw,
             extra_protect_paths=protect_paths,
             env_base=env,

@@ -373,9 +373,9 @@ network = "host"                    # except this reviewed tool
 **Script bundles.** A machine is a bundle: the `.asm.toml` plus an optional sibling `scripts/` of operator-reviewed helpers (the kind `machine create` may draft).
 
 - a `tool` references one by a relative path starting `scripts/` (`command = ["bash", "scripts/fetch.sh"]`), which names the bundle's own `scripts/`; every other relative path resolves against the jail's cwd, the directory you run `agent6` from
-    - keep the bundle at or under that directory
+    - for a bundle outside that directory, agent6 names the script by its full path, and the `tool` state's jail reads the bundle's `scripts/` alone, read-only
 - a bare binary in `command[0]` resolves against the jail PATH (the set `machine check` probes and `run_command` uses), never the host `PATH`; absolute paths for anything elsewhere
-- `machine check` validates the bundle: every `scripts/` entry and static command reference resolves inside it (escaping symlinks rejected)
+- `machine check` validates the bundle: `scripts/`, every entry under it and every static command reference resolve inside it (escaping symlinks rejected)
 - the bundle is read-only in every jail, so a tool or agent cannot rewrite its own machine logic mid-run
     - under `partial` `sandbox.isolation`, a jailed command also cannot create a new top-level entry in a workspace that holds the bundle, so a tool writes its output to `$AGENT6_MACHINE_DATA_DIR`
 
