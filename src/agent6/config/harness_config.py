@@ -300,6 +300,9 @@ class VerifyConfig(pydantic.BaseModel):
 
     # The inference lives in agent6.tools.verify_infer.
     command: validation.Argv | Literal["auto"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {"auto": "Inferred and printed per run, else gateless"}
+        },
         default="auto",
         description=(
             "step-success command; `auto`: inferred and printed per run "
@@ -520,6 +523,7 @@ class CompactionConfig(pydantic.BaseModel):
 
     # `auto` thresholds are sized in models.registry.compaction_thresholds.
     drop_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
+        json_schema_extra={"choice_meanings": {"auto": "About 45% of the model's context window"}},
         default="auto",
         description=(
             "Accumulated tool-result characters before the endpoint clears old results or "
@@ -530,6 +534,7 @@ class CompactionConfig(pydantic.BaseModel):
         ),
     )
     summarize_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
+        json_schema_extra={"choice_meanings": {"auto": "Model's window minus a 16k-token reserve"}},
         default="auto",
         description=(
             "Whole-context character threshold for a summary by the endpoint or agent6; "

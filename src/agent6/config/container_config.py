@@ -74,6 +74,9 @@ class ContainerConfig(pydantic.BaseModel):
     model_config = validation.MODEL_CONFIG
 
     exec: validation.Argv | Literal["auto"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {"auto": "Find this workspace's running dev container by labels"}
+        },
         default="auto",
         description=(
             "argv prefix the launcher invocation is appended to, no shell; `auto`: find this "
@@ -85,6 +88,7 @@ class ContainerConfig(pydantic.BaseModel):
         ),
     )
     runtime: validation.Argv | Literal["auto"] = pydantic.Field(
+        json_schema_extra={"choice_meanings": {"auto": "Docker, then Podman, found on PATH"}},
         default="auto",
         description=(
             "argv prefix for the runtime's CLI, used by discovery and by the exec it derives; "

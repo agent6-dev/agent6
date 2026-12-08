@@ -160,6 +160,9 @@ class GitWorktreeConfig(pydantic.BaseModel):
         ),
     )
     setup_command: validation.Argv | Literal["auto"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {"auto": "Nearest AGENTS.md setup block, else nothing run"}
+        },
         default="auto",
         description=(
             "environment-setup command for a new worktree as argv, no shell (pipeline "
