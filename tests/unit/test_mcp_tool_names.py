@@ -140,11 +140,11 @@ def _journal_of_a_run_start(tmp_path: pathlib.Path, tools: list[Any]) -> list[di
 
 
 def _nested_schema(depth: int) -> dict[str, Any]:
-    """Return an input schema `depth` objects deep."""
+    """Return an object input schema `depth` objects deep."""
     schema: dict[str, Any] = {}
     for _ in range(depth - 1):
-        schema = {"type": "array", "items": schema}
-    return schema
+        schema = {"items": schema}
+    return {**schema, "type": "object"}
 
 
 def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> None:
@@ -169,6 +169,29 @@ def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> No
     assert offered == ["at_bound"]
     reason = f"its input schema nests more than {bound} levels deep"
     assert skipped == [("past_bound", reason), ("deep", reason)]
+
+
+def test_a_tool_whose_schema_is_no_object_schema_is_not_offered() -> None:
+    """MCP requires `"type": "object"` of an input schema; a tool with another type is skipped.
+
+    A `{"type": "string"}` schema reached the provider request as the tool's parameters, though
+    `tools/call` sends the arguments as an object.
+    """
+    mgr = _start(
+        [
+            {"name": "obj", "inputSchema": {"type": "object"}},
+            {"name": "untyped", "inputSchema": {}},
+            {"name": "text", "inputSchema": {"type": "string"}},
+        ]
+    )
+    try:
+        offered = [d.tool_name for d in mgr.descriptors()]
+        skipped = [(s.tool_name, s.reason) for s in mgr.skipped().get("s", ())]
+    finally:
+        mgr.close()
+
+    assert offered == ["obj", "untyped"]
+    assert skipped == [("text", "its input schema's type is not 'object'")]
 
 
 def test_a_tool_that_is_not_offered_reaches_the_journal(tmp_path: pathlib.Path) -> None:

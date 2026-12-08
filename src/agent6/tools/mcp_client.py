@@ -237,7 +237,8 @@ def _offered_tools(
 
     One bad entry would break the provider's whole tools array, so a tool without a usable name,
     one over the length bound, one whose model name another tool already holds, and one whose
-    schema nests past the depth bound are skipped; of two that collide, the first listed wins.
+    schema nests past the depth bound or is no object schema are skipped; of two that collide,
+    the first listed wins.
 
     Args:
         server_name: The server's name in config.
@@ -279,6 +280,9 @@ def _offered_tools(
                 reason = f"tool {holder.tool_name!r} already reaches the model as {qualified}"
             elif _depth(tool.input_schema) > _MAX_SCHEMA_DEPTH:
                 reason = f"its input schema nests more than {_MAX_SCHEMA_DEPTH} levels deep"
+            elif tool.input_schema.get("type", "object") != "object":
+                # MCP requires it, and `tools/call` sends the arguments as an object.
+                reason = "its input schema's type is not 'object'"
             else:
                 offered[qualified] = tool
                 continue
