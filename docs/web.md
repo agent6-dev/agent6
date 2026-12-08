@@ -176,9 +176,16 @@ Start a machine on the State machines page and watch the current state stream, a
 - **Compare** counts the commits between the base and head. If the histories diverge, it shows how many commits the head is ahead and behind.
   A working-tree head counts to `HEAD` and checks for uncommitted changes at the time of the comparison.
   An empty tree or recorded review tree has no commit count.
-- **Compared commits** lists the commits reachable from just one side, including commits outside the selected refs.
-  **Show all commits** returns to the graph for your selected refs without closing Compare.
-  Closing Compare also restores that graph.
+- To compare a range, open one commit, then Shift+click another row, or focus it and press Shift+Enter.
+  The ancestor becomes the base, and the working tree is always the head.
+  Of two unrelated commits, the older by author date becomes the base.
+  Each further Shift+click compares the commit you opened with the new row.
+  A phone has no Shift key: choose both revisions in **Compare**.
+- While you compare, the graph keeps every commit and highlights the commits Compare counts.
+  Badges mark the base and the head.
+  The graph also walks from the base and the head, so a compared commit outside the selected refs shows too.
+  When a compare opens, the head's row scrolls into view, unless you scrolled the graph while it loaded.
+  While part of the range is below the loaded commits, the toolbar says so and points to **Load more**.
 - your own hands, file by file: the working-tree panel stages and unstages a file, discards one tracked file's unstaged edits after a confirm (restored from the index; no untracked file is ever deleted), and commits the index with the message you type under the repository's own identity; the toolbar switches branches, creates one at HEAD, and **Review** fills the new-work composer with `/review <branch>`
 - each working-tree row says when its changes are staged or partly staged, and an untracked file reads `U`
 - every write is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block); push, pull, rebase, amend and reset stay in your terminal
@@ -192,6 +199,8 @@ Start a machine on the State machines page and watch the current state stream, a
 - recorded review comparisons preserve their tree identities and Files links; full context and commit blame are unavailable there
 - an open diff hides the repository toolbar, and the unselected graph has no empty details pane
 - On a narrow screen the side panel takes the graph's place in the Tab order. **Graph** brings the graph and toolbar back.
+  While you compare, the graph keeps the highlight, and **Show Compare** in the toolbar brings the panel back.
+  **Close Compare** ends the compare.
 - split diffs fall back to inline when the diff pane is too narrow, keeping the saved split choice
 - a click on a line number in a diff quotes that line, with its path, side and revision, for the new-work composer on the Sessions page; Tab reaches the numbers, ↑ and ↓ move through them, and Enter or Space quotes; several lines queue up before you write and start the run
 
