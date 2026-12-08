@@ -8,6 +8,8 @@ import argparse
 import pathlib
 import sys
 
+from agent6.config import validation
+
 
 def main(argv: list[str] | None = None) -> int:
     """Open the TUI on a session directory.
@@ -16,7 +18,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: The command line; None reads the process's own.
 
     Returns:
-        The exit code: 2 for a missing session dir, 3 when textual is not installed.
+        The exit code: 2 for a missing session dir or an unknown `~user`, 3 when textual is
+        not installed.
     """
     parser = argparse.ArgumentParser(prog="python -m agent6.ui.tui")
     parser.add_argument("--watch", required=True, help="Session directory to tail (<session-dir>)")
@@ -27,6 +30,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    try:
+        validation.refuse_unknown_user("agent6 tui", args.watch)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     session_dir = pathlib.Path(args.watch).expanduser().resolve()
     if not session_dir.exists():
         print(f"agent6 tui: session dir does not exist: {session_dir}", file=sys.stderr)
