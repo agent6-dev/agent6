@@ -378,6 +378,25 @@ def test_a_partly_priced_route_reads_as_a_lower_bound(reported: float, line: str
     assert line in bt.format_summary()
 
 
+def test_a_priced_route_with_a_usage_less_answer_names_unpriced_calls() -> None:
+    """A priced route whose answer came without a usage reading blamed unpriced models."""
+    bt = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    route = kinds.ModelRoute("fake", "fake-1")
+    bt.record(
+        route=route,
+        input_tokens=100,
+        output_tokens=10,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        cost_usd=0.03,
+    )
+    bt.record_unreported(route)
+
+    total = next(ln for ln in bt.format_summary().splitlines() if "TOTAL" in ln)
+
+    assert total.endswith("cost~$0.03+ of unlimited (some calls unpriced; figure is a lower bound)")
+
+
 def test_nothing_spent_reads_0_and_nothing_priced_reads_unknown() -> None:
     """A run that spent nothing read `$0.0000`, and one whose every call was unpriced `~$0.0000`."""
     assert budget.format_usd(0.0) == "$0"

@@ -669,7 +669,7 @@ def test_an_all_unpriced_run_does_not_claim_a_usd_ceiling() -> None:
 
     assert "of $" not in total, total
     assert "cost~$? " in total
-    assert total.endswith(" (some models unpriced)"), total
+    assert total.endswith(" (some calls unpriced)"), total
     assert "2,000,000 fallback tokens" in total
 
 

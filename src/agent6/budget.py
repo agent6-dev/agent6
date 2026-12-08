@@ -1139,11 +1139,11 @@ class BudgetTracker:
         lines.extend(model_lines)
         any_unknown = any_unknown or priced < len(snap.per_model)
         approx = "~" if any_unknown or any_estimated else "="
-        # A search fee is the one cause the snapshot names apart from an unpriced model.
+        # A search fee is the one cause the snapshot names apart from unpriced calls.
         causes = ["search fee unpriced"] if snap.search_fee_unpriced else []
         costs = [_model_cost_usd(usage) for usage in snap.per_model.values()]
         if not causes or any(cost is None or cost.partial for cost in costs):
-            causes.insert(0, "some models unpriced")
+            causes.insert(0, "some calls unpriced")
         if any_unknown and not total_usd:
             # Unpriced calls over nothing priced: no figure to bound.
             total, note = format_usd(total_usd, partial=True), f" ({'; '.join(causes)})"
