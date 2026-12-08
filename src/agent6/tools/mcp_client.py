@@ -88,34 +88,33 @@ def tool_count(n: int) -> str:
     return f"{n} tool{'' if n == 1 else 's'}"
 
 
-def split_tool_name(qualified_name: str) -> tuple[str, str]:
-    """Return the (server, tool) of a `mcp__<server>__<tool>` name.
+def server_of(qualified_name: str) -> str:
+    """Return the server of a `mcp__<server>__<tool>` name.
 
     The split is on the first double underscore after the prefix, so a tool name containing
-    "__" survives; a server name cannot contain one (`mcp_server_name_refusal`).
+    "__" survives; a server name cannot contain one (`mcp_server_name_refusal`). The tool half
+    is the model's spelling: the server's own name comes from the registered descriptor.
 
     Args:
         qualified_name: The tool name the model called.
 
     Returns:
-        The server name, then the tool name.
+        The server name.
 
     Raises:
         MCPError: The name lacks the prefix or the separator.
     """
     if not qualified_name.startswith(MCP_TOOL_PREFIX):
         raise MCPError(f"not an MCP tool name: {qualified_name!r}")
-    suffix = qualified_name[len(MCP_TOOL_PREFIX) :]
-    try:
-        server_name, tool_name = suffix.split("__", 1)
-    except ValueError as exc:
-        raise MCPError(f"malformed MCP tool name: {qualified_name!r}") from exc
-    return server_name, tool_name
+    server_name, separator, _ = qualified_name[len(MCP_TOOL_PREFIX) :].partition("__")
+    if not separator:
+        raise MCPError(f"malformed MCP tool name: {qualified_name!r}")
+    return server_name
 
 
-# The provider tool-name grammar; a tool outside it is skipped at registration. Matched with
-# fullmatch, since `$` also matches before a terminal newline.
-_VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]+")
+# The characters MCP allows in a tool name; a tool outside them is skipped at registration.
+# Matched with fullmatch, since `$` also matches before a terminal newline.
+_VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 
 # The cross-provider bound on the whole qualified name; one over-limit entry breaks the tools array.
 _MAX_QUALIFIED_TOOL_NAME_LEN = 64
@@ -153,8 +152,86 @@ class MCPToolDescriptor:
 
     @property
     def qualified_name(self) -> str:
-        """The `mcp__<server>__<tool>` name the LLM sees and the dispatcher routes on."""
-        return f"{MCP_TOOL_PREFIX}{self.server_name}__{self.tool_name}"
+        """The `mcp__<server>__<tool>` name the LLM sees and the dispatcher routes on.
+
+        Anthropic and OpenAI take only `[A-Za-z0-9_-]` in a tool name, so a dot becomes `_`.
+        """
+        return f"{MCP_TOOL_PREFIX}{self.server_name}__{self.tool_name.replace('.', '_')}"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MCPToolSkip:
+    """A tool a server listed that agent6 does not offer the model.
+
+    Attributes:
+        server_name: The server's name in config.
+        tool_name: The name the server listed, bounded; "" when it listed none.
+        reason: Why the tool is not offered.
+    """
+
+    server_name: str
+    tool_name: str
+    reason: str
+
+    @property
+    def notice(self) -> str:
+        """The line every surface shows."""
+        return (
+            f"tool {self.tool_name!r} of MCP server {self.server_name!r} is not offered to the"
+            f" model: {self.reason}"
+        )
+
+
+def _offered_tools(
+    server_name: str, listed: list[Any]
+) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
+    """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
+
+    One bad entry would break the provider's whole tools array, so a tool without a usable name,
+    one over the length bound, and one whose model name another tool already holds are skipped;
+    of two that collide, the first listed wins.
+
+    Args:
+        server_name: The server's name in config.
+        listed: Every page's tool entries, unvalidated.
+
+    Returns:
+        The offered tools in listing order, then each skipped tool with its reason.
+    """
+    offered: dict[str, MCPToolDescriptor] = {}
+    skipped: list[MCPToolSkip] = []
+    for entry in listed:
+        raw_name = entry.get("name") if isinstance(entry, dict) else None
+        name = raw_name if isinstance(raw_name, str) else ""
+        if not isinstance(entry, dict) or not name:
+            reason = "it has no name"
+        elif not _VALID_MCP_TOOL_NAME.fullmatch(name):
+            reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
+        else:
+            desc = entry.get("description")
+            schema = entry.get("inputSchema")
+            tool = MCPToolDescriptor(
+                server_name=server_name,
+                tool_name=name,
+                description=_bounded_inline_text(str(desc) if desc is not None else ""),
+                input_schema=schema if isinstance(schema, dict) else {"type": "object"},
+            )
+            qualified = tool.qualified_name
+            holder = offered.get(qualified)
+            if len(qualified) > _MAX_QUALIFIED_TOOL_NAME_LEN:
+                reason = (
+                    f"its model name would be {len(qualified)} characters, over the"
+                    f" cross-provider limit of {_MAX_QUALIFIED_TOOL_NAME_LEN}"
+                )
+            elif holder is not None and holder.tool_name == name:
+                reason = "the server lists this name twice"
+            elif holder is not None:
+                reason = f"tool {holder.tool_name!r} already reaches the model as {qualified}"
+            else:
+                offered[qualified] = tool
+                continue
+        skipped.append(MCPToolSkip(server_name, _bounded_inline_text(name), reason))
+    return tuple(offered.values()), tuple(skipped)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -327,6 +404,7 @@ class _MCPServer:
     _stderr_reader: threading.Thread | None = None
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[MCPToolDescriptor, ...] = ()
+    _skipped: tuple[MCPToolSkip, ...] = ()
     # Bumped under `_restart_lock` by the caller whose timed-out call replaces the process: a
     # request in flight under another caller ends as MCPRestarted the moment it changes.
     _generation: int = 0
@@ -439,43 +517,23 @@ class _MCPServer:
         except MCPError:
             self.close()
             raise
-        descs: list[MCPToolDescriptor] = []
-        seen: set[str] = set()
-        for entry in tools_raw:
-            if not isinstance(entry, dict):
-                continue
-            tname = entry.get("name")
-            if not isinstance(tname, str) or not tname:
-                continue
-            if not _VALID_MCP_TOOL_NAME.fullmatch(tname) or tname in seen:
-                # An invalid or duplicate name would break the whole tools array; first wins.
-                continue
-            desc = entry.get("description")
-            schema = entry.get("inputSchema")
-            if not isinstance(schema, dict):
-                schema = {"type": "object"}
-            qualified = MCPToolDescriptor(
-                server_name=self.name,
-                tool_name=tname,
-                description=_bounded_inline_text(str(desc) if desc is not None else ""),
-                input_schema=schema,
-            )
-            if len(qualified.qualified_name) > _MAX_QUALIFIED_TOOL_NAME_LEN:
-                continue
-            seen.add(tname)
-            descs.append(qualified)
-        self._tools = tuple(descs)
+        self._tools, self._skipped = _offered_tools(self.name, tools_raw)
 
     @property
     def tools(self) -> tuple[MCPToolDescriptor, ...]:
         """The tools registered at the handshake."""
         return self._tools
 
-    def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    @property
+    def skipped(self) -> tuple[MCPToolSkip, ...]:
+        """The listed tools the handshake did not register, with why."""
+        return self._skipped
+
+    def call_tool(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Call one advertised tool, restarting a stdio server that times out.
 
         Args:
-            tool_name: The name the server advertised; one outside the registered set is
+            qualified_name: The name the model called; one outside the registered set is
                 refused before any request leaves agent6.
             arguments: The LLM's arguments, forwarded verbatim.
 
@@ -487,8 +545,11 @@ class _MCPServer:
                 out, the tool reported an error, or the server was restarted under the call
                 twice.
         """
-        if tool_name not in {d.tool_name for d in self._tools}:
-            raise MCPError(f"server {self.name!r} did not advertise tool {tool_name!r}")
+        tool_name = next(
+            (d.tool_name for d in self._tools if d.qualified_name == qualified_name), ""
+        )
+        if not tool_name:
+            raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
         # Once more when another caller's timeout replaced the server under this call.
         for _ in range(2):
             with self._restart_lock:
@@ -900,6 +961,8 @@ class MCPManager:
                     f"[mcp] started {name!r} ({tool_count(len(srv.tools))},"
                     f" network: {mgr.networks[name]})"
                 )
+                for skip in srv.skipped:
+                    logger(f"[mcp] {skip.notice}")
         mgr.failures = tuple(failures)
         return mgr
 
@@ -909,6 +972,10 @@ class MCPManager:
         for srv in self._servers.values():
             out.extend(srv.tools)
         return tuple(out)
+
+    def skipped(self) -> tuple[MCPToolSkip, ...]:
+        """Return the listed tools every started server did not register, with why."""
+        return tuple(skip for srv in self._servers.values() for skip in srv.skipped)
 
     def call(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Route a qualified tool name to its server and call the tool.
@@ -923,11 +990,11 @@ class MCPManager:
         Raises:
             MCPError: The name is malformed, the server is unknown, or the call failed.
         """
-        server_name, tool_name = split_tool_name(qualified_name)
+        server_name = server_of(qualified_name)
         srv = self._servers.get(server_name)
         if srv is None:
             raise MCPError(f"unknown MCP server: {server_name!r}")
-        return srv.call_tool(tool_name, arguments)
+        return srv.call_tool(qualified_name, arguments)
 
     def close(self) -> frozenset[int]:
         """Close every server.

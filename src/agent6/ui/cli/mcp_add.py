@@ -33,18 +33,22 @@ from agent6.ui.cli import common
 _PROBE_TIMEOUT_S = 60.0
 
 
-def _probe(spec: mcp_client.MCPServerSpec) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], str]:
+def _probe(
+    spec: mcp_client.MCPServerSpec,
+) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
     """Start the server as a run does, take its tool list, stop it.
 
     Args:
         spec: The server to start.
 
     Returns:
-        The tools and the failure text; one of them is empty.
+        The tools, the tools a run would not offer, and the failure text; the failure is empty
+        unless both tuples are.
     """
     manager = mcp_client.MCPManager.start([spec])
     try:
-        return manager.descriptors(), manager.failures[0].error if manager.failures else ""
+        failure = manager.failures[0].error if manager.failures else ""
+        return manager.descriptors(), manager.skipped(), failure
     finally:
         manager.close()
 
@@ -293,7 +297,7 @@ def _prove(
         common.error(f"{exc}")
         return 2
     print(f"[agent6] {_describe(spec)} ...", file=sys.stderr)
-    tools, failure = _probe(spec)
+    tools, skipped, failure = _probe(spec)
     if failure:
         _report_no_answer(name, list(entry.command), isolation, failure)
         return 1
@@ -305,7 +309,9 @@ def _prove(
         # Server-chosen text: no forged extra line, no escape sequence, no invisible character.
         line = " ".join(terminal.scrub_terminal_controls(tool.description).split())
         summary = "".join(c for c in line if c.isprintable())[:80]
-        print(f"  mcp__{name}__{tool.tool_name}{'  ' + summary if summary else ''}")
+        print(f"  {tool.qualified_name}{'  ' + summary if summary else ''}")
+    for skip in skipped:
+        print(f"  {skip.notice}")
     return None
 
 

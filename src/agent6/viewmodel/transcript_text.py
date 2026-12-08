@@ -276,6 +276,20 @@ def mcp_unavailable_body(event: dict[str, Any]) -> str:
     return f"{error}; its tools are missing"
 
 
+def mcp_tool_skipped_body(event: dict[str, Any]) -> str:
+    """Word an MCP tool that is not offered to the model.
+
+    Args:
+        event: The `mcp.tool_skipped` event.
+
+    Returns:
+        The tool, its server and why it is not offered.
+    """
+    tool, server = str(event.get("tool", "")), str(event.get("server", ""))
+    reason = str(event.get("reason", "")).strip()
+    return f"tool {tool!r} of MCP server {server!r} is not offered to the model: {reason}"
+
+
 def web_search_body(event: dict[str, Any]) -> str:
     """Word a hosted web search: its query, an outcome other than completed, then its URLs.
 
@@ -374,6 +388,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "skills.warning": lambda event: f"skills: WARNING: {event.get('warning', '')}",
     "review.start": review.rules_notice,
     "mcp.server_unavailable": mcp_unavailable_body,
+    "mcp.tool_skipped": mcp_tool_skipped_body,
     "model.web_search": web_search_body,
     "jail.degraded": jail_degraded_body,
     "pack.quarantined": lambda event: f"WARNING: {event.get('warning', '')}",

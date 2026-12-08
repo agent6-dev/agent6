@@ -228,6 +228,8 @@ def repl_list_mcp(mcp_manager: mcp_client.MCPManager | None) -> None:
             print(f"    - {t}")
     for failure in mcp_manager.failures:
         print(f"  {failure.name}: failed to start ({failure.error})")
+    for skip in mcp_manager.skipped():
+        print(f"  {skip.notice}")
 
 
 def repl_run_init(root: pathlib.Path) -> None:

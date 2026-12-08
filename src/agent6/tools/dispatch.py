@@ -742,14 +742,14 @@ class ToolDispatcher:
                 for the session.
             ToolDeniedError: The operator did not approve.
         """
-        server, tool = mcp_client.split_tool_name(name)
+        server = mcp_client.server_of(name)
         entry = self._config.mcp.servers.get(server)
         if entry is None:
             raise tool_errors.ToolError(f"unknown MCP server in {name!r}")
         if self.mcp_denied(server):
             raise tool_errors.ToolError(f"not available ({server!r} was denied for this session)")
         if not any(d.qualified_name == name for d in self.mcp_descriptors()):
-            raise tool_errors.ToolError(f"server {server!r} did not advertise tool {tool!r}")
+            raise tool_errors.ToolError(f"server {server!r} did not advertise {name!r}")
         if entry.approve == "allow":
             return
         args = json.dumps(raw_input, ensure_ascii=False, sort_keys=True)

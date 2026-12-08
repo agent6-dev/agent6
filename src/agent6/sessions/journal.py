@@ -655,6 +655,15 @@ class McpServerUnavailable(Event):
     error: str = pydantic.Field(description="The failure diagnostic.")
 
 
+class McpToolSkipped(Event):
+    """A started MCP server listed a tool that is not offered to the model."""
+
+    TYPE: ClassVar[str] = "mcp.tool_skipped"
+    server: str = pydantic.Field(description="Configured MCP server name.")
+    tool: str = pydantic.Field(description="The tool name the server listed; empty when none.")
+    reason: str = pydantic.Field(description="Why the tool is not offered.")
+
+
 class MediaRefused(Event):
     """An attachment was refused by its tool or model route."""
 
@@ -2191,6 +2200,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "loop.parked": LoopParked,
     "loop.parked.resumed": LoopParkedResumed,
     "mcp.server_unavailable": McpServerUnavailable,
+    "mcp.tool_skipped": McpToolSkipped,
     "media.refused": MediaRefused,
     "metric.auto_call": MetricAutoCall,
     "metric.auto_failed": MetricAutoFailed,

@@ -541,6 +541,16 @@ Shared fields: `error`.
 
 - `server` (`str`): Configured MCP server name.
 
+### mcp.tool_skipped
+
+**Support: public.** A started MCP server listed a tool that is not offered to the model.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `server` | `str` | Configured MCP server name. |
+| `tool` | `str` | The tool name the server listed; empty when none. |
+| `reason` | `str` | Why the tool is not offered. |
+
 ### media.refused
 
 An attachment was refused by its tool or model route.

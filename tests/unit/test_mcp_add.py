@@ -112,7 +112,7 @@ def test_a_config_a_run_refuses_is_written_unprobed(
 
     monkeypatch.setattr(detect, "resolve_isolation", _partial)
 
-    def _no_probe(_spec: object) -> tuple[tuple[()], str]:
+    def _no_probe(_spec: object) -> tuple[tuple[()], tuple[()], str]:
         raise AssertionError("the add probed under a config a run refuses")
 
     monkeypatch.setattr(cli_mcp_add, "_probe", _no_probe)
@@ -472,7 +472,7 @@ def test_add_confirms_a_plaintext_nonloopback_token_and_no_is_the_default(
 
     def _no_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], str]:
+    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
         pytest.fail("declined add must not probe")
 
     monkeypatch.setattr(sys, "stdin", _Tty())
@@ -510,13 +510,14 @@ def test_add_headless_warns_and_proceeds_on_plaintext_nonloopback(
 
     def _fake_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], str]:
+    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
         return (
             (
                 mcp_client.MCPToolDescriptor(
                     server_name="corp", tool_name="t", description="", input_schema={}
                 ),
             ),
+            (),
             "",
         )
 
@@ -584,9 +585,9 @@ def test_add_probes_a_spawned_server_under_the_runs_sandbox(
 
     def _fake_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], str]:
+    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
         seen.append(spec)
-        return (), "did not start"
+        return (), (), "did not start"
 
     monkeypatch.setattr(mcp_add, "_probe", _fake_probe)
     assert (
