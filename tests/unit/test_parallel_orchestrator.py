@@ -2719,7 +2719,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
     assert spawner is not None
     handles = spawner([child_records.ChildTask(task="read", model=None)] * 3, "p1")
     for handle, activities in zip(
-        handles, [["failed"], ["started", "failed"], ["started", "stopped"]], strict=True
+        handles, [["never_started"], ["started", "failed"], ["started", "stopped"]], strict=True
     ):
         handle.result.result(timeout=15)
         assert [e["activity"] for e in heard if e["child"] == handle.session_id] == activities

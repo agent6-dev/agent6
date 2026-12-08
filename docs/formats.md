@@ -789,7 +789,7 @@ An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 A child started, ended or received a steer.
 
 - `child` (`str`): The child's session id.
-- `activity` (`Literal['started', 'finished', 'failed', 'stopped', 'steered']`): What happened to the child.
+- `activity` (`Literal['started', 'finished', 'failed', 'stopped', 'never_started', 'steered']`): What happened to the child.
 - `detail` (`str, optional`): The steer, summary or failure reason.
 
 ### parallel.child_continued

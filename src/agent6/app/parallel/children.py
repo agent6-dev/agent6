@@ -1069,6 +1069,10 @@ def _end_activity(
         # A direct stop says no more than the activity.
         stop = child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else ""
         return journal.ParallelChildActivity(child=session_id, activity="stopped", detail=stop)
+    if end.state == "never_started":
+        # A launch's error already says what stopped it.
+        why = end.error or (child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else "")
+        return journal.ParallelChildActivity(child=session_id, activity="never_started", detail=why)
     return journal.ParallelChildActivity(child=session_id, activity="failed", detail=end.words)
 
 

@@ -125,7 +125,9 @@ def test_child_activity_lists_its_allowed_words() -> None:
     section = (
         _generator()._journal().split("### parallel.child_activity\n", 1)[1].split("\n##", 1)[0]
     )
-    assert "Literal['started', 'finished', 'failed', 'stopped', 'steered']" in section
+    assert (
+        "Literal['started', 'finished', 'failed', 'stopped', 'never_started', 'steered']" in section
+    )
 
 
 def test_event_meanings_come_from_the_records(monkeypatch: pytest.MonkeyPatch) -> None:

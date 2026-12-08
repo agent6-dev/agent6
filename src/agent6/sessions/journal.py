@@ -1207,8 +1207,8 @@ class ParallelChildActivity(Event):
 
     TYPE: ClassVar[str] = "parallel.child_activity"
     child: str = pydantic.Field(description="The child's session id.")
-    activity: Literal["started", "finished", "failed", "stopped", "steered"] = pydantic.Field(
-        description="What happened to the child."
+    activity: Literal["started", "finished", "failed", "stopped", "never_started", "steered"] = (
+        pydantic.Field(description="What happened to the child.")
     )
     detail: str = pydantic.Field(default="", description="The steer, summary or failure reason.")
 

@@ -420,7 +420,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
         + ", ".join(str(s) for s in (e.get("children") or ()))
     ),
     "parallel.child_activity": lambda e: (
-        f"child {e.get('child', '?')} {e.get('activity', '?')}"
+        f"child {e.get('child', '?')} {str(e.get('activity', '?')).replace('_', ' ')}"
         + (f": {e['detail']}" if e.get("detail") else "")
     ),
     "parallel.child_merged": child_merge_body,

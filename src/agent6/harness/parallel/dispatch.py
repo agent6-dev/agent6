@@ -418,7 +418,7 @@ class ParallelDispatcher:
             if child.session_id not in submitted:
                 self.emit(
                     journal.ParallelChildActivity(
-                        child=child.session_id, activity="failed", detail=str(exc)
+                        child=child.session_id, activity="never_started", detail=str(exc)
                     )
                 )
         self.emit(journal.ParallelFailed(group=identity, error=str(exc)))

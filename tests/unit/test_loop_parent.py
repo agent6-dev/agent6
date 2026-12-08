@@ -923,8 +923,8 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
         for group in ("run-boom-p1", "run-boom-p2")
     ]
     assert [(e["child"], e["activity"]) for e in events.of("parallel.child_activity")] == [
-        ("run-boom-p1-l1", "failed"),
-        ("run-boom-p2-l1", "failed"),
+        ("run-boom-p1-l1", "never_started"),
+        ("run-boom-p2-l1", "never_started"),
     ]
     texts = _user_texts(_final_messages(provider))
     assert any(t.count("disk full while cloning child 1") == 2 for t in texts)

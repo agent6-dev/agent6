@@ -26,10 +26,12 @@ from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
-from agent6.sessions import ipc, journal, process
+from agent6.harness.parallel import repo as child_repo
+from agent6.sessions import event_log, ipc, journal, process
 from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import child_agent, interact, parallel
+from agent6.viewmodel import transcript
 
 # Each child reports ready through a file, so a test never signals it before its handler is in.
 _DEAF = (
@@ -339,6 +341,43 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
     assert "killed" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
+
+
+def test_a_child_whose_clone_failed_reads_never_started_in_its_parents_journal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent's journal read `child X failed: never started: <reason>`."""
+    from tests.unit import test_children_background as background
+
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = config_model.Config.model_validate(
+        {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
+    )
+
+    def no_clone(origin: pathlib.Path, worktree: pathlib.Path) -> None:
+        raise child_repo.ChildRepoError("git clone failed: disk full")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", no_clone)
+    log = tmp_path / "parent.jsonl"
+    group = app_children.build_child_spawner(
+        cfg,
+        repo,
+        paths.state_dir(repo),
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+        parent_events=event_log.EventSink(log),
+    )
+    try:
+        (child,) = group([child_records.ChildTask(task="t", model=None)], "p1")
+        res = child.result.result(timeout=10)
+    finally:
+        group.close()
+    assert res.end.state == "never_started"
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    bodies = [item.body for item in transcript.fold_transcript(rows)]
+    assert bodies == ["child co-p1-l1 never started: git clone failed: disk full"]
 
 
 @pytest.mark.parametrize("end", ["stop", "teardown", "deadline", "budget"])
