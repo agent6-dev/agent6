@@ -26,6 +26,12 @@ class Param:
     def value(self, arguments: object) -> str | None:
         """Return the encoded argument, or None for a missing or null value.
 
+        Args:
+            arguments: The call's arguments, walked along `path`.
+
+        Returns:
+            The header value; None when the argument is missing or null.
+
         Raises:
             HeaderError: The value does not have the annotated primitive type or range.
         """
@@ -49,6 +55,12 @@ class Param:
 
 def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
     """Return the marks in a depth-bounded schema, without resolving references.
+
+    Args:
+        schema: A tool's input schema.
+
+    Returns:
+        One mark per `x-mcp-header`, in the order found.
 
     Raises:
         HeaderError: A mark is invalid, duplicated or not reachable through properties alone.
@@ -92,6 +104,13 @@ def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
 
 def _encode(value: str) -> str:
     """Return header-safe text, escaping even a literal Base64 sentinel.
+
+    Args:
+        value: The text to carry.
+
+    Returns:
+        The text unchanged when it is printable ASCII with no edge space and no sentinel
+        shape, else its `=?base64?...?=` form.
 
     Raises:
         HeaderError: The string does not encode to UTF-8.

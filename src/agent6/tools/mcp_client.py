@@ -325,6 +325,13 @@ class _CallState:
 def _continuation(name: str, result: dict[str, Any]) -> _CallState:
     """Return the state the client can echo without asking for input.
 
+    Args:
+        name: The server's name, for the error.
+        result: An `input_required` result.
+
+    Returns:
+        The `requestState` to echo on the retry.
+
     Raises:
         MCPError: The call needs client input, or did not supply an opaque string.
     """
@@ -667,6 +674,10 @@ class _MCPServer:
     def _list_tools(self, deadline: float) -> list[Any]:
         """Return every page of `tools/list`, followed through `nextCursor`.
 
+        Args:
+            deadline: The `time.monotonic()` reading the listing must end by; each page also
+                gets at most `startup_timeout_s`.
+
         Returns:
             Every page's tool entries in order, unvalidated.
 
@@ -701,6 +712,12 @@ class _MCPServer:
     def _select_version(self, supported: object) -> str:
         """Return the newest shared revision.
 
+        Args:
+            supported: The revisions the server listed, unvalidated.
+
+        Returns:
+            The first revision of `protocol.PROTOCOL_VERSIONS` the server lists.
+
         Raises:
             _LegacyPeerError: The server did not list revisions.
             MCPError: No revision is shared.
@@ -718,6 +735,13 @@ class _MCPServer:
 
     def _discover(self, version: str, within_s: float = math.inf) -> str:
         """Return the newest shared revision from one discovery request.
+
+        Args:
+            version: The revision the request carries.
+            within_s: The time the caller has left.
+
+        Returns:
+            The newest revision the server and agent6 share.
 
         Raises:
             _LegacyPeerError: The answer is not a discovery result.
@@ -770,6 +794,9 @@ class _MCPServer:
 
     def _probe(self) -> str:
         """Return the shared revision, retrying one recognized version error.
+
+        Returns:
+            The newest shared revision, which may be a handshake revision.
 
         Raises:
             _LegacyPeerError: The reply did not identify a stateless server.
@@ -947,6 +974,13 @@ class _MCPServer:
 
     def _call_result(self, tool_name: str, arguments: dict[str, Any]) -> Any:
         """Return the final result, sharing one deadline across all continuation requests.
+
+        Args:
+            tool_name: The name the server advertised.
+            arguments: The LLM's arguments, forwarded verbatim.
+
+        Returns:
+            The first result that is not an `input_required` continuation, unvalidated.
 
         Raises:
             _ResponseError: The server refused the call.
@@ -1151,6 +1185,14 @@ class _MCPServer:
     def _exchange(self, method: str, params: dict[str, Any], *, timeout_s: float) -> Any:
         """Return the result of one request under a fresh id, without retrying.
 
+        Args:
+            method: The JSON-RPC method.
+            params: The parameters, without the stateless metadata.
+            timeout_s: How long to wait.
+
+        Returns:
+            The response's `result`; a `_CallState` for a stateless `input_required` tool call.
+
         Raises:
             MCPError: The answer is missing, mismatched or not supported.
             MCPSessionExpiredError: The session expired.
@@ -1222,6 +1264,15 @@ class _MCPServer:
         self, payload: dict[str, Any], req_id: int, method: str, timeout_s: float
     ) -> dict[str, Any]:
         """Return the stdio response for this id.
+
+        Args:
+            payload: The request.
+            req_id: The request's id, which the response must carry.
+            method: The request's method, for the error.
+            timeout_s: How long to wait.
+
+        Returns:
+            The response message.
 
         Raises:
             MCPRestarted: Another call replaced the process.
