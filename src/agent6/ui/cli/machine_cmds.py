@@ -33,7 +33,7 @@ from agent6.viewmodel.machine import watch as machine_watch
 
 
 def _cmd_machine_list() -> int:
-    """List this repo's machines: every instance newest first, then the files no instance ran.
+    """List the machines: every instance newest first, then the files no instance ran.
 
     The rows are `app.machine.listing.machine_rows`, the ones the TUI machines page shows.
 
@@ -59,7 +59,7 @@ def _cmd_machine_list() -> int:
                 m.current or "-",
                 m.name,
                 m.spec,
-                str(m.file.relative_to(cwd)) if m.file is not None else "-",
+                m.file_label,
             )
         )
     status_w = max(6, *(len(plain) for _, _, plain, *_ in rows))

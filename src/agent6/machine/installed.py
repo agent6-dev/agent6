@@ -20,6 +20,14 @@ def root() -> pathlib.Path:
     return paths.data_dir() / "machines"
 
 
+def is_installed(file: pathlib.Path) -> bool:
+    """Return whether a machine file is an installed machine's; a staging copy's is not."""
+    folder = file.resolve().parent
+    return (
+        file.name == FILE and name_rule.is_valid(folder.name) and folder.parent == root().resolve()
+    )
+
+
 def machine_files() -> list[pathlib.Path]:
     """Return each installed machine's file, by name; a folder the name rule refuses holds none."""
     base = root()

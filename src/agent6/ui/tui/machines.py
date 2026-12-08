@@ -739,7 +739,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 format.format_when(row.mtime) if row.mtime else "-",
                 row.states,
                 row.spec,
-                rich_text.Text(row.file.name if row.file is not None else "-"),
+                rich_text.Text(row.file_label),
             )
         table.show_cursor = table.row_count > 0
         names = [row.name for row in self._machines]
@@ -825,7 +825,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         note = "Archives the previous run and starts from the initial state. " if restart else ""
         self.app.push_screen(
             modals.ConfirmModal(
-                f"{label} machine {path.name}?",
+                f"{label} machine {row.name}?",
                 note + "Opens the live watch view. The run keeps going if you close the view.",
                 confirm_label=label,
             ),

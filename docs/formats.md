@@ -133,13 +133,11 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 
 ### agents_md.loaded
 
-**Support: public.** A path tool's touch gave the run an AGENTS.md from below its start folder.
+A path tool's touch gave the run an AGENTS.md from below its start folder.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `path` | `str` | The AGENTS.md, relative to the git root. |
-| `size_bytes` | `int` | Its size in bytes of UTF-8. |
-| `whole` | `bool` | Whether its text rode the tool result; false when it did not fit under the tool-result cap and only its path and size did. |
+- `path` (`str`): The AGENTS.md, relative to the git root.
+- `size_bytes` (`int`): Its size in bytes of UTF-8.
+- `whole` (`bool`): Whether its text rode the tool result; false when it did not fit under the tool-result cap and only its path and size did.
 
 ### approval.answer
 
@@ -1842,7 +1840,7 @@ Source: `ui.web.model.hub_payload`.
 
 - `sessions` (`JSON`): Session listing rows, newest activity first.
 - `machines` (`JSON`): Machine-instance listing rows.
-- `machine_files` (`JSON`): Authored machine files available to run.
+- `machine_files` (`JSON`): The repository's and the installed machine files available to run.
 - `drafts` (`JSON`): Machine-authoring session listing rows.
 - `presets` (`JSON`): Available preset names.
 - `preset_default_label` (`JSON`): The composer's no-flag preset label.
@@ -1869,7 +1867,8 @@ Return the hub's machine-file rows.
 Source: `ui.web.model.list_machine_files`.
 
 - `[].path` (`JSON`): The path accepted by machine run.
-- `[].name` (`JSON`): The machine file's basename.
+- `[].name` (`JSON`): The machine's name, "-" for a file that does not parse.
+- `[].file` (`JSON`): The file column `agent6 machine` prints.
 - `[].actions` (`JSON`): The available start buttons, in display order.
 
 ### `/api/routes` payload

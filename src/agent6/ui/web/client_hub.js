@@ -251,7 +251,7 @@ function machineFilesCard() {
     return b;
   };
   const paint = mf => itemRow((row, text) => {
-    text.append(el('div', 'title name', mf.name), el('div', 'sub', mf.path));
+    text.append(el('div', 'title name', mf.name), el('div', 'sub', mf.file));
     if (!mf.actions.length) return;
     const actions = el('div', 'item-actions');
     actions.append(...mf.actions.map(label => button(mf, label)));

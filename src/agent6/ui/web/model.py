@@ -244,19 +244,26 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
 
     Attributes:
         path: The path accepted by machine run.
-        name: The machine file's basename.
+        name: The machine's name, "-" for a file that does not parse.
+        file: The file column `agent6 machine` prints.
         [].path: The path accepted by machine run.
-        [].name: The machine file's basename.
+        [].name: The machine's name, "-" for a file that does not parse.
+        [].file: The file column `agent6 machine` prints.
         [].actions: The available start buttons, in display order.
 
     Args:
-        rows: Authored files joined with their instances.
+        rows: Machine files joined with their instances.
 
     Returns:
-        The authored machine files.
+        The machine files, by path.
     """
     return [
-        {"path": str(row.file), "name": row.file.name, "actions": list(row.start_actions)}
+        {
+            "path": str(row.file),
+            "name": row.name,
+            "file": row.file_label,
+            "actions": list(row.start_actions),
+        }
         for row in sorted(rows, key=lambda row: str(row.file))
         if row.file is not None
     ]
@@ -339,7 +346,7 @@ def hub_payload(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()) 
     Attributes:
         sessions: Session listing rows, newest activity first.
         machines: Machine-instance listing rows.
-        machine_files: Authored machine files available to run.
+        machine_files: The repository's and the installed machine files available to run.
         drafts: Machine-authoring session listing rows.
         presets: Available preset names.
         preset_default_label: The composer's no-flag preset label.

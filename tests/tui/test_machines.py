@@ -1061,6 +1061,38 @@ def test_machines_page_lists_instances_with_their_files(
             assert ran[1] == "ok" and ran[2] == "done" and ran[5] == "valid"
             never = next(r for r in rows if r[0] == "other")
             assert never[1] == "-" and never[2] == "-" and never[3] == "-"
+            assert (ran[6], never[6]) == ("tiny.asm.toml", "other.asm.toml")
+
+    asyncio.run(scenario())
+
+
+def test_machines_page_lists_an_installed_machine_by_its_origin(
+    tmp_path: pathlib.Path, monkeypatch: object
+) -> None:
+    """The file column of an installed machine is the CLI's: `installed` and its origin."""
+    from agent6 import installs
+    from agent6.machine import installed
+
+    monkeypatch.chdir(tmp_path)  # pyrefly: ignore[missing-attribute]
+    home = installed.root() / "tiny"
+    home.mkdir(parents=True)
+    (home / installed.FILE).write_text(TINY, encoding="utf-8")
+    installs.write_origin(
+        home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
+    )
+    state = paths.state_dir(tmp_path)
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachinesScreen(state, tmp_path))
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            table = app.screen.query_one("#machines", widgets.DataTable)
+            (row,) = [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)]
+            assert (row[0], row[5], row[6]) == ("tiny", "valid", "installed: example.com/m")
 
     asyncio.run(scenario())
 

@@ -19,6 +19,7 @@ import pytest
 import agent6
 from agent6 import paths
 from agent6.app import merge, merge_plan
+from agent6.machine import installed
 from agent6.sessions import ipc, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import parser
@@ -919,12 +920,15 @@ def test_machine_stop_notes_ended_and_marks_a_live_one(tmp_path: pathlib.Path) -
 def test_spawn_machine_run_takes_the_listed_name_or_path(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hub lists a file by path and name; both name it.
+    """The hub lists a file by path and by the machine's name; both name it.
 
-    An unknown value is refused with the accepted forms.
+    An installed machine starts by its name too, and an unknown value is refused.
     """
     mf = tmp_path / "tiny.asm.toml"
     mf.write_text(TINY, encoding="utf-8")
+    home = installed.root() / "other"
+    home.mkdir(parents=True)
+    (home / installed.FILE).write_text(TINY.replace('"tiny"', '"other"'), encoding="utf-8")
     spawned: list[list[str]] = []
 
     def _record(argv: list[str], *_a: object, **_k: object) -> str:
@@ -932,12 +936,16 @@ def test_spawn_machine_run_takes_the_listed_name_or_path(
         return ""
 
     monkeypatch.setattr(spawn, "spawn_and_confirm", _record)
-    assert actions.spawn_machine_run(tmp_path, "tiny.asm.toml") == (True, "started")
+    assert actions.spawn_machine_run(tmp_path, "tiny") == (True, "started")
     assert spawned[-1][-1] == str(mf)
-    assert actions.spawn_machine_run(tmp_path, "tiny.asm.toml", restart=True) == (True, "started")
+    assert actions.spawn_machine_run(tmp_path, str(mf), restart=True) == (True, "started")
     assert spawned[-1][-4:] == ["machine", "run", str(mf), "--restart"]
+    assert actions.spawn_machine_run(tmp_path, "other") == (True, "started")
+    assert spawned[-1][-1] == str(home / installed.FILE)
     ok, msg = actions.spawn_machine_run(tmp_path, "/elsewhere/tiny.asm.toml")
-    assert ok is False and "listed path or name" in msg and "tiny.asm.toml" in msg
+    assert ok is False and "listed path or name" in msg
+    ok, msg = actions.spawn_machine_run(tmp_path, "nope")
+    assert ok is False and "machines: other, tiny" in msg
 
 
 def test_prune_carries_the_squash_opt_in_only_when_asked(

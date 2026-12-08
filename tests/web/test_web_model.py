@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import installs, paths
 from agent6.app import confine
 from agent6.config import layer
+from agent6.machine import installed
 from agent6.models import cache as models_cache
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
@@ -403,6 +404,25 @@ def test_machine_snapshot_carries_the_dir_status_word(tmp_path: pathlib.Path) ->
     assert wire.machine_snapshot(md)["status"] == "stopped"  # no wait, no worker
     (md / "wait.json").write_text('{"state":"route","wake_epoch":9999999999.0}\n', encoding="utf-8")
     assert wire.machine_snapshot(md)["status"] == "waiting"  # parked
+
+
+def test_the_hub_lists_an_installed_machine_by_name_and_origin(tmp_path: pathlib.Path) -> None:
+    """The hub shows the rows `agent6 machine` prints, named by machine, not by file."""
+    (tmp_path / "renamed.asm.toml").write_text(TINY_MACHINE)
+    home = installed.root() / "other"
+    home.mkdir(parents=True)
+    (home / installed.FILE).write_text(TINY_MACHINE.replace('"tiny"', '"other"'))
+    installs.write_origin(
+        home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
+    )
+    rows = {row["name"]: row for row in model.hub_payload(tmp_path)["machine_files"]}
+    assert rows["tiny"]["file"] == "renamed.asm.toml"
+    assert rows["other"] == {
+        "path": str(home / installed.FILE),
+        "name": "other",
+        "file": "installed: example.com/m",
+        "actions": ["Run"],
+    }
 
 
 def test_machine_file_actions_follow_the_declared_machine(tmp_path: pathlib.Path) -> None:

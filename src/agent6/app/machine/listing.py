@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Build the machines listing `agent6 machine` and the TUI machines page render.
+"""Build the machines listing `agent6 machine`, the TUI machines page and the web render.
 
-One row per machine: an instance joined with the authored `.asm.toml` that declares it, then
-the authored files no instance has run. A machine verb finds a name among the same files.
+One row per machine: an instance joined with the machine file that declares it, then the files
+no instance has run. The files are the repository's, then the installed ones. A machine verb
+finds a name among the same files.
 """
 
 from __future__ import annotations
@@ -11,8 +12,9 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
-from agent6 import errors
+from agent6 import errors, installs, paths
 from agent6.app.machine import bundle
+from agent6.machine import installed
 from agent6.viewmodel.machine import state as machine_state
 
 
@@ -22,7 +24,9 @@ class MachineRow:
 
     Attributes:
         name: The machine's name ("-" for an unparsable file with no instance).
-        file: The authored file, when one declares it.
+        file: The machine file, when one declares it.
+        file_label: The file column: the path under the repository, `installed` and the
+            origin it records, or "-" without a file.
         states: The file's state count, or "-".
         spec: The file's validity ("valid", "N issue(s)", "invalid"), or "-" without a file.
         status: The instance's status word; "" for a file no instance ran.
@@ -34,6 +38,7 @@ class MachineRow:
 
     name: str
     file: pathlib.Path | None
+    file_label: str
     states: str
     spec: str
     status: str
@@ -43,12 +48,35 @@ class MachineRow:
     start_actions: tuple[str, ...]
 
 
+def listed_files(cwd: pathlib.Path) -> list[pathlib.Path]:
+    """Return the machine files the listing shows: the repository's, then the installed ones."""
+    return [*machine_state.machine_files(cwd), *installed.machine_files()]
+
+
+def display_path(file: pathlib.Path, cwd: pathlib.Path) -> str:
+    """Return a machine file as a message names it: under the repository, or from `~`."""
+    try:
+        return str(file.relative_to(cwd))
+    except ValueError:
+        return paths.home_contracted(str(file))
+
+
+def file_label(file: pathlib.Path, cwd: pathlib.Path) -> str:
+    """Return a machine file's column: its path, or `installed` and the origin it records."""
+    if not installed.is_installed(file):
+        return display_path(file, cwd)
+    origin = installs.read_origin(file.parent)
+    return (
+        f"installed: {installs.short_source(origin.url)}" if origin and origin.url else "installed"
+    )
+
+
 def machine_file(arg: str, cwd: pathlib.Path) -> pathlib.Path:
     """Return the machine file an argument names: a path, or a machine's name.
 
     A machine name holds neither a `/` nor a `.`, so an argument with either is a path, which
-    the loader reads as typed. Any other argument is a name, looked up among the files
-    `agent6 machine` lists.
+    the loader reads as typed. Any other argument is a name, looked up among the repository's
+    machine files and the installed ones.
 
     Args:
         arg: The argument as typed.
@@ -62,14 +90,12 @@ def machine_file(arg: str, cwd: pathlib.Path) -> pathlib.Path:
     """
     if "/" in arg or "." in arg:
         return pathlib.Path(arg)
-    declared = [
-        (p, bundle.summarize_machine_file(p).name) for p in machine_state.machine_files(cwd)
-    ]
+    declared = [(p, bundle.summarize_machine_file(p).name) for p in listed_files(cwd)]
     files = [p for p, name in declared if name == arg]
     if len(files) > 1:
         raise errors.OperatorError(
             f"{arg}: {len(files)} machine files declare this name"
-            f" ({', '.join(str(f.relative_to(cwd)) for f in files)}); name the file."
+            f" ({', '.join(display_path(f, cwd) for f in files)}); name the file."
         )
     if not files:
         names = ", ".join(sorted({name for _, name in declared if name != "-"})) or "none"
@@ -103,10 +129,10 @@ def machine_rows(cwd: pathlib.Path, state_dir: pathlib.Path) -> list[MachineRow]
 def join_machine_rows(
     cwd: pathlib.Path, instances: list[machine_state.MachineSummary]
 ) -> list[MachineRow]:
-    """List instances newest first, then the authored files no instance ran.
+    """List instances newest first, then the machine files no instance ran.
 
-    An instance joins the first authored file declaring its name; a second file with the same
-    name, or an unparsable one named "-", keeps its own row.
+    An instance joins the first file declaring its name, a repository's before an installed
+    one; a second file with the same name, or an unparsable one named "-", keeps its own row.
 
     Args:
         cwd: The repository the authored files are found under.
@@ -115,7 +141,7 @@ def join_machine_rows(
     Returns:
         The rows in listing order.
     """
-    files = [(p, bundle.summarize_machine_file(p)) for p in machine_state.machine_files(cwd)]
+    files = [(p, bundle.summarize_machine_file(p)) for p in listed_files(cwd)]
     rows: list[MachineRow] = []
     joined: set[pathlib.Path] = set()
     starts = {inst.name: inst.start_actions for inst in instances}
@@ -127,6 +153,7 @@ def join_machine_rows(
             MachineRow(
                 name=inst.name,
                 file=own[0] if own else None,
+                file_label=file_label(own[0], cwd) if own else "-",
                 states=own[1].states if own else "-",
                 spec=own[1].spec if own else "-",
                 status=inst.status,
@@ -140,7 +167,16 @@ def join_machine_rows(
         if path not in joined:
             rows.append(
                 MachineRow(
-                    f.name, path, f.states, f.spec, "", "", "", 0.0, starts.get(f.name, ("Run",))
+                    name=f.name,
+                    file=path,
+                    file_label=file_label(path, cwd),
+                    states=f.states,
+                    spec=f.spec,
+                    status="",
+                    reason="",
+                    current="",
+                    mtime=0.0,
+                    start_actions=starts.get(f.name, ("Run",)),
                 )
             )
     return rows

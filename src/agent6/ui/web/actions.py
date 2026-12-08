@@ -19,6 +19,7 @@ from agent6 import errors
 from agent6 import paths as agent6_paths
 from agent6.app import fork, merge_plan, stop, undo
 from agent6.app import reporter as app_reporter
+from agent6.app.machine import listing as machine_listing
 from agent6.config import io, notices, validation, write
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
@@ -70,23 +71,22 @@ def spawn_machine_run(
 
     Args:
         cwd: The repository.
-        machine_file: A listed machine file, by path or listed name (never an arbitrary path).
+        machine_file: A listed machine file, by path or by the name it declares (never an
+            arbitrary path).
         config_paths: The `--config` files in command-line order.
         restart: Archive the previous run before starting.
 
     Returns:
         Whether it started, and the note or the refusal.
     """
-    listed = machine_state.machine_files(cwd)
-    by_name = {file.name: str(file) for file in listed}
-    paths = {str(file) for file in listed}
-    if machine_file in by_name and machine_file not in paths:
-        machine_file = by_name[machine_file]
-    if machine_file not in paths:
-        return False, (
-            f"unknown machine file {machine_file!r}: give a listed path or name"
-            f" ({', '.join(sorted(by_name)) or 'none listed'})"
-        )
+    listed = {str(file) for file in machine_listing.listed_files(cwd)}
+    if machine_file not in listed:
+        try:
+            machine_file = str(machine_listing.machine_file(machine_file, cwd))
+        except errors.OperatorError as exc:
+            return False, str(exc)
+    if machine_file not in listed:
+        return False, f"unknown machine file {machine_file!r}: give a listed path or name"
     try:
         spec = semantics.load_machine(pathlib.Path(machine_file))
     except schema.MachineError as exc:

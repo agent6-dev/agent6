@@ -12,7 +12,7 @@ import pytest
 
 from agent6 import errors, installs
 from agent6.machine import installed
-from agent6.ui.cli import entry, machine_install
+from agent6.ui.cli import completers, entry, machine_install
 
 SAY = """
 machine = "{name}"
@@ -24,7 +24,7 @@ max_usd = 2.0
 max_transitions = 5
 
 [config.sandbox]
-network = "none"
+network = "session"
 
 [states.speak]
 kind = "tool"
@@ -75,7 +75,7 @@ def test_install_copies_the_bundle_and_prints_what_it_can_do(
     assert "  speak     tool: python3 scripts/say.py '{{ word }}'" in lines
     assert "            asks for SAY_TOKEN" in lines
     assert '            sets sandbox.network = "host"' in lines
-    assert '  [config]  sets sandbox.network = "none"' in lines
+    assert '  [config]  sets sandbox.network = "session"' in lines
     installed_at = next(i for i, line in enumerate(lines) if line.startswith("Installed say"))
     assert installed_at > lines.index("            asks for SAY_TOKEN")
 
@@ -275,8 +275,6 @@ def test_remove_deletes_the_folder_and_a_missing_name_lists_the_installed(
 
 
 def test_the_verbs_parse_and_complete_installed_names(tmp_path: pathlib.Path) -> None:
-    from agent6.ui.cli import completers
-
     assert entry.main(["machine", "install", str(_bundle(tmp_path / "src", "say"))]) == 0
     assert entry.main(["machine", "install", str(_bundle(tmp_path / "two", "sun"))]) == 0
     assert completers._complete_installed_machines("s") == ["say", "sun"]
@@ -284,3 +282,51 @@ def test_the_verbs_parse_and_complete_installed_names(tmp_path: pathlib.Path) ->
     assert entry.main(["machine", "update", "say"]) == 0
     assert entry.main(["machine", "remove", "say"]) == 0
     assert completers._complete_installed_machines("") == ["sun"]
+
+
+def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    return repo
+
+
+def test_an_installed_machine_lists_with_its_origin_and_runs_by_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "src"
+    machine = _bundle(src)
+    # Within the default config's bounds, so `check` passes in any repository.
+    machine.write_text(machine.read_text().replace('config.sandbox.network = "host"\n', ""))
+    assert machine_install.cmd_install(str(machine), force=False) == 0
+    _repo(tmp_path, monkeypatch)
+    capsys.readouterr()
+    assert entry.main(["machine"]) == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if " say " in line]
+    assert row.split()[-2:] == ["installed:", str(src / "say.asm.toml")]
+    assert entry.main(["machine", "check", "say"]) == 0
+    assert str(_home("say") / installed.FILE) in capsys.readouterr().out
+    assert completers._complete_machine_targets("s") == ["say"]
+
+
+def test_a_name_in_the_repository_and_installed_is_refused_with_both(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert machine_install.cmd_install(str(_bundle(tmp_path / "src")), force=False) == 0
+    _bundle(_repo(tmp_path, monkeypatch))
+    with pytest.raises(errors.OperatorError, match="2 machine files declare this name") as caught:
+        entry.main(["machine", "run", "say"])
+    assert "say.asm.toml" in str(caught.value)
+    assert str(_home("say") / installed.FILE) in str(caught.value)
+
+
+def test_an_installed_machine_in_a_folder_of_another_name_is_invalid(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Install names the folder for the machine; a folder made by hand can disagree."""
+    home = _home("other")
+    _bundle(home, "say").rename(home / installed.FILE)
+    _repo(tmp_path, monkeypatch)
+    assert entry.main(["machine", "check", "say"]) == 1
+    out = capsys.readouterr()
+    assert "machine 'say' is installed in the folder 'other'" in out.out + out.err

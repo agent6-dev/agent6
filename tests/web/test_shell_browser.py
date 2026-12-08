@@ -1305,7 +1305,13 @@ def test_a_question_acts_only_on_its_action_button(
     page.route(f"**/api/*/{post}", answer)
     if files:
         mfs = [
-            {"name": name, "path": f"machines/{name}.yaml", "actions": [action]} for name in files
+            {
+                "name": name,
+                "path": f"machines/{name}.yaml",
+                "file": f"machines/{name}.yaml",
+                "actions": [action],
+            }
+            for name in files
         ]
         page.route("**/api/hub", lambda route: route.fulfill(json={"machine_files": mfs}))
     page.goto(f"http://127.0.0.1:{port}/{hash_}")
@@ -1341,7 +1347,12 @@ def test_a_held_enter_answers_no_question(
     posts: list[str] = []
     files = {
         "machine_files": [
-            {"name": "code-fixer", "path": "machines/code-fixer.yaml", "actions": ["Run"]}
+            {
+                "name": "code-fixer",
+                "path": "machines/code-fixer.yaml",
+                "file": "machines/code-fixer.yaml",
+                "actions": ["Run"],
+            }
         ]
     }
     page.route("**/api/hub", lambda route: route.fulfill(json=files))

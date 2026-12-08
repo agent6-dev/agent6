@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
-from agent6.machine import schema, semantics
+from agent6.machine import installed, schema, semantics
 
 
 def _bundle_script_ref(element: str) -> str | None:
@@ -143,6 +143,12 @@ def validate_bundle(spec: schema.MachineSpec, machine_path: pathlib.Path) -> lis
     except OSError as exc:
         return [f"cannot resolve bundle directory for {machine_path}: {exc}"]
     problems: list[str] = []
+    if installed.is_installed(machine_path) and spec.machine != bundle.name:
+        # Any repository finds an installed machine by its folder, so the two names agree.
+        problems.append(
+            f"machine {spec.machine!r} is installed in the folder {bundle.name!r};"
+            " an installed machine's folder is named for it"
+        )
     scripts_dir = bundle / "scripts"
     if scripts_dir.is_symlink() or scripts_dir.exists():
         problems.extend(_check_scripts_dir(scripts_dir, bundle))
