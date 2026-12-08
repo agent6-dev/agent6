@@ -6,7 +6,7 @@ from importlib import resources
 
 import pytest
 
-from tests.web import test_client_review, test_web_files_client
+from tests.web import client_assets, test_client_review, test_web_files_client
 
 
 @pytest.mark.parametrize("mode", ["inline", "split"])
@@ -97,7 +97,7 @@ def test_latest_commit_fetches_highlighted_payload_once_per_commit() -> None:
     block = run[run.index("function cardChanged(") :] + "const paintDiff = paintCommits;\n"
     script = (
         test_web_files_client._DOM
-        + web.joinpath("client_source.js").read_text()
+        + client_assets.script("source")
         + block
         + r"""
 Object.defineProperty(Element.prototype, 'parentElement', {get() { return this.parent; }});
