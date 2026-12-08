@@ -804,6 +804,41 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
     assert [refusal in f["text"] for f in events.of("steer.feedback")] == [True]
 
 
+def test_a_partial_dispatch_reports_each_refused_task(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A started sibling must not hide a segment whose record could not be saved."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    events = _FakeEvents(tmp_path / "parent" / "logs.jsonl")
+    spawner = _FakeGroupSpawner(repo, "parent", tmp_path / "wt")
+    write = child_dispatch.write_record
+
+    def selective_write(
+        path: pathlib.Path, record: child_dispatch.DispatchRecord, *, now: float
+    ) -> None:
+        if record.children[0].task != "available":
+            raise OSError("disk full")
+        write(path, record, now=now)
+
+    monkeypatch.setattr(child_dispatch, "write_record", selective_write)
+    provider = mock.MagicMock()
+    provider.call.side_effect = _three_reads()
+    wf = _build_wf(
+        repo,
+        provider,
+        steer_text="/parallel available\n/parallel second\n/parallel third",
+        child_spawner=spawner,
+        events=events,
+    )
+    wf.run("start")
+    assert spawner.groups() == [("p1", ["available"])]
+    feedback = events.of("steer.feedback")
+    assert len(feedback) == 2
+    for event, task in zip(feedback, ("second", "third"), strict=True):
+        assert task in event["text"] and "disk full" in event["text"]
+
+
 def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
     """A child the spawner could not run fails its node with the reason; the run continues."""
     repo = tmp_path / "repo"
@@ -889,6 +924,10 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
     ]
     texts = _user_texts(_final_messages(provider))
     assert any(t.count("disk full while cloning child 1") == 2 for t in texts)
+    feedback = events.of("steer.feedback")
+    assert len(feedback) == 2
+    for i, event in enumerate(feedback, start=1):
+        assert f"run-boom-p{i} dispatch failed: disk full" in event["text"]
     # No steering node is orphaned as pending, and neither record waits on a delivery.
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
     assert not steering

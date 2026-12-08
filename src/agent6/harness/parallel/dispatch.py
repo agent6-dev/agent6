@@ -166,47 +166,54 @@ class ParallelDispatcher:
             The children started and one line per task, or the refusal with none.
         """
         if source == "panel" or not self.authority.work:
-            return self.refused("work dispatch is unavailable in a child; nothing dispatched.")
+            return self.refused(
+                source, "work dispatch is unavailable in a child; nothing dispatched."
+            )
         if self.child_spawner is None:
             return self.refused(
-                "parallel dispatch is not available in this front-end; continuing normally."
+                source, "parallel dispatch is not available in this front-end; continuing normally."
             )
         try:
             tasks = [segment_children(seg, state.pins, limit=self.max_children) for seg in segments]
         except directive.DirectiveError as exc:
-            return self.refused(f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched.")
+            return self.refused(
+                source, f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched."
+            )
         # The cap counts earlier dispatches' running children, before any commit, node or clone.
         asked, running = sum(len(children) for children in tasks), self.running()
         if asked + running > self.max_children:
             return self.refused(
+                source,
                 f"this asks for {asked} children with {running} running, over"
                 f" [harness.parallel].max_children = {self.max_children}; nothing dispatched."
                 " Ask for fewer, wait for one to end, stop one, or raise"
-                " [harness.parallel].max_children."
+                " [harness.parallel].max_children.",
             )
         # Agent6-owned git commits a changed tree first, or refuses stale work.
         entry = "the parallel tool" if source == "model" else "/parallel"
         if not self.ensure_clean(turn, f"{entry} dispatch"):
             if self.chain.ref is None:
                 return self.refused(
+                    source,
                     f'{entry} requires a committed working tree under git.control = "model".'
-                    " Nothing dispatched."
+                    " Nothing dispatched.",
                 )
             if not self.chain.per_turn:
                 return self.refused(
+                    source,
                     f"{entry} requires a clean working tree when git.commit_per_turn = false."
-                    " Nothing dispatched."
+                    " Nothing dispatched.",
                 )
             return self.refused(
-                f"{entry} could not checkpoint the working tree. Nothing dispatched."
+                source, f"{entry} could not checkpoint the working tree. Nothing dispatched."
             )
         if self.session_dir is None:
             return self.refused(
-                "parallel dispatch needs a session dir for its record; nothing dispatched."
+                source, "parallel dispatch needs a session dir for its record; nothing dispatched."
             )
         if self.budget is not None and self.budget.is_exhausted():
             reason = self.budget.snapshot().exhausted_reason
-            return self.refused(f"the budget is exhausted ({reason}); nothing dispatched.")
+            return self.refused(source, f"the budget is exhausted ({reason}); nothing dispatched.")
         parent_id = parallel_merge.parallel_parent_id(self.curator, state.root_task_id)
         base = self.chain.tip() or self.chain.head_sha()
         prepared: list[tuple[child_dispatch.DispatchRecord, list[child_records.ChildTask]]] = []
@@ -250,7 +257,9 @@ class ParallelDispatcher:
                 state.parallel_groups_dispatched -= 1
                 lines.append(
                     self.refused(
-                        f"could not persist the dispatch record ({exc}); nothing dispatched."
+                        source,
+                        "could not persist the dispatch record for "
+                        f"{task_text.clip_title(seg.task)!r} ({exc}); task not dispatched.",
                     ).message
                 )
                 continue
@@ -303,6 +312,8 @@ class ParallelDispatcher:
             # The caller delivers the failure as its answer: the record needs no second one.
             failed = self.failed_launch(record, exc, submitted={c.session_id for c in started})
             self.write(failed.model_copy(update={"delivered": True}))
+            if record.source == "operator":
+                self.emit(journal.SteerFeedback(text=failed.message))
             return child_records.Started((), failed.message)
         self.open[record.identity] = OpenDispatch(record, started)
         ids = tuple(child.session_id for child in started)
@@ -971,7 +982,10 @@ class ParallelDispatcher:
             self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")
             return False
 
-    def refused(self, msg: str) -> child_records.Started:
+    def refused(self, source: child_records.DispatchSource, msg: str) -> child_records.Started:
         """Return a work dispatch refused before any child started, logged once."""
         self.log(f"PARALLEL: {msg}")
-        return child_records.Started((), f"[parallel] {msg}")
+        message = f"[parallel] {msg}"
+        if source == "operator":
+            self.emit(journal.SteerFeedback(text=message))
+        return child_records.Started((), message)

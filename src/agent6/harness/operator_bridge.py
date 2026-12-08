@@ -510,7 +510,7 @@ class Steering:
         try:
             segments = agent6_directive.parse_directive(steer_text)
         except agent6_directive.DirectiveError as exc:
-            started = self.parallel().refused(f"nothing dispatched: {exc}")
+            started = self.parallel().refused("operator", f"nothing dispatched: {exc}")
         else:
             if segments is None:
                 return False
@@ -519,6 +519,4 @@ class Steering:
                 conversation, turn, state, segments, source="operator"
             )
         conversation.notice(started.message)
-        if not started.children:
-            self.emit(journal.SteerFeedback(text=started.message))
         return True
