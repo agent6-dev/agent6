@@ -924,6 +924,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 - Child processes inherit no provider keys.
     - a jailed command's environment is built from its policy
     - unconfined paths (`sandbox.isolation = "none"`, git subprocesses, MCP servers, token commands) drop every configured `api_key_env` name
+    - a command with no jail (`sandbox.isolation = "none"`, `agent6 exec` included) inherits agent6's environment minus those names, the `agent6 web` secret and git's repository-location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_PREFIX`, `GIT_IMPLICIT_WORK_TREE`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_NAMESPACE`), so a git hook that started agent6 cannot point the command's git at another repository; git's config variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_PARAMETERS`) stay
     - config load refuses `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
 - `agent6 connect` prompts locally (each keystroke masked on a terminal) and writes config and secrets
     - one read-only `GET` of the provider's `/models` endpoint (OpenRouter's auth-gated `/key`) confirms auth (status only; `--no-verify` skips it)

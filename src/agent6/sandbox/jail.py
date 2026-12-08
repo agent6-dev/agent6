@@ -370,8 +370,8 @@ def memory_cap(memory_limit_mib: int) -> Callable[[], None]:
 def _run_unsandboxed(policy: kinds.JailPolicy) -> kinds.CommandResult:
     """Run the policy's argv as a plain subprocess, with no confinement.
 
-    The `none` isolation. The parent environment, overlaid with the policy's,
-    minus agent6's provider keys: a jailed command never sees one. The
+    The `none` isolation. The parent environment minus git's repository location, overlaid with
+    the policy's, minus agent6's provider keys (`child_env.unjailed_env`). The
     sandbox-only knobs (network, paths) have no effect here; the memory cap and
     the timeout apply as they do in the launcher.
 
@@ -381,7 +381,7 @@ def _run_unsandboxed(policy: kinds.JailPolicy) -> kinds.CommandResult:
     Returns:
         The command's result; a timeout is rc 124, as in the jail.
     """
-    env = child_env.without_provider_keys({**os.environ, **{k: v for k, v in policy.env}})
+    env = child_env.unjailed_env(dict(policy.env))
     start = time.monotonic()
     # Bytes, decoded lossily: text=True would raise out of communicate() on a non-UTF-8 byte.
     try:

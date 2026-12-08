@@ -9,7 +9,7 @@ their claims cannot drift. Jailed commands get a narrower env from the policy.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 # Enough to execute a program; the whole environment carries the provider keys.
 _KEEP = (
@@ -41,6 +41,24 @@ _provider_key_env: set[str] = set()
 # The variable holding the operator's own `agent6 web` secret; no child needs it either.
 WEB_SECRET_ENV = "AGENT6_WEB_SECRET"  # noqa: S105  # the variable's name
 
+# git's repository-location variables: set by a hook or `git rebase --exec` that started agent6,
+# they point a command's git at that repository. The config ones stay, set on purpose.
+_GIT_LOCATION = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    }
+)
+
 
 def register_provider_keys(names: Iterable[str]) -> None:
     """Add provider-key variable names agent6 keeps out of every child."""
@@ -50,6 +68,20 @@ def register_provider_keys(names: Iterable[str]) -> None:
 def without_provider_keys(env: dict[str, str]) -> dict[str, str]:
     """Return the environment minus the registered provider-key names and the web secret."""
     return {k: v for k, v in env.items() if k not in _provider_key_env and k != WEB_SECRET_ENV}
+
+
+def unjailed_env(policy_env: Mapping[str, str]) -> dict[str, str]:
+    """Return the environment a command with no jail inherits.
+
+    Args:
+        policy_env: The values the command's policy sets; they win, a git variable included.
+
+    Returns:
+        This process's environment minus git's repository-location variables, under the
+        policy's values, minus the provider keys and the web secret.
+    """
+    inherited = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION}
+    return without_provider_keys({**inherited, **policy_env})
 
 
 def curated_env(

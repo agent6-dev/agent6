@@ -122,9 +122,9 @@ def exec_policy(
 ) -> Generator[kinds.JailPolicy]:
     """Build the policy of the operator's command: a run command's, with no time limit.
 
-    Unsandboxed, its environment is the one `run_in_jail` gives a command at that level: this
-    process's minus the provider keys, under the policy's own values. The skill folders are
-    granted as a run's commands get them.
+    Unsandboxed, its environment is the one `run_in_jail` gives a command at that level
+    (`child_env.unjailed_env`), under the policy's own values. The skill folders are granted as
+    a run's commands get them.
 
     Args:
         cwd: The workspace.
@@ -146,7 +146,7 @@ def exec_policy(
     # A run refuses this at its start; the config read for a live run can have the entry since.
     if (hidden := confine.check_workspace_outside_hidden_paths(cfg, cwd)) is not None:
         raise jail.JailUnavailableError(hidden)
-    env_base = child_env.without_provider_keys(dict(os.environ)) if isolation == "none" else None
+    env_base = child_env.unjailed_env({}) if isolation == "none" else None
     grants = tools_policy.resolve_grants(cfg, cwd)
     skills = skill_folders.resolve(
         cfg, cwd, isolation, grants, skill_tools.served_skills(cfg, "run")

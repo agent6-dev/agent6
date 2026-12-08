@@ -342,7 +342,11 @@ def test_new_unsandboxed_says_nothing_is_confined(
 def test_new_unsandboxed_gets_the_env_an_unsandboxed_command_gets(
     tmp_path: pathlib.Path, host: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under isolation none the command sees this process's env minus the provider keys."""
+    """Under isolation none the command sees this process's env minus the provider keys.
+
+    Nor does it see git's repository location: started by a git hook, its git used that one.
+    """
+    monkeypatch.setenv("GIT_DIR", "/elsewhere/.git")
     monkeypatch.setenv("EXEC_NEW_PROBE", "visible")
     monkeypatch.setenv("EXEC_NEW_KEY", "secret")
     monkeypatch.setattr("agent6.child_env._provider_key_env", {"EXEC_NEW_KEY"})
@@ -350,6 +354,7 @@ def test_new_unsandboxed_gets_the_env_an_unsandboxed_command_gets(
     assert exec_cmds.exec_new(cfg, tmp_path, ("true",)) == 5
     plain = tools_policy.jail_policy(tmp_path, cfg, "none", ("true",), timeout_s=0.0)
     want = child_env.without_provider_keys({**os.environ, **dict(plain.env)})
+    del want["GIT_DIR"]
     got = dict(host["policy"].env)
     temp = pathlib.Path(got.pop("TMPDIR"))
     assert temp in host["policy"].extra_rw_paths
