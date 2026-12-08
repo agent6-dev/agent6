@@ -381,16 +381,18 @@ def clone_shallow(url: str, dest: pathlib.Path) -> str:
         The clone's HEAD sha.
 
     Raises:
-        GitError: The clone failed, with git's own message, or got no answer.
+        GitError: The clone failed, with git's own message redacted, or got no answer.
     """
     args = ("clone", "--depth", "1", "--quiet", "--", url, str(dest))
     try:
         cloned = git_command.run(dest.parent, *args, check=False)
-    except errors.GitError as exc:  # the runner's reason quotes the URL, credential and all
-        raise errors.GitError(str(exc).replace(url, "<url>")) from None
+    except errors.GitTimeoutError:  # its reason quotes the argv, the URL's credential with it
+        raise errors.GitError(
+            f"the clone got no answer within {git_command.GIT_TIMEOUT_S:.0f}s"
+        ) from None
     if not cloned.ok:
         note = git_policy.unsupported_note()
-        said = cloned.stderr.strip() or f"git clone exited {cloned.returncode}"
+        said = redact(cloned.stderr.strip()) or f"git clone exited {cloned.returncode}"
         raise errors.GitError(f"{note}\n{said}" if note else said)
     return git_command.run(dest, "rev-parse", "HEAD").stdout.strip()
 

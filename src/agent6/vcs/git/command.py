@@ -85,7 +85,8 @@ def spawn(
         The full argv, exit code, stdout and stderr.
 
     Raises:
-        GitError: The command timed out or the repository could not be hardened.
+        GitTimeoutError: The command got no answer within `GIT_TIMEOUT_S`.
+        GitError: The repository could not be hardened.
     """
     full_argv, env = invocation(cwd, args, env_extra, repo)
     index_lock = (repo or cwd) / ".git" / "index.lock"
@@ -124,7 +125,7 @@ def spawn(
             if "GIT_INDEX_FILE" not in env and not lock_preexisted:
                 with contextlib.suppress(OSError):
                     index_lock.unlink(missing_ok=True)
-        raise errors.GitError(
+        raise errors.GitTimeoutError(
             f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
             " (a stuck filesystem or a held .git/index.lock?)"
         ) from exc

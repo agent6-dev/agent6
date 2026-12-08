@@ -38,6 +38,10 @@ class GitError(Exception):
         self.safe_message = message if safe_message is None else safe_message
 
 
+class GitTimeoutError(GitError):
+    """git got no answer within the runner's time bound, and the runner stopped it."""
+
+
 class UnreadableRepositoryError(GitError):
     """git answered that it cannot read a directory's repository: a broken pointer or config."""
 
