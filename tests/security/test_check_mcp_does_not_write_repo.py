@@ -284,3 +284,30 @@ def test_no_jail_means_no_probe_and_names_why(
     assert [(c.name, c.status) for c in checks] == [("mcp.notes", "WARN")], checks
     assert checks[0].detail == f"not probed: no jail ({cause}); a run starts it unconfined"
     assert sorted(p.name for p in repo.iterdir()) == ["server.py"]
+
+
+def test_under_container_the_rows_name_the_container_level(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under `container`, the check said "this host has no jail" on a host with a full jail.
+
+    A jailed server is refused as a run refuses it; an unconfined one is left unprobed.
+    """
+    repo = _repo_with_server(tmp_path, monkeypatch)
+    _never_started(monkeypatch)
+    argv = [_JAIL_PYTHON, "server.py"]
+    checks = _check_mcp(
+        {"notes": {"command": argv, "sandbox": {"unconfined": True}}},
+        sandbox={"isolation": "container"},
+    )
+    assert [(c.name, c.status, c.detail) for c in checks] == [
+        (
+            "mcp.notes",
+            "WARN",
+            "not probed: no jail (sandbox.isolation = container); a run starts it unconfined",
+        )
+    ]
+    checks = _check_mcp({"notes": {"command": argv}}, sandbox={"isolation": "container"})
+    assert [(c.name, c.status) for c in checks] == [("mcp", "FAIL")]
+    assert checks[0].detail.startswith("a run would refuse: MCP server 'notes' would run on this")
+    assert sorted(p.name for p in repo.iterdir()) == ["server.py"]

@@ -706,27 +706,43 @@ def check_mcp_network_support(
     return None
 
 
-def check_container_mcp_servers(cfg: config_model.Config) -> str | None:
-    """Return the refusal for a spawned MCP server a `container` run would start unjailed.
+def container_mcp_refusal(
+    cfg: config_model.Config, name: str, srv: sandbox_config.MCPServerEntry
+) -> str | None:
+    """Return the refusal when a `container` run would start the server with no jail, else None.
 
     agent6 starts MCP servers on this host, and `container` resolves to `none` there.
 
     Args:
         cfg: The resolved config.
+        name: The server's name under `[mcp.servers]`.
+        srv: The server's config block.
 
     Returns:
-        The refusal naming the first such server, or None.
+        The refusal for a server agent6 would jail under `container`, else None.
     """
-    if cfg.sandbox.isolation != "container":
+    if cfg.sandbox.isolation != "container" or not srv.jailed:
         return None
+    return (
+        f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation ="
+        " 'container' confines commands in the container, and agent6 starts a spawned MCP"
+        " server on this host. Set its sandbox.unconfined = true to accept that, or its"
+        " enabled = false."
+    )
+
+
+def check_container_mcp_servers(cfg: config_model.Config) -> str | None:
+    """Return the first `container_mcp_refusal` among the servers a run starts, else None.
+
+    Args:
+        cfg: The resolved config.
+
+    Returns:
+        The refusal, or None.
+    """
     for name, srv in sorted(cfg.mcp.enabled_servers.items()):
-        if srv.jailed:
-            return (
-                f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation"
-                " = 'container' confines commands in the container, and agent6 starts a spawned"
-                " MCP server on this host. Set its sandbox.unconfined = true to accept that, or"
-                " its enabled = false."
-            )
+        if (refusal := container_mcp_refusal(cfg, name, srv)) is not None:
+            return refusal
     return None
 
 

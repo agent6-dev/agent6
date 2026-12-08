@@ -563,8 +563,8 @@ def no_jail_cause(cfg: config_model.Config, env: detect.Environment) -> str:
     """Return why this host resolved to isolation `none`."""
     if detect.sandbox_disabled_by_env():
         return "AGENT6_DISABLE_SANDBOX=1 is set"
-    if cfg.sandbox.isolation == "none":
-        return "sandbox.isolation = none"
+    if cfg.sandbox.isolation in ("none", "container"):
+        return f"sandbox.isolation = {cfg.sandbox.isolation}"
     return detect.degrade_reason(env) or "this host has no jail"
 
 

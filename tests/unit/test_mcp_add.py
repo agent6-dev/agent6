@@ -130,6 +130,31 @@ def test_a_config_a_run_refuses_is_written_unprobed(
     assert layer.load_effective(tmp_path).config.mcp.servers["browser"].enabled is True
 
 
+def test_under_container_a_command_server_lands_unprobed_as_a_run_refuses_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Under `container`, the add said "a run starts it unconfined" of a server a run refuses."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
+    cfg = tmp_path.parent / f"{tmp_path.name}-cfg" / "agent6" / "config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('[sandbox]\nisolation = "container"\n', encoding="utf-8")
+
+    def _no_probe(_spec: object) -> tuple[tuple[()], tuple[()], str]:
+        raise AssertionError("the add probed a server a run refuses")
+
+    monkeypatch.setattr(cli_mcp_add, "_probe", _no_probe)
+
+    rc = cli_mcp_add.cmd_mcp_add(
+        "browser", command=_server_argv(), url="", token_env="", pass_env=[], to_repo=False
+    )
+
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "browser not probed: a run would refuse: MCP server 'browser' would run on" in err
+    assert "a run starts it unconfined" not in err
+
+
 def test_the_enable_hint_names_the_config_the_entry_went_to(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

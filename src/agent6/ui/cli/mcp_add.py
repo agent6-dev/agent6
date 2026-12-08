@@ -233,6 +233,7 @@ def cmd_mcp_add(
     isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
     if command and (
         refusal := confine.startup_refusal(cfg, isolation, pathlib.Path.cwd(), mcp_network=False)
+        or confine.container_mcp_refusal(cfg, name, entry)
     ):
         # A run would refuse this config, so no probe runs under a policy the run never builds.
         common.warn(f"{name} not probed: a run would refuse: {refusal}")
