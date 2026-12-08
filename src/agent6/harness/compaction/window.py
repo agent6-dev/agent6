@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 from typing import Literal
 
-from agent6 import kinds, media
+from agent6 import json_input, kinds, media
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.providers import provider_calls, provider_types
@@ -43,7 +43,7 @@ def parse_checkoff(text: str) -> tuple[list[str], list[str]]:
     if m is None:
         return [], []
     try:
-        data = json.loads(m.group(1))
+        data = json_input.loads(m.group(1))
     except (ValueError, TypeError):
         return [], []
     if not isinstance(data, dict):

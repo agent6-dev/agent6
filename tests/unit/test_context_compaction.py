@@ -80,6 +80,13 @@ def test_parse_checkoff_absent_or_malformed() -> None:
     )
 
 
+def test_a_checkoff_block_that_nests_deeply_is_a_bad_summary() -> None:
+    """A 100,000-deep check-off block escaped `parse_checkoff` as RecursionError, ending the run."""
+    deep = "[" * 100_000 + "]" * 100_000
+    text = f'the summary\n\n```checkoff\n{{"completed_ids": {deep}}}\n```'
+    assert compaction_window.parse_checkoff(text) == ([], [])
+
+
 def test_parse_checkoff_present_but_non_list_field_is_total() -> None:
     # A present but non-list value (null, a number, a bool) yields [] instead of a TypeError.
     for bad in ("null", "0", "false", '"a string"'):
