@@ -78,8 +78,8 @@ def _log(
     )
 
 
-def _subject(message: str) -> str:
-    """Return git's `%s`: the first paragraph, its lines joined by spaces."""
+def subject(message: str) -> str:
+    """Return git's `%s` of a commit message: the first paragraph, its lines joined by spaces."""
     return " ".join(message.strip("\n").split("\n\n", 1)[0].split("\n")).strip()
 
 
@@ -497,7 +497,7 @@ def list_run_commits(
     for commit in reversed(commits):
         message = commit.message.decode(errors="replace")
         rows.append(
-            commit_message.CommitRow(sha=commit.sha, subject=_subject(message), message=message)
+            commit_message.CommitRow(sha=commit.sha, subject=subject(message), message=message)
         )
     return tuple(rows)
 
@@ -532,7 +532,7 @@ def recent_log(path: pathlib.Path, n: int = 20) -> str:
         commits = _log(path, ["HEAD"], limit=n)
     except errors.GitError:
         return ""
-    return "".join(f"{c.sha[:7]} {_subject(c.message.decode(errors='replace'))}\n" for c in commits)
+    return "".join(f"{c.sha[:7]} {subject(c.message.decode(errors='replace'))}\n" for c in commits)
 
 
 def read_file_at(path: pathlib.Path, ref: str, name: str) -> str:
