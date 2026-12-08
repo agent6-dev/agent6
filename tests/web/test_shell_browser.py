@@ -200,8 +200,8 @@ def test_a_phones_crumb_shows_a_sessions_state_and_id_whole(
           p.style.width = '';
           return need - box; })""")
         assert max(over) <= 0, over
-        state, name = parts.first.bounding_box(), parts.last.bounding_box()
-        assert state and name
+        # One round trip: a state repaint replaces the crumb, and two reads could straddle it.
+        state, name = parts.evaluate_all("ps => ps.map(p => p.getBoundingClientRect().toJSON())")
         assert name["y"] >= state["y"] + state["height"]
         assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
