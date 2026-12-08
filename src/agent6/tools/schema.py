@@ -308,7 +308,8 @@ class ReadSessionInput(_ToolInput):
         " arguments and result summaries, up to 200 characters per value. `max_chars` bounds"
         " the page; `next_start` names the next match."
         f" Without an id, list the {ROSTER_MAX} newest sessions. With `query` the list holds the"
-        " sessions that match, each with its first three matching entries by number."
+        " sessions that match, each with its first three matching entries by number, then the"
+        " memory facts that match, each with the session that wrote it last."
     )
 
     id: str = ""

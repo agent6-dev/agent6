@@ -24,7 +24,7 @@ import pydantic
 from agent6 import kinds, path_safety, terminal
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest, shells
-from agent6.tools import results, schema, tool_errors
+from agent6.tools import results, schema, session_search, tool_errors
 
 if TYPE_CHECKING:
     from agent6.tools import dispatch
@@ -58,27 +58,26 @@ class Roster:
     more: bool
     incomplete: bool = False
 
-    def page(self, max_chars: int) -> results.SessionsResult:
-        """Return whole sessions that fit, clipping only an oversized first session."""
-        blocks = ["\n".join((b.line(), *b.entries)) for b in self.briefs]
-        size = sum(len(b) + 1 for b in blocks) - 1
-        more = self.more
-        while True:
-            notes = []
-            if more:
-                notes.append(f"(only the {len(blocks)} newest are shown; narrow with `query`)")
-            if self.incomplete:
-                notes.append(_OVERSIZE_NOTE)
-            room = max_chars - sum(len(note) + 1 for note in notes)
-            if size <= room:
-                break
-            if len(blocks) == 1:
-                blocks[0] = blocks[0][: room - 1] + "…"
-                break
-            size -= len(blocks.pop()) + 1
-            more = True
-        lines = tuple(line for block in blocks for line in block.split("\n"))
-        return results.SessionsResult((*lines, *notes), len(blocks))
+    def page(
+        self, max_chars: int, *, facts: session_search.Groups | None = None
+    ) -> results.SessionsResult:
+        """Return a bounded page, spending space on matching facts before sessions."""
+        sessions = session_search.Groups(
+            tuple("\n".join((b.line(), *b.entries)) for b in self.briefs),
+            "newest",
+            self.more,
+            _OVERSIZE_NOTE if self.incomplete else "",
+        )
+        memory_lines: tuple[str, ...] = ()
+        memory_count = 0
+        if facts and facts.blocks:
+            # Keep the first session identifiable even on a page filled by facts.
+            reserve = sessions.first_line_cost()
+            room = max_chars - reserve - bool(reserve)
+            memory_lines, memory_count = facts.page(max(room, facts.notice_cost() + 1))
+            max_chars -= len("\n".join(memory_lines)) + bool(reserve)
+        lines, count = sessions.page(max_chars)
+        return results.SessionsResult(lines, count, memory_lines, memory_count)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -494,7 +493,9 @@ def read_session(
     if ctx.state_dir is None:
         raise tool_errors.ToolError("read_session needs the project state dir; none was wired")
     if not args.id:
-        return roster(ctx.state_dir, args.query).page(args.max_chars)
+        return roster(ctx.state_dir, args.query).page(
+            args.max_chars, facts=session_search.memory_matches(ctx.state_dir, args.query)
+        )
     if ctx.session_dir is not None:
         bound = sessions_layout.layout_of(ctx.session_dir)
         if bound.session_dir == ctx.session_dir and bound.session_id == ctx.session_id:

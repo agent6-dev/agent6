@@ -896,15 +896,23 @@ class SessionsResult(ToolResult):
 
     sessions: tuple[str, ...]
     session_count: int
+    memory: tuple[str, ...] = ()
+    memory_count: int = 0
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
-        return {"sessions": list(self.sessions)}
+        wire = {"sessions": list(self.sessions)}
+        if self.memory:
+            wire["memory"] = list(self.memory)
+        return wire
 
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return grammar.plural(self.session_count, "session")
+        summary = grammar.plural(self.session_count, "session")
+        if self.memory:
+            summary += ", " + grammar.plural(self.memory_count, "memory fact")
+        return summary
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

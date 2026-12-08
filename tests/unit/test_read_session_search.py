@@ -10,6 +10,7 @@ import pathlib
 
 from agent6 import paths
 from agent6.config import model as config_model
+from agent6.context import memory
 from agent6.sessions import layout
 from agent6.tools import dispatch
 
@@ -108,3 +109,56 @@ def test_the_first_session_stays_on_a_short_page(tmp_path: pathlib.Path) -> None
     assert lines[0] == "[recent] run: task"
     assert lines[-1] == "(only the 1 newest are shown; narrow with `query`)"
     assert len("\n".join(lines)) <= 500
+
+
+def test_facts_show_the_best_line_and_last_write_without_recording_a_read(
+    tmp_path: pathlib.Path,
+) -> None:
+    state = paths.state_dir(tmp_path)
+    reader = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), state_dir=state)
+    store = memory.memory_dir(state)
+    store.mkdir(exist_ok=True)
+    (store / "both.md").write_text("red\n# The bLue house has a red roof.\n")
+    (store / "split.md").write_text("heading\nred first\nblue next\n")
+    (store / "plain.md").write_text("z" * ((1 << 20) - 2) + "redblue")
+    (store / "no.md").write_text("blue")
+    (store / "link.md").symlink_to(store / "both.md")
+    memory.record_use(state, session="early", wrote=["both", "split"], read={}, when=0)
+    memory.record_use(state, session="late", wrote=["both"], read={"split": 1}, when=86400)
+    before = memory.use_path(state).read_bytes()
+    result = reader.dispatch("read_session", {"query": "BLUE red"})
+    assert result.to_wire() == {
+        "sessions": [],
+        "memory": [
+            "both.md (written 1970-01-02 by late): # The bLue house has a red roof.",
+            "split.md (written 1970-01-01 by early): red first",
+            f"plain.md (no write recorded): {'z' * 199}…",
+        ],
+    }
+    assert result.summary() == "0 sessions, 3 memory facts"
+    assert memory.use_path(state).read_bytes() == before
+    assert reader.dispatch("read_session", {}).to_wire() == {"sessions": []}
+    store.rename(state / "outside")
+    store.symlink_to(state / "outside", target_is_directory=True)
+    assert reader.dispatch("read_session", {"query": "red"}).to_wire() == {"sessions": []}
+
+
+def test_fact_count_and_page_budget(tmp_path: pathlib.Path) -> None:
+    state = paths.state_dir(tmp_path)
+    reader = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), state_dir=state)
+    for i in range(11):
+        memory.add(state, f"entry-{i:02}", "fact" * 50)
+    _session(state, "a", "one fact", [])
+    _session(state, "b", "two facts " + "x" * 110, [])
+    _session(state, "c", "more facts " + "y" * 110, [])
+    result = reader.dispatch("read_session", {"query": "fact"})
+    assert result.summary() == "3 sessions, 10 memory facts"
+    assert (
+        result.to_wire()["memory"][-1]
+        == "(only the 10 last written are shown; narrow with `query`)"
+    )
+    result = reader.dispatch("read_session", {"query": "fact", "max_chars": 500})
+    wire = result.to_wire()
+    assert len("\n".join(wire["memory"] + wire["sessions"])) <= 500
+    assert result.summary() == "1 session, 1 memory fact"
+    assert wire["sessions"][-1] == "(only the 1 newest are shown; narrow with `query`)"

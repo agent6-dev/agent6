@@ -800,14 +800,14 @@ def test_index_skips_a_fact_it_cannot_read(
     (store / "kept.md").write_text("Kept.\n", encoding="utf-8")
     vanished = store / "vanished.md"
     vanished.write_text("Gone before the read.\n", encoding="utf-8")
-    real_read = path_safety.read_bytes_contained
+    real_open = path_safety.open_contained
 
-    def read_after_a_deletion(sp: path_safety.SafePath, **kwargs: Any) -> bytes:
+    def open_after_a_deletion(sp: path_safety.SafePath, flags: int, **kwargs: Any) -> int:
         if sp.abs_path == vanished:
             vanished.unlink()
-        return real_read(sp, **kwargs)
+        return real_open(sp, flags, **kwargs)
 
-    monkeypatch.setattr(path_safety, "read_bytes_contained", read_after_a_deletion)
+    monkeypatch.setattr(path_safety, "open_contained", open_after_a_deletion)
     unreadable = store / "unreadable.md"
     unreadable.write_text("Hidden.\n", encoding="utf-8")
     unreadable.chmod(0)
@@ -833,15 +833,15 @@ def test_a_link_swapped_in_at_the_read_is_not_followed(
     store = tmp_path / "store"
     memory.add(store, "swapped", "A fact.")
     victim = memory.memory_dir(store) / "swapped.md"
-    real_read = path_safety.read_bytes_contained
+    real_open = path_safety.open_contained
 
-    def read_after_a_swap(sp: path_safety.SafePath, **kwargs: Any) -> bytes:
+    def open_after_a_swap(sp: path_safety.SafePath, flags: int, **kwargs: Any) -> int:
         if sp.abs_path == victim:
             victim.unlink()
             victim.symlink_to(secret)
-        return real_read(sp, **kwargs)
+        return real_open(sp, flags, **kwargs)
 
-    monkeypatch.setattr(path_safety, "read_bytes_contained", read_after_a_swap)
+    monkeypatch.setattr(path_safety, "open_contained", open_after_a_swap)
     other = tmp_path / "other"
     if site == "index":
         assert memory.index_entries(store) == ()

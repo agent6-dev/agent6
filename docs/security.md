@@ -100,6 +100,7 @@ A child can also read a session in its parent's project by full id. Listing and 
 Tool entries show the journal's argument preview and result summary, up to 200 characters per value.
 Only visible text is searchable.
 The reader skips its own calls and results.
+A search also lists matching facts from the run's own memory store, which the prompt's index already names.
 Keep credentials out of arguments, summaries and session speech.
 Other sessions in the project can read them.
 

@@ -20,7 +20,7 @@ import pathlib
 import re
 import time
 from collections.abc import Collection, Generator, Mapping, Sequence
-from typing import Any, Literal, cast
+from typing import Any, BinaryIO, Literal, cast
 
 from agent6 import errors, path_safety, paths, portable
 
@@ -132,8 +132,12 @@ def read_use(state_dir: pathlib.Path) -> dict[str, MemoryUse]:
         gate.
     """
     try:
-        raw: Any = json.loads(use_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw: Any = json.loads(
+            path_safety.read_bytes_contained(path_safety.contain(state_dir, USE_NAME)).decode(
+                "utf-8"
+            )
+        )
+    except (OSError, ValueError, path_safety.ContainmentError):
         return {}
     if not isinstance(raw, dict):
         return {}
@@ -644,33 +648,53 @@ def _is_fact_file(path: pathlib.Path) -> bool:
     )
 
 
-def _read_fact(path: pathlib.Path) -> bytes | None:
-    """Return a store entry's bytes, or None when it is absent or not a fact.
-
-    The open follows no link and judges the file it opened, so the entry checked is the entry read.
+@contextlib.contextmanager
+def open_fact(path: pathlib.Path) -> Generator[BinaryIO | None]:
+    """Open a fact below the state directory without following links.
 
     Args:
         path: The store entry.
 
-    Returns:
-        The fact's bytes.
+    Yields:
+        The open fact, or None for an absent or invalid entry.
 
     Raises:
         OSError: The fact cannot be read.
     """
     if path.suffix != ".md" or not is_memory_name(path.stem):
-        return None
+        yield None
+        return
     try:
-        return path_safety.read_bytes_contained(path_safety.contain(path.parent, path.name))
+        state = path.parent.parent
+        fd = path_safety.open_contained(
+            path_safety.contain(state, path.relative_to(state)), os.O_RDONLY
+        )
     except (FileNotFoundError, path_safety.ContainmentError):
-        return None
+        yield None
+        return
+    with os.fdopen(fd, "rb") as file:
+        yield file
 
 
-def _store_entries(state_dir: pathlib.Path) -> list[pathlib.Path]:
+def _read_fact(path: pathlib.Path) -> bytes | None:
+    """Return all bytes for an index, copy or merge."""
+    with open_fact(path) as file:
+        return file.read() if file is not None else None
+
+
+def store_entries(state_dir: pathlib.Path) -> list[pathlib.Path]:
     """Return the store's entries, sorted; a store that cannot be listed reads as empty."""
     try:
-        return sorted(memory_dir(state_dir).iterdir())
-    except OSError:
+        store = memory_dir(state_dir)
+        fd = path_safety.open_contained(
+            path_safety.contain(state_dir, store.name), os.O_RDONLY | os.O_DIRECTORY
+        )
+        try:
+            with os.scandir(fd) as entries:
+                return sorted(store / entry.name for entry in entries)
+        finally:
+            os.close(fd)
+    except (OSError, path_safety.ContainmentError):
         return []
 
 
@@ -687,7 +711,7 @@ def index_entries(state_dir: pathlib.Path) -> tuple[tuple[str, str], ...]:
         The `(name, first line)` pairs; empty with no store.
     """
     entries: list[tuple[str, str]] = []
-    for path in _store_entries(state_dir):
+    for path in store_entries(state_dir):
         try:
             fact = _read_fact(path)
         except OSError:
@@ -702,7 +726,7 @@ def index_entries(state_dir: pathlib.Path) -> tuple[tuple[str, str], ...]:
 
 def ignored_names(state_dir: pathlib.Path) -> tuple[str, ...]:
     """Return the names of the store's entries that are not fact files, sorted."""
-    return tuple(p.name for p in _store_entries(state_dir) if not _is_fact_file(p))
+    return tuple(p.name for p in store_entries(state_dir) if not _is_fact_file(p))
 
 
 def index_text(state_dir: pathlib.Path, *, session_id: str = "", execution_id: str = "") -> str:
