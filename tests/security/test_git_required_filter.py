@@ -184,6 +184,37 @@ def test_the_worktree_status_fails_instead_of_reading_clean(tmp_path: pathlib.Pa
             read()
 
 
+def test_a_status_git_fails_reads_outside_git_only_where_no_repository_is(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filter that printed git's "not a git repository" line made an edited tree read clean."""
+    home = tmp_path / "home"
+    home.mkdir()
+    helper = home / "helper.sh"
+    helper.write_text(
+        "#!/bin/sh\necho 'fatal: not a git repository (or any of the parent directories): .git'"
+        " >&2\nexit 1\n",
+        encoding="utf-8",
+    )
+    helper.chmod(0o755)
+    (home / ".gitconfig").write_text(
+        f'[filter "h"]\n\tclean = {helper}\n\trequired = true\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    root = tmp_path / "r"
+    root.mkdir()
+    _git(root, "init", "-q")
+    (root / "f.txt").write_text("a\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    (root / ".gitattributes").write_text("*.txt filter=h\n", encoding="utf-8")
+    (root / "f.txt").write_text("b\n", encoding="utf-8")
+    for read in (lambda: git_read.status(root), lambda: git_read.porcelain_entries(root)):
+        with pytest.raises(errors.GitError, match="clean filter 'h' failed"):
+            read()
+    assert git_read.porcelain_entries(tmp_path / "home") == []
+
+
 def test_the_run_diff_fails_instead_of_reading_empty(tmp_path: pathlib.Path) -> None:
     """The run's diff since its base read "" when git failed, as if nothing changed."""
     root = _rigged(tmp_path / "r")

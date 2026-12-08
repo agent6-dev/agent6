@@ -238,8 +238,8 @@ def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tupl
         ignored: Include Git's matching ignored entries, from every exclude source.
 
     Returns:
-        The (code, path) pairs, including ignored directories when requested; none outside
-        a repository.
+        The (code, path) pairs, including ignored directories when requested; none where
+        git finds no work tree.
 
     Raises:
         GitError: git could not read the worktree.
@@ -254,12 +254,16 @@ def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tupl
     argv, returncode, stdout, stderr = git_command.spawn(
         path, args, {"GIT_OPTIONAL_LOCKS": "0"}, None
     )
-    said = stderr.decode(errors="replace")
-    if returncode == 128 and "\nfatal: not a git repository" in f"\n{said}":
+    # A filter command's stderr can say anything: whether a work tree is there decides.
+    if returncode == 128 and toplevel(path) is None:
         return []
     if returncode != 0:
         error = git_command.failure(
-            args, returncode, stdout.decode(errors="replace"), said, argv=argv
+            args,
+            returncode,
+            stdout.decode(errors="replace"),
+            stderr.decode(errors="replace"),
+            argv=argv,
         )
         raise error
     fields = os.fsdecode(stdout).split("\0")
