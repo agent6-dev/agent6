@@ -383,7 +383,10 @@ def test_the_started_line_counts_one_tool_as_one_tool() -> None:
         logger=logs.append,
     )
     mgr.close()
-    assert any(line.startswith("[mcp] started 'one' (1 tool, network: ") for line in logs), logs
+    assert any(
+        line.startswith("[mcp] started 'one' (1 tool, protocol 2024-11-05, network: ")
+        for line in logs
+    ), logs
 
 
 def test_a_stderr_tail_is_cut_at_a_line_and_says_what_was_dropped() -> None:
@@ -630,6 +633,10 @@ def test_initialize_sends_the_canonical_version(tmp_path: pathlib.Path) -> None:
     srv_py.write_text(
         "import json, sys\n"
         "line = sys.stdin.readline()\n"
+        "if json.loads(line)['method'] == 'server/discover':\n"
+        "    reply = dict(jsonrpc='2.0', id=json.loads(line)['id'], result={})\n"
+        "    print(json.dumps(reply), flush=True)\n"
+        "    line = sys.stdin.readline()\n"
         f"open({str(seen)!r}, 'w').write(line)\n"
         "msg = json.loads(line)\n"
         "print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {\n"

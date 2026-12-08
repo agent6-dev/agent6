@@ -87,7 +87,9 @@ def test_agent6_connects_instead_of_spawning() -> None:
         try:
             assert [(d.server_name, d.tool_name) for d in mgr.descriptors()] == [("remote", "ping")]
             # Its network is its own: agent6 jails nothing about it.
-            assert logs == ["[mcp] started 'remote' (1 tool, network: remote (not jailed))"]
+            assert logs == [
+                "[mcp] started 'remote' (1 tool, protocol 2024-11-05, network: remote (not jailed))"
+            ]
             assert mgr.call("mcp__remote__ping", {}) == {
                 "content": [{"type": "text", "text": "pong"}]
             }
@@ -112,10 +114,13 @@ def test_a_failed_initialized_notification_fails_the_handshake(
         *,
         timeout_s: float,
         on_message: object = None,
+        protocol_version: str = "",
     ) -> dict[str, Any] | None:
-        del on_message
+        del on_message, protocol_version
         del timeout_s
         method = payload["method"]
+        if method == "server/discover":
+            return {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
         if method == "initialize":
             result = {"protocolVersion": "2025-11-25"}
             return {"jsonrpc": "2.0", "id": payload["id"], "result": result}
@@ -155,8 +160,9 @@ def test_a_transport_error_is_redacted_of_the_token(monkeypatch: pytest.MonkeyPa
         *,
         timeout_s: float,
         on_message: object = None,
+        protocol_version: str = "",
     ) -> dict[str, Any] | None:
-        del on_message
+        del on_message, protocol_version
         del payload, timeout_s
         raise tools_mcp_http.MCPHttpError("proxy rejected bearer secret-token-value")
 
@@ -479,7 +485,8 @@ def test_another_requests_answer_is_not_taken_as_this_one() -> None:
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
             # As after a handshake, so the stream under test answers tools/call itself.
-            http=tools_mcp_http.HttpTransport(name="s", url=url, protocol_version="2025-11-25"),
+            http=tools_mcp_http.HttpTransport(name="s", url=url),
+            protocol_version="2025-11-25",
         )
         with pytest.raises(mcp_client.MCPError, match="a response to id 4242"):
             srv._request("tools/call", {}, timeout_s=5.0)
@@ -498,7 +505,8 @@ def test_a_server_request_is_not_taken_as_a_response() -> None:
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
             # As after a handshake, so the stream under test answers tools/call itself.
-            http=tools_mcp_http.HttpTransport(name="s", url=url, protocol_version="2025-11-25"),
+            http=tools_mcp_http.HttpTransport(name="s", url=url),
+            protocol_version="2025-11-25",
         )
         with pytest.raises(mcp_client.MCPError, match="sent no response to tools/call"):
             srv._request("tools/call", {}, timeout_s=5.0)

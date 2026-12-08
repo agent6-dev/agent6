@@ -552,8 +552,11 @@ A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>
 The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
 
 `agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
-agent6 speaks MCP revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05: it asks for 2025-11-25, and a server that answers another revision does not start.
-It answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
+agent6 first sends `server/discover` at revision 2026-07-28.
+At that revision each request carries the client's revision and capabilities instead of a session id.
+Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
+The start line and `agent6 check mcp` show the agreed revision.
+After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
 A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.

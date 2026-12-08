@@ -195,27 +195,41 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
             return [*out, kinds.DoctorCheck(name="mcp", status="FAIL", detail=str(exc))]
         manager = mcp_client.MCPManager.start(specs, session_net=session_net)
         stack.callback(manager.close)
-        by_server: dict[str, list[str]] = {}
-        for d in manager.descriptors():
-            by_server.setdefault(d.server_name, []).append(d.tool_name)
-        why_missing = {f.name: f.error for f in manager.failures}
-        for name in sorted(probed):
-            tools = by_server.get(name, [])
-            ok = bool(tools)
-            # A server that never started names its spawn error, not "no tools".
+        out.extend(_mcp_rows(cfg, manager, sorted(probed)))
+    return out
+
+
+def _mcp_rows(
+    cfg: config_model.Config, manager: mcp_client.MCPManager, names: list[str]
+) -> list[kinds.DoctorCheck]:
+    """Return and print the outcome of each server's probe."""
+    out: list[kinds.DoctorCheck] = []
+    by_server: dict[str, list[str]] = {}
+    for d in manager.descriptors():
+        by_server.setdefault(d.server_name, []).append(d.tool_name)
+    why_missing = {f.name: f.error for f in manager.failures}
+    for name in names:
+        tools = by_server.get(name, [])
+        ok = bool(tools)
+        # A server that never started names its spawn error, not "no tools".
+        if name in why_missing:
+            detail = why_missing[name]
+        else:
+            count = (
+                mcp_client.tool_count(len(tools)) if ok else "started but exposed no usable tools"
+            )
             detail = (
-                f"{mcp_client.tool_count(len(tools))}, network: {manager.networks[name]},"
+                f"{count}, protocol {manager.protocol_version(name)},"
+                f" network: {manager.networks[name]},"
                 f" approve: {cfg.mcp.servers[name].approve}"
-                if ok
-                else why_missing.get(name, "started but exposed no usable tools")
             )
-            skips = mcp_client.skip_notices(manager.skipped().get(name, ()))
-            print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))
-            out.append(
-                kinds.DoctorCheck(
-                    name=f"mcp.{name}", status="PASS" if ok else "FAIL", detail=detail
-                )
-            )
+            if notice := manager.probe_notice(name):
+                print(f"  {notice}")
+        skips = mcp_client.skip_notices(manager.skipped().get(name, ()))
+        print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))
+        out.append(
+            kinds.DoctorCheck(name=f"mcp.{name}", status="PASS" if ok else "FAIL", detail=detail)
+        )
     return out
 
 

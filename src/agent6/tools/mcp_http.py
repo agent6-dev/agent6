@@ -25,6 +25,7 @@ from typing import Any
 import httpx2
 
 from agent6 import json_input
+from agent6.mcp import protocol
 from agent6.tools import http_body
 
 # The stdio reader's bound, applied while the body arrives: `response.content` materializes
@@ -103,7 +104,7 @@ class MCPSessionExpiredError(MCPHttpError):
 class HttpTransport:
     """A connection to one operator-run MCP server.
 
-    Not frozen: `session_id` and `protocol_version` are live connection state; the rest is
+    Not frozen: `session_id` is live connection state; the rest is
     config.
 
     Attributes:
@@ -116,8 +117,6 @@ class HttpTransport:
         session_id: The streamable-HTTP session id the server assigns on `initialize`, echoed
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
-        protocol_version: The version `initialize` agreed, sent as `MCP-Protocol-Version` on
-            every later request; "" until one is agreed.
     """
 
     name: str
@@ -125,7 +124,6 @@ class HttpTransport:
     token_env: str = ""
     http_trust_env: bool = False
     session_id: str = ""
-    protocol_version: str = ""
 
     def _auth(self) -> str:
         """Return the bearer header value, or "" when no token is configured.
@@ -147,7 +145,7 @@ class HttpTransport:
             )
         return f"Bearer {token}"
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, version: str) -> dict[str, str]:
         headers = {
             "content-type": "application/json",
             # Streamable HTTP: a server may answer with either.
@@ -157,10 +155,10 @@ class HttpTransport:
         }
         if auth := self._auth():
             headers["authorization"] = auth
-        if self.session_id:
+        if self.session_id and not protocol.stateless(version):
             headers["mcp-session-id"] = self.session_id
-        if self.protocol_version:
-            headers["mcp-protocol-version"] = self.protocol_version
+        if version:
+            headers["mcp-protocol-version"] = version
         return headers
 
     def send(
@@ -168,6 +166,7 @@ class HttpTransport:
         payload: dict[str, Any],
         *,
         timeout_s: float,
+        protocol_version: str = "",
         on_message: Callable[[dict[str, Any], float], None] | None = None,
     ) -> dict[str, Any] | None:
         """POST one JSON-RPC message and return the response the server answers it with.
@@ -184,6 +183,7 @@ class HttpTransport:
         Args:
             payload: The JSON-RPC message.
             timeout_s: The total deadline for the request and its body.
+            protocol_version: The revision for this request, empty on initialize.
             on_message: Takes each request or notification the server sends first, with the
                 seconds left of `timeout_s`; None drops them.
 
@@ -198,7 +198,9 @@ class HttpTransport:
                 requests of its own.
         """
         deadline = time.monotonic() + timeout_s
-        with contextlib.closing(self._messages(payload, timeout_s=timeout_s)) as messages:
+        with contextlib.closing(
+            self._messages(payload, protocol_version, timeout_s=timeout_s)
+        ) as messages:
             for message in messages:
                 if "method" not in message:
                     return message
@@ -209,11 +211,14 @@ class HttpTransport:
                     on_message(message, left)
         return None
 
-    def _messages(self, payload: dict[str, Any], *, timeout_s: float) -> Generator[dict[str, Any]]:
+    def _messages(
+        self, payload: dict[str, Any], version: str, *, timeout_s: float
+    ) -> Generator[dict[str, Any]]:
         """POST one message and yield each message of the answer as it arrives.
 
         Args:
             payload: The JSON-RPC message.
+            version: The revision for this request.
             timeout_s: The total deadline for the request and its body.
 
         Yields:
@@ -232,11 +237,15 @@ class HttpTransport:
                 client.stream(
                     "POST",
                     self.url,
-                    headers=self._headers(),
+                    headers=self._headers(version),
                     content=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
                 ) as response,
             ):
-                if response.status_code == 404 and self.session_id:
+                if (
+                    response.status_code == 404
+                    and self.session_id
+                    and not protocol.stateless(version)
+                ):
                     # Dropped so the transport stops echoing a dead id.
                     self.session_id = ""
                     raise MCPSessionExpiredError(
@@ -271,7 +280,7 @@ class HttpTransport:
                     )
                 # A stateless server sends no id, so this leaves session_id "".
                 assigned = _clean_session_id(response.headers.get("mcp-session-id", ""))
-                if assigned:
+                if assigned and not protocol.stateless(version):
                     self.session_id = assigned
                 content_type = response.headers.get("content-type", "").lower()
                 if content_type.startswith("text/event-stream"):

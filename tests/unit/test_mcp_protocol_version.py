@@ -146,6 +146,7 @@ def test_the_http_client_sends_the_agreed_version_after_initialize() -> None:
         mgr.close()
         httpd.shutdown()
     assert seen == [
+        ("server/discover", "2026-07-28"),
         ("initialize", None),
         ("notifications/initialized", "2025-06-18"),
         ("tools/list", "2025-06-18"),

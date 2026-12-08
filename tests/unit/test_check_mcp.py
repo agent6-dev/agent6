@@ -46,6 +46,12 @@ def test_an_http_only_mcp_check_does_not_create_a_command_network(
         def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
             return [mcp_client.MCPToolDescriptor("remote", "ping", "", {})]
 
+        def protocol_version(self, name: str) -> str:
+            return "2026-07-28"
+
+        def probe_notice(self, name: str) -> str:
+            return ""
+
         def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
             return {}
 
@@ -164,7 +170,7 @@ def test_a_server_script_inside_the_workspace_is_checked(
     checks = check_cmds._doctor_check_mcp(cfg)
 
     assert [(c.name, c.status) for c in checks] == [("mcp.inrepo", "PASS")], checks
-    assert "1 tool," in checks[0].detail
+    assert "1 tool, protocol 2024-11-05," in checks[0].detail
     assert "inrepo: 1 tool," in capsys.readouterr().out
 
 
@@ -184,6 +190,12 @@ def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
 
         def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
             return []
+
+        def protocol_version(self, name: str) -> str:
+            return "2026-07-28"
+
+        def probe_notice(self, name: str) -> str:
+            return ""
 
         def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
             return {"remote": (skip,)}
@@ -209,6 +221,11 @@ def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
     checks = check_cmds._doctor_check_mcp(cfg)
 
     assert [(c.name, c.status, c.detail) for c in checks] == [
-        ("mcp.remote", "FAIL", "started but exposed no usable tools")
+        (
+            "mcp.remote",
+            "FAIL",
+            "started but exposed no usable tools, protocol 2026-07-28,"
+            " network: remote (not jailed), approve: ask",
+        )
     ]
     assert f"    {skip.notice}" in capsys.readouterr().out

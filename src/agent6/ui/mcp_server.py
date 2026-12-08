@@ -31,6 +31,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import storage
+from agent6.mcp import protocol
 from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, id, manifest
 from agent6.sessions import layout as sessions_layout
@@ -397,8 +398,8 @@ class MCPServer:
             return {
                 "protocolVersion": (
                     requested
-                    if requested in mcp_client.PROTOCOL_VERSIONS
-                    else mcp_client.PROTOCOL_VERSIONS[0]
+                    if requested in protocol.HANDSHAKE_VERSIONS
+                    else protocol.HANDSHAKE_VERSIONS[0]
                 ),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": _SERVER_NAME, "version": __version__},

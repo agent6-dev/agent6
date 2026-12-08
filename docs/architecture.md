@@ -28,7 +28,7 @@ graph TD
 - A dashed edge would mark an import that climbs the stack.
 - `harness` is the loop plus every primitive it calls in a turn.
 - `app` composes executions into lifecycles.
-- Any layer may also import the shared packages and modules: `budget`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `graph`, `installs`, `journal_tail`, `json_input`, `kinds`, `llm_json`, `machine`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `vcs`, `viewmodel`, `words`.
+- Any layer may also import the shared packages and modules: `budget`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `graph`, `installs`, `journal_tail`, `json_input`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `vcs`, `viewmodel`, `words`.
 - [tach](https://docs.gauge.sh/) records every edge in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
 
 ## Packages
@@ -142,6 +142,8 @@ Each entry is the package's docstring.
     - The journal gives crash recovery and offline replay.
     - An `agent` state runs an agent6 loop through an injected runner.
     - Main modules: `schema`, `semantics`, `engine`, `execution`, `journal`, `live_world`, `graph`.
+- **[`mcp`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/mcp)**: MCP wire rules shared by config, client and server.
+    - Main modules: `protocol`.
 - **[`models`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/models)**: The provider model catalog: cached listings, prices, capabilities and validation.
     - A shared package: any layer may import it, and it imports no layer.
     - The package re-exports nothing.

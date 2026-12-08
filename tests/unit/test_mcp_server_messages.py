@@ -362,7 +362,9 @@ def test_a_stdio_server_request_with_an_unechoable_id_gets_no_answer() -> None:
             msg = json.loads(line)
             if "id" not in msg or "method" not in msg:
                 continue
-            if msg["method"] == "initialize":
+            if msg["method"] == "server/discover":
+                send(dict(jsonrpc="2.0", id=msg["id"], result=dict()))
+            elif msg["method"] == "initialize":
                 send({{"jsonrpc": "2.0", "id": msg["id"],
                       "result": {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}}})
             elif msg["method"] == "tools/list":
@@ -405,7 +407,9 @@ def test_a_stdio_server_ping_is_answered() -> None:
             msg = json.loads(line)
             if "id" not in msg or "method" not in msg:
                 continue
-            if msg["method"] == "initialize":
+            if msg["method"] == "server/discover":
+                send(dict(jsonrpc="2.0", id=msg["id"], result=dict()))
+            elif msg["method"] == "initialize":
                 send({"jsonrpc": "2.0", "id": msg["id"],
                       "result": {"protocolVersion": "2025-11-25", "capabilities": {}}})
             elif msg["method"] == "tools/list":
@@ -447,7 +451,9 @@ def _pinging_server(after_pings: str) -> tuple[str, ...]:
             msg = json.loads(line)
             if "id" not in msg or "method" not in msg:
                 continue
-            if msg["method"] == "initialize":
+            if msg["method"] == "server/discover":
+                send(dict(jsonrpc="2.0", id=msg["id"], result=dict()))
+            elif msg["method"] == "initialize":
                 send({{"jsonrpc": "2.0", "id": msg["id"],
                       "result": {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}}})
             elif msg["method"] == "tools/list":
