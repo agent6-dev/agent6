@@ -6,10 +6,12 @@ import dataclasses
 import pathlib
 
 from agent6 import errors, path_safety
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 
 
+@backend.routed
 def dirty_paths(
     root: pathlib.Path, selected: tuple[str, ...], workspace: path_safety.Workspace
 ) -> tuple[str, ...]:

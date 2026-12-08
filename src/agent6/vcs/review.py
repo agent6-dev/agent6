@@ -14,7 +14,7 @@ from typing import Literal
 import pydantic
 
 from agent6 import errors, path_safety, review_records
-from agent6.vcs import review_submodules
+from agent6.vcs import backend, review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
@@ -331,6 +331,7 @@ def _classify(
     )
 
 
+@backend.routed
 def classify_line_origin(
     root: pathlib.Path,
     target: review_records.ReviewTarget,
@@ -400,15 +401,49 @@ def _comparison_commits(root: pathlib.Path, base: str, head: str) -> tuple[str |
         and not merge_base
         and left.endswith("^")
         and git_history.resolve_commit(root, left[:-1]) == head_commit
-    ):
-        headers = git_command.run(root, "cat-file", "-p", head_commit).stdout.split("\n\n", 1)[0]
-        if not any(line.startswith("parent ") for line in headers.splitlines()):
-            return None, head_commit
+    ) and not has_parent(root, head_commit):
+        return None, head_commit
     if not base_commit or not head_commit:
         raise errors.GitError("review base or head is not a commit")
     if merge_base:
-        base_commit = git_command.run(root, "merge-base", base_commit, head_commit).stdout.strip()
+        base_commit = merge_base_of(root, base_commit, head_commit)
     return base_commit, head_commit
+
+
+@backend.routed
+def has_parent(root: pathlib.Path, commit: str) -> bool:
+    """Return whether a commit records a parent.
+
+    Args:
+        root: The repository.
+        commit: A resolved commit.
+
+    Returns:
+        True when its header names one.
+
+    Raises:
+        GitError: git could not read the commit.
+    """
+    headers = git_command.run(root, "cat-file", "-p", commit).stdout.split("\n\n", 1)[0]
+    return any(line.startswith("parent ") for line in headers.splitlines())
+
+
+@backend.routed
+def merge_base_of(root: pathlib.Path, one: str, two: str) -> str:
+    """Return a best common ancestor of two commits, as `git merge-base` prints it.
+
+    Args:
+        root: The repository.
+        one: A commit.
+        two: Another commit.
+
+    Returns:
+        The ancestor's sha.
+
+    Raises:
+        GitError: The commits share no ancestor, or git could not read them.
+    """
+    return git_command.run(root, "merge-base", one, two).stdout.strip()
 
 
 def comparison(
@@ -446,13 +481,91 @@ def comparison(
     if all(re.match(r"^:(?:[!^]|/[!^]|\((?:[^,)]+,)*exclude(?:,|\)))", p) for p in paths):
         specs = (":/", *paths)
     exclusions: list[str] = []
-    dirty_submodules: tuple[str, ...] = ()
-    untracked_repositories: tuple[str, ...] = ()
     for denied in sorted(set(workspace.denied)):
         if not path_safety.path_within(denied, repo) or denied == repo:
             continue
         name = pathlib.PurePosixPath(*denied.parts[len(repo.parts) :]).as_posix()
         exclusions.append(f":(top,exclude,icase,literal){name}")
+    picked = selection(
+        root,
+        repo,
+        specs,
+        base_commit=base_commit,
+        base_tree=base_tree,
+        head_commit=head_commit,
+        head_tree=head_tree,
+        workspace=workspace,
+    )
+    target = review_records.ReviewTarget(
+        base_commit,
+        base_tree,
+        head_commit,
+        picked.head_tree,
+        head_commit or "",
+        paths,
+        "revisions" if base else "worktree",
+        picked.hidden,
+    )
+    diff, stat = (
+        comparison_diff(root, repo, target, specs, exclusions, workspace)
+        if picked.selected
+        else ("", "")
+    )
+    return Comparison(target, diff, picked.dirty_submodules, picked.untracked_repositories, stat)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Selection:
+    """What a review's listing selected, and the head tree it reviews.
+
+    Attributes:
+        head_tree: The head's tree; a working-tree review's holds the selected paths'
+            working-tree content over the head commit's index.
+        hidden: The listed paths `sandbox.hide_paths` hides.
+        selected: The listed paths reviewed.
+        dirty_submodules: The selected submodules with unreviewed working-tree content.
+        untracked_repositories: The selected untracked repositories, each with its `/`.
+    """
+
+    head_tree: str
+    hidden: tuple[str, ...]
+    selected: tuple[str, ...]
+    dirty_submodules: tuple[str, ...] = ()
+    untracked_repositories: tuple[str, ...] = ()
+
+
+@backend.routed
+def selection(
+    root: pathlib.Path,
+    repo: pathlib.Path,
+    specs: tuple[str, ...],
+    *,
+    base_commit: str | None,
+    base_tree: str,
+    head_commit: str | None,
+    head_tree: str,
+    workspace: path_safety.Workspace,
+) -> Selection:
+    """List a review's paths, and build a working-tree review's head tree in a temp index.
+
+    Args:
+        root: The review's working directory.
+        repo: The repository root.
+        specs: The pathspecs.
+        base_commit: The base commit, or None for none.
+        base_tree: The base's tree.
+        head_commit: The head commit, or None to review the working tree.
+        head_tree: The head commit's tree, or the base's for a working-tree review.
+        workspace: The review's hidden-path policy.
+
+    Returns:
+        The selection.
+
+    Raises:
+        GitError: git could not list or record a path.
+    """
+    dirty_submodules: tuple[str, ...] = ()
+    untracked_repositories: tuple[str, ...] = ()
     with tempfile.TemporaryDirectory(prefix="agent6-review-") as directory:
         tmp = pathlib.Path(directory)
         env = {"GIT_INDEX_FILE": str(tmp / "index")}
@@ -539,31 +652,45 @@ def comparison(
                     repo, "update-index", "-z", "--index-info", stdin_text=restored, env_extra=env
                 )
             head_tree = git_command.run(repo, "write-tree", env_extra=env).stdout.strip()
-    target = review_records.ReviewTarget(
-        base_commit,
-        base_tree,
-        head_commit,
-        head_tree,
-        head_commit or "",
-        paths,
-        "revisions" if base else "worktree",
-        hidden,
-    )
-    diff = (
-        git_command.run(
-            root,
-            "diff",
-            *git_policy.DIFF_SAFETY_FLAGS,
-            "--no-relative",
-            base_tree,
-            head_tree,
-            "--",
-            *specs,
-            *exclusions,
-        ).stdout
-        if selected
-        else ""
-    )
+    return Selection(head_tree, hidden, selected, dirty_submodules, untracked_repositories)
+
+
+@backend.routed
+def comparison_diff(
+    root: pathlib.Path,
+    repo: pathlib.Path,
+    target: review_records.ReviewTarget,
+    specs: tuple[str, ...],
+    exclusions: list[str],
+    workspace: path_safety.Workspace,
+) -> tuple[str, str]:
+    """Return a review's diff and its stat, the hidden paths left out.
+
+    Args:
+        root: The review's working directory.
+        repo: The repository root.
+        target: The comparison's trees.
+        specs: The pathspecs.
+        exclusions: One pathspec per hidden path inside the repository.
+        workspace: The review's hidden-path policy.
+
+    Returns:
+        The patch and its `diff --stat` text; both empty when the trees match.
+
+    Raises:
+        GitError: git could not diff the trees, or a hidden path reached the diff.
+    """
+    diff = git_command.run(
+        root,
+        "diff",
+        *git_policy.DIFF_SAFETY_FLAGS,
+        "--no-relative",
+        target.base_tree,
+        target.head_tree,
+        "--",
+        *specs,
+        *exclusions,
+    ).stdout
     # Git's exclusions filtered the diff; its own name list, read raw, says whether a hidden
     # name reached it anyway (a case fold git's `icase` does not make), which refuses the review.
     if diff and any(
@@ -577,8 +704,8 @@ def comparison(
             *git_policy.DIFF_SAFETY_FLAGS,
             "--no-relative",
             "--stat",
-            base_tree,
-            head_tree,
+            target.base_tree,
+            target.head_tree,
             "--",
             *specs,
             *exclusions,
@@ -586,7 +713,7 @@ def comparison(
         if diff
         else ""
     )
-    return Comparison(target, diff, dirty_submodules, untracked_repositories, stat)
+    return diff, stat
 
 
 def _diff_names(
