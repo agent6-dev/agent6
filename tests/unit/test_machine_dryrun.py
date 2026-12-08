@@ -13,7 +13,7 @@ import pytest
 from agent6.machine import dryrun, semantics
 from agent6.sandbox import detect, jail
 
-# tool -> branch -> (agent | tool) -> terminal, with a typed capture + an enum.
+# tool -> branch -> (agent | tool) -> terminal, with a list output, a record output and an enum.
 DEMO = """
 machine = "demo"
 version = 1
@@ -319,7 +319,7 @@ def test_cli_machine_test_unreadable_fixture_refuses(tmp_path: pathlib.Path) -> 
 
 
 def test_synthesized_records_omit_optional_fields(tmp_path: pathlib.Path) -> None:
-    """Dry-run models the weakest state the capture gate permits: an optional field stays absent.
+    """Dry-run models the weakest state the record gate permits: an optional field stays absent.
 
     A branch reading it unguarded fails `machine test` as it halts live; the has()-guarded twin
     routes.

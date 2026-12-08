@@ -127,8 +127,8 @@ def test_unpriced_spend_reads_as_a_partial_lower_bound(tmp_path: pathlib.Path) -
     assert (spend + machine_logs.Spend(1.0)).partial is True
 
 
-def test_spend_of_a_state_whose_capture_failed_is_still_booked(tmp_path: pathlib.Path) -> None:
-    """A capture that cannot be reduced halts before the StepEvent, but its spend is booked."""
+def test_spend_of_a_state_whose_output_did_not_fit_is_still_booked(tmp_path: pathlib.Path) -> None:
+    """An output that does not fit its variable halts before the StepEvent; its spend is booked."""
     from agent6.machine import journal as machine_journal
 
     root = tmp_path / "inst"
