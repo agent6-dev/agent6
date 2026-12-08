@@ -184,6 +184,18 @@ def test_the_preflight_notices_go_through_the_injected_reporter() -> None:
     assert "print(" not in body, "a preflight notice still bypasses the Reporter"
 
 
+def test_the_parking_note_says_a_fetch_never_parks_under_unlisted_hosts_deny() -> None:
+    """Under `sandbox.unlisted_hosts = "deny"` a fetch never asks, but the note said it parks."""
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"run_commands": "allow", "unlisted_hosts": "deny"}}
+    )
+    note = app_preflight.headless_parking_note(cfg, tui_enabled=False, away="", can_ask=False)
+    assert note is not None
+    assert "an MCP call parks the run" in note
+    assert 'sandbox.unlisted_hosts = "deny" refuses a fetch outside sandbox.hosts' in note
+    assert "fetch approval" not in note and "a fetch outside sandbox.hosts or" not in note
+
+
 def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> None:
     """A headless run with settled commands is told what still parks.
 
@@ -198,6 +210,7 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
     assert "parks the run" in note and "AGENT6_DETACHED_AWAY=deny" in note
     assert "=approve grants the command and MCP scopes" in note
     assert "fetch approval still waits for an answer" in note
+    assert 'sandbox.unlisted_hosts = "ask" parks a fetch outside sandbox.hosts' in note
     assert (
         app_preflight.headless_parking_note(_ask_cfg(), tui_enabled=False, away="", can_ask=False)
         is None

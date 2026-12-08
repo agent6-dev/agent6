@@ -675,7 +675,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes).
-  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer: `approve` grants `command` and `mcp.<server>`, never a host.
+  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer when `sandbox.unlisted_hosts = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.
