@@ -215,6 +215,36 @@ _WIDE_ROWS = """([list, row]) => {
 }"""
 
 
+@pytest.mark.parametrize(
+    ("route", "row"),
+    [("", ".list .item a.title"), ("git", ".gc-row"), ("git/commit/{head}", ".gf-open")],
+)
+def test_a_lists_keys_move_between_rows_from_a_rows_copy_button(
+    copy_page: Page,
+    evidence: tuple[int, dict[str, Any]],
+    tmp_path: pathlib.Path,
+    route: str,
+    row: str,
+) -> None:
+    """Shift+Tab into a list reached its row's copy button, where the arrow keys did nothing."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    session_logs.write_run(tmp_path, "second", [])
+    page.goto(f"http://127.0.0.1:{port}/#/" + route.format(**revs))
+    rows = page.locator(row)
+    expect(rows.nth(1)).to_be_visible()
+    rows.first.focus()
+    page.keyboard.press("Tab")
+    expect(page.locator(":focus")).to_have_class("copy-button")
+    page.keyboard.press("ArrowDown")
+    expect(rows.nth(1)).to_be_focused()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Home")
+    expect(rows.first).to_be_focused()
+
+
 @pytest.mark.parametrize("width", [1280, 390])
 def test_graph_and_session_rows_fit_their_lists_with_copy_buttons(
     copy_page: Page, evidence: tuple[int, dict[str, Any]], width: int

@@ -80,10 +80,12 @@ function listCard(title, empty, rows) {
     for (const n of items) for (const c of n.querySelectorAll(FOCUSABLE)) c.tabIndex = n === stop ? 0 : -1;
   };
   list.onkeydown = (e) => {
-    if (!e.target.matches('a.title')) return;
-    if (e.key === ' ') { e.preventDefault(); e.target.click(); return; }
+    // The keys move from a row's title or from its copy buttons, the row's other Tab stops.
+    const title = e.target.matches('a.title, .copy-button') && e.target.closest('.item')?.querySelector('a.title');
+    if (!title) return;
+    if (e.key === ' ' && e.target === title) { e.preventDefault(); title.click(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const titles = [...list.querySelectorAll('.item a.title')], at = titles.indexOf(e.target);
+    const titles = [...list.querySelectorAll('.item a.title')], at = titles.indexOf(title);
     const to = { ArrowDown: titles[at + 1], ArrowUp: titles[at - 1], Home: titles[0], End: titles.at(-1) }[e.key];
     if (to) { e.preventDefault(); to.focus(); }
   };

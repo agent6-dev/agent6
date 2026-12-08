@@ -113,9 +113,12 @@ function rovingRows(list, selector, entry) {
   };
   list.addEventListener('focusin', (e) => { if (e.target.matches(selector)) stop(e.target); });
   list.addEventListener('keydown', (e) => {
-    if (!e.target.matches(selector) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // The keys move from a row or from the copy buttons beside it, the row's other Tab stops.
+    const from = e.target.matches(selector) ? e.target
+      : entry && e.target.matches(entry + ' .copy-button') ? e.target.closest(entry).querySelector(selector) : null;
+    if (!from || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const rows = [...list.querySelectorAll(selector)].filter(r => r.checkVisibility());
-    const i = rows.indexOf(e.target);
+    const i = rows.indexOf(from);
     const step = rows.length > 1 ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top : 0;
     const page = step > 0 ? Math.max(1, Math.floor(Math.min(list.clientHeight, innerHeight) / step) - 1) : 1;
     const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1, PageDown: i + page, PageUp: i - page }[e.key];
