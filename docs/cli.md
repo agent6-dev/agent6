@@ -120,11 +120,13 @@ Children remain reachable by their own ids.
 ```sh
 agent6 attach                 # follow live; --raw tails events, --tui full screen, --json one snapshot
 agent6 steer ID "focus on X"  # queue an instruction; --now interrupts the call in flight
-agent6 answer ID "yes"        # answer a pending question or approval (bare: list them; --question QID picks a question set)
+agent6 answer ID "yes"        # answer a pending question or approval (bare: list them and any draft; --question QID picks a question set)
 agent6 stop ID                # stop during the current turn (the worker killed if it does not answer); --all
 agent6 stop ID --after-turn   # finish the current turn, then stop
 agent6 ps                     # live sessions of every repository on the machine; --children, --json
 ```
+
+A question's answers are a [draft](usage.md#drafts) until sent; answers given to `agent6 answer` are sent and replace the draft.
 
 ## Inspect and merge a session
 

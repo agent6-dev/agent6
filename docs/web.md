@@ -84,6 +84,7 @@ In the Sessions or run composer, type `/` for commands and use the arrow keys to
 For [path completion](usage.md#path-completion), press Tab, press Enter on a selected row or click a path.
 Paste or drop an image there, or press **Image** on the entry's label line, to send [images with the message](usage.md#images-with-a-message); each shows above the entry with a button that removes it.
 A question the model queued, or an ended run's, keeps its box: the answer reaches the run at its next turn, or at its resume.
+A question's answers are a [draft](usage.md#drafts) until **Send**.
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
 When the server stops answering, the Sessions and State machines lists, a session and a machine keep what they last showed, under a line that names the reason and the time of the last update, until the next answer.
 

@@ -265,6 +265,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - Mid-run steering under v1: v1 has no message for a prompt while the previous prompt is running.
 - `fs/*` and `terminal/*` (v1): ACP lets the client own the filesystem and the terminal, and agent6 keeps both behind the jail the operator configured.
 - Free-text answers to a waiting `ask_user` question: the editor gets option buttons only, so a waiting question without options is unanswered and not queued (see the [frontend cases](#approvals)); `/answer` takes any text.
+- A question's [draft](usage.md#drafts): an editor's option button answers at once.
 - Embedded resources in a prompt: text, `resource_link` and `image` blocks are read (a link rides in as its uri; the workspace boundary still decides what it reaches)
     - v1 drops an embedded resource, as `promptCapabilities.embeddedContext` says; v2 refuses the prompt
 - MCP servers and additional directories from the editor: agent6 takes both from its own config, and a session that carries either is refused.

@@ -51,7 +51,7 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 - `Ctrl+Z` leaves the view.
   A live run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was.
 
-- In a question prompt, pick an option or type in its answer field; `Ctrl+S` submits the answers.
+- In a question prompt, pick an option or type in its answer field; `Ctrl+S` sends the answers, and Esc keeps them as a [draft](usage.md#drafts).
 
 ![A run transcript](screenshots/out/05-transcript.png)
 
