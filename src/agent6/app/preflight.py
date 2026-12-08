@@ -561,9 +561,9 @@ def headless_parking_note(
 ) -> str | None:
     """Note that a fetch or MCP approval would park a run nobody can answer.
 
-    Commands are settled by `allow` or `deny`, but an MCP call still asks, and so does a
-    fetch outside `sandbox.hosts` under `sandbox.unlisted_hosts = "ask"`; that approval
-    parks the run until a front-end attaches.
+    Commands are settled by `allow` or `deny`, but a call to an enabled MCP server whose
+    `approve` is "ask" still asks, and so does a fetch outside `sandbox.hosts` under
+    `sandbox.unlisted_hosts = "ask"`; that approval parks the run until a front-end attaches.
 
     Args:
         cfg: The run's config.
@@ -572,10 +572,20 @@ def headless_parking_note(
         can_ask: The front-end's own declaration that it can ask.
 
     Returns:
-        The note, or None when the run can be asked or an away-mode decides.
+        The note, or None when the run can be asked, an away-mode decides, or nothing asks.
     """
     if cfg.sandbox.run_commands == "ask" or tui_enabled or can_ask or away:
         return None
+    mcp_asks = any(srv.approve == "ask" for srv in cfg.mcp.enabled_servers.values())
+    if not mcp_asks:
+        if cfg.sandbox.unlisted_hosts == "deny":
+            return None
+        return (
+            'no terminal, no front-end and no away-mode: sandbox.unlisted_hosts = "ask" parks'
+            " the run at a fetch outside sandbox.hosts until `agent6 attach` answers it."
+            " AGENT6_DETACHED_AWAY=deny auto-denies. Under AGENT6_DETACHED_AWAY=approve a fetch"
+            " approval still waits for an answer."
+        )
     if cfg.sandbox.unlisted_hosts == "deny":
         fetch = (
             'sandbox.unlisted_hosts = "deny" refuses a fetch outside sandbox.hosts without asking'
