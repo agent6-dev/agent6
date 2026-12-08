@@ -162,7 +162,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The newest state log, folded incrementally, one fold per poll.
         self._execution_fold = machine_logs.NewestExecutionFold()
         self._prompts = tui_prompts.PromptDispatcher(
-            self.app, answerable=self._answerable, lost=_ANSWER_LOST
+            self.app, answerable=self._answerable, lost=_ANSWER_LOST, menu="Machine"
         )
         self._end_notified = False
         self._steer_open = False

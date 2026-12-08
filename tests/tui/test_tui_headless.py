@@ -679,6 +679,7 @@ def test_a_submit_on_a_question_answered_elsewhere_writes_nothing(tmp_path: path
         _App(),  # pyrefly: ignore[bad-argument-type]
         answerable=lambda: True,
         lost="lost",
+        menu="Run",
     )
     question = state_types.QuestionPrompt(
         id="question-1", questions=(state_types.Question("Which?"),)
@@ -708,7 +709,9 @@ def test_a_covered_modal_whose_question_closed_elsewhere_goes_when_uncovered(
     async def scenario() -> None:
         app = _Host()
         async with app.run_test() as pilot:
-            dispatcher = prompts.PromptDispatcher(app, answerable=lambda: True, lost="lost")
+            dispatcher = prompts.PromptDispatcher(
+                app, answerable=lambda: True, lost="lost", menu="Run"
+            )
             question = state_types.QuestionPrompt(
                 id="question-1", questions=(state_types.Question("Which?"),)
             )
@@ -2263,7 +2266,9 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
     class _Host(textual_app.App[None]):
         def __init__(self) -> None:
             super().__init__()
-            self.dispatcher = prompts.PromptDispatcher(self, answerable=lambda: False, lost="lost")
+            self.dispatcher = prompts.PromptDispatcher(
+                self, answerable=lambda: False, lost="lost", menu="Run"
+            )
             self.notices: list[str] = []
 
         def notify(self, message: Any, **kwargs: Any) -> None:  # pyrefly: ignore[missing-override-decorator]
@@ -2287,6 +2292,8 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
             assert not ipc.question_answers_written(tmp_path, "question-2")
+            # Esc names the set and where it opens again, with no draft to keep.
+            assert app.notices[-1] == "question-2 left unanswered\nRun menu: Answer a question"
             assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             modal = app.screen
@@ -2321,7 +2328,9 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
     class _Host(textual_app.App[None]):
         def __init__(self) -> None:
             super().__init__()
-            self.dispatcher = prompts.PromptDispatcher(self, answerable=lambda: False, lost="lost")
+            self.dispatcher = prompts.PromptDispatcher(
+                self, answerable=lambda: False, lost="lost", menu="Run"
+            )
             self.notices: list[str] = []
 
         def notify(self, message: Any, **kwargs: Any) -> None:  # pyrefly: ignore[missing-override-decorator]

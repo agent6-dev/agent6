@@ -122,7 +122,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._transcript = transcript.TranscriptFold()
         self.verification_item: transcript_items.TranscriptItem | None = None
         self._prompts = prompts.PromptDispatcher(
-            self, answerable=self.session_controllable, lost=_ANSWER_LOST
+            self, answerable=self.session_controllable, lost=_ANSWER_LOST, menu="Run"
         )
         self._seen_steer = 0
         self._dirty = False  # a structural event arrived; _tick coalesces the repaint

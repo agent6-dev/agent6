@@ -176,7 +176,10 @@ def test_the_question_dialog_keeps_a_draft_until_send(
             await waits.wait_for(
                 pilot, lambda: not isinstance(app.screen, modals.QuestionModal), "Esc to close"
             )
-            assert "question-1: draft saved" in app.notices
+            assert (
+                "question-1 left unanswered; draft saved\nRun menu: Answer a question"
+                in app.notices
+            )
             assert not ipc.question_answers_written(saved, "question-1")
             app._heartbeat_at = 0.0
             app._tick()

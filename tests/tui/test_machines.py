@@ -1036,6 +1036,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
     """At 120x40: Esc keeps the draft in the agent state's dir; the Machine menu reopens it.
 
     Esc sent an empty answer per question, and the watch screen had no way back to the question.
+    Its notice named the Run menu, which the watch screen does not have.
     """
     from agent6.sessions import ipc
 
@@ -1067,6 +1068,10 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
             )
             assert ipc.read_question_draft(state, "question-1", 1) == ("postgres",)
             assert not ipc.question_answers_written(state, "question-1")
+            notes = [str(n.message) for n in app._notifications]
+            assert "question-1 left unanswered; draft saved\nMachine menu: Answer a question" in (
+                notes
+            )
             watch = app.screen
             assert isinstance(watch, machmod.MachineWatchScreen)
             watch.action_answer_question()

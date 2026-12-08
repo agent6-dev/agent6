@@ -34,12 +34,20 @@ class PromptDispatcher:
     """
 
     def __init__(
-        self, app: textual_app.App[Any], *, answerable: Callable[[], bool], lost: str
+        self, app: textual_app.App[Any], *, answerable: Callable[[], bool], lost: str, menu: str
     ) -> None:
-        """Bind the dispatcher to the app, its liveness check and the lost-answer text."""
+        """Bind the dispatcher to the app, its liveness check, the lost-answer text and its menu.
+
+        Args:
+            app: The app the modals and notices go to.
+            answerable: Whether the run can read an answer now.
+            lost: The warning for an answer given after the run stopped reading.
+            menu: The view's menu holding "Answer a question", which a notice names.
+        """
         self._app = app
         self._answerable = answerable
         self._lost = lost
+        self._reopen = f"{menu} menu: Answer a question"
         self._seen: set[str] = set()
         # The modals still waiting on the operator, by claim key.
         self._open: dict[str, modals.QuestionModal] = {}
@@ -74,7 +82,7 @@ class PromptDispatcher:
                         else ""
                     )
                     self._app.notify(
-                        f"{qp.id} {qp.kind()}{drafted}: {first}\nRun menu: Answer a question",
+                        f"{qp.id} {qp.kind()}{drafted}: {first}\n{self._reopen}",
                         timeout=8.0,
                     )
             elif self.claim(session_dir, qp.id):
@@ -156,8 +164,10 @@ class PromptDispatcher:
                 return
             if answers is None:
                 # Esc: the question stays pending, with its draft when one was typed.
+                left = f"{prompt_id} left unanswered"
                 if ipc.read_question_draft(session_dir, qp.id, len(qp.questions)) is not None:
-                    self._app.notify(f"{prompt_id}: {ipc.DRAFT_SAVED}", timeout=6.0)
+                    left += f"; {ipc.DRAFT_SAVED}"
+                self._app.notify(f"{left}\n{self._reopen}", timeout=6.0)
                 return
             if not queued and not self._answerable():
                 self._app.notify(self._lost, severity="warning", timeout=6.0)
