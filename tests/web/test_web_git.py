@@ -33,6 +33,7 @@ from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper as gitoxide_helper
 from agent6.viewmodel import format
 from tests.unit.test_git_history import (
     PNG_BLUE_2X2,
@@ -1360,8 +1361,11 @@ def _repo_config(root: pathlib.Path, text: str) -> None:
     config.write_text(text, encoding="utf-8")
 
 
-def test_the_git_page_runs_git_under_the_policy_its_config_gives(tmp_path: pathlib.Path) -> None:
+def test_the_git_page_runs_git_under_the_policy_its_config_gives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """`git.run_repo_drivers = true` left the page refusing: it ran under the process default."""
+    monkeypatch.setattr(gitoxide_helper, "HELPER", tmp_path / "absent")
     root = _required_x(tmp_path / "r")
     served = _serve(root)
     port = next(served)
