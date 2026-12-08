@@ -150,6 +150,24 @@ def test_a_used_skill_s_scripts_run_and_nothing_else_of_it_opens(
 
 
 @pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_skill_file_name_that_is_not_utf8_leaves_commands_running(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The launcher refused a policy naming such a file, so the session could not start."""
+    folder = _demo_skill(scratch)
+    (folder / os.fsdecode(b"caf\xe9.md")).write_text("latin-1 name\n", encoding="utf-8")
+    repo = scratch / "repo"
+    repo.mkdir()
+    dispatcher = _session_tools(repo, _config(folder, isolation), isolation).dispatcher
+    try:
+        script = dispatcher.dispatch("run_command", {"argv": ["python3", f"{folder}/scripts/x.py"]})
+    finally:
+        dispatcher.close()
+    wire = script.to_wire()
+    assert wire["returncode"] == 0 and wire["stdout"] == "skill script ran\n", wire
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
 def test_a_workspace_inside_a_listed_skill_s_folder_stays_writable(
     scratch: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

@@ -77,9 +77,9 @@ def _cover(
 ) -> tuple[bool, list[pathlib.Path]]:
     """Return whether a directory holds only what one grant may cover, and its grants when not.
 
-    Withheld: a name that starts with a dot, a skipped tree, an entry that is neither a
-    regular file nor a directory. A link is never a grant, since a mount of one lands on its
-    target; inside a granted directory it resolves in the jail's own view.
+    Withheld: a name that starts with a dot or is not UTF-8, a skipped tree, an entry that is
+    neither a regular file nor a directory. A link is never a grant, since a mount of one lands
+    on its target; inside a granted directory it resolves in the jail's own view.
 
     Args:
         directory: A directory of the skill's folder, reached through no link.
@@ -99,8 +99,10 @@ def _cover(
             if left[0] < 0:
                 break
             path = directory / entry.name
-            if entry.name.startswith(".") or any(
-                path_safety.path_within(path, tree) for tree in skipped
+            if (
+                entry.name.startswith(".")
+                or not _utf8(entry.name)
+                or any(path_safety.path_within(path, tree) for tree in skipped)
             ):
                 whole = False
             elif entry.is_symlink():
@@ -116,8 +118,19 @@ def _cover(
     return whole, grants
 
 
+def _utf8(text: str) -> bool:
+    """Return whether a path decoded from the filesystem is UTF-8: the launcher's policy is JSON."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _granted(folder: pathlib.Path, skipped: Sequence[pathlib.Path]) -> Reach:
     """Return the grants that cover a folder no command writes, or why it gets none."""
+    if not _utf8(str(folder)):
+        return Reach(note=f"{_NO_REACH}its path is not UTF-8, which the jail's policy cannot hold")
     left = [MAX_ENTRIES]
     inside = [tree for tree in skipped if path_safety.path_within(tree, folder)]
     try:

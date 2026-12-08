@@ -83,6 +83,25 @@ def test_a_hidden_entry_splits_its_directory_into_the_entries_beside_it(
     )
 
 
+def test_a_name_that_is_not_utf8_is_left_out(tmp_path: pathlib.Path, root: pathlib.Path) -> None:
+    """The launcher reads its policy as JSON, so one such grant failed every command."""
+    skill = _skill(tmp_path / "skills")
+    (skill.dir / ".origin.toml").write_text('url = "https://example.invalid/x"\n', encoding="utf-8")
+    (skill.dir / os.fsdecode(b"caf\xe9.md")).write_text("latin-1 name\n", encoding="utf-8")
+    (skill.dir / "scripts" / os.fsdecode(b"\xff.py")).write_text("x\n", encoding="utf-8")
+    reach = _reach(skill, root)
+    assert reach.grants == (skill.dir / "SKILL.md", skill.dir / "scripts" / "x.py")
+
+
+def test_a_folder_whose_path_is_not_utf8_gets_no_grant(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    skill = _skill(tmp_path / os.fsdecode(b"caf\xe9") / "skills")
+    reach = _reach(skill, root)
+    assert reach.dir is None and reach.grants == ()
+    assert "not UTF-8" in reach.note
+
+
 def test_a_path_hidden_from_the_run_is_left_out_even_before_it_exists(
     tmp_path: pathlib.Path, root: pathlib.Path
 ) -> None:
