@@ -337,14 +337,11 @@ class OAuthConfig(pydantic.BaseModel):
             The parameters unchanged.
 
         Raises:
-            ValueError: A key is one of `RESERVED_AUTHORIZATION_PARAMS`.
+            pydantic.ValidationError: Each key in `RESERVED_AUTHORIZATION_PARAMS`, at its own key.
         """
+        why = "oauth.authorization_params may not set the sign-in's own parameters: {}"
         clash = sorted(k for k in v if k in RESERVED_AUTHORIZATION_PARAMS)
-        if clash:
-            raise ValueError(
-                "oauth.authorization_params may not set the sign-in's own parameters:"
-                f" {', '.join(clash)}"
-            )
+        validation.refuse_at_keys(cls.__name__, (((k,), v[k], why.format(k)) for k in clash))
         return v
 
     @pydantic.model_validator(mode="after")

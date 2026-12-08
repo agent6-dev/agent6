@@ -1133,6 +1133,11 @@ def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
     }
 
 
+_OAUTH = (
+    '[providers.p]\nbackend = "openai"\n\n[providers.p.oauth]\nissuer = "https://id.example"\n'
+    'client_id = "c"\nauthorization_endpoint = "https://id.example/auth"\n'
+    'token_endpoint = "https://id.example/token"\n\n[providers.p.oauth.authorization_params]\n'
+)
 _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Good = "y"\n'
 
 
@@ -1158,6 +1163,11 @@ _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Go
             _HEADERS.format("chatgpt", 'originator = "x"\n'),
             "providers.p.extra_headers.originator",
             {"providers": {"p": {"backend": "chatgpt", "extra_headers": {"X-Good": "y"}}}},
+        ),
+        (
+            _OAUTH + 'state = "x"\naudience = "api"\n',
+            "providers.p.oauth.authorization_params.state",
+            tomllib.loads(_OAUTH + 'audience = "api"\n'),
         ),
         (
             '[mcp.servers."bad name"]\ncommand = ["x"]\n\n[mcp.servers.good]\ncommand = ["y"]\n',
