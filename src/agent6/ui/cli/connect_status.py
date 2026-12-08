@@ -177,6 +177,10 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         if provider and provider not in cfg.providers:
             common.warn(f"provider {provider!r} is not configured.")
         rows.extend([] if provider else connect_mcp.status_rows(cfg))
+        if len(rows) == 1:
+            if not provider:
+                print("no providers configured. Set one up with `agent6 connect <provider>`.")
+            return 0
         widths = [max(len(row[i]) for row in rows) for i in range(5)]
         for name, backend, source, state, live, plan in rows:
             print(

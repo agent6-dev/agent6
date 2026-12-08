@@ -351,6 +351,21 @@ def test_status_skips_without_credentials_or_listing(
     assert capsys.readouterr().out.splitlines()[1].endswith(f"skipped: {reason}")
 
 
+def test_status_with_nothing_configured_says_so_in_one_line(
+    status_config: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty status printed a header row over no rows."""
+    status_config.write_text("")
+    assert cli_entry.main(["connect", "--status"]) == 0
+    assert capsys.readouterr().out == (
+        "no providers configured. Set one up with `agent6 connect <provider>`.\n"
+    )
+    assert cli_entry.main(["connect", "--status", "work"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "provider 'work' is not configured." in captured.err
+
+
 @pytest.mark.parametrize(
     ("remaining", "expected"),
     [

@@ -250,8 +250,8 @@ def test_connect_status_has_no_row_for_a_server_without_a_sign_in(
 ) -> None:
     argv = [*_only_s(tmp_path, fakes), "connect", "--status"]
     code, out, _err = env.drive(capsys, monkeypatch, argv)
-    assert (code, out.split()) == (
+    assert (code, out) == (
         0,
-        ["name", "backend", "authentication", "state", "live", "plan"],
+        "no providers configured. Set one up with `agent6 connect <provider>`.\n",
     )
     assert fakes.hits == []
