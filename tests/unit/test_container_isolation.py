@@ -63,8 +63,9 @@ def test_the_container_table_validates_its_argv_and_workspace() -> None:
     A relative or traversing workspace path, an empty argv word and an unknown key refuse.
     """
     cfg = config_model.Config.model_validate({})
-    assert cfg.container.exec == () and cfg.container.runtime == ()
-    assert cfg.container.workspace == "" and cfg.container.start == () and cfg.container.stop == ()
+    assert cfg.container.exec == "auto" and cfg.container.runtime == "auto"
+    assert cfg.container.workspace == "auto"
+    assert cfg.container.start == () and cfg.container.stop == ()
     cfg = config_model.Config.model_validate(
         {
             "container": {
@@ -84,6 +85,33 @@ def test_the_container_table_validates_its_argv_and_workspace() -> None:
             config_model.Config.model_validate({"container": {"workspace": bad}})
     with pytest.raises(pydantic.ValidationError):
         config_model.Config.model_validate({"container": {"image": "x"}})
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "empty"),
+    [
+        ("container", "exec", []),
+        ("container", "runtime", []),
+        ("container", "workspace", ""),
+        ("git.worktree", "base_dir", ""),
+    ],
+)
+def test_an_empty_work_it_out_value_names_auto(table: str, key: str, empty: object) -> None:
+    """An empty value meant "work it out" before `auto` did; it now fails naming `auto`."""
+    raw: dict[str, object] = {key: empty}
+    for part in reversed(table.split(".")):
+        raw = {part: raw}
+    with pytest.raises(pydantic.ValidationError, match=f'{table}.{key} = "auto"'):
+        config_model.Config.model_validate(raw)
+
+
+def test_container_options_leave_auto_to_discovery() -> None:
+    """The `auto` keys reach discovery empty, and `base_dir = "auto"` the cache directory's."""
+    options = session_runtime.container_options(config_model.Config())
+    assert options.exec == () and options.runtime == () and options.workspace is None
+    assert paths.worktree_base("auto") == paths.cache_dir() / "worktrees"
+    resolved = confine.resolved_config_values(config_model.Config())
+    assert resolved["git.worktree.base_dir"] == str(paths.cache_dir() / "worktrees")
 
 
 def test_filling_the_table_alone_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

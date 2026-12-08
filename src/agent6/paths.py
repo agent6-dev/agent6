@@ -191,9 +191,9 @@ def worktree_base(base_dir: str) -> pathlib.Path:
         base_dir: The `[git.worktree].base_dir` setting.
 
     Returns:
-        `base_dir` as an absolute path, or `<cache_dir>/worktrees` when `base_dir` is empty.
+        `base_dir` as an absolute path, or `<cache_dir>/worktrees` for `auto`.
     """
-    return pathlib.Path(base_dir).resolve() if base_dir else cache_dir() / "worktrees"
+    return cache_dir() / "worktrees" if base_dir == "auto" else pathlib.Path(base_dir).resolve()
 
 
 def home_contracted(path: str) -> str:

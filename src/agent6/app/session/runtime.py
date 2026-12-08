@@ -410,12 +410,13 @@ def container_options(cfg: config_model.Config) -> container.ContainerOptions:
         cfg: The resolved config.
 
     Returns:
-        The options; an empty `workspace` means none.
+        The options; an `auto` key is left empty, for discovery to work out.
     """
+    c = cfg.container
     return container.ContainerOptions(
-        exec=cfg.container.exec,
-        runtime=cfg.container.runtime,
-        workspace=pathlib.Path(cfg.container.workspace) if cfg.container.workspace else None,
+        exec=() if c.exec == "auto" else c.exec,
+        runtime=() if c.runtime == "auto" else c.runtime,
+        workspace=None if c.workspace == "auto" else pathlib.Path(c.workspace),
         start=cfg.container.start,
         stop=cfg.container.stop,
     )

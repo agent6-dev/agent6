@@ -132,10 +132,10 @@ class GitWorktreeConfig(pydantic.BaseModel):
     # A child: `<base_dir>/<repo-id>/<group-id>/child-<i>`; a fork or a `run --worktree` run:
     # `<base_dir>/<repo-id>/<session-id>`.
     base_dir: str = pydantic.Field(
-        default="",
+        default="auto",
         description=(
             "base directory for the worktrees agent6 makes, grouped by repository: child and "
-            "machine-state clones, fork and `run --worktree` worktrees; empty: "
+            "machine-state clones, fork and `run --worktree` worktrees; `auto`: "
             "`<cache_dir>/worktrees`; child clone removed after work import; fork and `run "
             "--worktree` worktrees removed by `sessions prune` once merged or holding no work"
         ),
@@ -171,6 +171,26 @@ class GitWorktreeConfig(pydantic.BaseModel):
             "`## Verify command`, command and file printed, else nothing run; `[]`: nothing run"
         ),
     )
+
+    @pydantic.field_validator("base_dir")
+    @classmethod
+    def _base_dir_is_named(cls, v: str) -> str:
+        """Refuse an empty `base_dir`; `auto` names the cache directory's.
+
+        Args:
+            v: The base directory.
+
+        Returns:
+            The value unchanged.
+
+        Raises:
+            ValueError: The value is empty.
+        """
+        if not v:
+            raise ValueError(
+                'write git.worktree.base_dir = "auto" for <cache_dir>/worktrees; "" names none'
+            )
+        return v
 
     @property
     def setup_argv(self) -> tuple[str, ...]:

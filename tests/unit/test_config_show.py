@@ -413,7 +413,8 @@ def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary
     assert (cfg.sandbox.isolation, cfg.sandbox.network) == ("auto", "auto")
     resolved = confine.resolved_config_values(cfg)
     assert "sandbox.isolation" not in resolved and "sandbox.network" not in resolved
-    assert resolved == registry.resolved_adaptive_values(cfg)
+    base = str(paths.worktree_base("auto"))
+    assert resolved == {**registry.resolved_adaptive_values(cfg), "git.worktree.base_dir": base}
 
 
 @pytest.mark.parametrize("entry", [False, True])

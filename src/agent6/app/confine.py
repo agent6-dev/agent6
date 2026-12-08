@@ -833,8 +833,9 @@ def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
         cfg: The effective config.
 
     Returns:
-        The values by leaf: the model settings a run works out and every `auto` sandbox leaf
-        as this host resolves it. With no jail binary to probe, the sandbox leaves stay `auto`.
+        The values by leaf: the model settings a run works out, the worktree base directory,
+        and every `auto` sandbox leaf as this host resolves it. With no jail binary to probe,
+        the sandbox leaves stay `auto`.
     """
     out = registry.resolved_adaptive_values(cfg)
     if (worker := cfg.models.resolve("worker")) is not None:
@@ -842,6 +843,8 @@ def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
         out["compaction.drop_at_chars"] = drop
         out["compaction.summarize_at_chars"] = summarize
         out["compaction.keep_recent_chars"] = keep
+    if cfg.git.worktree.base_dir == "auto":
+        out["git.worktree.base_dir"] = str(paths.worktree_base("auto"))
     if cfg.sandbox.isolation == "container":
         return out  # nothing is probed or started for a listing; the start block says what runs
     try:
