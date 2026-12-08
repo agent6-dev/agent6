@@ -123,11 +123,11 @@ Start a machine on the State machines page and watch the current state stream, a
   A graph shown as of a commit is read-only.
 - In **Findings**, choose **Resolve**, pick a disposition and give a reason.
   The form keeps your reason and focus while the finding still accepts the same action.
-- **Children** folds to one line in Details, such as `children: 1 merged, 1 ranked, 1 running`.
-  Each child counts once by its recorded outcome, or by its status if it has no outcome.
+- **Children** folds to one line in Details, such as `children: 1 merged, 1 retained, 1 running`.
+  A finished child counts by what its parent did with its work, any other child by its status.
   On a phone, choose **Children** from **Widgets**.
   Open the card to see each task, its status, and its recorded model, tool, turn, tokens, spend and elapsed time.
-  The row shows the child's status before the parent's outcome, such as `answered · no changes`.
+  The row shows the child's status, then what stopped it and what the parent did with its work, such as `answered · no changes`.
   A merged child names the parent and the commit on its chain.
   A stopped child shows the commits its ref holds; a model-owned child names its retained ref.
   A work child shows the measured number of commits beyond its start, including while it runs.

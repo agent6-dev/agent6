@@ -276,6 +276,9 @@ The invariants:
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
 - Children end with the execution that started them (`ParallelDispatcher.close`).
 - A stopped child never merges by itself.
+- The dispatch record keeps each child's end apart from its merge.
+  - The end says how the child ended (`never_started`, `finished`, `stopped` or `failed`) and what stopped it.
+  - The merge says what the parent did with its work (`merged`, `no_changes`, `conflict`, `failed` or `retained`).
 - A completed dispatch releases its task and records the outcome as a note, with the commit if it merged.
 - The parent's model marks the task from the report with `update_task`; with no parent model, agent6 marks it from the ranking, the merge and the verify result.
   Compaction leaves tasks awaiting a mark alone.

@@ -476,7 +476,7 @@ The child gets its config, task and remaining budget from its parent; its approv
 Inspect the parent with `agent6 sessions list --children`, `agent6 sessions show <parent>` or `agent6 attach <parent>`.
 The children list labels each work child by its attempt number within its task: two separate tasks each start with `attempt 1`.
 It gives each child's task, model, status, current tool, turn, tokens, spend and elapsed time.
-The child's status comes first, then the parent's outcome, such as `passed · ranked 2 of 2`.
+The child's status comes first, then what stopped it and what the parent did with its work, such as `passed · retained (rank 2 of 2)`.
 The parent reports when a child starts, reads an operator message, stops or finishes.
 `merged into parent chain` in the transcript means the child's commits are on the parent's chain, not necessarily on the checkout branch.
 `sessions show <child>` reports `parent merge: merged into PARENT's chain at <sha>` and shows the checkout merge separately.
@@ -536,7 +536,7 @@ A ranked dispatch returns at the boundary after its judges end.
 While a child's own reviewers are working, the child is `in review` and still holds the parent's finish.
 Under agent6-owned git, tasks that finish before the same boundary merge in the order written, so when two touch the same lines the later one to merge gets the conflict.
 Before an automatic merge, the run's uncommitted work is committed first.
-One notice per task names each child's outcome: the commit on the parent chain if it merged, no changes to merge if it finished without a commit, `ranked 2 of 3` for an attempt that did not merge, `CONFLICT` with the files (the child's branch still holds its work), or `FAILED` with the reason.
+One notice per task names each child's outcome: the commit on the parent chain if it merged, no changes to merge if it finished without a commit, `rank 2 of 3; retained on <ref>` for an attempt that did not merge, `CONFLICT` with the files (the child's branch still holds its work), or `FAILED` with the reason.
 A stopped child never merges by itself, whoever stopped it: its parent, the operator, the run's budget or the end of the execution that started it.
 Its end notice and its line say what stopped it, that it did not merge, what holds its work, its conversation size at the last measured provider call, and how long ago it last ran; the model decides what to do with it.
 Missing measurements read as unknown.

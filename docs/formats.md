@@ -1422,8 +1422,8 @@ Source: `providers.provider_types.TranscriptAttempt.write`.
 **Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` and `sessions receipt --json` include [ChildView](#childview) rows.
 The web session snapshot (`/api/session/<id>`), its event stream and `/api/session/<id>/receipt` carry the same child fields.
 In these rows `children[].status` is the child's own state.
-Read `children[].outcome` for the parent's decision, or an empty string for none.
-Child rows in `ps --json` and `/api/hub` have no `outcome` field.
+Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.
+Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.
 
 ### `sessions list --json` row
 
