@@ -478,7 +478,8 @@ def test_another_requests_answer_is_not_taken_as_this_one() -> None:
             command=(),
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
-            http=tools_mcp_http.HttpTransport(name="s", url=url),
+            # As after a handshake, so the stream under test answers tools/call itself.
+            http=tools_mcp_http.HttpTransport(name="s", url=url, protocol_version="2025-11-25"),
         )
         with pytest.raises(mcp_client.MCPError, match="a response to id 4242"):
             srv._request("tools/call", {}, timeout_s=5.0)
@@ -496,7 +497,8 @@ def test_a_server_request_is_not_taken_as_a_response() -> None:
             command=(),
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
-            http=tools_mcp_http.HttpTransport(name="s", url=url),
+            # As after a handshake, so the stream under test answers tools/call itself.
+            http=tools_mcp_http.HttpTransport(name="s", url=url, protocol_version="2025-11-25"),
         )
         with pytest.raises(mcp_client.MCPError, match="sent no response to tools/call"):
             srv._request("tools/call", {}, timeout_s=5.0)

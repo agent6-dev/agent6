@@ -774,6 +774,9 @@ class _MCPServer:
             "params": params,
         }
         if self.http is not None:
+            if not self.http.protocol_version and method != "initialize":
+                # A failed handshake left nothing agreed: retry it before any request goes out.
+                self._initialize()
             # HTTP pairs request and response itself: no pending slot, no reader thread.
             try:
                 try:

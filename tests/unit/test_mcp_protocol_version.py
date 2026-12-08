@@ -179,3 +179,67 @@ def test_mcp_serve_answers_the_clients_version_or_its_newest(
         stdout=out,
     ).serve()
     assert json.loads(out.getvalue())["result"]["protocolVersion"] == answered
+
+
+def test_a_failed_handshake_after_session_expiry_sends_nothing_unnegotiated() -> None:
+    """After a re-handshake fails, the server stays unusable until one succeeds.
+
+    The failed handshake failed only the call that triggered it: the next `tools/call` went out
+    with no session and no negotiated version.
+    """
+    seen: list[tuple[str, str | None]] = []
+    initializes: list[int] = []
+
+    class _Handler(server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            method = request.get("method", "")
+            seen.append((method, self.headers.get("mcp-protocol-version")))
+            if "id" not in request:
+                self.send_response(202)
+                self.end_headers()
+                return
+            if method == "tools/call" and self.headers.get("mcp-session-id") == "s1":
+                self.send_response(404)  # the session expired
+                self.end_headers()
+                return
+            if method == "initialize":
+                initializes.append(1)
+                version = "2025-11-25" if len(initializes) == 1 else "2099-01-01"
+                result: dict[str, Any] = {"protocolVersion": version, "capabilities": {}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}
+            else:
+                result = {"content": []}
+            body = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            if method == "initialize" and len(initializes) == 1:
+                self.send_header("mcp-session-id", "s1")
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    httpd = server.HTTPServer(("127.0.0.1", 0), _Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_port}/mcp"
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(),
+        startup_timeout_s=10.0,
+        call_timeout_s=10.0,
+        http=mcp_http.HttpTransport(name="s", url=url),
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        for _ in range(2):
+            with pytest.raises(mcp_client.MCPError, match="2099-01-01"):
+                mgr.call("mcp__s__t", {})
+    finally:
+        mgr.close()
+        httpd.shutdown()
+    calls = [version for method, version in seen if method == "tools/call"]
+    assert calls == ["2025-11-25"], seen
