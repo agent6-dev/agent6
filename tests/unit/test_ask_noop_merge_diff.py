@@ -45,8 +45,8 @@ def test_an_ask_over_a_noop_merged_run_diffs_its_tip(tmp_path: pathlib.Path) -> 
     got = ask._diff_via_merge_stamp(tmp_path, manifest, base, "agent6/run-NOOP11")
 
     assert got is not None
-    label, rc, diff, _err = got
-    assert rc == 0 and "a.txt" in diff, (rc, diff)
+    label, read, diff, _err = got
+    assert read and "a.txt" in diff, (read, diff)
     assert (
         "merged without a commit" in label and sessions_manifest.NO_MERGE_COMMIT[:12] not in label
     )
