@@ -10,6 +10,7 @@ does less, never one that does something unwatched.
 from __future__ import annotations
 
 import pathlib
+import time
 from collections.abc import Callable
 
 import pytest
@@ -462,3 +463,35 @@ def test_the_editor_is_the_attached_front_end_while_the_run_executes(
     assert (session_dir / "frontends" / str(os.getpid())).exists()
     front.close_console_view()
     assert not process.frontend_is_live(session_dir)
+
+
+def test_an_unanswered_approval_journals_a_timeout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An approval nobody answered within the wait was journaled as the editor's deny."""
+    monkeypatch.setattr(acp_frontend, "PERMISSION_TIMEOUT_S", 0.2)
+
+    def _silent(
+        _prompt: str,
+        _options: tuple[str, ...],
+        _standing: bool | None,
+        _call_id: int | None,
+        until: Callable[[], bool] | None = None,
+    ) -> str | None:
+        # The server's own wait: it ends at the timeout, or when `until` holds.
+        deadline = time.monotonic() + acp_frontend.PERMISSION_TIMEOUT_S
+        while time.monotonic() < deadline and not (until is not None and until()):
+            time.sleep(0.02)
+        return None
+
+    front = acp_frontend.acp_frontend(
+        say=lambda _line: None,
+        ask=_silent,
+        capabilities=frontend.FrontendCapabilities(can_ask=True),
+        agent6_exe=lambda: "agent6",
+        spawn_detached_resume=lambda _cwd, _rid, _flags: "",
+    )
+    assert _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command") is False
+    answer = _journal(tmp_path / "logs.jsonl")[-1]
+    assert (answer["approved"], answer["source"]) == (False, "timeout")
+    assert not ipc.session_deny_set(tmp_path, "command")

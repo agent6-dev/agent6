@@ -27,9 +27,9 @@ from agent6.tools import schema, waits
 # or attach ("frontend"), a park until one attached ("await-frontend"), the detach choice
 # ("away-deny"), no terminal and no front-end ("headless-default", empty answers), a standing
 # grant ("session"), a machine state with nobody to ask ("headless"), an editor over ACP ("acp"),
-# a queued question nobody has answered yet ("queued"), its answer taken at a later execution
-# boundary ("late"), or the session that dispatched this one handing down that its own operator
-# gave no answer ("parent").
+# nobody within the editor's wait, which denies ("timeout"), a queued question nobody has
+# answered yet ("queued"), its answer taken at a later execution boundary ("late"), or the
+# session that dispatched this one handing down that its own operator gave no answer ("parent").
 Source = Literal[
     "stdin",
     "frontend",
@@ -39,6 +39,7 @@ Source = Literal[
     "session",
     "headless",
     "acp",
+    "timeout",
     "queued",
     "late",
     "parent",

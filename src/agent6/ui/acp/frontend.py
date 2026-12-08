@@ -119,17 +119,24 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         ) -> operator_prompts.ApprovalAnswer:
             if not capabilities.can_ask:
                 return operator_prompts.ApprovalAnswer("no", "headless")
+            deadline = time.monotonic() + PERMISSION_TIMEOUT_S
             answer = _answer(
                 request.prompt,
                 scope=request.scope,
                 call_id=request.call_id,
-                until=lambda: request.interrupted() or ipc.answer_written(session_dir, request.id),
+                until=lambda: (
+                    request.interrupted()
+                    or ipc.answer_written(session_dir, request.id)
+                    or time.monotonic() >= deadline
+                ),
             )
             if answer is not None:
                 return operator_prompts.ApprovalAnswer(answer, "acp")
             filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is not None:
                 return operator_prompts.ApprovalAnswer(filed, "frontend")
+            if time.monotonic() >= deadline:
+                return operator_prompts.ApprovalAnswer("no", "timeout")
             return operator_prompts.ApprovalAnswer("no", "acp")
 
         return approve
