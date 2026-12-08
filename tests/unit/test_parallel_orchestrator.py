@@ -1988,6 +1988,47 @@ def test_an_unattended_group_does_not_park_its_children_on_a_question(
         assert _launch_of(captured[-1]).away == away
 
 
+def test_a_run_never_dispatches_a_child_under_approve(
+    origin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runtime: app_children.ChildRuntime,
+) -> None:
+    """A child the run watches runs `wait`, never the `approve` its parent's environment names."""
+    given: list[object] = []
+
+    def fake_child(
+        spec: child_records.ChildSpec, task: str, **kwargs: object
+    ) -> child_records.ChildResult:
+        del task
+        given.append(kwargs["child_away"])
+        return child_records.ChildResult(
+            spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("failed")
+        )
+
+    def watch(*_args: object) -> bool:
+        return False
+
+    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    origin_state = tmp_path / "ostate"
+    origin_state.mkdir()
+    dispatch = app_children.build_child_spawner(
+        config_model.Config(),
+        origin,
+        origin_state,
+        explicit_leaves=frozenset(),
+        parent_session_id="parent",
+        runtime=runtime,
+        child_away="approve",
+        watch=watch,
+    )
+    try:
+        child_env.results_of(dispatch([child_records.ChildTask(task="a", model=None)], "p1"))
+    finally:
+        dispatch.close()
+    assert given == ["wait"]
+
+
 def test_child_is_self_describing_from_birth(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
