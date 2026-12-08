@@ -697,6 +697,12 @@ path = "agent6.vcs.commit_message"
 depends_on = ["agent6.task_text"]  # the squash headline is the task's headline
 
 [[modules]]
+# Loads a routed function's twin in `agent6.vcs.<backend>` by name, so the map shows no edge to
+# another backend's package and no git module depends on it.
+path = "agent6.vcs.backend"
+depends_on = ["agent6.errors", "agent6.vcs.git.policy"]
+
+[[modules]]
 path = "agent6.vcs.git.command"
 depends_on = ["agent6.errors", "agent6.kinds", "agent6.vcs.git.policy"]
 

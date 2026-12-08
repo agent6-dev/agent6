@@ -22,14 +22,18 @@ from agent6 import child_env, errors
 
 
 def git() -> str:
-    """Return the git executable's path.
+    """Return the git executable's path: the program of every git command agent6 starts.
 
     Returns:
         The path of the first `git` on PATH.
 
     Raises:
+        OperatorError: `git.backend` names another backend, under which agent6 starts no git.
         GitError: git is not on PATH.
     """
+    backend = current_policy().backend
+    if backend != "git":
+        raise errors.OperatorError(f'agent6 starts no git under git.backend = "{backend}"')
     executable = shutil.which("git")
     if executable is None:
         raise errors.GitError("git executable not found on PATH")

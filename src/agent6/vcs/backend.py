@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Send a routed git operation to the backend `git.backend` names.
+
+Under `"git"` a routed function runs as written. Under another backend it runs its twin: the
+function of the same name in `agent6.vcs.<backend>.<module>`, loaded by name, so no git module
+imports the other backend. A missing backend package refuses; nothing falls back to git.
+"""
+
+from __future__ import annotations
+
+import functools
+import importlib
+from collections.abc import Callable
+from typing import Any
+
+from agent6 import errors
+from agent6.vcs.git import policy as git_policy
+
+
+def _twin(backend: str, module: str, name: str) -> Callable[..., Any]:
+    """Return the function of a name in a backend's module.
+
+    Args:
+        backend: The backend's package name under `agent6.vcs`.
+        module: The routed function's module name, its last part only.
+        name: The routed function's name.
+
+    Returns:
+        The twin.
+
+    Raises:
+        OperatorError: The backend's package is not installed.
+        ModuleNotFoundError: The twin's module imports a module that is missing.
+    """
+    package = f"agent6.vcs.{backend}"
+    try:
+        found = importlib.import_module(f"{package}.{module}")
+    except ModuleNotFoundError as exc:
+        if exc.name not in (package, f"{package}.{module}"):
+            raise
+        error = errors.OperatorError(
+            f'git.backend = "{backend}" needs the agent6-{backend} helper, which this'
+            ' installation lacks; set git.backend = "git" to run git'
+        )
+        raise error from exc
+    return getattr(found, name)
+
+
+def routed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Mark a function that starts git: under another backend, its twin runs instead.
+
+    Args:
+        func: A public function of a git module.
+
+    Returns:
+        The function, with the same signature, dispatching on the policy in force.
+    """
+    module = func.__module__.rpartition(".")[2]
+
+    @functools.wraps(func)
+    def dispatch(*args: P.args, **kwargs: P.kwargs) -> R:
+        backend = git_policy.current_policy().backend
+        if backend == "git":
+            return func(*args, **kwargs)
+        return _twin(backend, module, func.__name__)(*args, **kwargs)
+
+    return dispatch
