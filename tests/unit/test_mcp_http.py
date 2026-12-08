@@ -468,8 +468,19 @@ def test_an_ambient_proxy_does_not_capture_the_token(monkeypatch: pytest.MonkeyP
     assert seen["authorization"] == "Bearer s3cr3t", "the request went to the proxy"
 
 
-@pytest.mark.parametrize("wrong_id", [4242, True, 1.0, "1"])
-def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object) -> None:
+@pytest.mark.parametrize(
+    ("wrong_id", "shown"),
+    [
+        (4242, "to id 4242"),
+        (True, "whose id is a boolean"),
+        (1.0, "whose id is a number"),
+        ("1", "whose id is a string"),
+        (None, "whose id is null"),
+        ({}, "whose id is an object"),
+        ([1], "whose id is an array"),
+    ],
+)
+def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object, shown: str) -> None:
     """Another request's answer is not taken as this one's.
 
     A keepalive frame, a server-initiated request or a multiplexing gateway can put someone else's
@@ -491,17 +502,20 @@ def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object) -> N
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
-        with pytest.raises(mcp_client.MCPError, match=f"a response to id {wrong_id!r}"):
+        with pytest.raises(mcp_client.MCPError) as caught:
             srv._request("tools/call", {}, timeout_s=5.0)
+        assert str(caught.value) == (
+            f"server 's' answered tools/call with a response {shown}, not to 1"
+        )
     finally:
         httpd.shutdown()
 
 
-def test_a_wrong_id_is_shown_bounded_and_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A peer that echoes the bearer token in a long id gets neither into the error."""
-    monkeypatch.setenv("MCP_TEST_TOKEN", "s3cr3t")
-    wrong_id = "s3cr3t" + "x" * 10_000
-    body = f'data: {{"jsonrpc":"2.0","id":{json.dumps(wrong_id)},"result":"other"}}\n\n'.encode()
+@pytest.mark.parametrize("token", ["s3cr3t", 's3"cr\\3t'])
+def test_a_string_id_is_not_shown(monkeypatch: pytest.MonkeyPatch, token: str) -> None:
+    """A peer that echoes the bearer token as an id gets no spelling of it into the error."""
+    monkeypatch.setenv("MCP_TEST_TOKEN", token)
+    body = f'data: {{"jsonrpc":"2.0","id":{json.dumps(token)},"result":"other"}}\n\n'.encode()
     url, _seen, httpd = _serve(None, sse=True, body=body)
     try:
         srv = mcp_client._MCPServer(
@@ -516,10 +530,9 @@ def test_a_wrong_id_is_shown_bounded_and_redacted(monkeypatch: pytest.MonkeyPatc
             srv._request("tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()
-    message = str(caught.value)
-    assert "s3cr3t" not in message
-    assert "a response to id '<REDACTED>xxx" in message
-    assert message.endswith("x …[agent6: truncated], not to 1")
+    assert str(caught.value) == (
+        "server 's' answered tools/call with a response whose id is a string, not to 1"
+    )
 
 
 def test_a_server_request_is_not_taken_as_a_response() -> None:

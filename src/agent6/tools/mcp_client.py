@@ -58,6 +58,17 @@ _MAX_INLINE_TEXT_CHARS = 2048  # tool descriptions and error detail
 _MAX_RESULT_CHARS = 1 << 20
 
 
+# The JSON type of a parsed value other than an integer, for a diagnostic that cannot show it.
+_JSON_TYPES: dict[type, str] = {
+    bool: "a boolean",
+    dict: "an object",
+    float: "a number",
+    list: "an array",
+    str: "a string",
+    type(None): "null",
+}
+
+
 def _bounded_inline_text(text: str) -> str:
     """Return the text cut at the inline cap, with a marker saying so."""
     if len(text) <= _MAX_INLINE_TEXT_CHARS:
@@ -1302,10 +1313,15 @@ class _MCPServer:
                 raise MCPError(f"server {self.name!r} sent no response to {method}")
             reply_id = response.get("id")
             if type(reply_id) is not int or reply_id != req_id:
-                shown = _bounded_inline_text(self._redact_secrets(repr(reply_id)))
+                # Only an integer is shown: any other id could carry a secret the peer echoes.
+                shown = (
+                    f"to id {reply_id}"
+                    if type(reply_id) is int
+                    else f"whose id is {_JSON_TYPES[type(reply_id)]}"
+                )
                 raise MCPError(
-                    f"server {self.name!r} answered {method} with a response to"
-                    f" id {shown}, not to {req_id}"
+                    f"server {self.name!r} answered {method} with a response {shown},"
+                    f" not to {req_id}"
                 )
         error = response.get("error")
         if (
