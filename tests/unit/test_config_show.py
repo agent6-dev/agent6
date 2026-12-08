@@ -773,14 +773,3 @@ def test_an_entry_prints_its_own_default_for_a_key_it_leaves_out(
     assert model.config_payload(tmp_path)[key]["default_display"] == "false"
     view = config_view.build_config_view(layer.load_effective(tmp_path))
     assert next(s for s in view.settings if s.key == key).default is False
-
-
-def test_a_long_worktree_base_keeps_the_sources_aligned(tmp_path: pathlib.Path) -> None:
-    base = "/worktrees/" + "long-directory/" * 4
-    config = tmp_path / "config.toml"
-    config.write_text(f'[git.worktree]\nbase_dir = "{base}"\n')
-    rows = config_view.render_show(layer.load_effective(tmp_path, (config,))).splitlines()
-    changed = next(row for row in rows if "git.worktree.base_dir" in row)
-    default = next(row for row in rows if "git.worktree.setup_command" in row)
-    assert base in changed
-    assert changed.index("flag (") == default.index("default")

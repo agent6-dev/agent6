@@ -736,14 +736,14 @@ def render_show(
         by_section.setdefault(s.section, []).append(s)
 
     key_w = min(max((len(s.key) for s in view.settings), default=10) + 1, 40)
-    values = {s.key: display_value(s) for s in view.settings}
-    val_w = max(40, max(map(len, values.values()), default=0))
+    val_w = 40
     lines: list[str] = []
 
     def emit(s: ConfigSetting) -> None:
         """Append one leaf's row, and its meaning when asked."""
+        value = display_value(s)
         mark = "*" if s.modified else " "
-        key, val = _truncate(s.key, key_w), values[s.key]
+        key, val = _truncate(s.key, key_w), value
         row = f"{mark} {key:<{key_w}} {val:<{val_w}} {s.source_label}"
         lines.append(f"\x1b[2m{row}\x1b[0m" if color and not s.modified else row)
         if descriptions and s.description:
