@@ -20,6 +20,8 @@ function childRow(sid, card, readOnly) {
   const row = el('details', 'child-row');
   const summary = row.appendChild(el('summary', 'chevron'));
   const headline = summary.appendChild(el('strong'));
+  // The row's click toggles it, so each value it names copies from a button of its own.
+  const copies = summary.appendChild(el('span'));
   const facts = summary.appendChild(el('span', 'child-facts muted sub'));
   const body = row.appendChild(el('div', 'child-body'));
   const link = el('a', null, sid);
@@ -70,6 +72,12 @@ function childRow(sid, card, readOnly) {
     const place = c.number > 0 ? `${kind} ${c.number}` : kind;
     const title = `${place} · ${c.status_label} · ${firstLine(c.task, 60) || sid}`;
     if (headline.textContent !== title) headline.textContent = title;
+    const values = [['merge commit hash', c.merge?.sha]].filter(([, value]) => value);
+    if (JSON.stringify(values) !== copies.dataset.values) {
+      copies.dataset.values = JSON.stringify(values);
+      copies.replaceChildren();
+      for (const [what, value] of values) copyButton(copies, what, value);
+    }
     const meta = childFacts(c);
     if (facts.textContent !== meta) facts.textContent = meta;
     if (!c.launched) { live = false; seenStatus = null; controls.remove(); }

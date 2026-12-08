@@ -99,6 +99,7 @@ class TranscriptItem:
         tail: A tool's captured output tail.
         call_id: The tool call or verification attempt identity, retained through its result.
         changes: The files a settled edit or patch wrote, with references to their text.
+        sha: A commit's full hash, which `detail` shows cut; empty when the journal holds it cut.
     """
 
     kind: ItemKind
@@ -111,6 +112,7 @@ class TranscriptItem:
     call_id: str = ""
     args_detail: str = ""
     changes: tuple[StoredChange, ...] = ()
+    sha: str = ""
 
 
 def _pending_key(event: dict[str, Any], name: str) -> int | str:

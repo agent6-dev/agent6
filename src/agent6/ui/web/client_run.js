@@ -718,7 +718,8 @@ function paintCommits(cards, s) {
     // is off and disabled, as the TUI's is.
     const syncCum = () => { if (!sel.value) { cum.checked = false; } cum.disabled = !sel.value; };
     syncCum();
-    nav.appendChild(sel); nav.appendChild(cumLabel);
+    nav.appendChild(sel); copyButton(nav, 'commit hash', () => sel.value || commits[0].sha, {stop: true});
+    nav.appendChild(cumLabel);
     cards.diff.appendChild(nav);
     const body = el('div');
     cards.diff.appendChild(body);

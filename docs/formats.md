@@ -1996,6 +1996,7 @@ Source: `ui.web.model.conversation_items`.
 - `kind` (`JSON`): The transcript item kind.
 - `lines` (`JSON`): Collapsed lines of text/style span pairs.
 - `full` (`JSON`): Expanded lines of text/style span pairs, only when different from lines.
+- `sha` (`JSON`): A commit item's full hash, which its line shows cut; only on a commit.
 
 ### `/api/session/<id>/restate` payload
 

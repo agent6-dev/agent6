@@ -777,7 +777,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     if (head.sha) {
       const b = el('button', 'mini mono', wt.base.slice(0, 7)); b.title = wt.base;
       b.onclick = () => showCommit(wt.base);
-      base.appendChild(b); base.appendChild(el('span', 'muted', 'HEAD' + (head.branch ? ' (' + head.branch + ')' : '')));
+      base.appendChild(b); copyButton(base, 'commit hash', wt.base);
+      base.appendChild(el('span', 'muted', 'HEAD' + (head.branch ? ' (' + head.branch + ')' : '')));
     } else base.appendChild(el('span', 'muted', 'the empty tree: no commits yet'));
     kv.appendChild(base);
     pad.appendChild(kv);
@@ -845,7 +846,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(title);
     const kv = el('div', 'kv gd-meta');
     const add = (k, v) => { kv.appendChild(el('span', 'k', k)); const node = typeof v === 'string' ? el('span', 'v', v) : v; node.classList.add('v'); kv.appendChild(node); };
-    const full = el('span', 'mono gd-sha', c.sha); full.title = c.sha;
+    const full = copyText('commit hash', c.sha, c.sha, {stop: true}); full.classList.add('mono', 'gd-sha');
     add('commit', full);
     const who = (p) => {
       const v = el('span'); v.appendChild(document.createTextNode(p.name + ' <' + p.email + '> · '));
@@ -860,7 +861,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     for (const p of c.parents) {
       const b = el('button', 'mini mono', p.slice(0, 7)); b.title = p;
       b.onclick = () => showCommit(p);
-      parents.appendChild(b);
+      parents.appendChild(b); copyButton(parents, 'commit hash', p);
     }
     add(c.is_merge ? 'parents' : 'parent', parents);
     pad.appendChild(kv);
@@ -909,7 +910,11 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         result.innerHTML = '';
         const sum = el('div', 'gcmp-sum muted');
         // A side names its commit, or the working tree as the picker does.
-        const endpoint = (e) => e.sha === GIT_WORKTREE ? [GIT_WORKTREE_PICK.label] : [el('span', 'mono', e.short), ' ' + e.subject];
+        const endpoint = (e) => {
+          if (e.sha === GIT_WORKTREE) return [GIT_WORKTREE_PICK.label];
+          const hash = copyText(reviewed ? 'tree hash' : 'commit hash', e.sha, e.short); hash.classList.add('mono');
+          return [hash, ' ' + e.subject];
+        };
         sum.append(...endpoint(d.base), '  →  ', ...endpoint(d.head));
         if (d.commit_range) {
           const {ahead, behind} = d.commit_range;

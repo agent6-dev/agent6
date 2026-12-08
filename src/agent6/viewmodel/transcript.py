@@ -12,6 +12,7 @@ live tailers feed the same fold one event at a time.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -274,10 +275,13 @@ class TranscriptFold:
         if etype == "diff.updated":
             self._commits += 1
             n = len(str(event.get("patch", "")).splitlines())
-            sha = str(event.get("sha", ""))[:12]
+            sha = str(event.get("sha", ""))
             return [
                 transcript_items.TranscriptItem(
-                    "commit", detail=f"{sha} · {n} lines" if sha else f"{n} lines"
+                    "commit",
+                    detail=f"{sha[:12]} · {n} lines" if sha else f"{n} lines",
+                    # An older journal may hold the hash abbreviated: then nothing copies it.
+                    sha=sha if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) else "",
                 )
             ]
         build = transcript_text.MARKER_BODIES.get(etype)

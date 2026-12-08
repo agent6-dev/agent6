@@ -88,6 +88,16 @@ A question's answers are a [draft](usage.md#drafts) until **Send**.
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
 When the server stops answering, the Sessions and State machines lists, a session and a machine keep what they last showed, under a line that names the reason and the time of the last update, until the next answer.
 
+### Copying
+
+- A click on a commit hash copies the whole value, even where the page shows it cut, and **Copied** confirms it.
+- Where a click already opens, selects or toggles something, a copy button beside the text copies the value.
+- A click that ends a text selection copies nothing.
+- Copy controls need HTTPS or localhost, as the browser's clipboard does: over plain HTTP on a LAN address none shows.
+- Copyable text stays out of the Tab order: select it and copy it as usual.
+  A row's copy button is a Tab stop only in the focused row of a list that is one Tab stop.
+  A copy control that stands alone in its view, such as a commit page's hash, is a Tab stop.
+
 ### Sessions page
 
 - every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#a-rows-merge-note)

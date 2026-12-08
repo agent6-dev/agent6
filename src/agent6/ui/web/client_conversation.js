@@ -65,7 +65,10 @@ function makeConv(url, box, body, empty = {}) {
           const label = style === 'done-detail' && box.closest('.card-conv')
             ? text.replace(/( · \d+ tools? · \d+ )(commits?)(?= · |$)/, '$1checkpoint $2 from this execution')
             : text;
-          ln.appendChild(el('span', 's-' + style, label));
+          // A commit's line copies its full hash, which the line shows cut.
+          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, label) : el('span', null, label);
+          span.classList.add('s-' + style);
+          ln.appendChild(span);
         }
         if (!line.length) ln.appendChild(document.createTextNode(' '));
         const hang = /^\s*(?:[\p{P}\p{S}]\s+)?/u.exec(ln.textContent)[0].length;

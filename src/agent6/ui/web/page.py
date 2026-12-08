@@ -24,6 +24,7 @@ _CLIENT_FILES = (
     "client_shell.js",
     "client_auth.js",
     "client_controls.js",
+    "client_copy.js",
     "client_dialogs.js",
     "client_notifications.js",
     "client_live.js",

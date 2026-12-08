@@ -28,7 +28,8 @@ function reviewRules(panel) {
       + source.path.split('/').map(encodeURIComponent).join('/') + '?'
       + new URLSearchParams({panel: panel.panel_id, side: 'base', path: source.path});
     row.appendChild(link);
-    row.appendChild(el('span', 'muted', 'blob ' + source.blob_id + ' · ' + source.supplied_bytes + ' bytes'));
+    const blob = row.appendChild(el('span', 'muted', 'blob '));
+    blob.append(copyText('blob hash', source.blob_id), ' · ' + source.supplied_bytes + ' bytes');
   }
   return box;
 }
@@ -357,7 +358,8 @@ function drawReceipt(host, receipt) {
       if (!v[stream + '_tail']) continue; // a stream that wrote nothing has no fold to open
       const output = el('details'); host.appendChild(output);
       // The check's id at the twelve characters the panel lines use, then its stream.
-      output.appendChild(el('summary', 'chevron', (v.verify_id ? v.verify_id.slice(0, 12) : 'unrecorded id') + ' ' + stream));
+      const summary = output.appendChild(el('summary', 'chevron', (v.verify_id ? v.verify_id.slice(0, 12) : 'unrecorded id') + ' ' + stream));
+      if (v.verify_id) copyButton(summary, 'verification id', v.verify_id);
       output.appendChild(el('pre', null, v[stream + '_tail']));
     }
   }

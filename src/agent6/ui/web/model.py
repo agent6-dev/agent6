@@ -389,6 +389,7 @@ def conversation_items(
         kind: The transcript item kind.
         lines: Collapsed lines of text/style span pairs.
         full: Expanded lines of text/style span pairs, only when different from lines.
+        sha: A commit item's full hash, which its line shows cut; only on a commit.
 
     Args:
         events: The session's events.
@@ -404,6 +405,8 @@ def conversation_items(
         entry: dict[str, Any] = {"kind": item.kind, "lines": collapsed}
         if expanded != collapsed:
             entry["full"] = expanded
+        if item.sha:
+            entry["sha"] = item.sha
         out.append(entry)
     return out
 
