@@ -6,7 +6,7 @@ Policy modules (agent6's own rules over gix) are not gaps: they stay as long as 
 
 | Module | Lines | What agent6 uses it for | What gitoxide lacks (gix 0.91) | Differential cases |
 |---|---|---|---|---|
-| `checkout.rs` | 648 | moving the working tree and index between two trees (`read-tree -m -u`, git's two-way merge rules) | a two-way checkout: gix checks out a whole index only | `diff_b1a.py` (66) |
+| `checkout.rs` | 710 | moving the working tree and index between two trees (`read-tree -m -u`, git's two-way merge rules) | a two-way checkout: gix checks out a whole index only | `diff_b1a.py` (66) |
 | `switch.rs` | 119 | detached checkout, branch switch, branch creation (on `checkout.rs`) | the same | `diff_b1a.py` |
 | `stage.rs` | 521 | staging and unstaging paths, committing the index, trees from indexes | `add`, `restore --staged`, `write-tree` over the shared index | `diff_b1a.py` |
 | `stash.rs` | 419 | push, list, apply and drop by id | any stash | `diff_b2.py` (stash 30) |
@@ -14,7 +14,7 @@ Policy modules (agent6's own rules over gix) are not gaps: they stay as long as 
 | `stat.rs` | 198 | `git diff --stat` text at 80 columns | a `--stat` printer | `diff_e2.py` (stat) |
 | `diff.rs`, the patch printer | about 150 of 287 | patch text byte for byte as git prints it | a git-identical patch printer | `diff_b1a.py`, `diff_e2.py` |
 | `blame.rs` | 467 | blame with `blame.ignoreRevsFile`, around gix-blame | an ignore list in gix-blame | `diff_b2.py` (blame 11) |
-| `search.rs` | 153 | `git grep -F` of a commit or the working tree, with agent6's limits | any grep | `diff_b2.py` (search 13) |
+| `search.rs` | 154 | `git grep -F` of a commit or the working tree, with agent6's limits | any grep | `diff_b2.py` (search 13) |
 | `objects.rs`, `fetch.rs` | 333 | a local fetch with no `git-upload-pack`: object walk, git's tree-name check, one pack | a fetch from a path that starts no git program | `diff_b1b.py` (fetch 22) |
 | `create.rs` | 261 | `git init`, and `git clone` of a path on this machine | a local clone that starts no git program | `diff_b1b.py` (init 5, clone 15) |
 | `worktree.rs` | 175 | `worktree list`, `worktree add --detach`, agent6's removal | worktree add and remove | `diff_b1b.py` (worktrees 20) |
