@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
+import re
 from collections.abc import Callable
 
 import pytest
@@ -153,7 +154,7 @@ def test_cli_changes_reach_the_tui_and_web_with_their_layer(
     asyncio.run(scenario())
 
 
-def test_config_page_adaptive_value_shown(repo: pathlib.Path) -> None:
+def test_config_page_shows_the_worked_out_value(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = _Host(repo)
         async with app.run_test() as pilot:
@@ -161,9 +162,17 @@ def test_config_page_adaptive_value_shown(repo: pathlib.Path) -> None:
             screen = app.screen
             assert isinstance(screen, config_page.ConfigScreen)
             ctx = screen.query_one("#tbl-compaction", widgets.DataTable)
-            # Adaptive compaction shows its resolved number tagged "(adaptive)".
+            # A threshold a run works out shows the written value, then the number it uses.
             cells = [str(ctx.get_row_at(r)[1]) for r in range(ctx.row_count)]
-            assert any("(adaptive)" in c for c in cells)
+            assert any(re.fullmatch(r"\S+  \(\d+\)", c) for c in cells), cells
+            # Its editor names the value a run uses beside the default and the source.
+            setting = next(s for s in screen._view.settings if s.key == "compaction.drop_at_chars")
+            screen._edit(setting)
+            await pilot.pause()
+            editor = app.screen
+            assert isinstance(editor, config_forms.EditModal)
+            meta = [str(w.render()) for w in editor.query(widgets.Static)]
+            assert any(m.endswith(f"uses={setting.effective_value}") for m in meta), meta
 
     asyncio.run(scenario())
 

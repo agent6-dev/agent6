@@ -1966,20 +1966,20 @@ Return one leaf's JSON view, shared by the full dump and the single-key path.
 
 Source: `viewmodel.config_view._leaf_json`.
 
-- `value` (`JSON`): The effective raw config value, masked when secret.
-- `effective` (`JSON`): The resolved config value, masked when secret.
+- `value` (`JSON`): The value the layers hold, masked when secret.
+- `effective` (`JSON`): The value a run uses, masked when secret.
 - `default` (`JSON`): The value with no layer setting it, worked out for a named entry.
 - `source` (`JSON`): The layer that supplied the value.
 - `source_key` (`JSON`): The key that holds the value; another key on an inherited role field.
 - `source_label` (`JSON`): The source for display, with the name and defining file of a preset, after `source_key` when that is another key.
 - `edit_layer` (`JSON`): The global or repo config an editor selects for Save.
 - `modified` (`JSON`): Whether a config layer set the value.
-- `adaptive` (`JSON`): Whether the effective value was resolved from an automatic setting.
 - `type` (`JSON`): The config editor's type name.
 - `choices` (`JSON`): Allowed enum values, or null for open input.
 - `description` (`JSON`): The config model's field meaning.
 - `choice_meanings` (`JSON`): Short meanings keyed by fixed choice value.
-- `display` (`JSON`): The rendered effective value.
+- `display` (`JSON`): The rendered value, then the value a run uses when it differs.
+- `uses` (`JSON`): The value a run uses as `display` prints it; "" when it is the written value.
 - `default_display` (`JSON`): The rendered default value.
 - `model_role` (`JSON`): The role whose model picker the leaf opens; "" for every other leaf.
 - `description_points` (`JSON`): The description's points, one per line in an editor.

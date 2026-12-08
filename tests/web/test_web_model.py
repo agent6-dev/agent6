@@ -555,8 +555,8 @@ def test_hub_skips_husk_machine_draft_dirs(tmp_path: pathlib.Path) -> None:
     assert model.draft_dir_for(tmp_path, draft.name) is None
 
 
-def test_config_payload_resolves_adaptive_leaves_like_config_show(tmp_path: pathlib.Path) -> None:
-    """The config page shows `auto` and unset thresholds resolved and marked adaptive.
+def test_config_payload_prints_worked_out_values_like_config_show(tmp_path: pathlib.Path) -> None:
+    """The config page shows each worked-out value beside the written one, as `config show` does.
 
     They resolve from the worker model at runtime; `config show` prints the same.
     """
@@ -577,8 +577,8 @@ def test_config_payload_resolves_adaptive_leaves_like_config_show(tmp_path: path
     ):
         shared = {name: value for name, value in payload[key].items() if name != "input"}
         assert shared == shown[key]
-        assert payload[key]["adaptive"] is True
-    assert payload["harness.prompt.decompose"]["display"] == '"off"  (adaptive)'
+        assert payload[key]["effective"] != payload[key]["value"]
+    assert payload["harness.prompt.decompose"]["display"] == '"auto"  (off)'
     assert isinstance(payload["compaction.drop_at_chars"]["effective"], int)
 
 

@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Shape the effective config into the one view `config show`, the TUI and the web render.
 
-Provenance, defaults, enum choices and adaptive resolution live here once, so the
+Provenance, defaults, enum choices and the values a run works out live here once, so the
 renderers stay thin. Loading, merging and writing config stays in `agent6.config.layer`.
 """
 
@@ -29,8 +29,8 @@ class ConfigSetting:
     Attributes:
         key: The dotted leaf path, such as "sandbox.run_commands".
         section: The top-level section, such as "sandbox".
-        value: The raw effective value; None for an unset or adaptive setting.
-        effective_value: The resolved value; equal to `value` unless a caller resolved it.
+        value: The value the layers hold, such as "auto"; None for an unset setting.
+        effective_value: The value a run uses; equal to `value` unless a caller resolved it.
         default: The value with no layer setting it, worked out for a named entry; None when
             unknown or not static.
         source: The layer that set it: default, preset, global, repo, flag or machine.
@@ -40,7 +40,6 @@ class ConfigSetting:
             applicable, after `source_key` when that is another key.
         edit_layer: The layer an editor selects for this setting.
         modified: A layer set it, so `source` is not "default".
-        is_adaptive: `effective_value` was resolved away from the raw value.
         py_type: str, int, bool, float, choice, list or table.
         choices: The enum options for a picker, else None.
         choice_meanings: Short meanings keyed by fixed choice value.
@@ -56,7 +55,6 @@ class ConfigSetting:
     default: Any
     source: str
     modified: bool
-    is_adaptive: bool
     py_type: str
     choices: tuple[str, ...] | None
     description: str
@@ -334,10 +332,9 @@ def build_config_view(
 
     Args:
         eff: The effective config with its provenance.
-        resolved: A dotted key to its resolved value, for settings whose raw value
-            stands in for a runtime resolution (compaction sized from the model's
-            context window); it fills `effective_value` and `is_adaptive` only, never
-            provenance or the modified flag.
+        resolved: A dotted key to the value a run uses, for a setting a run works out
+            (compaction sized from the model's context window); it fills `effective_value`
+            only, never provenance or the modified flag.
 
     Returns:
         The view.
@@ -383,7 +380,6 @@ def build_config_view(
                     edit_layer="repo" if origin and origin.name == "repo" else "global",
                     # Provenance, not "differs from the default": a layer may pin that value.
                     modified=source != "default",
-                    is_adaptive=leaf in resolved and eff_val != value,
                     py_type=py_type,
                     choices=choices,
                     description=schema.description,
@@ -436,11 +432,23 @@ def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
     return value
 
 
+def used_value(s: ConfigSetting) -> str:
+    """Return the value a run uses when it differs from the written one, else "".
+
+    A string prints bare, as a worked-out word: `"auto"  (full)`.
+    """
+    shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
+    used = format_value(s.effective_value, display_safe=s.display_safe, mask_value=s.mask_value)
+    if used == shown:
+        return ""
+    return s.effective_value if isinstance(s.effective_value, str) and not s.mask_value else used
+
+
 def display_value(s: ConfigSetting) -> str:
-    """Return the value column: the resolved value marked `(adaptive)`, else the raw value."""
-    value = s.effective_value if s.is_adaptive else s.value
-    shown = format_value(value, display_safe=s.display_safe, mask_value=s.mask_value)
-    return f"{shown}  (adaptive)" if s.is_adaptive else shown
+    """Return the value column: the written value, then the value a run uses when it differs."""
+    shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
+    used = used_value(s)
+    return f"{shown}  ({used})" if used else shown
 
 
 def _truncate(text: str, width: int) -> str:
@@ -493,8 +501,8 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
     """Return one leaf's JSON view, shared by the full dump and the single-key path.
 
     Attributes:
-        value: The effective raw config value, masked when secret.
-        effective: The resolved config value, masked when secret.
+        value: The value the layers hold, masked when secret.
+        effective: The value a run uses, masked when secret.
         default: The value with no layer setting it, worked out for a named entry.
         source: The layer that supplied the value.
         source_key: The key that holds the value; another key on an inherited role field.
@@ -502,12 +510,12 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
             after `source_key` when that is another key.
         edit_layer: The global or repo config an editor selects for Save.
         modified: Whether a config layer set the value.
-        adaptive: Whether the effective value was resolved from an automatic setting.
         type: The config editor's type name.
         choices: Allowed enum values, or null for open input.
         choice_meanings: Short meanings keyed by fixed choice value.
         description: The config model's field meaning.
-        display: The rendered effective value.
+        display: The rendered value, then the value a run uses when it differs.
+        uses: The value a run uses as `display` prints it; "" when it is the written value.
         default_display: The rendered default value.
         model_role: The role whose model picker the leaf opens; "" for every other leaf.
         description_points: The description's points, one per line in an editor.
@@ -530,12 +538,12 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
         "source_label": s.source_label,
         "edit_layer": s.edit_layer,
         "modified": s.modified,
-        "adaptive": s.is_adaptive,
         "type": s.py_type,
         "choices": list(s.choices) if s.choices is not None else None,
         "description": s.description,
         "choice_meanings": s.choice_meanings,
         "display": display_value(s),
+        "uses": used_value(s),
         "default_display": format_value(s.default, display_safe=s.display_safe),
         "model_role": s.model_role,
         "description_points": list(description_points(s.description)),
@@ -576,10 +584,12 @@ def render_key_detail(
         return json.dumps({s.key: _leaf_json(s) for s in matched}, indent=2, default=str)
     lines: list[str] = []
     for s in matched:
-        value = display_value(s)
+        value = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
         header = f"{'*' if s.modified else ' '} {s.key}"
         lines.append(f"\x1b[1m{header}\x1b[0m" if color else header)
         lines.append(f"    value:   {value}")
+        if used := used_value(s):
+            lines.append(f"    uses:    {used}")
         if s.modified:
             lines.append(f"    default: {format_value(s.default, display_safe=s.display_safe)}")
         lines.append(f"    source:  {s.source_label}")

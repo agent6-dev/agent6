@@ -49,7 +49,7 @@ It can be empty or absent when the global config supplies a provider and model.
   The repo layer and any selected preset are left as-is.
 - `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
-  `config show` tags resolved values `(adaptive)`: `auto` settings for `sandbox.isolation`, `sandbox.network` and `harness.prompt.decompose`, each role's unset effort, and adaptive compaction thresholds.
+  `config show` prints a value a run works out beside the written one: `"auto"  (full)`.
 
 ---
 

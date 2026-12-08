@@ -439,7 +439,7 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
   if (!dialog) return;
   const close = () => dialog.close();
   const meta = el('div', 'sub muted cfg-meta');
-  meta.textContent = `${esc(s.type)} · default: ${s.default_display} · set from: ${esc(s.source_label)}` + (s.adaptive ? ' · adaptive' : '');
+  meta.textContent = `${esc(s.type)} · default: ${s.default_display} · set from: ${esc(s.source_label)}` + (s.uses ? ` · uses: ${esc(s.uses)}` : '');
   dialog.appendChild(meta);
   let desc, field, combo, meaning, unpicked = false;
   if (s.description) {
@@ -457,7 +457,7 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
     field = el('select', 'field cfg-value');
     const current = cur || String(s.default ?? '');
     if (!choices.includes(current)) {
-      // A leaf no layer sets and with no default (an adaptive effort) matches no choice: the first
+      // A leaf no layer sets and with no default (an unset effort) matches no choice: the first
       // option reads what its row reads, so the select never opens blank.
       const shown = el('option', null, s.display.replace(/\s+/g, ' '));
       shown.value = ''; shown.disabled = true; shown.selected = true; field.appendChild(shown);

@@ -833,8 +833,8 @@ def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
         cfg: The effective config.
 
     Returns:
-        The values by leaf: the adaptive model settings and the two `auto` sandbox knobs as
-        this host resolves them. With no jail binary to probe, the two stay `auto`.
+        The values by leaf: the model settings a run works out and every `auto` sandbox leaf
+        as this host resolves it. With no jail binary to probe, the sandbox leaves stay `auto`.
     """
     out = registry.resolved_adaptive_values(cfg)
     if (worker := cfg.models.resolve("worker")) is not None:
@@ -844,15 +844,16 @@ def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
         out["compaction.keep_recent_chars"] = keep
     if cfg.sandbox.isolation == "container":
         return out  # nothing is probed or started for a listing; the start block says what runs
-    if cfg.sandbox.isolation == "auto" or cfg.sandbox.network == "auto":
-        try:
-            selected = detect.resolve_isolation(cfg.sandbox.isolation, detect.probed_environment())
-        except jail.JailBinaryError:
-            return out
-        for control in target_policy.effective_controls(cfg, selected):
-            if (
-                control.leaf in ("sandbox.isolation", "sandbox.network")
-                and control.configured == "auto"
-            ):
-                out[control.leaf] = control.effective
+    try:
+        selected = detect.resolve_isolation(cfg.sandbox.isolation, detect.probed_environment())
+    except (jail.JailBinaryError, detect.IsolationUnavailableError):
+        return out
+    for control in target_policy.effective_controls(cfg, selected):
+        if control.configured == "auto":
+            out[control.leaf] = control.effective
+    for name, srv in cfg.mcp.servers.items():
+        if srv.jailed and srv.sandbox is not None and srv.sandbox.network == "auto":
+            # A jail below `full` has no network of its own: the server shares the host's.
+            leaf = f"mcp.servers.{name}.sandbox.network"
+            out[leaf] = "none" if selected == "full" else "host"
     return out

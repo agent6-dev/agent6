@@ -98,7 +98,8 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
             yield textual_widgets.Static(
                 text.Text(
                     f"type={s.py_type}  ·  default={config_view.format_value(s.default)}  "
-                    f"·  source={s.source_label}",
+                    f"·  source={s.source_label}"
+                    + (f"  ·  uses={used}" if (used := config_view.used_value(s)) else ""),
                     style="dim",
                 )
             )

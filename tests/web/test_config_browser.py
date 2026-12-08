@@ -227,7 +227,7 @@ def test_an_unset_effort_opens_its_editor_on_the_value_its_row_shows(
 ) -> None:
     """An effort no layer sets matched none of its choices, so its editor opened on a blank select.
 
-    The row read `"off"  (adaptive)` meanwhile.
+    The row read the worked-out `off` meanwhile.
     """
     _global_config(
         '[providers.anthropic]\nbackend = "anthropic"\n\n'
@@ -237,8 +237,9 @@ def test_an_unset_effort_opens_its_editor_on_the_value_its_row_shows(
     _config(page, port)
     row = page.locator('[data-key="models.worker.effort"]')
     shown = " ".join(row.locator(".val").inner_text().split())
-    assert shown == '"off" (adaptive)'
+    assert shown == "(unset) (off)"
     row.click()
+    assert page.get_by_role("dialog").locator(".cfg-meta").inner_text().endswith(" · uses: off")
     select = page.get_by_role("dialog").locator("select.field")
     assert select.evaluate("e => e.selectedIndex") == 0
     option = select.locator("option").first

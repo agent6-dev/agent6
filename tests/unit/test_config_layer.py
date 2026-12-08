@@ -258,15 +258,17 @@ def test_build_config_view_unset_nested_section_is_typed_table(repo: pathlib.Pat
     assert s.py_type == "table"
 
 
-def test_build_config_view_adaptive_resolution(repo: pathlib.Path) -> None:
+def test_build_config_view_keeps_the_written_value_beside_the_used_one(
+    repo: pathlib.Path,
+) -> None:
     view = config_view.build_config_view(
         layer.load_effective(repo), resolved={"compaction.drop_at_chars": 999_999}
     )
     s = _by_key(view)["compaction.drop_at_chars"]
-    assert s.value is None  # raw: unset -> adaptive
+    assert s.value is None
     assert s.effective_value == 999_999
-    assert s.is_adaptive is True
-    assert s.modified is False  # an adaptive default is not a user modification
+    assert config_view.used_value(s) == "999999"
+    assert s.modified is False  # a worked-out default is not a user modification
 
 
 def test_render_show_json_is_full_view(repo: pathlib.Path) -> None:
@@ -280,18 +282,18 @@ def test_render_show_json_is_full_view(repo: pathlib.Path) -> None:
         "default",
         "source",
         "modified",
-        "adaptive",
+        "uses",
         "type",
         "choices",
     }
     assert entry["type"] == "choice" and "allow" in entry["choices"]
 
 
-def test_render_show_text_marks_adaptive(repo: pathlib.Path) -> None:
+def test_render_show_text_prints_the_used_value(repo: pathlib.Path) -> None:
     text = config_view.render_show(
         layer.load_effective(repo), resolved={"compaction.drop_at_chars": 471859}
     )
-    assert "(adaptive)" in text and "471859" in text
+    assert "(unset)  (471859)" in text
 
 
 # --- shared edit path (the CLI + TUI/web editors write through this) ---

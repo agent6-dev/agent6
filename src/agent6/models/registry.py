@@ -193,7 +193,7 @@ def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) 
 def resolved_adaptive_values(cfg: config_model.Config) -> dict[str, object]:
     """Return the config leaves whose effective value resolves at runtime.
 
-    `config show` and the config pages print these in place of the adaptive placeholder.
+    `config show` and the config pages print these beside the written value.
 
     Args:
         cfg: The effective config.

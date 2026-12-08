@@ -73,7 +73,7 @@ def test_config_show_prints_the_clamped_local_restart_cap(
         for line in capsys.readouterr().out.splitlines()
         if "compaction.keep_recent_chars" in line
     )
-    assert row.split() == ["compaction.keep_recent_chars", "32768", "(adaptive)", "default"]
+    assert row.split() == ["compaction.keep_recent_chars", "80000", "(32768)", "default"]
 
 
 def test_provider_idle_compaction_defaults_and_origins(tmp_path: pathlib.Path) -> None:
@@ -294,7 +294,7 @@ def test_an_empty_string_default_renders_a_visible_token(tmp_path: pathlib.Path)
 def test_the_auto_sandbox_leaves_show_what_this_host_resolves_them_to(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The `auto` sandbox leaves show what this host resolves them to on every surface."""
+    """`sandbox.home` and `sandbox.protect_git` printed a bare `"auto"` while a run used a value."""
     from agent6.app import confine as app_confine
 
     eff = _effort_config(tmp_path, "")
@@ -302,18 +302,22 @@ def test_the_auto_sandbox_leaves_show_what_this_host_resolves_them_to(
         eff, resolved=app_confine.resolved_config_values(eff.config)
     )
     rows = {s.key: s for s in view.settings}
-    assert rows["sandbox.isolation"].is_adaptive
     assert rows["sandbox.isolation"].effective_value in ("full", "partial", "none")
-    assert rows["sandbox.network"].is_adaptive
-    assert "(adaptive)" in config_view.render_show(
-        eff, resolved=app_confine.resolved_config_values(eff.config)
-    )
+    assert rows["sandbox.network"].effective_value in ("session", "host")
+    assert rows["sandbox.home"].effective_value in ("tmp", "cache", "host")
+    assert rows["sandbox.protect_git"].effective_value in ("on", "off")
+    for key in ("sandbox.isolation", "sandbox.network", "sandbox.home", "sandbox.protect_git"):
+        assert config_view.display_value(rows[key]) == f'"auto"  ({rows[key].effective_value})'
+    shown = config_view.render_show(eff, resolved=app_confine.resolved_config_values(eff.config))
+    assert config_view.display_value(rows["sandbox.home"]) in shown
 
     explicit = _effort_config(tmp_path, '[sandbox]\nisolation = "none"\n')
     view = config_view.build_config_view(
         explicit, resolved=app_confine.resolved_config_values(explicit.config)
     )
-    assert not {s.key: s for s in view.settings}["sandbox.isolation"].is_adaptive
+    row = {s.key: s for s in view.settings}["sandbox.isolation"]
+    assert row.effective_value == row.value == "none"
+    assert config_view.display_value(row) == '"none"'
 
 
 def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary(
@@ -426,7 +430,6 @@ def test_json_and_text_mask_tables_inside_lists(display_safe: bool) -> None:
         default=value,
         source="default",
         modified=False,
-        is_adaptive=False,
         py_type="list",
         choices=None,
         description="",
