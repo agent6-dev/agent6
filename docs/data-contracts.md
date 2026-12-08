@@ -256,7 +256,7 @@ The parse boundary of a `.asm.toml` machine file.
 | `config` | `dict[str, Any]` | `factory` |
 
 - **Written by:** machine/semantics
-- **Read by:** pack, app/machine/{bundle, check, create, draft, host_preflight, run, state_configs}, machine/{contracts, dryrun, engine, execution, graph, journal}, ui/cli/{completers, config_cmds, machine_check, machine_cmds, machine_install, watch}, ui/tui/machines, ui/web/{actions, server, sse}, viewmodel/machine/state
+- **Read by:** pack, app/machine/{bundle, check, create, draft, host_preflight, listing, run, state_configs}, machine/{contracts, dryrun, engine, execution, graph, journal}, ui/cli/{completers, config_cmds, machine_check, machine_cmds, machine_install, watch}, ui/tui/machines, ui/web/{actions, server, sse}, viewmodel/machine/state
 - **Guarded by:** [test_machine_model.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_machine_model.py) (17 test files exercise it)
 
 ## JournalEvent
