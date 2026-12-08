@@ -215,6 +215,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - a symlink shows its target as a link when the revision lists it and the path is UTF-8
 - a markdown file opens rendered in a sandboxed frame, with any raw HTML shown as its source; **Source** shows the text; **Show ignored** lists the files every exclude rule hides, badged `I`
 - an HTML file opens as **Source**; **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision
+- the preview follows the theme: Chrome and Firefox give the page agent6's light or dark theme as its `prefers-color-scheme`; a page that declares no colour scheme shows light
 - HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs
 - **Run scripts** asks each time the page opens; a page with scripts can read every file under its folder and send them to any server through WebRTC; for a page at the top of the repository that is every file Files shows
 - closing the preview ends the grant

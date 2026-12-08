@@ -47,7 +47,9 @@
 .files-text:has(> .files-preview:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .files-preview:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .files-preview-note { flex: none; margin: 0; padding: 0.625rem var(--files-inset); color: var(--muted); border-bottom: 1px solid var(--border); }
-.files-preview iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: white; color-scheme: light; }
+/* The frame inherits the theme's color-scheme, which Chrome and Firefox pass to the page as its
+   prefers-color-scheme; a page declaring no scheme gets an opaque light canvas from the browser. */
+.files-preview iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: Canvas; }
 /* The browser makes the scrolling pane a Tab stop: its ring goes inside, where nothing clips it. */
 .files-text:focus-visible { outline-offset: -2px; }
 .files-back, .files-tree-toggle { display: none; }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pathlib
 import time
 from collections.abc import Callable, Iterator
@@ -9,7 +10,7 @@ import pytest
 
 from tests import browser_env
 from tests.unit import test_git_history
-from tests.web import captures, test_files_edit, test_files_preview, test_web_browser
+from tests.web import captures, signin, test_files_edit, test_files_preview, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
@@ -333,3 +334,37 @@ def _wait_for(page: Page, done: Callable[[], bool]) -> None:
     while not done():
         assert time.monotonic() < deadline, "the renewal never reached the route"
         page.wait_for_timeout(50)
+
+
+_CARDS = (
+    '<!doctype html><meta name="color-scheme" content="light dark"><style>'
+    "body { background: white } section { height: 90vh }"
+    "@media (prefers-color-scheme: dark) { body { background: rgb(14, 17, 22) } }</style>"
+    + "".join(f'<section id="card-{n}"><h2>Card {n}</h2></section>' for n in range(1, 10))
+)
+
+
+def test_an_html_preview_follows_the_theme_switch(
+    served: tuple[pathlib.Path, int], browser: Browser
+) -> None:
+    """An HTML preview stayed light under agent6's dark theme."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "cards.html").write_text(_CARDS)
+    # Chromium's emulated scheme overrides every frame's own, so the system's light stays.
+    with browser.new_context(color_scheme="null") as context:
+        context.add_init_script(
+            "if (window === top && location.pathname === '/') "
+            f"localStorage.setItem('a6-token', {json.dumps(signin.token(port))})"
+        )
+        page = context.new_page()
+        page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/cards.html")
+        page.get_by_role("button", name="Preview", exact=True).click()
+        body = page.locator(".files-preview iframe").content_frame.locator("body")
+        sync_api.expect(body).to_have_css("background-color", "rgb(255, 255, 255)")
+        page.locator("aside.rail .theme-toggle").click()
+        sync_api.expect(page.locator("html")).to_have_class("dark")
+        sync_api.expect(body).to_have_css("background-color", "rgb(14, 17, 22)")
+        page.locator("aside.rail .theme-toggle").click()
+        sync_api.expect(body).to_have_css("background-color", "rgb(255, 255, 255)")
