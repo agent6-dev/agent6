@@ -47,6 +47,8 @@ textarea.field.cfg-value {
 .cfg td, .cfg th {
   text-align: left; vertical-align: baseline; padding: 0.375rem 0.5rem; border-bottom: 1px solid var(--border);
 }
+/* A column's label is small and muted, under the bold name of its section. */
+.cfg th { font-size: var(--fs-s); font-weight: 400; color: var(--muted); }
 /* A long key wraps after a dot, a long value after a slash (the page marks each with a <wbr>),
    and inside a part only when the part alone is wider than its column. Every cell is monospace;
    the source, the layer a value comes from, is smaller and muted. */

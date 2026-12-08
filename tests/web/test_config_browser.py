@@ -623,7 +623,7 @@ STYLE = "(e, name) => getComputedStyle(e).getPropertyValue(name)"
 def test_the_first_open_config_section_shows_the_column_labels(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """Column labels repeated under every section, even after filtering."""
+    """Column labels repeated under every section, and once drew as bold as a section's name."""
     page, errors = open_page(port)
     _config(page, port)
     summary = page.locator("details.cfg-section > summary").first
@@ -634,6 +634,9 @@ def test_the_first_open_config_section_shows_the_column_labels(
     labels = page.locator(".cfg thead")
     drawn = "heads => heads.filter(h => h.offsetHeight > 1).map(h => h.innerText.trim())"
     assert labels.evaluate_all(drawn) == ["Setting\tValue\tSource"]
+    label = page.locator(".cfg th").first
+    assert label.evaluate(STYLE, "color") == row.last.evaluate(STYLE, "color")
+    assert int(label.evaluate(STYLE, "font-weight")) < 600
     summary.click()
     assert labels.evaluate_all(drawn) == ["Setting\tValue\tSource"]
     page.locator(".cfg-bar .filter").fill("sandbox")
