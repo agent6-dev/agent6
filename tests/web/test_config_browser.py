@@ -236,15 +236,10 @@ def test_an_unset_effort_opens_its_editor_on_the_value_its_row_shows(
     page, errors = open_page(port)
     _config(page, port)
     row = page.locator('[data-key="models.worker.effort"]')
-    shown = " ".join(row.locator(".val").inner_text().split())
-    assert shown == "(unset) (off)"
+    assert " ".join(row.locator(".val").inner_text().split()) == '"auto" (off)'
     row.click()
     assert page.get_by_role("dialog").locator(".cfg-meta").inner_text().endswith(" · uses: off")
-    select = page.get_by_role("dialog").locator("select.field")
-    assert select.evaluate("e => e.selectedIndex") == 0
-    option = select.locator("option").first
-    assert option.inner_text() == shown
-    assert option.is_disabled()
+    assert page.get_by_role("dialog").locator("select.field").input_value() == "auto"
     assert not errors
 
 
@@ -268,16 +263,16 @@ def test_an_inherited_rows_editor_opens_the_key_that_holds_it(
     assert not errors
 
 
-def test_an_untouched_effort_editor_has_nothing_to_save(
+def test_an_untouched_choice_editor_has_nothing_to_save(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """An unset effort's editor sent an empty value on Save or Enter, which the server refused.
+    """An unset choice's editor sent an empty value on Save or Enter, which the server refused.
 
     Save waits for a choice.
     """
     from playwright.sync_api import expect
 
-    _global_config('[models.worker]\nmodel = "a/m"\n')
+    _global_config('[providers.p]\nbackend = "responses"\nbase_url = "https://example.test/v1"\n')
     page, errors = open_page(port)
     posts: list[str] = []
 
@@ -290,18 +285,18 @@ def test_an_untouched_effort_editor_has_nothing_to_save(
 
     page.route("**/api/config", record)
     _config(page, port)
-    page.locator('[data-key="models.worker.effort"]').click()
+    page.locator('[data-key="providers.p.service_tier"]').click()
     dialog = page.get_by_role("dialog")
     save = dialog.get_by_role("button", name="Save")
     expect(save).to_be_disabled()
     dialog.locator("select").press("Enter")
     page.wait_for_timeout(300)
     assert posts == []
-    dialog.locator("select").select_option("high")
+    dialog.locator("select").select_option("flex")
     expect(save).to_be_enabled()
     save.click()
     dialog.wait_for(state="detached")
-    assert [json.loads(body)["value"] for body in posts] == ["high"]
+    assert [json.loads(body)["value"] for body in posts] == ["flex"]
     assert not errors
 
 
