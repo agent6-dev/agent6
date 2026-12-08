@@ -15,6 +15,7 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Sequence
 
 from agent6 import errors, path_safety
@@ -171,6 +172,32 @@ class LogCommit:
     date: str
     epoch: int
     subject: str
+
+
+def strict_iso_date(seconds: int, tz: int) -> str:
+    """Return a commit date as git's `%aI` prints it.
+
+    A time `gmtime` cannot convert prints as the epoch in UTC, as git prints it; so does a time
+    the offset moves before the epoch, where git stops.
+
+    Args:
+        seconds: The time in seconds since the epoch.
+        tz: The offset as git reads it, a signed `hhmm` number: `-130` is `-01:30`.
+
+    Returns:
+        The ISO 8601 date at the offset, `Z` for a zero offset.
+    """
+    hours, minutes = divmod(abs(tz), 100)
+    local = seconds + (hours * 60 + minutes) * 60 * (-1 if tz < 0 else 1)
+    try:
+        tm = time.gmtime(local) if local >= 0 else None
+    except (OverflowError, OSError):
+        tm = None
+    if tm is None:
+        return "1970-01-01T00:00:00Z"
+    zone = "Z" if tz == 0 else f"{'-' if tz < 0 else '+'}{hours:02d}:{minutes:02d}"
+    clock = f"{tm.tm_hour:02d}:{tm.tm_min:02d}:{tm.tm_sec:02d}"
+    return f"{tm.tm_year:04d}-{tm.tm_mon:02d}-{tm.tm_mday:02d}T{clock}{zone}"
 
 
 # `%ad` under `--date=unix` is the time git read: 0 for one it cannot hold, where `%at` copies

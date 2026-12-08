@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import datetime
 import os
 import pathlib
 import stat
@@ -39,13 +38,6 @@ def _text(raw: bytes) -> str:
     return raw.decode(errors="replace")
 
 
-def _iso(person: helper.Person) -> str:
-    """Return git's `%aI` of a person's date: strict ISO 8601 in their own offset, `Z` for UTC."""
-    zone = datetime.timezone(datetime.timedelta(seconds=person.offset))
-    text = datetime.datetime.fromtimestamp(person.time, zone).isoformat()
-    return text.removesuffix("+00:00") + "Z" if person.offset == 0 else text
-
-
 def _body(message: str) -> str:
     """Return git's `%b`: the message after the first paragraph and the blank lines after it."""
     lines = message.split("\n")
@@ -62,7 +54,7 @@ def _log_row(commit: helper.Commit) -> git_history.LogCommit:
         commit.sha,
         tuple(commit.parents),
         _text(commit.author.name),
-        _iso(commit.author),
+        git_history.strict_iso_date(commit.author.time, commit.author.tz),
         commit.author.time,
         gitoxide_read.subject(_text(commit.message)),
     )
@@ -148,10 +140,10 @@ def commit_info(path: pathlib.Path, sha: str) -> git_history.CommitInfo:
         tuple(commit.parents),
         _text(author.name),
         _text(author.email),
-        _iso(author),
+        git_history.strict_iso_date(author.time, author.tz),
         _text(committer.name),
         _text(committer.email),
-        _iso(committer),
+        git_history.strict_iso_date(committer.time, committer.tz),
         gitoxide_read.subject(message),
         _body(message).rstrip("\n"),
     )

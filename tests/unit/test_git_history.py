@@ -16,7 +16,9 @@ import pytest
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper
 
 _CLOCK = {"n": 0}
 # Two valid PNGs, so an image's "before" and "after" differ in size and dimensions.
@@ -579,3 +581,55 @@ def test_a_sha256_repository_diffs_against_its_own_empty_tree(tmp_path: pathlib.
     assert len(empty) == 64
     assert [f.path for f in git_history.changed_files(tmp_path, empty, root)] == ["a.txt"]
     assert git_history.resolve_commit(tmp_path, empty) == ""
+
+
+_BACKENDS = [
+    "git",
+    pytest.param(
+        "gitoxide",
+        marks=pytest.mark.skipif(
+            not helper.HELPER.is_file(), reason="the agent6-gitoxide helper is not built"
+        ),
+    ),
+]
+
+
+def _hand_built(path: pathlib.Path, date: str, *parents: str) -> str:
+    """Return a commit of HEAD's tree dated as given, written as is."""
+    tree = _git(path, "rev-parse", "HEAD^{tree}")
+    lines = [f"tree {tree}", *(f"parent {p}" for p in parents)]
+    body = "\n".join([*lines, f"author a <a@b> {date}", f"committer c <c@d> {date}", "", "far", ""])
+    return subprocess.run(
+        ["git", "-C", str(path), "hash-object", "-t", "commit", "-w", "--literally", "--stdin"],
+        input=body,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize("backend", _BACKENDS)
+@pytest.mark.parametrize(
+    "date",
+    [
+        "1700000000 +0000",
+        "1700000000 -0130",
+        "1700000000 +9900",
+        "1700000000 -9900",
+        "4611686018427387904 +0000",
+        "67768036191676799 +0000",
+    ],
+)
+def test_a_commit_date_reads_as_git_prints_it(
+    tmp_path: pathlib.Path, backend: str, date: str
+) -> None:
+    """A date past Python's datetime raised in the twins, and git's blame read it as UTC."""
+    build_history(tmp_path)
+    sha = _hand_built(tmp_path, date)
+    want = _git(tmp_path, "log", "-1", "--format=%aI", sha)
+    with git_policy.use(git_policy.GitPolicy(backend=backend)):
+        (row,) = git_history.log_commits(tmp_path, [sha], limit=1)
+        info = git_history.commit_info(tmp_path, sha)
+        blamed = git_files.blame_lines(tmp_path, sha, "b.txt", b"", lines=1)
+    assert (row.date, info.author_date, info.committer_date) == (want, want, want)
+    assert [(line.sha, line.date) for line in blamed] == [(sha, want)]

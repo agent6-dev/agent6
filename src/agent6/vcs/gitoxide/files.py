@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import datetime
 import os
 import pathlib
 import stat
@@ -30,15 +29,6 @@ def read_blob(path: pathlib.Path, sha: str, *, max_bytes: int) -> git_files.Blob
     """Return a blob read by object ID under a byte cap."""
     blob = helper.run(path, "read_blob", _BLOB, sha=sha, max_bytes=max_bytes)
     return git_files.Blob(blob.size, blob.data)
-
-
-def _date(person: helper.Person) -> str:
-    """Return the author time in ISO 8601 at the author's offset, as the git twin writes it."""
-    zone = datetime.timezone(datetime.timedelta(seconds=person.offset))
-    try:
-        return datetime.datetime.fromtimestamp(person.time, zone).isoformat()
-    except (OverflowError, OSError, ValueError):
-        return f"@{person.time}"
 
 
 def blame_rows(
@@ -90,7 +80,11 @@ def blame_rows(
             line.line,
             line.sha or "",
             line.author.name.decode(errors="replace") if line.author else "not committed",
-            _date(line.author) if line.sha and line.author else "",
+            (
+                git_history.strict_iso_date(line.author.time, line.author.tz)
+                if line.sha and line.author
+                else ""
+            ),
             os.fsdecode(line.filename),
             line.original_line,
         )

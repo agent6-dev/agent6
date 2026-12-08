@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import datetime
 import os
 import pathlib
 import stat
@@ -265,29 +264,6 @@ def _ignore_revs_copies(path: pathlib.Path, into: pathlib.Path, hide: tuple[str,
     return ""
 
 
-def _author_date(seconds: str, tz: str) -> str:
-    """Return the author time in ISO 8601 at the author's `+hhmm` offset, as `%aI` prints it.
-
-    An offset Python cannot represent reads as UTC, and a time it cannot represent as `@seconds`.
-
-    Args:
-        seconds: The author time in seconds since the epoch, as blame's porcelain prints it.
-        tz: The author's offset, `+hhmm` or `-hhmm`.
-
-    Returns:
-        The ISO 8601 time, or `@seconds` when the time is out of range.
-    """
-    try:
-        offset = datetime.timedelta(hours=int(tz[1:3]), minutes=int(tz[3:5]))
-        zone = datetime.timezone(-offset if tz.startswith("-") else offset)
-    except ValueError:
-        zone = datetime.UTC
-    try:
-        return datetime.datetime.fromtimestamp(int(seconds), zone).isoformat()
-    except (OverflowError, OSError, ValueError):
-        return f"@{seconds}"
-
-
 def blame_lines(
     path: pathlib.Path,
     rev: str,
@@ -392,7 +368,9 @@ def blame_rows(
         if line.startswith("\t"):
             meta = metadata[sha]
             committed = bool(sha.strip("0"))
-            date = _author_date(meta["author-time"], meta["author-tz"]) if committed else ""
+            # git prints `(unknown)` for an author line it cannot read.
+            tz = int(meta["author-tz"]) if meta["author-tz"][1:].isdigit() else 0
+            date = git_history.strict_iso_date(int(meta["author-time"]), tz) if committed else ""
             rows.append(
                 BlameLine(
                     number,

@@ -119,6 +119,12 @@ class Person(Record):
     time: int
     offset: int
 
+    @property
+    def tz(self) -> int:
+        """Return the offset as git reads it, a signed `hhmm` number: `-130` is `-01:30`."""
+        hours, rest = divmod(abs(self.offset), 3600)
+        return (hours * 100 + rest // 60) * (-1 if self.offset < 0 else 1)
+
 
 class Commit(Record):
     """One commit of a log."""
