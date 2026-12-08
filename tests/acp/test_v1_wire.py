@@ -13,10 +13,8 @@ Regenerate only with a deliberate, reviewed change to the v1 wire:
 
 from __future__ import annotations
 
-import functools
 import json
 import pathlib
-import tempfile
 import time
 from typing import Any
 
@@ -112,25 +110,39 @@ def test_a_v1_load_replays_the_pinned_frames(
     assert _load_frames(tmp_path) == pinned
 
 
-def _regenerate() -> None:
-    """Rewrite both pins from the current code. Manual, reviewed only."""
-    patch = pytest.MonkeyPatch()
-    try:
-        for name, frames_for in (
-            ("v1-prompt.json", functools.partial(_prompt_frames, monkeypatch=patch)),
-            ("v1-load.json", _load_frames),
-        ):
-            with tempfile.TemporaryDirectory() as td:
-                patch.setenv("XDG_STATE_HOME", str(pathlib.Path(td) / "state"))
-                root = pathlib.Path(td) / "work"
-                root.mkdir()
-                frames = frames_for(root)
-            text = json.dumps(frames, indent=1, ensure_ascii=False) + "\n"
-            (_DATA / name).write_text(text, encoding="utf-8")
-            print(f"regenerated {_DATA / name}")
-    finally:
-        patch.undo()
+def _regenerate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Write both pins under the same fixture isolation as their readers."""
+    with monkeypatch.context() as patch:
+        prompt = _prompt_frames(tmp_path, patch)
+    for name, frames in (("v1-prompt.json", prompt), ("v1-load.json", _load_frames(tmp_path))):
+        (_DATA / name).write_text(
+            json.dumps(frames, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+
+def test_regeneration_recreates_both_pins(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    pinned = _DATA
+    monkeypatch.setattr(sys.modules[__name__], "_DATA", tmp_path)
+    _regenerate(tmp_path, monkeypatch)
+    for name in ("v1-prompt.json", "v1-load.json"):
+        assert (tmp_path / name).read_bytes() == (pinned / name).read_bytes()
 
 
 if __name__ == "__main__":
-    _regenerate()
+    # Collect the writer only on explicit regeneration, with the suite's conftest.py.
+    raise SystemExit(
+        pytest.main(
+            [
+                "-n0",
+                "-p",
+                "no:cacheprovider",
+                "-o",
+                "python_functions=_regenerate",
+                f"{__file__}::_regenerate",
+            ]
+        )
+    )
