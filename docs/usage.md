@@ -146,8 +146,7 @@ It refuses while another live run drives the checkout.
 
 ## Answer a parked prompt
 
-Every front-end answers a prompt by writing one file in the session directory, and so can a script.
-
+- A question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, answer saved).
 - `agent6 answer <id>` lists pending questions and the live approval with their prompts and options.
 - `agent6 answer <id> OPTION` answers the approval with `yes`, `no`, `session` or `session-deny` (session options only when offered).
   An approval takes priority unless `--question QID` is given.
@@ -155,7 +154,11 @@ Every front-end answers a prompt by writing one file in the session directory, a
   A queued question's answer reaches the run at its next turn, an ended run's at its resume.
     - `finish_session` polls for queued answers before ending and defers to another model turn if one arrived.
     - An answer arriving after that poll waits for resume.
-- a question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, answer saved)
+
+### Answer files
+
+Every front-end answers a prompt by writing one file in the session directory, and so can a script.
+
 - an approval reads `<session dir>/approvals/<id>.answer`: `yes`, `no`, `session` or `session-deny` (anything else denies; `session` approves this call, and `session` and `session-deny` also apply to later calls only where the prompt's event says `standing: true`)
 - a question reads `<session dir>/questions/<id>.answer`: a JSON list of answers in the prompt's order
 - the prompt's `id` is in `logs.jsonl` (`approval.prompt`, `question.prompt`); write the file atomically (a sibling, then rename), the run consumes it as soon as it exists
