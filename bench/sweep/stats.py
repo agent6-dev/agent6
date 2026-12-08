@@ -4,12 +4,12 @@
 """Rigorous summary statistics for the agent6 cross-model sweep.
 
 Reads per-run sample JSON files (one object per agent6 run) and emits a
-scientific-style markdown report: per-model success rates with Wilson score
+scientific-style markdown report: per-model verify-pass rates with Wilson score
 intervals, median cost/tokens/wall-clock with inter-quartile ranges and
-percentile-bootstrap 95% confidence intervals, cost-per-successful-task, and
-pairwise significance tests (Fisher's exact for success counts; Mann-Whitney U
+percentile-bootstrap 95% confidence intervals, cost per pass, and
+pairwise significance tests (Fisher's exact for verify-pass counts; Mann-Whitney U
 with a tie-corrected normal approximation, plus Cliff's delta effect size, for
-cost-on-success).
+cost among runs that passed verify).
 
 All randomness (the bootstrap) is seeded so the report is reproducible. No third
 -party numerical dependency: every statistic is implemented here against the
@@ -327,7 +327,7 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append(
         "Each task scopes the agent to a single function in a pinned open-source\n"
         "repository plus that project's own verify command (a subset of its test\n"
-        "suite). Success is scored out-of-band by re-running the verify command after\n"
+        "suite). A verify pass is scored out-of-band by re-running the verify command after\n"
         "the run -- the agent's own claim is not trusted. (Tasks differ in whether the\n"
         "verify starts failing or passing; see the suite notes.) Each (model, task)\n"
         "cell is repeated independently; cost and token counts come from the run's\n"
@@ -344,12 +344,13 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
         )
     L.append("")
     L.append(
-        "Reported statistics: success rate with a 95% Wilson score interval; cost,\n"
+        "Reported statistics: verify-pass rate with a 95% Wilson score interval; cost,\n"
         "tokens and wall-clock as median [Q1, Q3] with a seeded percentile-bootstrap\n"
-        "95% CI for the median; cost-per-successful-task = total spend / successes.\n"
+        "95% CI for the median; cost per pass = total spend / verify passes.\n"
         f"Pairwise tests are versus `{ref}` (the reference): Fisher's exact test for\n"
-        "success counts and the Mann-Whitney U test (tie-corrected normal\n"
-        "approximation) with Cliff's delta for cost-on-success. All intervals are 95%.\n"
+        "verify-pass counts and the Mann-Whitney U test (tie-corrected normal\n"
+        "approximation) with Cliff's delta for cost among runs that passed verify.\n"
+        "All intervals are 95%.\n"
         "n is small by construction; treat single comparisons as indicative and read\n"
         "the intervals, not the point estimates."
     )
@@ -359,8 +360,8 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append("## Per-model results")
     L.append("")
     L.append(
-        "| model | n | success | 95% CI | median cost | cost 95% CI | "
-        "cost/success | med in tok | med out tok | med wall |"
+        "| model | n | verify pass | 95% CI | median cost | cost 95% CI | "
+        "cost/pass | med in tok | med out tok | med wall |"
     )
     L.append("|---|--:|--:|---|--:|---|--:|--:|--:|--:|")
     for m in models:
@@ -378,7 +379,7 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append("")
 
     # --- per-(model,task) success matrix ---
-    L.append("## Success by task (passes / reps)")
+    L.append("## Verify passes by task (passes / reps)")
     L.append("")
     L.append("| model | " + " | ".join(tasks) + " |")
     L.append("|---|" + "|".join(["--:"] * len(tasks)) + "|")
@@ -395,13 +396,14 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append(f"## Pairwise comparison vs `{ref}`")
     L.append("")
     L.append(
-        "Cost-on-success compares only runs that passed in each model (a fair cost\n"
-        "comparison conditions on success). Fisher's p tests the success-count "
+        "The cost columns compare only runs that passed verify in each model (a fair cost\n"
+        "comparison conditions on passing verify). Fisher's p tests the verify-pass "
         "difference over all reps."
     )
     L.append("")
     L.append(
-        "| model | Δ success rate | Fisher p | median cost Δ (succ) | Mann-Whitney p | Cliff's δ |"
+        "| model | Δ verify-pass rate | Fisher p | median cost Δ (passed) | Mann-Whitney p "
+        "| Cliff's δ |"
     )
     L.append("|---|--:|--:|--:|--:|--:|")
     ra = aggs[ref]
@@ -427,19 +429,19 @@ def build_report(samples: list[dict], ref: str | None = None) -> str:
     L.append("")
     L.append(
         "_pp = percentage points. δ > 0 means this model spent more than the reference\n"
-        "on successful runs; |δ| ≈ 0.15/0.33/0.47 ≈ small/medium/large. p-values are\n"
+        "on runs that passed verify; |δ| ≈ 0.15/0.33/0.47 ≈ small/medium/large. p-values are\n"
         "uncorrected; with this many pairwise tests, apply a Holm-Bonferroni correction\n"
         "before claiming any single difference._"
     )
     L.append("")
-    L.append("## Reading the success rate")
+    L.append("## Reading the verify-pass rate")
     L.append("")
     L.append(
         "The per-task matrix qualifies the aggregate. A suite can mix construction\n"
         "tasks (a function is stubbed; the verify fails until it is restored) with\n"
-        "restraint tasks (the code already passes its verify; success means leaving\n"
-        "it unbroken). A do-nothing or crashed run still passes every restraint\n"
-        "task, so an aggregate success rate has a non-zero floor; the matrix\n"
+        "tasks whose basic checks pass at the start (a verify pass means leaving\n"
+        "them unbroken). A do-nothing or crashed run still passes verify on every\n"
+        "such task, so an aggregate verify-pass rate has a non-zero floor; the matrix\n"
         "separates a mid-range score from a did-nothing run."
     )
     L.append("")

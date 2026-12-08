@@ -3,11 +3,11 @@
 A reproducible, statistically-summarized comparison of agent6 driven by
 different worker models on a fixed task suite. The question is narrow and
 measurable: **given the same task and the same agent, how do models differ in
-success rate and cost?**
+verify-pass rate and cost?**
 
 **Latest results: [`report.md`](report.md)**: 8 models (Kimi K2.6/K2.7, GLM 5.2,
 Qwen3.6 27B-dense + 35B-A3B, DeepSeek V4 Flash, Claude Sonnet 4.6 / Opus 4.8),
-330 runs. On this suite all models reach 92-100% success, so cost and
+330 runs. On this suite all models reach a 92-100% verify-pass rate, so cost and
 latency differentiate; the sweep also surfaced an agent6 defect (the
 temperature parameter kept `claude-opus-4-8` from executing at all),
 fixed and re-run.
@@ -69,15 +69,14 @@ rate-limits against GitHub.
 `stats.py` is pure standard library (no numpy/scipy) so every number is
 auditable. It reports:
 
-- **success rate** with a 95% **Wilson score interval** (stable at small n and
+- **verify-pass rate** with a 95% **Wilson score interval** (stable at small n and
   at p = 0 or 1, unlike the Wald interval);
 - **cost / tokens / wall-clock** as **median [Q1, Q3]** with a seeded
   **percentile-bootstrap 95% CI** for the median;
-- **cost-per-successful-task** = total spend / successes;
-- pairwise vs a reference model: **Fisher's exact test** on success counts and
+- **cost per pass** = total spend / verify passes;
+- pairwise vs a reference model: **Fisher's exact test** on verify-pass counts and
   the **Mann-Whitney U** test (tie-corrected normal approximation) with
-  **Cliff's delta** effect size on cost-on-success (conditioning the cost
-  comparison on success).
+  **Cliff's delta** effect size on cost among runs that passed verify.
 
 The bootstrap is seeded, so the report is byte-reproducible from the samples.
 
