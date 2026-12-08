@@ -720,7 +720,10 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
             log.write(json.dumps({"type": "session.stop", "reason": "steer_abort"}) + "\n")
         return app_stop.StopOutcome(session_dir.name, True, "stopped", "stopped")
 
-    monkeypatch.setattr(listing, "session_is_live", lambda session_dir: session_dir == child)
+    def live(session_dir: pathlib.Path) -> bool:
+        return session_dir == child
+
+    monkeypatch.setattr(listing, "session_is_live", live)
     monkeypatch.setattr(app_stop, "stop_session", stopped)
     (res,) = children.recover_children(
         "parent-p1",
