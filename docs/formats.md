@@ -107,6 +107,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `selected_paths` (`list`): Paths selected for scoped verification.
 - `served_model` (`str`): Model that served this attempt, when reported.
 - `served_service_tier` (`str`): Processing tier the endpoint reported.
+- `server` (`str`): Configured MCP server name.
 - `session_id` (`str`): Session identifier.
 - `sha` (`str`): The commit identifier, possibly abbreviated.
 - `source` (`str`): Where the request or result came from.
@@ -537,21 +538,18 @@ Shared fields: `turn`.
 
 A configured MCP server could not start.
 
-Shared fields: `error`.
-
-- `server` (`str`): Configured MCP server name.
+Shared fields: `server`, `error`.
 
 ### mcp.tools_skipped
 
-**Support: public.** A started MCP server listed tools that are not offered to the model.
+A started MCP server listed tools that are not offered to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `server` | `str` | Configured MCP server name. |
-| `count` | `int` | How many listed tools are not offered. |
-| `tools` | `list` | The first 20 of them, in listing order. |
-| `tools[].tool` | `str` | The tool name the server listed; empty when none. |
-| `tools[].reason` | `str` | Why the tool is not offered. |
+Shared fields: `server`.
+
+- `count` (`int`): How many listed tools are not offered.
+- `tools` (`list`): The first 20 of them, in listing order.
+- `tools[].tool` (`str`): The tool name the server listed; empty when none.
+- `tools[].reason` (`str`): Why the tool is not offered.
 
 ### media.refused
 
