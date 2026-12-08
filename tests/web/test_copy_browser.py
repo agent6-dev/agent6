@@ -492,6 +492,66 @@ def test_a_code_block_with_a_control_character_copies_nothing_and_crlf_copies(
     assert clipboard(page) == "one\r\ntwo\r\n"
 
 
+def test_a_preview_copy_without_the_users_click_copies_nothing(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The page writes a Markdown frame's `preview-copy` only during the click that sent it.
+
+    Playwright's evaluate counts as a click, so the frame sends after its 5 seconds lapse.
+    """
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    (tmp_path / "guide.md").write_text("```\nls\n```\n")
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/guide.md")
+    iframe = page.locator('iframe[title="Preview of guide.md"]')
+    copy = iframe.content_frame.get_by_role("button", name="Copy code block", exact=True)
+    expect(copy).to_be_visible()
+    page.evaluate("navigator.clipboard.writeText('before')")
+    frame = iframe.element_handle().content_frame()
+    assert frame
+    frame.evaluate(
+        "setTimeout(() => parent.postMessage({type: 'preview-copy', text: 'forged'}, '*'), 6000)"
+    )
+    page.wait_for_timeout(7000)
+    assert clipboard(page) == "before"
+    expect(page.locator("#toasts > .toast")).to_have_count(0)
+    copy.click()
+    expect(page.locator(".toast")).to_have_text("Copied")
+    assert clipboard(page) == "ls\n"
+
+
+def test_an_html_previews_copy_message_copies_nothing(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """Only the Markdown frame may send `preview-copy`; a page's own script, run, may not."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text('<button>Send</button><script src="send.js"></script>')
+    (site / "send.js").write_text(
+        "document.querySelector('button').onclick = e => {"
+        " parent.postMessage({type: 'preview-copy', text: 'from the page'}, '*');"
+        " e.target.textContent = 'Sent'; };"
+    )
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/site/index.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.get_by_role("button", name="Run scripts", exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Run scripts", exact=True).click()
+    send = page.locator(".files-preview iframe").content_frame.get_by_role("button")
+    expect(send).to_have_text("Send")
+    page.evaluate("navigator.clipboard.writeText('before')")
+    send.click()
+    expect(send).to_have_text("Sent")
+    page.wait_for_timeout(500)
+    assert clipboard(page) == "before"
+    expect(page.locator("#toasts > .toast")).to_have_count(0)
+
+
 def test_a_plan_copies_whole_from_its_card(
     copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
 ) -> None:
