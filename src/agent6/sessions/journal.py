@@ -266,13 +266,15 @@ class CheckpointCommitted(Event):
 
 
 class CheckpointFailed(Event):
-    """The checkpoint commit failed."""
+    """The checkpoint commit, or the worktree read it needs, failed."""
 
     TYPE: ClassVar[str] = "checkpoint.failed"
     turn: int = pydantic.Field(description="The execution's turn number.")
     error: str = pydantic.Field(description="The failure diagnostic.")
     worktree_status: str = pydantic.Field(description="Git status when the commit failed.")
-    commit_subject: str = pydantic.Field(description="The attempted commit subject.")
+    commit_subject: str = pydantic.Field(
+        description="The attempted commit subject; empty when the worktree read failed."
+    )
 
 
 class CheckpointLeftOut(Event):

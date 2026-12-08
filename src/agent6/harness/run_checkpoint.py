@@ -130,22 +130,30 @@ class Checkpoints:
         self.emit(diff_event(self.chain.root, sha))
         return sha
 
-    def report_failure(self, exc: errors.GitError | OSError, subject: str, *, turn: int) -> None:
-        """Log and emit a commit that failed, with a worktree status snapshot.
+    def report_failure(
+        self,
+        exc: errors.GitError | OSError,
+        subject: str,
+        *,
+        turn: int,
+        label: str = "auto-commit",
+    ) -> None:
+        """Log and emit a checkpoint that failed, with a worktree status snapshot.
 
         A "nothing to commit" variant is benign and stays silent: the phrase arrives
         in either half of the detail string, "no changes added" covers only-ignored
         changes, and "working tree clean" a green verify without a file mutation.
 
         Args:
-            exc: The fault the commit raised.
-            subject: The subject the commit was to carry.
+            exc: The fault the commit, or the read before it, raised.
+            subject: The subject the commit was to carry; "" when none was drafted.
             turn: The loop turn the event carries.
+            label: The log line's label: the step that failed.
         """
         msg = str(exc).lower()
         if "nothing to commit" in msg or "no changes added" in msg or "working tree clean" in msg:
             return
-        self.log(f"  auto-commit failed: {exc}")
+        self.log(f"  {label} failed: {exc}")
         worktree_status = ""
         try:
             st = git_read.status(self.chain.root, exclude=self.chain.excluded)

@@ -255,24 +255,33 @@ def test_a_read_of_head_alone_does_not_need_the_worktree(tmp_path: pathlib.Path)
     assert (summary.head_sha, summary.branch) == (head, branch)
 
 
-def _chain(tmp_path: pathlib.Path) -> run_chain.RunChain:
+def _chain(tmp_path: pathlib.Path, *, per_turn: bool = True) -> run_chain.RunChain:
     """Return a run's chain over a worktree git cannot read; a command, not an edit, changed it."""
     root = _rigged(tmp_path / "r")
     head = _git(root, "rev-parse", "HEAD").strip()
-    return run_chain.RunChain(root, ref="refs/agent6/s/head", fallback_parent=head)
+    return run_chain.RunChain(
+        root, ref="refs/agent6/s/head", fallback_parent=head, per_turn=per_turn
+    )
 
 
+@pytest.mark.parametrize("per_turn", [True, False], ids=["commit_per_turn", "no_commit_per_turn"])
 def test_a_turn_over_an_unreadable_worktree_reports_why_it_did_not_commit(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, per_turn: bool
 ) -> None:
-    """The turn read the fault as an unchanged tree and skipped its checkpoint without a word."""
+    """The turn read the fault as an unchanged tree and skipped its checkpoint without a word.
+
+    Read as an edit instead, it armed the settled nudge for a run that never edited, and
+    under `git.commit_per_turn = false` nothing said why.
+    """
     logged: list[str] = []
+    events = mock.MagicMock()
     harness = loop.Harness(
-        chain=_chain(tmp_path),
+        chain=_chain(tmp_path, per_turn=per_turn),
         config=config_model.Config(),
         provider=mock.MagicMock(),
         dispatcher=mock.MagicMock(last_verification=None, verify_withheld=False, execution_id="e"),
         logger=logged.append,
+        events=events,
         mode="run",
     )
     resp = provider_types.ProviderResponse(
@@ -287,12 +296,13 @@ def test_a_turn_over_an_unreadable_worktree_reports_why_it_did_not_commit(
     turn = loop_state.TurnState(
         number=1, resp=resp, assistant=loop_conversation.AssistantMessage((), ())
     )
-    harness._turn_auto_commit_and_metric(
-        loop_state.LoopState(original_task="t", tool_calls=0), turn
-    )
-    assert any(
-        "auto-commit failed" in line and "filter 'x' is marked required" in line for line in logged
-    )
+    state = loop_state.LoopState(original_task="t", tool_calls=0)
+    harness._turn_auto_commit_and_metric(state, turn)
+    (said,) = [line for line in logged if "filter 'x' is marked required" in line]
+    assert said.startswith("[agent6]   worktree read failed: ")
+    (failed,) = [c.args[0] for c in events.emit.call_args_list]
+    assert type(failed).__name__ == "CheckpointFailed" and "marked required" in failed.error
+    assert state.settled.gateless_ever_edited is False
 
 
 def test_children_are_not_cut_from_a_worktree_git_cannot_read(tmp_path: pathlib.Path) -> None:

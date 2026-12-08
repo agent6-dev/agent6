@@ -237,12 +237,12 @@ Shared fields: `turn`, `sha`, `task_id` (optional).
 
 ### checkpoint.failed
 
-The checkpoint commit failed.
+The checkpoint commit, or the worktree read it needs, failed.
 
 Shared fields: `turn`, `error`.
 
 - `worktree_status` (`str`): Git status when the commit failed.
-- `commit_subject` (`str`): The attempted commit subject.
+- `commit_subject` (`str`): The attempted commit subject; empty when the worktree read failed.
 
 ### checkpoint.left_out
 

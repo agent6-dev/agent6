@@ -1295,8 +1295,8 @@ class Harness:
         """Commit the turn's work, then take the automatic metric sample.
 
         A step the gate judged green commits as verified; any other step that changed the
-        tree commits as a checkpoint. Plan mode never commits; a failed commit logs and
-        the execution goes on.
+        tree commits as a checkpoint. Plan mode never commits; a failed read or commit logs
+        and the execution goes on.
 
         Args:
             state: The execution's state.
@@ -1309,17 +1309,20 @@ class Harness:
         # A green verify with no edit after it makes a verified step; any other editing turn
         # makes a checkpoint, whatever the gate policy, so every turn stays a point to cut at.
         verified_commit = turn.verify_just_passed and not turn.edit_since_verify_pass
+        unread: errors.GitError | OSError | None = None
         try:
             unjudged_changed = not verified_commit and (turn.edited or self.chain.is_dirty())
-        except (errors.GitError, OSError):
-            # A tree git cannot read goes to the commit, which logs why it failed.
-            unjudged_changed = True
-        if self.mode != "run" or not (verified_commit or unjudged_changed):
+        except (errors.GitError, OSError) as exc:
+            # No edit is known: the next turn's read asks for the checkpoint again.
+            unjudged_changed, unread = False, exc
+        if self.mode != "run" or not (verified_commit or unjudged_changed or unread is not None):
             return None
+        if unread is not None:
+            self.checkpoints.report_failure(unread, "", turn=turn.number, label="worktree read")
         if unjudged_changed:
             # The settled nudge needs this where no green verify fires per step.
             state.settled.gateless_ever_edited = True
-        if not self.chain.per_turn:
+        if unread is not None or not self.chain.per_turn:
             # `commit_per_turn` governs the commit only; the metric block is promised regardless.
             return self._sample_metric(state, turn, sha="")
         fallback = "checkpoint" if unjudged_changed else "verify passed"
