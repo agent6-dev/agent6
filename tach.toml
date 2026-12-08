@@ -650,16 +650,11 @@ path = "agent6.sandbox.landlock"
 depends_on = []
 
 [[modules]]
-# The host list's entries and their match: a leaf, so the config model reads it alone.
-path = "agent6.sandbox.hosts"
-depends_on = []
-
-[[modules]]
 path = "agent6.tools"
 # The in-process handlers use graph intents, workspace grants and session records.
 # Dispatch and jailed command execution have separate entries below.
 # agent6 (root): the MCP handshake sends the canonical __version__.
-depends_on = ["agent6", "agent6.child_env", "agent6.config.model", "agent6.context.skills", "agent6.evidence", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.kinds", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.detect", "agent6.sandbox.hosts", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy"]
+depends_on = ["agent6", "agent6.child_env", "agent6.config.model", "agent6.context.skills", "agent6.evidence", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.kinds", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy"]
 
 [[modules]]
 path = "agent6.terminal"
@@ -767,8 +762,8 @@ depends_on = ["agent6.config.validation"]
 # The [sandbox] and [mcp] models; paths for the private-dir grant refusals.
 path = "agent6.config.sandbox_config"
 # surface_config: is_loopback_host, shared with the web bind gate.
-# sandbox.hosts: one rule for what a host-list entry is and how it matches.
-depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.paths", "agent6.sandbox.hosts"]
+# net_safety: one rule for what a host-list entry is and how it matches.
+depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.net_safety", "agent6.paths"]
 
 [[modules]]
 # The [git] model: worktree policy, chain commits, merge and message styles.
@@ -821,7 +816,8 @@ path = "agent6.path_safety"
 depends_on = ["agent6.paths"]
 
 [[modules]]
-# The public-address rule for a host the model chose: a leaf, free of the sandbox stack.
+# Which hosts and addresses agent6 may reach: the host list and the public-address rule.
+# A leaf, so the config model reads it without the sandbox stack.
 path = "agent6.net_safety"
 depends_on = []
 

@@ -24,7 +24,6 @@ from urllib import parse
 import httpx2
 
 from agent6 import net_safety
-from agent6.sandbox import hosts
 from agent6.tools import http_body, results, schema, tool_errors
 
 if TYPE_CHECKING:
@@ -218,7 +217,7 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
         raise tool_errors.ToolError(str(exc)) from exc
     # The list is the standing approval; a GET can carry data out, so an unnamed host is the
     # operator's call. Nothing has resolved yet: the DNS query itself carries the name out.
-    if not hosts.is_listed(
+    if not net_safety.is_listed(
         checked.host, ctx.config.sandbox.fetch_approved_hosts
     ) and not ctx.approve(f"Allow fetch: {checked.prompt()}"):
         raise tool_errors.ToolDeniedError(

@@ -14,9 +14,8 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import paths
+from agent6 import net_safety, paths
 from agent6.config import surface_config, validation
-from agent6.sandbox import hosts
 
 
 class SandboxConfig(pydantic.BaseModel):
@@ -113,7 +112,7 @@ class SandboxConfig(pydantic.BaseModel):
             ValueError: An entry is not `*`, a host name, or a dot and a host name.
         """
         for entry in v:
-            if not hosts.is_entry(entry):
+            if not net_safety.is_entry(entry):
                 raise ValueError(
                     f"{entry!r} is not a host: an entry is '*', a host name such as 'pypi.org',"
                     " or a dot and a host name such as '.pypi.org' for the domain and its"
