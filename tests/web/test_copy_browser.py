@@ -376,7 +376,8 @@ def test_a_command_with_a_control_character_copies_nothing_and_says_why(
     ]
     session_logs.write_run(tmp_path, "commands", rows)
     page.goto(f"http://127.0.0.1:{port}/#/session/commands")
-    held, multi_line = page.locator(".card-tools .call").all()
+    calls = page.locator(".card-tools .call")
+    held, multi_line = calls.nth(0), calls.nth(1)
     page.evaluate("navigator.clipboard.writeText('before')")
     held.get_by_role("button", name="Copy command line", exact=True).click()
     refusal = "Could not copy: the text holds a control character"
@@ -404,9 +405,9 @@ def test_a_new_copied_replaces_the_one_before_it(
     ]
     session_logs.write_run(tmp_path, "commands", rows)
     page.goto(f"http://127.0.0.1:{port}/#/session/commands")
+    calls = page.locator(".card-tools .call")
     held, plain = (
-        c.get_by_role("button", name="Copy command line", exact=True)
-        for c in page.locator(".card-tools .call").all()
+        calls.nth(i).get_by_role("button", name="Copy command line", exact=True) for i in range(2)
     )
     toasts = page.locator("#toasts > .toast")
     for _ in range(3):
