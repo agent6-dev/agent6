@@ -10,6 +10,7 @@ with `git lfs install --local` does this, and so can a model that can write `.gi
 
 from __future__ import annotations
 
+import json
 import pathlib
 import subprocess
 from collections.abc import Iterator
@@ -103,6 +104,44 @@ def test_a_failing_filter_agent6_did_not_blank_gets_no_note(
         git_history.worktree_files(root, "HEAD")
     assert "clean filter 'y' failed" in str(caught.value)
     assert "marked required" not in str(caught.value)
+
+
+_ESCAPING_NAME = "x\x1b]0;owned\x07\x1b[31m"
+
+
+def test_a_filter_name_reaches_the_refusal_escaped(tmp_path: pathlib.Path) -> None:
+    """The repository's filter name put its terminal escapes into the restore's refusal.
+
+    git prints `?` for a control character in its own message, so only a name agent6 reads
+    from git's output, as the precheck does from `check-attr -z`, carries the escapes.
+    """
+    root = tmp_path / "r"
+    root.mkdir()
+    _git(root, "init", "-q")
+    (root / ".gitattributes").write_text(f"*.txt filter={_ESCAPING_NAME}\n", encoding="utf-8")
+    (root / "f.txt").write_text("a\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    with (root / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write(f'[filter "{_ESCAPING_NAME}"]\n\tclean = cat\n\trequired = true\n')
+    (root / "f.txt").write_text("longer\n", encoding="utf-8")
+    with pytest.raises(errors.GitError) as caught:
+        git_ops.restore_worktree_file(root, "f.txt")
+    said = caught.value.safe_message
+    assert all(line.isprintable() for line in said.splitlines()), said
+    assert f"filter '{json.dumps(_ESCAPING_NAME)}' is marked required" in said
+
+
+@pytest.mark.parametrize("name", [_ESCAPING_NAME, "f" * 4000], ids=["escape", "long"])
+def test_a_filter_name_the_note_had_to_change_gets_no_command(name: str) -> None:
+    """A name escaped or cut for display names no section, so no command is printed."""
+    blank = (f"--config-env=filter.{name}.clean={git_policy.BLANK_ENV}",)
+    note = git_policy.required_filter_note(blank, name)
+    assert note.isprintable()
+    assert name not in note
+    assert len(note) < 600
+    assert note.endswith("in your global git config and remove it from the repository's config.")
+    assert "--remove-section" not in note
 
 
 def test_each_remedy_the_note_names_lets_the_read_run(

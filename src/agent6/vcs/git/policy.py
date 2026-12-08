@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Generator, Sequence
 from typing import Literal
 
-from agent6 import child_env, errors
+from agent6 import child_env, errors, terminal
 
 
 def git() -> str:
@@ -251,14 +251,20 @@ def required_filter_note(argv: Sequence[str], name: str) -> str:
     """
     if f"--config-env=filter.{name}.clean={BLANK_ENV}" not in argv:
         return ""
-    section = shlex.quote(f"filter.{name}")
+    # The repository chose the name: one line, its escapes shown, at most a preview long.
+    shown = terminal.line_preview(terminal.printable_name(name))
+    # A name changed for display names no section, so it gets no command.
+    remove = (
+        f"repository's: git config --remove-section {shlex.quote(f'filter.{name}')}"
+        if shown == name
+        else "repository's config."
+    )
     return (
-        f"filter '{name}' is marked required, and agent6 runs no filter command a"
+        f"filter '{shown}' is marked required, and agent6 runs no filter command a"
         " repository's own git config defines (git.run_repo_drivers = false). Trust"
         " this repository's drivers with `agent6 config set --repo"
-        f" git.run_repo_drivers true`, or define filter '{name}' in your global git"
-        f" config and remove it from the repository's: git config --remove-section"
-        f" {section}"
+        f" git.run_repo_drivers true`, or define filter '{shown}' in your global git"
+        f" config and remove it from the {remove}"
     )
 
 
