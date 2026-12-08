@@ -324,6 +324,13 @@ def test_a_tool_state_without_an_output_loads(tmp_path: pathlib.Path) -> None:
     assert isinstance(record, schema.ToolState) and record.output is None
 
 
+def test_an_agent_output_owned_by_code_reads_an_agent(tmp_path: pathlib.Path) -> None:
+    """The refusal read "a `agent` state"."""
+    body = VALID_MACHINE.replace('output = "verdict"', 'output = "cursor"')
+    problems = _problems(tmp_path, body)
+    assert any("an `agent` state may only write `[vars.agent]` variables" in p for p in problems)
+
+
 def test_output_cannot_be_an_operator_var(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace('output = "pending"', 'output = "poll_secs"')
     problems = _problems(tmp_path, body)

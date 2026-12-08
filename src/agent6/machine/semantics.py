@@ -453,7 +453,7 @@ def _check_value(
         return _check_scalar(value, t.name, label)
     if isinstance(t, schema.ListT):
         if not isinstance(value, list):
-            return [f"{label}: expected list, got {_py_type(value)}"]
+            return [f"{label}: expected list, got {_json_type(value)}"]
         problems: list[str] = []
         for index, element in enumerate(value):
             problems.extend(_check_scalar(element, t.elem, f"{label}[{index}]"))
@@ -461,7 +461,7 @@ def _check_value(
     if isinstance(t, schema.JsonT):
         return _check_json(value, label)
     if not isinstance(value, dict):
-        return [f"{label}: expected object for record {t.name!r}, got {_py_type(value)}"]
+        return [f"{label}: expected object for record {t.name!r}, got {_json_type(value)}"]
     problems = []
     fields = schemas.get(t.name, {})
     for key, sub in value.items():
@@ -508,7 +508,7 @@ def _check_scalar(value: Any, name: str, label: str) -> list[str]:
     else:  # str
         ok = isinstance(value, str)
     if not ok:
-        return [f"{label}: expected {name}, got {_py_type(value)}"]
+        return [f"{label}: expected {name}, got {_json_type(value)}"]
     return []
 
 
@@ -525,15 +525,25 @@ def _check_json(value: Any, label: str) -> list[str]:
         problems = []
         for key, sub in value.items():
             if not isinstance(key, str):
-                problems.append(f"{label}: json object keys must be strings, got {_py_type(key)}")
+                problems.append(f"{label}: json object keys must be strings, got {_json_type(key)}")
             problems.extend(_check_json(sub, f"{label}.{key}"))
         return problems
-    return [f"{label}: value is not JSON-serializable ({_py_type(value)})"]
+    return [f"{label}: value is not JSON-serializable ({_json_type(value)})"]
 
 
-def _py_type(value: Any) -> str:
-    """Return the value's type name, for a problem line."""
-    return type(value).__name__
+_JSON_TYPES: tuple[tuple[type, str], ...] = ((str, "string"), (list, "array"), (dict, "object"))
+
+
+def _json_type(value: Any) -> str:
+    """Return how a problem line names a value: its JSON type, a number or boolean as written."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (int, float)):
+        return f"number {value!r}"
+    named = (name for kind, name in _JSON_TYPES if isinstance(value, kind))
+    return next(named, type(value).__name__)  # a TOML date or time, which JSON lacks
 
 
 def validate_record_payload(
@@ -599,7 +609,7 @@ def _check_record_strict(
     if fields is None:
         return [f"{label}: unknown schema {schema_name!r}"]
     if not isinstance(value, dict):
-        return [f"{label}: expected object for record {schema_name!r}, got {_py_type(value)}"]
+        return [f"{label}: expected object for record {schema_name!r}, got {_json_type(value)}"]
     problems: list[str] = []
     for fname, field in fields.items():
         if fname not in value:
@@ -798,7 +808,8 @@ def _validate_output(name: str, kind: str, output: str, env: _Env) -> list[str]:
         ]
     if actual != owner:
         return [
-            f"state {name!r}: a `{kind}` state may only write `[vars.{owner}]` variables,"
+            f"state {name!r}: {'an' if kind == 'agent' else 'a'} `{kind}` state may only write"
+            f" `[vars.{owner}]` variables,"
             f" but {output!r} is owned by `[vars.{actual}]`"
         ]
     declared = env.var_types.get(output)

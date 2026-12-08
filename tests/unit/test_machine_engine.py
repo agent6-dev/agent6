@@ -519,6 +519,32 @@ def test_a_tool_output_that_does_not_fit_its_variable_halts(
 
 
 @pytest.mark.parametrize(
+    ("type_", "default", "stdout", "problem"),
+    [
+        ("int", "0", "null", "tool stdout: expected int, got null"),
+        ("int", "0", "1.0", "tool stdout: expected int, got number 1.0"),
+        ("int", "0", "true", "tool stdout: expected int, got true"),
+        ("str", '""', "3", "tool stdout: expected str, got number 3"),
+        ("list[str]", "[]", '{"a": 1}', "tool stdout: expected list, got object"),
+        ("r", "{}", '["a"]', "tool stdout: expected object for record 'r', got array"),
+        ("r", "{}", '{"a": "1"}', "tool stdout.a: expected int, got string"),
+        ("json", "{}", "\ufeff{}", "Unexpected byte order mark (U+FEFF)"),
+    ],
+    ids=["null", "float-for-int", "bool-for-int", "int-for-str", "object", "array", "str", "bom"],
+)
+def test_a_tool_output_problem_names_json_types(
+    tmp_path: pathlib.Path, type_: str, default: str, stdout: str, problem: str
+) -> None:
+    """Problems named Python types (`NoneType`, `dict`) and a BOM advised `utf-8-sig`."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type=type_, default=default))
+    spec = semantics.load_machine(f)
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "failed"
+    assert problem in result.reason, result.reason
+    assert "utf-8-sig" not in result.reason
+
+
+@pytest.mark.parametrize(
     ("stdout", "why"),
     [
         ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),

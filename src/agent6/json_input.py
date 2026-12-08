@@ -71,6 +71,8 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
         JSONDecodeError: The text is not JSON, as `json.loads` raises it.
         JSONLimitError: The text nests too deeply or holds an integer too long for Python.
     """
+    if isinstance(text, str) and text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
+        raise json.JSONDecodeError("Unexpected byte order mark (U+FEFF)", text, 0)
     try:
         return json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
     except RecursionError as exc:
