@@ -47,7 +47,6 @@ _MISSING: dict[str, tuple[str, ...]] = {
         "selection",
         "comparison_diff",
     ),
-    "agent6.vcs.review_submodules": ("dirty_paths",),
 }
 
 
