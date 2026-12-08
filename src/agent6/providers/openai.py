@@ -587,7 +587,7 @@ class OpenAIProvider:
             """Record what the turn cost so far, through the one owner of the usage mapping.
 
             Args:
-                answered: The stream finished its answer.
+                answered: The model finished its answer.
 
             Returns:
                 The parsed usage; None when the stream reported none.
@@ -623,7 +623,7 @@ class OpenAIProvider:
             except BaseException as exc:
                 # A usage shape the parser refuses must not replace the reason the stream ended.
                 with contextlib.suppress(provider_types.ProviderError):
-                    billed_usage = _record_billed()
+                    billed_usage = _record_billed(answered=bool(finish_reason))
                     if isinstance(exc, provider_types.ProviderError):
                         exc.usage = billed_usage
                 raise
@@ -668,6 +668,7 @@ class OpenAIProvider:
             }
             if self.budget is not None and not done_seen and not usage:
                 # The usage chunk follows finish_reason, so a stream stopped between them was cut.
+                _record_billed(answered=True)
                 call.record(
                     status=0,
                     response="stream cut before its usage trailer (truncated)",

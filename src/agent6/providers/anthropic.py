@@ -937,7 +937,7 @@ class AnthropicProvider:
             """Record what the turn cost so far.
 
             Args:
-                answered: The stream finished its answer.
+                answered: The model finished its answer.
 
             Returns:
                 The observed usage; None when the stream reported none.
@@ -979,14 +979,14 @@ class AnthropicProvider:
                 call.run(consume)
             except BaseException as exc:
                 # Input usage arrives in `message_start`, so a turn ended early was billed.
-                billed_usage = _record_billed()
+                billed_usage = _record_billed(answered=bool(stop_reason))
                 if isinstance(exc, provider_types.ProviderError):
                     exc.usage = billed_usage
                 raise
 
             # A truncated turn returned as finished would read as the model going quiet.
             if not saw_message_stop:
-                billed_usage = _record_billed()
+                billed_usage = _record_billed(answered=bool(stop_reason))
                 call.record(status=0, response="stream ended without message_stop (truncated)")
                 raise provider_types.ProviderError(
                     f"Anthropic SSE stream from {url} ended prematurely "

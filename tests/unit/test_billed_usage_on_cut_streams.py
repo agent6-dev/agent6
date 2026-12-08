@@ -342,6 +342,59 @@ def test_a_stream_that_reported_nothing_records_nothing() -> None:
     assert snap.per_model == {}
 
 
+_OPENAI_FINISHED = [
+    "data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": "hello"}}]}),
+    "",
+    "data: " + json.dumps({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+    "",
+]
+_ANTHROPIC_FINISHED = [
+    *_sse("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
+    *_sse("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": "hi"}}),
+    *_sse("content_block_stop", {"index": 0}),
+    *_sse("message_delta", {"delta": {"stop_reason": "end_turn"}}),
+]
+
+
+@pytest.mark.parametrize("ending", ["eof", "dropped"])
+@pytest.mark.parametrize("api_format", ["openai", "anthropic"])
+def test_a_stream_cut_after_the_model_finished_counts_one_call_of_unknown_cost(
+    api_format: str, ending: str
+) -> None:
+    """A stream cut after the model finished, before any usage, was billed but booked nothing.
+
+    The session's spend then read `$0` for an answer the provider charged for.
+    """
+    lines = _OPENAI_FINISHED if api_format == "openai" else _ANTHROPIC_FINISHED
+    served = (
+        FakeStreamResponse(status_code=200, lines=lines)
+        if ending == "eof"
+        else _cut([*lines, "data: {}", ""], at=len(lines))
+    )
+    budget = agent6_budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
+    provider = (
+        openai.OpenAIProvider(
+            api_key="k", model="gpt-4o", budget=budget, provider_name="testprovider"
+        )
+        if api_format == "openai"
+        else anthropic.AnthropicProvider(
+            api_key="k", model="claude-sonnet-4-5", budget=budget, provider_name="testprovider"
+        )
+    )
+    with (
+        mock.patch("agent6.providers.stream_lifecycle.http_stream", return_value=served),
+        pytest.raises(provider_types.ProviderError),
+    ):
+        provider.call(
+            system="s",
+            messages=[{"role": "user", "content": "hi"}],
+            text_delta_callback=lambda _s: None,
+        )
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
+
+
 def _pricing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     price_env.write({"claude-sonnet-4-5": [3.0, 15.0], "gpt-4o": [3.0, 15.0]})
