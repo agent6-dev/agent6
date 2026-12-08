@@ -173,7 +173,8 @@ def print_ranked_candidates(
     """Print the ranked table, the total spend and the judge's rationale.
 
     Each line carries the candidate's status label and cost cell as the listings spell
-    them. Prints nothing when the ranking is empty.
+    them, or `$?` when the candidate's spend is unknown. Prints nothing when the ranking is
+    empty.
 
     Args:
         candidates: The ranked candidates.
@@ -192,9 +193,12 @@ def print_ranked_candidates(
         rid: format.status_label(rows[rid].status, rows[rid].detail) for rid in outcome.ranking
     }
     width = max(len(label) for label in labels.values())
+    unknown = {c.session_id for c in candidates if c.cost is None}
     reporter.out("ranked candidates (best first):")
     for rnk, rid in enumerate(outcome.ranking, start=1):
-        cost = rows[rid].usage_cell
+        cost = (
+            agent6_budget.format_usd(0.0, partial=True) if rid in unknown else rows[rid].usage_cell
+        )
         into = (merged_into or {}).get(rid, "")
         if into:
             merge_note = f"merged into {into}"

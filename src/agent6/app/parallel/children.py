@@ -697,7 +697,9 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
 
     Returns:
         The inclusive cap reading, account balances and per-provider plan readings.
-        Incomplete or unreadable descendant records leave the child unsettled (None).
+        Incomplete or unreadable descendant records leave the child unsettled (None), and so
+        does a journal that is missing or unreadable, or whose model calls left no spend
+        reading: what it spent is unknown. A child that made no model call spent nothing.
     """
     try:
         records = child_dispatch.read_records(session_dir)
@@ -718,27 +720,37 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
     ):
         return None
     readings: list[tuple[int, str, agent6_budget.PlanUsage]] = []
-    for directory in (session_dir, *lineage.descendants_of(session_dir)):
-        for raw in tail.tail_events(directory / sessions_layout.LOGS_NAME, follow=False):
-            if raw.get("type") != "budget.update":
-                continue
-            event = events.parse_event(raw)
-            if not isinstance(event, journal.BudgetUpdate) or event.account is None:
-                continue
-            account = event.account
-            provider = account.provider or _child_provider(directory)
-            if not provider or not account.windows:
-                continue
-            # Balance readings have their own account and observation time.
-            at = account.observed_ns or int((events.event_epoch(raw.get("ts")) or 0.0) * 1e9)
-            plan = agent6_budget.PlanUsage(
-                windows=tuple(
-                    agent6_budget.PlanWindow(w.name, w.used_percent, w.window_minutes, w.resets_at)
-                    for w in account.windows
-                ),
-                observed_ns=at,
-            )
-            readings.append((at, provider, plan))
+    called = False
+    try:
+        for directory in (session_dir, *lineage.descendants_of(session_dir)):
+            for raw in tail.tail_events(directory / sessions_layout.LOGS_NAME, follow=False):
+                kind = raw.get("type")
+                called = called or (directory == session_dir and kind == "model.call")
+                if kind != "budget.update":
+                    continue
+                event = events.parse_event(raw)
+                if not isinstance(event, journal.BudgetUpdate) or event.account is None:
+                    continue
+                account = event.account
+                provider = account.provider or _child_provider(directory)
+                if not provider or not account.windows:
+                    continue
+                # Balance readings have their own account and observation time.
+                at = account.observed_ns or int((events.event_epoch(raw.get("ts")) or 0.0) * 1e9)
+                plan = agent6_budget.PlanUsage(
+                    windows=tuple(
+                        agent6_budget.PlanWindow(
+                            w.name, w.used_percent, w.window_minutes, w.resets_at
+                        )
+                        for w in account.windows
+                    ),
+                    observed_ns=at,
+                )
+                readings.append((at, provider, plan))
+    except OSError:
+        return None
+    if not (session_dir / sessions_layout.LOGS_NAME).is_file() or (called and not scan.budget_seen):
+        return None
     return agent6_budget.UsageSettlement(
         usd=scan.budget.session.usd,
         usd_observed_credits=scan.budget.session.usd_observed_credits,

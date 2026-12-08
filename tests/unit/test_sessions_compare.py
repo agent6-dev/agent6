@@ -1217,6 +1217,33 @@ def test_a_diff_git_cannot_read_reaches_the_judge_as_unread_not_as_no_change(
     assert "DIFF: could not be read: git diff failed (exit 128)" in opening
 
 
+def test_a_run_whose_journal_has_no_spend_reading_ranks_as_unknown(
+    repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run whose model call left no spend reading ranked and printed as a run that spent $0."""
+    base = _init_repo(repo)
+    resolved = []
+    for sid in ("run-AAAA11", "run-BBBB22"):
+        _setup_run(repo, sid, base_sha=base, commits=[(f"{sid}.txt", "x\n", "add")])
+        layout = sessions_layout.SessionLayout(
+            state_dir=paths.state_dir(repo), session_id=sid, subdir="runs"
+        )
+        resolved.append((layout, sessions_manifest.read_manifest(layout.session_dir)))
+    unread = resolved[0][0].logs_path
+    call = {"type": "model.call", "actor": "agent", "model": "m", "provider": "p"}
+    rows = [r for r in unread.read_text(encoding="utf-8").splitlines() if "budget.update" not in r]
+    rows.insert(1, json.dumps({**call, "model_call_id": "c1"}))
+    unread.write_text("".join(r + "\n" for r in rows), "utf-8")
+
+    briefs, _rows, _notes = sessions_compare._screen_candidates(repo, resolved)
+
+    assert [b.cost for b in briefs] == [None, child_records.Cost(0.05)]
+    assert parallel_rank.mechanical_ranking(briefs) == ("run-BBBB22", "run-AAAA11")
+    assert entry.main(["sessions", "compare", "run-AAAA11", "run-BBBB22"]) == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if "2. run-AAAA11" in line]
+    assert "  $?  " in row
+
+
 def _stamped_group(repo: pathlib.Path) -> None:
     """Two children of one group, stamped with the verdict its auto-compare recorded."""
     base = _init_repo(repo)

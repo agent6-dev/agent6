@@ -713,6 +713,36 @@ def test_an_unknown_or_lower_bound_cost_follows_the_known_costs_and_the_judge_re
     assert "DIFF: none" not in opening
 
 
+def _journal(directory: pathlib.Path, *rows: dict[str, Any]) -> pathlib.Path:
+    directory.mkdir()
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    stop = {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
+    lines = (json.dumps(r) + "\n" for r in (start, *rows, stop))
+    (directory / sessions_layout.LOGS_NAME).write_text("".join(lines), encoding="utf-8")
+    return directory
+
+
+def test_an_attempt_whose_journal_has_no_spend_reading_ranks_as_unknown(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A journal whose model call left no spend reading settled at $0 and outranked priced work."""
+    call = {"type": "model.call", "actor": "agent", "model": "m", "provider": "p"}
+    unread = _journal(tmp_path / "unread", {**call, "model_call_id": "c1"})
+    run = _Run(repo, tmp_path / "state")
+    run.usage = {1: app_children.child_usage(unread)}
+    dispatcher = _dispatcher(repo, run, [])
+    assert dispatcher.settle(_start(dispatcher), 2)
+    ranking = _records(run)["root-p1"].ranking
+    assert ranking is not None and ranking.order == (TWO, THREE, ONE)
+
+
+def test_an_attempt_that_made_no_model_call_spent_nothing(tmp_path: pathlib.Path) -> None:
+    """A child that made no model call spent nothing; one with no journal is unknown."""
+    usage = app_children.child_usage(_journal(tmp_path / "idle"))
+    assert usage is not None and (usage.usd, usage.usd_partial) == (0.0, False)
+    assert app_children.child_usage(tmp_path / "missing") is None
+
+
 def test_the_executions_end_stops_its_judges_and_a_resume_ranks_from_what_they_left(
     repo: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
