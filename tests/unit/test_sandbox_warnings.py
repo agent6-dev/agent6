@@ -154,13 +154,14 @@ def test_a_tool_dragging_a_home_dir_into_the_jail_is_not_a_per_run_warning(
 def test_partial_auto_warns_tool_network_degrade(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`partial` with network='auto' says it degrades to the host network.
+    """`partial` with network='auto' says it degrades to the host network, and what that reaches.
 
     The secure default cannot be offline on `partial` (no netns); the degrade is never silent.
     """
     confine.warn_sandbox_gaps("partial", _env(4), _cfg("auto"), root=tmp_path)
     err = capsys.readouterr().err
     assert "WARNING" in err and "jailed commands share this host's network" in err
+    assert "including 127.0.0.1 and the cloud metadata address 169.254.169.254" in err
 
 
 @pytest.mark.parametrize("abi", [1, 2])

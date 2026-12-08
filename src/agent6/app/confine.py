@@ -159,7 +159,8 @@ def warn_sandbox_gaps(
         reporter.warn(
             "sandbox.network = 'auto' requires sandbox.isolation = 'full' to give the run its own"
             f" network, but this run resolved to {isolation!r}, so jailed commands share this"
-            " host's network. Set sandbox.network = 'session' to refuse the run instead, or"
+            " host's network, including 127.0.0.1 and the cloud metadata address"
+            " 169.254.169.254. Set sandbox.network = 'session' to refuse the run instead, or"
             " sandbox.isolation = 'full'."
         )
     if isolation == "partial" and env.landlock_abi < 3:
