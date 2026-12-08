@@ -361,6 +361,11 @@ def _parts_text(parts: Any) -> str:
     )
 
 
+def reasoning_text(item: Mapping[str, Any]) -> str:
+    """Return the reasoning an item shows: its summary, else its raw content."""
+    return _parts_text(item.get("summary")) or _parts_text(item.get("content"))
+
+
 def parse_output_items(
     items: list[Any], *, usage: Mapping[str, Any], stop_reason: str, label: str, route: str
 ) -> provider_types.ProviderResponse:
@@ -408,8 +413,7 @@ def parse_output_items(
             blocks.append(
                 {
                     "type": "thinking",
-                    "thinking": _parts_text(item.get("summary"))
-                    or _parts_text(item.get("content")),
+                    "thinking": reasoning_text(item),
                     REPLAY_KEY: {
                         "wire": "responses",
                         "route": route,

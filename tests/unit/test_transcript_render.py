@@ -255,6 +255,40 @@ def test_fold_and_render_the_responses_shape() -> None:
     assert md.count("working on it") == 1 and "-> read_file" in md
 
 
+def test_raw_only_reasoning_shows_and_its_replay_folds_once() -> None:
+    """Raw-only reasoning was missing, and its replay without the raw text repeated a call."""
+    user = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "do X"}]}
+    reasoning = {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "raw idea"}]}
+    call = {"type": "function_call", "call_id": "c1", "name": "read_file", "arguments": "{}"}
+    result = {"type": "function_call_output", "call_id": "c1", "output": "file body"}
+    done = {
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "ok"}],
+    }
+    transcripts = [
+        {
+            "seq": 1,
+            "request": {"body": {"instructions": "S", "input": [user]}},
+            "response": {"body": {"output": [reasoning, call]}},
+        },
+        {
+            "seq": 2,
+            "request": {
+                "body": {
+                    "instructions": "S",
+                    "input": [user, {"type": "reasoning", "summary": []}, call, result],
+                }
+            },
+            "response": {"body": {"output": [done]}},
+        },
+    ]
+    messages = transcript_render.fold_conversation(transcripts)
+    assert [m.role for m in messages] == ["system", "user", "assistant", "tool", "assistant"]
+    assert messages[2].thinking == "raw idea"
+    assert transcript_render.render_markdown(messages, session_id="s").count("-> read_file") == 1
+
+
 @pytest.mark.parametrize("transcripts", [_OPENAI, _ANTHROPIC], ids=["openai", "anthropic"])
 def test_fold_and_render_both_shapes(transcripts: list[dict[str, Any]]) -> None:
     messages = transcript_render.fold_conversation(transcripts)

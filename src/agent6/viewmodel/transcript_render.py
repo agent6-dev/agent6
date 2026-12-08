@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent6 import kinds
-from agent6.providers import claude_code_wire
+from agent6.providers import claude_code_wire, responses_codec
 from agent6.sessions import objects
 from agent6.viewmodel import format
 
@@ -170,12 +170,7 @@ def _responses_messages(items: list[Any], names: dict[str, str]) -> list[Message
         if current is None:
             current = Message(role="assistant")
         if kind == "reasoning":
-            summary = "\n".join(
-                str(part.get("text", ""))
-                for part in item.get("summary") or []
-                if isinstance(part, dict) and part.get("text")
-            )
-            if summary:
+            if summary := responses_codec.reasoning_text(item):
                 current.thinking = f"{current.thinking}\n{summary}".strip()
         elif kind == "message":
             text = _item_text(item)
@@ -211,6 +206,9 @@ def _same_item(a: Any, b: Any) -> bool:
         return a.get(key) == b.get(key)
     if a.get("type") == "message":
         return a.get("role") == b.get("role") and _item_text(a) == _item_text(b)
+    if a.get("type") == "reasoning":
+        # A replay sends the item without its raw reasoning.
+        return responses_codec.reasoning_input(a) == responses_codec.reasoning_input(b)
     return a == b
 
 
