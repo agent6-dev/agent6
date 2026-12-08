@@ -577,6 +577,7 @@ Rules:
 | **Field types** | `str`, `int`, `float`, `bool`, `list[<scalar>]`, another **schema name** (recursive; cycles are a load error), or `json` (opaque escape hatch; itself not dottable, [The blackboard](#variables-and-write-permissions)) |
 | **Required by default** | every field must be present in a validated payload unless `optional = true`; unknown fields are rejected. An absent optional field is absent, not null: reading it unguarded is a runtime halt, `has()` is its predicate guard, and `machine test` exercises absence (dry-run synthesizes required fields only) |
 | **`enum`** | string fields only; constrains a `str` to a fixed literal list, checked at the `finish_session`/capture boundary |
+| **Variable values** | an operator variable's `value` sets every required field, because no state writes it: a missing field is a load error. A code or agent variable's `default` may leave fields out (`default = {}`) until a state writes the variable |
 
 ### Machine config overlay (`[config]`)
 

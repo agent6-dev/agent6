@@ -590,6 +590,29 @@ def test_record_default_must_respect_field_enum(tmp_path: pathlib.Path) -> None:
     assert any("verdict" in p and ".label" in p and "not one of enum" in p for p in problems)
 
 
+def test_an_operator_record_sets_every_required_field(tmp_path: pathlib.Path) -> None:
+    """Nothing writes an operator variable, so a record value missing a field halts every read."""
+    body = VALID_MACHINE.replace(
+        'poll_secs = { type = "int", value = 300 }',
+        'poll_secs = { type = "int", value = 300 }\n'
+        'floor = { type = "classification", value = { label = "spam" } }',
+    )
+    problems = _problems(tmp_path, body)
+    assert "variable 'floor': missing required field 'confidence'" in problems, problems
+
+
+def test_an_operator_fixture_sets_every_required_field(tmp_path: pathlib.Path) -> None:
+    """A `--blackboard` operator record gets the check its declared value gets."""
+    body = VALID_MACHINE.replace(
+        'poll_secs = { type = "int", value = 300 }',
+        'poll_secs = { type = "int", value = 300 }\n'
+        'floor = { type = "classification", value = { label = "spam", confidence = 0.5 } }',
+    )
+    spec = semantics.load_machine(_write(tmp_path, body))
+    problems = semantics.fixture_problems(spec, {"floor": {"label": "urgent"}, "verdict": {}})
+    assert problems == ["fixture 'floor': missing required field 'confidence'"]
+
+
 def test_schema_cycle(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace(
         '[schemas.scan_result]\npending = "list[str]"\ncursor  = "str"',

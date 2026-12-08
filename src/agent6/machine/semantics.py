@@ -299,15 +299,36 @@ def _resolve_vars(
             value = varspec.value if owner == "operator" else varspec.default
             var_values[vname] = value
             problems.extend(
-                _check_value(
-                    value,
-                    vtype,
-                    schemas,
-                    f"variable {vname!r}",
-                    raw_schemas=spec.schemas,
-                )
+                _declared_value_problems(spec, schemas, owner, value, vtype, f"variable {vname!r}")
             )
     return var_types, var_owner, var_values, problems
+
+
+def _declared_value_problems(
+    spec: schema.MachineSpec,
+    schemas: dict[str, dict[str, schema.TypeRef]],
+    owner: str,
+    value: Any,
+    t: schema.TypeRef,
+    label: str,
+) -> list[str]:
+    """Return the problems of a variable's declared or fixture value against its type.
+
+    Args:
+        spec: The parsed machine.
+        schemas: The resolved schemas.
+        owner: The variable's owner subtable.
+        value: The value.
+        t: The variable's type.
+        label: Names the value in each problem.
+
+    Returns:
+        The problems; empty when the value fits.
+    """
+    if owner == "operator" and isinstance(t, schema.RecordT):
+        # No state writes an operator record, so every read sees this value.
+        return validate_record_payload(spec.schemas, t.name, value, where=label)
+    return _check_value(value, t, schemas, label, raw_schemas=spec.schemas)
 
 
 def fixture_problems(spec: schema.MachineSpec, fixture: dict[str, Any]) -> list[str]:
@@ -330,12 +351,13 @@ def fixture_problems(spec: schema.MachineSpec, fixture: dict[str, Any]) -> list[
             problems.append(f"blackboard fixture: {name!r} is not a declared variable")
             continue
         problems.extend(
-            _check_value(
+            _declared_value_problems(
+                spec,
+                env.schemas,
+                env.var_owner[name],
                 value,
                 env.var_types[name],
-                env.schemas,
                 f"fixture {name!r}",
-                raw_schemas=spec.schemas,
             )
         )
     return problems
@@ -462,8 +484,9 @@ def validate_record_payload(
     """Strictly validate a captured payload against a record schema.
 
     The one runtime capture gate, for an agent's `finish_session` payload (engine side and
-    the execution's in-run check) and a tool's parsed stdout: every required field present,
-    enums enforced, nested records recursed. The schemas have passed `validate_semantics`.
+    the execution's in-run check) and a tool's parsed stdout, and the load check of an
+    operator record's value: every required field present, enums enforced, nested records
+    recursed.
 
     Args:
         schemas: The machine's schema table.
