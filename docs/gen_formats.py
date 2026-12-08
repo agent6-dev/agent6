@@ -479,12 +479,17 @@ MODELS = (
 )
 
 
-def _models() -> list[type[Any]]:
-    queue = [getattr(importlib.import_module(f"agent6.{mod}"), name) for mod, name in MODELS]
-    server = importlib.import_module("agent6.ui.web.server")
-    queue.extend(
-        cls for name, cls in vars(server).items() if name.endswith("Body") and name != "_Body"
-    )
+# Data contracts' support levels name `manifest.json` durable but private; a record it nests
+# stays public when a public root reaches it too.
+PRIVATE_MODELS = (("sessions.manifest", "SessionManifest"),)
+
+
+def _roots(models: Iterable[tuple[str, str]]) -> list[type[Any]]:
+    return [getattr(importlib.import_module(f"agent6.{mod}"), name) for mod, name in models]
+
+
+def _walk(queue: list[type[Any]]) -> list[type[Any]]:
+    """Return the records and every record they nest, in walk order."""
     result: list[type[Any]] = []
     for cls in queue:
         if cls in result:
@@ -495,14 +500,28 @@ def _models() -> list[type[Any]]:
     return result
 
 
-def _model_section(cls: type[Any]) -> str:
+def _bodies() -> list[type[Any]]:
+    server = importlib.import_module("agent6.ui.web.server")
+    return [cls for name, cls in vars(server).items() if name.endswith("Body") and name != "_Body"]
+
+
+def _models() -> list[type[Any]]:
+    return _walk(_roots(MODELS) + _bodies())
+
+
+def _private_models() -> set[type[Any]]:
+    public = _roots(m for m in MODELS if m not in PRIVATE_MODELS) + _bodies()
+    return set(_walk(_roots(PRIVATE_MODELS))) - set(_walk(public))
+
+
+def _model_section(cls: type[Any], support: str) -> str:
     source = module_path(cls.__module__).relative_to(_ROOT)
     meaning = (inspect.getdoc(cls) or "").split("\n\n")[0].replace("\n", " ")
     surface = cls.__name__
     if cls.__module__ == "agent6.ui.cli.ps_cmd" and surface == "_Row":
         surface = "`agent6 ps` JSON row"
     return (
-        f"### {surface}\n\n**Support: public.** {meaning}\n\n"
+        f"### {surface}\n\n**Support: {support}.** {meaning}\n\n"
         f"Source: [`{cls.__module__}.{cls.__name__}`]({_BLOB}{source}).\n\n"
         + _table(model_fields(cls))
     )
@@ -760,8 +779,9 @@ def build_markdown() -> str:
         "Other records are nested objects used by the CLI and web serializers above.\n"
         "Properties are absent unless a serializer adds them explicitly."
     )
+    private = _private_models()
     sections.extend(
-        _model_section(cls)
+        _model_section(cls, "durable but private" if cls in private else "public")
         for cls in _models()
         if cls.__name__ not in {"SessionState", "MachineState", "TaskLabel", "LogLine"}
     )

@@ -57,6 +57,17 @@ def test_surface_headings_keep_the_producer_on_the_source_line(heading: str, pro
     )
 
 
+def test_manifest_records_read_durable_but_private() -> None:
+    """`manifest.json` and the records only it nests are not labelled public."""
+    page = _generator().build_markdown()
+
+    def support(heading: str) -> str:
+        return page.split(f"\n### {heading}\n\n**Support: ", 1)[1].split(".**", 1)[0]
+
+    assert support("SessionManifest") == support("GateStamp") == "durable but private"
+    assert support("MergeStamp") == "public"
+
+
 def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> None:
     """The transcript table follows the writer, including its call and request ids."""
     import json

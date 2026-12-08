@@ -2922,7 +2922,7 @@ Source: [`agent6.sessions.child_dispatch.DispatchRecord`](https://github.com/age
 
 ### SessionManifest
 
-**Support: public.** The typed manifest.json a session starts with and later stamps.
+**Support: durable but private.** The typed manifest.json a session starts with and later stamps.
 
 Source: [`agent6.sessions.manifest.SessionManifest`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3571,7 +3571,7 @@ Source: [`agent6.sessions.child_dispatch.ChildRecord`](https://github.com/agent6
 
 ### ModelsBrief
 
-**Support: public.** The models the run resolved.
+**Support: durable but private.** The models the run resolved.
 
 Source: [`agent6.sessions.manifest.ModelsBrief`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3585,7 +3585,7 @@ Source: [`agent6.sessions.manifest.ModelsBrief`](https://github.com/agent6-dev/a
 
 ### HarnessStamp
 
-**Support: public.** The in-loop strategy the run started with, so `resume` re-applies it.
+**Support: durable but private.** The in-loop strategy the run started with, so `resume` re-applies it.
 
 Source: [`agent6.sessions.manifest.HarnessStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3598,7 +3598,7 @@ Source: [`agent6.sessions.manifest.HarnessStamp`](https://github.com/agent6-dev/
 
 ### PolicyStamp
 
-**Support: public.** The policy the run launched under, so every surface and `agent6 exec` read one record.
+**Support: durable but private.** The policy the run launched under, so every surface and `agent6 exec` read one record.
 
 Source: [`agent6.sessions.manifest.PolicyStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3633,7 +3633,7 @@ Source: [`agent6.kinds.ExecutionTargetStamp`](https://github.com/agent6-dev/agen
 
 ### BudgetStamp
 
-**Support: public.** The caps the budget flags set; a resume without a flag runs under the recorded caps.
+**Support: durable but private.** The caps the budget flags set; a resume without a flag runs under the recorded caps.
 
 Source: [`agent6.sessions.manifest.BudgetStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3662,7 +3662,7 @@ Source: [`agent6.sessions.manifest.MergeStamp`](https://github.com/agent6-dev/ag
 
 ### IncludedRun
 
-**Support: public.** An unmerged run whose whole work this run's start tree held and its commits carry.
+**Support: durable but private.** An unmerged run whose whole work this run's start tree held and its commits carry.
 
 Source: [`agent6.sessions.manifest.IncludedRun`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3673,7 +3673,7 @@ Source: [`agent6.sessions.manifest.IncludedRun`](https://github.com/agent6-dev/a
 
 ### ParallelLineage
 
-**Support: public.** A child's place.
+**Support: durable but private.** A child's place.
 
 Source: [`agent6.sessions.manifest.ParallelLineage`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3686,7 +3686,7 @@ Source: [`agent6.sessions.manifest.ParallelLineage`](https://github.com/agent6-d
 
 ### PlacementStamp
 
-**Support: public.** A child's auto-compare placement.
+**Support: durable but private.** A child's auto-compare placement.
 
 Source: [`agent6.sessions.manifest.PlacementStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -3699,7 +3699,7 @@ Source: [`agent6.sessions.manifest.PlacementStamp`](https://github.com/agent6-de
 
 ### ComparisonStamp
 
-**Support: public.** A group's ranking and judge spend, owned by its parent.
+**Support: durable but private.** A group's ranking and judge spend, owned by its parent.
 
 Source: [`agent6.sessions.manifest.ComparisonStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -4214,7 +4214,7 @@ Source: [`agent6.sessions.child_dispatch.ContinuationRecord`](https://github.com
 
 ### ModelBrief
 
-**Support: public.** The route and effective effort of a resolved role.
+**Support: durable but private.** The route and effective effort of a resolved role.
 
 Source: [`agent6.sessions.manifest.ModelBrief`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
@@ -4227,7 +4227,7 @@ Source: [`agent6.sessions.manifest.ModelBrief`](https://github.com/agent6-dev/ag
 
 ### GateStamp
 
-**Support: public.** The pinned gate and its availability for this execution.
+**Support: durable but private.** The pinned gate and its availability for this execution.
 
 Source: [`agent6.sessions.manifest.GateStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
 
