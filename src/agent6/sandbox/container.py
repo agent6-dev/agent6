@@ -504,7 +504,7 @@ def exposures(discovery: ContainerDiscovery) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _unasked(answers: list[tuple[tuple[str, ...], ContainerRuntimeError | None]]) -> str:
+def _unasked(answers: list[tuple[tuple[str, ...], ContainerError | None]]) -> str:
     """Return each runtime's answer and the setting that picks one."""
     lines = [
         str(exc).splitlines()[0]
@@ -533,7 +533,7 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
         Unprepared facts and an exec prefix; HOME and live launcher identity remain unknown.
 
     Raises:
-        ContainerRuntimeUnavailableError: The runtime executable is absent.
+        ContainerRuntimeUnavailableError: No runtime is on PATH, or the set or lone one cannot run.
         ContainerRuntimeError: A query of the set runtime failed or exceeded its bounds; with
             none set, a runtime failed and no other matched.
         ContainerMetadataError: Runtime output or metadata is malformed or inconsistent.
@@ -559,11 +559,11 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
     runtimes = _runtimes(options.runtime)
     roots = tuple(dict.fromkeys((host_root, host_root.resolve())))
     matches: list[tuple[tuple[str, ...], str]] = []
-    answers: list[tuple[tuple[str, ...], ContainerRuntimeError | None]] = []
+    answers: list[tuple[tuple[str, ...], ContainerError | None]] = []
     for each in runtimes:
         try:
             matches.extend(_matches((each,), roots))
-        except ContainerRuntimeError as exc:
+        except (ContainerRuntimeError, ContainerRuntimeUnavailableError) as exc:
             # With another runtime to ask, an automatic choice passes over this one.
             if len(runtimes) == 1:
                 raise

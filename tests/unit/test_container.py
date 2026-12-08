@@ -232,6 +232,23 @@ def test_a_refusal_names_each_runtimes_answer_and_the_setting(workspace: pathlib
     )
 
 
+def test_automatic_discovery_passes_over_a_runtime_that_cannot_start(
+    workspace: pathlib.Path,
+) -> None:
+    """A docker wrapper whose interpreter is missing stopped discovery before Podman."""
+    docker = runtime(workspace)
+    docker.path.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
+    docker.path.chmod(0o755)
+    podman = runtime(workspace, "podman")
+    ready(podman, inspect_row(workspace))
+    found = container.discover(workspace, container.ContainerOptions())
+    assert found.runtime == (str(podman.path),)
+    (line,) = found.skipped
+    assert str(docker.path) in line
+    with pytest.raises(container.ContainerRuntimeUnavailableError):
+        container.discover(workspace, container.ContainerOptions(runtime=("docker",)))
+
+
 def test_an_explicit_engine_the_host_cannot_use_refuses(workspace: pathlib.Path) -> None:
     docker = runtime(workspace)
     docker.replies(_REFUSAL)
