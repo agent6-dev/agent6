@@ -355,7 +355,7 @@ def test_a_child_whose_clone_failed_reads_never_started_in_its_parents_journal(
         {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
     )
 
-    def no_clone(origin: pathlib.Path, worktree: pathlib.Path) -> None:
+    def no_clone(origin: pathlib.Path, worktree: pathlib.Path, *, copy_objects: bool) -> None:
         raise child_repo.ChildRepoError("git clone failed: disk full")
 
     monkeypatch.setattr(child_repo, "clone_worktree", no_clone)
