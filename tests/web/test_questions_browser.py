@@ -112,6 +112,36 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
 
+def test_an_all_empty_send_asks_before_the_agent_gets_an_empty_answer(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The Questions page's box asks first, on Cancel, as the run page's does; Skip sends it."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(
+        tmp_path, "skipping-run-AAA111", [_ask(60, "Which colour?")], live=True
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/questions")
+    send = page.locator(".qset").get_by_role("button", name="Send", exact=True)
+    question = page.get_by_role("alertdialog", name="Skip this question?")
+    send.click()
+    expect(question).to_have_accessible_description(
+        "The agent gets an empty answer. agent6 cannot take it back."
+    )
+    expect(question.get_by_role("button", name="Cancel", exact=True)).to_be_focused()
+    captures.save(page, "questions-skip-confirm")
+    page.keyboard.press("Enter")
+    expect(question).to_have_count(0)
+    assert not ipc.question_answers_written(session, "question-1")
+    send.click()
+    question.get_by_role("button", name="Skip", exact=True).click()
+    _until(page, lambda: ipc.question_answers_written(session, "question-1"), "the skip")
+    assert ipc.peek_question_answers(session, "question-1") == ("",)
+    expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
+    assert not errors
+
+
 def test_a_machines_set_is_answered_in_its_agent_state(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:
