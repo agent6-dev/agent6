@@ -90,7 +90,8 @@ def _read_only_reply(
         The reply, or None for a command that acts on a finding.
 
     Raises:
-        RpcError: A per-run command arrived in a conversation with no recorded run.
+        RpcError: A per-run command arrived in a conversation with no recorded run, or the
+            directory's config does not load.
     """
     if command not in {"/receipt", "/findings"}:
         return None
@@ -98,7 +99,8 @@ def _read_only_reply(
         raise rpc.RpcError(rpc.INVALID_PARAMS, "this conversation has no recorded run")
     saved = current.layout(sessions.state_dir_for(current.cwd))
     if command == "/receipt":
-        return receipt.render(receipt.read_receipt(saved.session_dir, current.cwd))
+        with sessions.git_under_config(current.cwd):
+            return receipt.render(receipt.read_receipt(saved.session_dir, current.cwd))
     return _findings_text(review_actions.read_review(saved.session_dir), include_resolved=args.all)
 
 

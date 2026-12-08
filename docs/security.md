@@ -872,6 +872,7 @@ Every other clone keeps the hard links.
     - a command loads it at its first git operation; a run, a resume, an ACP prompt, `agent6 web` and `agent6 mcp serve` load it at their start
     - the TUI loads it again each time its config page opens or saves
     - a web request that runs git loads it for itself, and answers 422 with the error of a config that does not load; an event stream keeps the config it opened with for the stream's life
+    - an ACP request that runs git loads its directory's config for itself
     - the web routes that poll (the hub, the file editor, a file preview) and the config page run their git under the config the server started with
 - `.git/hooks/*` run only under `git.run_repo_hooks = true` (default false); `core.hooksPath` points away, so a hook cannot fire on agent6's auto-commit.
 - Content drivers (`filter.<n>.clean` / `smudge` / `process`, `merge.<n>.driver`) are off by default (`git.run_repo_drivers`), neutralized per name

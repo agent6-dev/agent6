@@ -11,21 +11,25 @@ first prompt records under, so the id an editor keeps across a restart names the
 from __future__ import annotations
 
 import builtins
+import contextlib
 import dataclasses
 import datetime
 import pathlib
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import Any
 
 from agent6 import kinds
 from agent6.app import preflight, stop
+from agent6.app.session import setup as session_setup
+from agent6.config import layer, validation
 from agent6.sessions import id, ipc, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import model, options, prompt, rpc, updates
+from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import listing, tail
 
 # What a prompt answers; `cancelled` is the operator's act, not a failure.
@@ -106,11 +110,13 @@ class Sessions:
             and the lifecycle stays in `app`.
         state_dir_for: The state dir for a working directory.
         build_options: Builds a session's complete config option list; none by default.
+        config_paths: The `--config FILE` layers each directory's config loads with.
     """
 
     run: Callable[[Session, str], StopReason]
     state_dir_for: Callable[[pathlib.Path], pathlib.Path]
     build_options: Callable[[Session], builtins.list[dict[str, Any]]] = lambda _session: []
+    config_paths: tuple[pathlib.Path, ...] = ()
     _by_id: dict[str, Session] = dataclasses.field(default_factory=dict)
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
@@ -124,11 +130,11 @@ class Sessions:
             The reply with the new session's id, its config options and its commands.
 
         Raises:
-            RpcError: The cwd is relative or not a git repository, or the params carry
-                MCP servers or additional directories, which agent6 takes from the
-                operator's config only.
+            RpcError: The cwd is relative or not a git repository, its config does not load,
+                or the params carry MCP servers or additional directories, which agent6
+                takes from the operator's config only.
         """
-        cwd = _repository(params)
+        cwd = self._repository(params)
         _refuse_editor_extras(params)
         # The conversation's id is the run id its first prompt records under (the runner adopts
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
@@ -136,6 +142,52 @@ class Sessions:
         session = Session(acp_id=id.friendly_token(), cwd=cwd)
         self._by_id[session.acp_id] = session
         return {"sessionId": session.acp_id, **self._setup(session)}
+
+    @contextlib.contextmanager
+    def git_under_config(self, cwd: pathlib.Path) -> Generator[None]:
+        """Run this thread's git in the block under the `[git]` keys of the directory's config.
+
+        A prompt's run sets the process policy; a request keeps its own directory's.
+
+        Args:
+            cwd: The directory whose config the block's git runs under.
+
+        Yields:
+            Nothing.
+
+        Raises:
+            RpcError: The directory's config does not load; the block does not run.
+        """
+        try:
+            cfg = layer.load_effective(cwd, self.config_paths).config
+        except validation.ConfigError as exc:
+            raise rpc.RpcError(rpc.INTERNAL_ERROR, str(exc)) from exc
+        with git_policy.use(session_setup.git_ops_policy(cfg)):
+            yield
+
+    def _repository(self, params: dict[str, Any]) -> pathlib.Path:
+        """Return the request's `cwd`: an absolute path to a git repository.
+
+        Args:
+            params: The request's params.
+
+        Returns:
+            The cwd.
+
+        Raises:
+            RpcError: The cwd is relative, its config does not load, or the wall `agent6 run`
+                puts in front of a workspace refuses it.
+        """
+        raw_cwd = params.get("cwd")
+        if not isinstance(raw_cwd, str) or not pathlib.Path(raw_cwd).is_absolute():
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "cwd must be an absolute path")
+        cwd = pathlib.Path(raw_cwd)
+        # This directory becomes the jail's.
+        with self.git_under_config(cwd):
+            refusal = preflight.git_repo_refusal(cwd)
+        if refusal is not None:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
+        return cwd
 
     def _setup(self, session: Session) -> dict[str, Any]:
         """Return what a setup reply tells the editor: the config options and the commands."""
@@ -212,12 +264,13 @@ class Sessions:
             its task as `title` and its last activity as `updatedAt`; one page, no cursor.
 
         Raises:
-            RpcError: The cwd is relative, or a cursor was passed.
+            RpcError: The cwd is relative, a directory's config does not load, or a cursor
+                was passed.
         """
         if params.get("cursor") is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "the listing is one page; it takes no cursor")
         cwds = (
-            [_repository(params)]
+            [self._repository(params)]
             if params.get("cwd") is not None
             else sorted({s.cwd for s in self._by_id.values()})
         )
@@ -225,7 +278,8 @@ class Sessions:
         ranked: list[tuple[float, dict[str, Any]]] = []
         for cwd in cwds:
             state_dir = self.state_dir_for(cwd)
-            rows, _winners = listing.rows_for(cwd, buckets=(bucket,))
+            with self.git_under_config(cwd):
+                rows, _winners = listing.rows_for(cwd, buckets=(bucket,))
             for row in _flat(rows):
                 saved = sessions_layout.SessionLayout(
                     state_dir, row.summary.session_id, subdir=bucket
@@ -270,10 +324,10 @@ class Sessions:
             worker or a prompt in flight is refused.
 
         Raises:
-            RpcError: The cwd is not a repository, the id names no recorded run of it, the
-                record is a plan or an ask, the run's worker is alive, this connection has
-                it open for another directory or with a prompt in flight, or the cursor is
-                not one agent6 replays from.
+            RpcError: The cwd is not a repository or its config does not load, the id names
+                no recorded run of it, the record is a plan or an ask, the run's worker is
+                alive, this connection has it open for another directory or with a prompt in
+                flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
         session = self._open(params)
@@ -302,7 +356,7 @@ class Sessions:
         Raises:
             RpcError: The resume checks refuse the run or the editor's extras.
         """
-        cwd = _repository(params)
+        cwd = self._repository(params)
         _refuse_editor_extras(params)
         session_id = params.get("sessionId")
         if not isinstance(session_id, str) or not session_id:
@@ -495,30 +549,6 @@ class Sessions:
                 return
             # A notification has no reply: stderr is the one channel left.
             print(f"[agent6] {out.message}", file=sys.stderr)
-
-
-def _repository(params: dict[str, Any]) -> pathlib.Path:
-    """Return the request's `cwd`: an absolute path to a git repository.
-
-    Args:
-        params: The request's params.
-
-    Returns:
-        The cwd.
-
-    Raises:
-        RpcError: The cwd is relative, or the wall `agent6 run` puts in front of a
-            workspace refuses it.
-    """
-    raw_cwd = params.get("cwd")
-    if not isinstance(raw_cwd, str) or not pathlib.Path(raw_cwd).is_absolute():
-        raise rpc.RpcError(rpc.INVALID_PARAMS, "cwd must be an absolute path")
-    cwd = pathlib.Path(raw_cwd)
-    # This directory becomes the jail's.
-    refusal = preflight.git_repo_refusal(cwd)
-    if refusal is not None:
-        raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
-    return cwd
 
 
 def _replays(params: dict[str, Any]) -> bool:

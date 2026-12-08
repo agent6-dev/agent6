@@ -30,7 +30,9 @@ from agent6.tools import operator_prompts
 from agent6.ui.acp import rpc, runner, stream, updates
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as session_mod
+from agent6.vcs.git import command as git_command
 from agent6.viewmodel import tail as viewmodel_tail
+from tests import launch_env
 
 
 class _Wire:
@@ -694,6 +696,72 @@ def test_a_session_outside_a_git_repo_is_refused(tmp_path: pathlib.Path) -> None
         reply = wire.recv()
         assert "result" not in reply, "a non-repo directory became a workspace"
         assert "not a git repository" in reply["error"]["message"]
+    finally:
+        wire.close()
+
+
+def test_each_request_runs_its_git_under_its_own_directorys_git_keys(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a prompt in a repository trusting its hooks, another repository's git ran them too."""
+    calls: list[tuple[pathlib.Path, tuple[str, ...]]] = []
+    invocation = git_command.invocation
+
+    def recorded(
+        cwd: pathlib.Path, args: tuple[str, ...], *rest: Any, **kwargs: Any
+    ) -> tuple[tuple[str, ...], dict[str, str]]:
+        argv, env = invocation(cwd, args, *rest, **kwargs)
+        calls.append((pathlib.Path(cwd).resolve(), argv))
+        return argv, env
+
+    with launch_env.scripted_provider() as (url, _requests):
+        trusting, other = _repo(tmp_path / "trusting"), _repo(tmp_path / "other")
+        for root in (trusting, other):
+            seed = ["git", "-C", str(root), "commit", "--allow-empty", "-qm", "seed"]
+            subprocess.run(seed, check=True)
+        config = paths.repo_config_path(trusting)
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(
+            f'[providers.local]\nbackend="openai"\nauth_style="none"\nbase_url="{url}"\n'
+            '[models.default]\nmodel="local/m"\n[sandbox]\nisolation="none"\n'
+            '[harness.verify]\ncommand=[]\n[review]\nwhen="never"\n'
+            "[git]\nrun_repo_hooks=true\nrun_repo_drivers=true\n"
+            f'[git.worktree]\nbase_dir="{tmp_path / "clones"}"\n',
+            encoding="utf-8",
+        )
+        wire = _Wire()
+        try:
+            wire.prompt(wire.new_session(trusting), "task")
+            while (message := wire.recv(timeout=60)).get("id") != 3:
+                pass
+            assert message["result"]["stopReason"] == "end_turn"
+            monkeypatch.setattr(git_command, "invocation", recorded)
+            wire.send(id=4, method="session/new", params={"cwd": str(other)})
+            assert "result" in wire.recv()
+            wire.send(id=5, method="session/list", params={})
+            assert "result" in wire.recv()
+        finally:
+            wire.close()
+    hooks_off = {(cwd, "core.hooksPath=/dev/null" in argv) for cwd, argv in calls}
+    assert hooks_off == {(trusting.resolve(), False), (other.resolve(), True)}
+
+
+def test_a_directory_whose_config_does_not_load_is_refused_with_its_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`session/new` opened a session in a directory whose `[git]` keys could not be read."""
+    root = _repo(tmp_path / "r")
+    config = paths.repo_config_path(root)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[git]\nrun_repo_drivers = 3\n", encoding="utf-8")
+    wire = _Wire()
+    try:
+        wire.send(id=1, method="initialize", params={"clientCapabilities": {}})
+        wire.recv()
+        wire.send(id=2, method="session/new", params={"cwd": str(root)})
+        error = wire.recv()["error"]
+        assert error["code"] == rpc.INTERNAL_ERROR
+        assert "git.run_repo_drivers: Input should be a valid boolean" in error["message"]
     finally:
         wire.close()
 
@@ -1978,10 +2046,10 @@ def test_a_prompt_that_cannot_choose_its_run_says_why(
     def _broken(*_a: object, **_kw: object) -> object:
         raise validation.ConfigError("Config file cannot be read (config.toml)")
 
-    monkeypatch.setattr(paths, "state_dir", _broken)
     wire = _Wire()
     try:
         session_id = wire.new_session(_repo(tmp_path))
+        monkeypatch.setattr(paths, "state_dir", _broken)
         wire.prompt(session_id, "do the thing")
         said = wire.until("session/update")
         text = said["params"]["update"]["content"]["text"]

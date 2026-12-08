@@ -205,7 +205,10 @@ class RunBridge:
     def sessions(self) -> acp_session.Sessions:
         """Return the session table wired to this bridge."""
         return acp_session.Sessions(
-            run=self.run, state_dir_for=agent6_paths.state_dir, build_options=self.config_options
+            run=self.run,
+            state_dir_for=agent6_paths.state_dir,
+            build_options=self.config_options,
+            config_paths=self.config_paths,
         )
 
     def config_options(self, session: acp_session.Session) -> list[dict[str, Any]]:

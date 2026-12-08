@@ -156,6 +156,7 @@ A session is one conversation in one directory.
 
 - `session/new` carries an absolute `cwd`, a git repository, whose own layered config applies
   Each execution uses that directory without changing the connection process's cwd.
+  A request that runs git in a directory (`session/new`, `session/list`, `session/load`, `session/resume`, `/receipt`) runs it under that directory's [`[git]` keys](security.md#7-git), and answers `-32603` with the error of a config that does not load.
 - the first prompt starts an `agent6 run`; every later prompt resumes it with the text as its steering instruction (an execution that died before its first checkpoint leaves nothing to resume: the next prompt starts a new run, and the editor is told)
   After an undo on another surface, the next prompt follows the run's continuation.
 - under v1 a busy session refuses a prompt rather than queueing it; under v2 the prompt [steers the run](#a-prompt-during-a-run)
@@ -191,7 +192,7 @@ A session is one conversation in one directory.
 - a set is refused while a prompt runs on the session, and for an id or a value the session does not offer; the error says which
 - `config_option_update` carries the complete list when agent6 changes it: a run cached a provider's listing, or recorded another route
 - there is no `mode` option and no `modes`: an ACP session only opens runs
-- a session with no route to run offers no option: its config does not load or names no model, and no run is recorded.
+- a session with no route to run offers no option: its config names no model or broke after the session opened, and no run is recorded.
   The first prompt says why it cannot run.
 - a run another front-end detaches to the background keeps the picked model and takes the config's effort
 
