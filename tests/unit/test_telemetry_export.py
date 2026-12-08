@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import stat
+import sys
 import threading
 from typing import Any
 
@@ -151,6 +152,24 @@ def test_a_collector_reply_nested_deeply_reads_as_no_partial_success(repo: pathl
     collector = _Collector(reply=b"[" * 100_000 + b"]" * 100_000)
     report = export.export(repo, _config(logs="none", metrics="none"), post=collector.post)
     assert report.spans > 0 and report.notes == ()
+
+
+@pytest.mark.parametrize(
+    ("count", "notes"),
+    [
+        ("3", ("/v1/traces: the collector rejected 3 records",)),
+        ("9" * (sys.get_int_max_str_digits() + 1), ()),
+    ],
+    ids=["a count", "past the int digit limit"],
+)
+def test_a_rejected_count_is_read_only_as_an_int64(
+    repo: pathlib.Path, count: str, notes: tuple[str, ...]
+) -> None:
+    """A rejected count past `int`'s digit limit escaped the export as ValueError."""
+    _write_session(repo, "run-a", fold_tests._journal())
+    collector = _Collector(reply=json.dumps({"partialSuccess": {"rejectedSpans": count}}).encode())
+    report = export.export(repo, _config(logs="none", metrics="none"), post=collector.post)
+    assert report.spans > 0 and report.notes == notes
 
 
 def test_an_export_posts_every_signal_and_a_rerun_resends_only_the_metrics(

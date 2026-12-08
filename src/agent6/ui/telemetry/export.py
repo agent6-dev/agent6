@@ -21,6 +21,7 @@ import hashlib
 import json
 import pathlib
 import random
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
@@ -46,6 +47,8 @@ FLUSH_S = 5.0  # a follow posts what it holds at least this often while events a
 TIMEOUT_S = 5.0
 ATTEMPTS = 3
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
+# OTLP counts are int64, which JSON carries as up to 19 digits of text.
+_COUNT = re.compile(r"[0-9]{1,19}")
 POLL_S = 0.5
 CURSORS_DIR = "telemetry"
 TEXTFILE_MODE = 0o644  # node_exporter runs as its own user; the metrics carry no content
@@ -188,7 +191,9 @@ class _Destination:
         rejected = sum(
             int(value)
             for key, value in partial.items()
-            if key.startswith("rejected") and isinstance(value, (int, str)) and str(value).isdigit()
+            if key.startswith("rejected")
+            and isinstance(value, (int, str))
+            and _COUNT.fullmatch(str(value))
         )
         if rejected:
             self.notes.append(f"{path}: the collector rejected {rejected} records")
