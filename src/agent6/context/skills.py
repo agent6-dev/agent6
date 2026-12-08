@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 import yaml
 from yaml import reader as yaml_reader
@@ -31,6 +31,8 @@ FRONTMATTER_MAX_CHARS = 16_384
 FRONTMATTER_MAX_DEPTH = 8
 # The keys agent6 reads, as text.
 _TEXT_KEYS = ("name", "description")
+# The refusal of an escape past U+10FFFF, or of a surrogate such as `\uD800`.
+_NO_CHARACTER = "not YAML: an escape that names no character"
 
 
 class FrontmatterError(errors.OperatorError):
@@ -122,7 +124,7 @@ def _read_map(block: str) -> dict[str, object]:
     stack: list[dict[str, object] | list[object]] = [documents]  # the open collections
     keys: list[str | None] = [None]  # each open map's key that awaits its value
     try:
-        for event in yaml.parse(block, Loader=yaml.BaseLoader):
+        for event in _events(block):
             if isinstance(event, yaml.CollectionEndEvent):
                 stack.pop()
                 keys.pop()
@@ -157,6 +159,37 @@ def _read_map(block: str) -> dict[str, object]:
     return root
 
 
+def _events(block: str) -> Iterator[yaml.Event]:
+    """Yield the block's parser events as `yaml.parse` does, with the loader's line at hand.
+
+    Args:
+        block: The frontmatter between its `---` lines.
+
+    Yields:
+        Each event of PyYAML's pure-Python parser.
+
+    Raises:
+        FrontmatterError: An escape names no character.
+    """
+    loader = yaml.BaseLoader(block)
+    try:
+        while loader.check_event():
+            yield loader.get_event()
+    except ValueError as exc:  # PyYAML's scanner passes a `\U` escape's number to chr() unchecked
+        raise FrontmatterError(f"frontmatter line {loader.line + 2}: {_NO_CHARACTER}") from exc
+    finally:
+        loader.dispose()
+
+
+def _is_utf8(value: str) -> bool:
+    """Return whether the text encodes as UTF-8, which a lone surrogate does not."""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _refusal(
     event: yaml.NodeEvent, top: dict[str, object] | list[object], key: str | None, depth: int
 ) -> str | None:
@@ -173,15 +206,16 @@ def _refusal(
     """
     if isinstance(event, yaml.AliasEvent) or event.anchor is not None:
         return "an anchor or alias, which agent6 does not read"
+    if isinstance(event, yaml.ScalarEvent) and not _is_utf8(event.value):
+        return _NO_CHARACTER
     if isinstance(top, dict) and key is None:
         if not isinstance(event, yaml.ScalarEvent):
             return "a key that is not text"
         return f"duplicate key {event.value!r}" if event.value in top else None
     if depth == 1 and (top or not isinstance(event, yaml.MappingStartEvent)):
         return "a second document" if top else "not a map of keys"
-    if isinstance(event, yaml.CollectionStartEvent) and depth > FRONTMATTER_MAX_DEPTH:
-        return f"nested deeper than {FRONTMATTER_MAX_DEPTH} levels"
-    return None
+    deep = isinstance(event, yaml.CollectionStartEvent) and depth > FRONTMATTER_MAX_DEPTH
+    return f"nested deeper than {FRONTMATTER_MAX_DEPTH} levels" if deep else None
 
 
 def _where(source: yaml.Event | yaml.MarkedYAMLError) -> str:

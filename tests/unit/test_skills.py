@@ -116,7 +116,7 @@ class TestParseFrontmatter:
         def _never(*args: object, **kwargs: object) -> object:
             raise AssertionError("the parser saw a block over the cap")
 
-        monkeypatch.setattr(skills.yaml, "parse", _never)
+        monkeypatch.setattr(skills.yaml, "BaseLoader", _never)
         over = f"---\n{head}{'d' * (cap - len(head))}\n---\n"
         with pytest.raises(skills.FrontmatterError, match="16,385 characters, over the 16,384"):
             skills.parse_frontmatter(over)
@@ -172,6 +172,8 @@ _READ = {
     ),
 }
 
+_NO_CHAR = "not YAML: an escape that names no character"
+
 # Each SKILL.md body between its fences, and the start of the warning that refuses it.
 _REFUSED = {
     "invalid-flow": ("description: [invalid\n", "frontmatter line 4: not YAML: expected"),
@@ -197,6 +199,15 @@ _REFUSED = {
         f"description: {'d' * 16_384}\n",
         "the frontmatter block is 16,409 characters, over the 16,384",
     ),
+    "escape-past-unicode": ('description: "\\U00110000"\n', f"frontmatter line 3: {_NO_CHAR}"),
+    "escape-on-a-later-line": (
+        'description: "Use when\n  \\UFFFFFFFF"\n',
+        f"frontmatter line 4: {_NO_CHAR}",
+    ),
+    "lone-surrogate": ('description: "\\uD800"\n', f"frontmatter line 3: {_NO_CHAR}"),
+    # YAML spells U+1F600 as \U0001F600; the JSON pair is two surrogates.
+    "surrogate-pair": ('description: "\\uD83D\\uDE00"\n', f"frontmatter line 3: {_NO_CHAR}"),
+    "surrogate-key": ('description: Use when.\n"\\uDFFF": x\n', f"frontmatter line 4: {_NO_CHAR}"),
 }
 
 

@@ -49,7 +49,7 @@ def test_the_pattern_matches_every_forbidden_spelling(form: str) -> None:
 
 
 def test_the_pattern_leaves_the_base_parser_alone() -> None:
-    assert not _PATTERN.search("yaml.parse(block, Loader=yaml.BaseLoader)")
+    assert not _PATTERN.search("loader = yaml.BaseLoader(block)")
 
 
 def test_no_module_spells_a_constructing_or_c_loader() -> None:
