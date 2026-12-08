@@ -32,7 +32,7 @@ def test_retry_question_grades_the_default_finish_behavior() -> None:
     assert run.TASKS["docs-retries"].matches(str(returns))
 
 
-def test_twelve_docs_questions_include_both_budget_defaults() -> None:
+def test_eleven_docs_questions_include_both_budget_defaults() -> None:
     from bench.tools import run
 
     docs = {
@@ -40,7 +40,7 @@ def test_twelve_docs_questions_include_both_budget_defaults() -> None:
         for name, task in run.TASKS.items()
         if name.startswith("docs-") and task.split == "eval"
     }
-    assert len(docs) == 12
+    assert len(docs) == 11
     assert docs["docs-max-usd"] == 10
     assert docs["docs-fallback-tokens"] == 2_000_000
 

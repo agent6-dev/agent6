@@ -6,7 +6,7 @@ Each comparison uses the same committed tree, route (`chatgpt/gpt-6.2-sol`, or `
 | Comparison with `control` | Development | Evaluation | Question |
 |---|---|---|---|
 | `no-patch` | `textkit` | `bugs`, `eventflow` | Does offering `apply_patch` change failed edit calls, turns, tokens or passes? |
-| `no-docs` | `machine-test` | `plan-cap`, the twelve `docs-*` tasks | Does offering `agent6_docs` in `ask` change correct answers, turns or tokens? |
+| `no-docs` | `machine-test` | `plan-cap`, the `docs-*` tasks | Does offering `agent6_docs` in `ask` change correct answers, turns or tokens? |
 | `short` | `textkit` | `bugs`, `eventflow` | Does shortening the definitions of `apply_edit`, `ask_user` and `parallel` together change the editing results? |
 
 **Fixed split.** Use development for the single-run smoke and any tuning.
@@ -172,14 +172,15 @@ One numeric question cannot distinguish recall from a correct guess.
 Twelve evaluation questions each have one short answer in the docs: nine defaults, the budget-stop exit code, the root opt-in variable and the reviewer time limit.
 Each was asked with `agent6 ask` on `chatgpt/gpt-6.1-terra` at `medium`, three times per arm, in fresh empty repositories with `harness.max_turns = 8`.
 The `no-docs` arm is the patch above.
-The twelve `docs-*` tasks in [`run.py`](run.py) use the measured turn cap.
-To repeat the question set, use the launcher and profile from [Run sets](#run-sets):
+The eleven `docs-*` tasks in [`run.py`](run.py) use the measured turn cap.
+The twelfth question asked for the default of the removed `harness.settled_stop_after`.
+To repeat the eleven questions, use the launcher and profile from [Run sets](#run-sets):
 
 ```sh
 for arm in control no-docs; do
     python3.13 -m bench.tools.run --launcher "$launcher" --profile "$base/signin/agent6" \
         --arm "$arm" --out "$base/docs-$arm" --model chatgpt/gpt-6.1-terra --effort medium \
-        --max-plan-points 1 --reps 3 --tasks docs-retries docs-settled docs-keep-chars \
+        --max-plan-points 1 --reps 3 --tasks docs-retries docs-keep-chars \
         docs-idle docs-reviewer-turns docs-max-usd docs-fallback-tokens docs-budget-exit \
         docs-root-env docs-snapshots docs-reviewer-minutes docs-panel-fraction
 done

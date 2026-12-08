@@ -113,11 +113,6 @@ TASKS = {
         "In agent6, which environment variable permits running as root? Reply with just its name.",
         "AGENT6_ALLOW_ROOT",
     ),
-    "docs-settled": Task(
-        "eval",
-        "In agent6 with default settings, after how many consecutive turns with no edit and an unchanged tree does a plain run end as settled once its checks are green? Reply with just the number.",
-        12,
-    ),
     "docs-snapshots": Task(
         "eval",
         "In agent6, how many blackboard snapshots are kept per machine instance by default? Reply with just the number.",
