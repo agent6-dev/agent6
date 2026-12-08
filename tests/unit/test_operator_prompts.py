@@ -209,13 +209,12 @@ def test_the_answer_row_says_whether_the_choice_stands(
     Every front-end hands the gate its literal answer; the gate records a standing one for the
     scope and says so in the row. A gate with no scope (`fetch`) takes none.
     """
+
+    def _answer(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        return operator_prompts.ApprovalAnswer(answer, "frontend")
+
     session_dir = tmp_path / "run"
-    events = _sink(session_dir)
-    prompts = _prompts(
-        session_dir,
-        events,
-        approver=lambda _request: operator_prompts.ApprovalAnswer(answer, "frontend"),
-    )
+    prompts = _prompts(session_dir, _sink(session_dir), approver=_answer)
     assert prompts.approve("Allow run_command: ls", scope=scope) is approved
     (row,) = _of(session_dir, "approval.answer")
     assert (row["approved"], row["standing"], row["source"]) == (approved, standing, "frontend")

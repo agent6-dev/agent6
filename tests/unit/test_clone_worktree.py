@@ -346,7 +346,11 @@ def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
     _git(repo, "add", "b.py")
     _git(repo, "commit", "-qm", "feature")
     _git(repo, "switch", "-q", "main")
-    monkeypatch.setattr(role_providers, "build_role_provider", lambda *_a, **_k: _Answers())
+
+    def factory(*_a: object, **_k: object) -> _Answers:
+        return _Answers()
+
+    monkeypatch.setattr(role_providers, "build_role_provider", factory)
 
     assert entry.cli_main(["ask", f"/review {target}"]) == 0
 
