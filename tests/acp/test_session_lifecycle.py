@@ -296,8 +296,7 @@ def test_load_replays_the_recorded_conversation_before_answering(tmp_path: pathl
     )
     assert updates[7]["content"]["text"] == "[agent6] committed abc1234 · 1 lines\n"
     assert (
-        updates[8]["content"]["text"]
-        == "[agent6] Session passed - 0% of plan + $0 · 1 tool call · 1 commit\n"
+        updates[8]["content"]["text"] == "[agent6] Session passed - 0pt · 1 tool call · 1 commit\n"
     )
     assert (d / "logs.jsonl").read_text(encoding="utf-8") == journal
 

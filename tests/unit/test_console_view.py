@@ -465,13 +465,14 @@ def test_the_console_renders_the_shared_task_headline_once() -> None:
     """The console renders the fold's opening item once, and an ask's end line as a run's."""
     out = _render(
         [
-            {"type": "session.start", "mode": "ask", "user_task": "why?"},
+            {"type": "session.start", "ts": 100, "mode": "ask", "user_task": "why?"},
             {"type": "tool.call", "name": "read_file", "args_preview": {"path": "a"}},
             {"type": "tool.result", "name": "read_file", "ok": True, "summary": "1 byte"},
-            {"type": "session.stop", "reason": "answered", "verification": "unverified"},
+            {"type": "budget.update", "usd_total": 0.11},
+            {"type": "session.stop", "ts": 511, "reason": "answered", "verification": "unverified"},
         ]
     )
-    assert "1 tool call · 0 commits" in out
+    assert "0pt + $0.11 · 411s · 1 tool call · 0 commits" in out
     assert out.count("why?") == 1
     # The headline sits at the margin; everything the run did is indented under it.
     assert [ln for ln in out.splitlines() if "why?" in ln] == ["● why?"]

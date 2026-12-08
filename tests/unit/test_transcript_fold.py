@@ -167,7 +167,7 @@ def test_finish_tool_becomes_the_verdict_not_a_step() -> None:
     assert [i.kind for i in items] == ["done"]
     done = items[0]
     assert done.ok is True and done.body == "all green"
-    assert done.detail == "0% of plan + $0 · 0 tool calls · 0 commits"
+    assert done.detail == "0pt · 0 tool calls · 0 commits"
 
 
 def test_a_plans_finish_summary_pairs_with_its_done_line() -> None:
@@ -655,7 +655,7 @@ def test_done_item_is_a_receipt_when_the_journal_carries_the_pieces() -> None:
     done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
     assert done.ok is True
     assert done.body == "Fixed."
-    assert done.detail == "0% of plan + $0.01 · 45 s · 1 tool call · 1 commit"
+    assert done.detail == "0pt + $0.01 · 45s · 1 tool call · 1 commit"
 
 
 def test_the_receipt_spells_dollars_the_way_every_other_surface_does() -> None:
@@ -669,15 +669,15 @@ def test_the_receipt_spells_dollars_the_way_every_other_surface_does() -> None:
         {"type": "session.stop", "ts": "2026-08-09T20:01:00+00:00", "reason": "finish_session"},
     ]
     done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
-    assert done.detail.startswith("0% of plan + ~$0.25 · ")
+    assert done.detail.startswith("0pt + ~$0.25 · ")
 
 
 def test_the_receipt_carries_a_journaled_zero_and_an_unknown_one() -> None:
     """An execution whose journal says it spent nothing closed with no cost on its done line.
 
-    One whose every call was unpriced closes on `$?`, never `$0`.
+    A wholly unpriced execution includes `$?`, not `$0`.
     """
-    for partial, cost in ((False, "$0"), (True, "$?")):
+    for partial, cost in ((False, "0pt"), (True, "0pt + $?")):
         events = [
             {"type": "session.start", "ts": "2026-08-09T20:00:00+00:00", "user_task": "t"},
             {"type": "budget.update", "usd_total": 0.0, "usd_partial": partial},
@@ -689,7 +689,7 @@ def test_the_receipt_carries_a_journaled_zero_and_an_unknown_one() -> None:
             },
         ]
         done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
-        assert done.detail == f"0% of plan + {cost} · 30 s · 0 tool calls · 0 commits"
+        assert done.detail == f"{cost} · 30s · 0 tool calls · 0 commits"
 
 
 def _account(used_percent: float) -> dict[str, object]:
@@ -717,28 +717,29 @@ def test_a_plan_metered_execution_closes_on_its_points() -> None:
     A row written before the account record keys the points `plan_consumed` and the reading flat.
     """
     rows = (
-        ({"usd_total": 0.0, "plan_consumed": 2.0, "plan_used_percent": 57.0}, "2% of plan + $0"),
+        ({"usd_total": 0.0, "plan_consumed": 2.0, "plan_used_percent": 57.0}, "2pt"),
         (
             {"usd_total": 0.0, "plan_observed_points": 3.0, "account": _account(58.0)},
-            "3% of plan + $0",
+            "3pt",
         ),
         (
             {"usd_total": 0.0, "plan_observed_points": 0.0, "account": _account(95.0)},
-            "0% of plan + $0",
+            "0pt",
         ),
         (
             {"usd_total": 0.03, "plan_observed_points": 1.0, "account": _account(58.0)},
-            "1% of plan + $0.03",
+            "1pt + $0.03",
         ),
+        ({"usd_total": 0.0, "usd_partial": True, "plan_observed_points": 1.0}, "1pt + $?"),
     )
     for row, usage in rows:
         events = [
             {"type": "session.start", "ts": "2026-08-09T20:00:00+00:00", "user_task": "t"},
             {"type": "budget.update", **row},
-            {"type": "session.stop", "ts": "2026-08-09T20:00:30+00:00", "reason": "finish_session"},
+            {"type": "session.stop", "ts": "2026-08-09T20:06:51+00:00", "reason": "finish_session"},
         ]
         done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
-        assert done.detail == f"{usage} · 30 s · 0 tool calls · 0 commits"
+        assert done.detail == f"{usage} · 411s · 0 tool calls · 0 commits"
 
 
 def test_a_done_item_without_a_budget_row_reads_nothing_spent() -> None:
@@ -749,7 +750,7 @@ def test_a_done_item_without_a_budget_row_reads_nothing_spent() -> None:
         {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
     ]
     done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
-    assert done.detail == "0% of plan + $0 · 1 tool call · 0 commits"
+    assert done.detail == "0pt · 1 tool call · 0 commits"
 
 
 def test_tool_items_carry_bounded_previews() -> None:
@@ -830,16 +831,16 @@ def test_zero_commits_show_in_every_mode() -> None:
         {"type": "session.stop", "reason": "answered", "verification": "unverified"},
     ]
     done = next(it for it in transcript.fold_transcript(ask) if it.kind == "done")
-    assert done.detail == "0% of plan + $0 · 1 tool call · 0 commits"
+    assert done.detail == "0pt · 1 tool call · 0 commits"
     run = [{**ask[0], "mode": "run"}, *ask[1:]]
     done = next(it for it in transcript.fold_transcript(run) if it.kind == "done")
-    assert done.detail == "0% of plan + $0 · 1 tool call · 0 commits"
+    assert done.detail == "0pt · 1 tool call · 0 commits"
     resumed_plan = [
         {"type": "session.resume", "mode": "plan", "turn": 3},
         {"type": "session.stop", "reason": "finish_planning", "verification": "unverified"},
     ]
     done = next(it for it in transcript.fold_transcript(resumed_plan) if it.kind == "done")
-    assert done.detail == "0% of plan + $0 · 0 tool calls · 0 commits"
+    assert done.detail == "0pt · 0 tool calls · 0 commits"
 
 
 _DONE_LABELS = {
@@ -925,14 +926,14 @@ def test_a_resumed_executions_receipt_is_its_own() -> None:
         },
     ]
     dones = [it for it in transcript.fold_transcript(events) if it.kind == "done"]
-    assert dones[-1].detail == "0% of plan + $0.0020 · 3 s · 0 tool calls · 0 commits"
+    assert dones[-1].detail == "0pt + $0.0020 · 3s · 0 tool calls · 0 commits"
 
 
 def test_a_resumed_execution_that_stops_before_spending_has_no_stale_cost() -> None:
     """A zero-call resumed execution never presents its prior execution's cost as spend.
 
     It can honor a queued stop before its first provider call, so no budget.update resets the
-    receipt: it reads `$0`, as its execution spent nothing.
+    receipt: it reads `0pt`, as its execution spent nothing.
     """
     events = [
         {"type": "session.start", "ts": "2026-08-09T20:00:00+00:00", "mode": "run"},
@@ -952,7 +953,7 @@ def test_a_resumed_execution_that_stops_before_spending_has_no_stale_cost() -> N
         },
     ]
     dones = [it for it in transcript.fold_transcript(events) if it.kind == "done"]
-    assert dones[-1].detail == "0% of plan + $0 · 1 s · 0 tool calls · 0 commits"
+    assert dones[-1].detail == "0pt · 1s · 0 tool calls · 0 commits"
 
 
 def test_a_tool_call_is_in_flight_until_its_result_settles_it() -> None:

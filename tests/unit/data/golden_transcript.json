@@ -159,7 +159,7 @@
     "name": "passed",
     "arg": "finish_session",
     "ok": true,
-    "detail": "0% of plan + $0 · 2 s · 0 tool calls · 0 commits",
+    "detail": "0pt · 2s · 0 tool calls · 0 commits",
     "tail": "",
     "network": [],
     "call_id": "",
