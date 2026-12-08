@@ -15,6 +15,7 @@ import pathlib
 from agent6 import errors, installs, paths
 from agent6.app.machine import bundle
 from agent6.machine import installed, schema, semantics
+from agent6.sandbox import detect, jail
 from agent6.viewmodel.machine import state as machine_state
 
 
@@ -159,7 +160,14 @@ def join_machine_rows(
     Returns:
         The rows in listing order.
     """
-    files = [(p, bundle.summarize_machine_file(p, cwd, config_paths)) for p in listed_files(cwd)]
+    # Probed once per listing: cached for the process, and a failed probe is not retried per file.
+    try:
+        host: detect.Environment | jail.JailBinaryError = detect.probed_environment()
+    except jail.JailBinaryError as exc:
+        host = exc
+    files = [
+        (p, bundle.summarize_machine_file(p, cwd, config_paths, host)) for p in listed_files(cwd)
+    ]
     rows: list[MachineRow] = []
     joined: set[pathlib.Path] = set()
     starts = {inst.name: inst.start_actions for inst in instances}

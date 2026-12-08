@@ -15,7 +15,9 @@ import dataclasses
 import pathlib
 
 from agent6.app.machine import state_configs
+from agent6.config import validation
 from agent6.machine import installed, schema, semantics
+from agent6.sandbox import detect, jail
 
 
 def _bundle_script_ref(element: str) -> str | None:
@@ -175,7 +177,10 @@ class MachineFileSummary:
 
 
 def summarize_machine_file(
-    path: pathlib.Path, cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+    path: pathlib.Path,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    host: detect.Environment | jail.JailBinaryError,
 ) -> MachineFileSummary:
     """Summarize whether a machine file parses, its bundle holds and a start accepts its config.
 
@@ -186,6 +191,7 @@ def summarize_machine_file(
         path: The `.asm.toml`.
         cwd: The repository whose config layers apply.
         config_paths: The `--config FILE` layers.
+        host: The probed host, or why the probe failed, which a start would report.
 
     Returns:
         The file's listing columns.
@@ -195,7 +201,14 @@ def summarize_machine_file(
     except (schema.MachineError, OSError):
         return MachineFileSummary("-", "-", "invalid")
     problems = validate_bundle(spec, path)
-    if (refusal := state_configs.overlay_error(spec, cwd, config_paths)) is not None:
-        problems.append(refusal)
+    if isinstance(host, jail.JailBinaryError):
+        problems.append(str(host))
+    else:
+        try:
+            state_configs.resolve_configs(spec, cwd, host, config_paths=config_paths)
+        except state_configs.ConfigWidenedError as exc:
+            problems.extend(exc.problems)
+        except (validation.ConfigError, detect.IsolationUnavailableError) as exc:
+            problems.append(str(exc))
     verdict = "valid" if not problems else f"{len(problems)} issue(s)"
     return MachineFileSummary(spec.machine, str(len(spec.states)), verdict)
