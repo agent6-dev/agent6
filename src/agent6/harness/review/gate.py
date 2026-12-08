@@ -465,7 +465,8 @@ class ReviewGate:
                 else ""
             )
         except (errors.GitError, OSError) as exc:
-            self.emit(journal.ReviewSkipped(**identity, reason="target_unreadable", error=str(exc)))
+            error = exc.safe_message if isinstance(exc, errors.GitError) else str(exc)
+            self.emit(journal.ReviewSkipped(**identity, reason="target_unreadable", error=error))
             return None
         if target is None or not diff.strip():
             self.emit(

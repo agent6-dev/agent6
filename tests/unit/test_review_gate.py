@@ -902,7 +902,37 @@ def test_a_run_diff_git_cannot_read_is_skipped_with_the_reason(
     monkeypatch.setattr(reviewer.chain, "review_target", lambda: target)
     assert reviewer.critique(_state(), trigger="finish", turn=1) is None
     (skipped,) = events
-    assert skipped.reason == "target_unreadable" and missing in skipped.error
+    assert skipped.reason == "target_unreadable"
+    assert skipped.error.startswith("git diff failed (exit 128)")
+
+
+def test_a_run_diff_that_fails_part_way_keeps_the_patch_out_of_the_skip(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A diff that printed one file's patch, then failed on the next, put the patch in the skip."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    for content in ("one\n", "the first file's new line\n"):
+        for name in ("a.txt", "b.txt"):
+            (tmp_path / name).write_text(f"{name}: {content}", encoding="utf-8")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", content)
+    blob = git("rev-parse", "HEAD:b.txt")
+    (tmp_path / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+    base, head = git("rev-parse", "HEAD~1^{tree}"), git("rev-parse", "HEAD^{tree}")
+    events: list[Any] = []
+    reviewer = _target_reviewer(tmp_path, monkeypatch, events)
+    target = review_records.ReviewTarget("b", base, "h", head, "h", (), "revisions")
+    monkeypatch.setattr(reviewer.chain, "review_target", lambda: target)
+    assert reviewer.critique(_state(), trigger="finish", turn=1) is None
+    (skipped,) = events
+    assert skipped.reason == "target_unreadable"
+    assert "new line" not in skipped.error and "git diff failed (exit 128)" in skipped.error
 
 
 @pytest.fixture(autouse=True)
