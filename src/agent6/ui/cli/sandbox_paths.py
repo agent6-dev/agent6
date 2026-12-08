@@ -341,9 +341,14 @@ def command_rows(
     )
     rows.append(logs)
     rules.append(logs)
+    # A rule covers a path when it names the path or a parent of it, as `is_relative_to` says.
+    by_path: dict[pathlib.Path, list[tuple[int, str]]] = {}
+    for order, rule in enumerate(rules):
+        by_path.setdefault(rule.path, []).append((order, rule.mode))
 
     def access(path: pathlib.Path) -> str:
-        matching = [r.mode for r in rules if path.is_relative_to(r.path)]
+        found = sorted(hit for p in (path, *path.parents) for hit in by_path.get(p, ()))
+        matching = [mode for _order, mode in found]
         if selected == "full":
             return matching[-1] if matching else "--"
         return "rw" if "rw" in matching else "ro" if "ro" in matching else "--"
