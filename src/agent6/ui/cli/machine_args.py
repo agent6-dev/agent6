@@ -65,7 +65,7 @@ def _add_machine_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         type=pathlib.Path,
         default=None,
         metavar="FIXTURE.toml",
-        help="TOML fixture of variable values, overlaid on defaults for branch routing.",
+        help="TOML fixture of variable values, overlaid on each state's dry-run blackboard.",
     )
     machine_graph = common._sub(
         machine_sub,

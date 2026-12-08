@@ -162,7 +162,7 @@ def _print_dry_run_report(spec: schema.MachineSpec, report: dryrun.DryRunReport)
             f" {mark[s.ok]:<6}  {s.detail}"
         )
     if report.branches:
-        print("\nper-branch routing (fixture overlaid on defaults)")
+        print("\nper-branch routing (fixture over declared values and outputs every path writes)")
         print(f"  {'STATE':<16} {'CLAUSE':<7} {'GOTO':<14} STATUS  PREDICATE")
         for b in report.branches:
             clause = "-" if b.clause_index is None else f"[{b.clause_index}]"
