@@ -20,7 +20,7 @@ attempts = { type = "int", default = 0 }  # the count scripts/bump.py prints
 check    = { type = "verify_result", default = { passed = false, summary = "" } }  # scripts/verify.py
 
 [vars.agent]
-report = { type = "fix_report", default = {} }  # the agent's finish_session payload
+report = { type = "fix_report" }  # the agent's finish_session payload
 
 [schemas.verify_result]
 passed  = "bool"

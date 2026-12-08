@@ -20,10 +20,10 @@ poll_secs       = { type = "int",   value = 2 }
 escalate_at     = { type = "float", value = 0.7 }
 
 [vars.code]
-scan = { type = "scan_result", default = {} }
+scan = { type = "scan_result" }
 
 [vars.agent]
-verdict = { type = "classification", default = {} }
+verdict = { type = "classification" }
 
 [schemas.scan_result]
 pending   = "list[str]"

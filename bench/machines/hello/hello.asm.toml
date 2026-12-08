@@ -7,7 +7,7 @@ max_transitions = 10
 max_usd = 1.0
 
 [vars.agent]
-out = { type = "greeting", default = {} }
+out = { type = "greeting" }
 
 [schemas.greeting]
 message = "str"

@@ -37,7 +37,7 @@ max_transitions = 10
 approved = "bool"
 
 [vars.agent]
-verdict = { type = "verdict", default = {} }
+verdict = { type = "verdict" }
 
 [states.look]
 kind = "agent"

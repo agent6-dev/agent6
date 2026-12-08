@@ -1287,7 +1287,7 @@ max_transitions = 10
 ok = "bool"
 
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 
 [states.judge]
 kind = "agent"
@@ -1357,7 +1357,7 @@ WAIT_THEN_RUN = (
 ok = "bool"
 
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 
 [states.work]
 kind = "agent"
@@ -1860,7 +1860,7 @@ secs = { type = "int", value = 3600 }
 ok = "bool"
 
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 
 [states.park]
 kind = "wait"

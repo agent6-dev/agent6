@@ -21,11 +21,11 @@ max_usd = 2.0
 max_commits = { type = "int", value = 20 }
 
 [vars.code]
-commits      = { type = "gitlog", default = {} }
+commits      = { type = "gitlog" }
 write_result = { type = "json", default = {} }
 
 [vars.agent]
-digest = { type = "digest", default = {} }
+digest = { type = "digest" }
 
 [schemas.gitlog]
 count = "int"

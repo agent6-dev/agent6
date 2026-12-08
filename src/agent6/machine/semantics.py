@@ -360,26 +360,24 @@ def _resolve_vars(
             if value is None:
                 continue  # no default: absent until a state writes it
             var_values[vname] = value
-            problems.extend(
-                _declared_value_problems(spec, schemas, owner, value, vtype, f"variable {vname!r}")
-            )
+            label = f"variable {vname!r}"
+            if owner == "operator":
+                problems.extend(_value_problems(spec, value, vtype, label))
+            else:
+                problems.extend(_default_problems(spec, value, vtype, label))
     return var_types, var_owner, var_values, problems
 
 
-def _declared_value_problems(
-    spec: schema.MachineSpec,
-    schemas: dict[str, dict[str, schema.TypeRef]],
-    owner: str,
-    value: Any,
-    t: schema.TypeRef,
-    label: str,
+def _value_problems(
+    spec: schema.MachineSpec, value: Any, t: schema.TypeRef, label: str
 ) -> list[str]:
-    """Return the problems of a variable's declared or fixture value against its type.
+    """Return the problems of a declared value, a default or a fixture value against its type.
+
+    A read sees the value until a state writes the variable, so a record is whole, as an output
+    is: every required field present.
 
     Args:
         spec: The parsed machine.
-        schemas: The resolved schemas.
-        owner: The variable's owner subtable.
         value: The value.
         t: The variable's type.
         label: Names the value in each problem.
@@ -387,20 +385,49 @@ def _declared_value_problems(
     Returns:
         The problems; empty when the value fits.
     """
+    if isinstance(t, schema.RecordT):
+        return validate_record_payload(spec.schemas, t.name, value, where=label)
     problem = json_input.nesting_problem(value)
     if problem is not None:
         return [f"{label} {problem}"]
-    if owner == "operator" and isinstance(t, schema.RecordT):
-        # No state writes an operator record, so every read sees this value.
-        return validate_record_payload(spec.schemas, t.name, value, where=label)
-    return _check_value(value, t, schemas, label, raw_schemas=spec.schemas)
+    return _check_value(value, t, label)
+
+
+def _default_problems(
+    spec: schema.MachineSpec, value: Any, t: schema.TypeRef, label: str
+) -> list[str]:
+    """Return a default's problems; a record default that lacks a field names the way out.
+
+    Args:
+        spec: The parsed machine.
+        value: The `default`.
+        t: The variable's type.
+        label: Names the value in each problem.
+
+    Returns:
+        The problems; empty when the default fits.
+    """
+    problems = _value_problems(spec, value, t, label)
+    fields = spec.schemas.get(t.name) if isinstance(t, schema.RecordT) else None
+    if fields is None or not isinstance(value, dict):
+        return problems
+    missing = [name for name, field in fields.items() if not field.optional and name not in value]
+    if not missing:
+        return problems
+    told = {_missing_field(label, name) for name in missing}
+    plural = "s" if len(missing) > 1 else ""
+    why = (
+        f"{label}: the default lacks required field{plural} {', '.join(map(repr, missing))};"
+        " set every required field, or delete the default so the variable has no value until a"
+        " state writes it"
+    )
+    return [why, *(problem for problem in problems if problem not in told)]
 
 
 def fixture_problems(spec: schema.MachineSpec, fixture: dict[str, Any]) -> list[str]:
     """Return the problems in a `--blackboard` fixture.
 
-    Every key names a declared variable and every value satisfies its type, the checks the
-    declared defaults get.
+    Every key names a declared variable and every value satisfies its type, a record whole.
 
     Args:
         spec: The machine.
@@ -415,39 +442,19 @@ def fixture_problems(spec: schema.MachineSpec, fixture: dict[str, Any]) -> list[
         if name not in env.var_types:
             problems.append(f"blackboard fixture: {name!r} is not a declared variable")
             continue
-        problems.extend(
-            _declared_value_problems(
-                spec,
-                env.schemas,
-                env.var_owner[name],
-                value,
-                env.var_types[name],
-                f"fixture {name!r}",
-            )
-        )
+        problems.extend(_value_problems(spec, value, env.var_types[name], f"fixture {name!r}"))
     return problems
 
 
 def _check_value(
-    value: Any,
-    t: schema.TypeRef,
-    schemas: dict[str, dict[str, schema.TypeRef]],
-    label: str,
-    *,
-    raw_schemas: dict[str, dict[str, schema.FieldSpec]] | None = None,
+    value: Any, t: schema.ScalarT | schema.ListT | schema.JsonT, label: str
 ) -> list[str]:
-    """Return the problems of a declared value against its type.
-
-    A record value is a placeholder: presence is not required, but every present field
-    must be known and well typed.
+    """Return the problems of a value against a type that is not a record.
 
     Args:
         value: The value, from the machine file, a fixture or a state's output.
         t: The type it must satisfy.
-        schemas: The resolved schemas, where a record type finds its fields.
         label: Names the value in each problem.
-        raw_schemas: The declared schema table, for a record field's `enum`; None skips the
-            `enum` check.
 
     Returns:
         The problems; empty when the value fits.
@@ -461,23 +468,7 @@ def _check_value(
         for index, element in enumerate(value):
             problems.extend(_check_scalar(element, t.elem, f"{label}[{index}]"))
         return problems
-    if isinstance(t, schema.JsonT):
-        return _check_json(value, label)
-    if not isinstance(value, dict):
-        return [f"{label}: expected object for record {t.name!r}, got {_json_type(value)}"]
-    problems = []
-    fields = schemas.get(t.name, {})
-    for key, sub in value.items():
-        if not isinstance(key, str) or key not in fields:
-            problems.append(f"{label}: unknown field {key!r} for record {t.name!r}")
-            continue
-        field_problems = _check_value(
-            sub, fields[key], schemas, f"{label}.{key}", raw_schemas=raw_schemas
-        )
-        if not field_problems and raw_schemas is not None:
-            field_problems = _enum_problems(sub, raw_schemas[t.name][key], f"{label}.{key}")
-        problems.extend(field_problems)
-    return problems
+    return _check_json(value, label)
 
 
 def _enum_problems(value: Any, field: schema.FieldSpec, label: str) -> list[str]:
@@ -559,8 +550,9 @@ def validate_record_payload(
     """Strictly validate a value against a record schema.
 
     The one record gate, for a record output (an agent's `finish_session` result, engine side
-    and in-run, and a tool's parsed stdout) and the load check of an operator record's value:
-    every required field present, no unknown field, enums enforced, nested records recursed.
+    and in-run, and a tool's parsed stdout) and the load check of a record's value, default or
+    fixture: every required field present, no unknown field, enums enforced, nested records
+    recursed.
 
     Args:
         schemas: The machine's schema table.
@@ -597,7 +589,7 @@ def output_problems(
         return [f"{where}: {exc}"]
     if isinstance(t, schema.RecordT):
         return validate_record_payload(spec.schemas, t.name, value, where=where)
-    return _check_value(value, t, {}, where)
+    return _check_value(value, t, where)
 
 
 def _check_record_strict(
@@ -617,7 +609,7 @@ def _check_record_strict(
     for fname, field in fields.items():
         if fname not in value:
             if not field.optional:
-                problems.append(f"{label}: missing required field {fname!r}")
+                problems.append(_missing_field(label, fname))
             continue
         problems.extend(
             _check_field_value(value[fname], field, raw_schemas, schema_names, f"{label}.{fname}")
@@ -642,7 +634,12 @@ def _check_field_value(
         return [f"{label}: {exc}"]
     if isinstance(ftype, schema.RecordT):
         return _check_record_strict(value, ftype.name, raw_schemas, schema_names, label)
-    return _check_value(value, ftype, {}, label) or _enum_problems(value, field, label)
+    return _check_value(value, ftype, label) or _enum_problems(value, field, label)
+
+
+def _missing_field(label: str, name: str) -> str:
+    """Return the problem of a record that lacks a required field."""
+    return f"{label}: missing required field {name!r}"
 
 
 def _resolve_ref_type(

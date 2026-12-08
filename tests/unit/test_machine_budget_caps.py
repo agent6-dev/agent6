@@ -23,7 +23,7 @@ max_transitions = 5
 [schemas.r]
 ok = "bool"
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 [states.judge]
 kind = "agent"
 prompt = "judge"

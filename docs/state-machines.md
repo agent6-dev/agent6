@@ -31,7 +31,7 @@ attempts = { type = "int", default = 0 }  # the count scripts/bump.py prints
 check    = { type = "verify_result", default = { passed = false, summary = "" } }  # scripts/verify.py
 
 [vars.agent]
-report = { type = "fix_report", default = {} }  # the agent's finish_session payload
+report = { type = "fix_report" }  # the agent's finish_session payload
 
 [schemas.verify_result]
 passed  = "bool"
@@ -171,7 +171,7 @@ poll_secs = { type = "int", value = 300 }
 scan = { type = "scan_result", default = { pending = [], cursor = "" } }  # a [schemas.*] record type
 
 [vars.agent]              # written by an agent state's output
-verdict = { type = "classification", default = {} }  # a [schemas.*] record type
+verdict = { type = "classification" }  # a [schemas.*] record type; no value until a state writes it
 
 [schemas.<name>]          # named record types; see Record schemas
 ...
@@ -593,7 +593,7 @@ Rules:
 | **Field types** | `str`, `int`, `float`, `bool`, `list[<scalar>]`, another **schema name** (recursive; cycles are a load error), or `json` (opaque escape hatch; itself not dottable, [The blackboard](#variables-and-write-permissions)) |
 | **Required by default** | a field is required unless `optional = true` ([what an output carries](#outputs)). An absent optional field is absent, not null: reading it unguarded is a runtime halt, `has()` is its predicate guard, and `machine test` exercises absence (dry-run synthesizes required fields only) |
 | **`enum`** | string fields only; constrains a `str` to a fixed literal list, checked when an output is written |
-| **Variable values** | an operator variable's `value` sets every required field, because no state writes it: a missing field is a load error. A code or agent variable's `default` may leave fields out (`default = {}`) until a state writes the variable |
+| **Variable values** | a variable's `value` or `default` sets every required field, because a read sees it until a state writes the variable: a missing field is a load error. A code or agent variable may leave out `default` instead ([Variables](#variables-and-write-permissions)) |
 
 ### Machine config overlay (`[config]`)
 

@@ -30,7 +30,7 @@ max_usd = 1.0
 max_transitions = 100
 
 [vars.code]
-scan = { type = "scan_result", default = {} }
+scan = { type = "scan_result" }
 
 [schemas.scan_result]
 items = "list[str]"
@@ -283,7 +283,7 @@ approved = "bool"
 note = "str"
 
 [vars.agent]
-verdict = { type = "verdict", default = {} }
+verdict = { type = "verdict" }
 
 [states.review]
 kind = "agent"
@@ -335,7 +335,7 @@ max_transitions = 100
 points = "int"
 
 [vars.agent]
-score = { type = "score_result", default = {} }
+score = { type = "score_result" }
 
 [states.score]
 kind = "agent"
@@ -482,7 +482,7 @@ reason = "done"
         ("str", '""', '"text"', "text"),
         ("list[str]", "[]", '["a", "b"]', ["a", "b"]),
         ("json", "{}", '{"k": [1]}', {"k": [1]}),
-        ("r", "{}", '{"a": 1}', {"a": 1}),
+        ("r", "{ a = 0 }", '{"a": 1}', {"a": 1}),
     ],
     ids=["int", "str", "list", "json", "record"],
 )
@@ -502,8 +502,8 @@ def test_a_tool_output_fills_its_variable_with_the_parsed_value(
     [
         ("str", '""', "text", "tool stdout is not valid JSON for 'out'"),
         ("int", "0", '"3"', "does not match the type of 'out'"),
-        ("r", "{}", '{"a": 1, "b": 2}', "unknown field 'b'"),
-        ("r", "{}", "{}", "missing required field 'a'"),
+        ("r", "{ a = 0 }", '{"a": 1, "b": 2}', "unknown field 'b'"),
+        ("r", "{ a = 0 }", "{}", "missing required field 'a'"),
     ],
     ids=["raw-text", "int-as-str", "unknown-field", "missing-field"],
 )
@@ -526,8 +526,8 @@ def test_a_tool_output_that_does_not_fit_its_variable_halts(
         ("int", "0", "true", "tool stdout: expected int, got true"),
         ("str", '""', "3", "tool stdout: expected str, got number 3"),
         ("list[str]", "[]", '{"a": 1}', "tool stdout: expected list, got object"),
-        ("r", "{}", '["a"]', "tool stdout: expected object for record 'r', got array"),
-        ("r", "{}", '{"a": "1"}', "tool stdout.a: expected int, got string"),
+        ("r", "{ a = 0 }", '["a"]', "tool stdout: expected object for record 'r', got array"),
+        ("r", "{ a = 0 }", '{"a": "1"}', "tool stdout.a: expected int, got string"),
         ("json", "{}", "\ufeff{}", "Unexpected byte order mark (U+FEFF)"),
     ],
     ids=["null", "float-for-int", "bool-for-int", "int-for-str", "object", "array", "str", "bom"],
@@ -1516,8 +1516,8 @@ def test_agent_invalid_payload_routes_failed_and_writes_nothing(tmp_path: pathli
     assert result.state == "stop_fail"
     snap = journal.latest_snapshot()
     assert snap is not None
-    # `verdict` keeps its declared default; nothing was written.
-    assert snap.blackboard["verdict"] == {}
+    # `verdict` has no default and nothing wrote it.
+    assert "verdict" not in snap.blackboard
 
 
 def test_agent_payload_with_an_undeclared_field_routes_failed(tmp_path: pathlib.Path) -> None:
@@ -1529,7 +1529,7 @@ def test_agent_payload_with_an_undeclared_field_routes_failed(tmp_path: pathlib.
     result = machine_engine.drive(spec, journal, world, live=True)
     assert result.state == "stop_fail"
     snap = journal.latest_snapshot()
-    assert snap is not None and snap.blackboard["verdict"] == {}
+    assert snap is not None and "verdict" not in snap.blackboard
 
 
 def test_agent_finish_session_without_payload_routes_failed(tmp_path: pathlib.Path) -> None:
@@ -1574,7 +1574,7 @@ max_transitions = 100
 ok = "bool"
 
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 
 [states.work]
 kind = "agent"

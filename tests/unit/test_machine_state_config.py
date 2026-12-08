@@ -35,7 +35,7 @@ initial = "scan"
 max_transitions = 10
 
 [vars.agent]
-verdict = { type = "v", default = {} }
+verdict = { type = "v" }
 
 [schemas.v]
 ok = "bool"
@@ -122,7 +122,7 @@ max_transitions = 10
 ok = "bool"
 
 [vars.agent]
-out = { type = "r", default = {} }
+out = { type = "r" }
 
 [states.poll]
 kind = "wait"

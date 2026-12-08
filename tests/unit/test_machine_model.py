@@ -29,7 +29,7 @@ pending = { type = "list[str]", default = [] }
 cursor  = { type = "str",       default = "" }
 
 [vars.agent]
-verdict = { type = "classification", default = {} }
+verdict = { type = "classification" }
 
 [schemas.classification]
 label      = { type = "str", enum = ["urgent", "normal", "spam"] }
@@ -201,8 +201,8 @@ def test_non_utf8_file_raises_machine_error(tmp_path: pathlib.Path) -> None:
 
 def test_duplicate_name_across_owners(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace(
-        '[vars.agent]\nverdict = { type = "classification", default = {} }',
-        '[vars.agent]\nverdict = { type = "classification", default = {} }\n'
+        '[vars.agent]\nverdict = { type = "classification" }',
+        '[vars.agent]\nverdict = { type = "classification" }\n'
         'cursor = { type = "str", default = "" }',
     )
     problems = _problems(tmp_path, body)
@@ -299,7 +299,7 @@ def test_undeclared_output_names_where_to_declare_it(tmp_path: pathlib.Path) -> 
 def test_an_agent_output_is_a_record(tmp_path: pathlib.Path) -> None:
     """A record's schema is the `finish_session` contract, so a scalar or json output refuses."""
     body = VALID_MACHINE.replace(
-        'verdict = { type = "classification", default = {} }',
+        'verdict = { type = "classification" }',
         'verdict = { type = "json", default = {} }',
     )
     problems = _problems(tmp_path, body)
@@ -515,8 +515,14 @@ def test_predicate_accepts_matching_scalars_and_skips_unknown_or_json_types(
     tmp_path: pathlib.Path, predicate: str
 ) -> None:
     """JSON and unknown operand types stay runtime checks; matching scalars still load."""
-    body = VALID_MACHINE.replace("len(pending) == 0", predicate).replace(
-        "[vars.code]", '[vars.code]\npayload = { type = "json", default = {} }'
+    body = (
+        VALID_MACHINE.replace("len(pending) == 0", predicate)
+        .replace("[vars.code]", '[vars.code]\npayload = { type = "json", default = {} }')
+        .replace(
+            'verdict = { type = "classification" }',
+            'verdict = { type = "classification",'
+            ' default = { label = "normal", confidence = 0.0 } }',
+        )
     )
     semantics.load_machine(_write(tmp_path, body))
 
@@ -673,11 +679,42 @@ def test_enum_must_allow_a_value(tmp_path: pathlib.Path) -> None:
 
 def test_record_default_must_respect_field_enum(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace(
-        'verdict = { type = "classification", default = {} }',
+        'verdict = { type = "classification" }',
         'verdict = { type = "classification", default = { label = "other" } }',
     )
     problems = _problems(tmp_path, body)
     assert any("verdict" in p and ".label" in p and "not one of enum" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    ("default", "missing"),
+    [("{}", "fields 'label', 'confidence'"), ('{ label = "spam" }', "field 'confidence'")],
+    ids=["empty", "partial"],
+)
+def test_a_record_default_sets_every_required_field(
+    tmp_path: pathlib.Path, default: str, missing: str
+) -> None:
+    """A read before the first write saw the half-empty record and halted the machine."""
+    body = VALID_MACHINE.replace(
+        'verdict = { type = "classification" }',
+        f'verdict = {{ type = "classification", default = {default} }}',
+    )
+    assert _problems(tmp_path, body) == [
+        f"variable 'verdict': the default lacks required {missing}; set every required field,"
+        " or delete the default so the variable has no value until a state writes it"
+    ]
+
+
+def test_a_record_default_of_optional_fields_may_be_empty(tmp_path: pathlib.Path) -> None:
+    """`{}` sets every required field of a record whose fields are all optional."""
+    body = VALID_MACHINE.replace(
+        'verdict = { type = "classification" }',
+        'verdict = { type = "classification" }\nnote = { type = "memo", default = {} }',
+    ).replace(
+        "[schemas.scan_result]",
+        '[schemas.memo]\ntext = { type = "str", optional = true }\n\n[schemas.scan_result]',
+    )
+    semantics.load_machine(_write(tmp_path, body))
 
 
 def test_an_operator_record_sets_every_required_field(tmp_path: pathlib.Path) -> None:
@@ -733,16 +770,21 @@ def test_a_list_cannot_hold_records(tmp_path: pathlib.Path) -> None:
     assert any("list element type must be a scalar" in p for p in _problems(tmp_path, body))
 
 
-def test_an_operator_fixture_sets_every_required_field(tmp_path: pathlib.Path) -> None:
-    """A `--blackboard` operator record gets the check its declared value gets."""
+def test_a_fixture_sets_every_required_field(tmp_path: pathlib.Path) -> None:
+    """A `--blackboard` record of any owner is whole; an agent one passed with fields left out."""
     body = VALID_MACHINE.replace(
         'poll_secs = { type = "int", value = 300 }',
         'poll_secs = { type = "int", value = 300 }\n'
         'floor = { type = "classification", value = { label = "spam", confidence = 0.5 } }',
     )
     spec = semantics.load_machine(_write(tmp_path, body))
-    problems = semantics.fixture_problems(spec, {"floor": {"label": "urgent"}, "verdict": {}})
-    assert problems == ["fixture 'floor': missing required field 'confidence'"]
+    problems = semantics.fixture_problems(
+        spec, {"floor": {"label": "urgent"}, "verdict": {"label": "spam"}}
+    )
+    assert problems == [
+        "fixture 'floor': missing required field 'confidence'",
+        "fixture 'verdict': missing required field 'confidence'",
+    ]
 
 
 def test_schema_cycle(tmp_path: pathlib.Path) -> None:

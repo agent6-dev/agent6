@@ -150,8 +150,12 @@ def test_branch_fixture_steers_routing(tmp_path: pathlib.Path) -> None:
     assert check.predicate == "approved"
 
 
-def test_a_branch_before_any_write_reads_the_declared_value(tmp_path: pathlib.Path) -> None:
+def test_machine_test_refuses_an_empty_default_a_branch_reads_first(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The dry run filled a `{}` default with a zero record, so it passed where a run halts."""
+    from agent6.ui.cli import entry
+
     text = DEMO.replace(
         'verdict = { type = "review", default = { label = "low", score = 0 } }',
         'verdict = { type = "review", default = {} }',
@@ -159,11 +163,9 @@ def test_a_branch_before_any_write_reads_the_declared_value(tmp_path: pathlib.Pa
         '{ if = "approved", goto = "judge" }',
         '{ if = "verdict.score > 0", goto = "judge" }',
     )
-    report = dryrun.dry_run(semantics.load_machine(_write(tmp_path, text)))
-    check = next(b for b in report.branches if b.name == "check")
-    assert not check.ok
-    assert check.detail == "predicate error: missing field 'score' in 'verdict.score'"
-    assert not report.ok
+    assert entry.main(["machine", "test", str(_write(tmp_path, text))]) == 1
+    err = capsys.readouterr().err
+    assert "variable 'verdict': the default lacks required fields 'label', 'score'" in err
 
 
 WRITES = """

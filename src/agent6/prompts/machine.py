@@ -41,18 +41,20 @@ name everywhere, never `vars.code.x`).
     threshold = { type = "int", value = 3 }
 
     [vars.code]                       # written only by `tool` states
-    scan = { type = "scan_result", default = {} }
+    scan = { type = "scan_result" }
 
     [vars.agent]                      # written only by `agent` states
-    verdict = { type = "verdict", default = {} }
+    verdict = { type = "verdict" }
 
 Rules:
   - Names are globally unique across the three tables. Identifiers match
     `^[a-z][a-z0-9_]*$`.
   - Reserved names (cannot be used): vars, operator, code, agent.
-  - operator vars use `value = ...`; code/agent vars use `default = ...`.
-  - A record-typed var's default is the empty table `{}`, or a table of its
-    fields when a template or predicate reads it before a state writes it.
+  - operator vars use `value = ...`; code/agent vars may set `default = ...`.
+  - A code/agent var without a `default` has no value until a state writes it.
+    Every path to a state that reads it must pass through a state that writes
+    it, and a state writes its `output` on `ok` only. `has(x)` is not a read.
+  - A `value` or `default` of a record type sets every required field.
 
 ## Types and schemas
 
@@ -273,7 +275,7 @@ offline.
     threshold = { type = "float", value = 100000.0 }
 
     [vars.code]
-    quote = { type = "price_result", default = {} }
+    quote = { type = "price_result" }
     recorded = { type = "int", default = 0 }
 
     [schemas.price_result]
@@ -496,6 +498,7 @@ if __name__ == "__main__":
   - Every state is reachable from `initial`.
   - Every `branch` is total (ends with `{ else = true, goto = ... }`).
   - Every reference resolves to a declared variable of a compatible type.
+  - Every read of a var without a `default` follows a write on every path.
   - Every `output` names a var owned by the writing state kind; an agent
     state's is a record.
 """

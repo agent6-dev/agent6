@@ -18,9 +18,9 @@ max_usd = 2.0
 question = { type = "str", value = "Is 91 a prime number? Answer strictly yes or no." }
 
 [vars.agent]
-verdict_a = { type = "verdict", default = {} }
-verdict_b = { type = "verdict", default = {} }
-verdict_c = { type = "verdict", default = {} }
+verdict_a = { type = "verdict" }
+verdict_b = { type = "verdict" }
+verdict_c = { type = "verdict" }
 
 [schemas.verdict]
 answer     = { type = "str", enum = ["yes", "no"] }

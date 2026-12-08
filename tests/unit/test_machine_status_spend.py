@@ -282,7 +282,7 @@ max_transitions = 10
 text = { type = "str" }
 
 [vars.agent]
-res = { type = "out", default = {} }
+res = { type = "out" }
 
 [states.probe]
 kind = "tool"

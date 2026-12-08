@@ -39,7 +39,7 @@ initial = "work"
 max_transitions = 500
 
 [vars.agent]
-report = { type = "report", default = {} }
+report = { type = "report" }
 
 [schemas.report]
 done = { type = "bool" }
