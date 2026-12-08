@@ -579,8 +579,8 @@ def headless_parking_note(
     return (
         "no terminal, no front-end and no away-mode: a fetch outside sandbox.hosts"
         " or an MCP call parks the run at its approval until `agent6 attach` answers it."
-        " AGENT6_DETACHED_AWAY=deny auto-denies. AGENT6_DETACHED_AWAY=approve grants every"
-        " standing scope, but a fetch approval still waits for an answer."
+        " AGENT6_DETACHED_AWAY=deny auto-denies. AGENT6_DETACHED_AWAY=approve grants the"
+        " command and MCP scopes, but a fetch approval still waits for an answer."
     )
 
 
