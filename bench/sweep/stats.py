@@ -33,6 +33,7 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 _BOOTSTRAP_B = 10000
 _BOOTSTRAP_SEED = 20260623
@@ -50,7 +51,7 @@ _DERIVED_PRICES: dict[str, tuple[float, float]] = {
 }
 
 
-def effective_cost(sample: dict) -> float:
+def effective_cost(sample: dict[str, Any]) -> float:
     """Measured cost if the provider reported one; otherwise a list-price
     estimate from token counts for the known unpriced (Anthropic) models."""
     measured = float(sample.get("cost_usd") or 0.0)
@@ -66,7 +67,7 @@ def effective_cost(sample: dict) -> float:
     return in_tok / 1e6 * pin + out_tok / 1e6 * pout
 
 
-def _any_derived(samples: list[dict]) -> bool:
+def _any_derived(samples: list[dict[str, Any]]) -> bool:
     return any(
         float(s.get("cost_usd") or 0.0) <= 0 and s.get("model_slug") in _DERIVED_PRICES
         for s in samples
@@ -243,8 +244,8 @@ def mann_whitney_u(a: list[float], b: list[float]) -> MWResult:
 # --- aggregation --------------------------------------------------------------
 
 
-def load_samples(samples_dir: Path) -> list[dict]:
-    out: list[dict] = []
+def load_samples(samples_dir: Path) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     for p in sorted(samples_dir.glob("*.json")):
         try:
             d = json.loads(p.read_text())
@@ -270,8 +271,8 @@ class ModelAgg:
     cost_per_success: float
 
 
-def aggregate_by_model(samples: list[dict]) -> dict[str, ModelAgg]:
-    by_model: dict[str, list[dict]] = defaultdict(list)
+def aggregate_by_model(samples: list[dict[str, Any]]) -> dict[str, ModelAgg]:
+    by_model: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for s in samples:
         by_model[s["model"]].append(s)
     aggs: dict[str, ModelAgg] = {}
@@ -304,7 +305,7 @@ def _fmt_usd(x: float) -> str:
     return "n/a" if math.isnan(x) else f"${x:.4f}"
 
 
-def build_report(samples: list[dict], ref: str | None = None) -> str:
+def build_report(samples: list[dict[str, Any]], ref: str | None = None) -> str:
     if not samples:
         return "# agent6 cross-model sweep\n\nNo samples found.\n"
     aggs = aggregate_by_model(samples)

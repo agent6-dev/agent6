@@ -17,11 +17,12 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 
-def _scan_root(root: Path) -> list[dict[str, object]]:
+def _scan_root(root: Path) -> list[dict[str, Any]]:
     """Return one dict per task that produced a result.json in *root*."""
-    rows: list[dict[str, object]] = []
+    rows: list[dict[str, Any]] = []
     logs = root / "_logs"
     if not logs.is_dir():
         return rows

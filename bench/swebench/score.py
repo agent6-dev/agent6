@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 # On disk, never /tmp: tmpfiles aged the venv out mid-campaign and the
 # harness died at import. AGENT6_SB_SWEPY overrides.
@@ -47,12 +48,12 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    by_model: dict[str, list[dict]] = collections.defaultdict(list)
+    by_model: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     for f in glob.glob(str(args.out / "preds" / "*.json")):
         p = json.loads(Path(f).read_text())
         by_model[p["model_name_or_path"]].append(p)
 
-    summary: dict[str, dict] = {}
+    summary: dict[str, dict[str, Any]] = {}
     for model, plist in sorted(by_model.items()):
         combined = args.out / f"preds_{model}.json"
         combined.write_text(json.dumps(plist))

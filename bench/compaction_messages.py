@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 from collections.abc import Buffer, Callable, Generator
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 MAX_BODY_BYTES = 8 * 1024 * 1024
 
@@ -34,9 +34,11 @@ class Deadline(io.RawIOBase):
         self.sock = sock
         self.end = time.monotonic() + seconds
 
+    @override
     def readable(self) -> bool:
         return True
 
+    @override
     def readinto(self, buffer: Buffer, /) -> int:
         left = self.end - time.monotonic()
         if left <= 0:
@@ -54,9 +56,11 @@ class Messages(http.server.BaseHTTPRequestHandler):
     reply: ClassVar[list[dict[str, Any]]] = []
     turns: ClassVar[int] = 0
 
+    @override
     def setup(self) -> None:
         """Read the request line, the headers and the body within `timeout` seconds."""
         super().setup()
+        assert self.timeout is not None
         self.rfile = io.BufferedReader(Deadline(self.connection, self.timeout))
 
     def do_GET(self) -> None:
@@ -144,9 +148,11 @@ def scripted(reply: Callable[[dict[str, Any]], str | tuple[str, dict[str, Any]]]
     ids = itertools.count(1)
 
     class Local(Messages):
+        @override
         def do_GET(self) -> None:
             self._send({"data": [{"id": "claude-sonnet-4-5", "type": "model"}]})
 
+        @override
         def _answer(self, body: dict[str, Any]) -> None:
             answer = reply(body)
             response = copy.deepcopy(SAMPLES["turn3"]["response"])
@@ -158,6 +164,7 @@ def scripted(reply: Callable[[dict[str, Any]], str | tuple[str, dict[str, Any]]]
                 )
             self._send(response)
 
+        @override
         def log_message(self, format: str, *args: object) -> None:
             del format, args
 

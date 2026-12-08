@@ -8,7 +8,7 @@ import pathlib
 import sys
 from typing import Any
 
-CASES = {
+CASES: dict[str, list[tuple[str, tuple[Any, ...], Any, tuple[Any, ...]]]] = {
     "pairs": [("swap", ([7, 3],), (3, 7), ([],)), ("span", ([7, 3],), 4, ([1],))],
     "limits": [("clamp", (8, -1, 3), 3, (0, 3, 2)), ("contains", (3, -1, 3), True, (1, 5, 4))],
     "labels": [("slug", (" MiX\t Ed ",), "mix-ed", (" ",)), ("initials", ("a  bee",), "AB", ("",))],

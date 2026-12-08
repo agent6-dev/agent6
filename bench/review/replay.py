@@ -51,7 +51,8 @@ def replay(
     """
     results: scoring.Results = {}
     for opening in openings:
-        pairs = results[opening.session_id] = []
+        pairs: list[dict[str, scoring.Reply]] = []
+        results[opening.session_id] = pairs
         for repeat in range(1, repeats + 1):
             pair: dict[str, scoring.Reply] = {}
             for arm in scoring.ARMS if repeat % 2 else reversed(scoring.ARMS):

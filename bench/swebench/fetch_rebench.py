@@ -24,13 +24,14 @@ import json
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 DATASET = "nebius/SWE-rebench-leaderboard"
 ROWS_URL = "https://datasets-server.huggingface.co/rows"
 
 
-def fetch_split(split: str) -> list[dict]:
-    rows: list[dict] = []
+def fetch_split(split: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     offset = 0
     while True:
         q = urllib.parse.urlencode(

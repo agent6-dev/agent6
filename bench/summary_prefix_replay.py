@@ -322,7 +322,6 @@ def replay(session: pathlib.Path) -> bool:
                 except (
                     ReplayError,
                     ValueError,
-                    objects.ObjectStoreError,
                     OSError,
                     KeyError,
                     StopIteration,

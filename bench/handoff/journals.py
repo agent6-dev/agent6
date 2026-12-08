@@ -175,7 +175,7 @@ def measure(path: pathlib.Path, arm: str, model: str) -> dict[str, Any]:
             "under_two_s",
         )
     )
-    result["issues"] = []
+    result["issues"] = list[str]()
     try:
         with path.open(encoding="utf-8") as stream:
             rows = [e for line in stream if (e := json.loads(line))["type"] in _KINDS]

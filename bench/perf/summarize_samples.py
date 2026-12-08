@@ -17,10 +17,24 @@ import os
 import statistics
 import sys
 from pathlib import Path
+from typing import TypedDict
+
+Sample = TypedDict(
+    "Sample",
+    {
+        "name": str,
+        "speedup": float,
+        "cost": float,
+        "wall": float,
+        "in": float,
+        "out": float,
+        "exit": int,
+    },
+)
 
 
-def load(label: str, root: Path) -> list[dict[str, float]]:
-    out: list[dict[str, float]] = []
+def load(label: str, root: Path) -> list[Sample]:
+    out: list[Sample] = []
     for p in sorted(root.glob(f"{label}_s*.json")):
         d = json.loads(p.read_text())
         out.append(
@@ -44,7 +58,7 @@ def gmean(xs: list[float]) -> float:
     return math.exp(sum(math.log(x) for x in xs) / len(xs))
 
 
-def summarize(label: str, rows: list[dict[str, float]]) -> None:
+def summarize(label: str, rows: list[Sample]) -> None:
     print(f"\n=== {label} (n={len(rows)}) ===")
     for r in rows:
         print(

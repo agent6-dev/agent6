@@ -28,6 +28,7 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -38,7 +39,7 @@ SECRETS = Path.home() / ".config" / "agent6" / "secrets.toml"
 _TESTPAT = re.compile(r"(^|/)(tests?/|conftest\.py|test_[^/]*\.py$|[^/]*_test\.py$)")
 
 
-def _docker(*args: str, check: bool = False, **kw) -> subprocess.CompletedProcess[str]:
+def _docker(*args: str, check: bool = False, **kw: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["sudo", "docker", *args], text=True, check=check, **kw)
 
 
@@ -61,7 +62,7 @@ def _strip_test_files(patch: str) -> str:
 
 
 def run_one(
-    inst: dict,
+    inst: dict[str, Any],
     model: str,
     wheel: Path,
     out_dir: Path,
@@ -72,7 +73,7 @@ def run_one(
     container_script: Path = IN_CONTAINER,
     extra_mounts: tuple[str, ...] = (),
     prune_images: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     iid = inst["instance_id"]
     pred_path = out_dir / "preds" / f"{model_label(model)}__{iid}.json"
     if pred_path.exists():
@@ -301,7 +302,7 @@ def main() -> int:
             ): (inst["instance_id"], m)
             for inst, m in jobs
         }
-        results: list[dict] = []
+        results: list[dict[str, Any]] = []
         for fut in as_completed(futs):
             r = fut.result()
             results.append(r)

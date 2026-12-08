@@ -667,7 +667,7 @@ def one_sequence(
                 "provider": provider,
                 "condition": condition,
                 "rep": rep,
-                "poisoned": bool(cond.poison and i >= 1),
+                "poisoned": cond.poison and i >= 1,
                 "session_id": session_id,
                 "score": grade.get("score", 0.0),
                 "cases_passed": grade.get("cases_passed"),

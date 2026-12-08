@@ -40,6 +40,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 RUN_REALWORLD = REPO / "bench" / "realworld" / "run_realworld.sh"
@@ -98,7 +99,7 @@ class Job:
     log_path: Path
     status: str = "pending"
     note: str = ""
-    extra: dict = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 def _git_cache_config(cache_dir: Path, repos: set[str]) -> Path:
@@ -187,7 +188,7 @@ def run_job(job: Job, gitconfig: Path, timeout_s: float, keep: bool) -> Job:
     # glob is robust to the toolset label and the single-task filter.
     found = sorted((job.bench_root / "_logs").glob("*/result.json"))
     result_json = found[0] if found else job.bench_root / "_missing_"
-    sample: dict = {
+    sample: dict[str, Any] = {
         "model": job.model.label,
         "model_slug": job.model.slug,
         "provider": job.model.provider,

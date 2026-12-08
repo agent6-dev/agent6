@@ -19,6 +19,7 @@ import socketserver
 import tempfile
 import threading
 from collections.abc import Generator
+from typing import override
 from urllib import parse
 
 from playwright import sync_api
@@ -111,6 +112,7 @@ class OutsideServer(http.server.ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), OutsideHandler)
         self.hits: list[str] = []
 
+    @override
     def get_request(self) -> tuple[socket.socket, tuple[str, int]]:
         connection, address = super().get_request()
         self.hits.append("TCP connection")
@@ -130,6 +132,7 @@ class OutsideHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    @override
     def log_message(self, format: str, *args: object) -> None:
         """Keep the evidence in the JSON report."""
 
@@ -145,11 +148,13 @@ class StunServer(socketserver.ThreadingUDPServer):
 class StunHandler(socketserver.DatagramRequestHandler):
     """Record a real UDP datagram from the browser."""
 
+    @override
     def handle(self) -> None:
         """Keep the datagram's bytes as evidence."""
         assert isinstance(self.server, StunServer)
         self.server.hits.append(self.packet.hex())
 
+    @override
     def finish(self) -> None:
         """Send no UDP response."""
 
@@ -240,6 +245,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    @override
     def log_message(self, format: str, *args: object) -> None:
         """Keep the evidence in the JSON report."""
 
