@@ -102,7 +102,7 @@ tracker: 23 tools.
   `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
 - A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.
   A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
-- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires 14:05, refreshes)`, or `sign-in expired` when it holds no refresh token.
+- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42 min, refreshes)`, or `sign-in expired` when it holds no refresh token.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
 - What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
 
