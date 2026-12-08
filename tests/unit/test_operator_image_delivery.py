@@ -222,7 +222,7 @@ def test_a_directive_takes_no_image_and_says_so(tmp_path: pathlib.Path) -> None:
 
     assert "image" not in {block["type"] for block in _blocks(conversation)}
     assert [e.text for e in events if isinstance(e, journal.SteerFeedback)] == [
-        "1 image(s) not delivered: only an ordinary instruction carries one"
+        "1 image not delivered: only an ordinary instruction carries one"
     ]
 
 

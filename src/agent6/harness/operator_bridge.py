@@ -13,7 +13,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from agent6 import child_records, kinds, operator_input
+from agent6 import child_records, grammar, kinds, operator_input
 from agent6 import directive as agent6_directive
 from agent6.context import skills
 from agent6.harness import loop_conversation, nudges
@@ -362,7 +362,8 @@ class Steering:
         steer_text = text.strip()
         if not self._takes_images(steer_text) and images:
             self.tell_operator(
-                f"{len(images)} image(s) not delivered: only an ordinary instruction carries one"
+                f"{grammar.plural(len(images), 'image')} not delivered:"
+                " only an ordinary instruction carries one"
             )
             images = ()
         if verb := STEER_VERBS.get(steer_text.lower()):

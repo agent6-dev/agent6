@@ -233,6 +233,7 @@ depends_on = [
   "agent6.directive",
   "agent6.errors",
   "agent6.evidence",
+  "agent6.grammar",
   "agent6.graph.curator",
   "agent6.graph.models",
   "agent6.graph.order",  # the one walk order the frontier and list_tasks share

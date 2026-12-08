@@ -8504,7 +8504,9 @@ def test_operator_answers_become_recorded_rulings(tmp_path: pathlib.Path) -> Non
     state_dir.mkdir()
     events = mock.MagicMock(path=tmp_path / "sessions" / "runs" / "tidy-fox-1" / "logs.jsonl")
     prompts = iter(["Use the inline item.", "unrelated instruction"])
+    logs: list[str] = []
     wf = _wf(
+        logger=logs.append,
         root=tmp_path,
         state_dir=state_dir,
         provider=mock.MagicMock(),
@@ -8551,6 +8553,9 @@ def test_operator_answers_become_recorded_rulings(tmp_path: pathlib.Path) -> Non
         for c in events.emit.call_args_list
         if c.args[:1] == ("decision.unrecorded",)
     )
+    memory.decisions_path(state_dir).unlink()
+    wf._check_decisions_recorded(st)
+    assert "[agent6] LOOP: 3 recorded decisions missing from decisions.md" in logs
 
 
 def test_a_skill_command_steer_expands_in_the_loop(tmp_path: pathlib.Path) -> None:

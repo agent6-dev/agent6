@@ -79,6 +79,8 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             worker, event_log.EventSink(worker_dir / "logs.jsonl").emit
         )
         executor = child_env.dispatcher(clone, worker_dir, cfg, worker)
+        logs: list[str] = []
+        executor.log = logs.append
         refused = executor.dispatch(
             loop_conversation.Conversation(),
             1,
@@ -104,6 +106,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             at=child_env.git(clone, "rev-parse", "HEAD"),
         )
         assert result.dispatched and len(result.children) == 1, result.message
+        assert f"PARALLEL: dispatching group {result.group} (1 reviewer)" in logs
         returned = result.children[0]
         assert returned is not None and returned.merge == child_records.ChildMerge("no_changes")
         record = child_dispatch.read_records(worker_dir)[0]

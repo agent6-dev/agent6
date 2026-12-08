@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, errors, task_text, token_usage
+from agent6 import child_records, directive, errors, grammar, task_text, token_usage
 from agent6.graph import curator as graph_curator
 from agent6.harness import run_chain, run_checkpoint
 from agent6.harness.parallel import merge as parallel_merge
@@ -377,10 +377,10 @@ class ParallelDispatcher:
             The record in the `running` state.
         """
         if record.source == "panel":
-            what, tasks = "reviewer(s)", children
+            what, tasks = grammar.plural(len(children), "reviewer"), children
         else:
-            what, tasks = "child(ren)", children[:1]
-        self.log(f"PARALLEL: dispatching group {record.identity} ({len(children)} {what})")
+            what, tasks = grammar.plural(len(children), "child", "children"), children[:1]
+        self.log(f"PARALLEL: dispatching group {record.identity} ({what})")
         self.emit(
             journal.ParallelDispatched(
                 group=record.identity,

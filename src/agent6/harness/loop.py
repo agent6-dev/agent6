@@ -26,6 +26,7 @@ from agent6 import budget as agent6_budget
 from agent6 import (
     directive,
     errors,
+    grammar,
     kinds,
     media,
     operator_input,
@@ -2043,7 +2044,8 @@ class Harness:
             text = ""
         missing = [e for e in state.decisions_recorded if e.strip() not in text]
         if missing:
-            self.log(f"LOOP: {len(missing)} recorded decision(s) missing from decisions.md")
+            count = grammar.plural(len(missing), "recorded decision")
+            self.log(f"LOOP: {count} missing from decisions.md")
             self.emit(journal.DecisionUnrecorded(missing=len(missing)))
 
     def _load_skills(self) -> skills.ResolvedSkills | None:
