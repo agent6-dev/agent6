@@ -62,7 +62,8 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 
 - Under `none` `sandbox.isolation`, a command runs with the operator's own access: the filesystem and persistence bounds above do not apply ([Sandbox](#2-sandbox))
 - The agent process's own egress is unbounded
-    - agent6 reaches the configured providers (each `[providers.*].base_url` host, plus the fixed ChatGPT OAuth authority and each `[providers.*].oauth` issuer for token grants); nothing stops the process reaching elsewhere
+    - agent6 reaches the configured providers (each `[providers.*].base_url` host, plus the fixed ChatGPT OAuth authority and each `[providers.*].oauth` issuer for token grants) and each `url` MCP server; nothing stops the process reaching elsewhere
+    - `agent6 connect mcp.<name>` also reaches the sign-in service that server names, and a run reaches the token endpoint that sign-in stored ([MCP sign-in](#mcp-sign-in))
     - a jailed command's egress is bounded under `full` `sandbox.isolation` unless `sandbox.network = "host"` ([Network](#5-network)).
       On the host network a command reaches services on `127.0.0.1` and the cloud metadata address `169.254.169.254`, and can listen on this machine's ports
     - with `providers.<name>.web_search` set, the model sends search queries of its choosing through the provider ([Network](#5-network))
@@ -950,6 +951,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - a 401 retries once per call, arming rotation only if the rejected bearer is still current
     - a 403 never rotates
     - `agent6 connect <name>` signs in only at those endpoints: the browser opens `authorization_endpoint`, the code returns on the configured loopback redirect (or is pasted, state-checked either way), tokens come from `token_endpoint`; `--logout` revokes at `revocation_endpoint` when set and removes the grant regardless
+- An MCP server's sign-in is described in [MCP sign-in](#mcp-sign-in).
 - `[providers.<name>].extra_headers` is the one header surface: a literal string rides every API request; a template table renders from a fixed fact vocabulary ([the list](config.md#request-headers)) for the request classes it names, and only a template addressed to `oauth` or `exchange` reaches a credential endpoint.
     - no fact carries a token, a path, a host, a user, an environment value or prompt text
     - the session's `conversations.json` stores opaque conversation ids, kept across a resume and new on a fork
@@ -982,6 +984,37 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - `claude auth status --json` is parsed for `loggedIn` only; its body (email, org) is never printed or journaled
     - the binary's initialize handshake carries the account block.
       agent6 keeps the email in memory only, to replace it with `<operator-email>` in the model's returned text, and records none of it
+
+### MCP sign-in
+
+`agent6 connect mcp.<name>` signs in to a `url` MCP server that answers `401`.
+It is the only place agent6 discovers a host: a run never signs in, never asks and never opens a browser, and skips a server whose sign-in is missing or refused, with the text `needs a sign-in: run agent6 connect mcp.<name>`.
+
+- **What it dials, in order:**
+    - one `initialize` without a token to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
+    - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
+    - the operator's browser opens the authorization address; agent6 does not dial it
+- **The question:** above `Continue?` agent6 prints the server's `url`, the sign-in service the server names and the scopes asked.
+  A declined or unanswered question sends the sign-in service nothing.
+  It is asked when no sign-in with that service is stored for the server.
+- **The guard** (`oauth_guard`) holds every address a remote names:
+    - https, with no userinfo or fragment (`credential_url_refusal`); the authorization address passes the same check before it is printed or opened
+    - printable ASCII only, so a printed address carries no terminal control and no bidi character
+    - the host resolves once, every address must be public (`net_safety.resolve_public`, the check `fetch` uses), and agent6 dials the address it checked
+    - no redirect is followed; an answer is identity-encoded, at most 1 MiB and within 30 s
+    - dialled directly, never through a proxy from the environment
+    - when the configured `url` is on this machine, a remote may name this machine too, over plain http: a server under development
+- **The checks:** the metadata's `resource` must be on the `url`'s origin and equal to it or a parent path (the MCP SDKs' rule, looser than RFC 9728's "identical"); the service's metadata must name the issuer the server named and list PKCE `S256`; the callback must carry the `state` sent, and an `iss` equal to the issuer (required when the service promises it); `resource` rides on the authorization, the code exchange and every refresh.
+- **Registration:** `mcp.servers.<name>.oauth_client_id` when set (agent6 asks for its secret with hidden input when the service offers no method `none`); else agent6's client metadata document when the service fetches one; else dynamic registration as a native public client.
+  The client metadata document holds no secret.
+- **The tokens** (access, refresh, and a client secret) live in `secrets.toml` under `[mcp.servers.<name>]`, with the rules of provider keys: `0600`, owner-only, written under the file's lock, hidden from the `full` jail, out of `config show`, carried by `agent6 pack`.
+  The record is bound to the server's `url` and `oauth_client_id`: a changed entry reads as no sign-in.
+- **Where the token goes:** to the configured `url` only, in the `Authorization` header.
+  A `url` server with `token_env`, or a plain `http://` `url` off this machine, gets no sign-in.
+  A run refreshes the token at the stored token endpoint, through the guard, when it nears expiry and at most once per refused call.
+  An MCP error text loses the access token, the refresh token and the client secret, and every token the request carried.
+- **Sign-out:** `--logout` revokes the refresh token, then the access token, when the service named a revocation endpoint, and deletes the record either way.
+- **Known limit:** a service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
 
 ### 9. State and locks
 
@@ -1224,7 +1257,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Each command runs in a new session with stdin from `/dev/null`, so it has no controlling terminal and cannot ask a question on the front-end's terminal.
 - `ui/notify.py`: `notify-send` with fixed argv (exe, `--`, two positional data args, no shell) for the device-present notices: a machine's notify, a session that waits or ends.
 - `ui/cli/` helpers:
-    - `connect_oauth.py`: the platform's URL opener (`xdg-open`, `open`) for a sign-in URL built from the operator's configuration, with the curated environment; never `$BROWSER`'s command template
+    - `connect_oauth.py`: the platform's URL opener (`xdg-open`, `open`) for a sign-in URL built from the operator's configuration, or from an MCP sign-in service's metadata after the guard's check ([MCP sign-in](#mcp-sign-in)), with the curated environment; never `$BROWSER`'s command template
     - `plan_watch.py`: `$EDITOR` for plan editing
     - `sessions_cmds.py`: `git diff` for the `sessions diff` view, with argv from the run manifest the CLI wrote outside the jail
     - `history_cmds.py`: `rg` for history search

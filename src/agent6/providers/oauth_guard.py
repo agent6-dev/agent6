@@ -29,7 +29,13 @@ from agent6.config import oauth_config, surface_config
 from agent6.providers import oauth_protocol, provider_types, transport
 
 ACCEPT_JSON = {"accept": "application/json"}
-_DIRECT = "a sign-in dials the sign-in service directly and uses no proxy from the environment"
+DIRECT = "a sign-in dials the sign-in service directly and uses no proxy from the environment"
+# The most characters of a refused address a refusal quotes, so its reason survives a cut line.
+_QUOTED = 100
+
+
+class NoAnswerError(provider_types.ProviderError):
+    """A remote-named address got no answer: its lookup, its connect or its wait failed."""
 
 
 class Sender(Protocol):
@@ -166,9 +172,14 @@ class Guard:
             field: Where the address came from, for the message.
 
         Returns:
-            `credential_url_refusal`'s answer: not https, no host, userinfo, a fragment or a
-            bad port. The loopback exception allows plain http to this machine.
+            A character other than printable ASCII, which a terminal could act on when the
+            address is shown; else `credential_url_refusal`'s answer: not https, no host,
+            userinfo, a fragment or a bad port. The loopback exception allows plain http to
+            this machine.
         """
+        if any(not "!" <= ch <= "~" for ch in url):
+            cut = "..." if len(url) > _QUOTED else ""
+            return f"{field} {url[:_QUOTED]!r}{cut} holds a character other than printable ASCII"
         refusal = oauth_config.credential_url_refusal(url, field=field)
         if not refusal or not self.loopback:
             return refusal
@@ -207,8 +218,8 @@ class Guard:
             The response, a redirect included: none is followed.
 
         Raises:
-            ProviderError: The address is refused or does not resolve, or the answer exceeded
-                its bounds.
+            NoAnswerError: The host did not resolve, or the request got no answer in time.
+            ProviderError: The address is refused, or the answer exceeded its bounds.
         """
         refusal = self.refusal(url)
         if refusal:
@@ -225,14 +236,22 @@ class Guard:
             try:
                 address = net_safety.resolve_public(host, port, self.resolve)[0]
             except net_safety.LookupFailedError as exc:
-                raise provider_types.ProviderError(self._unreachable(url, exc)) from exc
+                raise NoAnswerError(f"could not reach {url}: {exc}") from exc
             except net_safety.AddressRefusedError as exc:
                 raise provider_types.ProviderError(
                     f"refused {url}: {exc}; a sign-in service at a private address is not supported"
                 ) from exc
-        return self.sender(
-            method, parsed, address=address, headers=headers, content=content, timeout_s=timeout_s
-        )
+        try:
+            return self.sender(
+                method,
+                parsed,
+                address=address,
+                headers=headers,
+                content=content,
+                timeout_s=timeout_s,
+            )
+        except (httpx2.ConnectError, httpx2.TimeoutException) as exc:
+            raise NoAnswerError(f"could not reach {url}: {exc}") from exc
 
     def _loopback_address(self, url: str, host: str, port: int) -> str:
         """Return the first address this machine's host resolves to, once every one is loopback.
@@ -246,25 +265,21 @@ class Guard:
             The first address.
 
         Raises:
-            ProviderError: The host does not resolve, or resolves off this machine.
+            NoAnswerError: The host does not resolve.
+            ProviderError: The host resolves off this machine.
         """
         try:
             answers = self.resolve(host, port)
         except (OSError, UnicodeError) as exc:
-            raise provider_types.ProviderError(self._unreachable(url, exc)) from exc
+            raise NoAnswerError(f"could not reach {url}: {exc}") from exc
         for answer in answers:
             if not ipaddress.ip_address(answer).is_loopback:
                 raise provider_types.ProviderError(
                     f"refused {url}: {host} resolves to {answer}, which is not this machine"
                 )
         if not answers:
-            raise provider_types.ProviderError(f"refused {url}: {host} resolves to nothing")
+            raise NoAnswerError(f"could not reach {url}: {host} resolves to nothing")
         return answers[0]
-
-    def _unreachable(self, url: str, exc: Exception) -> str:
-        """Return why a remote-named address could not be reached, naming the direct dial."""
-        hint = f"; {_DIRECT}" if self.trust_env else ""
-        return f"could not reach {url}: {exc}{hint}"
 
     def post_form(
         self,

@@ -627,21 +627,66 @@ def test_a_name_that_resolves_to_nothing_is_unreachable_not_private() -> None:
     assert "not supported" not in str(refused.value)
 
 
+def _no_lookup(host: str, port: int) -> list[str]:
+    raise OSError("Name or service not known")
+
+
+def _no_connect(*args: object, **kwargs: object) -> httpx2.Response:
+    raise httpx2.ConnectError("connection refused")
+
+
+def _no_answer(*args: object, **kwargs: object) -> httpx2.Response:
+    raise httpx2.ReadTimeout("timed out")
+
+
+def _by_host(host: str, port: int) -> list[str]:
+    return ["127.0.0.1"] if host == "localhost" else [_PUBLIC]
+
+
 @pytest.mark.parametrize("url", ["https://auth.example.com/x", "http://localhost:9/x"])
-@pytest.mark.parametrize("trust_env", [False, True])
-def test_an_unreachable_sign_in_service_says_it_is_dialled_directly_under_trust_env(
-    url: str, trust_env: bool
+@pytest.mark.parametrize(
+    ("resolve", "sender"),
+    [
+        (_no_lookup, _Recorder(_OK)),
+        (_resolver(), _Recorder(_OK)),
+        (_by_host, _no_connect),
+        (_by_host, _no_answer),
+    ],
+)
+def test_a_request_that_gets_no_answer_says_so_by_its_type(
+    url: str, resolve: Callable[[str, int], list[str]], sender: oauth_guard.Sender
 ) -> None:
-    """The proxy hint appears only when the server's `http_trust_env` is true."""
-
-    def fails(host: str, port: int) -> list[str]:
-        raise OSError("Name or service not known")
-
-    guard = oauth_guard.Guard(loopback=True, trust_env=trust_env, resolve=fails)
-    with pytest.raises(provider_types.ProviderError, match="could not reach") as refused:
+    """A lookup, a connect or a wait that fails is `NoAnswerError`; the text names no proxy."""
+    guard = oauth_guard.Guard(loopback=True, trust_env=True, resolve=resolve, sender=sender)
+    with pytest.raises(oauth_guard.NoAnswerError, match=f"could not reach {url}") as refused:
         guard.request("GET", url)
-    hint = "a sign-in dials the sign-in service directly and uses no proxy from the environment"
-    assert (hint in str(refused.value)) == trust_env
+    assert oauth_guard.DIRECT not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://auth.example.com/a\x1b[2Jb",
+        "https://auth.example.com/a\u202eb",
+        "https://auth.example.com/a\nb",
+        "https://auth.example.com/a b",
+        "https://b\u00fccher.example/authorize",
+    ],
+)
+def test_an_address_with_a_character_beyond_printable_ascii_is_refused(url: str) -> None:
+    """A terminal acts on a control or bidi character in an address agent6 prints."""
+    guard = oauth_guard.Guard.for_server("https://mcp.example.com/mcp", trust_env=False)
+    refusal = guard.refusal(url, field="authorization_endpoint")
+    assert refusal == f"authorization_endpoint {url!r} holds a character other than printable ASCII"
+    assert refusal.isprintable()
+
+
+def test_a_refused_address_is_no_no_answer() -> None:
+    """A private address answers; the refusal is a plain `ProviderError`."""
+    guard = oauth_guard.Guard(resolve=_resolver("10.0.0.1"), sender=_Recorder(_OK))
+    with pytest.raises(provider_types.ProviderError) as refused:
+        guard.request("GET", "https://auth.example.com/x")
+    assert not isinstance(refused.value, oauth_guard.NoAnswerError)
 
 
 @pytest.mark.parametrize(

@@ -635,6 +635,8 @@ def revoke_tokens(
     encoding: str,
     headers: HeadersFactory | None = None,
     timeout_s: float = TOKEN_TIMEOUT_S,
+    client_auth: ClientAuth | None = None,
+    post: Poster | None = None,
 ) -> str | None:
     """Revoke the grant at sign-out, best effort.
 
@@ -648,6 +650,9 @@ def revoke_tokens(
         encoding: "form" (RFC 7009) or "json".
         headers: Renders the operator's headers addressed to this request; None sends none.
         timeout_s: The request timeout.
+        client_auth: How the client proves itself (RFC 7009 section 2.1); None sends the
+            `client_id` with a refresh token only.
+        post: Sends the request in place of `post_form` or `post_json`.
 
     Returns:
         None on success, else the error's description; the caller removes the
@@ -657,19 +662,27 @@ def revoke_tokens(
         (refresh_token, "refresh_token") if refresh_token else (access_token, "access_token")
     )
     body: dict[str, str] = {"token": token, "token_type_hint": hint}
-    if hint == "refresh_token":
-        body["client_id"] = client_id
+    fields, auth_headers, hidden = _client_fields(client_id, client_auth)
+    if client_auth is not None or hint == "refresh_token":
+        body.update(fields)
+    hidden = (token, *hidden)
     try:
         resp = _post(
-            revocation_endpoint, body, encoding=encoding, timeout_s=timeout_s, headers=headers
+            revocation_endpoint,
+            body,
+            encoding=encoding,
+            timeout_s=timeout_s,
+            headers=headers,
+            auth_headers=auth_headers,
+            post=post,
         )
     except (httpx2.HTTPError, provider_types.ProviderError) as exc:
-        return f"could not reach {revocation_endpoint}: {scrub(str(exc), (token,))}"
+        return f"could not reach {revocation_endpoint}: {scrub(str(exc), hidden)}"
     if 300 <= resp.status_code < 400:
         return f"redirected (HTTP {resp.status_code}); not followed, so nothing was revoked"
     if resp.status_code >= 400:
         excerpt = transport.error_excerpt(
-            resp, resp.text, lambda text: scrub(text, (token,)), limit=200
+            resp, resp.text, lambda text: scrub(text, hidden), limit=200
         )
         return f"HTTP {resp.status_code}: {excerpt}"
     return None

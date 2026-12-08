@@ -441,6 +441,7 @@ agent6 memory decisions                              # the operator rulings the 
 agent6 skills install|update|list                    # skills from a repo, a directory or a SKILL.md URL
 agent6 skills enable NAME [--always]                 # a skill the model may use, or one it always gets; disable, remove
 agent6 mcp add NAME [--url URL | -- COMMAND...]      # an MCP server; --pass-env VAR passes an environment variable to a local server; list, remove, serve
+agent6 connect mcp.NAME [--flow auto|browser|paste]  # sign in to a url MCP server; --status, --logout, --no-verify (see usage.md)
 agent6 machine ...                                   # state machines over runs (see state-machines.md)
 agent6 machine install|update|remove                 # machines any repository runs by name
 agent6 pack [--repo-config]                          # copy this checkout's agent6 state into .agent6/ (see usage.md)
@@ -454,3 +455,8 @@ agent6 config fill [--force]                         # write the defaults + glob
 `--ecosystem go|node|py|rust` overrides that choice, not verify inference.
 
 See [repo memory](security.md#3-file-access) for the distinction between facts and rules.
+
+`agent6 connect mcp.NAME` [signs in to a `url` MCP server](usage.md#sign-in-to-an-mcp-server).
+Before its first request to a sign-in service it holds no sign-in with, it prints the server, that service and the scopes asked, and waits for `Continue? [y/N]`: anything but `y` or `yes` sends the service nothing.
+`--flow browser` takes the redirect on `127.0.0.1:10106`; `--flow paste` reads the address the browser lands on; `auto` (the default) picks the browser when one is available.
+It exits `0` when signed in, signed out, or when the server asks for no sign-in; `1` when the sign-in was declined or failed, or the tool listing after it failed (the sign-in stays); `2` on a refusal before anything is dialled.

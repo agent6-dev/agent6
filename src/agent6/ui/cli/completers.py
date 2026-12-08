@@ -92,11 +92,11 @@ def _never_raises(fn: Callable[..., list[str]]) -> Callable[..., list[str]]:
 
 @_never_raises
 def _complete_providers(prefix: str, **kw: object) -> list[str]:
-    """Return the connected provider names and the known presets."""
-    from agent6.config import write  # noqa: PLC0415
-    from agent6.ui.cli import model  # noqa: PLC0415
-
-    names = set(model._connected_providers(_explicit_config(kw))) | set(write.PROVIDER_DEFAULTS)
+    """Return the configured providers, the known presets and `mcp.<name>` per `url` server."""
+    names = set(write.PROVIDER_DEFAULTS)
+    with contextlib.suppress(validation.ConfigError):
+        cfg = layer.load_effective(pathlib.Path.cwd(), _explicit_config(kw)).config
+        names |= set(cfg.providers) | {f"mcp.{n}" for n, srv in cfg.mcp.servers.items() if srv.url}
     return sorted(n for n in names if n.startswith(prefix))
 
 

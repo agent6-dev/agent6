@@ -67,6 +67,40 @@ It does not replace the required default.
 `agent6 config show` names the key an inherited leaf takes its value from: `models.default.effort (global)`.
 An old worker-only config refuses without migration: rename `[models.worker]` to `[models.default]`.
 
+### Sign in to an MCP server
+
+A `url` MCP server that answers `401` takes a sign-in in place of `token_env`:
+
+```sh
+agent6 connect mcp.tracker              # sign in
+agent6 connect mcp.tracker --status     # the stored sign-in; never refreshes
+agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then delete
+```
+
+```text
+$ agent6 connect mcp.tracker --flow paste
+MCP server tracker at https://mcp.example.com/mcp asks for a sign-in.
+It names this sign-in service: https://auth.example.com
+Scopes asked: issues:read issues:write
+Continue? [y/N] y
+Open this URL to sign in at https://auth.example.com:
+...
+Signed in. The token lasts 60 minutes; agent6 refreshes it.
+tracker: 23 tools.
+```
+
+- `Continue?` is where a look-alike host shows: a server can name any sign-in service, and nothing reaches that service before you answer `y`.
+  A later sign-in at the same service skips the question.
+- `--flow browser` opens the browser and takes the redirect on `127.0.0.1:10106`.
+  `--flow paste` prints the address to open on any machine; paste the address the browser lands on, a page that does not load.
+  The default, `auto`, uses the browser when one is available.
+- A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id`; agent6 asks for its secret when the service requires one.
+- `--no-verify` skips the tool listing at the end.
+  `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
+- A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.
+  A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
+- What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
+
 ## Your first run
 
 ```sh

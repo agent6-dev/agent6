@@ -123,6 +123,7 @@ depends_on = [
   "agent6.config.layer",
   "agent6.config.layer_data",
   "agent6.config.layer_presets",
+  "agent6.config.mcp_sign_in",  # an MCP server's sign-in: stored, shown and signed out
   "agent6.config.model",
   "agent6.config.notices",
   "agent6.config.provider_config",
@@ -150,6 +151,7 @@ depends_on = [
   "agent6.machine.journal",
   "agent6.machine.schema",
   "agent6.machine.semantics",
+  "agent6.mcp",  # the sign-in reads the server's 401 challenge and holds a sign-in as its credential
   "agent6.models.cache",
   "agent6.models.choices",
   "agent6.models.validate",

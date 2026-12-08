@@ -29,7 +29,7 @@ from agent6.providers import (
     provider_types,
     request_headers,
 )
-from agent6.ui.cli import common, connect_oauth, connect_status, model
+from agent6.ui.cli import common, connect_mcp, connect_oauth, connect_status, model
 
 
 def _prompt_api_key(name: str, *, in_use: str = "") -> str:
@@ -645,7 +645,7 @@ def _report_blank_key(name: str, backend: str, in_use: str, state: str) -> None:
         print("No key entered; assuming an unauthenticated/local endpoint.")
 
 
-def _cmd_connect(
+def _cmd_connect(  # noqa: PLR0911
     *,
     provider: str,
     to_repo: bool,
@@ -663,7 +663,7 @@ def _cmd_connect(
     provider supports the check.
 
     Args:
-        provider: The provider name or preset.
+        provider: The provider name or preset; `mcp.<name>` signs in to a `url` MCP server.
         to_repo: Write the block to the repo config instead of the global one.
         verify: Use the key or configured-issuer grant once after storing it; None defaults to on.
         logout: Remove the credentials instead.
@@ -674,6 +674,7 @@ def _cmd_connect(
     Returns:
         The exit code; 2 on a refused name, format or config edit.
     """
+    mcp = provider.startswith("mcp.")
     if status:
         conflicts = [
             flag
@@ -687,7 +688,17 @@ def _cmd_connect(
         ]
         if conflicts:
             common.error(f"--status cannot combine with {', '.join(conflicts)}.")
-        return 2 if conflicts else connect_status.show(provider, config_paths)
+        show = connect_mcp.status if mcp else connect_status.show
+        return 2 if conflicts else show(provider, config_paths)
+    if mcp:
+        return connect_mcp.connect(
+            provider,
+            to_repo=to_repo,
+            verify=verify is not False,
+            logout=logout,
+            flow=flow or "auto",
+            config_paths=config_paths,
+        )
     name = _resolve_provider_name(provider)
     if name is None:
         return 2

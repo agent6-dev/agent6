@@ -61,8 +61,25 @@ class CallbackServer:
     """
 
     def __init__(
-        self, state: str, *, port: int, path: str = "/auth/callback", host: str = "127.0.0.1"
+        self,
+        state: str,
+        *,
+        port: int,
+        path: str = "/auth/callback",
+        host: str = "127.0.0.1",
+        issuer: str = "",
+        iss_supported: bool = False,
     ) -> None:
+        """Bind the receiver and start serving.
+
+        Args:
+            state: The state the sign-in started with.
+            port: The port; 0 picks a free one.
+            path: The callback path.
+            host: The loopback address to bind.
+            issuer: The issuer an `iss` must equal; "" skips the `iss` check.
+            iss_supported: The issuer promised `iss` in every callback.
+        """
         self._code: str | None = None
         self._refusal: str | None = None
         self._got = threading.Event()
@@ -88,7 +105,9 @@ class CallbackServer:
                     return
                 refusal: str | None = None
                 try:
-                    code = oauth_protocol.parse_callback(f"?{parts.query}", state=state)
+                    code = oauth_protocol.parse_callback(
+                        f"?{parts.query}", state=state, issuer=issuer, iss_supported=iss_supported
+                    )
                     body = b"<html><body>Signed in. Return to the terminal.</body></html>"
                     status = 200
                 except ValueError as exc:
@@ -177,10 +196,12 @@ def open_browser(url: str) -> bool:
 
     `webbrowser` would honour `$BROWSER`, an arbitrary command template, and hand the child
     the whole environment; the opener gets the curated environment and the URL as one
-    argument, with nothing a remote supplied.
+    argument.
 
     Args:
-        url: The authorize URL, built from the operator's configuration.
+        url: The authorize URL, built from the operator's configuration or from an MCP
+            sign-in service's metadata that `oauth_guard` checked; it starts with a scheme,
+            so the opener never reads it as an option.
 
     Returns:
         Whether an opener was started; False leaves the printed URL as the way in.
@@ -195,7 +216,7 @@ def open_browser(url: str) -> bool:
     if opener is None:
         return False
     try:
-        subprocess.Popen(  # fixed argv from operator config; on the subprocess allowlist
+        subprocess.Popen(  # fixed argv, the URL one argument; on the subprocess allowlist
             [opener, url],
             env=child_env.curated_env(desktop=True),
             stdin=subprocess.DEVNULL,
@@ -234,7 +255,9 @@ def wait_for_redirect(server: CallbackServer, url: str) -> str | None:
     return code
 
 
-def paste_callback(state: str, *, redirect_uri: str = "") -> str | None:
+def paste_callback(
+    state: str, *, redirect_uri: str = "", issuer: str = "", iss_supported: bool = False
+) -> str | None:
     """Ask for the callback URL the browser landed on and read its code.
 
     The URL carries the code; only stars, the host and the length are shown.
@@ -242,6 +265,8 @@ def paste_callback(state: str, *, redirect_uri: str = "") -> str | None:
     Args:
         state: The state the sign-in started with.
         redirect_uri: The redirect a full URL must match; "" accepts any origin.
+        issuer: The issuer an `iss` must equal; "" skips the `iss` check.
+        iss_supported: The issuer promised `iss` in every callback.
 
     Returns:
         The code; None after printing why none was taken (no input, or a refused URL).
@@ -263,7 +288,13 @@ def paste_callback(state: str, *, redirect_uri: str = "") -> str | None:
         if host and parts.port is not None:
             host += f":{parts.port}"
         print(f"received {len(pasted)} characters{f' for {host}' if host else ''}")
-        return oauth_protocol.parse_callback(pasted, state=state, redirect_uri=redirect_uri)
+        return oauth_protocol.parse_callback(
+            pasted,
+            state=state,
+            redirect_uri=redirect_uri,
+            issuer=issuer,
+            iss_supported=iss_supported,
+        )
     except ValueError as exc:
         common.error(f"{exc}")
         return None
