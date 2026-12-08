@@ -9,7 +9,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "thinking",
@@ -21,7 +22,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "text",
@@ -33,7 +35,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "tool",
@@ -45,7 +48,8 @@
     "tail": "",
     "call_id": "read_file",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "tool",
@@ -57,7 +61,8 @@
     "tail": "ls: /nope: No such file",
     "call_id": "run_command",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "tool",
@@ -69,7 +74,8 @@
     "tail": "",
     "call_id": "apply_patch",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "verify",
@@ -81,7 +87,8 @@
     "tail": "1 failed",
     "call_id": "verify:1",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "commit",
@@ -93,7 +100,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": "29251c4be62e06bd4de05693aeff4472db5c5626"
   },
   {
     "kind": "operator",
@@ -105,7 +113,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "marker",
@@ -117,7 +126,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "marker",
@@ -129,7 +139,8 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   },
   {
     "kind": "done",
@@ -141,6 +152,7 @@
     "tail": "",
     "call_id": "",
     "args_detail": "",
-    "changes": []
+    "changes": [],
+    "sha": ""
   }
 ]
