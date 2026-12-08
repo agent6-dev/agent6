@@ -14,7 +14,8 @@ import json
 import re
 from typing import Any
 
-_DECODER = json.JSONDecoder()
+from agent6 import json_input
+
 # Where a JSON object can start: a brace that opens a key or closes at once. Any other is prose.
 _OBJECT_START = re.compile(r'\{\s*["}]')
 
@@ -40,9 +41,9 @@ def extract_json(text: str, *, prefer: tuple[str, ...]) -> dict[str, Any] | None
             at = text.find("{", at + 1)
             continue
         try:
-            obj, end = _DECODER.raw_decode(text, at)
-        except (json.JSONDecodeError, RecursionError):
-            return None  # broken, or nested past the decoder's depth
+            obj, end = json_input.raw_decode(text, at)
+        except json.JSONDecodeError:
+            return None  # broken, or past Python's limits
         objs.append(obj)
         at = text.find("{", end)
     for obj in reversed(objs):

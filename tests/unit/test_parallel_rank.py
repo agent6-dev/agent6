@@ -147,6 +147,9 @@ def test_a_judges_reply_is_an_order_of_every_attempt_with_its_reason() -> None:
         (_said('{"order": ["a", "a"], "summary": "x"}'), "did not name every attempt"),
         (_said("still reading", asked_for_tools=True), "no verdict within 20 replies"),
         (_said("I prefer the second one."), "unparseable reviewer output"),
+        # An integer past 4,300 digits raised ValueError out of the reply parse.
+        (_said('{"order": ["a", "b"], "n": ' + "1" * 5000 + "}"), "unparseable reviewer output"),
+        (_said('{"order": ' + "[" * 100_000 + "]" * 100_000 + "}"), "unparseable reviewer output"),
         (
             _said("").model_copy(
                 update={"stop_reason": "provider_error", "diagnostics": ("boom",)}

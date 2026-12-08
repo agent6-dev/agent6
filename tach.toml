@@ -312,7 +312,7 @@ depends_on = []
 
 [[modules]]
 path = "agent6.llm_json"
-depends_on = []
+depends_on = ["agent6.json_input"]
 
 [[modules]]
 path = "agent6.sessions.completion"
