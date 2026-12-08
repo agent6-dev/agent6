@@ -30,12 +30,91 @@ from agent6.config import layer
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper
 
 _SRC = pathlib.Path(agent6.__file__).resolve().parent
 _VCS = _SRC / "vcs"
 # The runner and the dispatch: they start git, or refuse to, for every routed function.
 _RUNNER = {"agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.policy"}
 _GITOXIDE = _VCS / "gitoxide"
+# The routed functions with no twin yet, by module: each refuses under `git.backend = "gitoxide"`.
+_MISSING: dict[str, tuple[str, ...]] = {
+    "agent6.vcs.commit_graph": ("commit_parents", "merged_commits"),
+    "agent6.vcs.git.fetch": (
+        "list_remotes",
+        "valid_ref_name",
+        "remote_names",
+        "move_tracking_refs",
+        "scratch_fetch",
+        "clone_shallow",
+        "refs",
+    ),
+    "agent6.vcs.git.files": (
+        "read_blob",
+        "blame_rows",
+        "tree_files",
+        "ignored_paths",
+        "worktree_tree_files",
+    ),
+    "agent6.vcs.git.grep": ("search",),
+    "agent6.vcs.git.history": (
+        "list_refs",
+        "resolve_commit",
+        "ahead_behind",
+        "log_commits",
+        "search_log",
+        "commit_info",
+        "changed_files",
+        "worktree_files",
+        "worktree_entry",
+        "file_patch",
+        "worktree_patch",
+    ),
+    "agent6.vcs.git.ops": (
+        "stash_tracked_changes",
+        "restore_stash",
+        "exclude_file",
+        "delete_branch_if_merged",
+        "force_delete_squash_merged_branch",
+        "create_branch",
+        "set_ref",
+        "delete_ref",
+        "checkout_detached",
+        "add_worktree",
+        "remove_worktree",
+        "add_branch",
+        "init_repo",
+        "clone_repo",
+        "commit_paths",
+        "unstage_paths",
+        "restore_worktree_file",
+        "commit_index",
+        "switch_branch",
+        "chain_commit",
+        "chain_merge",
+        "merge_conflicts",
+        "chain_merge_with_markers",
+        "chain_continue_from",
+        "restore_child_trees",
+        "sync_worktree",
+        "tree_with_paths_from",
+        "mirror_session",
+        "fetch_session_refs",
+        "fetch_branch",
+        "holds_content",
+        "plumb_merge",
+        "merge_commit",
+    ),
+    "agent6.vcs.git.snapshots": ("snapshot_commit",),
+    "agent6.vcs.review": (
+        "classify_line_origin",
+        "has_parent",
+        "merge_base_of",
+        "selection",
+        "comparison_diff",
+    ),
+    "agent6.vcs.review_submodules": ("dirty_paths",),
+}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -166,9 +245,10 @@ def test_every_public_function_that_reaches_the_runner_is_routed() -> None:
 def test_every_routed_function_has_a_twin_with_its_signature() -> None:
     """Each routed function has a twin of its name and signature in `agent6.vcs.gitoxide`.
 
-    This tree holds no gitoxide package, so every routed function lacks its twin: that whole
-    list is the expected value. The twin of `agent6.vcs.<path>.<module>.<name>` is
-    `agent6.vcs.gitoxide.<module>.<name>`, so no two routed functions share a module and name.
+    The expected value is `_MISSING`, the functions without a twin yet. The twin of
+    `agent6.vcs.<path>.<module>.<name>` is `agent6.vcs.gitoxide.<module>.<name>`, so no two
+    routed functions share a module and name. Signatures compare with their annotations
+    evaluated, so `git_read.CommitIdentity` and `CommitIdentity` are one type.
     """
     routed = _routed()
     assert all(not name.startswith("_") for _, name in routed)
@@ -185,9 +265,11 @@ def test_every_routed_function_has_a_twin_with_its_signature() -> None:
             missing.append(qualified)
             continue
         twin = getattr(twin_module, name, None)
-        if twin is None or inspect.signature(twin) != inspect.signature(function):
+        if twin is None or inspect.signature(twin, eval_str=True) != inspect.signature(
+            function, eval_str=True
+        ):
             missing.append(qualified)
-    assert missing == [f"{module}.{name}" for module, name in routed]
+    assert missing == [f"{module}.{name}" for module, names in _MISSING.items() for name in names]
 
 
 def _shim(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
@@ -202,14 +284,17 @@ def _shim(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     return record
 
 
-def test_under_gitoxide_every_routed_call_refuses_naming_the_missing_helper(
+def test_under_gitoxide_a_routed_call_without_a_twin_refuses_naming_the_helper(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without its package, each routed call raises one OperatorError and starts no git."""
+    """Each routed call with no twin raises one OperatorError and starts no git."""
     record = _shim(tmp_path, monkeypatch)
     wrong: list[str] = []
+    untwinned = {f"{module}.{name}" for module, names in _MISSING.items() for name in names}
     with git_policy.use(git_policy.GitPolicy(backend="gitoxide")):
         for qualified, function in _routed_callables():
+            if qualified not in untwinned:
+                continue
             params = inspect.signature(function).parameters.values()
             args = [
                 None for p in params if p.default is p.empty and p.kind <= p.POSITIONAL_OR_KEYWORD
@@ -226,6 +311,20 @@ def test_under_gitoxide_every_routed_call_refuses_naming_the_missing_helper(
                 wrong.append(f"{qualified}: returned")
     assert wrong == []
     assert not record.exists(), record.read_text(encoding="utf-8")
+
+
+def test_under_gitoxide_a_twin_without_its_helper_refuses_and_starts_no_git(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An installation without the helper program refuses; it never falls back to git."""
+    record = _shim(tmp_path, monkeypatch)
+    monkeypatch.setattr(helper, "HELPER", tmp_path / "absent")
+    with (
+        git_policy.use(git_policy.GitPolicy(backend="gitoxide")),
+        pytest.raises(errors.OperatorError, match="needs the agent6-gitoxide helper"),
+    ):
+        git_read.toplevel(tmp_path)
+    assert not record.exists()
 
 
 # Each way the runner starts git, called on a directory.
