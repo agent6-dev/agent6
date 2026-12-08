@@ -536,6 +536,15 @@ def test_a_tool_output_json_loads_refuses_halts_and_replays(
     assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
 
 
+def test_a_str_output_given_bare_text_says_to_print_a_json_string(tmp_path: pathlib.Path) -> None:
+    """Bare text into a `str` output failed with only the parser's byte offset."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="str", default='""'))
+    spec = semantics.load_machine(f)
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok("hello\n")}), live=True)
+    assert result.status == "failed"
+    assert 'a `str` output prints a JSON string, with the quotes: "text"' in result.reason
+
+
 @pytest.mark.parametrize("depth", [101, 600, 5000])
 def test_a_tool_output_nested_past_the_limit_halts_and_replays(
     tmp_path: pathlib.Path, depth: int

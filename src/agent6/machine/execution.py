@@ -89,8 +89,11 @@ def reduce(
         try:
             value: Any = json.loads(fact.stdout, parse_constant=_refuse_constant)
         except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
+            hint = ""
+            if schema.var_type(spec, state.output) == "str":
+                hint = '; a `str` output prints a JSON string, with the quotes: "text"'
             raise contracts.StateRuntimeError(
-                f"tool stdout is not valid JSON for {state.output!r}: {exc}"
+                f"tool stdout is not valid JSON for {state.output!r}: {exc}{hint}"
             ) from exc
         problem = machine_journal.nesting_problem(value)
         if problem is not None:
