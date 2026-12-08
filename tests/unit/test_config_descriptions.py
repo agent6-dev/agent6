@@ -17,8 +17,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             harness_config.RoleModel,
             "effort",
             (
-                'no thinking on Anthropic, none sent with `backend = "chatgpt"`',
-                "(the model's default), as printed",
+                "`auto`: `low` on openai-compatible reasoning models, `off` on Anthropic",
+                "the model's own default elsewhere",
             ),
         ),
         (
