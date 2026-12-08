@@ -259,7 +259,7 @@ def _compose_task(
     return ComposedTask(f"{seed.text}\n\n{task}" if task else seed.text, seed.source_session_id)
 
 
-def _attach_images(
+def _attach_images(  # noqa: PLR0911
     mode: kinds.ResumableMode, session_id: str, words: str, image_paths: Sequence[pathlib.Path]
 ) -> tuple[pathlib.Path, str] | None:
     """Store the `--image` files in the new session's directory, where its start finds them.
@@ -298,6 +298,15 @@ def _attach_images(
     session_dir = sessions_layout.SessionLayout(
         state, session_id or id.unused_session_id(state, bucket), subdir=bucket
     ).session_dir
+    try:
+        session_dir.parent.mkdir(parents=True, exist_ok=True)
+        session_dir.mkdir()  # claims the id: a second launch with it stops here
+    except FileExistsError:
+        common.error(f"--image: another launch took session {session_dir.name!r} first")
+        return None
+    except OSError as exc:
+        common.error(f"--image: cannot store the images in {session_dir}: {exc}")
+        return None
     try:
         message = operator_images.attach(session_dir, words, images)
         ipc.write_launch_input(session_dir, message)

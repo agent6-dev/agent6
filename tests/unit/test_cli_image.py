@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import threading
 
 import pytest
 
 from agent6 import paths
-from agent6.ui.cli import entry
+from agent6.sessions import id
+from agent6.ui.cli import entry, run
 from tests.unit import test_operator_images, test_run_from_session
 
 _BUCKETS = {"ask": "asks", "run": "runs", "plan": "plans"}
@@ -102,3 +104,35 @@ def test_a_session_that_does_not_start_keeps_no_image(
     assert _sessions(repo, "ask") == []
     assert [session.name for session in _sessions(repo, "run")] == ["taken-AAA111"]
     assert not (_sessions(repo, "run")[0] / "attachments").exists()
+
+
+def test_two_launches_cannot_store_images_under_one_session_id(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both launches found the id free and wrote one folder; one record replaced the other."""
+    test_run_from_session._setup(tmp_path, monkeypatch)
+    barrier = threading.Barrier(2, timeout=30)
+    checked = id.session_id_bucket
+
+    def both_check_first(state: pathlib.Path, session_id: str) -> str | None:
+        found = checked(state, session_id)
+        barrier.wait()
+        return found
+
+    monkeypatch.setattr(id, "session_id_bucket", both_check_first)
+    results: dict[int, tuple[pathlib.Path, str] | None] = {}
+
+    def launch(shade: int) -> None:
+        shot = tmp_path / f"shot-{shade}.png"
+        shot.write_bytes(test_operator_images.png(shade))
+        results[shade] = run._attach_images("run", "same-AAA111", f"task {shade}", [shot])
+
+    launches = [threading.Thread(target=launch, args=(shade,)) for shade in (0, 200)]
+    for thread in launches:
+        thread.start()
+    for thread in launches:
+        thread.join(timeout=60)
+
+    (won,) = [result for result in results.values() if result is not None]
+    session, _text = won
+    assert len(list((session / "attachments").iterdir())) == 1
