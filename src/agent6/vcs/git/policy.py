@@ -132,7 +132,8 @@ class GitPolicy:
         honor_repo_hooks: `git.run_repo_hooks`: fire the repository's `.git/hooks/*`. A hook is
             repo-controlled host code, so honoring one on agent6's own commit is an RCE vector.
         honor_repo_drivers: `git.run_repo_drivers`: honor the content drivers in the
-            repository's `.git/config`, the Git-LFS opt-in and an RCE vector for a poisoned clone.
+            repository's `.git/config`: what Git LFS installed in the repository needs, and an
+            RCE vector for a poisoned clone.
     """
 
     honor_repo_hooks: bool = False

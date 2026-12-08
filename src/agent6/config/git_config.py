@@ -306,7 +306,8 @@ class GitConfig(pydantic.BaseModel):
             "`merge.<name>.driver`) during agent6 git operations; `git.run_repo_drivers = "
             "false`: each driver neutralized by name to prevent repo-controlled `.git/config` "
             "code running on the host at every commit; `git.run_repo_drivers = true` required "
-            "for Git LFS clean/smudge filters"
+            "for Git LFS installed in the repository (`git lfs install --local`); a global "
+            "`git lfs install` works without it"
         ),
     )
     commit: GitCommitConfig = pydantic.Field(default_factory=GitCommitConfig)
