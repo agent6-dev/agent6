@@ -16,6 +16,7 @@ import pydantic
 
 from agent6 import net_safety, paths
 from agent6.config import surface_config, validation
+from agent6.mcp import protocol
 
 
 class SandboxConfig(pydantic.BaseModel):
@@ -503,13 +504,27 @@ class MCPServerEntry(pydantic.BaseModel):
             '"allow"` for the run; no deny mode, tools withheld with `enabled = false`'
         ),
     )
+    protocol_version: protocol.VersionSetting = pydantic.Field(
+        default="auto",
+        description="MCP revision: probe in auto, or require this revision without probing.",
+        json_schema_extra={
+            "choice_meanings": {
+                "auto": "Probe for the newest shared revision",
+                **{
+                    v: (
+                        "Use stateless requests"
+                        if protocol.stateless(v)
+                        else "Require this handshake revision"
+                    )
+                    for v in protocol.PROTOCOL_VERSIONS
+                },
+            }
+        },
+    )
     startup_timeout_s: float = pydantic.Field(
         gt=0.0,
         default=10.0,
-        description=(
-            "Seconds the server gets to answer `initialize` and `tools/list` before it is given up "
-            "on."
-        ),
+        description=("Seconds to wait for discovery, the handshake or a page of tools."),
     )
     call_timeout_s: float = pydantic.Field(
         gt=0.0,

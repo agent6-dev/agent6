@@ -470,6 +470,7 @@ class MCPServerSpec:
     pass_env: tuple[str, ...] = ()
     http: mcp_http.HttpTransport | None = None
     policy: kinds.JailPolicy | None = None
+    protocol_version: str = "auto"
 
 
 @dataclasses.dataclass
@@ -496,6 +497,7 @@ class _MCPServer:
     policy: kinds.JailPolicy | None = None
     session_net: jail.SessionNetwork | None = None
     http: mcp_http.HttpTransport | None = None
+    version_setting: str = "auto"
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
@@ -563,7 +565,12 @@ class _MCPServer:
         try:
             if self.http is None:
                 self._spawn()
-            self._negotiate()
+            if self.version_setting == "auto":
+                self._negotiate()
+            elif protocol.stateless(self.version_setting):
+                self.protocol_version = self.version_setting
+            else:
+                self._initialize(self.version_setting)
             self._tools, self._skipped = _offered_tools(
                 self.name, self._list_tools(), self._redact_secrets
             )
@@ -916,6 +923,19 @@ class _MCPServer:
             self._next_id += 1
             return req_id
 
+    def _pin_refused(self, supported: object) -> MCPError:
+        """Return the setting that refused to negotiate and the server's advertised revisions."""
+        listed = (
+            ", ".join(supported)
+            if isinstance(supported, list) and all(isinstance(v, str) for v in supported)
+            else "(not listed)"
+        )
+        listed = _bounded_inline_text(self._redact_secrets(listed)) or "(none)"
+        return MCPError(
+            f"mcp.servers.{self.name}.protocol_version = {self.version_setting!r} refused;"
+            f" server {self.name!r} speaks {listed}"
+        )
+
     def _initialize(self, requested: str, within_s: float = math.inf) -> None:
         """Run `initialize` and `notifications/initialized`, agreeing on a protocol version.
 
@@ -945,6 +965,8 @@ class _MCPServer:
         if not isinstance(init, dict):
             raise MCPError(f"server {self.name!r} returned non-dict initialize result")
         version = init.get("protocolVersion")
+        if self.version_setting not in ("auto", version):
+            raise self._pin_refused([version])
         if version not in protocol.HANDSHAKE_VERSIONS:
             answered = _bounded_inline_text(self._redact_secrets(repr(version)))
             raise MCPError(
@@ -1000,7 +1022,11 @@ class _MCPServer:
             MCPError: The server died, sent no or someone else's response, or returned an error.
         """
         deadline = time.monotonic() + timeout_s
-        legacy = protocol.HANDSHAKE_VERSIONS[0]
+        legacy = (
+            self.version_setting
+            if self.version_setting != "auto"
+            else protocol.HANDSHAKE_VERSIONS[0]
+        )
         if self.http is not None and not self.protocol_version:
             self._initialize(legacy, self._left(deadline, method, timeout_s))
         try:
@@ -1063,6 +1089,15 @@ class _MCPServer:
                     f"server {self.name!r} answered {method} with a response to"
                     f" id {response.get('id')!r}, not to {req_id}"
                 )
+        error = response.get("error")
+        if (
+            self.version_setting != "auto"
+            and status != 401
+            and isinstance(error, dict)
+            and error.get("code") == protocol.UNSUPPORTED_VERSION
+        ):
+            data = error.get("data")
+            raise self._pin_refused(data.get("supported") if isinstance(data, dict) else None)
         result = _result_of(
             response, name=self.name, method=method, redact=self._redact_secrets, status=status
         )
@@ -1274,6 +1309,7 @@ class MCPManager:
                 policy=spec.policy,
                 session_net=session_net,
                 logger=logger,
+                version_setting=spec.protocol_version,
             )
             try:
                 srv.start()

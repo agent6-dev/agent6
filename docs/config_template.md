@@ -556,6 +556,9 @@ agent6 first sends `server/discover` at revision 2026-07-28.
 At that revision each request carries the client's revision and capabilities instead of a session id.
 Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
 The start line and `agent6 check mcp` show the agreed revision.
+`protocol_version = "auto"` waits up to `startup_timeout_s` for a stdio server to answer discovery before trying the handshake.
+To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
+If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
 After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.

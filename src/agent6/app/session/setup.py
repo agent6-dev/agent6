@@ -542,6 +542,7 @@ def mcp_server_spec(
     return mcp_client.MCPServerSpec(
         name=name,
         command=srv.command,
+        protocol_version=srv.protocol_version,
         startup_timeout_s=srv.startup_timeout_s,
         call_timeout_s=srv.call_timeout_s,
         pass_env=srv.pass_env,

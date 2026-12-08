@@ -784,7 +784,7 @@ depends_on = ["agent6.config.validation"]
 path = "agent6.config.sandbox_config"
 # surface_config: is_loopback_host, shared with the web bind gate.
 # net_safety: one rule for what a host-list entry is and how it matches.
-depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.net_safety", "agent6.paths"]
+depends_on = ["agent6.config.surface_config", "agent6.config.validation", "agent6.mcp", "agent6.net_safety", "agent6.paths"]
 
 [[modules]]
 # The [git] model: worktree policy, chain commits, merge and message styles.

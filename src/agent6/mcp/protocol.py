@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal, get_args
 
 from agent6 import __version__
 
-PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+VersionSetting = Literal[
+    "auto", "2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"
+]
+PROTOCOL_VERSIONS: tuple[str, ...] = tuple(v for v in get_args(VersionSetting) if v != "auto")
 _FIRST_STATELESS = "2026-07-28"
 
 

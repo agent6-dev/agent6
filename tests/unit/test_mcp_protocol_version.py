@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import pathlib
@@ -15,9 +16,11 @@ from typing import Any, override
 
 import pytest
 
+from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.tools import mcp_client, mcp_http
 from agent6.ui import mcp_server
+from tests import mcp_peer
 
 
 def _stdio_server(answer: str, seen: pathlib.Path) -> tuple[str, ...]:
@@ -245,3 +248,77 @@ def test_a_failed_handshake_after_session_expiry_sends_nothing_unnegotiated() ->
         httpd.shutdown()
     calls = [version for method, version in seen if method == "tools/call"]
     assert calls == ["2025-11-25"], seen
+
+
+def _pin(peer: mcp_peer.Peer, pin: str, root: pathlib.Path) -> mcp_client.MCPServerSpec:
+    assert peer.spec.http is not None
+    config = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "servers": {"s": {"url": peer.spec.http.url, "protocol_version": pin}},
+            }
+        }
+    )
+    return setup.mcp_server_spec(config, root, "none", "s", config.mcp.servers["s"])
+
+
+@pytest.mark.parametrize("pin", [mcp_peer.MODERN, mcp_peer.LEGACY])
+def test_a_pin_never_probes(pin: str, tmp_path: pathlib.Path) -> None:
+    """mcp-client-initialization: only a handshake pin sends initialize."""
+    with (
+        mcp_peer.endpoint(mcp_peer.MODERN, mcp_peer.LEGACY) as peer,
+        contextlib.closing(mcp_client.MCPManager.start([_pin(peer, pin, tmp_path)])) as manager,
+    ):
+        assert not manager.failures
+        assert manager.protocol_version("s") == pin
+        assert peer.methods == (
+            ["tools/list"]
+            if pin == mcp_peer.MODERN
+            else ["initialize", "notifications/initialized", "tools/list"]
+        )
+
+
+@pytest.mark.parametrize(
+    ("pin", "refused"),
+    [
+        (mcp_peer.MODERN, "tools/list"),
+        (mcp_peer.MODERN, "tools/call"),
+        ("2024-11-05", "initialize"),
+    ],
+)
+def test_refusing_a_pin_names_the_key_and_server_versions(
+    pin: str, refused: str, tmp_path: pathlib.Path
+) -> None:
+    """sep-2575-client-retry-supported-version: an explicit pin is not renegotiated."""
+    with mcp_peer.endpoint(mcp_peer.LEGACY) as peer:
+        if refused != "initialize":
+            peer.answers[refused] = lambda _: mcp_peer.error(
+                -32022, "unsupported", supported=[mcp_peer.LEGACY]
+            )
+        with contextlib.closing(
+            mcp_client.MCPManager.start([_pin(peer, pin, tmp_path)])
+        ) as manager:
+            if refused == "tools/call":
+                with pytest.raises(mcp_client.MCPError) as caught:
+                    manager.call("mcp__s__add_numbers", {})
+                error = str(caught.value)
+            else:
+                (failure,) = manager.failures
+                error = failure.error
+            assert (
+                "mcp.servers.s.protocol_version" in error
+                and pin in error
+                and mcp_peer.LEGACY in error
+            )
+            assert "server/discover" not in peer.methods and peer.methods.count(refused) == 1
+
+
+def test_only_auto_or_a_known_revision_loads() -> None:
+    """mcp-client-initialization: an unknown pin is refused before connecting."""
+    config = config_model.Config.model_validate({"mcp": {"servers": {"s": {"command": ["s"]}}}})
+    assert config.mcp.servers["s"].protocol_version == "auto"
+    with pytest.raises(ValueError, match="2026-07-28"):
+        config_model.Config.model_validate(
+            {"mcp": {"servers": {"s": {"command": ["s"], "protocol_version": "future"}}}}
+        )
