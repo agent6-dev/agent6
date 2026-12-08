@@ -162,3 +162,20 @@ The journal gives tool calls and the final message.
 
 With docs, three of three answers matched; without docs, two of three matched.
 One numeric question cannot distinguish recall from a correct guess.
+
+## `agent6_docs` on twelve questions
+
+Twelve evaluation questions each have one short answer in the docs: nine defaults, the budget-stop exit code, the root opt-in variable and the reviewer time limit.
+Each was asked with `agent6 ask` on `chatgpt/gpt-6.1-terra` at `medium`, three times per arm, in fresh empty repositories with `harness.max_turns = 8`.
+The `no-docs` arm is the patch above.
+
+| Arm | n | Right | Questions right 3 of 3 | Input tokens per ask, median |
+| --- | ---: | ---: | ---: | ---: |
+| `control` | 36 | 30 | 10 | 50,680 |
+| `no-docs` | 36 | 8 | 2 | 3,792 |
+
+- Without the tool, 23 of the 28 wrong answers declined to give a value.
+- `no-docs` answered `budget.max_usd` and `budget.max_tokens_fallback` 3 of 3: every worker's budget line shows both caps.
+- `control` missed `compaction.keep_recent_chars` and `review.min_remaining_budget_fraction` 3 of 3, answering 0.1 for the latter's 0.25.
+  The model saw the first 57,608 characters of `CONFIG.md` and 58,174 of `USAGE.md`, and both settings appear only later.
+  `agent6_docs` cuts a doc at 60,000 characters, and the 60,000-byte tool-result cap cuts its JSON reply again.
