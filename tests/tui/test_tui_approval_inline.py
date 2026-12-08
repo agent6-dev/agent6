@@ -440,13 +440,46 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
                 "[a] allow host",
                 "[n] deny",
                 "[d] deny host",
-                "[u] deny unlisted",
+                "deny unlisted",
             ]
             label = row.query_one(".answer-deny-unlisted", widgets.Static)
-            (style,) = await waits.painted(pilot, label, "[u] deny unlisted")
+            (style,) = await waits.painted(pilot, label, "deny unlisted")
             assert style.color == _ANSI_RED
-            await waits.focus_answers(app._conv, pilot)
-            await pilot.press("u")
+            # It has no letter: a tab stop that Enter or Space answers, or a click.
+            label.focus()
+            await pilot.pause()
+            assert app.focused is label
+            await pilot.press("enter")
+            assert await waits.answer_written(run, pilot) == "deny-unlisted"
+
+    asyncio.run(scenario())
+
+
+def test_deny_unlisted_answers_on_a_click_and_binds_no_key(tmp_path: pathlib.Path) -> None:
+    run = tmp_path / "live-run-UUUUUU"
+    _live_run(run)
+    assert {b.key for b in composer.APPROVAL_KEY_BINDINGS} == {"y", "a", "n", "d"}
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "Allow fetch: pypi.org /simple/",
+                    "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
+                    "scope": "host.pypi.org",
+                },
+            )
+            app._conv._poll()
+            assert await _row_shown(app, pilot)
+            label = app._conv.query_one(".answer-deny-unlisted", widgets.Static)
+            await waits.wait_for(pilot, lambda: label.region.width > 0, "the answer label laid out")
+            await pilot.click(label)
             assert await waits.answer_written(run, pilot) == "deny-unlisted"
 
     asyncio.run(scenario())
@@ -481,6 +514,7 @@ def test_a_hosts_ask_at_80_columns_keeps_its_hint_on_one_line(tmp_path: pathlib.
             answers = row.query(composer._AnswerLabel)
             assert {label.region.y for label in answers} == {hint.region.y - 1}
             assert answers.last().region.right <= row.region.right
+            assert str(answers.last().render()) == "deny unlisted"
 
     asyncio.run(scenario())
 

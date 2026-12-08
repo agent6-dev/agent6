@@ -19,7 +19,7 @@ def test_the_answers_and_their_order() -> None:
         ("a", "session"),
         ("n", "no"),
         ("d", "session-deny"),
-        ("u", "deny-unlisted"),
+        (None, "deny-unlisted"),
     ]
     assert [e.answer for e in keymap.APPROVAL_ANSWERS if e.standing] == [
         "session",
@@ -40,12 +40,18 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
     """A host's standing answers say "host": "allow all" beside a host reads as every host."""
     host = keymap.offered(fetch.ANSWERS, host=True)
     assert keymap.approval_prompt_suffix(host) == (
-        "[y/N/a/d/u]  (a = allow host, d = deny host, u = deny unlisted, this session): "
+        "[y/N/a/d]  (a = allow host, d = deny host, unlisted = deny unlisted, this session): "
     )
     assert [e.answer for e in host] == [*ipc.SCOPE_ANSWERS, "deny-unlisted"]
-    for typed in ("u", "unlisted"):
-        assert keymap.answer_for(typed, host) == "deny-unlisted"
-    assert keymap.answer_for("u", _SCOPED) == "no"
+    assert keymap.answer_for("unlisted", host) == "deny-unlisted"
+    assert keymap.answer_for("unlisted", _SCOPED) == "no"
+
+
+def test_deny_unlisted_has_no_letter_and_a_bare_enter_never_means_it() -> None:
+    """The fifth answer is typed as its word; an empty line stays the safe "no"."""
+    host = keymap.offered(fetch.ANSWERS, host=True)
+    for typed in ("u", "", " ", "\n"):
+        assert keymap.answer_for(typed, host) == "no", repr(typed)
 
 
 def test_a_prompt_offers_only_the_answers_it_lists() -> None:
@@ -185,7 +191,8 @@ def test_refresh_is_r_wherever_a_screen_refreshes() -> None:
 
 def test_the_approval_letters_are_free_on_every_view_of_a_session() -> None:
     """The four answer letters bind beside a run view's table; no table letter shadows an answer."""
-    letters = {e.key for e in keymap.APPROVAL_ANSWERS}
+    letters = {e.key for e in keymap.APPROVAL_ANSWERS if e.key is not None}
+    assert letters == {"y", "a", "n", "d"}
     for screen in ("conversation", "dashboard", "machine watch"):
         taken = {key for spec in keymap.SCREEN_KEYS[screen].values() for key in spec.split(",")}
         assert not (taken & letters), f"{screen} takes an approval letter"

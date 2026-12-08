@@ -18,7 +18,7 @@ class Answer:
     """One answer to an approval.
 
     Attributes:
-        key: The letter.
+        key: The letter; None for an answer typed as its word, clicked, or chosen as a tab stop.
         answer: The value written to the answer bridge.
         label: The word every surface shows for it.
         aliases: The words the CLI prompt also takes.
@@ -27,7 +27,7 @@ class Answer:
         host_label: The word a host's ask shows in place of `label`; "" keeps `label`.
     """
 
-    key: str
+    key: str | None
     answer: str
     label: str
     aliases: tuple[str, ...] = ()
@@ -52,7 +52,7 @@ APPROVAL_ANSWERS: tuple[Answer, ...] = (
     Answer(
         "d", "session-deny", "deny all", ("deny", "never"), standing=True, host_label="deny host"
     ),
-    Answer("u", "deny-unlisted", "deny unlisted", ("unlisted",), standing=True),
+    Answer(None, "deny-unlisted", "deny unlisted", ("unlisted",), standing=True),
 )
 
 
@@ -103,8 +103,9 @@ def approval_prompt_suffix(choices: tuple[Answer, ...]) -> str:
     """Return the `[y/N/a/d]` suffix the CLI prompt ends with, built from the offered rows."""
     # The plain answers first, then the standing ones the line goes on to explain.
     ordered = [e for e in choices if not e.standing] + [e for e in choices if e.standing]
-    letters = "/".join(e.key.upper() if e.answer == "no" else e.key for e in ordered)
-    scoped = ", ".join(f"{e.key} = {e.label}" for e in choices if e.standing)
+    letters = "/".join(k.upper() if e.answer == "no" else k for e in ordered if (k := e.key))
+    # An answer with no letter is explained by the word that answers it.
+    scoped = ", ".join(f"{e.key or e.aliases[0]} = {e.label}" for e in choices if e.standing)
     return f"[{letters}]  ({scoped}, this session): " if scoped else f"[{letters}]: "
 
 

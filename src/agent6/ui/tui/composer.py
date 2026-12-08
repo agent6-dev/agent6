@@ -289,6 +289,7 @@ RUN_MENU = menubar.Menu(
 APPROVAL_KEY_BINDINGS: tuple[binding.Binding, ...] = tuple(
     binding.Binding(entry.key, f"answer('{entry.answer}')", entry.label, show=False)
     for entry in keymap.APPROVAL_ANSWERS
+    if entry.key is not None
 )
 
 
@@ -624,15 +625,16 @@ def approval_text(
 
 
 class _AnswerLabel(widgets.Static, can_focus=True):
-    """One answer of the row, `[key] label`: a click answers, and Enter or Space when focused."""
+    """One answer of the row, `[key] label` or the label alone: a click, Enter or Space answers."""
 
     BINDINGS: ClassVar = [
         binding.Binding("enter", "answer", "Answer", show=False),
         binding.Binding("space", "answer", "Answer", show=False),
     ]
 
-    def __init__(self, key: str, answer: str, label: str) -> None:
-        super().__init__(rich_text.Text(f"[{key}] {label}"), classes=f"answer-{answer}")
+    def __init__(self, key: str | None, answer: str, label: str) -> None:
+        text = label if key is None else f"[{key}] {label}"
+        super().__init__(rich_text.Text(text), classes=f"answer-{answer}")
         self.answer = answer
 
     def on_click(self) -> None:
