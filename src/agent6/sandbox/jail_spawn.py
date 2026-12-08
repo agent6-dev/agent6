@@ -187,6 +187,11 @@ class SpawnedProcess:
     def _step(self, deadline: float | None, timeout: float | None, *, pipes: bool) -> None:
         """Wait once for the end frame, the launcher's end or, with `pipes`, a pipe.
 
+        Args:
+            deadline: The `time.monotonic()` value the wait ends at; None waits without one.
+            timeout: The caller's timeout, which `subprocess.TimeoutExpired` reports.
+            pipes: Read stdout and stderr into the output buffers while waiting.
+
         Raises:
             jail.JailUnavailableError: The call failed, now or earlier.
             subprocess.TimeoutExpired: The deadline passed before the end frame.
