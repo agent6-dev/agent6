@@ -81,14 +81,14 @@ def test_the_reader_serves_every_bundled_doc() -> None:
 
 
 def test_every_operator_facing_nav_page_is_servable() -> None:
-    """Every page in docs/mkdocs.yml's nav is a name the reader serves.
+    """Every page in mkdocs.yml's nav is a name the reader serves.
 
     index.md (the home page) and data-contracts.md (a generated wire-schema reference) are not
     names the reader carries.
     """
     from agent6.tools import docs_bundle
 
-    mkdocs = (_ROOT / "docs" / "mkdocs.yml").read_text(encoding="utf-8")
+    mkdocs = (_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     nav_pages = re.findall(r"^\s*-\s+.+:\s*(\S+\.md)\s*$", mkdocs, re.M)
     assert nav_pages
     skip = {"index.md", "data-contracts.md"}

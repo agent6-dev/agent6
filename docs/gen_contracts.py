@@ -33,7 +33,7 @@ REGEN_CMD = "uv run python docs/gen_contracts.py"
 
 # Source links point at the repo the docs site names.
 _REPO_URL = re.search(
-    r"^repo_url:\s*(\S+)", (_ROOT / "docs" / "mkdocs.yml").read_text(encoding="utf-8"), re.M
+    r"^repo_url:\s*(\S+)", (_ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.M
 )
 _BLOB = (_REPO_URL.group(1).rstrip("/") if _REPO_URL else "") + "/blob/master"
 

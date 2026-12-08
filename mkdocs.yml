@@ -8,16 +8,16 @@ repo_url: https://github.com/agent6-dev/agent6
 repo_name: agent6-dev/agent6
 edit_uri: edit/master/docs/
 
-# This config lives in docs/, so docs_dir is the folder it sits in and the built
-# site goes to a sibling of docs/. Build/serve with: mkdocs ... -f docs/mkdocs.yml
-docs_dir: .
-site_dir: ../site
+# Zensical builds the site from this file, which it takes at the project root only:
+# `zensical build --clean --strict`, at the version .github/workflows/pages.yml pins.
+docs_dir: docs
+site_dir: site
 
 # Tooling and seed fixtures live under docs/screenshots/ next to the tapes that
 # use them; only the generated media (screenshots/out/) ships in the site.
 exclude_docs: |
-  mkdocs.yml
   .gitignore
+  __pycache__/
   gen_contracts.py
   gen_config.py
   gen_diagrams.py
@@ -34,6 +34,8 @@ exclude_docs: |
 
 theme:
   name: material
+  # The Material look, which assets/extra.css restyles.
+  variant: classic
   # Header logo: the favicon cut of the mark (8 KB gzipped). assets/logo.svg and
   # assets/logo.png hold the full-detail mark for large uses.
   logo: assets/favicon.svg
@@ -83,14 +85,8 @@ extra_javascript:
 plugins:
   - search
   - glightbox:
-      touchNavigation: true
-      loop: false
-      effect: zoom
-      slide_effect: slide
       width: 100%
       height: auto
-      zoomable: true
-      draggable: true
       skip_classes:
         - no-lightbox
 

@@ -146,6 +146,6 @@ vhs renders through a headless Chromium; on Ubuntu set
 
 ## In CI
 
-The [`pages`](../../.github/workflows/pages.yml) workflow builds the outputs listed above before `mkdocs build` on each published release or manual dispatch.
+The [`pages`](../../.github/workflows/pages.yml) workflow builds the outputs listed above before `zensical build` on each published release or manual dispatch.
 It also runs `make_cover.py` to compose the README cover.
 The media ships inside the site artifact, not as release assets or committed files, so it never expires.

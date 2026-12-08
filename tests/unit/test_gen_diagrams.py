@@ -235,7 +235,7 @@ def test_a_wrapped_docstring_sentence_is_one_bullet(
 
 def test_every_asset_the_site_config_references_exists() -> None:
     """Deleting a docs asset leaves no dangling `extra_css` or `extra_javascript` entry."""
-    config = (_ROOT / "docs" / "mkdocs.yml").read_text(encoding="utf-8")
+    config = (_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     refs = re.findall(r"^\s*-\s+(assets/\S+)$", config, re.M)
     assert refs, "no asset references found in the site config"
     assert not [r for r in refs if not (_ROOT / "docs" / r).is_file()]

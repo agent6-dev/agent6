@@ -134,9 +134,7 @@ jobs:
           uv run python docs/gen_formats.py
 
       - name: Build the site (strict)
-        run: >
-          uvx --with mkdocs-material==9.8.1 --with mkdocs-glightbox==0.5.2
-          mkdocs build --strict -f docs/mkdocs.yml
+        run: uvx zensical==0.1.5 build --clean --strict
 
       - uses: actions/upload-pages-artifact@v5
         with:
