@@ -55,10 +55,13 @@ def test_read_only_store_inside_a_workspace_stays_read_only(
     target = memory.add(state, "fact", "seeded")
     cfg = config_model.Config.model_validate({"harness": {"memory": "read"}})
     tools = dispatch.ToolDispatcher(root=tmp_path, state_dir=state, config=cfg)
-    with pytest.raises(tool_errors.ToolError):
+    with pytest.raises(tool_errors.ToolError) as error:
         tools.dispatch(
             "apply_edit", {"path": str(target), "old_string": "seeded", "new_string": "edited"}
         )
+    assert str(error.value) == (
+        f"Path is read-only in this run: {str(target)!r} (under {target.parent.resolve()})"
+    )
     assert target.read_text() == "seeded\n"
 
 

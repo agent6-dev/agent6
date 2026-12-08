@@ -202,10 +202,12 @@ class Workspace:
         d = self._denying(sp.abs_path, write=write) or self._denying(
             self.root / candidate, write=write
         )
-        if d is not None:
-            raise ContainmentError(
-                f"Path is absent (hidden from this run): {candidate!r} (under {d})"
-            )
+        if d is None:
+            return
+        if d in self.exempt:
+            # A denying carve-out is readable: only its write grant is missing.
+            raise ContainmentError(f"Path is read-only in this run: {candidate!r} (under {d})")
+        raise ContainmentError(f"Path is absent (hidden from this run): {candidate!r} (under {d})")
 
 
 def contain(base: pathlib.Path, candidate: str | pathlib.Path) -> SafePath:
