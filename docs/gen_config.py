@@ -81,7 +81,7 @@ def leaves() -> dict[str, tuple[str, str]]:
                     description += (
                         "<ul>"
                         + "".join(
-                            f"<li><code>{html.escape(str(value))}</code>: "
+                            f"<li><code>{html.escape(value)}</code>: "
                             f"{html.escape(str(meaning))}</li>"
                             for value, meaning in meanings.items()
                         )

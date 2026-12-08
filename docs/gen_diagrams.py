@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from typing import override
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 _SRC = _ROOT / "src" / "agent6"
@@ -166,6 +167,7 @@ def _tier_callgraph(rel_path: str, tier: tuple[str, ...]) -> str:
         def __init__(self) -> None:
             self.cur: str | None = None
 
+        @override
         def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
             prev, self.cur = self.cur, node.name
             self.generic_visit(node)
@@ -173,6 +175,7 @@ def _tier_callgraph(rel_path: str, tier: tuple[str, ...]) -> str:
 
         visit_AsyncFunctionDef = visit_FunctionDef  # noqa: N815  # ast.NodeVisitor dispatch name
 
+        @override
         def visit_Call(self, node: ast.Call) -> None:
             name = None
             if (
@@ -264,6 +267,7 @@ def _calls_in_order(
         seen.extend(name for name in names if name not in seen)
 
     class V(ast.NodeVisitor):
+        @override
         def visit_Call(self, node: ast.Call) -> None:
             name = ast.unparse(node.func)
             if name not in members and isinstance(node.func, ast.Attribute):
@@ -275,12 +279,14 @@ def _calls_in_order(
             if stage is not None and stage[1] not in (func, *following):
                 see(_calls_in_order(*stage, tier, following=(func, *following)))
 
+        @override
         def visit_With(self, node: ast.With) -> None:
             for statement in node.body:
                 self.visit(statement)
             for item in node.items:
                 self.visit(item)
 
+        @override
         def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
             if node is target:
                 self.generic_visit(node)

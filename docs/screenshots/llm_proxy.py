@@ -41,6 +41,7 @@ import time
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, override
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -53,7 +54,7 @@ PER_CONVERSATION = os.environ.get("AGENT6_PROXY_PER_CONVERSATION", "0") == "1"
 
 _LOCK = threading.Lock()
 # replay: (method, path) -> list of recorded exchanges, consumed in order per conversation.
-_REPLAY: dict[tuple[str, str], list[dict]] = defaultdict(list)
+_REPLAY: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
 _REPLAY_IDX: dict[tuple[str, str, str], int] = defaultdict(int)
 
 
@@ -83,7 +84,8 @@ def _conversation(body: bytes) -> str:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *_a: object) -> None:  # quiet
+    @override
+    def log_message(self, format: str, *args: object) -> None:  # quiet
         pass
 
     def _body(self) -> bytes:

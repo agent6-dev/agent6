@@ -85,15 +85,18 @@ async def _snapshot(session_dir: Path, out: Path, screen: str) -> None:
             await pilot.pause()
             if app.state.finished or app.state.tool_calls:
                 break
-        app._tick()  # force the coalesced repaint (same as the headless tests)
+        # force the coalesced repaint (same as the headless tests)
+        app._tick()  # pyrefly: ignore[protected-access]  # drives the TUI as the headless tests do
         await pilot.pause()
         for key in _KEYS.get(screen, []):
             await pilot.press(key)  # toggle to the dashboard
             await pilot.pause()
-        app._tick()  # the dashboard repaints only while it is the top screen
+        # the dashboard repaints only while it is the top screen
+        app._tick()  # pyrefly: ignore[protected-access]  # drives the TUI as the headless tests do
         await pilot.pause()
         if screen == "log":
-            app._dash.action_view_logs()  # View-menu action (no bare letters)
+            # View-menu action (no bare letters)
+            app._dash.action_view_logs()  # pyrefly: ignore[protected-access]  # drives the TUI as the headless tests do
             await pilot.pause()
         svg = out if out.suffix == ".svg" else out.with_suffix(".svg")
         app.save_screenshot(str(svg))
