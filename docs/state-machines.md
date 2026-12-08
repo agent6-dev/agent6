@@ -253,6 +253,7 @@ An `agent` state spins up a normal agent6 run: its own transcript, budget slice,
 `mode` chooses the tool surface.
 
 - `"read_only"` (default): a read-only, structured-output loop: the read and navigation tools (`read_file`, `list_dir`, `outline`, `find_definition`, `find_references`) plus `finish_session`; the same `read_only` session kind a child runs under a conversation contract, driven here by the machine agent inside the instance
+    - The state gets no repository rules in its system prompt or on a path tool’s first touch.
 - `"run"`: coding work (edit + verify tools and the auto-commit), as `agent6 run` has
 
 Where a run state's commits go:

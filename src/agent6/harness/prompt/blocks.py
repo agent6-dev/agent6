@@ -233,6 +233,11 @@ def _commit_rule(config: config_model.Config, *, commands_allowed: bool) -> str:
     return loop.AUTO_COMMIT_RULE
 
 
+def includes_repo_priors(mode: kinds.LoopMode) -> bool:
+    """Return whether the assembled prompt includes repository context in this mode."""
+    return mode != "read_only"
+
+
 def build_system_prompt(
     *,
     config: config_model.Config,
@@ -332,8 +337,8 @@ def build_system_prompt(
     )
     parts = [base]
 
-    # Machine agent states get only the budget cap and their base prompt.
-    if mode == "read_only":
+    # Read-only machine states get only the budget cap and their base prompt.
+    if not includes_repo_priors(mode):
         parts.append(
             loop.V2_BUDGET_BLOCK_TEMPLATE.format(
                 usd_cap=(

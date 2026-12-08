@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import path_safety
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import strategy
+from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
 from agent6.sessions import journal
 from agent6.tools import results, schema
@@ -97,9 +98,13 @@ def on_touch(wf: loop.Harness) -> bool:
         wf: The harness driving the execution.
 
     Returns:
-        True for a worker or a child given a task.
+        True when the prompt uses the checkout for its repository rules.
     """
-    return wf.contract is None and wf.base_rules is None
+    return (
+        wf.contract is None
+        and wf.base_rules is None
+        and prompt_blocks.includes_repo_priors(wf.mode)
+    )
 
 
 def _touched(

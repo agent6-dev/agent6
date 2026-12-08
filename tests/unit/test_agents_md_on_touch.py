@@ -10,7 +10,7 @@ import os
 import pathlib
 import subprocess
 import types
-from typing import Any
+from typing import Any, Literal
 from unittest import mock
 
 from agent6.app import execution_harness
@@ -75,40 +75,46 @@ class _Events:
         self.emitted.append(event)
 
 
-def _ask(
+def _drive(
     start: pathlib.Path,
     session: pathlib.Path,
     turns: list[list[tuple[str, dict[str, Any]]]],
     *,
     hide: tuple[str, ...] = (),
     resume: bool = False,
+    mode: Literal["ask", "read_only"] = "ask",
 ) -> tuple[mock.MagicMock, _Events]:
-    """Drive an ask session at `start` whose model makes one turn of calls per entry."""
+    """Drive a session at `start` whose model makes one turn of calls per entry."""
     session.mkdir(parents=True, exist_ok=True)
     cfg = config_model.Config.model_validate(
         {"sandbox": {"isolation": "none", "run_commands": "deny", "hide_paths": list(hide)}}
     )
     provider = mock.MagicMock()
-    provider.call.side_effect = [_resp(*calls) for calls in turns] + [_resp()]
+    end = _resp() if mode == "ask" else _resp(("finish_session", {"summary": "done"}))
+    provider.call.side_effect = [*(_resp(*calls) for calls in turns), end]
     events = _Events(session / "logs.jsonl")
     wf = loop.Harness(
         chain=run_chain.RunChain(start, ref=None, fallback_parent=None, per_turn=False),
         config=cfg,
         provider=provider,
         dispatcher=dispatch.ToolDispatcher(
-            root=start, config=cfg, isolation="none", mode="ask", session_dir=session
+            root=start,
+            config=cfg,
+            isolation="none",
+            mode="machine" if mode == "read_only" else "ask",
+            session_dir=session,
         ),
         logger=lambda _m: None,
         events=events,  # pyrefly: ignore[bad-argument-type]
         resume_state_path=session / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(),
         call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
-        mode="ask",
+        mode=mode,
         max_turns=10,
         compaction=compaction_window.CompactionSettings(),
     )
     result = wf.resume() if resume else wf.run("look around")
-    assert result.reason == "answered", result
+    assert result.reason == ("answered" if mode == "ask" else "finish_session"), result
     return provider, events
 
 
@@ -135,7 +141,7 @@ def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
 ) -> None:
     """A read below the start folder carries each AGENTS.md on the way, once per run."""
     repo = _layout(tmp_path)
-    provider, events = _ask(
+    provider, events = _drive(
         repo,
         tmp_path / "session",
         [
@@ -165,7 +171,7 @@ def test_a_read_through_a_file_link_loads_the_target_folders_rules(tmp_path: pat
     """A link at the start folder can name a file several folders below it."""
     repo = _layout(tmp_path)
     (repo / "server.py").symlink_to("packages/api/src/server.py")
-    provider, events = _ask(repo, tmp_path / "session", [[("read_file", {"path": "server.py"})]])
+    provider, events = _drive(repo, tmp_path / "session", [[("read_file", {"path": "server.py"})]])
     (result,) = _results(provider).values()
     assert json.loads(result.partition("\n\n")[0])["content"] == "PORT = 8080\n"
     assert _loaded(events) == ["packages/AGENTS.md", _API]
@@ -175,7 +181,7 @@ def test_a_read_through_a_file_link_loads_the_target_folders_rules(tmp_path: pat
 def test_a_subfolder_start_gives_its_chain_then_loads_below_it(tmp_path: pathlib.Path) -> None:
     """The start chain is in the system prompt; touches load only folders below the start."""
     repo = _layout(tmp_path)
-    provider, events = _ask(
+    provider, events = _drive(
         repo / "packages",
         tmp_path / "session",
         [[("outline", {"path": "api/src/server.py"})]],
@@ -192,9 +198,9 @@ def test_the_record_survives_a_resume(tmp_path: pathlib.Path) -> None:
     """A resumed run is not given a file again while the result that carried it is in context."""
     repo = _layout(tmp_path)
     session = tmp_path / "session"
-    _ask(repo, session, [[("read_file", {"path": "packages/api/src/server.py"})]])
+    _drive(repo, session, [[("read_file", {"path": "packages/api/src/server.py"})]])
 
-    provider, events = _ask(
+    provider, events = _drive(
         repo,
         session,
         [[("list_dir", {"path": "packages/api"}), ("list_dir", {"path": "packages/web"})]],
@@ -215,7 +221,7 @@ def test_hidden_and_escaping_files_are_never_read(tmp_path: pathlib.Path) -> Non
     (repo / "packages/web/AGENTS.md").symlink_to(outside / "AGENTS.md")
     (repo / "packages/out").symlink_to(outside)
 
-    provider, events = _ask(
+    provider, events = _drive(
         repo,
         tmp_path / "session",
         [
@@ -243,6 +249,7 @@ def _harness_double(
 ) -> Any:
     cfg = config_model.Config.model_validate({"sandbox": {"hide_paths": hide}})
     return types.SimpleNamespace(
+        mode="ask",
         base_rules=None,
         contract=None,
         chain=types.SimpleNamespace(root=repo),
@@ -394,11 +401,22 @@ def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
     ]
 
 
+def test_a_read_only_machine_state_loads_no_rules_on_touch(tmp_path: pathlib.Path) -> None:
+    """A read-only state's prompt omits the start chain and its results omit nested rules."""
+    repo = _layout(tmp_path)
+    provider, events = _drive(
+        repo, tmp_path / "session", [[("list_dir", {"path": "packages/api"})]], mode="read_only"
+    )
+    assert "ROOT RULES" not in provider.call.call_args_list[0].kwargs["system"]
+    assert not _loaded(events)
+    assert not any(_HEADING in text for text in _results(provider).values())
+
+
 def test_only_a_session_whose_prompt_holds_the_chain_loads_on_touch() -> None:
     """A `/review` session and a contract conversation (panel reviewer, ranker) load none."""
-    worker: Any = types.SimpleNamespace(base_rules=None, contract=None)
-    review: Any = types.SimpleNamespace(base_rules="BASE RULES", contract=None)
-    contract: Any = types.SimpleNamespace(base_rules=None, contract=object())
+    worker: Any = types.SimpleNamespace(mode="run", base_rules=None, contract=None)
+    review: Any = types.SimpleNamespace(mode="run", base_rules="BASE RULES", contract=None)
+    contract: Any = types.SimpleNamespace(mode="run", base_rules=None, contract=object())
 
     assert agents_md.on_touch(worker)
     assert not agents_md.on_touch(review) and not agents_md.on_touch(contract)
