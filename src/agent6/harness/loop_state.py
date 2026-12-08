@@ -17,7 +17,6 @@ import uuid
 from agent6 import kinds, review_records
 from agent6.harness import (
     advice,
-    agents_md,
     finish_gates,
     guards,
     loop_conversation,
@@ -25,6 +24,7 @@ from agent6.harness import (
     metric_rules,
     quiet_turns,
 )
+from agent6.harness import agents_md as harness_agents_md
 from agent6.harness import spiral as harness_spiral
 from agent6.harness.compaction import cold_start as compaction_cold_start
 from agent6.harness.verify import verdict as verify_verdict
@@ -92,7 +92,7 @@ class LoopState:
     last_steer: tuple[int, str] = (0, "")
     parallel_groups_dispatched: int = 0
     pins: list[str] = dataclasses.field(default_factory=list)
-    agents_md: agents_md.Given = dataclasses.field(default_factory=agents_md.Given)
+    agents_md: harness_agents_md.Given = dataclasses.field(default_factory=harness_agents_md.Given)
     # The queued questions whose answers the model has read; a resume never repeats one.
     delivered_questions: list[str] = dataclasses.field(default_factory=list)
     # The journal keeps each observed change; the model hears only the boundary's presence.

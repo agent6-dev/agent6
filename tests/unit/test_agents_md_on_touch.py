@@ -218,6 +218,10 @@ def test_hidden_and_escaping_files_are_never_read(tmp_path: pathlib.Path) -> Non
     assert "API RULES" not in texts and "OUTSIDE RULES" not in texts
 
 
+def _ignore(_arg: object) -> None:
+    """Accept a call and do nothing."""
+
+
 def _harness_double(
     repo: pathlib.Path, conversation: loop_conversation.Conversation, cleared: tuple[str, ...]
 ) -> Any:
@@ -228,8 +232,8 @@ def _harness_double(
         config=config_model.Config(),
         compaction=compaction_window.CompactionSettings(),
         tool_turn=(conversation, None, 1),
-        compactor=types.SimpleNamespace(cleared=cleared, clearing=lambda _c: None),
-        emit=lambda _e: None,
+        compactor=types.SimpleNamespace(cleared=cleared, clearing=_ignore),
+        emit=_ignore,
     )
 
 
