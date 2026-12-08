@@ -659,7 +659,22 @@ def test_abort_and_interrupt_kill_the_child_and_the_next_call_respawns(
 def test_idle_child_is_killed_after_the_stream_timeout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.6)
+    """A child silent at its round is killed at the first-data timeout.
+
+    The short timeout starts with the round: a child slow to start on a loaded machine timed
+    out before it recorded its pid.
+    """
+    read_round = claude_code.ClaudeCodeProvider._read_round
+
+    def read_round_at_the_short_timeout(
+        self: claude_code.ClaudeCodeProvider, *args: Any
+    ) -> provider_types.ProviderResponse:
+        monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.6)
+        return read_round(self, *args)
+
+    monkeypatch.setattr(
+        claude_code.ClaudeCodeProvider, "_read_round", read_round_at_the_short_timeout
+    )
     binary, cap = _install(tmp_path, {"hang_s": 10, "turns": [[_round(text="x")]]})
     provider = _provider(binary)
     with pytest.raises(provider_types.ProviderError, match="produced no output") as exc:
