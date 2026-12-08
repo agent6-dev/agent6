@@ -24,6 +24,7 @@ from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
+from agent6.ui.acp import session as acp_session
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.web import model as web_model
 from agent6.viewmodel import listing
@@ -102,8 +103,16 @@ def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     subprocess.run(["git", "-C", str(repo), "add", "seed.txt"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "seed"], check=True)
     monkeypatch.chdir(repo)
-    monkeypatch.setattr(session_runtime, "select_isolation", lambda *_a, **_k: "none")
+    monkeypatch.setattr(session_runtime, "select_isolation", _none_isolation)
     return repo
+
+
+def _none_isolation(*_a: Any, **_k: Any) -> str:
+    return "none"
+
+
+def _no_prompt(_session: acp_session.Session, _text: str) -> str:
+    raise AssertionError("the listing sends no prompt")
 
 
 def _run_dir(repo: pathlib.Path, session_id: str) -> pathlib.Path:
@@ -111,7 +120,10 @@ def _run_dir(repo: pathlib.Path, session_id: str) -> pathlib.Path:
 
 
 def _use(monkeypatch: pytest.MonkeyPatch, provider: _Scripted) -> None:
-    monkeypatch.setattr(role_providers, "build_role_provider", lambda *_a, **_k: provider)
+    def _factory(*_a: Any, **_k: Any) -> _Scripted:
+        return provider
+
+    monkeypatch.setattr(role_providers, "build_role_provider", _factory)
 
 
 @pytest.mark.parametrize(("journal", "session_id", "label"), _OLD)
@@ -161,7 +173,7 @@ def test_an_old_settled_session_resumes(
 
     The run, its branch and its snapshot come from a run of the same task; its journal is the
     old one, so the resume reads every line that release wrote, and the listing reads the end
-    the resume adds.
+    the resume adds. An editor's `session/list` offers the session to reopen.
     """
     repo = _repo(tmp_path, monkeypatch)
     _use(
@@ -179,6 +191,9 @@ def test_an_old_settled_session_resumes(
     logs.write_text(old, encoding="utf-8")
     listed = listing.summary_row(listing.summarize_session_dir(_run_dir(repo, session_id)))
     assert listed["status_label"] == label
+    editor = acp_session.Sessions(run=_no_prompt, state_dir_for=paths.state_dir)
+    offered = editor.list({"cwd": str(repo)})["sessions"]
+    assert [row["sessionId"] for row in offered] == [session_id]
 
     resumed = _Scripted(
         ("run_verify_command", {}), ("finish_session", {"summary": "checked the work"})
