@@ -397,7 +397,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
     Each question has an answer field its option buttons fill, filled from the set's draft.
     A change saves the draft after a short pause; Esc saves it at once and closes, leaving
-    the set pending. Send returns the answers aligned to the questions.
+    the set pending. Send returns the answers aligned to the questions; a Send with every
+    field empty asks first.
     """
 
     DEFAULT_CSS = """
@@ -583,12 +584,37 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             self.action_submit()
 
     def action_submit(self) -> None:
-        """Send: dismiss with every answer, stripped."""
+        """Send: dismiss with every answer, stripped; an all-empty Send asks first."""
+        answers = tuple(field.strip() for field in self._fields())
+        if not any(answers):
+            self._confirm_empty()
+            return
         self._stop_draft_timer()
-        self.dismiss(tuple(field.strip() for field in self._fields()))
+        self.dismiss(answers)
 
     def action_keep_draft(self) -> None:
         """Save the fields as the draft now and close; the set stays pending."""
         self._stop_draft_timer()
         self._keep_draft()
         self.dismiss(None)
+
+    def _confirm_empty(self) -> None:
+        """Ask before the agent gets an empty answer to every question."""
+        many = len(self.questions) > 1
+
+        def skip(yes: bool | None) -> None:
+            # A question answered elsewhere meanwhile closes on resume, writing nothing.
+            if yes and self.is_active and not self._answered_elsewhere:
+                self._stop_draft_timer()
+                self.dismiss(tuple("" for _ in self.questions))
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Skip these questions?" if many else "Skip this question?",
+                "The agent gets empty answers. agent6 cannot take them back."
+                if many
+                else "The agent gets an empty answer. agent6 cannot take it back.",
+                confirm_label="Skip",
+            ),
+            skip,
+        )

@@ -133,6 +133,17 @@ With `none` picked, edits go directly to the chosen global or repo config.
 
 ![The keys and actions overlay](screenshots/out/08-help.png)
 
+These keys ask before they act:
+
+- Hub: `d` deletes a run's history and `m` merges a run.
+- Run dashboard: `x` stops a child and `r` retires a task.
+- Findings: `f` fixes the selected finding and `F` every open one, by a steer to a live run or a resume of an ended one.
+- Configuration: `x` removes an entry and `d` unsets a setting.
+- Machines: `R` runs, `u` resumes and `S` restarts a machine.
+- A question: `Esc`, or a submit with every answer empty, sends the agent empty answers; on a queued question, `Esc` leaves it pending without asking.
+
+Each dialog opens on **Cancel**: `Enter` cancels and `y` confirms.
+
 ## Watching a state machine
 
 On the Machines page, select an authored file to see its start keys:

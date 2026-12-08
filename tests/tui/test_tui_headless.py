@@ -272,6 +272,36 @@ def test_each_consequential_modal_delivers_one_result() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("key", ["enter", "ctrl+s"])
+def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
+    """Enter or Ctrl+S with every field empty never answers alone; Enter keeps asking."""
+    modal = modals.QuestionModal("q", (state_types.Question(question="Which DB?"),))
+    host = _ModalHost(modal)
+
+    async def scenario() -> None:
+        async with host.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press(key)
+            await pilot.pause()
+            confirm = host.screen
+            assert isinstance(confirm, modals.ConfirmModal)
+            said = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
+            assert said == (
+                "Skip this question?\n\nThe agent gets an empty answer. agent6 cannot take it back."
+            )
+            assert confirm.focused is confirm.query_one("#no")
+            await pilot.press("enter")
+            await pilot.pause()
+            assert host.screen is modal and host.results == []
+            await pilot.press(key)
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            assert host.results == [("",)]
+
+    asyncio.run(scenario())
+
+
 def test_tools_table_maximizes_to_full_height(tmp_path: pathlib.Path) -> None:
     """`f` on the focused tool table fills the screen, not its 20% resting height."""
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
