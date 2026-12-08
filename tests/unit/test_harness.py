@@ -5627,6 +5627,53 @@ def test_pass_pending_root_tasks_passes_only_pending_roots() -> None:
     assert set(fake.passed) == {"root1", "root3"}
 
 
+@pytest.mark.parametrize(
+    ("verdict", "reason", "verification", "root"),
+    [
+        (
+            verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True),
+            "verify_settled",
+            "passed",
+            "passed",
+        ),
+        (verify_verdict.VerifyVerdict(last_ok=False), "settled", "failed", "pending"),
+        (
+            verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=True),
+            "settled",
+            "unverified",
+            "pending",
+        ),
+    ],
+    ids=["green", "red", "unverified"],
+)
+def test_a_settled_stop_marks_its_root_task_from_the_gate(
+    tmp_path: pathlib.Path,
+    verdict: verify_verdict.VerifyVerdict,
+    reason: str,
+    verification: str,
+    root: str,
+) -> None:
+    """A red or unverified settled stop marked its root task passed beside a red end line."""
+    from agent6.graph import curator as graph_curator
+    from agent6.graph import models
+    from agent6.sessions import layout
+
+    curator = graph_curator.GraphCurator(
+        layout.SessionLayout(state_dir=tmp_path / ".agent6", session_id="run1")
+    )
+    task = curator.add_subtask(
+        models.AddSubtaskIntent(
+            parent_id=None, draft=models.TaskNodeDraft(title="the run", created_by="user")
+        )
+    )
+    wf = _wf(mode="run", config=_cfg_with_verify(), curator=curator)
+    state = _state(verify=verdict)
+    end = guards.settled_end(state, wf._turn_context(state, turn=5, execution_start=1))
+    result = wf.finish(state, end, turn=5)
+    assert (result.reason, result.verification) == (reason, verification)
+    assert curator.nodes()[task.id].status == root
+
+
 def test_pass_pending_root_tasks_noop_without_curator() -> None:
     """No curator wired (e.g. ask without a DAG) -> the auto-pass is a no-op."""
     wf = _wf(curator=None)

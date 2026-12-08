@@ -436,7 +436,8 @@ def test_the_settled_end_says_why_it_is_not_a_pass() -> None:
     red = _green_state()
     red.verify.note_fail("sig")
     end = guards.settled_end(red, ctx)
-    assert end.reason == "settled" and end.roots is True and end.verdict == "failed"
+    # A failed verdict leaves the root task open.
+    assert end.reason == "settled" and end.roots is None and end.verdict == "failed"
     assert end.summary == "the worker settled, but the verify gate is still red"
     assert end.list_open_tasks
     edited = _green_state()

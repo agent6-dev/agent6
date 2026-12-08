@@ -231,8 +231,9 @@ def settled_end(state: loop_state.LoopState, ctx: advice.TurnContext) -> loop_sn
         ctx: The turn's facts.
 
     Returns:
-        `verify_settled` when a green verify covers the tree as it stands;
-        else `settled` with the reason none does. Both name the open subtasks.
+        `verify_settled` when a green verify covers the tree as it stands, which passes the
+        root task; else `settled` with the reason none does, which leaves it open. Both name
+        the open subtasks.
     """
     if state.verify.ever_passed and ctx.tree_green() is not False:
         return loop_snapshot.End(
@@ -248,7 +249,6 @@ def settled_end(state: loop_state.LoopState, ctx: advice.TurnContext) -> loop_sn
         settled_reason(state, ctx),
         list_open_tasks=True,
         completed=True,
-        roots=True,
     )
 
 
