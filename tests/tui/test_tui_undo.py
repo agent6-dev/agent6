@@ -315,7 +315,7 @@ def test_resume_of_a_finished_run_refuses_here_and_points_at_the_composer(
 def test_run_this_plan_opens_the_composer_with_the_plan_chosen(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Run this plan opens the new-session composer seeded with the plan.
+    """Run > Run this plan… opens the new-session composer seeded with the plan.
 
     Enter on the empty composer spawns `agent6 run --from <id>` detached. From the hub the
     view ends with the new run; standalone it names the run to attach to.

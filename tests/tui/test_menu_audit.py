@@ -294,11 +294,31 @@ def test_model_git_or_a_torn_manifest_disables_fork_and_merge(
     asyncio.run(scenario())
 
 
-# Per screen, the menu actions that open a dialog before they act.
-_DIALOG_FIRST = {
-    home.HomeScreen: ("merge_selected", "delete_selected", "prune", "prune_squashed", "clear_asks"),
-    conversation.ConversationScreen: ("answer_question", "stop_turn", "stop_now", "delete_session"),
-    dashboard.DashboardScreen: ("message_child", "stop_child", "retire_task", "stop_now"),
+# Per screen, the menu actions that open a dialog or composer before they act.
+_INPUT_FIRST = {
+    home.HomeScreen: (
+        "new_work",
+        "merge_selected",
+        "review_selected",
+        "delete_selected",
+        "prune",
+        "prune_squashed",
+        "clear_asks",
+    ),
+    conversation.ConversationScreen: (
+        "answer_question",
+        "stop_turn",
+        "stop_now",
+        "run_plan",
+        "delete_session",
+    ),
+    dashboard.DashboardScreen: (
+        "message_child",
+        "stop_child",
+        "retire_task",
+        "stop_now",
+        "run_plan",
+    ),
     config_page.ConfigScreen: ("edit", "remove_entry", "remove_preset", "reset", "choose_preset"),
     review.FindingsScreen: ("fix", "fix_all", "resolve", "reopen"),
     machines.MachineWatchScreen: ("steer", "poke", "answer_question", "stop"),
@@ -307,11 +327,11 @@ _DIALOG_FIRST = {
 }
 
 
-def test_a_menu_item_that_opens_a_dialog_ends_with_an_ellipsis() -> None:
+def test_a_menu_item_that_asks_for_input_ends_with_an_ellipsis() -> None:
     """Merge selected run and Unset override asked first, and their labels did not say so."""
     plain = [
         (screen.__name__, label)
-        for screen, actions in _DIALOG_FIRST.items()
+        for screen, actions in _INPUT_FIRST.items()
         for action in actions
         for label in [next(i.label for m in screen.MENUS for i in m.items if i.action == action)]
         if not label.endswith("…")

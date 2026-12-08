@@ -464,7 +464,7 @@ def test_receipt_screen_expands_recorded_output(tmp_path: pathlib.Path) -> None:
             assert "failed <literal>" in _shown(list(outputs[0].query(widgets.Static))[-1])
             assert (
                 str(app.screen.query_one("#receipt-revert", widgets.Button).label)
-                == "Ask a run to revert"
+                == "Ask a run to revert…"
             )
             app.screen.query_one("#receipt-revert", widgets.Button).press()
             await waits.wait_for(

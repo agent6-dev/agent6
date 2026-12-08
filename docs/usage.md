@@ -426,7 +426,7 @@ This notice appears once per execution and only for reported cache counts.
   "No merge recorded" does not claim that no merge occurred if recording failed.
 
 Git commands in a receipt are explanations only.
-**Ask a run to revert** in the web or TUI opens the new-work composer with a proposed task; inspect it before submitting.
+**Ask a run to revert…** in the web or TUI opens the new-work composer with a proposed task; inspect it before submitting.
 You can also copy the recorded merge details into a steer request to prepare the reversal.
 The reversal needs its own checks; the original receipt does not certify a merge against a moved target or the later reversal.
 

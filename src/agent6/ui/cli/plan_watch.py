@@ -216,7 +216,7 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     agent6_dir = paths.state_dir(cwd)
     session_dir: pathlib.Path | None = None
     while True:
-        # Esc in a run view reopens home, Run this plan hands the new run back, Ctrl+Q quits.
+        # Esc in a run view reopens home, Run this plan… hands the new run back, Ctrl+Q quits.
         session_dir = session_dir or home.run_home(agent6_dir, cwd, config_paths)
         if session_dir is None:
             return 0

@@ -277,7 +277,7 @@ RUN_MENU = menubar.Menu(
         menubar.MenuItem("Stop after this turn…", "stop_turn"),
         menubar.MenuItem("Stop now…", "stop_now"),
         menubar.MenuItem("Resume this session", "resume"),
-        menubar.MenuItem("Run this plan", "run_plan"),
+        menubar.MenuItem("Run this plan…", "run_plan"),
         menubar.MenuItem("Fork this session", "fork"),
         menubar.MenuItem("Review this run…", "review_run"),
         menubar.MenuItem("Delete this session…", "delete_session"),

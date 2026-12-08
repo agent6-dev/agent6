@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The conversation view before there is a conversation.
 
-The hub's `n` opens it, and so does a plan's Run this plan: a run's chrome with
+The hub's `n` opens it, and so does a plan's `Run this plan…`: a run's chrome with
 the transcript pane empty and the picker rows above the composer (mode, checkout,
 preset and model; the plan to run from and a spend cap). Enter starts the session
 detached and hands it to the live view; a refusal renders where the transcript
