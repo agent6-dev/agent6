@@ -31,8 +31,9 @@ path = "src/agent6/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent6"]
-# The jail binary is gitignored, so list it explicitly or hatchling drops it.
-artifacts = ["src/agent6/sandbox/_bin/agent6-jail"]
+# The launchers are gitignored, so list them explicitly or hatchling drops them: the host's
+# `agent6-jail`, and the macOS wheel's `agent6-jail-<arch>` for containers.
+artifacts = ["src/agent6/sandbox/_bin/agent6-jail", "src/agent6/sandbox/_bin/agent6-jail-*"]
 # Ship the compiled binary, not the Rust crate it is built from.
 exclude = ["src/agent6/jail"]
 
