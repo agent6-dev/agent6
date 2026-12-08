@@ -600,15 +600,6 @@ These levels describe serialized formats, not Python imports.
 
 Formats are not stable until 1.0.
 From 1.0, changes will be backwards compatible, and deprecations will carry a warning for a period before removal.
-
-**Child dispatch rows:** `children[].status` reports the child's own state.
-Read `children[].outcome` for the parent's decision, or an empty string for none.
-See [CLI JSON](formats.md#cli-json) for the session and receipt payloads that carry these fields.
-Child rows in `ps --json` and `/api/hub` have no `outcome` field.
-
-**Credit balances in session snapshots:** `usd_observed_credits` is the part of the execution or session USD total due to balance declines.
-The balance readings stay in the journal's `budget.update` rows.
-See [SessionUsage](formats.md#sessionusage) and [ExecutionUsage](formats.md#executionusage).
 """
 
 
