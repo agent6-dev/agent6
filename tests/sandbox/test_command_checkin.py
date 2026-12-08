@@ -543,23 +543,11 @@ def test_incomplete_cancellation_does_not_block_command_polling(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
     """An unfinished frame preserves the command's timeout and the next request's framing."""
-    marker = tmp_path / "started"
     with _supervisor(tmp_path, isolation) as proc:
-        _send(
-            proc,
-            {
-                "kind": "run",
-                "id": 1,
-                "argv": ["sh", "-c", f"echo $$ > {marker}; exec sleep 30"],
-                "timeout_s": 1,
-            },
-        )
-        deadline = time.monotonic() + 3
-        while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert marker.exists(), "foreground command never started"
+        run = {"kind": "run", "id": 1, "argv": ["sleep", "30"], "timeout_s": 1}
         assert proc.stdin is not None
-        proc.stdin.write(b'{"kind":"cancel","id":')
+        # The partial frame must already be on the channel when the command times out.
+        proc.stdin.write(json.dumps(run).encode() + b'\n{"kind":"cancel","id":')
         proc.stdin.flush()
         answer = _answer(proc)
         assert answer["id"] == 1 and answer["timed_out"] and answer["returncode"] == 124
@@ -613,9 +601,19 @@ def test_invalid_input_stops_a_foreground_command_without_waiting_for_its_deadli
 
 def test_output_flooding_does_not_block_cancellation(tmp_path: pathlib.Path) -> None:
     """Command output never owns the supervisor's control stream."""
+    flood = (
+        "import os, pathlib\n"
+        "while True:\n"
+        "    os.write(1, b'x' * 131072)\n"
+        "    os.write(2, b'y' * 131072)\n"
+        "    pathlib.Path('streaming').touch()\n"
+    )
     with _supervisor(tmp_path) as proc:
-        _send(proc, {"kind": "run", "id": 1, "argv": ["sh", "-c", "yes x & yes y >&2 & wait"]})
-        time.sleep(0.2)
+        _send(proc, {"kind": "run", "id": 1, "argv": [sys.executable, "-c", flood]})
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "streaming").exists():
+            assert proc.poll() is None and time.monotonic() < deadline, "no output on both streams"
+            time.sleep(0.01)
         started = time.monotonic()
         _send(proc, {"kind": "cancel", "id": 1})
         answer = _answer(proc)
