@@ -339,6 +339,10 @@ def _cmd_machine_poke(
         except json.JSONDecodeError as exc:
             common.error(f"--data is not valid JSON: {exc}")
             return 2
+        problem = machine_journal.nesting_problem(payload)
+        if problem is not None:
+            common.error(f"--data {problem}")
+            return 2
     else:
         payload = None
     try:

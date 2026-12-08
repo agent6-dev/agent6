@@ -8,9 +8,12 @@ a non-conforming finish with the problems so the retry happens in-execution.
 
 from __future__ import annotations
 
+import json
 import pathlib
 from typing import Any
 from unittest import mock
+
+import pytest
 
 from agent6.app.machine import agent
 from agent6.config import model as config_model
@@ -91,6 +94,23 @@ def test_a_nonconforming_finish_is_refused_with_the_problems() -> None:
     # The retry with a conforming payload stands.
     turn2 = _finishing_turn({"ok": True})
     assert finish_gates.finish_contract(turn2, state, ctx) is None
+
+
+@pytest.mark.parametrize("depth", [101, 5000])
+def test_a_finish_payload_nested_past_the_limit_is_refused(depth: int) -> None:
+    """Past 198 levels the result did not read back in the parent; past 1,000 the check crashed."""
+    request = contracts.AgentRequest(
+        prompt="p",
+        timeout_s=60.0,
+        output_schema="r",
+        schemas={"r": {"j": machine_schema.FieldSpec(type="json")}},
+    )
+    validator = agent._finish_validator(request)
+    assert validator is not None
+    payload = {"j": json.loads("[" * (depth - 1) + "]" * (depth - 1))}
+    assert validator(payload) == [
+        f"finish_session payload is nested {depth} levels deep; the limit is 100"
+    ]
 
 
 def test_a_run_without_a_contract_is_never_gated() -> None:

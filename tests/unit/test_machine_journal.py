@@ -425,6 +425,43 @@ def test_a_poke_file_that_does_not_parse_wakes_bare(tmp_path: pathlib.Path, raw:
     assert j.take_signal() == (True, None)
 
 
+def test_a_poke_payload_nested_past_the_limit_is_refused(tmp_path: pathlib.Path) -> None:
+    """Past 198 levels the wake's journal line did not read back; the web poke wrote one."""
+    j = _journal(tmp_path)
+    with pytest.raises(machine_journal.JournalError, match="is nested 101 levels deep"):
+        j.poke(_nested(101))
+    j.signal_path.write_text("[" * 101 + "]" * 101, encoding="utf-8")
+    assert j.read_pending_poke() == (True, None)
+    assert j.take_signal() == (True, None)
+
+
+def _nested(depth: int) -> object:
+    value: object = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def test_a_value_at_the_nesting_limit_reads_back_from_every_record(tmp_path: pathlib.Path) -> None:
+    """The JSON reader stops at 200 levels: the limit leaves room for each record's wrapper."""
+    j = _journal(tmp_path)
+    limit = machine_journal.MAX_NESTING
+    value = _nested(limit)
+    record = {"j": _nested(limit - 1)}
+    wait = machine_journal.WaitFact(woke_by="signal", payload=value)
+    agent = machine_journal.AgentFact(outcome="ok", reason="finish_session", payload=record)
+    for seq, fact in enumerate((wait, agent)):
+        j.append(
+            machine_journal.StepEvent(ts="t", seq=seq, state="s", label="ok", goto="g", fact=fact)
+        )
+    assert [e.fact for e in j.read()] == [wait, agent]
+    j.write_snapshot(machine_journal.Snapshot(seq=0, state="s", blackboard={"v": value}))
+    snapshot = j.latest_snapshot()
+    assert snapshot is not None and snapshot.blackboard == {"v": value}
+    assert machine_journal.nesting_problem(value) is None
+    assert machine_journal.nesting_problem([value]) is not None
+
+
 def test_poke_writes_signal_consumed_by_take_signal(tmp_path: pathlib.Path) -> None:
     j = _journal(tmp_path)
     assert j.take_signal() == (False, None)

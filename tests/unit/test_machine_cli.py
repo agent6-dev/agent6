@@ -1118,6 +1118,21 @@ def test_poke_rejects_invalid_json_data(
     assert "not valid JSON" in capsys.readouterr().err
 
 
+def test_poke_refuses_data_nested_past_the_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Past 198 levels the wake's journal line did not read back."""
+    monkeypatch.chdir(tmp_path)
+    f = _write_machine(tmp_path)
+    assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
+    capsys.readouterr()
+    data = "[" * 101 + "]" * 101
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", data]) == 2
+    assert "--data is nested 101 levels deep; the limit is 100" in capsys.readouterr().err
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
+    assert machine_journal.MachineJournal(root).take_signal() == (False, None)
+
+
 def test_poke_refuses_ended_machine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

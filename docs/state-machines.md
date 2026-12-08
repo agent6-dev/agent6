@@ -483,6 +483,7 @@ on = { ok = "route", nonzero = "route", timeout = "giveup" }
 - a record output, from a tool's stdout or an agent's `finish_session` result alike, carries every required field and no field its schema does not declare, with enums and nested records checked the same way
 - the output is written on `ok` only: every other label leaves the blackboard as it was
 - an output that is not JSON or does not fit its type halts the machine at a `tool` state; an `agent` state's loop refuses that `finish_session` in-run, so the model retries
+- an output nested more than 100 levels deep is refused the same way, and `machine poke` refuses such a payload: the journal reads back at most 198 levels
 - the ownership wall: a `tool` state's output is a `[vars.code]` variable and an `agent` state's a `[vars.agent]` one; a `[vars.operator]` or undeclared variable is a load error
 - several states may name the same variable, as a retry loop does
 - a later state reads the output whole (`{{ check | json }}`) or by field (`check.passed`); `machine check` checks each field against the schema, so `check.pased` is a load error

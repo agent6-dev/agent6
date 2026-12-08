@@ -87,13 +87,15 @@ def reduce(
         and tool_outcome(fact) == "ok"
     ):
         try:
-            value: Any = machine_journal.scrub_lone_surrogates(
-                json.loads(fact.stdout, parse_constant=_refuse_constant)
-            )
+            value: Any = json.loads(fact.stdout, parse_constant=_refuse_constant)
         except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
             raise contracts.StateRuntimeError(
                 f"tool stdout is not valid JSON for {state.output!r}: {exc}"
             ) from exc
+        problem = machine_journal.nesting_problem(value)
+        if problem is not None:
+            raise contracts.StateRuntimeError(f"tool stdout for {state.output!r} {problem}")
+        value = machine_journal.scrub_lone_surrogates(value)
         _store_output(spec, state.output, value, updated, where="tool stdout")
     elif (
         isinstance(state, schema.AgentState)

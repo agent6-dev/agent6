@@ -26,8 +26,8 @@ import os
 import pathlib
 import shlex
 import shutil
-from collections.abc import Generator
-from typing import Annotated, Any, Literal
+from collections.abc import Generator, Iterable
+from typing import Annotated, Any, Literal, cast
 
 import pydantic
 import pydantic_core
@@ -377,14 +377,46 @@ def scrub_lone_surrogates(value: Any) -> Any:
     return value
 
 
+# pydantic reads JSON 200 levels deep and a journal line or a snapshot adds 2; 100 leaves margin.
+MAX_NESTING = 100
+
+
+def nesting_problem(value: Any) -> str | None:
+    """Return why a parsed JSON value nests too deeply for the journal to read back.
+
+    Args:
+        value: The value; a scalar nests 0 levels, a flat list or object 1.
+
+    Returns:
+        The problem, naming the depth and the limit; None when the value fits.
+    """
+    deepest = 0
+    pending: list[tuple[Any, int]] = [(value, 0)]
+    while pending:  # a loop, not recursion: the values it refuses outrun Python's recursion limit
+        item, depth = pending.pop()
+        children: Iterable[Any]
+        if isinstance(item, dict):
+            children = cast("dict[str, Any]", item).values()
+        elif isinstance(item, list):
+            children = cast("list[Any]", item)
+        else:
+            continue
+        deepest = max(deepest, depth + 1)
+        pending.extend((child, depth + 1) for child in children)
+    if deepest <= MAX_NESTING:
+        return None
+    return f"is nested {deepest} levels deep; the limit is {MAX_NESTING}"
+
+
 def _poke_payload(raw: bytes) -> Any:
-    """Return a poke file's payload: None for an empty file or one that does not parse."""
+    """Return a poke file's payload: None for an empty file or one the journal cannot hold."""
     if not raw.strip():
         return None
     try:
-        return scrub_lone_surrogates(json.loads(raw.decode("utf-8")))
+        value = json.loads(raw.decode("utf-8"))
     except (ValueError, RecursionError):  # ValueError: bad UTF-8, an int past 4,300 digits too
         return None
+    return None if nesting_problem(value) else scrub_lone_surrogates(value)
 
 
 def dump_json(model: pydantic.BaseModel, *, indent: int | None = None) -> str:
@@ -629,7 +661,13 @@ class MachineJournal:
 
         Args:
             payload: Travels to the waking wait as its `signal` payload, journaled.
+
+        Raises:
+            JournalError: The payload nests deeper than the journal reads back.
         """
+        problem = nesting_problem(payload)
+        if problem is not None:
+            raise JournalError(f"poke payload {problem}")
         paths.mkdir_for_real_user(self.root)
         portable.atomic_write(self.signal_path, json.dumps(payload))
 

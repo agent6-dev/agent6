@@ -574,6 +574,18 @@ def test_default_type_mismatch(tmp_path: pathlib.Path) -> None:
     assert any("expected str" in p for p in problems)
 
 
+def test_a_default_nested_past_the_limit_is_a_load_error(tmp_path: pathlib.Path) -> None:
+    """Past 198 levels no snapshot read back, so `machine status` lost the blackboard."""
+    body = VALID_MACHINE.replace(
+        '[vars.code]\npending = { type = "list[str]", default = [] }',
+        '[vars.code]\nblob = { type = "json", default = ' + "[" * 101 + "]" * 101 + " }\n"
+        'pending = { type = "list[str]", default = [] }',
+    )
+    assert body != VALID_MACHINE
+    problems = _problems(tmp_path, body)
+    assert "variable 'blob' is nested 101 levels deep; the limit is 100" in problems, problems
+
+
 def test_unknown_type(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace('poll_secs = { type = "int"', 'poll_secs = { type = "integer"')
     problems = _problems(tmp_path, body)

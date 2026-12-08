@@ -21,6 +21,7 @@ from typing import Any, Literal, cast
 
 import pydantic
 
+from agent6.machine import journal as machine_journal
 from agent6.machine import predicate as machine_predicate
 from agent6.machine import schema
 from agent6.machine import template as machine_template
@@ -368,6 +369,9 @@ def _declared_value_problems(
     Returns:
         The problems; empty when the value fits.
     """
+    problem = machine_journal.nesting_problem(value)
+    if problem is not None:
+        return [f"{label} {problem}"]
     if owner == "operator" and isinstance(t, schema.RecordT):
         # No state writes an operator record, so every read sees this value.
         return validate_record_payload(spec.schemas, t.name, value, where=label)
@@ -539,6 +543,9 @@ def validate_record_payload(
     Returns:
         The problems; empty when the payload conforms.
     """
+    problem = machine_journal.nesting_problem(payload)
+    if problem is not None:
+        return [f"{where} {problem}"]
     return _check_record_strict(payload, schema_name, schemas, frozenset(schemas), where)
 
 

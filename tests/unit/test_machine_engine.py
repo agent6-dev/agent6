@@ -536,6 +536,22 @@ def test_a_tool_output_json_loads_refuses_halts_and_replays(
     assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
 
 
+@pytest.mark.parametrize("depth", [101, 600, 5000])
+def test_a_tool_output_nested_past_the_limit_halts_and_replays(
+    tmp_path: pathlib.Path, depth: int
+) -> None:
+    """Past 198 levels a snapshot or a journal line did not read back, or the type check crashed."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="json", default="{}"))
+    spec = semantics.load_machine(f)
+    stdout = "[" * depth + "]" * depth
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "failed"
+    want = f"tool stdout for 'out' is nested {depth} levels deep; the limit is 100"
+    assert want in result.reason, result.reason
+    assert isinstance(journal.read()[-1], machine_journal.MachineEnd)
+    assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
+
+
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
 def test_a_json_output_refuses_the_non_json_constants(
     tmp_path: pathlib.Path, constant: str
@@ -1423,6 +1439,20 @@ def test_agent_ok_but_rejected_routes_fail(tmp_path: pathlib.Path) -> None:
     snap = journal.latest_snapshot()
     assert snap is not None
     assert snap.blackboard["verdict"] == payload
+
+
+def test_an_agent_payload_nested_past_the_limit_routes_failed(tmp_path: pathlib.Path) -> None:
+    """A payload past 198 levels was journaled on `ok`, and the journal line did not read back."""
+    body = REVIEWER.replace('note = "str"', 'note = "json"')
+    journal, f = _load(tmp_path, body)
+    spec = semantics.load_machine(f)
+    payload = {"approved": True, "note": json.loads("[" * 199 + "]" * 199)}
+    world = FakeWorld({}, agent_results=[_agent("finish_session", payload)])
+    result = machine_engine.drive(spec, journal, world, live=True)
+    assert result.state == "stop_fail"
+    step = next(e for e in journal.read() if isinstance(e, machine_journal.StepEvent))
+    assert isinstance(step.fact, machine_journal.AgentFact)
+    assert (step.fact.outcome, step.fact.payload) == ("failed", None)
 
 
 def test_agent_invalid_payload_routes_failed_and_writes_nothing(tmp_path: pathlib.Path) -> None:
