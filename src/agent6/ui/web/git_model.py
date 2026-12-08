@@ -505,6 +505,24 @@ def _git_write(repo: pathlib.Path, act: Callable[[], str]) -> str:
         raise GitRequestError(str(exc).strip() or "git refused") from exc
 
 
+def _git_read[T](read: Callable[[], T]) -> T:
+    """Run a read a write depends on, before the write's guard.
+
+    Args:
+        read: The read.
+
+    Returns:
+        What the read returned.
+
+    Raises:
+        GitRequestError: Git failed the read; the reason is the failure's output-free text.
+    """
+    try:
+        return read()
+    except errors.GitError as exc:
+        raise GitRequestError(exc.safe_message) from exc
+
+
 def stage(repo: pathlib.Path, rel_paths: Sequence[str]) -> str:
     """Stage the named files.
 
@@ -550,10 +568,11 @@ def discard(repo: pathlib.Path, rel_path: str) -> str:
         The one-line outcome.
 
     Raises:
-        GitRequestError: The file is untracked or has no unstaged change.
+        GitRequestError: The file is untracked or has no unstaged change, or git cannot
+            read the working tree.
     """
     rel = _check_path(rel_path)
-    states = {path: code for code, path in git_read.porcelain_entries(repo)}
+    states = {path: code for code, path in _git_read(lambda: git_read.porcelain_entries(repo))}
     state = states.get(rel, "")
     if state == "??":
         raise GitRequestError(f"{rel} is untracked: the page deletes no file")
@@ -599,12 +618,13 @@ def create_branch(repo: pathlib.Path, name: str, start_point: str = "") -> str:
         The one-line outcome.
 
     Raises:
-        GitRequestError: The name is not a branch name, or the branch exists.
+        GitRequestError: The name is not a branch name, the branch exists, or git cannot
+            read the repository.
     """
     _branch_name(name)
-    if git_read.branch_exists(repo, name):
+    if _git_read(lambda: git_read.branch_exists(repo, name)):
         raise GitRequestError(f"branch {name!r} exists; switch to it instead")
-    start = _resolve(repo, start_point) if start_point else None
+    start = _git_read(lambda: _resolve(repo, start_point)) if start_point else None
     return _git_write(
         repo,
         lambda: (git_ops.create_branch(repo, name, start_point=start), f"on new branch {name}")[1],
@@ -622,10 +642,11 @@ def switch(repo: pathlib.Path, name: str) -> str:
         The one-line outcome.
 
     Raises:
-        GitRequestError: The name is not a branch name, or no such branch exists.
+        GitRequestError: The name is not a branch name, no such branch exists, or git cannot
+            read the repository.
     """
     _branch_name(name)
-    if not git_read.branch_exists(repo, name):
+    if not _git_read(lambda: git_read.branch_exists(repo, name)):
         raise GitRequestError(f"no branch {name!r}")
     return _git_write(repo, lambda: (git_ops.switch_branch(repo, name), f"on branch {name}")[1])
 
@@ -662,7 +683,7 @@ def _branch_name(name: str) -> None:
     Raises:
         GitRequestError: The name is empty, flag-shaped or fails `check-ref-format`.
     """
-    if not name or name.startswith("-") or not git_read.valid_branch_name(name):
+    if not name or name.startswith("-") or not _git_read(lambda: git_read.valid_branch_name(name)):
         raise GitRequestError(f"not a branch name: {name!r}")
 
 

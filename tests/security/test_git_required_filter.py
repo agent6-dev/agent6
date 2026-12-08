@@ -328,6 +328,16 @@ def test_a_discard_git_would_turn_into_a_delete_is_refused(tmp_path: pathlib.Pat
     assert (root / ".gitattributes").read_text(encoding="utf-8") == "*.txt filter=x\n"
 
 
+def test_a_discard_whose_status_read_fails_is_refused(tmp_path: pathlib.Path) -> None:
+    """A same-size edit failed the discard's status read, which escaped as HTTP 500."""
+    root = _rigged(tmp_path / "r")
+    with pytest.raises(git_model.GitRequestError) as caught:
+        git_model.discard(root, "f.txt")
+    assert str(caught.value).startswith("git status failed (exit 128); its diagnostic is withheld")
+    assert "filter 'x' is marked required" in str(caught.value)
+    assert (root / "f.txt").read_text(encoding="utf-8") == "b\n"
+
+
 @pytest.mark.parametrize("switch", [False, True], ids=["sync", "switch"])
 @pytest.mark.parametrize("attributes", ["destination", "worktree"])
 def test_a_checkout_refuses_a_required_filter_before_moving_files(

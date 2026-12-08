@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from agent6 import errors
 from agent6.ui.web import git_model, page
 from agent6.ui.web import server as web_server
 from agent6.vcs.git import diff as git_diff
@@ -1280,3 +1281,43 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     assert (status, body) == (200, {"ok": True, "message": "staged 1 file"})
     status, body = _post(port, "/api/git/bogus", {})
     assert status == 404
+
+
+def test_a_write_whose_first_read_git_refuses_answers_422(
+    repo: tuple[pathlib.Path, dict[str, str]],
+    port: int,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Discard, Create and Switch read git before the write's guard: its refusal answered 500."""
+    path, _shas = repo
+
+    def unreadable(*_args: object) -> str:
+        raise errors.GitError("git rev-parse failed: x", safe_message="git rev-parse failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(git_model.git_history, "resolve_commit", unreadable)
+        status, answer = _post(port, "/api/git/branch", {"name": "topic", "start_point": "main"})
+    assert (status, answer["error"]) == (422, "git rev-parse failed")
+    (path / "b.txt").write_text("changed\n", encoding="utf-8")
+    with (path / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write("[broken\n")
+    for verb, body in (
+        ("discard", {"path": "b.txt"}),
+        ("branch", {"name": "topic"}),
+        ("switch", {"name": "feature"}),
+    ):
+        status, answer = _post(port, f"/api/git/{verb}", body)
+        assert (status, answer["error"]) == (
+            422,
+            f"agent6 runs no git in {path}: git could not list the repository's config",
+        )
+    # The branch-name check runs git outside any repository, under the global config.
+    home = tmp_path_factory.mktemp("home")
+    (home / ".gitconfig").write_text("[broken\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    status, answer = _post(port, "/api/git/branch", {"name": "topic"})
+    assert (status, answer["error"]) == (
+        422,
+        "agent6 runs no git in /: git could not list the repository's config",
+    )
