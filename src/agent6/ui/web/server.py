@@ -12,7 +12,7 @@ route requires the secret itself as a bearer header.
 
 from __future__ import annotations
 
-import contextlib
+import functools
 import http.server
 import ipaddress
 import json
@@ -58,6 +58,11 @@ _IMAGE_VERBS = ("resume", "steer")
 # The public routes hold no state: the page shell, static assets and sign-in.
 PUBLIC_GET = frozenset({"/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/sw.js"})
 PUBLIC_POST = frozenset({"/api/login"})
+# The views and verbs under `/api/session/<id>/` that start git in this process, "" the run's
+# own view; the rest start none, or start the CLI, which loads its own config.
+_SESSION_GIT_VIEWS = frozenset({"", "diff", "events", "merge"})
+_SESSION_GIT_VERBS = frozenset({"fork", "merge", "undo"})
+_DRAFT_GIT_VIEWS = frozenset({"diff", "events"})
 
 
 def _body_limit(path: str) -> int:
@@ -818,8 +823,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_file_text(write=True)
             return
         if path.startswith("/api/git/"):
-            with self._git_policy():
-                self._route_git_post(path.removeprefix("/api/git/"))
+            self._under_git_policy(
+                functools.partial(self._route_git_post, path.removeprefix("/api/git/"))
+            )
             return
         if path in ("/api/new", "/api/parallel-preview"):
             self._route_composer_post(path)
@@ -939,17 +945,25 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
         self._ok_or_err(ok, {"message": msg}, msg)
 
-    def _git_policy(self) -> contextlib.AbstractContextManager[None]:
-        """Return the context that installs the git policy this request's config gives.
+    def _under_git_policy(self, route: Callable[[], None]) -> None:
+        """Run a route under the git policy this request's config gives, as a run's setup does.
 
-        Returns:
-            The context, inside which git runs under the policy a run's setup builds.
+        A config that does not load answers 422 with its error, and the route does not run.
+        An event stream keeps the policy it started with for the stream's life.
 
-        Raises:
-            ConfigError: The config does not load.
+        Args:
+            route: The route; its git runs on this thread.
         """
-        cfg = layer.load_effective(self.cwd, self.config_paths).config
-        return git_policy.use(session_setup.git_ops_policy(cfg))
+        try:
+            cfg = layer.load_effective(self.cwd, self.config_paths).config
+        except validation.ConfigError as exc:
+            if self.command == "POST":
+                # The route reads the body; left unread, it would parse as the next request.
+                self.close_connection = True
+            self._send_json({"error": str(exc)}, status=422)
+            return
+        with git_policy.use(session_setup.git_ops_policy(cfg)):
+            route()
 
     def _route_git_post(self, sub: str) -> None:
         """Dispatch a Git page write; a live session answers 409, git's own refusal 422.
@@ -1082,6 +1096,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if model.session_dir_for(self.cwd, session_id) is None:
             self._post_not_found(f"no session {session_id!r}")
             return
+        if verb in _SESSION_GIT_VERBS:
+            self._under_git_policy(functools.partial(self._session_git_verb, session_id, verb))
+            return
         if verb == "steer":
             body = SteerBody.model_validate(self._read_body())
             ok, msg = actions.steer(
@@ -1096,18 +1113,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             ok, msg = actions.approve(self.cwd, session_id, ab.id, ab.answer)
         elif verb in ("answer", "draft"):
             ok, msg = self._question_post(session_id, verb)
-        elif verb == "merge":
-            self._post_merge(session_id)
-            return
-        elif verb in ("undo", "fork"):
-            self._read_body()
-            payload, err = (
-                actions.undo_session(self.cwd, session_id, self.config_paths)
-                if verb == "undo"
-                else actions.fork_run(self.cwd, session_id, self.config_paths)
-            )
-            self._ok_or_err(payload is not None, payload or {}, err)
-            return
         elif verb == "resume":
             rb = ResumeBody.model_validate(self._read_body())
             ok, msg = actions.resume_run(
@@ -1156,6 +1161,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if qb.images:
             return False, "an answer takes no image; send the image as an instruction"
         return actions.answer_question(self.cwd, session_id, qb.id, qb.answers)
+
+    def _session_git_verb(self, session_id: str, verb: str) -> None:
+        """Merge, undo or fork a run, each starting git in this process."""
+        if verb == "merge":
+            self._post_merge(session_id)
+            return
+        self._read_body()
+        payload, err = (
+            actions.undo_session(self.cwd, session_id, self.config_paths)
+            if verb == "undo"
+            else actions.fork_run(self.cwd, session_id, self.config_paths)
+        )
+        self._ok_or_err(payload is not None, payload or {}, err)
 
     def _route_machine_post(self, name: str, verb: str) -> None:
         """Dispatch `/api/machine/<name>/<verb>`."""
@@ -1317,7 +1335,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             "/api/questions": lambda: self._send_json(
                 question_sets.payload(self.cwd, self.server.question_folds)
             ),
-            "/api/refs": self._send_refs,
+            "/api/refs": functools.partial(self._under_git_policy, self._send_refs),
             "/api/routes": self._send_routes,
         }
         if read := reads.get(path):
@@ -1372,8 +1390,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_file_text(write=False)
             return
         if path.startswith("/api/git/"):
-            with self._git_policy():
-                self._route_git(path.removeprefix("/api/git/"))
+            self._under_git_policy(
+                functools.partial(self._route_git, path.removeprefix("/api/git/"))
+            )
             return
         parts = path.strip("/").split("/")
         if len(parts) in (3, 4) and parts[0] == "api" and parts[1] == "session":
@@ -1382,16 +1401,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if (len(parts) == 3 or (len(parts) == 4 and parts[3] in {"diff", "file"})) and parts[
             :2
         ] == ["api", "reviews"]:
-            query = parse.parse_qs(parse.urlsplit(self.path).query)
-            status, payload = review_routes.panel(
-                self.cwd,
-                parts[2],
-                parts[3] if len(parts) > 3 else "",
-                path=(query.get("path") or [""])[0],
-                side=(query.get("side") or [""])[0],
-                whole=(query.get("whole") or [""])[0] == "1",
-            )
-            self._send_json(payload, status=status)
+            review = parts[2], parts[3] if len(parts) > 3 else ""
+            self._under_git_policy(functools.partial(self._send_review_panel, *review))
             return
         if len(parts) in (3, 4) and parts[0] == "api" and parts[1] == "machine":
             self._route_machine(parts[2], parts[3] if len(parts) > 3 else "")
@@ -1400,6 +1411,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_draft(parts[2], parts[3] if len(parts) > 3 else "")
             return
         self._send_json({"error": f"not found: {path}"}, status=404)
+
+    def _send_review_panel(self, review_id: str, sub: str) -> None:
+        """Send a review panel: its summary, a file's diff, or a file's text."""
+        query = parse.parse_qs(parse.urlsplit(self.path).query)
+        status, payload = review_routes.panel(
+            self.cwd,
+            review_id,
+            sub,
+            path=(query.get("path") or [""])[0],
+            side=(query.get("side") or [""])[0],
+            whole=(query.get("whole") or [""])[0] == "1",
+        )
+        self._send_json(payload, status=status)
 
     def _preview_action(self, path: str) -> None:
         """Change a preview's lease or permissions only for the signed-in UI."""
@@ -1585,31 +1609,36 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if draft_dir is None:
             self._send_json({"error": f"no draft {name!r}"}, status=404)
             return
-        if sub == "":
+        if sub in _DRAFT_GIT_VIEWS:
+            self._under_git_policy(functools.partial(self._draft_git_view, name, draft_dir, sub))
+        elif sub == "":
             self._send_session_snapshot(draft_dir)
         elif sub == "conversation":
             self._send_json(model.conversation_payload(draft_dir))
-        elif sub == "diff":
-            q = parse.parse_qs(parse.urlsplit(self.path).query)
-            workspace = model.draft_workspace(self.cwd, name, self.config_paths)
-            if workspace is None:
-                gone = "the drafting workspace is gone (removed with a published draft)"
-                payload, why = None, gone
-            else:
-                payload, why = model.draft_commit_diff_payload(
-                    workspace,
-                    draft_dir,
-                    (q.get("sha") or [""])[0],
-                    cumulative=(q.get("cumulative") or ["0"])[0] in ("1", "true"),
-                )
-            if payload is None:
-                self._send_json({"error": why}, status=422)
-            else:
-                self._send_json(payload)
-        elif sub == "events":
-            self._sse_session(draft_dir)
         else:
             self._send_json({"error": f"not found: draft/{name}/{sub}"}, status=404)
+
+    def _draft_git_view(self, name: str, draft_dir: pathlib.Path, sub: str) -> None:
+        """Send a draft's commit diff, or stream it; each starts git in this process."""
+        if sub == "events":
+            self._sse_session(draft_dir)
+            return
+        q = parse.parse_qs(parse.urlsplit(self.path).query)
+        workspace = model.draft_workspace(self.cwd, name, self.config_paths)
+        if workspace is None:
+            gone = "the drafting workspace is gone (removed with a published draft)"
+            payload, why = None, gone
+        else:
+            payload, why = model.draft_commit_diff_payload(
+                workspace,
+                draft_dir,
+                (q.get("sha") or [""])[0],
+                cumulative=(q.get("cumulative") or ["0"])[0] in ("1", "true"),
+            )
+        if payload is None:
+            self._send_json({"error": why}, status=422)
+        else:
+            self._send_json(payload)
 
     def _send_session_snapshot(
         self, session_dir: pathlib.Path, *, repo: pathlib.Path | None = None
@@ -1635,8 +1664,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if session_dir is None:
             self._send_json({"error": f"no session {session_id!r}"}, status=404)
             return
-        if sub == "":
-            self._send_session_snapshot(session_dir, repo=self.cwd)
+        if sub in _SESSION_GIT_VIEWS:
+            self._under_git_policy(functools.partial(self._session_git_view, session_dir, sub))
         elif sub == "receipt":
             self._send_json(review_routes.receipt_payload(self.cwd, session_dir))
         elif sub == "findings":
@@ -1657,7 +1686,25 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif sub == "draft":
             question = (parse.parse_qs(parse.urlsplit(self.path).query).get("id") or [""])[0]
             self._send_json(actions.question_draft_payload(session_dir, question))
-        elif sub == "diff":
+        elif sub == "resume_defaults":
+            preset = (parse.parse_qs(parse.urlsplit(self.path).query).get("preset") or [""])[0]
+            self._send_json(
+                model.resume_defaults_payload(
+                    self.cwd, self.config_paths, session_dir, preset=preset
+                )
+            )
+        else:
+            self._send_json({"error": f"not found: /api/session/{session_id}/{sub}"}, status=404)
+
+    def _session_git_view(self, session_dir: pathlib.Path, sub: str) -> None:
+        """Send a run's snapshot, commit diff or merge preview, or stream it, starting git here."""
+        if sub == "":
+            self._send_session_snapshot(session_dir, repo=self.cwd)
+        elif sub == "events":
+            self._sse_session(session_dir)
+        elif sub == "merge":
+            self._send_json(model.merge_preview_payload(self.cwd, session_dir))
+        else:
             q = parse.parse_qs(parse.urlsplit(self.path).query)
             payload, why = model.commit_diff_payload(
                 self.cwd,
@@ -1669,19 +1716,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 payload if payload is not None else {"error": why},
                 status=200 if payload is not None else 422,
             )
-        elif sub == "merge":
-            self._send_json(model.merge_preview_payload(self.cwd, session_dir))
-        elif sub == "resume_defaults":
-            preset = (parse.parse_qs(parse.urlsplit(self.path).query).get("preset") or [""])[0]
-            self._send_json(
-                model.resume_defaults_payload(
-                    self.cwd, self.config_paths, session_dir, preset=preset
-                )
-            )
-        elif sub == "events":
-            self._sse_session(session_dir)
-        else:
-            self._send_json({"error": f"not found: /api/session/{session_id}/{sub}"}, status=404)
 
     def _route_machine(self, name: str, sub: str) -> None:
         """Dispatch `/api/machine/<name>[/<sub>]`."""

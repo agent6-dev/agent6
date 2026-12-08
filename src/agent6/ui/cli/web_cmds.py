@@ -14,6 +14,7 @@ import pathlib
 
 import pydantic
 
+from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config
 from agent6.sessions import id
 from agent6.ui.cli import common
@@ -56,6 +57,7 @@ def _cmd_web(
                 common.error(str(exc))
                 return 2
     eff = layer.load_effective(cwd, config_paths)
+    session_setup.apply_git_ops_policy(eff.config)
     web = eff.config.web
     eff_host = host if host is not None else web.host
     eff_port = port if port is not None else web.port

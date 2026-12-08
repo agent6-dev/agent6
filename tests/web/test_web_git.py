@@ -24,11 +24,14 @@ from typing import Any
 import pytest
 
 from agent6 import errors, paths
+from agent6.app.session import setup as session_setup
+from agent6.ui.cli import web_cmds
 from agent6.ui.web import git_model, page
 from agent6.ui.web import server as web_server
 from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format
 from tests.unit.test_git_history import (
@@ -1315,9 +1318,8 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     assert status == 404
 
 
-def test_the_git_page_runs_git_under_the_policy_its_config_gives(tmp_path: pathlib.Path) -> None:
-    """`git.run_repo_drivers = true` left the page refusing: it ran under the process default."""
-    root = tmp_path / "r"
+def _required_x(root: pathlib.Path) -> pathlib.Path:
+    """Return a repository whose own config marks filter `x` required, `f.txt` edited."""
     root.mkdir()
     _run_git(root, "init", "-q")
     (root / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
@@ -1327,21 +1329,92 @@ def test_the_git_page_runs_git_under_the_policy_its_config_gives(tmp_path: pathl
     with (root / ".git" / "config").open("a", encoding="utf-8") as config:
         config.write('[filter "x"]\n\tclean = cat\n\tsmudge = cat\n\trequired = true\n')
     (root / "f.txt").write_text("b\n", encoding="utf-8")  # same size: git reads it through x
+    return root
+
+
+def _repo_config(root: pathlib.Path, text: str) -> None:
+    """Write the repository's agent6 config, as `agent6 config set --repo` does."""
+    config = paths.repo_config_path(root)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(text, encoding="utf-8")
+
+
+def test_the_git_page_runs_git_under_the_policy_its_config_gives(tmp_path: pathlib.Path) -> None:
+    """`git.run_repo_drivers = true` left the page refusing: it ran under the process default."""
+    root = _required_x(tmp_path / "r")
     served = _serve(root)
     port = next(served)
     try:
         status, answer = _get(port, "/api/git/worktree")
         assert status == 422 and "filter 'x' is marked required" in answer["error"]
-        config = paths.repo_config_path(root)
-        config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text("[git]\nrun_repo_drivers = true\n", encoding="utf-8")
+        _repo_config(root, "[git]\nrun_repo_drivers = true\n")
         assert _get(port, "/api/git/worktree")[0] == 200
         assert _post(port, "/api/git/discard", {"path": "f.txt"}) == (
             200,
             {"ok": True, "message": "restored f.txt"},
         )
-        config.write_text('[git]\nbackend = "gitoxide"\n', encoding="utf-8")
+        _repo_config(root, '[git]\nbackend = "gitoxide"\n')
         assert "agent6-gitoxide helper" in _get(port, "/api/git/worktree")[1]["error"]
+    finally:
+        served.close()
+
+
+def test_a_composer_completes_paths_under_the_policy_its_config_gives(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The `@path` list stayed empty after the config came to trust the repository's drivers."""
+    root = _required_x(tmp_path / "r")
+    session_setup.defer_git_ops_policy(root, ())  # as `agent6 web` starts
+    assert not git_policy.current_policy().honor_repo_drivers  # its first git operation
+    _repo_config(root, "[git]\nrun_repo_drivers = true\n")
+    served = _serve(root)
+    port = next(served)
+    try:
+        status, answer = _get(port, "/api/refs?q=f")
+        assert (status, answer["paths"]) == (200, ["f.txt"])
+    finally:
+        served.close()
+
+
+def test_the_server_runs_its_other_git_under_the_config_it_started_with(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub's first poll loaded the config for its git, and answered 500 once it broke."""
+    root = _required_x(tmp_path / "r")
+    _repo_config(root, "[git]\nrun_repo_drivers = true\n")
+    monkeypatch.chdir(root)
+    session_setup.defer_git_ops_policy(root, ())  # as `agent6` does for every command
+    seen: list[git_policy.GitPolicy] = []
+
+    def serve(*_args: object, **_kwargs: object) -> int:
+        _repo_config(root, "[git]\nrun_repo_drivers = 3\n")
+        seen.append(git_policy.current_policy())
+        return 0
+
+    monkeypatch.setattr(web_server, "run_web", serve)
+    started = web_cmds._cmd_web(
+        "", config_paths=(), host=None, port=None, allow_non_loopback=False, secret=signin.SECRET
+    )
+    assert (started, seen) == (0, [git_policy.GitPolicy(honor_repo_drivers=True)])
+
+
+def test_a_git_route_answers_422_with_the_error_of_a_config_that_does_not_load(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The Git page answered 500; the hub, whose git loads no config of its own, still answers."""
+    root = _required_x(tmp_path / "r")
+    _repo_config(root, "[git]\nrun_repo_drivers = 3\n")
+    served = _serve(root)
+    port = next(served)
+    try:
+        status, answer = _get(port, "/api/git/worktree")
+        assert status == 422
+        assert "git.run_repo_drivers: Input should be a valid boolean" in answer["error"]
+        status, answer = _post(port, "/api/git/discard", {"path": "f.txt"})
+        assert status == 422 and "valid boolean" in answer["error"]
+        assert _get(port, "/api/hub")[0] == 200
+        _repo_config(root, "[git]\nrun_repo_drivers = true\n")
+        assert _get(port, "/api/git/worktree")[0] == 200
     finally:
         served.close()
 
