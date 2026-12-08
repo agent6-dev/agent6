@@ -44,6 +44,7 @@ from agent6.sessions import attachments, event_log, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui.cli import entry, fork, resume
+from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import view as state_view
@@ -578,6 +579,37 @@ def test_fork_stamps_the_child_manifest_from_the_profiled_config(
     manifest = json.loads(dst.manifest_path.read_text(encoding="utf-8"))
     assert manifest["harness"]["preset"] == "fast"
     assert manifest["models"]["driver"]["model"] == "claude-fast"  # not claude-base
+
+
+def test_a_fork_runs_its_git_under_the_preset_it_replays(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork ran git with the repository's hooks on, which the preset it replays turns off."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    config = paths.repo_config_path(repo)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        "[git]\nrun_repo_hooks = true\nrun_repo_drivers = true\n"
+        "[presets.strict.git]\nrun_repo_hooks = false\nrun_repo_drivers = false\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(repo)
+    _seed_source_run(
+        paths.state_dir(repo), "src-GIT111", head_sha=head, turns=(1,), preset="strict"
+    )
+    seen: list[tuple[str, ...]] = []
+    invocation = git_command.invocation
+
+    def recorded(*args: Any, **kwargs: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        argv, env = invocation(*args, **kwargs)
+        seen.append(argv)
+        return argv, env
+
+    monkeypatch.setattr(git_command, "invocation", recorded)
+    assert entry.main(["fork", "src-GIT111", "--no-run", "--session-id", "child-GIT222"]) == 0
+    assert seen
+    assert all("core.hooksPath=/dev/null" in argv for argv in seen)
 
 
 def test_fork_inherits_the_caps_its_source_ran_under(

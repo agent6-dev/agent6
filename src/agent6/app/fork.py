@@ -36,6 +36,7 @@ from agent6.sandbox import detect
 from agent6.sessions import attachments, event_log, id, journal, layout, retention
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
@@ -334,19 +335,15 @@ def _plan_fork(
             reporter.refuse(refusal)
             raise _ForkRefusedError(2)
 
-    if new_session_id:
-        try:
-            id.validate_explicit_session_id(new_session_id)
-        except id.SessionIdError as exc:
-            reporter.error(str(exc))
-            raise _ForkRefusedError(2) from exc
-        # Ids are unique across buckets, so any bucket holding it refuses.
-        if (held := id.session_id_bucket(state, new_session_id)) is not None:
-            reporter.refuse(
-                f"--session-id {new_session_id!r} already names a session under {held}/;"
-                " ids are unique across every bucket. Pick another id."
-            )
-            raise _ForkRefusedError(2)
+    # The fork's git runs under the config it loaded, the preset it replays included.
+    with git_policy.use(session_setup.git_ops_policy(cfg)):
+        if new_session_id:
+            _refuse_explicit_id(state, new_session_id, reporter=reporter)
+        # If the source resumed after a merge, its base may be newer than the fork turn.
+        # Check ancestry: a second merge updates the stamp before a resume moves the base.
+        moved = sm.merged is not None and not git_read.is_ancestor(
+            cwd, sm.base_sha, forked_from_sha
+        )
     return _ForkPlan(
         src=src,
         # A fork keeps its source's mode, so its dir belongs in that mode's bucket.
@@ -363,13 +360,7 @@ def _plan_fork(
         # A fork's checkpoint 0 is its seed: it holds the source's turn, not turn 0.
         from_seed=at_turn == 0 and checkpoint.next_turn != 0,
         forked_from_sha=forked_from_sha,
-        # If the source resumed after a merge, its base may be newer than the fork turn.
-        # Check ancestry: a second merge updates the stamp before a resume moves the base.
-        base_sha=(
-            forked_from_sha
-            if sm.merged is not None and not git_read.is_ancestor(cwd, sm.base_sha, forked_from_sha)
-            else sm.base_sha
-        ),
+        base_sha=forked_from_sha if moved else sm.base_sha,
         base_branch=sm.base_branch,
         user_task=sm.user_task,
         mode=src_mode,
@@ -385,6 +376,33 @@ def _plan_fork(
         review_refs=sm.review_refs,
         review_base_tree=sm.review_base_tree,
     )
+
+
+def _refuse_explicit_id(
+    state: pathlib.Path, session_id: str, *, reporter: app_reporter.Reporter
+) -> None:
+    """Refuse an explicit fork id that git rejects as a branch name or any bucket holds.
+
+    Args:
+        state: The repo's state directory.
+        session_id: The `--session-id` the fork was given.
+        reporter: Receives the refusal's reason.
+
+    Raises:
+        _ForkRefusedError: The id was refused; the reason is reported.
+    """
+    try:
+        id.validate_explicit_session_id(session_id)
+    except id.SessionIdError as exc:
+        reporter.error(str(exc))
+        raise _ForkRefusedError(2) from exc
+    # Ids are unique across buckets, so any bucket holding it refuses.
+    if (held := id.session_id_bucket(state, session_id)) is not None:
+        reporter.refuse(
+            f"--session-id {session_id!r} already names a session under {held}/;"
+            " ids are unique across every bucket. Pick another id."
+        )
+        raise _ForkRefusedError(2)
 
 
 def create_fork(
@@ -439,6 +457,41 @@ def create_fork(
         )
     except _ForkRefusedError as refused:
         return "", refused.rc
+    # The fork's git runs under the config it loaded, the preset it replays included.
+    with git_policy.use(session_setup.git_ops_policy(plan.cfg)):
+        return _create_planned(
+            plan,
+            cwd=cwd,
+            worktree=worktree,
+            checkout=checkout,
+            checkout_untracked=checkout_untracked,
+            reporter=reporter,
+        )
+
+
+def _create_planned(
+    plan: _ForkPlan,
+    *,
+    cwd: pathlib.Path,
+    worktree: bool,
+    checkout: fork_worktrees.Checkout | None,
+    checkout_untracked: frozenset[str] | None,
+    reporter: app_reporter.Reporter,
+) -> tuple[str, int]:
+    """Create a planned fork: its worktree when it gets one, then its records.
+
+    Args:
+        plan: The resolved fork.
+        cwd: The repository.
+        worktree: Whether a run fork gets its own worktree.
+        checkout: With `worktree` off, the checkout the child works in; None for the
+            operator's.
+        checkout_untracked: The operator's untracked files in that checkout.
+        reporter: Receives the refusal or the "forked" note.
+
+    Returns:
+        `(child_id, 0)` on success, else `("", rc)` after reporting the reason.
+    """
     added = worktree and plan.mode == "run"
     if added and plan.cfg.git.control == "model" and plan.cfg.git.worktree.kind == "linked":
         reporter.refuse(

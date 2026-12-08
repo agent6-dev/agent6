@@ -870,6 +870,7 @@ Every other clone keeps the hard links.
     - Line-origin and rule-loading records omit Git subprocess output from failure reasons.
 - agent6's own git runs under the `git.run_repo_hooks`, `git.run_repo_drivers` and `git.backend` of the config its command, page or request loaded.
     - a command loads it at its first git operation; a run, a resume, an ACP prompt, `agent6 web` and `agent6 mcp serve` load it at their start
+    - a fork loads it with the preset its source replays
     - the TUI loads it again each time its config page opens or saves
     - a web request that runs git loads it for itself, and answers 422 with the error of a config that does not load; an event stream keeps the config it opened with for the stream's life
     - an ACP request that runs git loads its directory's config for itself
