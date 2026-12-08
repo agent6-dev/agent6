@@ -298,7 +298,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                 pathlib.Path.cwd(), self._tui.config_paths, self._tui.session_dir
             ),
         )
-        yield textual_widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_resize(self, _event: events.Resize) -> None:
         """Go compact below the row threshold."""

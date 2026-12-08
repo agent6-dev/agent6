@@ -214,7 +214,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """
         yield menubar.MenuBar(self.MENUS)
         yield widgets.DataTable(id="sessions")
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Fill the table, focus it and start the poll."""

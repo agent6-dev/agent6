@@ -168,7 +168,7 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 yield widgets.Static("", id="finding-detail", markup=False)
             yield diff_pane.DiffPane(self._session_dir, id="review-diff")
         yield widgets.Static("", id="review-result", markup=False)
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Read the journal and focus the findings table."""
@@ -452,7 +452,7 @@ class ReceiptScreen(screen.Screen[None]):
             with containers.Horizontal(id="receipt-actions"):
                 yield widgets.Button(keymap.REVIEW_TEXT["revert"], id="receipt-revert")
                 yield widgets.Button(keymap.REVIEW_TEXT["back"], id="receipt-back")
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_button_pressed(self, event: widgets.Button.Pressed) -> None:
         """Open the existing task composer; no receipt command executes."""

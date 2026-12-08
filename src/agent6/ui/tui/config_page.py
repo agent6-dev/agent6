@@ -270,7 +270,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                         collapsed=False,
                         id=f"sec-{section}",
                     )
-        yield textual_widgets.Footer()
+        yield screen_chrome.Footer()
 
     def _sections(self) -> tuple[str, ...]:
         """Return the view's sections, in order."""

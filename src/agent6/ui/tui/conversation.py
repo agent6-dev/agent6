@@ -311,7 +311,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             ),
         )
         yield _JumpButton(_JUMP_LABEL, id="conv-jump")
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Stamp the title, fold the log and start the poll."""

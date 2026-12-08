@@ -239,7 +239,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             id="draft-input",
             workspace=lambda: path_completion.session_workspace(self.repo_cwd, self.config_paths),
         )
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Focus the composer in start mode."""

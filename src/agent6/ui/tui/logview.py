@@ -67,7 +67,7 @@ class LogScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         yield menubar.MenuBar(self.MENUS)
         with containers.VerticalScroll(id="logview-scroll"):
             yield widgets.Static(id="logview-body")
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Load the file and keep following it; a resume appends to the same file."""

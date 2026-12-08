@@ -99,7 +99,7 @@ class FilesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                         id="files-markdown", open_links=False, show_table_of_contents=False
                     )
                     yield widgets.RichLog(id="files-source", auto_scroll=False, min_width=0)
-        yield widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Name the working tree and focus its file tree."""

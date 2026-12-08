@@ -175,7 +175,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         with containers.Horizontal():
             yield textual_widgets.DataTable(id="mw-states", cursor_type="none")
             yield textual_widgets.RichLog(id="mw-log", wrap=True, markup=False, highlight=False)
-        yield textual_widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Fill the state table, claim the instance as a front-end, seed the cursor and poll."""
@@ -558,7 +558,7 @@ class MachineDetailScreen(screen.Screen[None]):
             yield textual_widgets.Static(
                 rich_text.Text(machine_detail_text(self._path))
             )  # plain Text: no markup parsing
-        yield textual_widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Focus the text for keyboard scrolling."""
@@ -701,7 +701,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         """Yield the menu bar, the table and the footer."""
         yield menubar.MenuBar(self.MENUS)
         yield textual_widgets.DataTable(id="machines")
-        yield textual_widgets.Footer()
+        yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
         """Set the table's columns and load the rows."""
@@ -965,8 +965,7 @@ class _MachineWatchApp(theme.PlainNotify, theme.MuxPointerShapes, textual_app.Ap
         theme.PALETTE_CSS
         + """
     * { scrollbar-size-vertical: 1; scrollbar-size-horizontal: 1; }  /* match the other apps */
-    /* A footer that does not fit clips (textual's default); the 1-row widget has no
-       room for the scrollbar the universal rule gives it, which would replace every hint. */
+    /* The one-row footer has no room for a scrollbar, which would replace every hint. */
     Footer { scrollbar-size-vertical: 0; scrollbar-size-horizontal: 0; }
     Input, TextArea { pointer: text; }
     """

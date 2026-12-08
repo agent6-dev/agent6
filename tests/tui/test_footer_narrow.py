@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The footer on a narrow terminal clips its key hints at the right edge; the menus keep the rest.
+"""The footer on a narrow terminal shows whole key hints; the menus keep the rest.
 
-The app-wide 1-cell scrollbar rule gave the 1-row footer a horizontal scrollbar at 80 columns.
+Textual's footer clipped the row at the right edge, so 80 columns ended in a cut hint.
 """
 
 from __future__ import annotations
@@ -10,13 +10,39 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import subprocess
 
 from textual import widgets
+from textual.widgets._footer import FooterKey
 
-from agent6.ui.tui import app, home
+from agent6.ui.tui import app, conversation, dashboard, home
+from tests.tui import waits
 
 
-def test_the_footer_clips_instead_of_scrolling_at_80_columns(tmp_path: pathlib.Path) -> None:
+def _row(view: app.Agent6TUI | home.Agent6HomeApp) -> str:
+    """Return the drawn bottom row, empty before the screen's first frame."""
+    strips = view.screen._compositor.render_strips()
+    return strips[-1].text if strips else ""
+
+
+def _footer_seen(
+    view: app.Agent6TUI | home.Agent6HomeApp, name: str
+) -> tuple[str, list[str], list[str]]:
+    """Return a view's drawn footer row, its shown hints and its left-out hints."""
+    footer = view.screen.query_one(widgets.Footer)
+    row = _row(view)
+    assert footer.virtual_size.width <= footer.size.width, f"{name}: the footer runs past {row!r}"
+    hints = [k for k in footer.query_children(FooterKey) if not k.has_class("-command-palette")]
+    shown = [f"{k.key_display} {k.description}" for k in hints if k.display]
+    left_out = [f"{k.key_display} {k.description}" for k in hints if not k.display]
+    assert hints[: len(shown)] == [k for k in hints if k.display], f"{name}: {shown} {left_out}"
+    for hint in shown:
+        assert hint in row, f"{name}: {hint!r} is cut in {row!r}"
+    return row, shown, left_out
+
+
+def test_every_footer_shows_whole_hints_at_80_columns(tmp_path: pathlib.Path) -> None:
+    """A hint that does not fit is left out, the rightmost first, so no footer ends cut."""
     run = tmp_path / "sessions" / "runs" / "narrow-run-AAAAAA"
     run.mkdir(parents=True)
     (run / "logs.jsonl").write_text(
@@ -26,24 +52,48 @@ def test_the_footer_clips_instead_of_scrolling_at_80_columns(tmp_path: pathlib.P
         + "\n",
         encoding="utf-8",
     )
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)  # Files needs a work tree
+    left_out: dict[str, list[str]] = {}
 
-    async def scenario() -> list[tuple[str, int, bool]]:
-        seen: list[tuple[str, int, bool]] = []
-        hub = home.Agent6HomeApp(tmp_path, tmp_path)
+    async def hub_views() -> None:
+        hub = home.Agent6HomeApp(tmp_path, repo)
         async with hub.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            f = hub.screen.query_one(widgets.Footer)
-            seen.append(("hub", f.styles.scrollbar_size_horizontal, f.virtual_size.width > 80))
+            await waits.mounted(pilot, home.HomeScreen)
+            for key in ("", "l", "c", "F", "M", "v"):
+                if key:
+                    await pilot.press(key)
+                    await waits.wait_for(
+                        pilot, lambda: not isinstance(hub.screen, home.HomeScreen), key
+                    )
+                await waits.wait_for(
+                    pilot,
+                    lambda: "palette" in _row(hub),
+                    "the footer",
+                )
+                left_out[type(hub.screen).__name__] = _footer_seen(hub, key or "hub")[2]
+                if key:
+                    await pilot.press("escape")
+                    await waits.mounted(pilot, home.HomeScreen)
+
+    async def run_views() -> None:
         view = app.Agent6TUI(run)
         async with view.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            f = view.screen.query_one(widgets.Footer)
-            seen.append(("run", f.styles.scrollbar_size_horizontal, f.virtual_size.width > 80))
-        return seen
+            for kind in (conversation.ConversationScreen, dashboard.DashboardScreen):
+                if kind is dashboard.DashboardScreen:
+                    await pilot.press("ctrl+d")
+                await waits.mounted(pilot, kind)
+                await waits.wait_for(
+                    pilot,
+                    lambda: "palette" in _row(view),
+                    "the footer",
+                )
+                left_out[kind.__name__] = _footer_seen(view, kind.__name__)[2]
 
-    for name, scrollbar, overflows in asyncio.run(scenario()):
-        assert overflows, f"{name}: the footer fits in 80 columns; the rule is moot"
-        assert scrollbar == 0, f"{name}: the footer's scrollbar would replace its hints"
+    asyncio.run(hub_views())
+    asyncio.run(run_views())
+    assert len(left_out) == 8, left_out
+    assert left_out["ConversationScreen"], "nothing left out: the pin is moot"
 
 
 def _hub_with_a_group(a6: pathlib.Path) -> None:

@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """What every screen with a menu bar shares.
 
-The palette source over its menus, and the actions each menu bar offers: open a
-menu by mnemonic, the help page, the theme and copy-method pickers.
+The palette source over its menus, the footer of key hints, and the actions each
+menu bar offers: open a menu by mnemonic, the help page, the theme and copy-method pickers.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, cast, override
 
-from textual import command, widgets
+from textual import command, widget, widgets
 from textual import screen as textual_screen
 
 from agent6.ui.tui import copy_method, menubar, theme
@@ -71,6 +71,41 @@ class MenuCommands(command.Provider):
             score = matcher.match(name)
             if score > 0:
                 yield command.Hit(score, matcher.highlight(name), runnable, help=help_text)
+
+
+class Footer(widgets.Footer):
+    """The key hints, each one whole.
+
+    The hints keep the footer's order; when the row runs out, the rightmost give way first.
+    """
+
+    @override
+    async def recompose(self) -> None:
+        """Recompose the hints for new bindings, then fit them."""
+        await super().recompose()
+        self._fit()
+
+    def on_resize(self) -> None:
+        """Fit the hints to the new width."""
+        self._fit()
+
+    def _fit(self) -> None:
+        """Show each hint that fits whole beside the docked ones, up to the first that does not."""
+        viewport = self.app.size
+
+        def width(hint: widget.Widget) -> int:
+            return hint.get_content_width(self.size, viewport) + hint.styles.gutter.width
+
+        docked = [h for h in self.children if h.styles.is_docked]
+        room = self.size.width - sum(width(h) + h.styles.margin.width for h in docked)
+        end, margin, fits = 0, 0, True
+        for hint in self.children:
+            if hint.styles.is_docked:
+                continue
+            end += max(margin, hint.styles.margin.left) + width(hint)
+            fits = fits and end <= room
+            hint.display = fits
+            margin = hint.styles.margin.right
 
 
 class ScreenChrome:
