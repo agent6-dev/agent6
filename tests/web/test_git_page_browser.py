@@ -502,6 +502,7 @@ def test_a_commit_message_can_be_written_before_staging(
     msg = page.locator(".git-commit textarea")
     commit = page.get_by_role("button", name="Commit staged", exact=True)
     expect(msg).to_be_editable()
+    expect(msg).to_have_attribute("placeholder", "commit message…")
     msg.fill("Add the first file")
     expect(commit).to_be_disabled()
     expect(commit).to_have_attribute("title", "Nothing staged")

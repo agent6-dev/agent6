@@ -815,7 +815,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     // edits after a confirm, commit what is staged. Nothing here touches an untracked file.
     const staged = wt.files.filter(f => f.staged);
     const commitBox = el('div', 'row git-commit');
-    msg.placeholder = staged.length ? 'commit message for ' + fileCount(staged.length) + ' staged…' : 'Commit message';
+    msg.placeholder = staged.length ? 'commit message for ' + fileCount(staged.length) + ' staged…' : 'commit message…';
     // Commit staged waits for staged files and a message.
     const commitBtn = el('button', 'primary', 'Commit staged');
     if (!staged.length) commitBtn.title = 'Nothing staged';
