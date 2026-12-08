@@ -401,15 +401,30 @@ def _cmd_config_get(
     if schema is not None and schema.py_type == "table" and not write.names_a_section(key):
         keys = [leaf for leaf in layer.leaf_keys(eff) if leaf.startswith(key + ".")] or keys
     for leaf in keys:
-        found = layer.effective_leaf(eff, leaf)
-        if found is None:
+        shown = _value_and_origin(eff, leaf)
+        if shown is None:
             common.error(_config_key_error(key, eff))
             return 2
-        value, source = found
-        held = layer_data.source_key(eff.config, leaf)
-        shown = config_view.format_leaf(leaf, value)
-        print(f"{leaf} = {shown}  [{layer_data.source_text(leaf, held, source)}]")
+        print(f"{leaf} = {shown}")
     return 0
+
+
+def _value_and_origin(eff: layer_data.EffectiveConfig, leaf: str) -> str | None:
+    """Return a leaf's value and the layer that set it, as `config get` prints them.
+
+    Args:
+        eff: The effective config.
+        leaf: The dotted leaf.
+
+    Returns:
+        The value, then its layer in brackets (`"auto"  [default]`); None for no leaf.
+    """
+    found = layer.effective_leaf(eff, leaf)
+    if found is None:
+        return None
+    value, source = found
+    origin = layer_data.source_text(leaf, layer_data.source_key(eff.config, leaf), source)
+    return f"{config_view.format_leaf(leaf, value)}  [{origin}]"
 
 
 def _cmd_config_set(
@@ -651,6 +666,31 @@ def _equal_tolerating_nan(a: object, b: object) -> bool:
     return a == b
 
 
+def _print_removed(removed: list[layer.InvalidEntry], machine: pathlib.Path | None) -> None:
+    """Print each dropped entry and where it lived, then the value a known key returns to.
+
+    Args:
+        removed: The dropped entries.
+        machine: The machine file whose overlay was fixed, or None.
+    """
+    if not removed:
+        return
+    try:
+        eff = _effective_with_overlay((), machine)
+    except validation.ConfigError:
+        eff = None  # Still invalid: no value is in force to name.
+    for entry in removed:
+        if entry.is_table:
+            print(f"Removed [{entry.leaf}] (whole table)  [{entry.layer}: {entry.path}]")
+            continue
+        shown = config_view.format_leaf(entry.leaf, entry.value)
+        now = _value_and_origin(eff, entry.leaf) if eff is not None else None
+        print(
+            f"Removed {entry.leaf} = {shown}  [{entry.layer}: {entry.path}]"
+            + (f"; now {now}" if now else "")
+        )
+
+
 def _report_by_hand(diag: layer.ConfigDiagnosis) -> None:
     """Print the errors `config fix` leaves for the operator to edit."""
     if diag.held:
@@ -711,13 +751,7 @@ def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
             break
         stuck = []
         diag = layer.find_invalid_entries(repo_root, machine=machine)
-    for entry in removed:
-        what = (
-            f"[{entry.leaf}] (whole table)"
-            if entry.is_table
-            else f"{entry.leaf} = {config_view.format_leaf(entry.leaf, entry.value)}"
-        )
-        print(f"Removed {what}  [{entry.layer}: {entry.path}]")
+    _print_removed(removed, machine)
     if diag.held or diag.blocked:
         _report_by_hand(diag)
         return 2

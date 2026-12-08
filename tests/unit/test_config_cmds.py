@@ -783,6 +783,46 @@ def test_config_fix_drops_an_unknown_key(
     assert "protct_git" not in gpath.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("global_text", "repo_text", "line"),
+    [
+        (
+            '[sandbox]\nnetwork = "nonee"\n',
+            "",
+            'Removed sandbox.network = "nonee"  [global: {g}]; now "auto"  [default]\n',
+        ),
+        (
+            '[sandbox]\nnetwork = "session"\n',
+            '[sandbox]\nnetwork = "nonee"\n',
+            'Removed sandbox.network = "nonee"  [repo: {r}]; now "session"  [global]\n',
+        ),
+        ('[sandbox]\nnetwrok = "none"\n', "", 'Removed sandbox.netwrok = "none"  [global: {g}]\n'),
+    ],
+)
+def test_config_fix_names_the_value_a_dropped_key_returns_to(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    global_text: str,
+    repo_text: str,
+    line: str,
+) -> None:
+    """Fix dropped `network = "nonee"` and said nothing of the wider `auto` it returned to."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    gpath.write_text(global_text, encoding="utf-8")
+    rpath = paths.repo_config_path(tmp_path)
+    if repo_text:
+        rpath.parent.mkdir(parents=True, exist_ok=True)
+        rpath.write_text(repo_text, encoding="utf-8")
+
+    assert entry.main(["config", "fix"]) == 0
+    assert line.format(g=gpath, r=rpath) in capsys.readouterr().out
+
+
 def test_config_fix_drops_the_settled_stop_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
