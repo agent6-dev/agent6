@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 
 from agent6 import errors, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
-from agent6.app import role_providers, worktree_setup
+from agent6.app import role_providers, worktree_setup, worktrees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
@@ -942,8 +942,7 @@ def resolved_config_values(
         stated := worktree_setup.stated_setup(cfg, cwd)
     ):
         out["git.worktree.setup_command"] = config_view.Resolved(*stated)
-    if cfg.git.worktree.base_dir == "auto":
-        out["git.worktree.base_dir"] = config_view.Resolved(str(paths.worktree_base("auto")))
+    out["git.worktree.base_dir"] = config_view.Resolved(str(worktrees.base_dir(cfg, cwd)))
     if cfg.sandbox.isolation == "container":
         return out  # nothing is probed or started for a listing; the start block says what runs
     try:

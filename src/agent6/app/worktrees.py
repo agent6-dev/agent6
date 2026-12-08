@@ -54,10 +54,10 @@ def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Pat
         or the cache's `worktrees` dir; under `sandbox.isolation = "container"` it is
         `[container].worktree_base_dir` under the origin's checkout, which the container mounts.
     """
-    return _base(cfg, origin) / paths.repo_id(origin)
+    return base_dir(cfg, origin) / paths.repo_id(origin)
 
 
-def _base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
+def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
     """Return the directory that holds every repository's worktrees for this run."""
     if cfg.sandbox.isolation == "container":
         return paths.checkout_root(origin) / cfg.container.worktree_base_dir
@@ -83,7 +83,7 @@ def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib
         GitError: Git cannot inspect the repository.
         OSError: The exclude file cannot be written.
     """
-    base, root = _base(cfg, origin).resolve(), paths.checkout_root(origin)
+    base, root = base_dir(cfg, origin).resolve(), paths.checkout_root(origin)
     if base != root and base.is_relative_to(root) and git_read.is_git_repo(root):
         name = base.relative_to(root).as_posix()
         probe = f"{name}/worktree"

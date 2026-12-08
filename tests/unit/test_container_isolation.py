@@ -13,7 +13,7 @@ import pydantic
 import pytest
 
 from agent6 import kinds, paths
-from agent6.app import confine, stamps
+from agent6.app import confine, stamps, worktrees
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
@@ -111,6 +111,18 @@ def test_container_options_leave_auto_to_discovery(tmp_path: pathlib.Path) -> No
     assert paths.worktree_base("auto") == paths.cache_dir() / "worktrees"
     resolved = confine.resolved_config_values(config_model.Config(), tmp_path)
     assert resolved["git.worktree.base_dir"].value == str(paths.cache_dir() / "worktrees")
+
+
+def test_config_show_names_the_worktree_folder_a_container_run_uses(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A container run placed worktrees under the checkout; the view named the cache's folder."""
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    cfg = _cfg()
+    placed = worktrees.place(cfg, tmp_path, "group")
+    resolved = confine.resolved_config_values(cfg, tmp_path)
+    assert resolved["git.worktree.base_dir"].value == str(placed.parent.parent)
+    assert placed.is_relative_to(tmp_path.resolve() / ".agent6" / "worktrees")
 
 
 def test_filling_the_table_alone_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
