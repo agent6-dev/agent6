@@ -360,8 +360,9 @@ def test_a_server_that_pings_without_reading_still_gets_its_answer_delivered() -
     try:
         outcome = _within(30.0, lambda: mgr.call("mcp__s__t", {}))
         assert outcome, "the call hung"
-        assert not isinstance(outcome[0], Exception), outcome
-        assert outcome[0]["content"][0]["text"] == "answered"
+        result = outcome[0]
+        assert isinstance(result, dict), outcome
+        assert result["content"][0]["text"] == "answered"
     finally:
         assert _within(30.0, mgr.close), "close hung"
 
