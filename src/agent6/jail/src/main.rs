@@ -2336,6 +2336,16 @@ fn take_terminal_foreground(cmd: &mut Command) {
     }
 }
 
+/// A request's seconds as a `Duration`, refused before any start when past its range.
+fn request_duration(field: &str, seconds: f64) -> io::Result<Duration> {
+    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{field} is out of range: {seconds:e}"),
+        )
+    })
+}
+
 /// Where a command's standard streams go.
 enum Streams<'a> {
     /// `/dev/null` on stdin; stdout and stderr drained into the launcher's capture.
@@ -2355,6 +2365,8 @@ fn run_child(
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
     }
+    let timeout = request_duration("timeout_s", spec.timeout_s)?;
+    let checkin = request_duration("checkin_s", spec.checkin_s)?;
     let _ = CString::new(spec.argv[0].as_encoded_bytes());
     let _ = OsStr::new(""); // silence unused import on some targets
 
@@ -2379,8 +2391,6 @@ fn run_child(
     // `Command` keeps given descriptors open; with no copy left here, a pipe ends with the command.
     drop(cmd);
     let child_pid = child.id() as i32; // == pgid, since process_group(0)
-    let timeout = Duration::from_secs_f64(spec.timeout_s.max(0.0));
-    let checkin = Duration::from_secs_f64(spec.checkin_s.max(0.0));
     let converts = spec.checkin_s > 0.0;
     let start = std::time::Instant::now();
 

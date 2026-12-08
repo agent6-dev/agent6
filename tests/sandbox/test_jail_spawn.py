@@ -295,6 +295,17 @@ def test_the_deadline_kills_the_command(
         _close(call)
 
 
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_deadline_past_its_range_starts_nothing(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _launcher(tmp_path, isolation) as spawn:
+        call = _spawn(spawn, _request(tmp_path, [b"/bin/touch", b"ran"], timeout_s=1e300))
+        assert _end(call) == {"error": "timeout_s is out of range: 1e300", "survivors": []}
+        _close(call)
+    assert not (tmp_path / "ran").exists()
+
+
 @pytest.mark.parametrize(
     ("change", "reason"),
     [

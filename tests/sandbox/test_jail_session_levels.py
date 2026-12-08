@@ -70,6 +70,29 @@ def test_a_session_serves_commands_without_namespaces(
     assert "err" in res.stderr
 
 
+@pytest.mark.parametrize("field", ["timeout_s", "checkin_s"])
+@pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+def test_a_deadline_past_its_range_is_a_failed_start(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, field: str
+) -> None:
+    """A deadline past `Duration`'s range ends as a failed start, not a supervisor abort."""
+    session = _session(tmp_path, isolation)
+    try:
+        res = session.run(
+            ("/bin/touch", "ran"),
+            timeout_s=1e300 if field == "timeout_s" else 30.0,
+            checkin_s=1e300 if field == "checkin_s" else 0.0,
+        )
+        assert isinstance(res, kinds.CommandResult)
+        assert (res.returncode, res.exec_failed) == (127, True)
+        assert f"{field} is out of range: 1e300" in res.stderr
+        after = session.run(("/bin/true",))
+        assert isinstance(after, kinds.CommandResult) and after.returncode == 0
+    finally:
+        assert session.close() == ""
+    assert not (tmp_path / "ran").exists()
+
+
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
 def test_backgrounding_works_without_a_pid_namespace(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
