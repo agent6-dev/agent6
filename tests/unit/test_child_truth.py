@@ -29,12 +29,15 @@ def _run(
     when: str = "never",
     edit: bool = True,
     commit: bool = True,
+    gate: bool = True,
 ) -> pathlib.Path:
     """Run `run --parallel 1` whose child writes `answer` (or, without `edit`, changes nothing).
 
     The child runs the gate (`answer` exists, or `README.md` without `edit`) and finishes.
-    Under model-owned git it commits first, unless `commit` is off.
+    Under model-owned git it commits first, unless `commit` is off. Without `gate` no
+    verify command is set and the child runs none.
     """
+    command = ["test", "-f", "answer" if edit else "README.md"] if gate else []
     repo = tmp / "repo"
     repo.mkdir()
     git = children_cli._git
@@ -53,7 +56,7 @@ def _run(
         committed = control == "model" and commit
         if committed and turn == 1:
             return children_cli._commit()
-        if turn == (2 if committed else 1):
+        if gate and turn == (2 if committed else 1):
             return [("run_verify_command", {})]
         return [("finish_session", {"summary": "wrote answer"})]
 
@@ -66,7 +69,7 @@ def _run(
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
                 "harness": {
                     "verify": {
-                        "command": ["test", "-f", "answer" if edit else "README.md"],
+                        "command": command,
                         "when": when,
                     }
                 },
@@ -198,6 +201,19 @@ def test_model_git_task_is_marked_from_its_retained_ref_and_verify(
     assert entry.cli_main(["sessions", "show", record.children[0].session_id]) == 0
     child = capsys.readouterr().out
     assert merge.branch in child and " · unmerged" not in child
+
+
+def test_a_mark_with_no_gate_and_no_change_says_so_in_plain_words(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The note read `no changes, verify not_applicable`."""
+    parent = _run(tmp_path, monkeypatch, "agent6", edit=False, gate=False)
+    (record,) = child_dispatch.read_records(parent)
+    child = record.children[0].session_id
+    node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
+    assert node.status == "passed"
+    marked = "marked passed by agent6, as no parent model reviewed it"
+    assert node.notes.endswith(f"{marked}: {child} changed nothing, no gate ran")
 
 
 def test_model_git_task_fails_when_its_kept_ref_lacks_the_verified_work(

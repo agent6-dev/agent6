@@ -113,7 +113,9 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
         merge = first.merge.status if first.merge is not None else "failed"
         branch = first.merge.branch if first.merge is not None else ""
         word, certified = _verification(session_dir.parent, first.session_id)
-        why = f"{first.session_id} {merge.replace('_', ' ')}, verify {word or 'unknown'}"
+        done = "changed nothing" if merge == "no_changes" else merge
+        gate = "no gate ran" if word == "not_applicable" else f"verify {word or 'unknown'}"
+        why = f"{first.session_id} {done}, {gate}"
         if merge == "retained" and word == "passed" and not _holds(dispatcher, branch, certified):
             why += f"; {branch} does not hold the verified work"
         elif merge in _KEPT and word in _PASSING:
