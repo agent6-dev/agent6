@@ -33,66 +33,21 @@ def initial_blackboard(spec: schema.MachineSpec) -> dict[str, Any]:
     return blackboard
 
 
-def apply_capture(
-    spec: schema.MachineSpec,
-    state: schema.ToolState,
-    stdout: str,
-    blackboard: dict[str, Any],
+def _store_output(
+    spec: schema.MachineSpec, variable: str, value: Any, blackboard: dict[str, Any], *, where: str
 ) -> None:
-    """Apply a tool's capture to the blackboard in place.
-
-    Args:
-        spec: The machine, for its schema table.
-        state: The tool state that ran; one without a `capture` changes nothing.
-        stdout: The tool's stdout, parsed as JSON.
-        blackboard: The blackboard; a `capture.set` template reads it beside `result`.
+    """Write a state's output to its variable, in place, once it fits the variable's type.
 
     Raises:
-        StateRuntimeError: The stdout is not JSON, or does not match the output schema; the
-            capture gate halts the machine before a poison fact is journaled.
+        StateRuntimeError: The output does not fit; the machine halts before a poison fact is
+            journaled.
     """
-    capture = state.capture
-    if capture is None:
-        return
-    try:
-        result_obj: Any = machine_journal.scrub_lone_surrogates(json.loads(stdout))
-    except json.JSONDecodeError as exc:
+    problems = semantics.output_problems(spec, variable, value, where=where)
+    if problems:
         raise contracts.StateRuntimeError(
-            f"tool stdout is not valid JSON for capture: {exc}"
-        ) from exc
-    if state.output_schema is not None:
-        problems = semantics.validate_record_payload(
-            spec.schemas, state.output_schema, result_obj, where="tool stdout"
+            f"{where} does not match the type of {variable!r}: " + "; ".join(problems)
         )
-        if problems:
-            raise contracts.StateRuntimeError(
-                "tool stdout does not match output_schema: " + "; ".join(problems)
-            )
-    if capture.stdout_json is not None:
-        blackboard[capture.stdout_json] = result_obj
-        return
-    if capture.set is not None:
-        scope: dict[str, Any] = {**blackboard, "result": result_obj}
-        for target, template_text in capture.set.items():
-            template = machine_template.parse_template(template_text)
-            blackboard[target] = machine_template.render_value(
-                template, scope, where=f"state capture.set.{target}"
-            )
-
-
-def apply_agent_capture(state: schema.AgentState, payload: Any, blackboard: dict[str, Any]) -> None:
-    """Apply an agent's capture of its validated payload to the blackboard in place."""
-    capture = state.capture
-    if capture.finish_json is not None:
-        blackboard[capture.finish_json] = payload
-        return
-    if capture.set is not None:
-        scope: dict[str, Any] = {**blackboard, "result": payload}
-        for target, template_text in capture.set.items():
-            template = machine_template.parse_template(template_text)
-            blackboard[target] = machine_template.render_value(
-                template, scope, where=f"agent capture.set.{target}"
-            )
+    blackboard[variable] = value
 
 
 def reduce(
@@ -101,7 +56,7 @@ def reduce(
     fact: machine_journal.Fact,
     blackboard: dict[str, Any],
 ) -> dict[str, Any]:
-    """Apply a journaled fact to the blackboard.
+    """Apply a journaled fact to the blackboard: an `ok` tool or agent fills its `output`.
 
     Args:
         spec: The machine.
@@ -113,29 +68,28 @@ def reduce(
         A new blackboard.
 
     Raises:
-        StateRuntimeError: The captured value does not match its schema or cannot render.
+        StateRuntimeError: The output is not JSON or does not fit its variable's type.
     """
     updated = dict(blackboard)
     if (
         isinstance(state, schema.ToolState)
         and isinstance(fact, machine_journal.ToolFact)
-        and not fact.timed_out
-        and fact.exit_code == 0
+        and state.output is not None
+        and tool_outcome(fact) == "ok"
     ):
-        apply_capture(spec, state, fact.stdout, updated)
+        try:
+            value: Any = machine_journal.scrub_lone_surrogates(json.loads(fact.stdout))
+        except json.JSONDecodeError as exc:
+            raise contracts.StateRuntimeError(
+                f"tool stdout is not valid JSON for {state.output!r}: {exc}"
+            ) from exc
+        _store_output(spec, state.output, value, updated, where="tool stdout")
     elif (
         isinstance(state, schema.AgentState)
         and isinstance(fact, machine_journal.AgentFact)
         and fact.outcome == "ok"
     ):
-        problems = semantics.validate_record_payload(
-            spec.schemas, state.output_schema, fact.payload, where="agent payload"
-        )
-        if problems:
-            raise contracts.StateRuntimeError(
-                "agent payload does not match output_schema: " + "; ".join(problems)
-            )
-        apply_agent_capture(state, fact.payload, updated)
+        _store_output(spec, state.output, fact.payload, updated, where="agent payload")
     return updated
 
 
@@ -326,14 +280,14 @@ def tool_outcome(
 def agent_outcome(
     spec: schema.MachineSpec, state: schema.AgentState, result: contracts.AgentExecResult
 ) -> Literal["ok", "failed", "budget_exhausted", "timeout"]:
-    """Return the label an agent result routes on; `ok` needs a payload matching the schema."""
+    """Return the label an agent result routes on; `ok` needs a payload its output takes."""
     if result.reason == "budget_exhausted":
         return "budget_exhausted"
     if result.reason == "timeout":
         return "timeout"
     if result.reason == "finish_session" and result.payload is not None:
-        problems = semantics.validate_record_payload(
-            spec.schemas, state.output_schema, result.payload, where="finish_session payload"
+        problems = semantics.output_problems(
+            spec, state.output, result.payload, where="finish_session payload"
         )
         if not problems:
             return "ok"
@@ -422,7 +376,7 @@ def execute(
             mode=state.mode,
             state_name=state_name,
             step_seq=seq,
-            output_schema=state.output_schema,
+            output_schema=schema.var_type(spec, state.output),
             schemas=spec.schemas,
         )
     )

@@ -20,10 +20,7 @@ poll_secs       = { type = "int",   value = 2 }
 escalate_at     = { type = "float", value = 0.7 }
 
 [vars.code]
-pending   = { type = "list[str]", default = [] }
-remaining = { type = "int",       default = 0 }
-head      = { type = "str",       default = "" }
-head_text = { type = "str",       default = "" }
+scan = { type = "scan_result", default = {} }
 
 [vars.agent]
 verdict = { type = "classification", default = {} }
@@ -41,30 +38,28 @@ confidence = "float"
 [states.scan]
 kind = "tool"
 command = ["python3", "scripts/scan.py"]
-output_schema = "scan_result"
-capture = { set = { pending = "{{ result.pending }}", remaining = "{{ result.remaining }}", head = "{{ result.head }}", head_text = "{{ result.head_text }}" } }
+output = "scan"
 timeout_s = 20
 on = { ok = "have_items", nonzero = "drained", timeout = "drained" }
 
 [states.have_items]
 kind = "branch"
 when = [
-  { if = "remaining == 0", goto = "drained"  },
-  { else = true,           goto = "classify" },
+  { if = "scan.remaining == 0", goto = "drained"  },
+  { else = true,                goto = "classify" },
 ]
 
 [states.classify]
 kind  = "agent"
 prompt = """
 Classify this inbox item into exactly one label.
-Item ({{ head }}):
+Item ({{ scan.head }}):
 ---
-{{ head_text }}
+{{ scan.head_text }}
 ---
 Call finish_session with JSON {label: "urgent"|"normal"|"spam", confidence: 0..1}.
 """
-output_schema = "classification"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 120
 on = { ok = "route", failed = "ack", budget_exhausted = "drained", timeout = "ack" }
 
@@ -80,13 +75,13 @@ when = [
 
 [states.escalate]
 kind = "tool"
-command = ["python3", "scripts/process.py", "{{ head }}", "escalated"]
+command = ["python3", "scripts/process.py", "{{ scan.head }}", "escalated"]
 timeout_s = 20
 on = { ok = "poll", nonzero = "poll", timeout = "poll" }
 
 [states.ack]
 kind = "tool"
-command = ["python3", "scripts/process.py", "{{ head }}", "filed"]
+command = ["python3", "scripts/process.py", "{{ scan.head }}", "filed"]
 timeout_s = 20
 on = { ok = "poll", nonzero = "poll", timeout = "poll" }
 

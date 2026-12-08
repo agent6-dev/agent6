@@ -77,7 +77,7 @@ class Reference:
         """Read the root and each field by mapping lookup.
 
         Args:
-            scope: The blackboard or capture variables.
+            scope: The blackboard.
 
         Returns:
             The referenced value, including None.

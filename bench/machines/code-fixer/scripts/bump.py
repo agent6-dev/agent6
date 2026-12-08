@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Increment the attempt counter for the code-fixer machine.
 
-Reads the current count from argv[1] and prints ``{"attempts": <count+1>}`` as a
-single JSON line. A non-integer argument is a hard error (non-zero exit), which
-the machine routes to its give-up terminal.
+Reads the current count from argv[1] and prints ``<count+1>`` as a single JSON
+value. A non-integer argument is a hard error (non-zero exit), which the machine
+routes to its give-up terminal.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ def main() -> int:
     except ValueError:
         print(f"not an integer: {sys.argv[1]!r}", file=sys.stderr)
         return 2
-    print(json.dumps({"attempts": current + 1}))
+    print(json.dumps(current + 1))
     return 0
 
 

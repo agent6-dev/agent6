@@ -4,7 +4,7 @@
 argv: ``write_digest.py <headline> [highlight ...]`` -- the highlights arrive as
 separate argv elements (the machine splices the agent's ``list[str]`` field).
 Writes ``$AGENT6_MACHINE_DATA_DIR/digest.md`` and prints ``{"path": ...,
-"highlights": int}`` so the machine can whole-capture the result.
+"highlights": int}``, which the machine stores as a ``json`` output.
 """
 
 from __future__ import annotations

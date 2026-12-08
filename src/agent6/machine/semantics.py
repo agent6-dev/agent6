@@ -4,8 +4,8 @@
 
 The shapes are pydantic (`spec`); this module adds the cross-cutting load-time rules (name
 uniqueness, the ownership wall, reference and field type checks, total branches,
-reachability) plus `load_machine` and the runtime `validate_record_payload`. Every violation
-is aggregated into one MachineError.
+reachability) plus `load_machine` and the runtime `output_problems`. Every violation is
+aggregated into one MachineError.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ def load_machine(path: pathlib.Path) -> schema.MachineSpec:
         The validated machine; never a partially valid one.
 
     Raises:
+        OldOutputKeysError: A state names `output_schema` or `capture`; nothing else is checked.
         MachineError: Every diagnostic, aggregated.
     """
     if not path.is_file():
@@ -48,6 +49,9 @@ def load_machine(path: pathlib.Path) -> schema.MachineSpec:
         raise schema.MachineError([f"not valid UTF-8 ({path}): {exc}"]) from exc
     except OSError as exc:
         raise schema.MachineError([f"cannot be read ({path}): {exc}"]) from exc
+    old_keys = old_output_key_problems(raw)
+    if old_keys:
+        raise schema.OldOutputKeysError(old_keys)
     precheck = _precheck(raw)
     if precheck:
         raise schema.MachineError(precheck)
@@ -69,6 +73,45 @@ _CONFIG_ONLY_AGENT_KEYS: dict[str, tuple[str, str]] = {
     "temperature": ("models.default", "temperature"),
     "max_tokens_fallback": ("budget", "max_tokens_fallback"),
 }
+
+
+def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
+    """Return one refusal per state naming `output_schema` or `capture`, with the line to write.
+
+    Args:
+        raw: The parsed TOML.
+
+    Returns:
+        The refusals, in state order; empty when no state names either key.
+    """
+    problems: list[str] = []
+    states = raw.get("states")
+    for name, state in cast("dict[str, Any]", states).items() if isinstance(states, dict) else ():
+        old = [
+            key for key in ("output_schema", "capture") if isinstance(state, dict) and key in state
+        ]
+        if not old:
+            continue
+        keys = " and ".join(f"`{key}`" for key in old)
+        verb = "are not state keys" if len(old) > 1 else "is not a state key"
+        lead = f"states.{name}: {keys} {verb}"
+        capture = state.get("capture")
+        whole = (
+            capture.get("finish_json") or capture.get("stdout_json")
+            if isinstance(capture, dict)
+            else None
+        )
+        if isinstance(whole, str):
+            problems.append(f'{lead}; write `output = "{whole}"`')
+            continue
+        owner = "agent" if state.get("kind") == "agent" else "code"
+        typed = state.get("output_schema")
+        with_type = f' with type = "{typed}"' if isinstance(typed, str) else ""
+        problems.append(
+            f'{lead}; write `output = "<variable>"` and declare the variable in'
+            f" [vars.{owner}]{with_type}"
+        )
+    return problems
 
 
 def _precheck(raw: dict[str, Any]) -> list[str]:
@@ -377,7 +420,7 @@ def _check_value(
     must be known and well typed.
 
     Args:
-        value: The value, from the machine file, a fixture or a captured payload.
+        value: The value, from the machine file, a fixture or a state's output.
         t: The type it must satisfy.
         schemas: The resolved schemas, where a record type finds its fields.
         label: Names the value in each problem.
@@ -481,23 +524,45 @@ def validate_record_payload(
     *,
     where: str,
 ) -> list[str]:
-    """Strictly validate a captured payload against a record schema.
+    """Strictly validate a value against a record schema.
 
-    The one runtime capture gate, for an agent's `finish_session` payload (engine side and
-    the execution's in-run check) and a tool's parsed stdout, and the load check of an
-    operator record's value: every required field present, enums enforced, nested records
-    recursed.
+    The one record gate, for a record output (an agent's `finish_session` result, engine side
+    and in-run, and a tool's parsed stdout) and the load check of an operator record's value:
+    every required field present, no unknown field, enums enforced, nested records recursed.
 
     Args:
         schemas: The machine's schema table.
         schema_name: The schema the payload must match.
-        payload: The captured value.
-        where: Names the capture in each problem.
+        payload: The value.
+        where: Names the value in each problem.
 
     Returns:
         The problems; empty when the payload conforms.
     """
     return _check_record_strict(payload, schema_name, schemas, frozenset(schemas), where)
+
+
+def output_problems(
+    spec: schema.MachineSpec, variable: str, value: Any, *, where: str
+) -> list[str]:
+    """Return the problems of a state's output against the type of the variable it fills.
+
+    Args:
+        spec: The validated machine.
+        variable: The state's `output`.
+        value: The output: a tool's parsed stdout or an agent's `finish_session` result.
+        where: Names the output in each problem.
+
+    Returns:
+        The problems; empty when the output fits.
+    """
+    try:
+        t = schema.parse_type(schema.var_type(spec, variable), frozenset(spec.schemas))
+    except schema.TypeParseError as exc:  # pragma: no cover - spec already validated
+        return [f"{where}: {exc}"]
+    if isinstance(t, schema.RecordT):
+        return validate_record_payload(spec.schemas, t.name, value, where=where)
+    return _check_value(value, t, {}, where)
 
 
 def _check_record_strict(
@@ -546,27 +611,20 @@ def _check_field_value(
 
 
 def _resolve_ref_type(
-    ref: machine_predicate.Reference, env: _Env, result_type: schema.TypeRef | None
+    ref: machine_predicate.Reference, env: _Env
 ) -> tuple[schema.TypeRef | None, str | None]:
     """Resolve a reference's type.
 
     Args:
-        ref: A variable or `result`, with a field path into it.
+        ref: A variable, with a field path into it.
         env: The resolved declarations.
-        result_type: The type of `result` here; None where `result` is not navigable.
 
     Returns:
         The type and None, or None and the problem.
     """
-    if ref.root == "result":
-        if result_type is None:
-            return None, f"`result` is not navigable here ({ref.dotted!r})"
-        current: schema.TypeRef = result_type
-    else:
-        looked_up = env.var_types.get(ref.root)
-        if looked_up is None:
-            return None, f"unknown variable {ref.root!r}"
-        current = looked_up
+    current = env.var_types.get(ref.root)
+    if current is None:
+        return None, f"unknown variable {ref.root!r}"
     for key in ref.path:
         if not isinstance(current, schema.RecordT):
             return None, f"cannot navigate into {schema.type_str(current)} at {ref.dotted!r}"
@@ -577,14 +635,7 @@ def _resolve_ref_type(
     return current, None
 
 
-def _validate_template(
-    text: str,
-    env: _Env,
-    *,
-    result_type: schema.TypeRef | None,
-    allow_splice: bool,
-    where: str,
-) -> list[str]:
+def _validate_template(text: str, env: _Env, *, allow_splice: bool, where: str) -> list[str]:
     """Return the problems of a template: every reference resolves and every filter applies."""
     try:
         template = machine_template.parse_template(text)
@@ -594,7 +645,7 @@ def _validate_template(
     for part in template.parts:
         if not isinstance(part, machine_template.Interp):
             continue
-        ref_type, error = _resolve_ref_type(part.ref, env, result_type)
+        ref_type, error = _resolve_ref_type(part.ref, env)
         if error is not None:
             problems.append(f"{where}: {error}")
             continue
@@ -637,7 +688,6 @@ def _validate_state(name: str, state: schema.StateSpec, env: _Env) -> list[str]:
             _validate_template(
                 state.notify.message,
                 env,
-                result_type=None,
                 allow_splice=False,
                 where=f"state {name!r} notify",
             )
@@ -655,7 +705,6 @@ def _validate_state(name: str, state: schema.StateSpec, env: _Env) -> list[str]:
             _validate_template(
                 state.reason,
                 env,
-                result_type=None,
                 allow_splice=False,
                 where=f"state {name!r} reason",
             )
@@ -679,169 +728,64 @@ def _validate_on(name: str, on: dict[str, str], expected: frozenset[str]) -> lis
 def _validate_agent(name: str, state: schema.AgentState, env: _Env) -> list[str]:
     """Return an agent state's problems."""
     problems = _validate_on(name, state.on, schema.AGENT_LABELS)
-    if state.output_schema not in env.schemas:
-        problems.append(
-            f"state {name!r}: output_schema {state.output_schema!r} is not a declared schema"
-        )
-        result_type: schema.TypeRef | None = None
-    else:
-        result_type = schema.RecordT(state.output_schema)
     problems.extend(
-        _validate_template(
-            state.prompt,
-            env,
-            result_type=None,
-            allow_splice=False,
-            where=f"state {name!r} prompt",
-        )
+        _validate_template(state.prompt, env, allow_splice=False, where=f"state {name!r} prompt")
     )
-    if state.capture.stdout_json is not None:
-        problems.append(f"state {name!r}: an `agent` capture uses `finish_json`, not `stdout_json`")
-    problems.extend(
-        _validate_capture(
-            name,
-            state.capture,
-            env,
-            owner="agent",
-            result_type=result_type,
-            whole_type=result_type,
-        )
-    )
+    problems.extend(_validate_output(name, "agent", state.output, env))
     return problems
 
 
 def _validate_tool(name: str, state: schema.ToolState, env: _Env) -> list[str]:
     """Return a tool state's problems."""
     problems = _validate_on(name, state.on, schema.TOOL_LABELS)
-    result_type: schema.TypeRef | None = None
-    if state.output_schema is not None:
-        if state.capture is None:
-            problems.append(
-                f"state {name!r}: `output_schema` requires `capture`;"
-                " add field-capture or drop `output_schema`"
-            )
-        if state.output_schema not in env.schemas:
-            problems.append(
-                f"state {name!r}: output_schema {state.output_schema!r} is not a declared schema"
-            )
-        else:
-            result_type = schema.RecordT(state.output_schema)
     for index, element in enumerate(state.command):
         problems.extend(
             _validate_template(
                 element,
                 env,
-                result_type=None,
                 allow_splice=True,
                 where=f"state {name!r} command[{index}]",
             )
         )
-    if state.capture is not None:
-        if state.capture.finish_json is not None:
-            problems.append(
-                f"state {name!r}: a `tool` capture uses `stdout_json`, not `finish_json`"
-            )
-        if state.capture.stdout_json is not None and state.output_schema is not None:
-            problems.append(
-                f"state {name!r}: `stdout_json` whole-capture is opaque; drop `output_schema`"
-                " or use `set` field-capture"
-            )
-        problems.extend(
-            _validate_capture(
-                name,
-                state.capture,
-                env,
-                owner="code",
-                result_type=result_type,
-                whole_type=schema.JsonT(),
-            )
-        )
+    if state.output is not None:
+        problems.extend(_validate_output(name, "tool", state.output, env))
     return problems
 
 
-def _validate_capture(
-    name: str,
-    capture: schema.Capture,
-    env: _Env,
-    *,
-    owner: str,
-    result_type: schema.TypeRef | None,
-    whole_type: schema.TypeRef | None,
-) -> list[str]:
-    """Return a capture's problems: the ownership wall and the target types."""
-    problems: list[str] = []
-    whole_target = capture.stdout_json if owner == "code" else capture.finish_json
-    if whole_target is not None:
-        problems.extend(_check_capture_target(name, whole_target, owner, env.var_owner))
-        target_type = env.var_types.get(whole_target)
-        if target_type is not None and whole_type is not None and target_type != whole_type:
-            problems.append(
-                f"state {name!r}: capture target {whole_target!r} has "
-                "type"
-                f" {schema.type_str(target_type)} but the captured value is "
-                f"{schema.type_str(whole_type)};"
-                f' declare it as type = "{schema.type_decl(whole_type)}"'
-            )
-    if capture.set is not None:
-        for target, template in capture.set.items():
-            problems.extend(_check_capture_target(name, target, owner, env.var_owner))
-            problems.extend(
-                _validate_set_assignment(name, target, template, env, result_type=result_type)
-            )
-    return problems
+_OUTPUT_OWNER = {"tool": "code", "agent": "agent"}
 
 
-def _check_capture_target(
-    name: str, target: str, owner: str, var_owner: dict[str, str]
-) -> list[str]:
-    """Return the ownership-wall problem of a capture target."""
-    actual = var_owner.get(target)
+def _validate_output(name: str, kind: str, output: str, env: _Env) -> list[str]:
+    """Return the problems of a state's `output`: the owner wall, and a record for an agent.
+
+    Args:
+        name: The state's name.
+        kind: `tool` or `agent`.
+        output: The variable the state's output fills.
+        env: The resolved declarations.
+
+    Returns:
+        The problems; empty when the variable may take the output.
+    """
+    owner = _OUTPUT_OWNER[kind]
+    actual = env.var_owner.get(output)
     if actual is None:
         return [
-            f"state {name!r}: capture target {target!r} is not a declared variable;"
+            f"state {name!r}: output {output!r} is not a declared variable;"
             f" declare it in [vars.{owner}]"
         ]
     if actual != owner:
         return [
-            f"state {name!r}: a `{owner}` state may only write `[vars.{owner}]` variables,"
-            f" but {target!r} is owned by `[vars.{actual}]`"
+            f"state {name!r}: a `{kind}` state may only write `[vars.{owner}]` variables,"
+            f" but {output!r} is owned by `[vars.{actual}]`"
+        ]
+    declared = env.var_types.get(output)
+    if kind == "agent" and declared is not None and not isinstance(declared, schema.RecordT):
+        return [
+            f"state {name!r}: an agent state's output is a record, but {output!r} has type"
+            f" {schema.type_str(declared)}; declare it with a [schemas.*] type"
         ]
     return []
-
-
-def _validate_set_assignment(
-    name: str, target: str, template: str, env: _Env, *, result_type: schema.TypeRef | None
-) -> list[str]:
-    """Return a `capture.set` assignment's problems: a lone reference keeps its type, else str."""
-    where = f"state {name!r} capture.set.{target}"
-    try:
-        parsed = machine_template.parse_template(template)
-    except machine_template.TemplateError as exc:
-        return [f"{where}: {exc}"]
-    target_type = env.var_types.get(target)
-    if parsed.is_lone_ref:
-        interp = parsed.parts[0]
-        assert isinstance(interp, machine_template.Interp)
-        source_type, error = _resolve_ref_type(interp.ref, env, result_type)
-        if error is not None:
-            return [f"{where}: {error}"]
-        if target_type is not None and source_type is not None and source_type != target_type:
-            return [
-                f"{where}: assigns {schema.type_str(source_type)} to {target!r} of type"
-                f" {schema.type_str(target_type)};"
-                f' declare it as type = "{schema.type_decl(source_type)}"'
-            ]
-        return []
-    problems = _validate_template(
-        template, env, result_type=result_type, allow_splice=False, where=where
-    )
-    if target_type is not None and target_type != schema.ScalarT("str"):
-        problems.append(
-            f"{where}: a rendered template yields a string but {target!r} has type"
-            f' {schema.type_str(target_type)}; declare it as type = "str"'
-            " (only a lone {{ var }} keeps a value's type)"
-        )
-    return problems
 
 
 def _validate_wait(name: str, state: schema.WaitState, env: _Env) -> list[str]:
@@ -873,7 +817,6 @@ def _validate_wait(name: str, state: schema.WaitState, env: _Env) -> list[str]:
             _validate_template(
                 value,
                 env,
-                result_type=None,
                 allow_splice=False,
                 where=f"state {name!r} {timing}",
             )
@@ -944,7 +887,7 @@ def _timing_problems(
     interp = template.parts[0]
     assert isinstance(interp, machine_template.Interp)
     ref = interp.ref
-    ref_type, error = _resolve_ref_type(ref, env, None)
+    ref_type, error = _resolve_ref_type(ref, env)
     if error is None:
         assert ref_type is not None
         expected = schema.ScalarT("int") if kind == "int" else schema.ScalarT("str")
@@ -1001,7 +944,7 @@ def _validate_predicate(name: str, source: str, env: _Env) -> list[str]:
         return [f"state {name!r}: predicate {source!r}: {exc}"]
     problems: list[str] = []
     for ref in predicate.references:
-        _, error = _resolve_ref_type(ref, env, None)
+        _, error = _resolve_ref_type(ref, env)
         if error is not None:
             # An author writes TOML's `true`, which the Python parser reads as an undeclared name.
             if not ref.path and ref.root in {"true", "false", "null", "none"}:
@@ -1039,7 +982,7 @@ def _predicate_operand_type(node: ast.expr, env: _Env) -> schema.TypeRef | None:
         The declared or inferred type, or None when it is not known.
     """
     if isinstance(node, (ast.Name, ast.Attribute)):
-        resolved, _error = _resolve_ref_type(machine_predicate.as_reference(node), env, None)
+        resolved, _error = _resolve_ref_type(machine_predicate.as_reference(node), env)
         return resolved
     if isinstance(node, ast.Constant) and isinstance(node.value, (str, bool, int, float)):
         return schema.ScalarT(type(node.value).__name__)
@@ -1074,7 +1017,7 @@ def _predicate_len_problems(name: str, source: str, body: ast.expr, env: _Env) -
             else None
         )
         if ref is not None:
-            ftype, error = _resolve_ref_type(ref, env, None)
+            ftype, error = _resolve_ref_type(ref, env)
             if error is None and isinstance(ftype, schema.ScalarT) and ftype.name != "str":
                 problems.append(
                     f"state {name!r}: predicate {source!r}: `len()` does not apply to"

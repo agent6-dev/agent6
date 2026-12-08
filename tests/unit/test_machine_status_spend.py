@@ -294,8 +294,7 @@ on = { ok = "done", nonzero = "fix", timeout = "fix" }
 kind = "agent"
 prompt = "p"
 timeout_s = 60
-output_schema = "out"
-capture = { finish_json = "res" }
+output = "res"
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 
 [states.done]

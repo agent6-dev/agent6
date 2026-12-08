@@ -59,7 +59,7 @@ def build_authoring_prompt(
         " from their real source (real HTTP via stdlib `urllib`), reads any"
         " secrets from the environment (never hard-coded), sets"
         ' `network = "host"` on its state if it touches the network, prints'
-        " ONE JSON object on stdout matching its `output_schema`, and exits 0 on"
+        " ONE JSON value on stdout of its `output` variable's type, and exits 0 on"
         " success. Type-annotate it and keep it lint-clean: `machine create` runs"
         " ruff + pyrefly and rejects it otherwise. For every script with an external"
         " seam (network/clock/files), ALSO write a `scripts/<name>_test.py` that"

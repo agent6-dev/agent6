@@ -8,11 +8,10 @@ initial = "collect"
 # persistent data dir. Run it on a fixed range for a one-shot digest, or wrap
 # `collect` in a `wait` to get a periodic standup.
 #
-# Demonstrates: a tool's typed field-capture (output_schema -> navigable
-# `result`), a branch on an int, the `| json` filter feeding structured data
-# into an agent prompt, splicing an AGENT-produced `list[str]` field into a
-# command's argv, opaque whole-capture of a tool's stdout, and a tool that
-# persists to $AGENT6_MACHINE_DATA_DIR.
+# Demonstrates: a tool's record output read field by field, a branch on an int
+# field, splicing an AGENT-produced `list[str]` field into a command's argv, a
+# tool's opaque `json` output, and a tool that persists to
+# $AGENT6_MACHINE_DATA_DIR.
 
 [budget]
 max_transitions = 20
@@ -22,9 +21,7 @@ max_usd = 2.0
 max_commits = { type = "int", value = 20 }
 
 [vars.code]
-count = { type = "int", default = 0 }
-range = { type = "str", default = "" }
-log   = { type = "str", default = "" }
+commits      = { type = "gitlog", default = {} }
 write_result = { type = "json", default = {} }
 
 [vars.agent]
@@ -42,30 +39,28 @@ highlights = "list[str]"
 [states.collect]
 kind = "tool"
 command = ["python3", "scripts/collect.py", "{{ max_commits }}"]
-output_schema = "gitlog"
-capture = { set = { count = "{{ result.count }}", range = "{{ result.range }}", log = "{{ result.log }}" } }
+output = "commits"
 timeout_s = 30
 on = { ok = "gate", nonzero = "empty", timeout = "empty" }
 
 [states.gate]
 kind = "branch"
 when = [
-  { if = "count == 0", goto = "empty" },
-  { else = true,       goto = "summarize" },
+  { if = "commits.count == 0", goto = "empty" },
+  { else = true,               goto = "summarize" },
 ]
 
 [states.summarize]
 kind  = "agent"
 prompt = """
-Here are the {{ count }} most recent commits in range {{ range }}:
+Here are the {{ commits.count }} most recent commits in range {{ commits.range }}:
 
-{{ log }}
+{{ commits.log }}
 
 Write a short digest a teammate could skim. Call finish_session with JSON
 {headline: "<one line>", highlights: ["<bullet>", ...]} (2-5 highlights).
 """
-output_schema = "digest"
-capture = { finish_json = "digest" }
+output = "digest"
 timeout_s = 180
 on = { ok = "write", failed = "empty", budget_exhausted = "empty", timeout = "empty" }
 
@@ -77,7 +72,7 @@ kind = "tool"
 # `{{ digest.highlights }}` is a lone list reference -> spliced to one argv
 # element per highlight, after the headline.
 command = ["python3", "scripts/write_digest.py", "{{ digest.headline }}", "{{ digest.highlights }}"]
-capture = { stdout_json = "write_result" }
+output = "write_result"
 timeout_s = 30
 on = { ok = "done", nonzero = "empty", timeout = "empty" }
 

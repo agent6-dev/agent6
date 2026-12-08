@@ -17,9 +17,8 @@ max_usd = 4.0
 max_attempts = { type = "int", value = 4 }
 
 [vars.code]
-attempts = { type = "int", default = 0 }       # bumped by scripts/bump.py
-passed   = { type = "bool", default = false }   # set by scripts/verify.py
-summary  = { type = "str", default = "" }       # last verifier message
+attempts = { type = "int", default = 0 }  # the count scripts/bump.py prints
+check    = { type = "verify_result", default = { passed = false, summary = "" } }  # scripts/verify.py
 
 [vars.agent]
 report = { type = "fix_report", default = {} }  # the agent's finish_session payload
@@ -27,9 +26,6 @@ report = { type = "fix_report", default = {} }  # the agent's finish_session pay
 [schemas.verify_result]
 passed  = "bool"
 summary = "str"
-
-[schemas.bump_result]
-attempts = "int"
 
 [schemas.fix_report]
 changed   = { type = "bool" }
@@ -47,8 +43,7 @@ harness). Fix the source so the check passes, then re-run scripts/verify.py to
 confirm. When the check reports passed=true, call finish_session with
 {changed: true, rationale: "<one line on what you fixed>"}.
 """
-output_schema = "fix_report"
-capture = { finish_json = "report" }
+output = "report"
 timeout_s = 600
 on = { ok = "verify", failed = "verify", budget_exhausted = "giveup", timeout = "verify" }
 
@@ -60,15 +55,14 @@ kind = "tool"
 # Runs in the machine's own tree (a fresh clone at the chain tip), so it sees
 # the run state's committed fix; the operator's checkout is never touched.
 command = ["python3", "scripts/verify.py"]
-output_schema = "verify_result"
-capture = { set = { passed = "{{ result.passed }}", summary = "{{ result.summary }}" } }
+output = "check"
 timeout_s = 120
 on = { ok = "route", nonzero = "route", timeout = "giveup" }
 
 [states.route]
 kind = "branch"
 when = [
-  { if = "passed",                   goto = "success" },
+  { if = "check.passed",             goto = "success" },
   { if = "attempts >= max_attempts", goto = "giveup"  },
   { else = true,                     goto = "bump"    },
 ]
@@ -76,8 +70,7 @@ when = [
 [states.bump]
 kind = "tool"
 command = ["python3", "scripts/bump.py", "{{ attempts }}"]
-output_schema = "bump_result"
-capture = { set = { attempts = "{{ result.attempts }}" } }
+output = "attempts"
 timeout_s = 30
 on = { ok = "attempt", nonzero = "giveup", timeout = "giveup" }
 

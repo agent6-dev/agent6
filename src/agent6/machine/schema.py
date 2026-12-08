@@ -26,6 +26,7 @@ __all__ = [
     "MachineError",
     "MachineSpec",
     "NotifySpec",
+    "OldOutputKeysError",
     "StateSpec",
     "TerminalState",
     "ToolState",
@@ -35,6 +36,7 @@ __all__ = [
     "parse_type",
     "reachable_states",
     "type_str",
+    "var_type",
 ]
 
 # Strict: TOML supplies native scalars, so a quoted number is refused; tuple fields opt out.
@@ -50,7 +52,7 @@ _LIST_RE = re.compile(r"^list\[([a-z0-9_]+)\]$")
 _SCALARS = ("str", "int", "float", "bool")
 # `parse_type` resolves these before the declared schemas, so a schema so named is unreachable.
 BUILTIN_TYPE_NAMES = frozenset({*_SCALARS, "json"})
-RESERVED_NAMES = frozenset({"vars", "operator", "code", "agent", "result"})
+RESERVED_NAMES = frozenset({"vars", "operator", "code", "agent"})
 
 AGENT_LABELS = frozenset({"ok", "failed", "budget_exhausted", "timeout"})
 TOOL_LABELS = frozenset({"ok", "nonzero", "timeout"})
@@ -67,6 +69,10 @@ class MachineError(Exception):
     def __init__(self, problems: list[str]) -> None:
         self.problems = problems
         super().__init__("\n".join(problems))
+
+
+class OldOutputKeysError(MachineError):
+    """A machine file names `capture` or `output_schema`, the keys `output` replaces."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -141,11 +147,6 @@ def type_str(t: TypeRef) -> str:
     if isinstance(t, JsonT):
         return "json"
     return f"record {t.name!r}"
-
-
-def type_decl(t: TypeRef) -> str:
-    """Return the value an author writes in a `type = "..."` declaration."""
-    return t.name if isinstance(t, RecordT) else type_str(t)
 
 
 def _normalize_field(value: Any) -> Any:
@@ -234,42 +235,6 @@ class BudgetSpec(pydantic.BaseModel):
     max_transitions: int = pydantic.Field(gt=0)
 
 
-class Capture(pydantic.BaseModel):
-    """How a state writes its result: one whole-value target, or `set` templates per target."""
-
-    model_config = _MODEL_CONFIG
-
-    stdout_json: str | None = None
-    finish_json: str | None = None
-    set: dict[str, str] | None = None
-
-    @pydantic.model_validator(mode="after")
-    def _exactly_one(self) -> Capture:
-        """Return the capture, requiring exactly one of its three modes.
-
-        Returns:
-            The capture unchanged.
-
-        Raises:
-            ValueError: None or several modes are set.
-        """
-        present = [
-            name
-            for name, value in (
-                ("stdout_json", self.stdout_json),
-                ("finish_json", self.finish_json),
-                ("set", self.set),
-            )
-            if value is not None
-        ]
-        if len(present) != 1:
-            raise ValueError(
-                "capture must declare exactly one of `stdout_json`, `finish_json`, or `set`"
-                f" (found: {present or 'none'})"
-            )
-        return self
-
-
 class WhenClause(pydantic.BaseModel):
     """One branch clause: an `if` predicate or the final `else`, and its `goto`."""
 
@@ -297,15 +262,15 @@ class WhenClause(pydantic.BaseModel):
 
 
 class AgentState(pydantic.BaseModel):
-    """An `agent` state: one agent6 loop whose `finish_session` payload is captured.
+    """An `agent` state: one agent6 loop whose `finish_session` result fills one variable.
 
     Attributes:
         kind: The discriminator.
         notify: The message journaled on entry, or None.
         mode: `read_only`, a read-only structured judge; or `run`, with the coding tools.
         prompt: The prompt template.
-        output_schema: The schema the payload must match.
-        capture: How the payload is written to the blackboard.
+        output: The `[vars.agent]` record variable the result fills; its schema is the
+            finish contract.
         timeout_s: The wall-clock cap.
         on: The destination per outcome label.
         config: The state's own config layer, above the machine's `[config]`: the model
@@ -318,22 +283,21 @@ class AgentState(pydantic.BaseModel):
     notify: _NotifySpecT | None = None
     mode: Literal["read_only", "run"] = "read_only"
     prompt: str = pydantic.Field(min_length=1)
-    output_schema: str = pydantic.Field(min_length=1)
-    capture: Capture
+    output: str = pydantic.Field(min_length=1)
     timeout_s: int = pydantic.Field(gt=0)
     on: dict[str, str]
     config: dict[str, Any] = pydantic.Field(default_factory=dict)
 
 
 class ToolState(pydantic.BaseModel):
-    """A `tool` state: one jailed command whose JSON stdout may be captured.
+    """A `tool` state: one jailed command whose JSON stdout may fill one variable.
 
     Attributes:
         kind: The discriminator.
         notify: The message journaled on entry, or None.
         command: The argv templates.
-        output_schema: The schema the stdout must match; requires capture, or None for no shape.
-        capture: How the stdout is written to the blackboard, or None.
+        output: The `[vars.code]` variable the stdout fills, one JSON value of its type; None
+            leaves the stdout unread.
         timeout_s: The wall-clock cap.
         on: The destination per outcome label.
         pass_env: The operator environment variables the command receives, each of which
@@ -347,8 +311,7 @@ class ToolState(pydantic.BaseModel):
     kind: Literal["tool"]
     notify: _NotifySpecT | None = None
     command: _NonEmptyStrTuple
-    output_schema: str | None = None
-    capture: Capture | None = None
+    output: str | None = pydantic.Field(default=None, min_length=1)
     timeout_s: int = pydantic.Field(gt=0)
     on: dict[str, str]
     pass_env: _StrTuple = ()
@@ -623,6 +586,18 @@ def edges(spec: MachineSpec) -> tuple[Edge, ...]:
             for label, target in state.on.items():
                 out.append(Edge(src=name, dst=target, label=label))
     return tuple(out)
+
+
+def var_type(spec: MachineSpec, name: str) -> str:
+    """Return the type a declared variable names, as its `type` key spells it.
+
+    Raises:
+        KeyError: No owner table declares it, which `validate_semantics` rules out.
+    """
+    for table in (spec.vars.operator, spec.vars.code, spec.vars.agent):
+        if name in table:
+            return table[name].type
+    raise KeyError(name)
 
 
 def reachable_states(spec: MachineSpec) -> frozenset[str]:

@@ -138,7 +138,7 @@ def _machine_head_sha(root: pathlib.Path) -> str | None:
 def _finish_validator(
     r: contracts.AgentRequest,
 ) -> Callable[[dict[str, Any] | None], list[str]] | None:
-    """Build the finish-payload check for a state that declares an output schema.
+    """Build the finish-payload check for a request whose output has a record schema.
 
     Args:
         r: The state's request.

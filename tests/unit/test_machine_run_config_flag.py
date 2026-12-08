@@ -43,8 +43,7 @@ verdict = { type = "verdict", default = {} }
 [states.judge]
 kind = "agent"
 prompt = "judge"
-output_schema = "verdict"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 5
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 

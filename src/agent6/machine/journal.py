@@ -53,6 +53,7 @@ __all__ = [
     "archive_instance",
     "fresh_start_remedy",
     "machine_lock",
+    "old_keys_refusal",
     "read_source",
     "write_source",
 ]
@@ -97,6 +98,27 @@ def fresh_start_remedy(root: pathlib.Path) -> str:
     target = archive_path(root, datetime.datetime.now(datetime.UTC))
     command = shlex.join(("mv", "--", str(root), str(target)))
     return f"To start fresh, archive the instance directory with `{command}`."
+
+
+def old_keys_refusal(root: pathlib.Path) -> str:
+    """Return the refusal for an instance whose recorded machine names `capture` or `output_schema`.
+
+    `machine status`, `machine replay` and a resuming `machine run` print it alike.
+
+    Args:
+        root: The instance directory under `machines/`.
+
+    Returns:
+        The refusal, with the command that archives the instance and the one that starts afresh.
+    """
+    target = archive_path(root, datetime.datetime.now(datetime.UTC))
+    archive = shlex.join(("mv", "--", str(root), str(target)))
+    restart = shlex.join(("agent6", "machine", "run", root.name, "--restart"))
+    return (
+        f"machine instance {root.name!r} was recorded with `capture` or `output_schema`,"
+        f" which are not state keys. Archive it with `{archive}`, or start a fresh run with"
+        f" `{restart}`."
+    )
 
 
 def _now_iso() -> str:
@@ -246,8 +268,8 @@ class MachineEnd(pydantic.BaseModel):
         reason: Why the machine ended.
         state: The state it ended in.
         transitions: The transitions taken.
-        usd: The spend of an agent slice that ended with no StepEvent to book it (a capture
-            that could not be reduced).
+        usd: The spend of an agent slice that ended with no StepEvent to book it (an output
+            that did not fit its variable).
         usd_own_calls: Cost of the slice's own priced calls, when recorded.
         usd_partial: That spend is a known under-estimate.
         input_tokens: That slice's input tokens.

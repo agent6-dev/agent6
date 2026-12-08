@@ -10,7 +10,7 @@ import pytest
 
 from agent6.machine import schema, semantics
 
-# The worked example from the state-machines page; error-case tests mutate a copy.
+# A machine shaped like the state-machines page's example; error-case tests mutate a copy.
 VALID_MACHINE = """
 machine = "item-classifier"
 version = 1
@@ -47,8 +47,7 @@ on = { tick = "scan", signal = "scan" }
 [states.scan]
 kind = "tool"
 command = ["scan-inbox", "--dir", "{{ inbox_dir }}", "--since", "{{ cursor }}"]
-output_schema = "scan_result"
-capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }
+output = "pending"
 timeout_s = 60
 on = { ok = "have_items", nonzero = "poll", timeout = "poll" }
 
@@ -62,8 +61,7 @@ when = [
 [states.classify]
 kind  = "agent"
 prompt = "Classify these pending items: {{ pending | json }}"
-output_schema = "classification"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 600
 on = { ok = "route", failed = "poll", budget_exhausted = "halt", timeout = "poll" }
 
@@ -223,7 +221,7 @@ def test_a_float_variable_refuses_a_non_finite_value(tmp_path: pathlib.Path, lit
     assert any("'threshold'" in p and "expected a finite float" in p for p in problems), problems
 
 
-def test_a_captured_record_refuses_a_non_finite_float(tmp_path: pathlib.Path) -> None:
+def test_a_record_output_refuses_a_non_finite_float(tmp_path: pathlib.Path) -> None:
     """A tool's JSON stdout may carry `NaN`, which Python's json reads as a float."""
     spec = semantics.load_machine(_write(tmp_path, VALID_MACHINE))
     payload = {"label": "urgent", "confidence": float("nan")}
@@ -243,10 +241,10 @@ def test_bare_top_level_var(tmp_path: pathlib.Path) -> None:
 def test_reserved_name(tmp_path: pathlib.Path) -> None:
     body = VALID_MACHINE.replace(
         "[vars.code]\npending",
-        '[vars.code]\nresult = { type = "str", default = "" }\npending',
+        '[vars.code]\nagent = { type = "str", default = "" }\npending',
     )
     problems = _problems(tmp_path, body)
-    assert any("reserved" in p and "result" in p for p in problems)
+    assert any("reserved" in p and "'agent'" in p for p in problems)
 
 
 def test_cron_wait_is_an_unknown_key(tmp_path: pathlib.Path) -> None:
@@ -280,85 +278,101 @@ def test_identifier_rejects_a_trailing_newline(tmp_path: pathlib.Path) -> None:
 
 
 def test_tool_cannot_write_agent_var(tmp_path: pathlib.Path) -> None:
-    body = VALID_MACHINE.replace(
-        'capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }',
-        'capture = { set = { verdict = "{{ result.pending }}" } }',
-    )
+    body = VALID_MACHINE.replace('output = "pending"', 'output = "verdict"')
     problems = _problems(tmp_path, body)
-    assert any("may only write `[vars.code]`" in p for p in problems)
+    assert (
+        "state 'scan': a `tool` state may only write `[vars.code]` variables,"
+        " but 'verdict' is owned by `[vars.agent]`" in problems
+    ), problems
 
 
-def test_undeclared_capture_target_names_where_to_declare_it(tmp_path: pathlib.Path) -> None:
+def test_undeclared_output_names_where_to_declare_it(tmp_path: pathlib.Path) -> None:
     """The diagnostic states the accepted form, naming [vars.<owner>], not just the miss."""
-    body = VALID_MACHINE.replace(
-        'capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }',
-        'capture = { set = { nonesuch = "{{ result.pending }}" } }',
-    )
+    body = VALID_MACHINE.replace('output = "pending"', 'output = "nonesuch"')
     problems = _problems(tmp_path, body)
-    assert any("declare it in [vars.code]" in p for p in problems)
+    assert (
+        "state 'scan': output 'nonesuch' is not a declared variable; declare it in [vars.code]"
+        in problems
+    ), problems
 
 
-def test_capture_type_mismatch_names_the_type_to_declare(tmp_path: pathlib.Path) -> None:
-    """The type-mismatch diagnostic states the declaration that would fit."""
+def test_an_agent_output_is_a_record(tmp_path: pathlib.Path) -> None:
+    """A record's schema is the `finish_session` contract, so a scalar or json output refuses."""
     body = VALID_MACHINE.replace(
         'verdict = { type = "classification", default = {} }',
         'verdict = { type = "json", default = {} }',
     )
     problems = _problems(tmp_path, body)
-    assert any('declare it as type = "classification"' in p for p in problems)
-
-
-def test_set_assignment_type_mismatch_names_the_type_to_declare(tmp_path: pathlib.Path) -> None:
-    """The lone-ref set mismatch states the declaration that would fit."""
-    body = VALID_MACHINE.replace(
-        'pending = { type = "list[str]", default = [] }',
-        'pending = { type = "int", default = 0 }',
-    )
-    problems = _problems(tmp_path, body)
-    assert any('declare it as type = "list[str]"' in p for p in problems)
-
-
-def test_template_set_into_non_str_names_the_str_declaration(tmp_path: pathlib.Path) -> None:
-    """The rendered-template mismatch states the str declaration and the lone-ref out."""
-    body = VALID_MACHINE.replace(
-        'capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }',
-        'capture = { set = { pending = "c={{ result.cursor }}" } }',
-    )
-    problems = _problems(tmp_path, body)
     assert any(
-        'declare it as type = "str" (only a lone {{ var }} keeps a value\'s type)' in p
+        "state 'classify': an agent state's output is a record, but 'verdict' has type json" in p
         for p in problems
-    )
+    ), problems
 
 
-def test_tool_schema_without_capture_is_refused_at_load_and_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_an_agent_state_names_its_output(tmp_path: pathlib.Path) -> None:
+    body = VALID_MACHINE.replace('output = "verdict"\n', "")
+    problems = _problems(tmp_path, body)
+    assert any("states.classify.agent.output" in p and "missing" in p for p in problems), problems
+
+
+def test_a_tool_state_without_an_output_loads(tmp_path: pathlib.Path) -> None:
+    spec = semantics.load_machine(_write(tmp_path, VALID_MACHINE))
+    record = spec.states["record"]
+    assert isinstance(record, schema.ToolState) and record.output is None
+
+
+def test_output_cannot_be_an_operator_var(tmp_path: pathlib.Path) -> None:
+    body = VALID_MACHINE.replace('output = "pending"', 'output = "poll_secs"')
+    problems = _problems(tmp_path, body)
+    assert any("owned by `[vars.operator]`" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    ("old", "problem"),
+    [
+        (
+            'capture = { stdout_json = "pending" }',
+            'states.scan: `capture` is not a state key; write `output = "pending"`',
+        ),
+        (
+            'output_schema = "scan_result"',
+            "states.scan: `output_schema` is not a state key; write"
+            ' `output = "<variable>"` and declare the variable in [vars.code]'
+            ' with type = "scan_result"',
+        ),
+        (
+            'output_schema = "scan_result"\n'
+            'capture = { set = { pending = "{{ result.pending }}" } }',
+            "states.scan: `output_schema` and `capture` are not state keys; write"
+            ' `output = "<variable>"` and declare the variable in [vars.code]'
+            ' with type = "scan_result"',
+        ),
+    ],
+    ids=["capture", "output_schema", "both"],
+)
+def test_an_old_output_key_names_the_line_to_write(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    old: str,
+    problem: str,
 ) -> None:
-    """A schema without a capture must not leave stdout unchecked."""
+    """A file naming `capture` or `output_schema` gets one line per state and nothing else."""
     from agent6.ui.cli import entry
 
     monkeypatch.chdir(tmp_path)
-    body = VALID_MACHINE.replace(
-        'capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }',
-        "",
+    body = VALID_MACHINE.replace('output = "pending"', old).replace(
+        'output = "verdict"', 'capture = { finish_json = "verdict" }'
     )
-    path = tmp_path / "invalid.asm.toml"
-    path.write_text(body, encoding="utf-8")
-    with pytest.raises(
-        schema.MachineError, match="state 'scan': `output_schema` requires `capture`"
-    ):
+    path = _write(tmp_path, body)
+    with pytest.raises(schema.OldOutputKeysError) as excinfo:
         semantics.load_machine(path)
+    assert excinfo.value.problems == [
+        problem,
+        'states.classify: `capture` is not a state key; write `output = "verdict"`',
+    ]
     assert entry.main(["machine", "check", str(path)]) == 1
-    assert "state 'scan': `output_schema` requires `capture`" in capsys.readouterr().err
-
-
-def test_capture_cannot_write_operator_var(tmp_path: pathlib.Path) -> None:
-    body = VALID_MACHINE.replace(
-        'capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }',
-        'capture = { set = { poll_secs = "{{ result.cursor }}" } }',
-    )
-    problems = _problems(tmp_path, body)
-    assert any("owned by `[vars.operator]`" in p for p in problems)
+    assert problem in capsys.readouterr().err
 
 
 # , branches,,,,,,,,,,,,,,,,
@@ -897,8 +911,7 @@ def test_an_agent_state_takes_its_model_from_its_config_table(tmp_path: pathlib.
         "notify",
         "mode",
         "prompt",
-        "output_schema",
-        "capture",
+        "output",
         "timeout_s",
         "on",
         "config",

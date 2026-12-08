@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Tests for the deterministic engine: run, capture, branch, replay, recovery."""
+"""Tests for the deterministic engine: run, outputs, branch, replay, recovery."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import jail
 
-# A minimal tool/branch/terminal machine: scan -> (branch on items) -> record -> stop.
+# A minimal tool/branch/terminal machine: scan -> (branch on scan.items) -> record -> stop.
 COUNTER = """
 machine = "counter"
 version = 1
@@ -30,7 +30,7 @@ max_usd = 1.0
 max_transitions = 100
 
 [vars.code]
-items = { type = "list[str]", default = [] }
+scan = { type = "scan_result", default = {} }
 
 [schemas.scan_result]
 items = "list[str]"
@@ -38,21 +38,20 @@ items = "list[str]"
 [states.scan]
 kind = "tool"
 command = ["scan"]
-output_schema = "scan_result"
-capture = { set = { items = "{{ result.items }}" } }
+output = "scan"
 timeout_s = 5
 on = { ok = "check", nonzero = "stop_fail", timeout = "stop_fail" }
 
 [states.check]
 kind = "branch"
 when = [
-  { if = "len(items) == 0", goto = "stop_ok" },
+  { if = "len(scan.items) == 0", goto = "stop_ok" },
   { else = true, goto = "record" },
 ]
 
 [states.record]
 kind = "tool"
-command = ["record", "{{ items }}"]
+command = ["record", "{{ scan.items }}"]
 timeout_s = 5
 on = { ok = "stop_ok", nonzero = "stop_fail", timeout = "stop_fail" }
 
@@ -174,7 +173,7 @@ on = { signal = "record" }
 [states.record]
 kind = "tool"
 command = ["record"]
-capture = { stdout_json = "last" }
+output = "last"
 timeout_s = 5
 on = { ok = "stop_ok", nonzero = "stop_fail", timeout = "stop_fail" }
 
@@ -289,8 +288,7 @@ verdict = { type = "verdict", default = {} }
 [states.review]
 kind = "agent"
 prompt = "Review the change."
-output_schema = "verdict"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 600
 on = { ok = "route", failed = "stop_fail", budget_exhausted = "halt", timeout = "expired" }
 
@@ -323,7 +321,7 @@ reason = "timeout"
 """
 
 
-# An agent state capturing a scalar field via `set` into a declared var.
+# An agent state whose record output a terminal reads by field.
 SCORER = """
 machine = "scorer"
 version = 1
@@ -337,13 +335,12 @@ max_transitions = 100
 points = "int"
 
 [vars.agent]
-total = { type = "int", default = 0 }
+score = { type = "score_result", default = {} }
 
 [states.score]
 kind = "agent"
 prompt = "Score it."
-output_schema = "score_result"
-capture = { set = { total = "{{ result.points }}" } }
+output = "score"
 timeout_s = 60
 on = { ok = "stop_ok", failed = "stop_fail", budget_exhausted = "stop_fail", timeout = "stop_fail" }
 
@@ -423,7 +420,7 @@ def test_full_run_reaches_ok_terminal(tmp_path: pathlib.Path) -> None:
     assert result == contracts.MachineResult("ok", "done", "stop_ok", 3)
     snap = journal.latest_snapshot()
     assert snap is not None
-    assert snap.blackboard["items"] == ["a", "b"]
+    assert snap.blackboard["scan"] == {"items": ["a", "b"]}
 
 
 def test_branch_routes_to_ok_when_empty(tmp_path: pathlib.Path) -> None:
@@ -436,17 +433,89 @@ def test_branch_routes_to_ok_when_empty(tmp_path: pathlib.Path) -> None:
     assert world.calls == [("scan",)]
 
 
-def test_tool_stdout_violating_output_schema_halts(tmp_path: pathlib.Path) -> None:
-    """A tool output that fails its declared schema halts the machine with a clean failed result."""
+def test_tool_stdout_violating_its_output_type_halts(tmp_path: pathlib.Path) -> None:
+    """A tool output that fails its variable's type halts the machine with a clean failed result."""
     journal, f = _load(tmp_path, COUNTER)
     spec = semantics.load_machine(f)
     world = FakeWorld({"scan": _ok('{"items": "notalist"}')})
     result = machine_engine.drive(spec, journal, world, live=True)
     assert result.status == "failed"
-    assert "output_schema" in result.reason
-    # The capture never ran, so no snapshot carries a corrupted `items`.
+    assert "does not match the type of 'scan'" in result.reason
+    # The output was never written, so no snapshot carries a corrupted `scan`.
     snap = journal.latest_snapshot()
-    assert snap is None or snap.blackboard.get("items") == []
+    assert snap is None or snap.blackboard.get("scan") == {}
+
+
+# One tool state whose output variable's type each case sets.
+TYPED_OUTPUT = """
+machine = "typed"
+version = 1
+initial = "emit"
+
+[budget]
+max_transitions = 10
+
+[schemas.r]
+a = "int"
+
+[vars.code]
+out = {{ type = "{type}", default = {default} }}
+
+[states.emit]
+kind = "tool"
+command = ["emit"]
+output = "out"
+timeout_s = 5
+on = {{ ok = "done", nonzero = "done", timeout = "done" }}
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+@pytest.mark.parametrize(
+    ("type_", "default", "stdout", "stored"),
+    [
+        ("int", "0", "3", 3),
+        ("str", '""', '"text"', "text"),
+        ("list[str]", "[]", '["a", "b"]', ["a", "b"]),
+        ("json", "{}", '{"k": [1]}', {"k": [1]}),
+        ("r", "{}", '{"a": 1}', {"a": 1}),
+    ],
+    ids=["int", "str", "list", "json", "record"],
+)
+def test_a_tool_output_fills_its_variable_with_the_parsed_value(
+    tmp_path: pathlib.Path, type_: str, default: str, stdout: str, stored: object
+) -> None:
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type=type_, default=default))
+    spec = semantics.load_machine(f)
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "ok", result.reason
+    snap = journal.latest_snapshot()
+    assert snap is not None and snap.blackboard["out"] == stored
+
+
+@pytest.mark.parametrize(
+    ("type_", "default", "stdout", "problem"),
+    [
+        ("str", '""', "text", "tool stdout is not valid JSON for 'out'"),
+        ("int", "0", '"3"', "does not match the type of 'out'"),
+        ("r", "{}", '{"a": 1, "b": 2}', "unknown field 'b'"),
+        ("r", "{}", "{}", "missing required field 'a'"),
+    ],
+    ids=["raw-text", "int-as-str", "unknown-field", "missing-field"],
+)
+def test_a_tool_output_that_does_not_fit_its_variable_halts(
+    tmp_path: pathlib.Path, type_: str, default: str, stdout: str, problem: str
+) -> None:
+    """A record output is strict: every required field present and no undeclared one."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type=type_, default=default))
+    spec = semantics.load_machine(f)
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "failed"
+    assert problem in result.reason, result.reason
 
 
 def test_tool_nonzero_routes_to_failure(tmp_path: pathlib.Path) -> None:
@@ -489,8 +558,8 @@ def test_tool_timeout_routes_to_failure(tmp_path: pathlib.Path) -> None:
     assert result.state == "stop_fail"
 
 
-def test_empty_tool_stdout_is_not_json_for_an_opaque_capture(tmp_path: pathlib.Path) -> None:
-    """`stdout_json` means parse one JSON value; an empty stdout is malformed, not a null."""
+def test_empty_tool_stdout_is_not_json_for_a_json_output(tmp_path: pathlib.Path) -> None:
+    """An output is one JSON value; an empty stdout is malformed, not a null."""
     journal, f = _load(tmp_path, FOREVER)
     spec = semantics.load_machine(f)
     world = FakeWorld({"record": _ok("")}, wakes=[contracts.WaitWake("signal")])
@@ -646,7 +715,7 @@ def test_recovery_rejects_a_state_the_edited_file_dropped(tmp_path: pathlib.Path
     edited = COUNTER.replace(
         """[states.record]
 kind = "tool"
-command = ["record", "{{ items }}"]
+command = ["record", "{{ scan.items }}"]
 timeout_s = 5
 on = { ok = "stop_ok", nonzero = "stop_fail", timeout = "stop_fail" }
 
@@ -687,7 +756,7 @@ def test_recovery_rejects_machine_id_mismatch(tmp_path: pathlib.Path) -> None:
         machine_engine.drive(spec, journal, FakeWorld({}), live=True)
 
 
-def test_record_splices_captured_list(tmp_path: pathlib.Path) -> None:
+def test_record_splices_a_list_field_of_the_output(tmp_path: pathlib.Path) -> None:
     journal, f = _load(tmp_path, COUNTER)
     spec = semantics.load_machine(f)
     world = FakeWorld({"scan": _ok('{"items": ["x", "y", "z"]}'), "record": _ok()})
@@ -1279,7 +1348,7 @@ def _agent(reason: str, payload: dict[str, Any] | None) -> contracts.AgentExecRe
     return contracts.AgentExecResult(reason=reason, payload=payload)
 
 
-def test_agent_ok_captures_payload_and_routes(tmp_path: pathlib.Path) -> None:
+def test_agent_ok_writes_payload_and_routes(tmp_path: pathlib.Path) -> None:
     journal, f = _load(tmp_path, REVIEWER)
     spec = semantics.load_machine(f)
     payload = {"approved": True, "note": "lgtm"}
@@ -1317,7 +1386,7 @@ def test_agent_ok_but_rejected_routes_fail(tmp_path: pathlib.Path) -> None:
     payload = {"approved": False, "note": "needs work"}
     world = FakeWorld({}, agent_results=[_agent("finish_session", payload)])
     result = machine_engine.drive(spec, journal, world, live=True)
-    # Valid payload (label ok) captured, then branch routes to stop_fail.
+    # Valid payload (label ok) written, then branch routes to stop_fail.
     assert result.status == "failed"
     assert result.state == "stop_fail"
     snap = journal.latest_snapshot()
@@ -1325,7 +1394,7 @@ def test_agent_ok_but_rejected_routes_fail(tmp_path: pathlib.Path) -> None:
     assert snap.blackboard["verdict"] == payload
 
 
-def test_agent_invalid_payload_routes_failed_no_capture(tmp_path: pathlib.Path) -> None:
+def test_agent_invalid_payload_routes_failed_and_writes_nothing(tmp_path: pathlib.Path) -> None:
     journal, f = _load(tmp_path, REVIEWER)
     spec = semantics.load_machine(f)
     # Missing the required `note` field -> schema validation fails -> "failed".
@@ -1335,8 +1404,20 @@ def test_agent_invalid_payload_routes_failed_no_capture(tmp_path: pathlib.Path) 
     assert result.state == "stop_fail"
     snap = journal.latest_snapshot()
     assert snap is not None
-    # `verdict` keeps its declared default; nothing was captured.
+    # `verdict` keeps its declared default; nothing was written.
     assert snap.blackboard["verdict"] == {}
+
+
+def test_agent_payload_with_an_undeclared_field_routes_failed(tmp_path: pathlib.Path) -> None:
+    """An agent's record output follows the tool rule: an undeclared field refuses."""
+    journal, f = _load(tmp_path, REVIEWER)
+    spec = semantics.load_machine(f)
+    payload = {"approved": True, "note": "ok", "score": 9}
+    world = FakeWorld({}, agent_results=[_agent("finish_session", payload)])
+    result = machine_engine.drive(spec, journal, world, live=True)
+    assert result.state == "stop_fail"
+    snap = journal.latest_snapshot()
+    assert snap is not None and snap.blackboard["verdict"] == {}
 
 
 def test_agent_finish_session_without_payload_routes_failed(tmp_path: pathlib.Path) -> None:
@@ -1386,8 +1467,7 @@ out = { type = "r", default = {} }
 [states.work]
 kind = "agent"
 prompt = "do"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "work", failed = "stop_fail", budget_exhausted = "stop_fail", timeout = "stop_fail" }
 
@@ -1458,7 +1538,7 @@ def test_agent_spend_threaded_into_fact(tmp_path: pathlib.Path) -> None:
     assert step.fact.output_tokens == 300
 
 
-def test_agent_set_capture_extracts_scalar_field(tmp_path: pathlib.Path) -> None:
+def test_agent_record_output_is_written_whole(tmp_path: pathlib.Path) -> None:
     journal, f = _load(tmp_path, SCORER)
     spec = semantics.load_machine(f)
     world = FakeWorld({}, agent_results=[_agent("finish_session", {"points": 7})])
@@ -1466,7 +1546,7 @@ def test_agent_set_capture_extracts_scalar_field(tmp_path: pathlib.Path) -> None
     assert result == contracts.MachineResult("ok", "done", "stop_ok", 1)
     snap = journal.latest_snapshot()
     assert snap is not None
-    assert snap.blackboard["total"] == 7
+    assert snap.blackboard["score"] == {"points": 7}
 
 
 def test_agent_replay_reproduces_path_without_world(tmp_path: pathlib.Path) -> None:
@@ -1743,7 +1823,7 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
     assert env["UV_NO_SYNC"] == "1"  # same offline-jail rule as run_command
 
 
-def test_a_captured_lone_surrogate_never_reaches_the_blackboard(tmp_path: pathlib.Path) -> None:
+def test_an_output_lone_surrogate_never_reaches_the_blackboard(tmp_path: pathlib.Path) -> None:
     """A lone surrogate is scrubbed on the blackboard, so the next request payload serializes."""
     import pydantic
 
@@ -1756,20 +1836,22 @@ def test_a_captured_lone_surrogate_never_reaches_the_blackboard(tmp_path: pathli
     spec = semantics.load_machine(f)
     state = spec.states["scan"]
     assert isinstance(state, schema.ToolState)
-    blackboard: dict[str, Any] = {}
+    fact = machine_journal.ToolFact(
+        exit_code=0, stdout='{"items": ["emoji tail \\ud83d"]}', timed_out=False
+    )
     # The journal sanitizes on write, so only the IN-MEMORY value matters here.
-    execution.apply_capture(spec, state, '{"items": ["emoji tail \\ud83d"]}', blackboard)
+    blackboard = execution.reduce(spec, state, fact, {})
 
-    captured = blackboard["items"][0]
-    assert "emoji tail" in captured  # kept, not dropped
-    _Payload(task=captured).model_dump_json()  # the sink that raised
+    stored = blackboard["scan"]["items"][0]
+    assert "emoji tail" in stored  # kept, not dropped
+    _Payload(task=stored).model_dump_json()  # the sink that raised
 
 
 @pytest.mark.parametrize("live", [False, True])
 def test_a_failed_replay_reduction_names_the_fresh_start_remedy(
     tmp_path: pathlib.Path, live: bool
 ) -> None:
-    """A corrupt tool capture keeps its error and the archive command on replay and resume."""
+    """A corrupt tool output keeps its error and the archive command on replay and resume."""
     journal, f = _load(tmp_path, COUNTER)
     spec = semantics.load_machine(f)
     journal.ensure_dirs()
@@ -1964,7 +2046,7 @@ when = [
 [states.bump]
 kind = "tool"
 command = ["bump"]
-capture = { stdout_json = "hop" }
+output = "hop"
 timeout_s = 5
 on = { ok = "poll", nonzero = "done", timeout = "done" }
 

@@ -160,6 +160,26 @@ def _existing_machine_root(machine_id: str, cwd: pathlib.Path) -> pathlib.Path |
     return None
 
 
+def _recorded_spec(root: pathlib.Path) -> schema.MachineSpec | int:
+    """Load the machine an instance recorded, or print why it does not load.
+
+    Args:
+        root: The instance dir.
+
+    Returns:
+        The machine; else the exit code: 2 for one recorded with the old output keys, which
+        names the way out, 1 for any other problem.
+    """
+    source_path = root / "machine.asm.toml"
+    try:
+        return semantics.load_machine(source_path)
+    except schema.OldOutputKeysError:
+        common.refuse(machine_journal.old_keys_refusal(root))
+        return 2
+    except schema.MachineError as exc:
+        return machine_check._fail(source_path, exc.problems)
+
+
 def _cmd_machine_replay(machine_id: str) -> int:
     """Re-run a machine's journal offline and print the result.
 
@@ -173,11 +193,9 @@ def _cmd_machine_replay(machine_id: str) -> int:
     root = _existing_machine_root(machine_id, cwd)
     if root is None:
         return 2
-    source_path = root / "machine.asm.toml"
-    try:
-        spec = semantics.load_machine(source_path)
-    except schema.MachineError as exc:
-        return machine_check._fail(source_path, exc.problems)
+    spec = _recorded_spec(root)
+    if isinstance(spec, int):
+        return spec
     journal = machine_journal.MachineJournal(root)
     try:
         result = machine_engine.drive(spec, journal, None, live=False)
@@ -226,11 +244,9 @@ def _cmd_machine_status(machine_id: str) -> int:
     root = _existing_machine_root(machine_id, cwd)
     if root is None:
         return 2
-    source_path = root / "machine.asm.toml"
-    try:
-        spec = semantics.load_machine(source_path)
-    except schema.MachineError as exc:
-        return machine_check._fail(source_path, exc.problems)
+    spec = _recorded_spec(root)
+    if isinstance(spec, int):
+        return spec
     journal = machine_journal.MachineJournal(root)
     try:
         result = machine_engine.drive(spec, journal, None, live=False)
@@ -427,11 +443,9 @@ def _cmd_machine_watch(machine_id: str) -> int:  # noqa: PLR0911, PLR0912
     root = _existing_machine_root(machine_id, cwd)
     if root is None:
         return 2
-    source = root / "machine.asm.toml"
-    try:
-        spec = semantics.load_machine(source)
-    except schema.MachineError as exc:
-        return machine_check._fail(source, exc.problems)
+    spec = _recorded_spec(root)
+    if isinstance(spec, int):
+        return spec
     journal = machine_journal.MachineJournal(root)
     try:
         ms = machine_state.fold_machine(spec, journal.read())

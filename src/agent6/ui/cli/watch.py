@@ -17,7 +17,7 @@ import sys
 
 from agent6 import paths
 from agent6.machine import journal as machine_journal
-from agent6.machine import schema, semantics
+from agent6.machine import schema
 from agent6.sessions import id
 from agent6.ui.cli import common, machine_cmds, plan_watch
 from agent6.viewmodel import wire
@@ -73,14 +73,12 @@ def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
         machine_dir: The machine instance's directory.
 
     Returns:
-        The exit code; 1 when the machine cannot be read, 3 when the TUI cannot be imported.
+        The exit code; 2 for an instance recorded with the old output keys, 1 when the
+        machine cannot be read otherwise, 3 when the TUI cannot be imported.
     """
-    source = machine_dir / "machine.asm.toml"
-    try:
-        spec = semantics.load_machine(source)
-    except schema.MachineError as exc:
-        print(f"FAIL: {source}: {'; '.join(exc.problems)}", file=sys.stderr)
-        return 1
+    spec = machine_cmds._recorded_spec(machine_dir)
+    if isinstance(spec, int):
+        return spec
     try:
         from agent6.ui.tui import machines  # noqa: PLC0415
     except ImportError as e:

@@ -42,8 +42,7 @@ verdict = { type = "verdict", default = {} }
 [states.look]
 kind = "agent"
 prompt = "Judge the repository."
-output_schema = "verdict"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 60
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 

@@ -27,9 +27,8 @@ max_usd = 4.0
 max_attempts = { type = "int", value = 4 }
 
 [vars.code]
-attempts = { type = "int", default = 0 }       # bumped by scripts/bump.py
-passed   = { type = "bool", default = false }   # set by scripts/verify.py
-summary  = { type = "str", default = "" }       # last verifier message
+attempts = { type = "int", default = 0 }  # the count scripts/bump.py prints
+check    = { type = "verify_result", default = { passed = false, summary = "" } }  # scripts/verify.py
 
 [vars.agent]
 report = { type = "fix_report", default = {} }  # the agent's finish_session payload
@@ -37,9 +36,6 @@ report = { type = "fix_report", default = {} }  # the agent's finish_session pay
 [schemas.verify_result]
 passed  = "bool"
 summary = "str"
-
-[schemas.bump_result]
-attempts = "int"
 
 [schemas.fix_report]
 changed   = { type = "bool" }
@@ -57,8 +53,7 @@ harness). Fix the source so the check passes, then re-run scripts/verify.py to
 confirm. When the check reports passed=true, call finish_session with
 {changed: true, rationale: "<one line on what you fixed>"}.
 """
-output_schema = "fix_report"
-capture = { finish_json = "report" }
+output = "report"
 timeout_s = 600
 on = { ok = "verify", failed = "verify", budget_exhausted = "giveup", timeout = "verify" }
 
@@ -70,15 +65,14 @@ kind = "tool"
 # Runs in the machine's own tree (a fresh clone at the chain tip), so it sees
 # the run state's committed fix; the operator's checkout is never touched.
 command = ["python3", "scripts/verify.py"]
-output_schema = "verify_result"
-capture = { set = { passed = "{{ result.passed }}", summary = "{{ result.summary }}" } }
+output = "check"
 timeout_s = 120
 on = { ok = "route", nonzero = "route", timeout = "giveup" }
 
 [states.route]
 kind = "branch"
 when = [
-  { if = "passed",                   goto = "success" },
+  { if = "check.passed",             goto = "success" },
   { if = "attempts >= max_attempts", goto = "giveup"  },
   { else = true,                     goto = "bump"    },
 ]
@@ -86,8 +80,7 @@ when = [
 [states.bump]
 kind = "tool"
 command = ["python3", "scripts/bump.py", "{{ attempts }}"]
-output_schema = "bump_result"
-capture = { set = { attempts = "{{ result.attempts }}" } }
+output = "attempts"
 timeout_s = 30
 on = { ok = "attempt", nonzero = "giveup", timeout = "giveup" }
 
@@ -114,7 +107,7 @@ stateDiagram-v2
     verify --> route: ok
     verify --> route: nonzero
     verify --> giveup: timeout
-    route --> success: passed
+    route --> success: check.passed
     route --> giveup: attempts >= max_attempts
     route --> bump: else
     bump --> attempt: ok
@@ -174,11 +167,10 @@ max_transitions = 100000  # hard stop on total edges taken (runaway guard)
 inbox_dir = { type = "str", value = "/srv/inbox" }
 poll_secs = { type = "int", value = 300 }
 
-[vars.code]               # written deterministically by a tool state's capture
-pending = { type = "list[str]", default = [] }
-cursor  = { type = "str",       default = "" }
+[vars.code]               # written by a tool state's output
+scan = { type = "scan_result", default = { pending = [], cursor = "" } }  # a [schemas.*] record type
 
-[vars.agent]              # written by an agent state's validated finish_session
+[vars.agent]              # written by an agent state's output
 verdict = { type = "classification", default = {} }  # a [schemas.*] record type
 
 [schemas.<name>]          # named record types; see Record schemas
@@ -195,14 +187,14 @@ The key/value store is split into three subtables, named by who may write each v
 | subtable          | written by                                        | mutability        | declared with | example |
 |-------------------|---------------------------------------------------|-------------------|---------------|---------|
 | `[vars.operator]` | the human, at author time                         | immutable at runtime | `value`    | `inbox_dir`, `poll_secs`, thresholds, an API base |
-| `[vars.code]`     | a `tool` state's `capture`                         | mutable (deterministic) | `default` | `pending`, `cursor` |
-| `[vars.agent]`    | an `agent` state's validated `finish_session` payload | mutable (LLM)     | `default`     | `verdict` (a `[schemas.*]` record) |
+| `[vars.code]`     | a `tool` state's [`output`](#outputs)               | mutable (deterministic) | `default` | `scan` (a `[schemas.*]` record) |
+| `[vars.agent]`    | an `agent` state's [`output`](#outputs), its validated `finish_session` result | mutable (LLM)     | `default`     | `verdict` (a `[schemas.*]` record) |
 
 Allowed types (all three subtables): `str`, `int`, `float` (finite: `nan` and `inf` refuse), `bool`, `list[<scalar>]`, `json`, and any **named record type** declared in `[schemas.*]` (see [Record schemas](#record-schemas-schemas)).
 The two structured types differ on one axis, **navigability**:
 
 - `json` is an **opaque** blob: read or written wholesale only
-    - passable to a tool/agent (`{{ x | json }}`) or captured whole, never dotted (`x.key` on `json` is a load-time error)
+    - passable to a tool/agent (`{{ x | json }}`) or written whole as an output, never dotted (`x.key` on `json` is a load-time error)
     - use it only when the machine never inspects the value's internals
 - a **record type** (e.g. `classification`) is **navigable**
     - every `.field` read in a predicate or template checks against the schema at `machine check` time
@@ -228,11 +220,10 @@ Every state has a `kind`.
 [states.classify]
 kind   = "agent"
 prompt = """
-Classify the item at path {{ cursor }}.
+Classify the item at path {{ scan.cursor }}.
 Call finish_session with JSON {label, confidence}.
 """
-output_schema = "classification"   # a [schemas.*] entry; validates the payload
-capture = { finish_json = "verdict" }   # payload -> blackboard var `verdict`
+output = "verdict"                  # a [vars.agent] record; its schema is the finish contract
 timeout_s = 600
 on = { ok = "route", failed = "poll", timeout = "poll", budget_exhausted = "halt" }
 
@@ -254,10 +245,10 @@ on = { ok = "route", failed = "poll", timeout = "poll", budget_exhausted = "halt
 An `agent` state spins up a normal agent6 run: its own transcript, budget slice, jail.
 
 - its only control-flow signal is the outcome label
-- its structured product is the `finish_session` payload, validated against `output_schema`, captured into the blackboard
-    - the state's task states the contract (the schema rendered field by field)
-    - the loop refuses a non-conforming `finish_session` with the problems, so the model retries in-run; the engine's own validation of the recorded payload stays the authority
-- the LLM cannot pick the next state; it populates variables a downstream `branch` reads
+- its structured product is the `finish_session` result, which fills its [`output`](#outputs) variable
+    - the state's task states the contract (the variable's schema rendered field by field)
+    - the loop refuses a non-conforming `finish_session` with the problems, so the model retries in-run; the engine's own check of the recorded result stays the authority
+- the LLM cannot pick the next state; it fills the variable a downstream `branch` reads
 
 `mode` chooses the tool surface.
 
@@ -318,9 +309,8 @@ The state's `config` table tunes how that loop runs.
 ```toml
 [states.scan]
 kind = "tool"
-command = ["scan-inbox", "--dir", "{{ inbox_dir }}", "--since", "{{ cursor }}"]
-output_schema = "scan_result"          # types `result` so fields are navigable
-capture = { set = { pending = "{{ result.pending }}", cursor = "{{ result.cursor }}" } }
+command = ["scan-inbox", "--dir", "{{ inbox_dir }}", "--since", "{{ scan.cursor }}"]
+output = "scan"                        # stdout: one JSON value of type scan_result
 timeout_s = 60
 on = { ok = "have_items", nonzero = "poll", timeout = "poll" }
 ```
@@ -328,16 +318,8 @@ on = { ok = "have_items", nonzero = "poll", timeout = "poll" }
 A single command, argv-style (never a shell string), through the existing `run_in_jail`.
 
 - `nonzero` is any non-zero exit
-- with a `capture`, stdout parses as JSON, bound to the capture-scope name `result` ([Names, references, and namespaces](#names-references-and-namespaces))
-- `output_schema` without `capture` is a load error
-- a capture binds only on `ok`: `nonzero` and `timeout` leave the blackboard as it was
-- capture has two modes; a state uses at most one:
-    - **Opaque whole-capture**: `capture = { stdout_json = "<var>" }` binds the entire parsed stdout to one variable
-        - no `output_schema` allowed; `result` is opaque and may not be dotted
-    - **Typed field-capture**: `output_schema = "<record>"` types `result`; pull fields with `set = { <var> = "{{ result.<field> }}" }`
-        - every `result.<field>` is statically checked, mirroring how an `agent` state validates `finish_session`
-
-- a `list`-typed variable spliced as a bare argv element (`"{{ pending }}"`) expands to one argument per element, and an empty list contributes no argument at all ([Templating and list-splicing](#templating-and-list-splicing))
+- with an [`output`](#outputs), stdout is one JSON value that fills that variable; without one, stdout is journaled but not read
+- a `list`-typed value spliced as a bare argv element (`"{{ scan.pending }}"`) expands to one argument per element, and an empty list contributes no argument at all ([Templating and list-splicing](#templating-and-list-splicing))
 - `scan-inbox` is an illustrative stand-in: a `tool` state runs whatever audited command the operator names
 
 **Network.**
@@ -419,7 +401,7 @@ on = { signal = "handle" }        # no timer: a forever wait declares `signal`
 
 - one signal pending at a time: a second poke replaces the first, payload included
 - the payload is journaled on the `signal` `WaitFact` (replay-safe) and materialized to `$AGENT6_MACHINE_DATA_DIR/poke.json` for the next `tool`
-- no capture on `wait`: the payload flows through the existing tool -> capture -> branch pattern
+- a `wait` has no `output`: a `tool` reads `poke.json` and prints what a later `branch` needs as its own output
 
 #### `branch`
 
@@ -482,10 +464,42 @@ Two channels render it; agent6 owns no push infrastructure:
 - device-present front-ends (`agent6 web`, the TUI watch screen, `agent6 attach`): an ephemeral notification
 - out-of-band: `[notify].on_event` ([config.md](config.md#notify-optional)), an operator argv on the host, outside the jail, on every `machine.notify` and `machine.end` (fan out to ntfy/Pushover/email/Telegram)
 
+### Outputs
+
+A `tool` or `agent` state names the one variable its output fills: `output = "<variable>"`.
+
+```toml
+[vars.code]
+check = { type = "verify_result", default = { passed = false, summary = "" } }
+
+[states.verify]
+kind    = "tool"
+command = ["python3", "scripts/verify.py"]
+output  = "check"
+timeout_s = 120
+on = { ok = "route", nonzero = "route", timeout = "giveup" }
+```
+
+- `output` is optional on a `tool` state and required on an `agent` state; `wait`, `branch` and `terminal` states take none
+- the variable's declared type is the output's type
+    - a `tool` prints one JSON value of that type on stdout: an object for a record, `3` for an `int`, `"text"` for a `str`, `["a", "b"]` for a `list[str]`, any value for `json`
+    - an `agent` state's variable is a record, and its schema is the `finish_session` contract
+- a record output, from a tool's stdout or an agent's `finish_session` result alike, carries every required field and no field its schema does not declare, with enums and nested records checked the same way
+- the output is written on `ok` only: every other label leaves the blackboard as it was
+- an output that is not JSON or does not fit its type halts the machine at a `tool` state; an `agent` state's loop refuses that `finish_session` in-run, so the model retries
+- the ownership wall: a `tool` state's output is a `[vars.code]` variable and an `agent` state's a `[vars.agent]` one; a `[vars.operator]` or undeclared variable is a load error
+- several states may name the same variable, as a retry loop does
+- a later state reads the output whole (`{{ check | json }}`) or by field (`check.passed`); `machine check` checks each field against the schema, so `check.pased` is a load error
+
+A state writes one variable. When a step yields more than that one value:
+
+- for several values, make the output a record and read the fields you need
+- for a literal on success, a copy of another variable or a field turned into a string, the script prints it, or the template that reads the value builds it (`"run {{ check.summary }}"`)
+
 ### Templating and list-splicing
 
 Strings may contain `{{ ... }}` interpolations.
-The templated fields are an agent's `prompt`, each element of a tool's `command`, a `capture.set` value, a wait's `delay_s` and `until`, any state's `notify` message, and a terminal's `reason`; every other string is literal.
+The templated fields are an agent's `prompt`, each element of a tool's `command`, a wait's `delay_s` and `until`, any state's `notify` message, and a terminal's `reason`; every other string is literal.
 
 - an interpolation is one reference plus at most one filter, nothing more
 - anything richer belongs in a `branch` predicate (itself restricted)
@@ -498,8 +512,8 @@ There are two filters, both zero-argument:
 | `json` | any value | compact JSON, object keys sorted (deterministic) |
 
 - no `join` filter: lists reach argv by **splicing** (below)
-- an interpolation renders to a string, except a lone filter-less `{{ ref }}` in `capture.set`, which assigns the referenced value with its own type (it must match the target's declared type)
-- elsewhere a bare `{{ x }}` is legal only for a scalar (`str`/`int`/`float`/`bool`); a bare `list`/`json`/record reference is a load error (apply `json`, or splice a list in argv)
+- an interpolation renders to a string
+- a bare `{{ x }}` is legal only for a scalar (`str`/`int`/`float`/`bool`); a bare `list`/`json`/record reference is a load error (apply `json`, or splice a list in argv)
 
 **List-splicing (argv only).**
 
@@ -523,8 +537,7 @@ Three consequences, each a `machine check` error:
 
 - **Global uniqueness across owners.** A name is declared in one of the three subtables only.
 - **No bare top-level vars.** Every variable must live under one of the three owner subtables.
-- **Reserved names.** The bare names `vars`, `operator`, `code`, `agent`, and `result` may not be used as variable names.
-  `result` is reserved for capture scope (below).
+- **Reserved names.** The bare names `vars`, `operator`, `code`, and `agent` may not be used as variable names.
 
 **Reference grammar (one grammar, used identically in predicates and templates).**
 
@@ -537,23 +550,6 @@ key  := an identifier (a declared field of a record type)
 - the first segment is a declared variable; the validator checks it exists
 - a `.key` is legal only into a record type ([Record schemas](#record-schemas-schemas)); each segment checks against the schema at load (a misspelled field is a load error)
 
-**Capture scope and `result`.**
-
-- inside a state's `capture` table, the reserved `result` denotes the structured output the state just produced, visible only there
-- dottable only when typed by an `output_schema` record (mandatory for `agent` states; optional for `tool` states, which are otherwise whole-capture only)
-
-A `capture` has two forms of target:
-
-- a fixed source key (`stdout_json` for `tool`, `finish_json` for `agent`) naming one blackboard variable to receive the whole output;
-- a `set = { <var> = "<template>" }` table assigning rendered templates (which may read `result`/`result.<field>`) to blackboard variables.
-
-For both forms:
-
-- what a capture may write is the ownership wall: `tool` -> `[vars.code]` only, `agent` -> `[vars.agent]` only; a `[vars.operator]` or undeclared target is a load error
-- the captured value's runtime type must match the target's declared type ([Idempotency and crash recovery](#idempotency-and-crash-recovery))
-- an `output_schema` mismatch halts a `tool` state but refuses an `agent` state's `finish_session` in-run
-- a capture template that cannot render halts the machine for either state kind
-
 **State-name namespace.**
 
 - state names are a separate namespace from variables: referenced only by `initial`, `goto`, and `on`, never in predicates or templates (a state and a variable may share a name)
@@ -563,7 +559,7 @@ For both forms:
 
 A **record type** is a named, field-typed structure declared once under `[schemas.<name>]`.
 
-- used as a variable's `type` (navigability) and as an `agent` or `tool` state's `output_schema` (payload validation at the trust boundary)
+- used as a variable's `type`: its fields are navigable, and a state's [output](#outputs) into it is validated at the trust boundary
 - each entry is `field = "<type>"` or `field = { type = "<type>", ... }`:
 
 ```toml
@@ -578,8 +574,8 @@ Rules:
 | Rule | Behavior |
 |---|---|
 | **Field types** | `str`, `int`, `float`, `bool`, `list[<scalar>]`, another **schema name** (recursive; cycles are a load error), or `json` (opaque escape hatch; itself not dottable, [The blackboard](#variables-and-write-permissions)) |
-| **Required by default** | every field must be present in a validated payload unless `optional = true`; unknown fields are rejected. An absent optional field is absent, not null: reading it unguarded is a runtime halt, `has()` is its predicate guard, and `machine test` exercises absence (dry-run synthesizes required fields only) |
-| **`enum`** | string fields only; constrains a `str` to a fixed literal list, checked at the `finish_session`/capture boundary |
+| **Required by default** | a field is required unless `optional = true` ([what an output carries](#outputs)). An absent optional field is absent, not null: reading it unguarded is a runtime halt, `has()` is its predicate guard, and `machine test` exercises absence (dry-run synthesizes required fields only) |
+| **`enum`** | string fields only; constrains a `str` to a fixed literal list, checked when an output is written |
 | **Variable values** | an operator variable's `value` sets every required field, because no state writes it: a missing field is a load error. A code or agent variable's `default` may leave fields out (`default = {}`) until a state writes the variable |
 
 ### Machine config overlay (`[config]`)
@@ -718,7 +714,7 @@ Mirrors the per-run layout under the per-repo state dir, out of the workspace:
 - the heavy per-state logs prune to the most recent `keep_state_logs` (default 50); the journal stays the complete transition history
 
 Journal spend is the sum of agent facts in step records, `attempt.spend` records and any unbooked slice in `machine.end`.
-The dollar and token fields on `machine.end` carry only an agent slice with no step record, such as a capture that could not be reduced; they are not machine totals.
+The dollar and token fields on `machine.end` carry only an agent slice with no step record, such as an output that did not fit its variable; they are not machine totals.
 A normal end records zeros because the steps already booked the spend.
 
 Sizing for long-running machines:
@@ -744,8 +740,8 @@ Moving the directory by hand preserves its journal and recorded bundle, but does
 
 ### Idempotency and crash recovery
 
-- a state runs, then one fsync'd `StepEvent` records its outcome and captured fact: the commit point
-- the capture validates before the StepEvent writes, so the journal never holds a fact a later `reduce` could not replay
+- a state runs, then one fsync'd `StepEvent` records its outcome and fact: the commit point
+- the output is checked before the StepEvent writes, so the journal never holds a fact a later `reduce` could not replay
     - a tool's malformed stdout halts the machine loudly
     - an agent's non-conforming `finish_session` is refused in-run, so the model retries; an execution that never conforms lands `failed`, `budget_exhausted` or `timeout` and routes on that edge
 - on restart the engine folds the journal and continues from the last StepEvent
@@ -789,8 +785,8 @@ These [job states](architecture.md#jail-job-ownership) are separate from the wor
 | command                                   | effect                                            |
 |-------------------------------------------|---------------------------------------------------|
 | `agent6 machine create <task> [-o <file>] [--max-attempts N] [--max-usd USD] [--max-plan-points POINTS] [--max-tokens-fallback N]`| LLM-drafted bundle: `.asm.toml` + every `scripts/...` file + a mock test per script (external seam); output: a draft for operator review + commit ([`machine create`](#machine-create)) |
-| `agent6 machine check <file>`             | validate: the `[config]` overlay and every state's `config` against the config schema, their refusals and the sandbox bound; parse; type-check vars; every edge target exists; every state reachable; every `branch` total; names unique across owners, each owned by a subtable; every reference declared; every `capture` inside the ownership wall; `len()` args and `wait` timings well-typed; the script bundle contained; warnings for script findings (ruff with its own config discovery, the nearest `.ruff.toml`, `ruff.toml` or `pyproject.toml` `[tool.ruff]` above the bundle; pyrefly with its `strict` preset and no config file; both in a no-network jail); no execution, no network |
-| `agent6 machine test <file> [--blackboard FIXTURE.toml]` | everything `check` validates; the bundle's `scripts/**/*_test.py` mock tests in a no-network jail (`full` `sandbox.isolation` only: elsewhere they count as not run on the verdict line); a pure dry-run (no provider, no clock): per state, synthesize the success fact, push through the real `reduce`, confirm capture binds and the label routes; per `branch`, evaluate each `when` against defaults + `--blackboard`, print the winning `goto`; the full offline simulation, every seam mocked |
+| `agent6 machine check <file>`             | validate: the `[config]` overlay and every state's `config` against the config schema, their refusals and the sandbox bound; parse; type-check vars; every edge target exists; every state reachable; every `branch` total; names unique across owners, each owned by a subtable; every reference declared; every `output` inside the ownership wall, an agent state's a record; `len()` args and `wait` timings well-typed; the script bundle contained; warnings for script findings (ruff with its own config discovery, the nearest `.ruff.toml`, `ruff.toml` or `pyproject.toml` `[tool.ruff]` above the bundle; pyrefly with its `strict` preset and no config file; both in a no-network jail); no execution, no network |
+| `agent6 machine test <file> [--blackboard FIXTURE.toml]` | everything `check` validates; the bundle's `scripts/**/*_test.py` mock tests in a no-network jail (`full` `sandbox.isolation` only: elsewhere they count as not run on the verdict line); a pure dry-run (no provider, no clock): per state, synthesize the success fact, push through the real `reduce`, confirm the output fills its variable and the label routes; per `branch`, evaluate each `when` against defaults + `--blackboard`, print the winning `goto`; the full offline simulation, every seam mocked |
 | `agent6 machine graph <file> [--format mermaid\|dot]` | machine diagram; `--format mermaid` (default): `stateDiagram-v2`; `--format dot`: Graphviz DOT for `dot -Tsvg`/`dot -Tpng` and the Graphviz/`xdot` ecosystem; both pure renders of the same validated graph, reachability computed at load |
 | `agent6 machine run <file> [--exit-on-wait] [--restart] [--auto-approve\|--no-commands] [--disable-sandbox]` | machine start or resume; lock acquired, loop driven; an ended instance refused (exit 2); `--exit-on-wait`: next wake persisted, exit 0 (status `waiting`) at the first not-ready `wait`, resume by an external scheduler ([a systemd timer or cron](cli.md#scheduled-runs)); `--restart`: any stopped instance [archived](#persistence-layout) and a fresh run started; approval and sandbox flags: same purpose and refusals as the run flags |
 | `agent6 machine status <id>`              | current state, blackboard, spend, next wake; read-only |
@@ -889,7 +885,7 @@ The engine does not import the harness, so the tach graph stays acyclic.
 Files:
 
 - `machine/schema.py`: pydantic `MachineSpec`/state/var specs (the parse boundary).
-- `machine/semantics.py`: semantic validation and `finish_session` payload validation.
+- `machine/semantics.py`: semantic validation and the output check against its variable's type.
 - `machine/dryrun.py`: the pure, no-I/O dry-run behind `agent6 machine test`.
 - `machine/predicate.py`: the allow-list AST predicate evaluator.
 - `machine/template.py`: the single interpolation/splicing engine shared by the validator and the runtime.

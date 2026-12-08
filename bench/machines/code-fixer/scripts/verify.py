@@ -3,10 +3,10 @@
 
 Imports the ``stats`` module from the tree it runs in and checks ``median``
 against a few cases. Prints one JSON line ``{"passed": bool, "summary": str}``
-and always exits 0, so the machine's tool state routes on the captured
-``passed`` flag, not on the process exit code. In a machine with run states,
-tool states run in the machine's own tree, so this sees the agent's committed
-fix with no extra plumbing.
+and always exits 0, so the machine routes on the stored ``check.passed``, not on
+the process exit code. In a machine with run states, tool states run in the
+machine's own tree, so this sees the agent's committed fix with no extra
+plumbing.
 """
 
 from __future__ import annotations

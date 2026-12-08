@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A machine agent state's output_schema as an in-execution finish contract.
+"""A machine agent state's output record as an in-execution finish contract.
 
 The request carries the schema table, the execution's task states the contract, and the loop refuses
 a non-conforming finish with the problems so the retry happens in-execution.

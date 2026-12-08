@@ -825,6 +825,42 @@ def test_continuation_refuses_an_edited_machine_file(
     assert "differs from the recorded" in err and "archive the instance" in err
 
 
+def test_an_instance_recorded_with_old_output_keys_names_archive_and_restart(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Status, replay, attach, a resume and the listing give one refusal for a recorded key."""
+    from agent6.viewmodel.machine import state as machine_state
+
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    f = _write_machine(tmp_path)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "add"], check=True)
+    assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
+    capsys.readouterr()
+    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    recorded = root / "machine.asm.toml"
+    edge = 'on = { tick = "done", signal = "woken" }'
+    recorded.write_text(
+        WAITER_DELAYED.replace(edge, edge + '\ncapture = { stdout_json = "secs" }'), "utf-8"
+    )
+    lead = "machine instance 'waiter_delayed' was recorded with `capture` or `output_schema`"
+    restart = "`agent6 machine run waiter_delayed --restart`"
+    for argv in (
+        ["machine", "status", "waiter_delayed"],
+        ["machine", "replay", "waiter_delayed"],
+        ["attach", "waiter_delayed"],
+        ["machine", "run", str(f), "--exit-on-wait"],
+    ):
+        assert entry.main(argv) == 2, argv
+        err = capsys.readouterr().err
+        assert lead in err and f"`mv -- {root} " in err and restart in err, (argv, err)
+    row = machine_state.summarize_machine_dir(root)
+    assert row.status == "unreadable" and row.reason.startswith(lead), row
+    assert entry.main(["machine", "run", "waiter_delayed", "--restart", "--exit-on-wait"]) == 0
+    assert "WAITING" in capsys.readouterr().out
+
+
 def test_run_refuses_rerun_of_ended_instance(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1145,8 +1181,7 @@ out = { type = "r", default = {} }
 [states.judge]
 kind = "agent"
 prompt = "judge"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 
@@ -1217,8 +1252,7 @@ out = { type = "r", default = {} }
 kind = "agent"
 mode = "run"
 prompt = "fix it"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 
@@ -1726,8 +1760,7 @@ on = { tick = "judge", signal = "judge" }
 kind = "agent"
 mode = "run"
 prompt = "judge"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 

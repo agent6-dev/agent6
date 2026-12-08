@@ -1298,8 +1298,7 @@ verdict = { type = "verdict", default = {} }
 [states.work]
 kind = "agent"
 prompt = "do the thing"
-output_schema = "verdict"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 600
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 

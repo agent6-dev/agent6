@@ -407,6 +407,9 @@ def summarize_machine_dir(machine_dir: pathlib.Path) -> MachineSummary:
     try:
         spec = semantics.load_machine(machine_dir / "machine.asm.toml")
         ms = fold_machine(spec, journal.MachineJournal(machine_dir).read())
+    except schema.OldOutputKeysError:
+        refusal = journal.old_keys_refusal(machine_dir)
+        return MachineSummary(machine_dir.name, "", "", "unreadable", refusal, mtime)
     except (schema.MachineError, OSError) as exc:
         first_line = str(exc).split("\n", 1)[0]
         return MachineSummary(machine_dir.name, "", "", "unreadable", first_line, mtime)
@@ -514,6 +517,8 @@ def machine_verb_refusals(machine_dir: pathlib.Path, name: str) -> dict[MachineV
     try:
         spec = semantics.load_machine(machine_dir / "machine.asm.toml")
         ms = fold_machine(spec, journal.MachineJournal(machine_dir).read())
+    except schema.OldOutputKeysError:
+        return dict.fromkeys(MACHINE_VERBS, journal.old_keys_refusal(machine_dir))
     except schema.MachineError as exc:
         return dict.fromkeys(MACHINE_VERBS, f"machine {name!r}: {exc}")
     return probe_instance(machine_dir, ms).refusals(name, ms)

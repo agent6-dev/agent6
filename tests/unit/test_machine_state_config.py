@@ -62,8 +62,7 @@ on = { ok = "judge", nonzero = "fail", timeout = "fail" }
 [states.judge]
 kind = "agent"
 prompt = "judge"
-output_schema = "v"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 60
 on = { ok = "done", failed = "fail", timeout = "fail", budget_exhausted = "fail" }
 
@@ -134,8 +133,7 @@ on = { tick = "work", signal = "work" }
 kind = "agent"
 mode = "run"
 prompt = "fix it"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "check", failed = "done", budget_exhausted = "done", timeout = "done" }
 

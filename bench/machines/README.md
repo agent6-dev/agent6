@@ -14,7 +14,7 @@ checkout.
 | [hello](hello/) | the smallest machine: one `agent` state → terminal | `anthropic` | `bash hello/run.sh` |
 | [multi-model-council](multi-model-council/) | two jurors on different providers, a `branch` consensus, a stronger tiebreaker only on disagreement, `{{ x \| json }}` into a prompt | `anthropic` and `openrouter` | `bash multi-model-council/run.sh` |
 | [code-fixer](code-fixer/) | a real coding loop: a `mode="run"` agent edits to make a test pass, a `tool` verifies, a `branch` loops on an attempt counter | your `[models.worker]` | `bash code-fixer/run.sh` |
-| [repo-digest](repo-digest/) | `tool` (git log, typed capture) → `agent` (list-field schema) → `tool` (splice the agent's `list[str]` into argv, write to the data dir) | `anthropic` | `bash repo-digest/run.sh` |
+| [repo-digest](repo-digest/) | `tool` (git log, a record output) → `agent` (list-field schema) → `tool` (splice the agent's `list[str]` into argv, write to the data dir) | `anthropic` | `bash repo-digest/run.sh` |
 | [triage-inbox](triage-inbox/) | the canonical poll → classify → act loop: a `wait`, an enum schema, a compound branch predicate, self-terminating when the inbox drains | `openrouter` | `bash triage-inbox/run.sh` |
 | [wait-clock](wait-clock/) | timing: `until` (deadline) and the `--exit-on-wait` persisted-wake driver (pulse) | none | `bash wait-clock/run.sh` |
 

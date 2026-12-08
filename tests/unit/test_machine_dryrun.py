@@ -42,8 +42,7 @@ score = "int"
 [states.scan]
 kind = "tool"
 command = ["scan"]
-output_schema = "scan_result"
-capture = { set = { items = "{{ result.items }}" } }
+output = "items"
 timeout_s = 5
 on = { ok = "check", nonzero = "stop_fail", timeout = "stop_fail" }
 
@@ -57,8 +56,7 @@ when = [
 [states.judge]
 kind = "agent"
 prompt = "review {{ items | json }}"
-output_schema = "review"
-capture = { finish_json = "verdict" }
+output = "verdict"
 timeout_s = 30
 on = { ok = "stop_ok", failed = "stop_fail", budget_exhausted = "stop_fail", timeout = "stop_fail" }
 
@@ -105,16 +103,16 @@ def test_synthesize_handles_lists(tmp_path: pathlib.Path) -> None:
 # --- per-state dry-run ------------------------------------------------------
 
 
-def test_dry_run_states_route_and_capture(tmp_path: pathlib.Path) -> None:
+def test_dry_run_states_route_and_write(tmp_path: pathlib.Path) -> None:
     spec = semantics.load_machine(_write(tmp_path))
     report = dryrun.dry_run(spec)
     by_name = {s.name: s for s in report.states}
     # branch state is reported separately, not in the per-state pass.
     assert "check" not in by_name
     assert by_name["scan"].ok and by_name["scan"].goto == "check"
-    assert "captures items" in by_name["scan"].detail
+    assert "writes items" in by_name["scan"].detail
     assert by_name["judge"].ok and by_name["judge"].goto == "stop_ok"
-    assert "captures verdict" in by_name["judge"].detail
+    assert "writes verdict" in by_name["judge"].detail
     assert by_name["stop_ok"].kind == "terminal" and by_name["stop_ok"].ok
     assert report.ok
 

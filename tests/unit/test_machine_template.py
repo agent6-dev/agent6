@@ -35,17 +35,6 @@ def test_render_string_len_filter() -> None:
     assert template.render_string(tmpl, {"items": ["a", "b", "c"]}, where="t") == "3"
 
 
-def test_render_value_lone_ref_keeps_native_type() -> None:
-    tmpl = template.parse_template("{{ items }}")
-    value = template.render_value(tmpl, {"items": ["a", "b"]}, where="t")
-    assert value == ["a", "b"]
-
-
-def test_render_value_non_lone_renders_string() -> None:
-    tmpl = template.parse_template("n={{ n }}")
-    assert template.render_value(tmpl, {"n": 3}, where="t") == "n=3"
-
-
 def test_render_command_splices_list() -> None:
     argv = template.render_command(("rec", "{{ items }}"), {"items": ["a", "b"]}, where="cmd")
     assert argv == ["rec", "a", "b"]
@@ -79,7 +68,7 @@ def test_unbalanced_braces_is_error() -> None:
 def test_an_expression_in_an_interpolation_is_refused_naming_the_grammar() -> None:
     """The interpolation error states the accepted shape (one dotted name, at most one filter)."""
     with pytest.raises(template.TemplateError) as exc:
-        template.parse_template("{{ not result.passed }}")
+        template.parse_template("{{ not check.passed }}")
     msg = str(exc.value)
-    assert "'not result.passed' is not a valid reference" in msg
+    assert "'not check.passed' is not a valid reference" in msg
     assert "one dotted name" in msg and "json, len" in msg and "no operators" in msg

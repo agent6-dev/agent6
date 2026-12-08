@@ -41,7 +41,7 @@ name everywhere, never `vars.code.x`).
     threshold = { type = "int", value = 3 }
 
     [vars.code]                       # written only by `tool` states
-    items = { type = "list[str]", default = [] }
+    scan = { type = "scan_result", default = {} }
 
     [vars.agent]                      # written only by `agent` states
     verdict = { type = "verdict", default = {} }
@@ -49,9 +49,10 @@ name everywhere, never `vars.code.x`).
 Rules:
   - Names are globally unique across the three tables. Identifiers match
     `^[a-z][a-z0-9_]*$`.
-  - Reserved names (cannot be used): vars, operator, code, agent, result.
+  - Reserved names (cannot be used): vars, operator, code, agent.
   - operator vars use `value = ...`; code/agent vars use `default = ...`.
-  - A record-typed var's default is the empty table `{}`.
+  - A record-typed var's default is the empty table `{}`, or a table of its
+    fields when a template or predicate reads it before a state writes it.
 
 ## Types and schemas
 
@@ -64,8 +65,8 @@ Field types: `str`, `int`, `float`, `bool`, `list[<scalar>]`, `json`
     # optional field:           reason = { type = "str", optional = true }
     # string enum:              level  = { type = "str", enum = ["low", "high"] }
 
-To navigate `result.field` or `somevar.field` you MUST give it a record
-type via a schema. Opaque `json` cannot be dotted.
+To navigate `somevar.field` you MUST give `somevar` a record type via a
+schema. Opaque `json` cannot be dotted.
 
 ## States
 
@@ -76,12 +77,16 @@ grammar. Terminal states end the machine.
     [states.scan]
     kind = "tool"
     command = ["scan", "{{ threshold }}"]   # argv; see templating below
-    output_schema = "scan_result"            # optional: types `result` so result.x works
-    capture = { set = { items = "{{ result.items }}" } }   # writes [vars.code] only
+    output = "scan"                          # optional: the [vars.code] var stdout fills
     timeout_s = 5
     on = { ok = "check", nonzero = "stop_fail", timeout = "stop_fail" }
 
   tool labels are exactly: ok, nonzero, timeout.
+  With `output`, the command prints ONE JSON value of that variable's type on
+  stdout and exits 0: an object for a record, `3` for an int, `"text"` for a
+  str, `["a", "b"]` for a list[str], anything for `json`. A record is checked
+  strictly: every required field present, no undeclared field. Read its
+  fields as `scan.items`. Without `output`, stdout is not read.
 
 ### agent: run a nested agent6 loop
     [states.review]
@@ -92,13 +97,13 @@ grammar. Terminal states end the machine.
     # `config.models.worker`, `planner`, `reviewer` and `helper` override its fields.
     # A model route is `model = "provider/model"`; the provider must be configured.
     prompt = "Review the change and return a verdict."
-    output_schema = "verdict"                # finish_session payload validated against this
-    capture = { finish_json = "verdict" }    # whole payload -> a [vars.agent] var
-    # or: capture = { set = { total = "{{ result.points }}" } }  # one field
+    output = "verdict"                       # required: a [vars.agent] record var
     timeout_s = 600
     on = { ok = "route", failed = "stop_fail", budget_exhausted = "halt", timeout = "expired" }
 
   agent labels are exactly: ok, failed, budget_exhausted, timeout.
+  The `output` variable's schema is the finish_session contract: the result
+  must carry every required field and no undeclared one.
   An agent state may write ONLY [vars.agent] vars.
   By default an agent state uses `mode = "read_only"`, a structured-output judge (classify /
   score / decide -> a finish_session result; it cannot edit the repo). For a state
@@ -141,17 +146,19 @@ grammar. Terminal states end the machine.
 
 ## Templating
 
-`{{ ref }}` interpolates a variable; `{{ ref | len }}` / `{{ ref | json }}`
-are the only two filters (both zero-arg). In an argv list, an element that
-is EXACTLY `"{{ listvar }}"` splices the list into N arguments. In a
-`capture.set`, a lone filter-less `{{ ref }}` captures the native VALUE
-(its type must match the target var); any other template renders to a
-string (target must be `str`).
+`{{ ref }}` interpolates a variable or a record field (`{{ scan.count }}`);
+`{{ ref | len }}` / `{{ ref | json }}` are the only two filters (both
+zero-arg). In an argv list, an element that is EXACTLY `"{{ listvar }}"`
+splices the list into N arguments.
 
-## Capture ownership wall
+## Output ownership wall
+  - A state writes exactly one variable: the one its `output` names.
   - `tool`  states may write only `[vars.code]`.
   - `agent` states may write only `[vars.agent]`.
   - `[vars.operator]` is read-only; `branch`/`wait`/`terminal` never write.
+  - To keep several values from one step, make the output a record and read
+    its fields. To build a value from several fields or a literal, build it
+    in the template that reads it, or in the script.
 
 ## Accumulating records across iterations (e.g. a paper-trade log)
 
@@ -165,7 +172,7 @@ Two durable stores, both available at every isolation level:
     just open it — works at every isolation level:
     `open(os.environ["AGENT6_MACHINE_DATA_DIR"] + "/trades.jsonl", "a")`.
 
-For values you branch on or template later, capture them into the blackboard:
+For values you branch on or template later, make them a state's output:
 keep counters / latest values (the blackboard has NO `list[record]` type —
 `list[<scalar>]` elements must be scalars; use a `json` var for an opaque blob).
 Don't try to grow an unbounded list of records IN the blackboard — write it to
@@ -235,13 +242,14 @@ labels, and your wiring decides whether one bad tick kills the machine:
     with no delay; going through the wait state is the backoff).
   - Scripts should exit non-zero on failure (stderr message) rather than
     printing fabricated JSON, so a bad tick is a visible `nonzero`, not silent
-    garbage captured into the blackboard.
+    garbage stored in the blackboard.
 
 ## Worked example: watch a live price feed, record a threshold crossing
 
 A complete, valid, PRODUCTION machine: `fetch_price` makes a real HTTP call
 (hence `network = "host"` in its sandbox table) with a token from the environment
-(hence `pass_env`); `record_buy` appends to the data dir. Each
+(hence `pass_env`) and prints a record; `record_buy` appends to the data dir and
+prints the running count as a bare int. Each
 script ships a `*_test.py` that mocks its seam so the whole machine simulates
 offline.
 
@@ -262,14 +270,11 @@ offline.
     threshold = { type = "float", value = 100000.0 }
 
     [vars.code]
-    price = { type = "float", default = 0.0 }
+    quote = { type = "price_result", default = {} }
     recorded = { type = "int", default = 0 }
 
     [schemas.price_result]
     price = "float"
-
-    [schemas.record_result]
-    recorded = "int"
 
     [states.wait_tick]
     kind = "wait"
@@ -280,8 +285,7 @@ offline.
     kind = "tool"
     command = ["python3", "scripts/fetch_price.py", "{{ feed_url }}"]
     pass_env = ["PRICE_FEED_TOKEN"]         # the one operator variable the script reads
-    output_schema = "price_result"          # types `result` so result.price works
-    capture = { set = { price = "{{ result.price }}" } }
+    output = "quote"                        # stdout: {"price": <float>}
     timeout_s = 15
     on = { ok = "decide", nonzero = "wait_tick", timeout = "wait_tick" }
 
@@ -291,15 +295,14 @@ offline.
     [states.decide]
     kind = "branch"
     when = [
-      { if = "price >= threshold", goto = "record_buy" },
+      { if = "quote.price >= threshold", goto = "record_buy" },
       { else = true, goto = "wait_tick" },
     ]
 
     [states.record_buy]
     kind = "tool"
-    command = ["python3", "scripts/record_buy.py", "{{ price }}"]
-    output_schema = "record_result"
-    capture = { set = { recorded = "{{ result.recorded }}" } }
+    command = ["python3", "scripts/record_buy.py", "{{ quote.price }}"]
+    output = "recorded"                     # stdout: the count, a bare int
     timeout_s = 10
     on = { ok = "wait_tick", nonzero = "wait_tick", timeout = "wait_tick" }
 
@@ -395,7 +398,7 @@ if __name__ == "__main__":
 
 `scripts/record_buy.py`:
 ```python
-# Append a paper trade to $AGENT6_MACHINE_DATA_DIR/trades.jsonl; print the count.
+# Append a paper trade to $AGENT6_MACHINE_DATA_DIR/trades.jsonl; print the count as JSON.
 from __future__ import annotations
 
 import json
@@ -417,7 +420,7 @@ def record(data_dir: pathlib.Path, price: float) -> int:
 def main() -> int:
     price = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
     data_dir = pathlib.Path(os.environ.get("AGENT6_MACHINE_DATA_DIR", "."))
-    print(json.dumps({"recorded": record(data_dir, price)}))
+    print(json.dumps(record(data_dir, price)))
     return 0
 
 
@@ -475,10 +478,11 @@ if __name__ == "__main__":
     pyrefly and rejects it. Annotate functions; keep imports used.
   - `list[record]` / `list[{...}]` types: unsupported. Append records to a
     file from a tool script and keep a counter in the blackboard (see above).
-  - A `tool` script that exits non-zero or times out: capture does not fire
-    and the blackboard keeps its previous values. Exit 0 with empty or
-    non-conforming stdout HALTS the machine: print one JSON object matching
-    your `output_schema` on stdout and exit 0. stderr is free for diagnostics.
+  - A `tool` script that exits non-zero or times out: its `output` is not
+    written and the blackboard keeps its previous values. Exit 0 with empty or
+    non-conforming stdout HALTS the machine: print one JSON value of the
+    `output` variable's type on stdout and exit 0. stderr is free for
+    diagnostics.
   - A `tool` script that writes outside `$AGENT6_MACHINE_DATA_DIR`: on
     `partial` a tool jail cannot create new top-level entries in a workspace
     that holds the bundle. Write to the data dir (or print to stdout).
@@ -489,5 +493,6 @@ if __name__ == "__main__":
   - Every state is reachable from `initial`.
   - Every `branch` is total (ends with `{ else = true, goto = ... }`).
   - Every reference resolves to a declared variable of a compatible type.
-  - Every `capture` writes a var owned by the writing state kind.
+  - Every `output` names a var owned by the writing state kind; an agent
+    state's is a record.
 """

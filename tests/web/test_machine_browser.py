@@ -47,8 +47,7 @@ done = { type = "bool" }
 [states.work]
 kind = "agent"
 prompt = "Do the work."
-output_schema = "report"
-capture = { finish_json = "report" }
+output = "report"
 timeout_s = 600
 on = { ok = "check", failed = "check", budget_exhausted = "done", timeout = "check" }
 

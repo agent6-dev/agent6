@@ -3,10 +3,10 @@
 """The author-time dry run behind `agent6 machine test`.
 
 No jail, network, provider call or clock. Per state, the success fact the state would
-emit is synthesized and pushed through the engine's `reduce`, so the capture binds and the
-label routes to a declared state; each branch selects a clause against the
+emit is synthesized and pushed through the engine's `reduce`, so the output fills its
+variable and the label routes to a declared state; each branch selects a clause against the
 declared defaults overlaid with the operator's fixture. A green run means the plumbing,
-schemas, captures and routing are sound.
+schemas, outputs and routing are sound.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import json
 import re
 from typing import Any
 
-from agent6.machine import contracts, execution, journal, schema, semantics, template
+from agent6.machine import contracts, execution, journal, schema, template
 from agent6.machine import predicate as machine_predicate
 
 __all__ = [
@@ -38,10 +38,10 @@ class StateCheck:
     Attributes:
         name: The state's name.
         kind: The state's kind.
-        ok: The capture bound and the label routed to a declared state.
+        ok: The output filled its variable and the label routed to a declared state.
         label: The label the synthesized fact produced, or None for a terminal.
         goto: The state the label routes to, or None.
-        detail: The capture summary, the terminal's status, or the problem.
+        detail: The variable the output fills, the terminal's status, or the problem.
     """
 
     name: str
@@ -92,7 +92,7 @@ def synthesize_record(
     """Return a minimal schema-valid example object for a schema.
 
     Exactly the required fields: scalars zero, lists empty, enums their first member, nested
-    records recursed. An optional field is omitted, the weakest state the capture gate
+    records recursed. An optional field is omitted, the weakest state the record gate
     permits, so an unguarded read of one fails offline as it would live.
 
     Args:
@@ -118,7 +118,11 @@ def _synthesize_field(spec: schema.MachineSpec, field: Any, seen: tuple[str, ...
     """Return the example value for one field."""
     if field.enum:
         return field.enum[0]
-    t: str = field.type
+    return _synthesize_type(spec, field.type, seen)
+
+
+def _synthesize_type(spec: schema.MachineSpec, t: str, seen: tuple[str, ...]) -> Any:
+    """Return the example value of a declared type."""
     if t in _SCALAR_EXAMPLES:
         return _SCALAR_EXAMPLES[t]
     if t == "json":
@@ -130,19 +134,9 @@ def _synthesize_field(spec: schema.MachineSpec, field: Any, seen: tuple[str, ...
     return None  # pragma: no cover - unknown types already rejected at load
 
 
-def _capture_summary(capture: Any) -> str:
-    """Return the variables a state's capture binds, for the report."""
-    if capture is None:
-        return "no capture"
-    if capture.stdout_json is not None:
-        targets: list[str] = [capture.stdout_json]
-    elif capture.finish_json is not None:
-        targets = [capture.finish_json]
-    elif capture.set is not None:
-        targets = sorted(capture.set)
-    else:  # pragma: no cover - Capture validator guarantees one mode is set
-        targets = []
-    return f"captures {', '.join(targets)}" if targets else "no capture"
+def _output_summary(output: str | None) -> str:
+    """Return the variable a state's output fills, for the report."""
+    return "no output" if output is None else f"writes {output}"
 
 
 def _check_tool(
@@ -152,16 +146,12 @@ def _check_tool(
     blackboard: dict[str, Any],
 ) -> StateCheck:
     """Return the check of a tool state's success path."""
-    if state.output_schema is not None:
-        stdout = json.dumps(synthesize_record(spec, state.output_schema))
-    else:
-        # A schema-less capture still requires one JSON value; null is the weakest valid one.
-        stdout = "null" if state.capture is not None else ""
+    stdout = ""
+    if state.output is not None:
+        stdout = json.dumps(_synthesize_type(spec, schema.var_type(spec, state.output), ()))
     fact = journal.ToolFact(exit_code=0, stdout=stdout, timed_out=False)
-    execution.reduce(
-        spec, state, fact, blackboard
-    )  # exercises capture rendering; raises on a bad template
-    return StateCheck(name, "tool", True, "ok", state.on["ok"], _capture_summary(state.capture))
+    execution.reduce(spec, state, fact, blackboard)  # raises on an output its variable refuses
+    return StateCheck(name, "tool", True, "ok", state.on["ok"], _output_summary(state.output))
 
 
 def _check_agent(
@@ -171,17 +161,10 @@ def _check_agent(
     blackboard: dict[str, Any],
 ) -> StateCheck:
     """Return the check of an agent state's success path."""
-    payload = synthesize_record(spec, state.output_schema)
-    problems = semantics.validate_record_payload(
-        spec.schemas, state.output_schema, payload, where="finish_session payload"
-    )
-    if problems:  # pragma: no cover - synthesis is schema-valid by construction
-        return StateCheck(name, "agent", False, "ok", None, "; ".join(problems))
+    payload = synthesize_record(spec, schema.var_type(spec, state.output))
     fact = journal.AgentFact(outcome="ok", reason="finish_session", payload=payload)
-    execution.reduce(
-        spec, state, fact, blackboard
-    )  # exercises capture rendering; raises on a bad template
-    return StateCheck(name, "agent", True, "ok", state.on["ok"], _capture_summary(state.capture))
+    execution.reduce(spec, state, fact, blackboard)  # raises on an output its variable refuses
+    return StateCheck(name, "agent", True, "ok", state.on["ok"], _output_summary(state.output))
 
 
 def _check_state(

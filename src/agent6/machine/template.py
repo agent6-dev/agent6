@@ -25,7 +25,6 @@ __all__ = [
     "parse_template",
     "render_command",
     "render_string",
-    "render_value",
     "resolve_reference",
 ]
 
@@ -118,9 +117,9 @@ def _parse_interp(body: str, whole: str) -> Interp:
     if not _REF_RE.match(ref_text):
         raise TemplateError(
             f"{ref_text!r} is not a valid reference in {whole!r}: an interpolation holds"
-            " one dotted name (a variable, or result.<field>) plus at most one filter"
+            " one dotted name (a variable, or <variable>.<field>) plus at most one filter"
             f" ({', '.join(sorted(FILTERS))}); no operators or literals (branch on the"
-            " captured value instead)"
+            " stored value instead)"
         )
     segments = ref_text.split(".")
     return Interp(ref=predicate.Reference(root=segments[0], path=tuple(segments[1:])), filt=filt)
@@ -223,26 +222,6 @@ def render_string(template: Template, scope: Mapping[str, object], *, where: str
         else:
             out.append(str(value))
     return "".join(out)
-
-
-def render_value(template: Template, scope: Mapping[str, object], *, where: str) -> object:
-    """Render a template to a native value when it is a lone reference, else to a string.
-
-    A lone filter-less reference is the only way a non-string value reaches the blackboard.
-
-    Args:
-        template: The parsed template.
-        scope: The blackboard.
-        where: The location named in an error.
-
-    Returns:
-        The referenced value, or the rendered text.
-    """
-    if template.is_lone_ref:
-        interp = template.parts[0]
-        assert isinstance(interp, Interp)
-        return resolve_reference(interp.ref, scope)
-    return render_string(template, scope, where=where)
 
 
 def render_command(

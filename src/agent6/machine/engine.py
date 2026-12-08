@@ -98,8 +98,8 @@ def _emit_end(
         reason: Why the machine ended.
         state: The state it ended in.
         transitions: The transitions taken.
-        unbooked: An agent slice whose StepEvent was never written (its capture could not be
-            reduced); its spend rides on the end event.
+        unbooked: An agent slice whose StepEvent was never written (its output did not fit
+            its variable); its spend rides on the end event.
 
     Returns:
         The result the end records.
@@ -137,8 +137,8 @@ def _end_failed(
         state: The state that failed.
         transitions: The transitions taken.
         exc: The state error, quoted in the end's reason.
-        unbooked: An agent slice whose StepEvent was never written (its capture could not be
-            reduced); its spend rides on the end event.
+        unbooked: An agent slice whose StepEvent was never written (its output did not fit
+            its variable); its spend rides on the end event.
 
     Returns:
         The failed result.
@@ -423,7 +423,7 @@ def _run_live_loop(eng: _EngineState) -> contracts.MachineResult:  # noqa: C901,
             return _end_failed(journal, world, state, transitions, exc)
         if isinstance(fact, machine_journal.WaitFact) and fact.woke_by == "signal":
             world.materialize_poke(fact.payload)
-        # The capture is reduced before the step is journaled: a fact that cannot be reduced would
+        # The fact is reduced before the step is journaled: a fact that cannot be reduced would
         # re-crash every later replay, so the machine ends here and the spend rides on the end.
         try:
             next_blackboard = execution.reduce(spec, current, fact, blackboard)

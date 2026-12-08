@@ -19,8 +19,7 @@ prompt = """
 Reply with a one-sentence friendly greeting. Call finish_session with JSON
 {message: "<your greeting>", mood: "happy"}.
 """
-output_schema = "greeting"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 120
 on = { ok = "done", failed = "fail", budget_exhausted = "fail", timeout = "fail" }
 

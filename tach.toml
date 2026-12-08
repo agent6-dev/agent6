@@ -1128,7 +1128,7 @@ depends_on = ["agent6.name_rule", "agent6.paths"]
 
 [[modules]]
 path = "agent6.machine.dryrun"
-depends_on = ["agent6.machine.contracts", "agent6.machine.execution", "agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.semantics", "agent6.machine.template"]
+depends_on = ["agent6.machine.contracts", "agent6.machine.execution", "agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.template"]
 
 [[modules]]
 path = "agent6.sandbox.jail_jobs"

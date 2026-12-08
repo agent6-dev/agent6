@@ -520,7 +520,7 @@ def test_read_source_reports_invalid_utf8_as_a_journal_error(tmp_path: pathlib.P
 def test_append_and_snapshot_survive_a_lone_surrogate(tmp_path: pathlib.Path) -> None:
     r"""A lone surrogate from a \udXXX escape is encoded lossily, never a snapshot crash.
 
-    A tool's captured stdout and a `machine poke --data` payload both feed json.loads into the
+    A tool's parsed stdout and a `machine poke --data` payload both feed json.loads into the
     journal.
     """
     j = _journal(tmp_path)

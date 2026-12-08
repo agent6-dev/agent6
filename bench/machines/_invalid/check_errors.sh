@@ -53,14 +53,24 @@ kind = "terminal"
 status = "ok"
 reason = "y"'
 
-check_case "tool capture into agent var" "owned by" '
+check_case "tool output into agent var" "owned by" '
 [vars.agent]
 v = { type = "str", default = "" }
 [states.s]
 kind = "tool"
 command = ["true"]
 timeout_s = 5
-capture = { set = { v = "{{ result }}" } }
+output = "v"
+on = { ok = "s", nonzero = "s", timeout = "s" }'
+
+check_case "old capture key" "write \`output = \"v\"\`" '
+[vars.code]
+v = { type = "json", default = {} }
+[states.s]
+kind = "tool"
+command = ["true"]
+timeout_s = 5
+capture = { stdout_json = "v" }
 on = { ok = "s", nonzero = "s", timeout = "s" }'
 
 check_case "dotting a json var" "cannot navigate into json" '

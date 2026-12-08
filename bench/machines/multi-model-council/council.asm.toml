@@ -34,8 +34,7 @@ You are juror A. Answer this question, reasoning carefully first:
 {{ question }}
 Call finish_session with JSON {answer: "yes"|"no", confidence: 0..1, reason: "<one sentence>"}.
 """
-output_schema = "verdict"
-capture = { finish_json = "verdict_a" }
+output = "verdict_a"
 timeout_s = 180
 on = { ok = "juror_b", failed = "stuck", budget_exhausted = "stuck", timeout = "stuck" }
 
@@ -50,8 +49,7 @@ You are juror B. Answer this question, reasoning carefully first:
 {{ question }}
 Call finish_session with JSON {answer: "yes"|"no", confidence: 0..1, reason: "<one sentence>"}.
 """
-output_schema = "verdict"
-capture = { finish_json = "verdict_b" }
+output = "verdict_b"
 timeout_s = 180
 on = { ok = "compare", failed = "stuck", budget_exhausted = "stuck", timeout = "stuck" }
 
@@ -78,8 +76,7 @@ Juror B said: {{ verdict_b | json }}
 You are the senior tiebreaker. Decide the correct answer.
 Call finish_session with JSON {answer: "yes"|"no", confidence: 0..1, reason: "<why>"}.
 """
-output_schema = "verdict"
-capture = { finish_json = "verdict_c" }
+output = "verdict_c"
 timeout_s = 240
 on = { ok = "decided", failed = "stuck", budget_exhausted = "stuck", timeout = "stuck" }
 

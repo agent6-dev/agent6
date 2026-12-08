@@ -718,6 +718,13 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 )
                 return 2
             if journal.exists():
+                try:
+                    semantics.load_machine(journal.source_path)
+                except schema.OldOutputKeysError:
+                    reporter.refuse(machine_journal.old_keys_refusal(root))
+                    return 2
+                except schema.MachineError:
+                    pass  # a recorded file that differs from `path` fails the drift check below
                 # A live instance runs the bundle it recorded.
                 drift = machine_journal.bundle_drift(root, path)
                 if drift is not None:

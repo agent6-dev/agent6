@@ -27,8 +27,7 @@ out = { type = "r", default = {} }
 [states.judge]
 kind = "agent"
 prompt = "judge"
-output_schema = "r"
-capture = { finish_json = "out" }
+output = "out"
 timeout_s = 60
 on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
 [states.done]
