@@ -486,6 +486,8 @@ VERIFY_INFER_SYSTEM_PROMPT = (
     " project's real runner: `uv run ...` for a uv project, else a stdlib .venv/bin/python"
     " or /usr/bin/python3, or system cargo/go/node/make.\n"
     "- Prefer the project's real fast test/build command, not a lint-only or syntax check.\n"
+    "- The AGENTS.md files run from the repo root to the working directory; the one nearest"
+    " the working directory that states a command wins.\n"
     '- If you need a shell pipeline, return ["sh","-c","<pipeline>"].\n'
     "- If you genuinely cannot determine one, return []."
 )

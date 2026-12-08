@@ -100,6 +100,12 @@ def test_the_inference_model_reads_every_file_in_the_chain(tmp_path: pathlib.Pat
     assert '<AGENTS.md path="packages/web/AGENTS.md">\nWeb uses tabs.' in context
 
 
+def test_the_inference_prompt_says_the_nearest_stating_file_wins() -> None:
+    """The model tier is told which of several AGENTS.md files that state a command wins."""
+    prompt = verify_infer.VERIFY_INFER_SYSTEM_PROMPT
+    assert "the one nearest the working directory that states a command wins" in prompt
+
+
 def test_check_verify_names_the_file_the_command_came_from(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
