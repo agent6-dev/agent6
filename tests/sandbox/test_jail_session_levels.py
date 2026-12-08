@@ -46,6 +46,15 @@ def _running(pid: int) -> bool:
     return state != "Z"
 
 
+def _read_pid(marker: pathlib.Path) -> int:
+    # The shell creates the file before writing the pid.
+    deadline = time.monotonic() + 5
+    while not (marker.exists() and (pid := marker.read_text().strip())):
+        assert time.monotonic() < deadline, f"command never wrote {marker}"
+        time.sleep(0.02)
+    return int(pid)
+
+
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
 def test_a_session_serves_commands_without_namespaces(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
@@ -88,11 +97,7 @@ def test_a_backgrounded_command_dies_with_the_session(
     session = _session(tmp_path, isolation)
     marker = tmp_path / "command.pid"
     session.start_background(("/bin/sh", "-c", f"echo $$ > {marker}; exec sleep 60"))
-    deadline = time.monotonic() + 5
-    # The shell creates the file, then writes the pid: wait for the pid.
-    while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
-        time.sleep(0.02)
-    pid = int(marker.read_text())
+    pid = _read_pid(marker)
     assert _running(pid)
     session.close()
     time.sleep(1.0)
@@ -138,9 +143,7 @@ def test_a_backgrounded_setsid_daemon_dies_with_the_session(
     session.start_background(
         ("/bin/sh", "-c", f"setsid sh -c 'echo $$ > {marker}; sleep 60' & sleep 0.4")
     )
-    time.sleep(1.0)
-    assert marker.exists(), "the daemon never started; the test proves nothing"
-    pid = int(marker.read_text().strip())
+    pid = _read_pid(marker)
     assert _running(pid)
 
     session.close()
@@ -167,9 +170,7 @@ def test_a_backgrounded_setsid_daemon_dies_at_its_stop(
             ),
             tmp_path,
         )
-        time.sleep(1.0)
-        assert marker.exists(), "the daemon never started; the test proves nothing"
-        daemon = int(marker.read_text().strip())
+        daemon = _read_pid(marker)
         assert _running(daemon)
         assert job.stop() == ""
         time.sleep(0.5)
@@ -208,13 +209,11 @@ def test_a_full_stop_sweeps_its_daemon_inside_the_namespace(
         job1 = jail_jobs.SessionJob(
             session, session.start_background(daemonising(str(m1))), tmp_path / "j1"
         )
-        time.sleep(1.0)
+        d1 = _read_pid(m1)
         job2 = jail_jobs.SessionJob(
             session, session.start_background(daemonising(str(m2))), tmp_path / "j2"
         )
-        time.sleep(1.0)
-        assert m1.exists() and m2.exists(), "a daemon never started; the test proves nothing"
-        d1, d2 = int(m1.read_text().strip()), int(m2.read_text().strip())
+        d2 = _read_pid(m2)
         assert _alive_in_jail(session, d1) and _alive_in_jail(session, d2)
         first, second = (job1, job2) if older_first else (job2, job1)
         d_first, d_second = (d1, d2) if older_first else (d2, d1)
@@ -240,21 +239,24 @@ def test_a_full_stop_leaves_an_older_commands_late_child_alone(tmp_path: pathlib
         older = jail_jobs.SessionJob(
             session,
             session.start_background(
-                ("/bin/sh", "-c", f"sleep 2; sleep 60 & echo $! > {late}; wait")
+                (
+                    "/bin/sh",
+                    "-c",
+                    f"while [ ! -f go ]; do sleep 0.02; done; sleep 60 & echo $! > {late}; wait",
+                )
             ),
             tmp_path / "j1",
         )
-        time.sleep(0.5)
         younger = jail_jobs.SessionJob(
             session,
             session.start_background(("/bin/sh", "-c", "sleep 60")),
             tmp_path / "j2",
         )
-        time.sleep(2.5)
-        assert late.exists(), "the late child never started; the test proves nothing"
+        (tmp_path / "go").touch()
+        pid = _read_pid(late)
         assert younger.stop() == ""
         assert older.status().running, "the older command died with the younger's stop"
-        assert _alive_in_jail(session, int(late.read_text().strip()))
+        assert _alive_in_jail(session, pid)
         assert older.stop() == ""
     finally:
         session.close()
@@ -269,14 +271,22 @@ def test_a_full_stop_sweeps_past_a_sibling_that_exited(tmp_path: pathlib.Path) -
     try:
         older = jail_jobs.SessionJob(
             session,
-            session.start_background(("/bin/sh", "-c", f"sleep 2; sh -c '{inner}'; sleep 60")),
+            session.start_background(
+                (
+                    "/bin/sh",
+                    "-c",
+                    f"while [ ! -f go ]; do sleep 0.02; done; sh -c '{inner}'; sleep 60",
+                )
+            ),
             tmp_path / "j1",
         )
-        time.sleep(0.5)
-        jail_jobs.SessionJob(session, session.start_background(("/bin/true",)), tmp_path / "j2")
-        time.sleep(2.5)
-        assert marker.exists(), "the daemon never started; the test proves nothing"
-        daemon = int(marker.read_text().strip())
+        handle = session.start_background(("/bin/true",))
+        deadline = time.monotonic() + 5
+        while session.status_background(handle).running:
+            assert time.monotonic() < deadline, "the sibling never exited"
+            time.sleep(0.02)
+        (tmp_path / "go").touch()
+        daemon = _read_pid(marker)
         assert _alive_in_jail(session, daemon)
         assert older.stop() == ""
         assert not _alive_in_jail(session, daemon), "the daemon outlived its command's stop"
@@ -300,9 +310,7 @@ def test_a_full_stop_sweeps_a_daemons_own_setsid_child(tmp_path: pathlib.Path) -
             ("/bin/sh", "-c", f"sh -c 'setsid sh {script} &'; sleep 60")
         )
         job = jail_jobs.SessionJob(session, handle, tmp_path / "j")
-        time.sleep(1.5)
-        assert d.exists() and g.exists(), "the daemons never started; the test proves nothing"
-        daemon, grandchild = int(d.read_text().strip()), int(g.read_text().strip())
+        daemon, grandchild = _read_pid(d), _read_pid(g)
         assert _alive_in_jail(session, daemon) and _alive_in_jail(session, grandchild)
         assert job.stop() == ""
         assert not _alive_in_jail(session, daemon)
@@ -354,13 +362,11 @@ def test_a_stop_spares_a_sibling_background_commands_daemon(
         job1 = jail_jobs.SessionJob(
             session, session.start_background(daemonising(m1)), tmp_path / "j1"
         )
-        time.sleep(1.0)
+        d1 = _read_pid(m1)
         job2 = jail_jobs.SessionJob(
             session, session.start_background(daemonising(m2)), tmp_path / "j2"
         )
-        time.sleep(1.0)
-        assert m1.exists() and m2.exists(), "a daemon never started; the test proves nothing"
-        d1, d2 = int(m1.read_text().strip()), int(m2.read_text().strip())
+        d2 = _read_pid(m2)
         assert _running(d1) and _running(d2)
         first, second = (job1, job2) if older_first else (job2, job1)
         d_first, d_second = (d1, d2) if older_first else (d2, d1)
