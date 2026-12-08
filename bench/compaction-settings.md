@@ -230,3 +230,19 @@ The two arms with the lowest median total input were `resend` and `summarize`.
 On astra, both passed twice and `resend` again used fewer total input tokens.
 `truncate` reduced first input relative to `drop` on sol, but used more total input in every run, so this lookup gives no reason to replace the `drop` default with `truncate`.
 This is one task with one kept turn, not a comparison of cache latency, billing or long sessions.
+
+## Cold resume of the longer live session
+
+The opening of the longer session above resumed cold (`providers.chatgpt.idle_compact_s = 300`, gaps of 4,508 to 12,264 seconds) with no requested restart, three runs per arm, to the end of the 24 stages.
+All 18 runs passed with the label and the steered rule.
+
+| `cold_start` | Keep caps | n | Turns | Rereads (6 calls) | First worker input | Uncached input | Total tokens |
+| --- | --- | ---: | --- | --- | --- | --- | --- |
+| `drop` | default | 3 | 59..61 | 0..2 | 8,815..8,844 | 51,231..101,225 | 1,149,405..1,568,269 |
+| `resend` | default | 3 | 56..56 | 0..0 | 24,437 | 58,420..105,374 | 2,172,632..2,176,551 |
+| `summarize` | `keep_recent_turns = 1` | 3 | 59..95 | 2..3 | 4,783..4,856 | 50,382..101,045 | 1,591,019..3,197,766 |
+| `truncate` | `keep_recent_turns = 1` | 3 | 61..101 | 2..2 | 4,262 | 76,132..96,022 | 1,351,329..3,002,207 |
+
+- `drop` left about 36,300 characters unsent and used 28 to 47% fewer total tokens than `resend` in each replicate, the reverse of the short lookup above; uncached input overlapped.
+- Under the default keep caps the whole history fit, so `summarize` and `truncate` acted as `resend`: 6 runs of 56 turns and 2,171,547 to 2,178,922 total tokens (5 known).
+- With one kept turn, both reread files in every run; one run of each took 95 and 101 turns.
