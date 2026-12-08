@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import http.server
+import os
 import pathlib
 import shutil
 import socket
@@ -21,10 +22,15 @@ from typing import Any, override
 import pytest
 
 from agent6 import directive
+from agent6.app import role_providers
+from agent6.app.machine import agent
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.harness import loop, loop_snapshot
+from agent6.machine import contracts
 from agent6.sandbox import jail, proxy
+from agent6.sessions import ipc, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.tools import policy as tools_policy
 
@@ -312,3 +318,98 @@ def test_an_allowed_host_is_reached_when_the_command_runs_again(
     assert operator.asked == ["Allow host: allowed.test, wanted inside this run's sandbox"]
     assert (again.stdout.strip(), again.network) == ("b'hello'", ()), again
     assert looked_up == ["allowed.test"], "the first run looked a name up"
+
+
+def _no_provider(*_args: object, **_kwargs: object) -> object:
+    """Stand in for a provider the state's loop never calls."""
+    return object()
+
+
+def _answer_when_asked(state: pathlib.Path) -> None:
+    """Answer "allow host" once the state's gate asks, as a front-end does."""
+    deadline = time.monotonic() + 60
+    log = state / "logs.jsonl"
+    while time.monotonic() < deadline:
+        if log.exists() and '"approval.prompt"' in log.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.1)
+    # Past the deadline the answer still lands, so the gate never waits for good.
+    ipc.write_answer(state, "approval-1", "session")
+
+
+def test_a_machine_states_door_reads_the_answers_its_gate_records(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent state's door reads the state's dir, where its gate records "allow host"."""
+    config_home = tmp_path / "config"
+    (config_home / "agent6").mkdir(parents=True)
+    (config_home / "agent6" / "config.toml").write_text(
+        '[providers.anthropic]\nbackend = "anthropic"\n[models.default]\nmodel = "anthropic/x"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
+    monkeypatch.setattr(role_providers, "build_role_provider", _no_provider)
+    monkeypatch.setattr(role_providers, "side_actor_provider", _no_provider)
+    doors: list[proxy.Policy] = []
+    real_door = host_gate.door
+
+    def _door(*args: Any) -> proxy.Policy:
+        doors.append(real_door(*args))
+        return doors[-1]
+
+    monkeypatch.setattr(host_gate, "door", _door)
+    instance = tmp_path / "instance"
+    state = instance / "state"
+    state.mkdir(parents=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    seen: dict[str, object] = {}
+
+    class _State:
+        """Stands in for the state's loop: one command, its ask answered by a front-end."""
+
+        def __init__(self, **kw: Any) -> None:
+            self.dispatcher: dispatch.ToolDispatcher = kw["dispatcher"]
+
+        def run(
+            self, _prompt: str, *, operator_task: str | None = None
+        ) -> loop_snapshot.SessionResult:
+            (door,) = doors
+            # The front-end's claim lives in the instance dir: an allow there opens nothing.
+            ipc.set_session_allow(instance, "host.unlisted.test")
+            seen["before"] = door.allowed("unlisted.test")
+            process.register_frontend(instance, os.getpid())
+            answering = threading.Thread(target=_answer_when_asked, args=(state,))
+            answering.start()
+            got = self.dispatcher.dispatch(
+                "run_command", {"argv": ["/usr/bin/python3", "-c", _UNLISTED]}
+            )
+            answering.join()
+            assert isinstance(got, results.ExecResult)
+            seen["network"] = got.network
+            seen["after"] = door.allowed("unlisted.test")
+            return loop_snapshot.SessionResult(
+                reason="finish_session", completed=True, summary="done", turns=1, tool_calls=1
+            )
+
+    monkeypatch.setattr(loop, "Harness", _State)
+    req = agent.MachineAgentRequest(
+        cwd=workspace,
+        root=workspace,
+        overlay={
+            "sandbox": {"network": "listed", "run_commands": "allow"},
+            "harness": {"command_checkin_s": 0},
+        },
+        isolation="full",
+        transcript_dir=instance / "transcripts",
+        events_log=state / "logs.jsonl",
+        request=contracts.AgentRequest(prompt="go", timeout_s=60.0, mode="run"),
+    )
+    assert agent.run_one(req).reason == "finish_session"
+    allowed = "allowed now for this session, run the command again"
+    assert seen == {
+        "before": False,
+        "network": (f"refused unlisted.test:443: not in sandbox.hosts; {allowed}.",),
+        "after": True,
+    }
+    assert ipc.standing_answer(state, "host.unlisted.test") == "session"
