@@ -268,7 +268,9 @@ def test_remove_reviewer_refuses_out_of_range(tmp_path: pathlib.Path, index: int
 
 def test_reviewer_effort_choices() -> None:
     """The optional effort field offers its schema choices to both forms."""
-    assert write.reviewer_choices() == {"effort": ["off", "low", "medium", "high", "xhigh", "max"]}
+    assert write.reviewer_choices() == {
+        "effort": ["auto", "off", "low", "medium", "high", "xhigh", "max"]
+    }
 
 
 def test_bad_entry_input_leaves_config_untouched(tmp_path: pathlib.Path) -> None:
