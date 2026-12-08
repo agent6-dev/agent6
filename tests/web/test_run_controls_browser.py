@@ -236,3 +236,17 @@ def test_a_cumulative_diff_failure_keeps_the_selected_commits_graph(
     sync_api.expect(tree).to_contain_text("as of turn 1")
     sync_api.expect(tree).to_contain_text("Link pages")
     assert not [e for e in errors if not e.startswith("Failed to load resource")]
+
+
+def test_stop_palette_label_has_no_icon_spacing(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    session_logs.write_run(tmp_path, "live", [], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/live")
+    page.get_by_role("button", name="Stop now…").wait_for()
+    page.keyboard.press("Control+K")
+    page.keyboard.type(">")
+    option = page.get_by_role("option", name=re.compile("Stop now"))
+    assert option.locator("span").first.text_content() == "Stop now…"
+    assert not errors

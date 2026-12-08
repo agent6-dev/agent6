@@ -150,7 +150,7 @@ function paletteItems() {
   ];
   for (const b of view.querySelectorAll('.toolbar button, .actions button')) {
     if (b.matches(':disabled, [aria-disabled=true]') || b.offsetParent === null) continue;
-    items.push({ label: b.textContent.replace(/^[■▶]\s*/, ''), hint: 'this page', run: () => b.click() });
+    items.push({ label: b.textContent.trim(), hint: 'this page', run: () => b.click() });
   }
   return items;
 }
