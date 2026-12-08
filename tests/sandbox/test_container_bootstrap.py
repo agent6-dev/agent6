@@ -5,6 +5,7 @@ import concurrent.futures
 import dataclasses
 import fcntl
 import os
+import pathlib
 import subprocess
 import sys
 import termios
@@ -32,6 +33,32 @@ def test_bootstrap_preserves_inherited_scratch_names(target: conftest.Target, na
         result = session.run(("/usr/bin/printenv", name, "COPY"))
         assert isinstance(result, kinds.CommandResult) and result.returncode == 0, result
         assert result.stdout == f"{value}\n{value}\n"
+
+
+@pytest.mark.parametrize("failure", ["timeout", "stdout", "stderr"])
+def test_architecture_query_is_time_and_output_bounded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """A silent or flooding client refuses and is reaped; a stderr flood keeps the reason."""
+    monkeypatch.setattr(container, "QUERY_TIMEOUT_S", 1)
+    monkeypatch.setattr(container, "MAX_QUERY_BYTES", 4096)
+    pidfile = tmp_path / "query-pid"
+    action, reason = {
+        "timeout": ("signal.pause()", "architecture query timed out"),
+        "stdout": ("os.write(1, b'x' * 8192); signal.pause()", "output limit"),
+        "stderr": ("os.write(2, b'x' * 8192 + b'reason'); sys.exit(3)", r"\(3\): x+reason$"),
+    }[failure]
+    script = "import os,pathlib,signal,sys; pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))"
+    discovery = container.discover(
+        tmp_path,
+        container.ContainerOptions(
+            exec=(sys.executable, "-c", f"{script}; {action}", str(pidfile))
+        ),
+    )
+    with pytest.raises(container.ContainerError, match=reason):
+        container.prepare(discovery)
+    with pytest.raises(ChildProcessError):
+        os.waitpid(int(pidfile.read_text()), os.WNOHANG)
 
 
 def test_stalled_bootstrap_transfer_times_out_and_closes_transport(
