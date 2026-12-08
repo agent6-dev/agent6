@@ -165,7 +165,7 @@ The run reads the instruction at its next turn boundary, if it takes another tur
 
 A session's usage covers every execution, in dollars or in plan points, and in both for a run that spent both (`1pt + $0.03`); `sessions list`, `sessions show` and a ranking's table print the same figure.
 A run that spent nothing reads `$0`; unpriced calls make the figure a lower bound (`~$0.03`), or `$?` with nothing priced beside them.
-The end-of-run line shows the current execution's points, plus dollars when spent or unknown (`0pt + $0.03`).
+The end-of-run line names both terms even when one is zero (`0pt + $0.03`).
 One point is one percentage point of the usage window that moved most during the run.
 Movement between readings accumulates across resets and includes other consumers' use of the account.
 

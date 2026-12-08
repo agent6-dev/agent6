@@ -98,7 +98,7 @@ def test_the_footer_distinguishes_own_checkpoints_from_a_merged_childs_commits(
     ):
         page.goto(f"http://127.0.0.1:{parent_port}/#/session/{sid}")
         sync_api.expect(page.locator(".card-conv .s-done-detail")).to_have_text(
-            f"0pt · 0 tool calls · {count}"
+            f"0pt + $0 · 0 tool calls · {count}"
         )
     assert not errors
 

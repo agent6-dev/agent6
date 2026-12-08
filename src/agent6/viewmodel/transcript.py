@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent6 import evidence, kinds
+from agent6 import budget, evidence, kinds
 from agent6.sessions import journal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review, transcript_items, transcript_text
@@ -177,12 +177,10 @@ class TranscriptFold:
     def _receipt_detail(self) -> str:
         """Return the execution's spending, recorded duration and counts."""
         row = self._budget
-        usage = format.format_usage_cell(
-            row.usd_total,
-            partial=bool(row.usd_partial),
-            plan_points=row.plan_observed_points or 0.0,
-        )
-        parts = [usage]
+        # A term that is zero stays: an explicit 0 says the value was read.
+        points = row.plan_observed_points or 0.0
+        dollars = budget.format_usd(row.usd_total, partial=bool(row.usd_partial))
+        parts = [f"{points:g}pt + {dollars}"]
         if self._first_ep is not None and self._last_ep is not None:
             parts.append(f"{max(0, round(self._last_ep - self._first_ep))}s")
         parts.append(f"{self._tools} tool call{'' if self._tools == 1 else 's'}")

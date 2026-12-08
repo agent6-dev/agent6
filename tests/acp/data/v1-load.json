@@ -338,7 +338,7 @@
     "sessionUpdate": "agent_message_chunk",
     "content": {
      "type": "text",
-     "text": "[agent6] Session passed - 0pt · 2s · 0 tool calls · 0 commits\n"
+     "text": "[agent6] Session passed - 0pt + $0 · 2s · 0 tool calls · 0 commits\n"
     }
    }
   }
