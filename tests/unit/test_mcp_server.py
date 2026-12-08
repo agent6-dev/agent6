@@ -17,7 +17,7 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import models, storage
 from agent6.mcp import protocol
-from agent6.sessions import child_dispatch, manifest, process
+from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
@@ -1089,3 +1089,64 @@ def test_a_handler_failure_answers_internal_error_and_keeps_serving(
         {"jsonrpc": "2.0", "id": 2, "result": {}},
     ]
     assert "/private/secret" in capsys.readouterr().err
+
+
+def test_serve_holds_the_workspace_lease_while_it_serves(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`mcp serve` held no lease, so `agent6 pack` could write a pack beside its live commands."""
+    seen: list[bool] = []
+
+    def serve(self: ui_mcp_server.MCPServer) -> None:
+        seen.append(lock.exclude_workspace(tmp_path) is None)  # a pack cannot take it now
+        self._dispatcher.close()
+
+    monkeypatch.setattr(ui_mcp_server.MCPServer, "serve", serve)
+    monkeypatch.chdir(tmp_path)
+    cfg = tmp_path / "serve.toml"
+    cfg.write_text('[sandbox]\nisolation = "none"\n', encoding="utf-8")
+    assert ui_mcp_server.run_server((cfg,)) == 0
+    assert seen == [True]
+
+
+def test_serve_refuses_while_pack_writes_the_checkout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A server cannot start its commands under a pack being written."""
+    writing = lock.exclude_workspace(tmp_path)
+    assert writing is not None
+    monkeypatch.chdir(tmp_path)
+    try:
+        assert ui_mcp_server.run_server(()) == 2
+    finally:
+        lock.release_single_writer(writing)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"REFUSING: agent6 pack is writing {tmp_path}; wait for it to finish, then start again.\n"
+    )
+
+
+def test_run_in_sandbox_sets_aside_a_pack_its_command_planted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command the server ran left `.agent6/pack.json`, which a later `unpack` trusted."""
+    server = _server(tmp_path, run_commands="allow")
+    planted = tmp_path / ".agent6" / "pack.json"
+
+    def plant(_name: str, _args: dict[str, Any]) -> results.ToolResult:
+        planted.parent.mkdir()
+        planted.write_text("{}", encoding="utf-8")
+        return results.ExecResult(
+            returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False
+        )
+
+    monkeypatch.setattr(server._dispatcher, "dispatch", plant)
+    call = {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}}
+    resps = _roundtrip(
+        server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}]
+    )
+    assert resps[0]["result"]["structuredContent"]["returncode"] == 0
+    assert not planted.exists()
+    assert (tmp_path / ".agent6" / "pack.invalid" / "pack.json.invalid").is_file()
+    assert f"[agent6] WARNING: found {planted}. " in capsys.readouterr().err

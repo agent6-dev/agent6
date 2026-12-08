@@ -822,8 +822,8 @@ def test_a_start_beside_a_live_session_sets_its_pack_aside_and_runs(
     assert _names(repo / ".agent6") == ["pack.invalid", "pack.invalid.1"]
     assert "Session pk-LIVE01 is live" in err and out == ""
     assert err.splitlines()[-1] == (
-        f"ERROR: {repo}: a run, exec or machine of this checkout is live; stop it or wait for"
-        " it, then unpack"
+        f"ERROR: {repo}: a run, exec, mcp serve or machine of this checkout is live; stop it or"
+        " wait for it, then unpack"
     )
 
 

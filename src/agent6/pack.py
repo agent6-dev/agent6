@@ -456,7 +456,7 @@ def _exclusive_leases(root: pathlib.Path, verb: str = "pack") -> list[int]:
         The held fds, released when the pack is written or moved.
 
     Raises:
-        PackError: A run, exec or machine of one of the checkouts is live.
+        PackError: A run, exec, `mcp serve` or machine of one of the checkouts is live.
     """
     held: list[int] = []
     for checkout in lock.checkouts_from(root):
@@ -465,8 +465,8 @@ def _exclusive_leases(root: pathlib.Path, verb: str = "pack") -> list[int]:
             for earlier in held:
                 lock.release_single_writer(earlier)
             raise errors.PackError(
-                f"{checkout}: a run, exec or machine of this checkout is live; stop it or wait"
-                f" for it, then {verb}"
+                f"{checkout}: a run, exec, mcp serve or machine of this checkout is live; stop it"
+                f" or wait for it, then {verb}"
             )
         held.append(fd)
     return held

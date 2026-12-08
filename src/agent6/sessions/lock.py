@@ -225,10 +225,10 @@ def checkouts_from(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
 def hold_workspace(root: pathlib.Path) -> bool:
     """Hold the lease of the checkout and of every checkout above it, shared, for this process.
 
-    A run, a resume, a machine and an exec take them before they look for packs, and keep them
-    while their commands may run: `pack` cannot start meanwhile, since a pack made during a
-    live sandbox would put the secrets within its reach. A second hold of the same checkout
-    reuses the first.
+    A run, a resume, a machine, an exec and `mcp serve` take them before they look for packs,
+    and keep them while their commands may run: `pack` cannot start meanwhile, since a pack made
+    during a live sandbox would put the secrets within its reach. A second hold of the same
+    checkout reuses the first.
 
     Args:
         root: Any path inside the checkout.
@@ -259,7 +259,7 @@ def exclude_workspace(root: pathlib.Path) -> int | None:
 
     Returns:
         The held fd, passed to `release_single_writer` when the write is done; None while a
-        run, a resume, a machine or an exec of the checkout is live.
+        run, a resume, a machine, an exec or `mcp serve` of the checkout is live.
     """
     lease = workspace_lease_path(root)
     paths.mkdir_for_real_user(lease.parent)

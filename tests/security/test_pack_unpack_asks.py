@@ -251,8 +251,8 @@ def test_unpack_refuses_while_the_checkouts_lease_is_held(
     out, err = capsys.readouterr()
 
     assert out == "" and err.splitlines() == [
-        f"ERROR: {repo}: a run, exec or machine of this checkout is live; stop it or wait for"
-        " it, then unpack"
+        f"ERROR: {repo}: a run, exec, mcp serve or machine of this checkout is live; stop it or"
+        " wait for it, then unpack"
     ]
     assert not (state / "config.toml").exists() and (repo / ".agent6/pack.json").is_file()
 

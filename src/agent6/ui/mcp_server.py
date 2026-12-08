@@ -25,15 +25,16 @@ from typing import IO, Any
 
 import pydantic
 
-from agent6 import __version__, json_input, kinds, paths
+from agent6 import __version__, json_input, kinds, pack, paths
 from agent6.app import confine
+from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.mcp import protocol
 from agent6.sandbox import detect, jail
-from agent6.sessions import child_dispatch, id, manifest
+from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, mcp_client, tool_errors
 from agent6.viewmodel import listing
@@ -553,7 +554,13 @@ class MCPServer:
     # The schema is checked at the call boundary, so a handler reads its arguments as typed.
     def _h_run_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return the result of running an argv in the jail."""
-        return self._dispatcher.dispatch("run_command", {"argv": list(args["argv"])}).to_wire()
+        try:
+            return self._dispatcher.dispatch("run_command", {"argv": list(args["argv"])}).to_wire()
+        finally:
+            # The command had the checkout: a script a model wrote can write a pack.json there.
+            pack.quarantine_tree(
+                paths.checkout_root(self._root), warn=app_reporter.STDIO_REPORTER.warn
+            )
 
     def _h_apply_patch_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return the results of applying a patch, then running the verify command."""
@@ -632,6 +639,10 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
         0 on a clean exit; 2 when the start refuses, with the reason on stderr.
     """
     root = pathlib.Path.cwd()
+    # Held until the process exits, as `exec` holds it: `pack` cannot write beside the commands.
+    if not lock.hold_workspace(root):
+        print(lock.WORKSPACE_PACKING.format(root=root), file=sys.stderr)
+        return 2
     cfg = layer.load_effective(root, config_paths).config
     # `exec`'s start ladder, before any jail and before the first byte of protocol on stdout.
     if cfg.sandbox.isolation == "container":

@@ -24,9 +24,9 @@ def cmd_pack(*, repo_config: bool = False) -> int:
 
     Raises:
         PackError: The directory is not a git checkout; `.agent6` is tracked, un-ignored by a
-            rule, or holds another origin's pack or an unreadable manifest; a run, exec or
-            machine of the checkout is live; a path is a link or special file; or a file cannot
-            be read or written.
+            rule, or holds another origin's pack or an unreadable manifest; a run, exec,
+            `mcp serve` or machine of the checkout is live; a path is a link or special file;
+            or a file cannot be read or written.
         GitError: Git cannot inspect the repository.
     """
     root = paths.project_root(pathlib.Path.cwd(), allow_pack=True)
