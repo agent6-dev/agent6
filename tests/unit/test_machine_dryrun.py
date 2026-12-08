@@ -150,8 +150,8 @@ def test_branch_fixture_steers_routing(tmp_path: pathlib.Path) -> None:
     assert check.predicate == "approved"
 
 
-def test_branch_on_empty_record_default_synthesizes_fields(tmp_path: pathlib.Path) -> None:
-    # The dry-run synthesizes the schema-zero record so a `verdict.field` predicate evaluates.
+def test_a_branch_before_any_write_reads_the_declared_value(tmp_path: pathlib.Path) -> None:
+    """The dry run filled a `{}` default with a zero record, so it passed where a run halts."""
     text = DEMO.replace(
         'verdict = { type = "review", default = { label = "low", score = 0 } }',
         'verdict = { type = "review", default = {} }',
@@ -159,15 +159,62 @@ def test_branch_on_empty_record_default_synthesizes_fields(tmp_path: pathlib.Pat
         '{ if = "approved", goto = "judge" }',
         '{ if = "verdict.score > 0", goto = "judge" }',
     )
-    spec = semantics.load_machine(_write(tmp_path, text))
-    report = dryrun.dry_run(spec)
+    report = dryrun.dry_run(semantics.load_machine(_write(tmp_path, text)))
     check = next(b for b in report.branches if b.name == "check")
-    assert check.ok, check.detail
-    assert check.goto == "stop_ok"  # zero score -> else
-    # A fixture still wins over the synthesized record.
-    report2 = dryrun.dry_run(spec, {"verdict": {"label": "high", "score": 5}})
-    check2 = next(b for b in report2.branches if b.name == "check")
-    assert check2.goto == "judge"
+    assert not check.ok
+    assert check.detail == "predicate error: missing field 'score' in 'verdict.score'"
+    assert not report.ok
+
+
+WRITES = """
+machine = "writes"
+version = 1
+initial = "judge"
+
+[budget]
+max_transitions = 10
+
+[vars.agent]
+verdict = { type = "review" }
+
+[schemas.review]
+label = { type = "str", enum = ["low", "high"] }
+score = "int"
+
+[states.judge]
+kind = "agent"
+prompt = "judge"
+output = "verdict"
+timeout_s = 30
+on = { ok = "gate", failed = "stop", budget_exhausted = "stop", timeout = "stop" }
+
+[states.gate]
+kind = "branch"
+when = [ { if = "verdict.score > 0", goto = "stop" }, { else = true, goto = "done" } ]
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "{{ verdict.label }}"
+
+[states.stop]
+kind = "terminal"
+status = "failed"
+reason = "stopped"
+"""
+
+
+def test_a_state_reads_the_output_every_path_to_it_writes(tmp_path: pathlib.Path) -> None:
+    """The judge's success writes the verdict the branch and the terminal after it read."""
+    spec = semantics.load_machine(_write(tmp_path, WRITES))
+    report = dryrun.dry_run(spec)
+    gate = next(b for b in report.branches if b.name == "gate")
+    assert gate.ok and gate.goto == "done", gate.detail  # the zero record's score is 0
+    done = next(s for s in report.states if s.name == "done")
+    assert done.detail == "ok: low"  # the enum's first member
+    # A fixture wins over the written value.
+    fixed = dryrun.dry_run(spec, {"verdict": {"label": "high", "score": 5}})
+    assert next(b for b in fixed.branches if b.name == "gate").goto == "stop"
 
 
 # --- CLI surface ------------------------------------------------------------
@@ -338,7 +385,7 @@ def test_synthesized_records_omit_optional_fields(tmp_path: pathlib.Path) -> Non
 PRESENCE = """\
 machine = "presence"
 version = 1
-initial = "route"
+initial = "scan"
 
 [budget]
 max_transitions = 10
@@ -348,7 +395,14 @@ summary = {{ type = "str" }}
 score = {{ type = "int", optional = true }}
 
 [vars.code]
-out = {{ type = "report", default = {{}} }}
+out = {{ type = "report" }}
+
+[states.scan]
+kind = "tool"
+command = ["scan"]
+output = "out"
+timeout_s = 5
+on = {{ ok = "route", nonzero = "bad", timeout = "bad" }}
 
 [states.route]
 kind = "branch"

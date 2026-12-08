@@ -42,7 +42,7 @@ def _edge_writes(spec: schema.MachineSpec, edge: schema.Edge) -> frozenset[str]:
 
 
 def written_on_arrival(spec: schema.MachineSpec) -> dict[str, frozenset[str]]:
-    """Return, per reachable state, the variables without a default that every path to it wrote.
+    """Return, per reachable state, the variables every path to it wrote.
 
     Args:
         spec: The machine.
@@ -52,14 +52,13 @@ def written_on_arrival(spec: schema.MachineSpec) -> dict[str, frozenset[str]]:
     """
     if spec.initial not in spec.states:
         return {}
-    unset = _unset_at_start(spec)
     out = _out_edges(spec)
     arrival: dict[str, frozenset[str]] = {spec.initial: frozenset()}
     queue = [spec.initial]
     while queue:
         src = queue.pop()
         for edge in out.get(src, ()):
-            here = arrival[src] | (_edge_writes(spec, edge) & unset)
+            here = arrival[src] | _edge_writes(spec, edge)
             if edge.dst in arrival:
                 here &= arrival[edge.dst]
                 if here == arrival[edge.dst]:

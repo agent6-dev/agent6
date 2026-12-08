@@ -4,9 +4,10 @@
 
 No jail, network, provider call or clock. Per state, the success fact the state would
 emit is synthesized and pushed through the engine's `reduce`, so the output fills its
-variable and the label routes to a declared state; each branch selects a clause against the
-declared defaults overlaid with the operator's fixture. A green run means the plumbing,
-schemas, outputs and routing are sound.
+variable and the label routes to a declared state. Each state and branch sees the declared
+values, then the synthesized output of each variable every path to it writes, then the
+operator's fixture; nothing fills in a variable that has no value there. A green run means the
+plumbing, schemas, outputs and routing are sound.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import json
 import re
 from typing import Any
 
-from agent6.machine import contracts, execution, journal, schema, template
+from agent6.machine import contracts, definite_writes, execution, journal, schema, template
 from agent6.machine import predicate as machine_predicate
 
 __all__ = [
@@ -214,24 +215,22 @@ def dry_run(
 
     Args:
         spec: The machine.
-        blackboard_fixture: Values overlaid on the declared defaults (`--blackboard`).
+        blackboard_fixture: Values overlaid on each state's blackboard (`--blackboard`).
 
     Returns:
         The report.
     """
-    base = execution.initial_blackboard(spec)
-    # A record var defaults to {}, which a branch reading `verdict.field` cannot evaluate against,
-    # so it takes the schema's zero record (optional fields absent; `has()` is their guard).
-    for name, var in (*spec.vars.code.items(), *spec.vars.agent.items()):
-        if var.type in spec.schemas and base.get(name) == {}:
-            base[name] = synthesize_record(spec, var.type)
-    if blackboard_fixture:
-        base.update(blackboard_fixture)
+    declared = execution.initial_blackboard(spec)
+    written = definite_writes.written_on_arrival(spec)
     states: list[StateCheck] = []
     branches: list[BranchCheck] = []
     for name, state in spec.states.items():
+        base = dict(declared)
+        for variable in written.get(name, ()):
+            base[variable] = _synthesize_type(spec, schema.var_type(spec, variable), ())
+        base.update(blackboard_fixture or {})
         if isinstance(state, schema.BranchState):
             branches.append(_check_branch(name, state, base))
         else:
-            states.append(_check_state(spec, name, state, dict(base)))
+            states.append(_check_state(spec, name, state, base))
     return DryRunReport(states=tuple(states), branches=tuple(branches))
