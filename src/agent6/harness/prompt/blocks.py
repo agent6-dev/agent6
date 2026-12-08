@@ -73,8 +73,8 @@ def decisions_block(text: str) -> str:
     )
 
 
-SKILL_INDEX_LINE_MAX_CHARS = 200
-SKILLS_INDEX_MAX_CHARS = 8000
+# 40 skills at the longest name and description the skill format allows.
+SKILLS_INDEX_MAX_CHARS = 44_000
 SKILL_ALWAYS_MAX_CHARS = 24000
 
 
@@ -135,9 +135,12 @@ def skills_block(resolved: skills.ResolvedSkills) -> str:
         shown = 0
         for sk in resolved.enabled:
             description = " ".join(sk.description.split())
+            if len(description) > skills.DESCRIPTION_MAX_CHARS:
+                description = (
+                    f"{description[: skills.DESCRIPTION_MAX_CHARS]}"
+                    f" [description cut at {skills.DESCRIPTION_MAX_CHARS} characters]"
+                )
             line = f"- {sk.name} — {description}"
-            if len(line) > SKILL_INDEX_LINE_MAX_CHARS:
-                line = line[: SKILL_INDEX_LINE_MAX_CHARS - 10] + " [clipped]"
             if used + len(line) > SKILLS_INDEX_MAX_CHARS:
                 break
             lines.append(line)

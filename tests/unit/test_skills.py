@@ -171,6 +171,16 @@ class TestDiscoverSkills:
         assert [s.name for s in found] == ["tidy"]
         assert warnings == ()  # skipped silently, not reported as broken
 
+    def test_a_description_past_the_specification_limit_warns(self, tmp_path: pathlib.Path) -> None:
+        """A description the index cuts loads with a warning that names both lengths."""
+        _write_skill(tmp_path, "wordy", f"---\nname: wordy\ndescription: {'x' * 1025}\n---\n")
+        _write_skill(tmp_path, "exact", f"---\nname: exact\ndescription: {'x' * 1024}\n---\n")
+        found, warnings = skills.discover_skills([tmp_path])
+        assert [s.name for s in found] == ["exact", "wordy"]
+        assert len(warnings) == 1
+        assert "wordy" in warnings[0] and "1025 characters" in warnings[0]
+        assert "first 1024" in warnings[0]
+
     def test_missing_dir_is_fine(self, tmp_path: pathlib.Path) -> None:
         found, warnings = skills.discover_skills([tmp_path / "nope"])
         assert found == ()

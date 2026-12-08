@@ -21,6 +21,8 @@ from agent6 import name_rule
 
 # The name rule, as discovery's warning and the skills verbs' refusals print it.
 SKILL_NAME_RULE = f"a skill name must be {name_rule.RULE}, and equal its skill directory name"
+# The agentskills.io description limit: the prompt's skill index lists a description up to it.
+DESCRIPTION_MAX_CHARS = 1024
 _KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
 
 
@@ -139,6 +141,11 @@ def _load_skill(
     if not name_rule.is_valid(name) or name != skill_dir.name:
         return None, [f"{path}: invalid skill name {name!r}: {SKILL_NAME_RULE}"]
     prefixed = [f"{path}: {w}" for w in warnings]
+    if (length := len(" ".join(description.split()))) > DESCRIPTION_MAX_CHARS:
+        prefixed.append(
+            f"{path}: the description is {length} characters; the skill index lists the"
+            f" first {DESCRIPTION_MAX_CHARS}, the limit of the Agent Skills format"
+        )
     return Skill(name=name, description=description, dir=skill_dir, text=text), prefixed
 
 

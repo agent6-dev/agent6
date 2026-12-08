@@ -83,10 +83,17 @@ class TestSkillsBlock:
         index_lines = [line for line in block.splitlines() if line.startswith("- ")]
         assert index_lines == ["- tidy — Use when output is verbose. Never add filler."]
 
-    def test_long_description_clipped(self) -> None:
-        block = prompt_blocks.skills_block(_resolved(enabled=(_skill("big", "words " * 100),)))
+    def test_a_description_is_listed_whole_up_to_the_specification_limit(self) -> None:
+        """A 200-character line cut every public skill's description, the "use when" part first."""
+        description = ("word " * 205).strip()
+        assert len(description) == 1024
+        block = prompt_blocks.skills_block(_resolved(enabled=(_skill("big", description),)))
+        assert f"- big — {description}\n" in block
+
+    def test_a_description_past_the_specification_limit_says_it_is_cut(self) -> None:
+        block = prompt_blocks.skills_block(_resolved(enabled=(_skill("big", "x" * 1025),)))
         line = next(ln for ln in block.splitlines() if ln.startswith("- big"))
-        assert len(line) <= 220
+        assert line == f"- big — {'x' * 1024} [description cut at 1024 characters]"
 
     def test_oversized_always_text_clipped(self) -> None:
         sk = _skill("huge", text="x" * 60_000)
@@ -95,10 +102,11 @@ class TestSkillsBlock:
         assert "[clipped]" in block
 
     def test_index_bounded_with_elision_note(self) -> None:
-        many = tuple(_skill(f"skill-{i:02d}") for i in range(400))
+        # Each line is the longest the skill format allows: a 64-character name, 1024 more.
+        many = tuple(_skill(f"skill-{i:03d}-{'n' * 54}", "x" * 1024) for i in range(60))
         block = prompt_blocks.skills_block(_resolved(enabled=many))
-        assert len(block) < 12_000
-        assert "elided" in block
+        assert block.count("\n- skill-") == 40
+        assert "(20 skills elided from this index)" in block
         assert "agent6 skills list" not in block
 
 
