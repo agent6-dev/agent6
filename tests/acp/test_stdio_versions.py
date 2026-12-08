@@ -296,6 +296,19 @@ def test_a_prompt_of_only_an_image_reaches_the_provider(
     assert f"data:image/png;base64,{data}" in provider.requests[0]
 
 
+def test_an_empty_cursor_does_not_restart_the_listing(
+    scripted: tuple[_Provider, Callable[[int], _Editor]],
+) -> None:
+    """Even the empty string is a cursor, and the single-page listing takes none."""
+    _provider, connect = scripted
+    editor = connect(2)
+    editor.reply_to(editor.send("initialize", {"protocolVersion": 2}))
+    listed = editor.reply_to(editor.send("session/list", {"cursor": None}))
+    assert listed["result"] == {"sessions": []}
+    paged = editor.reply_to(editor.send("session/list", {"cursor": ""}))
+    assert paged.get("error", {}).get("code") == -32602, paged
+
+
 def test_list_orders_runs_across_open_repositories_by_activity(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:

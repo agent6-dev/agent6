@@ -214,7 +214,7 @@ class Sessions:
         Raises:
             RpcError: The cwd is relative, or a cursor was passed.
         """
-        if params.get("cursor"):
+        if params.get("cursor") is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "the listing is one page; it takes no cursor")
         cwds = (
             [_repository(params)]
