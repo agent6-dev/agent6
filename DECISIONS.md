@@ -1,0 +1,76 @@
+- Terse Architecture Decision Record (TADR): living document with all standing decisions, one decision to one line, 150 chars max
+- State, not opinion: agent6 only controls, sets and shows the state of the world; every opinion comes from the operator's instructions alone
+- Plugins: agent6 gets no plugin system; it plugs into standards instead: ACP, OpenTelemetry, skills and MCP
+- Integrations: agent6 has none built in; machine create can write the integration scripts as they are needed
+- Workspaces that move: a client-server model is too complicated and adds more friction than it saves; pack and unpack carry the state
+- Defaults: close to other agents' defaults, so no verify gate (the model verifies) and no turn limit; the budget cap is the safety
+- Standards: agent6 follows the standard and uses its vocabulary; where agents differ, it follows the prevailing one
+- Launch: anything run at start must make a negligible difference, since launch has to be fast
+- Version 0: anything may change, with no migrations or shims; a saved format that no longer fits is a parse error, which shows why it failed
+- Protecting users: agent6 does not do too much to protect a user from themselves; safety that makes real work hard just gets disabled
+- Setup command: setup runs in the same sandbox under the same rules; machine create and its script checks are normal work too
+- The verify command runs in the jail like any other command; agent6 only runs it when harness.verify.when says and records the result it returned
+- Sandbox: agent6 jails each command with its own bundled launcher, as other tools lack Landlock or need privileges; the agent and its keys stay outside
+- Containers: the [container] table describes the container and sandbox.isolation = container uses it, so settings resolve easily
+- Containers: the user installs Docker or Podman; agent6 adds no dependency for containers
+- Packs: agent6 refuses to start a run when it finds a pack or secrets in .agent6, not because the folder exists
+- agent6 itself never adds its paths to .gitignore: it uses .git/info/exclude and leaves no trace upstream
+- Git words: agent6 uses git's terms; the workspace is the project directory agent6 starts in, and a worktree is a session's git working tree
+- Other version control backends: agent6 nearly always keeps git's shapes and words inside, and drives any other supported backend as if it were git
+- Where the model can write .git, agent6's own git matches the model's isolation
+- Git: agent6 guarantees nothing about git operations the user runs, since that equals the user running model-created code in the workspace
+- gitoxide: planned to be our default git backend in the future when mature, currently experimental
+- Git: by default agent6 keeps a simple, rigid workflow, one squash commit per finished task; the operator can let the model control git for flexibility
+- Git errors: show git's own error, and the git version when it is unsupported
+- Children: there is always one root owner and orchestrator; a child is a subset of agent6 that can be safely nested
+- Children: a child is to its parent what the parent is to the operator: a worker with the parent's tools, under the parent's guards
+- Child questions: a question goes to the parent and moves up while unanswered, with the operator at the top; approvals go to the operator
+- A parent marks its child's task passed or failed from what agent6 records of the child's end; with no parent model, agent6 marks it
+- Children spend against one budget at the root, no per-child shares, since children may come and go during the life of the parent
+- A parent continues any unmerged child with a steer rather than starting a fresh one; a failed session resumes without losing the work
+- The model fans work out through one parallel tool, one task per call, returning at once; review panels and consults share that shape
+- agent6 inside agent6: agent6 has to be able to run agent6 via CLI, TUI, or web to test itself and fix what it finds
+- Hand edits: a user should never need to hand edit their config or secrets file, but agent6 has to assume they might still want to
+- Directories: agent6 follows the XDG Base Directory Specification and the Filesystem Hierarchy Standard (FHS)
+- Nesting: three levels at most; a config key with a <name> part may have three levels on each side of it; modules use three where it makes sense
+- Config tables: nothing top level, so config_version stays under [agent6], and no table with only 1 or 2 keys
+- Presets: the presets table is only a list of nested config tables
+- Machine config: a normal layer; only the security-related knobs are special cases
+- A session's saved config is never layered back, since that invites footguns; a flag lasts one invocation
+- Model roles: models.default must be set, and it is the only fallback
+- Routes: a route splits at its first slash; the part before it is the provider, and every route names one
+- Telemetry: metrics export is off by default, to OTLP or a Prometheus textfile; agent6 runs no metrics server
+- Interfaces: one shared implementation serves every surface, never rewritten for each interface
+- Slash commands live in one registry saying where each goes, what it does and where it is available; every surface reads it
+- TUI: it keeps its libraries' defaults and needs no full parity with the web UI; web-only features stay out
+- Web UI: the browser's own features (zoom, links, tabs) over agent6's versions of them
+- Plans and artifacts: no special mode or tool; .agent6 is just a folder a model can safely use that isn't tracked
+- Children in the UIs: transparent, inspectable; each shows its prompt, model, tokens and spend, and can be stopped
+- Exit code: a non-zero exit is for something wrong, so with the gate off a finish exits 0 if nothing is wrong
+- Review is just regular work: /review stays a convenience wrapper for the operator, with no review mode beside run, plan and ask
+- Review's purpose: enforced self review, or a convenient wrapped workflow for reviewing PRs
+- Review layer: review at finish is one finish gate in the same ordered list as verify, the metric, open tasks and the standing goal
+- Only a block finding stops work; warns and nits are reported, since they will nearly always churn forever
+- Findings: repeats can merge for one review only (off by default), showing how many reviewers reported each; no separate reproducing step
+- Judges: a judge is a reviewer that can also rank the options and pick the best
+- Machines serve automated workflows, from flexible agent work to rigid jobs with little to no agent non-determinism
+- Machines: a machine is a plain state machine, no richer than a Mealy machine: a state runs its step, and the step's label picks the next state
+- Machines: machines should be simple to write by hand, and machine create is the simple built-in assisted workflow
+- Machine typing: a failed type check on a machine warns and never refuses, which keeps machines easy to write by hand
+- Machines: each run state works in its own worktree
+- Machines: generic machines import to a folder beside the skills folder and are stored like skills, under the skill name rule
+- Providers: agent6 does not special-case providers; generic OAuth sign-in, request headers and Responses support let a user configure any provider
+- Provider specifics stay in the provider's module; agent6 states which settings a provider does not honor, with no warning or refusal
+- A static list eventually becomes dated and wrong, and wrong is worse than none
+- Provider feedback: agent6 ignores the provider's feedback feature and never sends a rating, since feedback lets the provider use it for training
+- Model-facing text: agent6 never sends anything false, always the truth or nothing; for prompts, less is always a win
+- Prompt fixes: a model's mistake is fixed in the tool layout and definitions, never by adding prose to the system prompt
+- Tools: a consistent style and structure for each tool; each entry point sits in its family module, and one dispatch table indexes them
+- Every mode that runs commands also gets background commands
+- Questions to the operator can wait in a queue while the model keeps working
+- Compactor: a standalone component where compacting strategies are easy to add or change, since compaction is one of a harness's main jobs
+- Package docstrings say what each package holds; the architecture and format pages are generated from code so they don't drift
+- Python: agent6 supports the three most recent Python versions
+- Platforms: sandboxing supports Linux on x86_64 and aarch64; on macOS for now it is none and container only; Windows users should use WSL
+- Floors: git and the kernel are supported back to the older of the latest Debian stable and the latest Ubuntu LTS
+- Dependency pins: only projects with trusted publishing get to have a range up to the next unreleased major

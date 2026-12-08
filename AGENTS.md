@@ -1,6 +1,12 @@
 # AGENTS.md: instructions for coding agents working on this repo
 
-- Every rule here binds; principles live here, detail lives in `docs/`.
+- Each sentence has one home:
+  - It guides choices not yet made: a principle, here.
+  - It settles one specific choice: a decision, one line in `DECISIONS.md`.
+  - It explains how something works: `docs/`.
+  - It says why the code is the way it is: a comment.
+  - It says why a change was made: the commit message.
+- The operator curates `DECISIONS.md` for agents to use: each decision appears once, similar ones collapse, and a contradiction with the code is resolved in one of the two.
 - Two registers stay distinct, each binding only itself: how we develop agent6, and how agent6 behaves.
 
 ## How we develop agent6
@@ -22,14 +28,17 @@
   Config writes land in the global config unless `--repo` or `--machine-file FILE` redirects them; set-valued config merges last-overlay-wins.
 - **Consistency.** One mental model per concept, the same everywhere, so behaviour is predictable.
   Learning one command teaches its siblings: positional core args, `--repo`/`--machine-file` target flags, completion over every valid input.
+  Names put the subject first, so a sorted list groups related names.
 - **The explanation is the test.** Explain a change in a sentence before writing it; a paragraph of conditions means the shape is wrong.
 - **Explicit.** Defaults are real values `agent6 config show` prints with their origin; behaviour follows visible state; errors are loud.
-  A value agent6 has to infer is such a default: a key the user can read and correct.
+  When agent6 has to guess a value, the guess is a key's default: the user sees what it resolved to and can set the key.
+  An explicit setting agent6 cannot honor refuses, naming what is unsupported and how to change it; an implicit one degrades with a warning.
 - **Surfaces tell the truth.** A failed run reads failed, a dead pane reads dead, a truncated answer reads truncated, an error keeps its reason.
   Every surface shows state the system actually holds; invented or hidden state is a bug.
 - **A surface shows state and actions.** No label that restates its heading, no badge or motion for a state at rest, no box inside a box, no decorative emoji, icon or gradient, no hint that repeats its control, no word about how the surface was made.
   One palette, one icon set and one heading form serve every screen.
   A design choice that only shows it could be made goes.
+  [LLM UI Smells](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb) catalogues these.
 - **State, not opinion.** agent6 sets, enforces and shows the state of the world: who is attached, the away mode, what is pending, what a command returned.
   Opinions come from the operator's instructions; the model chooses within what the operator set, and the harness never chooses for it.
 - **Fix the root cause.** Delete the wrong shape rather than guard it.
@@ -43,10 +52,11 @@
   Lift cohesive helper groups into sibling modules named subject first, without a leading underscore; moved symbols get public names and direct call sites.
   A large stateful method keeps its cross-iteration bookkeeping in one mutable state dataclass.
   An extraction that shifts a module boundary records the edge in `tach.toml`, one module per commit.
+- **Pragmatic security.** No security theatre: one simple, well-defined threat model and boundary, applied consistently.
 - **Secure by default, degrade or refuse.** Every knob ships with the safe default, visible in `agent6 config show`; widening is opt-in and carries a security review note.
   The operator loosens; the agent's own sandbox stays where the operator put it.
   Default-deny beats blocklisting; a mitigation that is trivially bypassed, or that guards what its reader already holds, is worse than none.
-  An automatic setting (`auto`) takes the strongest option available and degrades with a warning when it is absent; an explicit setting the host cannot honor refuses, naming what is unsupported and how to change it; an explicit but discouraged widening (a path holding secrets) runs with a loud warning naming the cost.
+  An automatic setting (`auto`) takes the strongest option available; an explicit but discouraged widening (a path holding secrets) runs with a loud warning naming the cost.
 - **Use the platform's guard.** A mechanism the browser, the kernel, git or the standard library provides replaces one of ours: a Content-Security-Policy, not rewritten addresses.
   A hand-made guard names what the platform lacks in its `Security review note:`.
 - **Ask when the task forks.** A behaviour tradeoff, a maybe-not-worth-it edge case, growing scope, several reasonable designs, a new dependency: a one-line question beats shipping the wrong or over-built thing.
@@ -83,6 +93,7 @@
 
 - Less is more everywhere: docs, comments, docstrings, commit messages, CLI output, labels, dialogs, notices, run summaries, review feedback.
   The shortest version that still carries the point wins.
+  The same test covers prose: a sentence that does not help the reader find, understand or act goes.
 - The tree is the only context: write for someone holding the repo and nothing else.
   A line that needs a conversation, a person, a machine or an account to make sense belongs in the untracked ledgers.
   State the fact in the repo's terms ("the fleet stopped at its spend ceiling").
