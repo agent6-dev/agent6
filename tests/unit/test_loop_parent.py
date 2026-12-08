@@ -406,7 +406,7 @@ def test_the_root_task_is_titled_by_the_headline_every_listing_shows(
 
 
 def test_a_root_title_cut_at_the_cap_ends_in_an_ellipsis(tmp_path: pathlib.Path) -> None:
-    """A headline past 200 characters is stored as 200 characters ending in `…`."""
+    """A headline past 200 characters is stored cut at a word within 200, ending in `…`."""
     repo = tmp_path / "repo"
     _init_repo(repo)
     graph = _FakeGraph()
@@ -415,8 +415,9 @@ def test_a_root_title_cut_at_the_cap_ends_in_an_ellipsis(tmp_path: pathlib.Path)
     root_id = wf.operator_tasks.seed_root(headline)
     assert root_id is not None
     title = graph.nodes()[root_id].title
-    assert len(title) == 200
-    assert title == headline[:199] + "…"
+    assert headline[:200].endswith("parser fix t")
+    assert title == headline[:198] + "…"
+    assert title.endswith("parser fix…")
 
 
 def test_none_spawner_answers_with_feedback_and_continues(tmp_path: pathlib.Path) -> None:
