@@ -1176,6 +1176,46 @@ def test_compare_reads_a_pruned_runs_change_from_the_recorded_merge(
     assert "empty diff" not in out.lower()
 
 
+@pytest.mark.parametrize("method", ["squash", "tasks", None])
+def test_a_pruned_runs_change_leaves_out_what_the_target_gained_before_its_merge(
+    repo: pathlib.Path, method: str | None
+) -> None:
+    """With the merged tip gone, the diff ran from the run's base to the merge commit.
+
+    It carried the target's own commits since the run started.
+    """
+    base = _init_repo(repo)
+    _setup_run(repo, "run-PPPP77", base_sha=base, commits=[("p.txt", "p\n", "add p")])
+    tip = _git(repo, "rev-parse", "agent6/run-PPPP77")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "t.txt").write_text("t\n", encoding="utf-8")
+    _git(repo, "add", "t.txt")
+    _git(repo, "commit", "-q", "-m", "the target moves on")
+    _git(repo, "merge", "-q", "--squash", "agent6/run-PPPP77")
+    _git(repo, "commit", "-q", "-m", "squash p")
+    sha = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "-D", "agent6/run-PPPP77")
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
+    gone = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", tip], check=False)
+    assert gone.returncode != 0
+    run = sessions_layout.SessionLayout(
+        state_dir=paths.state_dir(repo), session_id="run-PPPP77", subdir="runs"
+    )
+    stamp = sessions_manifest.MergeStamp(into="main", sha=sha, tip=tip, method=method)
+    manifest = sessions_manifest.read_manifest(run.session_dir)
+    manifest = manifest.model_copy(update={"merged": stamp})
+
+    diff, error, from_merge = sessions_compare._candidate_diff(repo, manifest)
+
+    if method == "squash":
+        assert (error, from_merge) == ("", True)
+        assert "p.txt" in diff and "t.txt" not in diff
+    else:
+        assert (diff, from_merge) == ("", False)
+        assert error == "the recorded merge cannot isolate this run's change"
+
+
 def test_a_diff_git_cannot_read_reaches_the_judge_as_unread_not_as_no_change(
     repo: pathlib.Path,
 ) -> None:

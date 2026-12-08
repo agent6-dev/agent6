@@ -26,8 +26,7 @@ def _candidate_diff(
 ) -> tuple[str, str, bool]:
     """Return the diff a run introduced, read-only, without checking out its branch.
 
-    A pruned branch reads from the recorded merge: its merged tip while the objects exist,
-    else the commit it merged as.
+    A pruned branch reads from the recorded merge.
 
     Args:
         cwd: The repo.
@@ -45,17 +44,43 @@ def _candidate_diff(
             return git_read.diff_range(cwd, base_sha, ref, check=True), "", False
         except errors.GitError as exc:
             return "", exc.safe_message, False
-    merged = manifest.merged
-    if merged is None:
+    if manifest.merged is None:
         return "", "", False
+    return _merged_diff(cwd, base_sha, manifest.merged)
+
+
+def _merged_diff(
+    cwd: pathlib.Path, base_sha: str, merged: sessions_manifest.MergeStamp
+) -> tuple[str, str, bool]:
+    """Return a pruned run's diff from its recorded merge.
+
+    The merged tip serves while its objects exist, else what the run's own squash or merge
+    commit changed over the target. A merge recorded any other way cannot isolate the run's
+    change, and the error says so.
+
+    Args:
+        cwd: The repo.
+        base_sha: The run's base.
+        merged: The run's merge record.
+
+    Returns:
+        `(diff, error, from_merge)`, as `_candidate_diff` returns them.
+    """
     error = ""
-    for ref in (merged.tip, merged.sha):
-        if ref and ref != sessions_manifest.NO_MERGE_COMMIT:
-            try:
-                return git_read.diff_range(cwd, base_sha, ref, check=True), "", True
-            except errors.GitError as exc:
-                error = exc.safe_message
-    return "", error, False
+    if merged.tip:
+        try:
+            return git_read.diff_range(cwd, base_sha, merged.tip, check=True), "", True
+        except errors.GitError as exc:
+            error = exc.safe_message
+    sha = merged.sha
+    if not sha or sha == sessions_manifest.NO_MERGE_COMMIT:
+        return "", error, False
+    if merged.method not in ("merge", "squash") or merged.via:
+        return "", "the recorded merge cannot isolate this run's change", False
+    try:
+        return git_read.diff_range(cwd, f"{sha}^1", sha, check=True), "", True
+    except errors.GitError as exc:
+        return "", exc.safe_message, False
 
 
 def _screen_candidates(
