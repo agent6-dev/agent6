@@ -43,6 +43,11 @@ _PARSE_ERROR = {"code": mcp_client.PARSE_ERROR, "message": "parse error"}
 # The client gets no path, type or text of a failure; the operator reads stderr.
 _INTERNAL_ERROR = {"code": mcp_client.INTERNAL_ERROR, "message": "internal error"}
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
+# `resolve_isolation` answers `none` for `container`: a run wraps each command, this server cannot.
+_CONTAINER_REFUSAL = (
+    "sandbox.isolation = 'container' is for runs: `agent6 mcp serve` runs its commands on this"
+    " host. Set sandbox.isolation to a local level to serve."
+)
 
 
 def _response(
@@ -203,10 +208,7 @@ class MCPServer:
         self._stdout = stdout
         # The same prepared command session a run has: one jail for the whole serving session,
         # under the configured isolation.
-        env = detect.probed_environment()
-        isolation = detect.resolve_isolation(config.sandbox.isolation, env)
-        # A run's start warnings go to stderr: stdout carries the protocol alone.
-        confine.warn_sandbox_gaps(isolation, env, config, root=self._root)
+        isolation = detect.resolve_isolation(config.sandbox.isolation, detect.probed_environment())
         access = session_runtime.prepare_local_execution(config, self._root, isolation, name="mcp")
         try:
             self._dispatcher = dispatch.ToolDispatcher(
@@ -567,11 +569,22 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
         config_paths: The `--config FILE` layers, in command-line order.
 
     Returns:
-        0 on a clean exit.
+        0 on a clean exit; 2 when the start refuses, with the reason on stderr.
     """
     root = pathlib.Path.cwd()
     cfg = layer.load_effective(root, config_paths).config
+    # `exec`'s start ladder, before any jail and before the first byte of protocol on stdout.
+    if cfg.sandbox.isolation == "container":
+        print(f"REFUSING: {_CONTAINER_REFUSAL}", file=sys.stderr)
+        return 2
     try:
+        env = detect.probed_environment()
+        isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
+        if (refusal := confine.startup_refusal(cfg, isolation, root)) is not None:
+            print(f"REFUSING: {refusal}", file=sys.stderr)
+            return 2
+        # A run's start warnings, on stderr: stdout carries the protocol alone.
+        confine.warn_sandbox_gaps(isolation, env, cfg, root=root)
         server = MCPServer(
             root=root,
             config=cfg,

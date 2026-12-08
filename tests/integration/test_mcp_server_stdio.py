@@ -32,7 +32,7 @@ model = "anthropic/x"
 [sandbox]
 isolation = "auto"
 run_commands = "allow"
-protect_git = "on"
+protect_git = "auto"
 [git]
 dirty_tree = "ask"
 branch_per_run = true
@@ -234,3 +234,69 @@ def test_mcp_serve_prints_the_start_warnings_on_stderr_only(tmp_path: pathlib.Pa
     assert f"[agent6] WARNING: sandbox.extra_read_paths grants {str(home)!r}, your home" in err
     replies = [json.loads(line) for line in done.stdout.splitlines()]
     assert [(r["jsonrpc"], r["id"]) for r in replies] == [("2.0", 1), ("2.0", 2)]
+
+
+def _serve_once(
+    cwd: pathlib.Path, toml: str, call: dict[str, object]
+) -> subprocess.CompletedProcess[bytes]:
+    """Run `agent6 mcp serve` under the config with one request on stdin."""
+    cfg_path = cwd.parent / "serve.toml"
+    cfg_path.write_text(toml, encoding="utf-8")
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from agent6.ui.cli import entry; raise SystemExit(entry.main())",
+            "mcp",
+            "serve",
+            "--config",
+            str(cfg_path),
+        ],
+        cwd=cwd,
+        input=json.dumps(call).encode("utf-8") + b"\n",
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _touch_call(marker: pathlib.Path) -> dict[str, object]:
+    """Return a `run_in_sandbox` request that creates the marker file."""
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "run_in_sandbox", "arguments": {"argv": ["touch", str(marker)]}},
+    }
+
+
+def test_mcp_serve_refuses_container_isolation_before_any_command(tmp_path: pathlib.Path) -> None:
+    """Under `container`, `mcp serve` ran `run_in_sandbox` on this host with no jail."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    marker = tmp_path / "ran"
+    done = _serve_once(
+        ws, '[sandbox]\nisolation = "container"\nrun_commands = "allow"\n', _touch_call(marker)
+    )
+    assert done.returncode == 2
+    assert done.stdout == b""
+    assert done.stderr.decode("utf-8") == (
+        "REFUSING: sandbox.isolation = 'container' is for runs: `agent6 mcp serve` runs its"
+        " commands on this host. Set sandbox.isolation to a local level to serve.\n"
+    )
+    assert not marker.exists()
+
+
+def test_mcp_serve_refuses_a_config_a_run_refuses(tmp_path: pathlib.Path) -> None:
+    """`mcp serve` started under a config every run and `exec` refuse at start."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    marker = tmp_path / "ran"
+    toml = f'[sandbox]\nrun_commands = "allow"\nhide_paths = ["{ws}"]\n'
+    done = _serve_once(ws, toml, _touch_call(marker))
+    assert done.returncode == 2
+    assert done.stdout == b""
+    err = done.stderr.decode("utf-8")
+    assert err.startswith(f"REFUSING: the workspace {str(ws)!r} is under {str(ws)!r}"), err
+    assert "container" not in err
+    assert not marker.exists()
