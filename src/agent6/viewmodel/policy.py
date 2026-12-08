@@ -54,7 +54,8 @@ class SessionPolicy:
         model: The driving model, "" when the manifest names none.
         run_commands: The commands mode ("allow", "deny", "ask"), "" when unknown.
         isolation: The sandbox isolation word, "" when unknown.
-        network: The network the run's commands join ("session", "host"), "" when unknown.
+        network: The network the run's commands join ("session", "listed", "host"), "" when
+            unknown.
         verify_gate: The pinned gate, its source and execution availability.
         mode: "run", "plan" or "ask"; an ask has no gate to name.
         models: The recorded per-role route, effort and origin lines.

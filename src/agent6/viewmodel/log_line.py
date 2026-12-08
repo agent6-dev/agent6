@@ -215,6 +215,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
         case "tool.result":
             summ = events.readable_summary(event.get("summary", ""))
             salient = f"{event.get('name', '')} ok={event.get('ok')} {summ}"
+            if network := events.network_lines(event):
+                salient = f"{salient.rstrip()} | {_cut(' '.join(network), 300)}"
             # A hint of the latest stderr (else stdout), so an outcome reads without the transcript.
             tail = str(event.get("stderr_tail") or event.get("stdout_tail") or "")
             snippet = _cut(" ".join(tail.split()), 100)

@@ -2056,6 +2056,13 @@ class ToolResult(Event):
         default=None,
         description="Whether an immediate operator stop ended the command.",
     )
+    network: tuple[str, ...] | None = pydantic.Field(
+        default=None,
+        description=(
+            "The connections the run's proxy refused since the previous command result, one "
+            "line each as the model reads it; absent when none."
+        ),
+    )
     attachment: AttachmentMetadata | None = pydantic.Field(
         default=None,
         description="Attachment metadata without its binary content.",

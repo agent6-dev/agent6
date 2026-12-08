@@ -97,6 +97,7 @@ class TranscriptItem:
         detail: The tool result's summary, the verify badge or the commit and done
             metadata; for a call in flight, why it waits ("awaiting approval").
         tail: A tool's captured output tail.
+        network: The connections a command's proxy refused, as its result names them.
         call_id: The tool call or verification attempt identity, retained through its result.
         changes: The files a settled edit or patch wrote, with references to their text.
         sha: A commit's full hash, which `detail` shows cut; empty when the journal holds it cut.
@@ -109,6 +110,7 @@ class TranscriptItem:
     ok: bool | None = None
     detail: str = ""
     tail: str = ""
+    network: tuple[str, ...] = ()
     call_id: str = ""
     args_detail: str = ""
     changes: tuple[StoredChange, ...] = ()
@@ -331,6 +333,10 @@ class PendingItems:
                 ok=ok,
                 detail=terminal.scrub_terminal_controls(detail),
                 tail=terminal.scrub_terminal_controls(tail),
+                network=tuple(
+                    terminal.scrub_terminal_controls(line)
+                    for line in viewmodel_events.network_lines(event)
+                ),
                 changes=stored_changes(event.get("changes")),
             )
         ]

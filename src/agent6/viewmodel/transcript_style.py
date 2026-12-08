@@ -48,6 +48,11 @@ TAIL_CLIP = 120
 DETAIL_CLIP = 120
 
 
+def _clip(text: str) -> str:
+    """Return the text cut to `DETAIL_CLIP` characters, an ellipsis marking the cut."""
+    return text if len(text) <= DETAIL_CLIP else text[: DETAIL_CLIP - 1] + "…"
+
+
 def _tool_lines(item: transcript_items.TranscriptItem, *, expanded: bool) -> list[Line]:
     """Render a tool call: the head, then the result under it.
 
@@ -83,14 +88,12 @@ def _tool_lines(item: transcript_items.TranscriptItem, *, expanded: bool) -> lis
         lines.append([(f"  {transcript.RESULT} ", glyph), (detail_lines[0], "detail")])
         lines.extend([(f"      {ln}", "detail")] for ln in detail_lines[1:])
     else:
-        reason = detail_lines[0]
-        if len(reason) > DETAIL_CLIP:
-            reason = reason[: DETAIL_CLIP - 1] + "…"
-        result: Line = [(f"  {transcript.RESULT} ", glyph), (reason, "detail")]
+        result: Line = [(f"  {transcript.RESULT} ", glyph), (_clip(detail_lines[0]), "detail")]
         extra = len(detail_lines) - 1
         if extra:
             result.append((f"  (+{extra} more line{'' if extra == 1 else 's'})", "more"))
         lines.append(result)
+    lines.extend([(f"    {line if expanded else _clip(line)}", "detail")] for line in item.network)
     if item.tail:
         if expanded:
             lines.extend([(f"    {ln}", "tail")] for ln in item.tail.split("\n"))

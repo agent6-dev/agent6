@@ -167,6 +167,11 @@ def _reviewer_index(raw: dict[str, Any]) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def network_lines(raw: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the connections a command's `tool.result` says the proxy refused; () for none."""
+    return _strings(raw.get("network"))
+
+
 def call_args(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Return a tool.call row's argument preview; an older journal keys it `args`."""
     args = raw.get("args_preview", raw.get("args"))
@@ -186,6 +191,7 @@ _OUTCOME_KEYS = (
     "stdout_truncated",
     "stderr_truncated",
     "stopped_by_operator",
+    "network",
     "attachment",
     "head_tail",
     "lines_total",

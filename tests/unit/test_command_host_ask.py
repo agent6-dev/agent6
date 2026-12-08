@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
+import json
 import os
 import pathlib
 from collections.abc import Callable, Iterator
@@ -75,7 +76,13 @@ def command(
             journal=event_log.EventSink(session_dir / "logs.jsonl").emit,
             session_dir=session_dir,
         )
-        d = build_dispatcher(root=tmp_path, config=cfg, session_dir=session_dir, prompts=prompts)
+        d = build_dispatcher(
+            root=tmp_path,
+            config=cfg,
+            session_dir=session_dir,
+            prompts=prompts,
+            events=event_log.EventSink(session_dir / "logs.jsonl"),
+        )
         access = d._jail_access("run_command")
         session = mock.Mock(spec=jail_session.JailSession)
 
@@ -233,6 +240,16 @@ def test_the_metric_asks_and_names_its_refusals(
     assert isinstance(got, results.MetricResult)
     assert got.to_wire()["network"] == [_allowed("pypi.org")]
     assert len(operator.asked) == 1
+
+
+def test_the_tool_result_row_carries_the_lines(
+    tmp_path: pathlib.Path, command: Callable[..., results.ExecResult | results.MetricResult]
+) -> None:
+    got = command(_unlisted("pypi.org"), approver=_Operator("no"))
+    rows = [json.loads(line) for line in (tmp_path / "run" / "logs.jsonl").read_text().splitlines()]
+    (row,) = [r for r in rows if r["type"] == "tool.result"]
+    line = "refused pypi.org:443: not in sandbox.hosts; not approved."
+    assert row["network"] == list(got.network) == [line]
 
 
 def test_the_count_line_follows_the_cap() -> None:

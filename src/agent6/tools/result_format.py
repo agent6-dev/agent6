@@ -180,9 +180,9 @@ def command_outcome(name: str, result: results.ExecResult | results.MetricResult
         result: The command's result.
 
     Returns:
-        The exit code, duration, deadline and start failure; the background handle and the
-        operator's stop when set; for run_command and run_metric_command both output tails,
-        each marked when it is a cut.
+        The exit code, duration, deadline and start failure; the background handle, the
+        operator's stop and the refused connections when set; for run_command and
+        run_metric_command both output tails, each marked when it is a cut.
     """
     fields: dict[str, Any] = {
         "exit_code": result.returncode,
@@ -195,6 +195,8 @@ def command_outcome(name: str, result: results.ExecResult | results.MetricResult
             fields["background_id"] = result.background_id
         if result.stopped_by_operator:
             fields["stopped_by_operator"] = True
+    if result.network:
+        fields["network"] = list(result.network)
     if name in _EXEC_OUTPUT_TOOLS:
         fields.update(
             stdout_tail=result.stdout[-_TOOL_OUTPUT_TAIL:],

@@ -528,7 +528,7 @@ def _tool_content(
         The item's detail and tail as one text, and one change per file the call wrote. A
         call whose stored text is gone (pruned history) has no change, and the text says so.
     """
-    parts = [item.detail, item.tail]
+    parts = [item.detail, *item.network, item.tail]
     changes: tuple[model.DiffChange, ...] | None = ()
     if cwd is not None and objects_dir is not None:
         changes = _changes(item.changes, cwd, objects_dir)
