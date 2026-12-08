@@ -416,6 +416,7 @@ PROTECTED_OVERLAY_LEAVES: dict[str, str] = {
     "git.run_repo_drivers": (
         "honoring the repo's content drivers runs repo-controlled code on the host outside the jail"
     ),
+    "git.backend": "it names the program that runs agent6's own git operations on the host",
     "machine.pass_env": (
         "it decides which of the operator's environment variables reach a tool jail"
     ),

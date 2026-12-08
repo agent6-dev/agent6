@@ -946,6 +946,13 @@ def test_machine_overlay_cannot_enable_repo_drivers(tmp_path: pathlib.Path) -> N
     assert any("run_repo_drivers" in p for p in problems)
 
 
+def test_machine_overlay_cannot_choose_the_git_backend(tmp_path: pathlib.Path) -> None:
+    # git.backend names the program agent6's own git runs: a machine file must not choose it.
+    body = VALID_MACHINE + '\n[config.git]\nbackend = "gitoxide"\n'
+    problems = _problems(tmp_path, body)
+    assert any("must not set git.backend:" in p for p in problems)
+
+
 def test_machine_overlay_allows_benign_git_commit_identity(tmp_path: pathlib.Path) -> None:
     # A [config.git.commit] override is harmless; the forbid is surgical to run_repo_hooks.
     body = VALID_MACHINE + '\n[config.git.commit]\nname = "ci-bot"\nemail = "ci@example.com"\n'
