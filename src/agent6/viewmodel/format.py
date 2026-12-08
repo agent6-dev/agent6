@@ -419,6 +419,13 @@ def answered_lines(head: str, answers: Sequence[str]) -> str:
     """Return the head line, then each answer on its own numbered line.
 
     Joined on one line, an answer holding a comma would read as two.
+
+    Args:
+        head: The line above the answers.
+        answers: The answers, in question order.
+
+    Returns:
+        The lines, joined by newlines.
     """
     return "\n".join([head, *(f"  {n}. {answer}" for n, answer in enumerate(answers, start=1))])
 
