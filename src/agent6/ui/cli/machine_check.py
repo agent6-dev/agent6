@@ -13,7 +13,7 @@ import sys
 import tomllib
 from typing import Any
 
-from agent6 import errors
+from agent6 import errors, grammar
 from agent6.app.machine import check, scriptcheck
 from agent6.machine import dryrun, graph, schema, semantics
 from agent6.ui.cli import common
@@ -136,15 +136,15 @@ def _cmd_machine_test(
     if report.ok:
         # A skip rides the verdict line: OK with tests silently unrun reads as tests ran green.
         skipped = (
-            f"; {common.plural(offline.skipped, 'offline script test')} not run "
+            f"; {grammar.plural(offline.skipped, 'offline script test')} not run "
             f"({offline.skip_reason})"
             if offline.skipped
             else ""
         )
         print(
-            f"\nOK: {path} dry-run passed ({common.plural(len(spec.states), 'state')}, "
-            f"including {common.plural(len(report.branches), 'branch', 'branches')}); "
-            f"{common.plural(offline.ran, 'offline script test')} passed{skipped}"
+            f"\nOK: {path} dry-run passed ({grammar.plural(len(spec.states), 'state')}, "
+            f"including {grammar.plural(len(report.branches), 'branch', 'branches')}); "
+            f"{grammar.plural(offline.ran, 'offline script test')} passed{skipped}"
         )
         return 0
     print(f"\nFAIL: {path} dry-run found problems", file=sys.stderr)

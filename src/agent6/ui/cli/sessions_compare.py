@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import pathlib
 
-from agent6 import child_records, errors
+from agent6 import child_records, errors, grammar
 from agent6.app import compare, resume_record
 from agent6.app.parallel import children as app_children
 from agent6.config import layer
@@ -275,7 +275,7 @@ def _cmd_compare(
     }
     recorded = _recorded_outcome(resolved, candidates) if by_group and not rejudge else None
     if recorded is not None:
-        count = common.plural(len(candidates), "child", "children")
+        count = grammar.plural(len(candidates), "child", "children")
         print(f"[agent6] the recorded verdict for {count}:")
         compare.print_ranked_candidates(
             candidates,

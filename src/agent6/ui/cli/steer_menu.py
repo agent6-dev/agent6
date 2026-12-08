@@ -18,13 +18,13 @@ import functools
 import pathlib
 from collections.abc import Callable
 
-from agent6 import directive
+from agent6 import directive, grammar
 from agent6.config import layer
 from agent6.graph import order
 from agent6.sessions import ipc, layout, manifest, shells
 from agent6.tools import schema, skill_tools
 from agent6.ui import directive_actions
-from agent6.ui.cli import common, menu_input
+from agent6.ui.cli import menu_input
 from agent6.viewmodel import format, tail, transcript
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
@@ -131,7 +131,7 @@ def _print_status(session_dir: pathlib.Path) -> None:
     except manifest.ManifestError:
         pass
     prof = f" · preset {preset}" if preset else ""
-    calls = common.plural(len(s.tool_calls), "tool")
+    calls = grammar.plural(len(s.tool_calls), "tool")
     print(f"[agent6] {label} · tasks {tasks} · {calls} · cost {cost}{ctx}{prof}")
     lead = f"         model {model} · task: "
     task = s.task_label.fallback(fallback_task, fallback_continued).line(max_chars=80)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pathlib
 
-from agent6 import errors, pack, paths, portable
+from agent6 import errors, grammar, pack, paths, portable
 from agent6.ui import keymap
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import read as git_read
@@ -67,7 +67,7 @@ def _preview_lines(root: pathlib.Path, preview: pack.Preview) -> list[str]:
     lines = [
         f"Pack in {root / '.agent6'}. It says it is from {origin.host!r}:{origin.home!r},"
         f" packed at {preview.packed_at}.",
-        f"It would install {common.plural(len(moves), 'file')} into this home:",
+        f"It would install {grammar.plural(len(moves), 'file')} into this home:",
     ]
     marked = 0
     for file in moves:
@@ -78,10 +78,10 @@ def _preview_lines(root: pathlib.Path, preview: pack.Preview) -> list[str]:
             value = setting.value or "(a secret, not shown)"
             lines.append(f"      {_shown(setting.key)} = {value}{mark}")
     if keeps:
-        lines.append(f"It would keep {common.plural(len(keeps), 'file')} this home already has.")
+        lines.append(f"It would keep {grammar.plural(len(keeps), 'file')} this home already has.")
     if marked:
         lines.append(
-            f"{common.plural(marked, 'setting')} marked [operator-only]: a key under `sandbox`,"
+            f"{grammar.plural(marked, 'setting')} marked [operator-only]: a key under `sandbox`,"
             " or one no machine file may set, such as a host command, a provider or a"
             " credential."
         )

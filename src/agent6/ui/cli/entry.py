@@ -21,7 +21,7 @@ from collections.abc import Callable
 
 import argcomplete
 
-from agent6 import errors, host_path, paths
+from agent6 import errors, grammar, host_path, paths
 from agent6.app import resume_record
 from agent6.sandbox import jail
 from agent6.sessions import event_log, process
@@ -95,7 +95,7 @@ def _warn_unanswered_questions(plan_md: str, session_id: str) -> None:
     named = "; ".join(f'"{q[:120]}"' for q in questions)
     print(
         f"[agent6] WARNING: plan {session_id} has"
-        f" {common.plural(len(questions), 'unanswered open question')}: {named}. The run decides"
+        f" {grammar.plural(len(questions), 'unanswered open question')}: {named}. The run decides"
         f" {'it' if len(questions) == 1 else 'them'} itself; to answer first, stop the run,"
         f" fill the blank **A:** lines with `agent6 plan edit {session_id}`, and run the plan"
         " again.",

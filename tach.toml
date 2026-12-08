@@ -139,6 +139,7 @@ depends_on = [
   "agent6.directive",
   "agent6.errors",
   "agent6.evidence",
+  "agent6.grammar",
   "agent6.graph.order",
   "agent6.graph.storage",
   "agent6.harness",
@@ -1084,6 +1085,10 @@ depends_on = [
 # imports nothing from agent6, so the typed assembly that fills these templates
 # lives one layer up (harness/prompt/blocks, machine/authoring).
 path = "agent6.prompts"
+depends_on = []
+
+[[modules]]
+path = "agent6.grammar"
 depends_on = []
 
 [[modules]]

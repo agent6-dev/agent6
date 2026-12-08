@@ -17,7 +17,7 @@ import sys
 import time
 from typing import Any
 
-from agent6 import budget, json_input, paths, terminal
+from agent6 import budget, grammar, json_input, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
@@ -204,7 +204,7 @@ def _cmd_machine_replay(machine_id: str) -> int:
         return 1
     print(
         f"{result.status.upper()}: {spec.machine} replayed to {result.state!r}"
-        f" after {common.plural(result.transitions, 'transition')} ({result.reason})"
+        f" after {grammar.plural(result.transitions, 'transition')} ({result.reason})"
     )
     return 0 if result.status in ("ok", "incomplete") else 1
 

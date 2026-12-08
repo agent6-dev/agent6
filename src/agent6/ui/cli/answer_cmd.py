@@ -8,6 +8,7 @@ import pathlib
 import sys
 import time
 
+from agent6 import grammar
 from agent6.sessions import id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
@@ -35,7 +36,7 @@ def _print_set(
         note: A line under the head, such as when an ended run reads the answer.
     """
     draft = ipc.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
-    print(f"{head}: {common.plural(len(prompt.questions), 'question')}")
+    print(f"{head}: {grammar.plural(len(prompt.questions), 'question')}")
     if note:
         print(f"  {note}")
     for i, q in enumerate(prompt.questions, start=1):
@@ -272,8 +273,8 @@ def _write_given(
         if not answers:
             return 0
         print(
-            f"\nERROR: {prompt.id} has {common.plural(len(prompt.questions), 'question')};"
-            f" {common.plural(len(answers), 'answer')} given.",
+            f"\nERROR: {prompt.id} has {grammar.plural(len(prompt.questions), 'question')};"
+            f" {grammar.plural(len(answers), 'answer')} given.",
             file=sys.stderr,
         )
         return 2
