@@ -74,3 +74,36 @@ def test_a_verb_and_an_explicit_verb_complete_as_typed(
 ) -> None:
     """The implied verb stays out while the cursor is on the verb or the verb is typed."""
     assert _complete(workdir, line) == offered
+
+
+@pytest.mark.parametrize(
+    "point",
+    ["9" * (sys.get_int_max_str_digits() + 1), "1234567", "\u00b2"],
+    ids=["past the int digit limit", "past 6 digits", "a digit int does not read"],
+)
+def test_a_completion_point_that_is_not_a_short_number_offers_nothing(
+    workdir: pathlib.Path, point: str
+) -> None:
+    """A `COMP_POINT` `int` refused ended a completion with "unexpected ValueError" on stderr."""
+    out = workdir / "completions.txt"
+    env = {
+        **os.environ,
+        "TMPDIR": str(workdir),
+        "XDG_CONFIG_HOME": str(workdir / "config"),
+        "XDG_STATE_HOME": str(workdir / "state"),
+        "_ARGCOMPLETE": "1",
+        "_ARGCOMPLETE_IFS": "\n",
+        "_ARGCOMPLETE_STDOUT_FILENAME": str(out),
+        "COMP_LINE": "agent6 ",
+        "COMP_POINT": point,
+    }
+    done = subprocess.run(
+        [str(_AGENT6)],
+        check=False,
+        cwd=workdir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (done.returncode, done.stdout, done.stderr, out.exists()) == (1, "", "", False)

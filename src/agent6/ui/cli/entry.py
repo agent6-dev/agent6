@@ -1209,9 +1209,11 @@ def main(argv: list[str] | None = None) -> int:
     """Return the handler's exit code for the command line; unguarded, so tests see tracebacks."""
     parser = cli_parser.build_parser()
     if "_ARGCOMPLETE" in os.environ:
-        line, point = cli_parser.completion_line(
-            os.environ["COMP_LINE"], int(os.environ["COMP_POINT"]), int(os.environ["_ARGCOMPLETE"])
-        )
+        cursor, first = os.environ.get("COMP_POINT", ""), os.environ["_ARGCOMPLETE"]
+        # argcomplete converts both with `int` too; past 6 digits an index is past any line.
+        if not all(v.isascii() and v.isdigit() and len(v) <= 6 for v in (cursor, first)):
+            return 1  # no completion point: nothing offered, as argcomplete quits on a bad value
+        line, point = cli_parser.completion_line(os.environ["COMP_LINE"], int(cursor), int(first))
         os.environ["COMP_LINE"], os.environ["COMP_POINT"] = line, str(point)
     argcomplete.autocomplete(parser)
     raw = sys.argv[1:] if argv is None else argv
