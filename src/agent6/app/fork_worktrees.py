@@ -175,7 +175,8 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
         tips: The session commits to compare the worktree against.
 
     Returns:
-        The keep-line phrase, or "" when HEAD or a tip covers it or it is unreadable.
+        The keep-line phrase, or "" when HEAD or a tip covers it or the directory is gone.
+        A worktree git cannot read may hold work: its phrase gives git's reason.
     """
     if not worktree.is_dir():
         return ""
@@ -186,7 +187,10 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
                 return ""
         # Named against the closest commit: against HEAD every file the run changed differs.
         held = min((git_read.chain_dirty_paths(worktree, tip, None, 5) for tip in tips), key=len)
-    except (errors.GitError, OSError):
+    except errors.GitError as exc:
+        reason = terminal.escape_unprintable("; ".join(str(exc).splitlines()))
+        return f"may hold work git could not read: {reason}"
+    except OSError:
         # git runs with cwd=worktree, so a directory that vanished is an OSError: not dirt.
         return ""
     if not held:

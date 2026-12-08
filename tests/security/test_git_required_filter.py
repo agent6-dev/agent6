@@ -18,6 +18,7 @@ from unittest import mock
 import pytest
 
 from agent6 import errors
+from agent6.app import fork_worktrees
 from agent6.config import model as config_model
 from agent6.harness import loop, run_chain, run_checkpoint
 from agent6.harness.verify import verdict as verify_verdict
@@ -219,3 +220,18 @@ def test_a_stop_summary_names_a_worktree_git_cannot_read(tmp_path: pathlib.Path)
     head = _git(root, "rev-parse", "HEAD").strip()
     chain = run_chain.RunChain(root, ref="refs/agent6/s/head", fallback_parent=head)
     assert "git could not read the worktree" in chain.dirty_note()
+
+
+def test_a_worktree_git_cannot_read_is_kept_with_the_reason(tmp_path: pathlib.Path) -> None:
+    """`sessions remove` and `prune` read the fault as no dirt and deleted the worktree."""
+    root = _rigged(tmp_path / "r")
+    _git(root, "checkout", "-q", "--", "f.txt")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    wt = tmp_path / "wt"
+    _git(root, "worktree", "add", "-q", "--detach", str(wt))
+    (wt / "f.txt").write_text("work\n", encoding="utf-8")
+    dirt = fork_worktrees.uncommitted_in_worktree(wt, (head,))
+    assert dirt.startswith("may hold work git could not read: ")
+    assert "filter 'x' is marked required" in dirt and "\n" not in dirt
+    assert fork_worktrees.remove_fork_worktree(root, wt, (head,)) == (False, dirt)
+    assert (wt / "f.txt").read_text(encoding="utf-8") == "work\n"
