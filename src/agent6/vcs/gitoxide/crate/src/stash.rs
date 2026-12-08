@@ -125,7 +125,7 @@ pub fn push(
     for entry in index.entries() {
         checkout::validate_path(entry.path(&index), entry.mode)?;
     }
-    let excluded: Vec<Spec> = exclude.iter().map(|e| Spec::new(e)).collect();
+    let excluded: Vec<Spec> = exclude.iter().map(Spec::new).collect();
     let index_entries: BTreeMap<BString, Side> = index
         .entries()
         .iter()

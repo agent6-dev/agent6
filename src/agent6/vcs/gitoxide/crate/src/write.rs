@@ -228,10 +228,10 @@ pub fn chain_commit(
         exclude,
         true,
     )?;
-    if let Some(p) = parent {
-        if repo.find_commit(p).or_fail()?.tree_id().or_fail()? == tree {
-            return Ok(None);
-        }
+    if let Some(p) = parent
+        && repo.find_commit(p).or_fail()?.tree_id().or_fail()? == tree
+    {
+        return Ok(None);
     }
     let parents: Vec<ObjectId> = parent.into_iter().collect();
     let id = commit_and_move(

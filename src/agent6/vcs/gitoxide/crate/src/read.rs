@@ -117,12 +117,12 @@ fn peeled_tag(repo: &gix::Repository, id: &str) -> Result<String> {
         .to_string())
 }
 
-/// Every ref: (full name as stored, its id (a symbolic ref's target's), the symbolic target if
-/// any, the object a tag under `refs/tags/` peels to or "").
-pub fn refs(
-    repo: &gix::Repository,
-    prefix: Option<&BStr>,
-) -> Result<Vec<(BString, String, Option<BString>, String)>> {
+/// One ref: its full name as stored, its id (a symbolic ref's target's), the symbolic target if
+/// any, and the object a tag under `refs/tags/` peels to or "".
+pub type RefRow = (BString, String, Option<BString>, String);
+
+/// Every ref.
+pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<RefRow>> {
     let platform = repo.references().or_fail()?;
     let iter = match prefix {
         Some(p) => platform.prefixed(p).or_fail()?,
@@ -309,10 +309,10 @@ fn git_topo_order(
     let mut indegree: HashMap<ObjectId, u32> = list.iter().map(|id| (*id, 1)).collect();
     for id in &list {
         for parent in &parents[id] {
-            if let Some(d) = indegree.get_mut(parent) {
-                if *d > 0 {
-                    *d += 1;
-                }
+            if let Some(d) = indegree.get_mut(parent)
+                && *d > 0
+            {
+                *d += 1;
             }
         }
     }
@@ -395,7 +395,7 @@ impl<'r> DateWalk<'r> {
             }
             return Ok(());
         }
-        let (time, all_parents) = match self.graph.and_then(|g| g.lookup(&id).map(|pos| (g, pos))) {
+        let (time, all_parents) = match self.graph.and_then(|g| g.lookup(id).map(|pos| (g, pos))) {
             // A checked graph holds the same time and parents as the object.
             Some((g, pos)) => {
                 let entry = g.commit_at(pos);
@@ -562,11 +562,11 @@ pub fn tree_entry(
     Ok(entry.map(|e| (u32::from(e.mode().value()), e.oid().to_string())))
 }
 
-/// `git ls-tree -r -l <rev>`: (path, kind, size, symlink target).
-pub fn tree_files(
-    repo: &gix::Repository,
-    rev: &BStr,
-) -> Result<Vec<(BString, &'static str, u64, Option<BString>)>> {
+/// One row of `git ls-tree -r -l`: path, kind, size and symlink target.
+pub type TreeFileRow = (BString, &'static str, u64, Option<BString>);
+
+/// `git ls-tree -r -l <rev>`.
+pub fn tree_files(repo: &gix::Repository, rev: &BStr) -> Result<Vec<TreeFileRow>> {
     let records = tree_records(repo, rev)?;
     let mut out = Vec::with_capacity(records.len());
     for entry in records {

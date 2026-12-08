@@ -103,8 +103,8 @@ fn coalesce(base: Vec<Lost>, new: Vec<Lost>, parent: usize) -> Vec<Lost> {
     let (nb, nn) = (base.len(), new.len());
     let mut lcs = vec![vec![0usize; nn + 1]; nb + 1];
     let mut dir = vec![vec![Dir::Base; nn + 1]; nb + 1];
-    for j in 1..=nn {
-        dir[0][j] = Dir::New;
+    for d in dir[0].iter_mut().skip(1) {
+        *d = Dir::New;
     }
     for i in 1..=nb {
         for j in 1..=nn {
@@ -175,19 +175,15 @@ fn combine_diff(parent: &[u8], result: &[u8], sline: &mut [Sline], cnt: usize, n
         }
     }
     let mut p_lno = 1u64;
-    for lno in 0..=cnt {
-        sline[lno].p_lno[n] = p_lno;
-        if !sline[lno].plost.is_empty() {
-            let base = std::mem::take(&mut sline[lno].lost);
-            let new = std::mem::take(&mut sline[lno].plost);
-            sline[lno].lost = coalesce(base, new, n);
+    for (lno, s) in sline.iter_mut().enumerate().take(cnt + 1) {
+        s.p_lno[n] = p_lno;
+        if !s.plost.is_empty() {
+            let base = std::mem::take(&mut s.lost);
+            let new = std::mem::take(&mut s.plost);
+            s.lost = coalesce(base, new, n);
         }
-        p_lno += sline[lno]
-            .lost
-            .iter()
-            .filter(|l| l.parent_map & nmask != 0)
-            .count() as u64;
-        if lno < cnt && sline[lno].flag & nmask == 0 {
+        p_lno += s.lost.iter().filter(|l| l.parent_map & nmask != 0).count() as u64;
+        if lno < cnt && s.flag & nmask == 0 {
             p_lno += 1;
         }
     }
@@ -282,11 +278,11 @@ fn make_hunks(sline: &mut [Sline], cnt: usize, num_parent: usize) -> bool {
     let all_mask = (1u64 << num_parent) - 1;
     let mark = 1u64 << num_parent;
     let context = CONTEXT as usize;
-    for i in 0..=cnt {
-        if interesting(&sline[i], all_mask) {
-            sline[i].flag |= mark;
+    for s in sline.iter_mut().take(cnt + 1) {
+        if interesting(s, all_mask) {
+            s.flag |= mark;
         } else {
-            sline[i].flag &= !mark;
+            s.flag &= !mark;
         }
     }
     let mut i = 0;
@@ -369,10 +365,10 @@ fn dump_sline(out: &mut BString, sline: &[Sline], result: &[u8], cnt: usize, num
     loop {
         let mut comment: Option<usize> = None;
         while lno <= cnt && sline[lno].flag & mark == 0 {
-            if let Some((start, _)) = sline[lno].bol {
-                if result.get(start).is_some_and(|c| is_alpha_start(*c)) {
-                    comment = Some(start);
-                }
+            if let Some((start, _)) = sline[lno].bol
+                && result.get(start).is_some_and(|c| is_alpha_start(*c))
+            {
+                comment = Some(start);
             }
             lno += 1;
         }
@@ -536,12 +532,12 @@ fn show_path(repo: &gix::Repository, out: &mut BString, p: &Path) -> Result<()> 
         sline[i].bol = Some((start, len));
         start += line.len();
     }
-    for i in 0..num_parent {
+    for (i, side) in sides.iter().enumerate() {
         let same = (0..i).find(|j| p.parents[*j].0 == p.parents[i].0);
         match same {
             Some(j) => reuse_combine_diff(&mut sline, cnt, i, j),
             None => {
-                let parent = sides[i].as_deref().unwrap_or_default();
+                let parent = side.as_deref().unwrap_or_default();
                 combine_diff(parent, &result, &mut sline, cnt, i);
             }
         }

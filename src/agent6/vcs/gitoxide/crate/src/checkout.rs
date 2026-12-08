@@ -496,7 +496,9 @@ fn decide(
     refusals: &mut Refusals,
 ) -> Result<(Plan, Vec<(BString, &'static str)>)> {
     let index = disk.index;
-    let mut paths: BTreeMap<BString, (Option<Side>, Option<Side>, Option<usize>)> = BTreeMap::new();
+    // Per path: `from`'s entry, `to`'s entry and the index entry's position.
+    type Entries = (Option<Side>, Option<Side>, Option<usize>);
+    let mut paths: BTreeMap<BString, Entries> = BTreeMap::new();
     for (path, side) in from {
         paths.entry(path.clone()).or_default().0 = Some(*side);
     }

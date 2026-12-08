@@ -240,6 +240,42 @@ fn history() {
     );
 }
 
+/// A merge's diff is git's dense combined diff, as `git show` prints a merge.
+#[test]
+fn a_merge_diff_is_the_dense_combined_diff() {
+    let s = Scratch::new("combined");
+    let dir = s.path();
+    let base: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+    let with = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .fold(base.clone(), |text, (from, to)| text.replace(from, to))
+    };
+    repo_with(dir, &[("a.txt", &base), ("b.txt", "b\n")]);
+    git(dir, &["checkout", "-q", "-b", "side"]);
+    let side = with(&[("line 2\n", "side 2\n"), ("line 9\n", "side 9\n")]);
+    write_files(dir, &[("a.txt", &side), ("b.txt", "side b\n")]);
+    git(dir, &["commit", "-q", "-am", "side"]);
+    git(dir, &["checkout", "-q", "main"]);
+    let main = with(&[("line 5\n", "main 5\n"), ("line 9\n", "main 9\n")]);
+    write_files(dir, &[("a.txt", &main)]);
+    git(dir, &["commit", "-q", "-am", "main"]);
+    // The merge conflicts at line 9; the resolution takes text from neither side.
+    let merged = git_command(dir, &["merge", "-q", "side"]).output().unwrap();
+    assert!(!merged.status.success());
+    let resolved = with(&[
+        ("line 2\n", "side 2\n"),
+        ("line 5\n", "main 5\n"),
+        ("line 9\n", "both 9\n"),
+    ]);
+    write_files(dir, &[("a.txt", &resolved), ("b.txt", "merged b\n")]);
+    git(dir, &["commit", "-q", "-am", "merge"]);
+    let shown = git(dir, &["show", "--format=", "HEAD"]);
+    assert!(shown.contains("diff --cc a.txt"), "{shown}");
+    let diff = one(dir, json!({"op": "commit_diff", "rev": b64("HEAD")}));
+    assert_eq!(text(&diff), shown);
+}
+
 #[test]
 fn diff() {
     let s = Scratch::new("diff");

@@ -75,12 +75,11 @@ fn upstream(repo: &gix::Repository, short: &BStr) -> Option<FullName> {
 
 /// The commit `branch -d` measures a branch against: its upstream's when that resolves, else HEAD's.
 fn merge_target(repo: &gix::Repository, branch: &FullName) -> Result<Option<ObjectId>> {
-    if let Some(name) = upstream(repo, branch.shorten()) {
-        if let Some(mut reference) = repo.try_find_reference(name.as_ref()).or_fail()? {
-            if let Ok(id) = reference.follow_to_object() {
-                return Ok(Some(id.detach()));
-            }
-        }
+    if let Some(name) = upstream(repo, branch.shorten())
+        && let Some(mut reference) = repo.try_find_reference(name.as_ref()).or_fail()?
+        && let Ok(id) = reference.follow_to_object()
+    {
+        return Ok(Some(id.detach()));
     }
     crate::checkout::head_commit(repo)
 }

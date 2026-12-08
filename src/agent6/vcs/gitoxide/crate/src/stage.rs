@@ -39,7 +39,7 @@ impl Spec {
 }
 
 fn specs<S: AsRef<[u8]>>(texts: &[S]) -> Vec<Spec> {
-    texts.iter().map(|t| Spec::new(t)).collect()
+    texts.iter().map(Spec::new).collect()
 }
 
 fn any(specs: &[Spec], path: &BStr) -> bool {
