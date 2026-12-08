@@ -81,7 +81,6 @@ class TurnContext:
     # `[harness]`'s guard knobs.
     went_quiet_max_nudges: int
     loop_guard_kill_threshold: int
-    settled_stop_after: int
     stagnation_notice_after_s: float
     # `[harness.verify].when` and `.retries`, read by the red-gate return rule.
     verify_when: Literal["finish", "turn", "never"]
@@ -93,7 +92,6 @@ class TurnContext:
     # A memory store is wired and `[harness].memory_advisory` is on.
     memory_advisory: bool
     gate_present: Callable[[], bool]
-    verify_command: Callable[[], tuple[str, ...]]
     tree_sha: Callable[[], str]
     tree_green: Callable[[], bool | None]
     budget_remaining: Callable[[], float | None]

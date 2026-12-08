@@ -36,7 +36,6 @@ def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 command=("pytest",),
@@ -324,7 +323,6 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 command=("pytest",),
@@ -395,7 +393,6 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 command=("pytest",),

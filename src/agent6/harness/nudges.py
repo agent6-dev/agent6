@@ -204,26 +204,11 @@ PLAN_NUDGE_AFTER_TURNS = 12
 # Only subtasks gate; the always-pending root would deadlock.
 TASK_FINISH_PATIENCE = 3
 
-# Settled completion (run mode): idle turns after a green verify or an editing step.
+# The settled nudge (run mode): idle turns after a green verify or an editing step.
 VERIFY_SETTLED_NUDGE_AFTER = 3
-
-
-def verify_settled_nudge(stop_after: int) -> str:
-    """Return the settled notice, announcing the stop only when enabled.
-
-    Args:
-        stop_after: The configured idle-turn threshold; 0 disables the stop.
-
-    Returns:
-        The nudge with the configured threshold, or no stop sentence.
-    """
-    text = "[harness settled] The last three turns changed nothing; finish_session ends the run"
-    if stop_after > 0:
-        return (
-            f"{text}, and at {stop_after} unchanged turns in a row without a command"
-            " the run ends on its own."
-        )
-    return f"{text}."
+VERIFY_SETTLED_NUDGE = (
+    "[harness settled] The last three turns changed nothing; finish_session ends the run."
+)
 
 
 # Injected once when a run has spent `stagnation_notice_after_s` with no edit and no verify.

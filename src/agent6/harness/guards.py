@@ -138,11 +138,10 @@ def no_progress(
 
 @dataclasses.dataclass(slots=True)
 class SettledGuard:
-    """The verify-settled completion's counters.
+    """The settled nudge's counters.
 
     Once the run has a green verify or an editing step, idle turns count:
-    one nudge at `VERIFY_SETTLED_NUDGE_AFTER`,
-    the stop at `harness.settled_stop_after` unless disabled.
+    one nudge at `VERIFY_SETTLED_NUDGE_AFTER`.
 
     Attributes:
         tree: The last tree sha seen; execution-local, so a resumed execution
@@ -195,70 +194,12 @@ class SettledGuard:
         return True
 
 
-def settled_reason(state: loop_state.LoopState, ctx: advice.TurnContext) -> str:
-    """Return why a settled end is not a pass.
-
-    Args:
-        state: The run's loop state.
-        ctx: The turn's facts.
-
-    Returns:
-        The reason, in the receipt's words.
-    """
-    if state.verify.last_ok is False:
-        return "the worker settled, but the verify gate is still red"
-    if state.verify.green_and_untouched and state.verify.baseline_ok:
-        return (
-            "the worker settled with the tree as it was at the start; the only green was the base's"
-        )
-    if state.verify.ever_passed:
-        return "the worker settled, but edits after the last green verify were never re-verified"
-    if not ctx.verify_command():
-        return "the worker settled; no verify command existed to gate it"
-    if not ctx.gate_present():
-        return (
-            "the worker settled; the verify command could not run"
-            " (commands withheld, or the gate denied)"
-        )
-    return "the worker settled; the verify never passed"
-
-
-def settled_end(state: loop_state.LoopState, ctx: advice.TurnContext) -> loop_snapshot.End:
-    """Return the settled stop's end, grounded on the tree.
-
-    Args:
-        state: The run's loop state.
-        ctx: The turn's facts.
-
-    Returns:
-        `verify_settled` when a green verify covers the tree as it stands, which passes the
-        root task; else `settled` with the reason none does, which leaves it open. Both name
-        the open subtasks.
-    """
-    if state.verify.ever_passed and ctx.tree_green() is not False:
-        return loop_snapshot.End(
-            "verify_settled",
-            "verify passed and the worker stopped making changes",
-            list_open_tasks=True,
-            completed=True,
-            verdict="passed",
-            scoped=state.verify.scoped,
-        )
-    return loop_snapshot.End(
-        "settled",
-        settled_reason(state, ctx),
-        list_open_tasks=True,
-        completed=True,
-    )
-
-
 def verify_settled(
     turn: loop_state.TurnState, state: loop_state.LoopState, ctx: advice.TurnContext
-) -> advice.Nudge | advice.Stop | None:
-    """Nudge once, then stop, a plain run that settled after a good state.
+) -> advice.Nudge | None:
+    """Nudge a plain run once per idle streak after a good state.
 
-    The stop is an ending the end gates judge and a standing task may absorb.
-    A finish call this turn disarms both. A command result restarts the streak, as an edit
+    A finish call this turn disarms it. A command result restarts the streak, as an edit
     does; a verify run and a wait on a command the worker started are neutral. A metric run's
     end belongs to its plateau and ceiling rules, and its read-only turns are work.
 
@@ -268,7 +209,7 @@ def verify_settled(
         ctx: The turn's facts.
 
     Returns:
-        The nudge or the stop, or None.
+        The nudge, or None.
     """
     if ctx.mode != "run" or ctx.metric:
         return None
@@ -290,14 +231,6 @@ def verify_settled(
     )
     if turn.finish is not None:
         return None
-    stop_after = ctx.settled_stop_after
-    if stop_after > 0 and guard.idle >= stop_after:
-        return advice.Stop(
-            lambda: settled_end(state, ctx),
-            soft="verify_settled",
-            declared="settled",
-            log=f"LOOP: verify_settled at turn {turn.number} (idle {guard.idle})",
-        )
     # The nudge promises that a finish ends the run; while a red gate that is the model's to
     # fix would send a finish back, it stays unspent for a green later in the streak.
     refused = state.verify.last_ok is False and finish_gates.red_gate_returns(
@@ -309,7 +242,7 @@ def verify_settled(
     )
     if not refused and guard.nudge_due():
         return advice.Nudge(
-            nudges.verify_settled_nudge(stop_after),
+            nudges.VERIFY_SETTLED_NUDGE,
             event=journal.NudgeVerifySettled(turn=turn.number, idle=guard.idle),
         )
     return None

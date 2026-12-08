@@ -61,7 +61,7 @@ class LoopState:
         agents_md: The AGENTS.md files the run was given and what carries each. Persisted.
         spiral: The repeat-call guard (`spiral`).
         no_progress: The no-progress ladder.
-        settled: The settled-stop guard.
+        settled: The settled nudge's guard.
         metric: The metric guard.
         quiet: The empty-turn guard.
         stagnation: The stagnation guard.
@@ -123,7 +123,7 @@ class LoopState:
 def restore_completion_state(state: LoopState, snap: loop_snapshot.SessionSnapshot) -> None:
     """Carry a resume snapshot's completion bookkeeping into fresh loop state.
 
-    The review gate-disarm, metric and verify-settled stop logic keep their
+    The review gate-disarm, the metric and the settled nudge keep their
     counts across a resume. A fresh run never calls this. A persisted completion
     field is one field on SessionSnapshot plus one line here.
 
@@ -181,9 +181,9 @@ class TurnState:
         finish: The finish_session or finish_planning call dispatched this turn;
             a finish gate may revoke it before the stop checks honour it.
         end_returned: True when a gate handed back an end declared without
-            finish_session (a settled stop, a silent finish).
+            finish_session (a metric plateau, a silent finish).
         ending: The end whose gates are running: "finish_session" for the tool
-            call, else the name the harness declared ("settled", "silent_finish").
+            call, else the name the harness declared ("metric_plateau", "silent_finish").
         tool_results: The user-message items in dispatch order, with advisory notices
             appended after (or, for the broken-verify flag, between them).
         verify_just_passed: Verify went green this turn.

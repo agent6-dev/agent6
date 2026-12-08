@@ -319,8 +319,6 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `budget_exhausted` | `failed · budget exhausted` | `3` |
 | `provider_error` | `failed · provider error` | `1` |
 | `metric_plateau` | `finished · metric plateau`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with the harness gate off), `4` (gate red, gate timed out, unverified under a harness gate) |
-| `verify_settled` | `finished · settled` | `0` |
-| `settled` | `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `4` (gate red, gate timed out, unverified under a harness gate), `0` (unverified with the harness gate off, no gate) |
 | `no_progress` | `failed · no progress` | `1` |
 | `tool_error_stuck` | `failed · tool error stuck` | `1` |
 | `verify_command_unexecutable` | `failed · verify command unexecutable` | `1` |
@@ -348,9 +346,8 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 - `metric_plateau` means the configured metric stopped improving and the harness ended the run
 - a completed run that made no commit and left uncommitted edits exits `5` in place of `0` (automatic commits under `git.control = "agent6"`)
   - `finish_session` reads `passed · not committed` over a green gate and `finished · not committed` with no gate
-  - `silent_finish`, `metric_plateau`, `verify_settled` and `settled` also add `· not committed` to their status
-- `verify_settled` and `settled` are the harness's own stop for a run whose turns stopped changing the tree: the worker called no `finish_session`, and `agent6 resume ID` continues it
-  - `harness.settled_stop_after` sets the idle-turn limit (default 12); `-1` disables the stop but keeps the nudge
+  - `silent_finish` and `metric_plateau` also add `· not committed` to their status
+- a session an earlier release ended on its settled stop keeps that reason: `verify_settled` reads `finished · settled`, `settled` reads `finished · gate red`, `finished · gate timed out` or `finished · unverified`, and `agent6 resume ID` continues either
 
 ## Telemetry export
 

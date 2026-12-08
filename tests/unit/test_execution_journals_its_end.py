@@ -664,8 +664,6 @@ def test_a_child_never_auto_merges_itself(
 @pytest.mark.parametrize(
     ("reason", "verification", "auto_merge", "merged"),
     [
-        ("verify_settled", "passed", True, False),
-        ("settled", "not_applicable", True, False),
         ("silent_finish", "passed", True, False),
         ("silent_finish", "not_applicable", True, False),
         ("metric_plateau", "passed", True, False),
@@ -674,7 +672,7 @@ def test_a_child_never_auto_merges_itself(
         ("finish_session", "not_applicable", True, True),
         ("finish_session", "failed", True, False),
         ("finish_session", "unverified", True, False),
-        ("settled", "not_applicable", False, False),
+        ("silent_finish", "not_applicable", False, False),
         ("finish_session", "passed", False, False),
     ],
 )

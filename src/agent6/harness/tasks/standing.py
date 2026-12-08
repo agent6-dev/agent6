@@ -4,7 +4,7 @@
 
 A standing goal is the never-passing task set by `run --standing` or `/standing`
 (`OperatorTasks.set_standing`). `Standing` decides whether a soft end (a finish_session,
-the settled family, a quiet turn) converts into re-entry and applies that to a turn's stops.
+a soft stop, a quiet turn) converts into re-entry and applies that to a turn's stops.
 """
 
 from __future__ import annotations

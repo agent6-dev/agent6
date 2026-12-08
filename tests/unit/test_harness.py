@@ -194,7 +194,6 @@ def _wf(
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
@@ -330,7 +329,6 @@ def _cfg_with_verify() -> Any:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=mock.MagicMock(command=("true",), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
@@ -420,12 +418,6 @@ def _plateau_stop() -> advice.Stop:
         "metric_plateau", "score plateaued at 10", completed=True, verdict="grounded"
     )
     return advice.Stop(lambda: end, soft="metric_plateau", declared="metric_plateau")
-
-
-def _settle(wf: loop.Harness, state: Any, turn: Any) -> Any:
-    """The settled advisor's answer, applied through the loop; a stop runs the end gates at once."""
-    ctx = _ctx(wf, state, turn.number)
-    return wf._take(state, turn, ctx, guards.verify_settled(turn, state, ctx))
 
 
 def test_finish_planning_salvages_a_title_only_plan(tmp_path: pathlib.Path) -> None:
@@ -1040,7 +1032,6 @@ def test_the_metric_is_sampled_once_per_state_of_the_tree(tmp_path: pathlib.Path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -1134,7 +1125,6 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1219,7 +1209,6 @@ def test_drive_loop_tracks_turns_reached(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1340,7 +1329,6 @@ def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Pa
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1402,7 +1390,6 @@ def test_fatal_provider_error_ends_the_run_with_its_text(tmp_path: pathlib.Path)
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1635,7 +1622,6 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -1694,7 +1680,6 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -1774,7 +1759,6 @@ def test_drive_loop_auto_metric_unexecutable_aborts_gracefully(tmp_path: pathlib
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1846,7 +1830,6 @@ def test_a_denied_auto_metric_is_withheld_for_the_rest_of_the_run(tmp_path: path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1949,7 +1932,6 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1998,7 +1980,7 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
 
     With a gate and `harness.verify.when = "never"`, an editing turn the model did not verify
     committed nothing until the final checkpoint, so `/undo` and `fork --at-turn` had no turn to
-    cut at and the settled stop never armed.
+    cut at and the settled nudge never armed.
     """
 
     class ProviderStub:
@@ -2032,7 +2014,6 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2083,7 +2064,6 @@ def test_worker_max_tokens_starvation_backoff() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2119,7 +2099,6 @@ def test_worker_max_tokens_starvation_backoff() -> None:
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=types.SimpleNamespace(
                     when="never",
@@ -2190,7 +2169,6 @@ def test_drive_loop_starvation_backoff_breaks_the_spiral(tmp_path: pathlib.Path)
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2274,7 +2252,6 @@ def test_drive_loop_finishes_on_metric_plateau(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2370,7 +2347,6 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2468,7 +2444,6 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2608,18 +2583,18 @@ def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
     assert provider.nudged_on == [1]
 
 
-def test_drive_loop_verify_settled_nudges_then_stops(tmp_path: pathlib.Path) -> None:
-    """A worker spinning after a green verify is nudged once, then stopped as verify_settled."""
+def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Path) -> None:
+    """A worker spinning after a green verify is nudged once; only a limit ends the run."""
 
     class ProviderStub:
         def __init__(self) -> None:
             self.calls = 0
-            self.saw_nudge = False
+            self.nudges = 0
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
             if "[harness settled]" in _turn_input(kwargs["messages"]):
-                self.saw_nudge = True
+                self.nudges += 1
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # -> verify passes
             # then spin on reads forever (no edit, no commit, no command)
@@ -2642,7 +2617,6 @@ def test_drive_loop_verify_settled_nudges_then_stops(tmp_path: pathlib.Path) -> 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2671,91 +2645,9 @@ def test_drive_loop_verify_settled_nudges_then_stops(tmp_path: pathlib.Path) -> 
             root_task_id=None,
             original_task="t",
         )
-    assert provider.saw_nudge is True
-    assert result.reason == "verify_settled"
-    assert result.completed is True
-
-
-def test_drive_loop_settle_after_unreverified_edits_is_not_passed(tmp_path: pathlib.Path) -> None:
-    """A green verify followed by unverified edits settles as 'settled', stale-green summary.
-
-    The settle end grounds on the same tree probe as finish_session.
-    """
-
-    class ProviderStub:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
-            self.calls += 1
-            if self.calls == 1:
-                return _tool_resp("run_verify_command", tool_id="v1")  # green
-            if self.calls == 2:  # then an edit nothing re-verifies
-                return _tool_resp(
-                    "apply_edit",
-                    {"path": "a.py", "edits": [{"kind": "create", "new_string": "x = 2\n"}]},
-                    tool_id="e1",
-                )
-            return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
-
-    class DispatcherStub(_StubDispatcher):
-        def dispatch(
-            self, name: str, raw_input: dict[str, Any], *, origin: object = None
-        ) -> tools_results.ToolResult:
-            return tools_results.ExecResult(
-                returncode=0, stdout="ok", stderr="", duration_s=0.1, exec_failed=False
-            )
-
-    config = types.SimpleNamespace(
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        git=_GIT_STUB,
-        budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            settled_stop_after=12,
-            stagnation_notice_after_s=300.0,
-            verify=types.SimpleNamespace(
-                when="never",
-                at_start=True,
-                retries=2,
-                command=("true",),
-                timeout_s=60.0,
-            ),
-        ),
-    )
-    events: list[dict[str, Any]] = []
-
-    class _Events:
-        path = tmp_path / "logs.jsonl"
-
-        def emit(self, event: journal.Event) -> None:
-            events.append({"type": event.TYPE, **event.model_dump(mode="json", exclude_unset=True)})
-
-    wf = _wf(
-        root=tmp_path,
-        config=config,
-        mode="run",
-        provider=ProviderStub(),
-        dispatcher=DispatcherStub(),
-        max_turns=30,
-        events=_Events(),
-    )
-    messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
-    with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
-            system="s",
-            conversation=loop_conversation.Conversation.from_wire(messages),
-            tool_calls=0,
-            start_turn=1,
-            root_task_id=None,
-            original_task="t",
-        )
-    assert result.reason == "settled"
-    assert "never re-verified" in result.summary
-    ends = [e for e in events if e["type"] == "session.stop"]
-    assert ends and ends[-1]["verification"] == "unverified"
+    assert provider.nudges == 1
+    assert result.reason == "max_turns"
+    assert result.completed is False
 
 
 def test_session_stop_journals_its_summary_and_execution_id() -> None:
@@ -2802,19 +2694,6 @@ def test_session_end_carries_the_gates_word_for_the_final_tree() -> None:
     assert end["verification"] == "not_applicable"
 
 
-def test_settle_after_a_failed_reverify_reports_the_red_gate() -> None:
-    """A settled tree whose latest verify failed reports that red, not "no reverify"."""
-    wf = _wf(mode="run", config=_cfg_with_verify())
-    state = _state(verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=False))
-
-    with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
-        result = wf.finish(state, guards.settled_end(state, _ctx(wf, state)), turn=8)
-
-    assert result is not None and result.reason == "settled"
-    assert result.verification == "failed"
-    assert "verify gate is still red" in result.summary
-
-
 def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -2852,7 +2731,6 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2875,20 +2753,23 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
         root_task_id=None,
         original_task="t",
     )
-    # never verified -> never nudged/stopped by the settled detector
+    # never verified -> never nudged
     assert provider.saw_nudge is False
     assert result.reason == "finish_session"
 
 
 def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -> None:
-    """Re-running verify on a green tree is active work; it does not count toward the settle."""
+    """Re-running verify on a green tree is active work; it draws no settled nudge."""
 
     class ProviderStub:
         def __init__(self) -> None:
             self.calls = 0
+            self.saw_nudge = False
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
+            if "[harness settled]" in _turn_input(kwargs["messages"]):
+                self.saw_nudge = True
             return _tool_resp("run_verify_command", tool_id=f"v{self.calls}")  # always re-verify
 
     class DispatcherStub(_StubDispatcher):
@@ -2908,7 +2789,6 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -2929,7 +2809,7 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value=""):
-        result = wf._drive_loop(
+        wf._drive_loop(
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2937,11 +2817,11 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
             root_task_id=None,
             original_task="t",
         )
-    assert result.reason != "verify_settled"
+    assert provider.calls == 10 and provider.saw_nudge is False
 
 
 def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path) -> None:
-    """On a metric run, post-verify measure and read turns do not trip the settled stop.
+    """On a metric run, post-verify measure and read turns draw no settled nudge.
 
     Completion is owned by the metric early-finish and plateau logic.
     """
@@ -2949,9 +2829,12 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
     class ProviderStub:
         def __init__(self) -> None:
             self.calls = 0
+            self.saw_nudge = False
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
+            if "[harness settled]" in _turn_input(kwargs["messages"]):
+                self.saw_nudge = True
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # verify passes
             return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
@@ -2983,7 +2866,6 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3013,8 +2895,9 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
             root_task_id=None,
             original_task="t",
         )
-    # would have been killed at idle 6 without the metric gate
-    assert result.reason != "verify_settled"
+    # nudged at idle 3 without the metric gate
+    assert provider.calls == 8 and provider.saw_nudge is False
+    assert result.reason == "max_turns"
 
 
 def test_metric_plateau_nudge_states_the_remaining_budget() -> None:
@@ -3079,7 +2962,6 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3160,7 +3042,6 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3231,7 +3112,6 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3314,7 +3194,6 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3403,7 +3282,6 @@ def test_only_a_typed_target_allows_an_early_finish(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3522,7 +3400,6 @@ def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3553,7 +3430,6 @@ def test_worker_max_tokens_keeps_default_without_metric() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3583,7 +3459,6 @@ def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -3976,48 +3851,6 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
     assert turn.end_returned is False and turn.tool_results == []
 
 
-def test_a_settled_end_over_open_subtasks_after_the_cap_keeps_its_verdict() -> None:
-    """With the gate's cap spent, the settled stop goes through, naming the open subtasks."""
-    from agent6.harness import nudges
-
-    nodes = {
-        "root": {"parent_id": None, "status": "in_progress", "title": "review repo"},
-        "sub1": {"parent_id": "root", "status": "pending", "title": "audit providers"},
-    }
-    wf = _wf(curator=_FakeGraph(nodes))
-    state = _state(
-        verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True),
-        settled=guards.SettledGuard(tree="tree", idle=11),
-        gates=finish_gates.FinishGates(task_nudges_used=nudges.TASK_FINISH_PATIENCE),
-    )
-    turn = _turn()
-    with mock.patch.object(run_chain.RunChain, "tree_sha", return_value="tree"):
-        assert _settle(wf, state, turn) is None
-        assert turn.stops and turn.end_returned is False
-        result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
-
-    assert result is not None and result.reason == "verify_settled"
-    assert result.summary.startswith("verify passed and the worker stopped making changes")
-    assert "1 open task(s): audit providers" in result.summary
-
-
-def test_a_settled_end_from_the_scoped_gate_reads_scoped() -> None:
-    """A verify_settled end carries `scoped` like the grounded ends do."""
-    ev = _EventCapture()
-    wf = _wf(events=ev, config=_cfg_with_verify())
-    state = _state(
-        verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, scoped=True),
-        settled=guards.SettledGuard(tree="tree", idle=11),
-    )
-    turn = _turn()
-    with mock.patch.object(run_chain.RunChain, "tree_sha", return_value="tree"):
-        assert _settle(wf, state, turn) is None
-        result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
-    assert result is not None and result.reason == "verify_settled"
-    ends = [e for e in ev.events if e["type"] == "session.stop"]
-    assert ends[-1]["verification"] == "passed" and ends[-1]["scoped"] is True
-
-
 def test_task_finish_gate_allows_finish_without_open_subtasks() -> None:
     """Only subtasks gate: the always-pending root never blocks a finish; no curator, no gate."""
     root_only = _FakeGraph({"root": {"parent_id": None, "status": "pending", "title": "t"}})
@@ -4026,30 +3859,6 @@ def test_task_finish_gate_allows_finish_without_open_subtasks() -> None:
         is None
     )
     assert finish_gates.task_finish_nudge(_wf(curator=None).open_subtasks(), _state().gates) is None
-
-
-def test_verify_settled_end_is_refused_while_a_subtask_is_open() -> None:
-    """The automatic settled ending passes the same task gate as finish_session."""
-    nodes = {
-        "root": {"parent_id": None, "status": "in_progress", "title": "review repo"},
-        "sub1": {"parent_id": "root", "status": "pending", "title": "audit providers"},
-    }
-    wf = _wf(curator=_FakeGraph(nodes))
-    state = _state(
-        verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True),
-        settled=guards.SettledGuard(tree="tree", idle=11),
-    )
-    turn = _turn()
-    with mock.patch.object(run_chain.RunChain, "tree_sha", return_value="tree"):
-        result = _settle(wf, state, turn)
-
-    assert result is None
-    assert turn.stops == []
-    assert turn.end_returned is True
-    assert any(
-        isinstance(item, loop_conversation.Notice) and "sub1: audit providers" in item.text
-        for item in turn.tool_results
-    )
 
 
 def test_metric_plateau_end_is_refused_while_a_subtask_is_open() -> None:
@@ -4621,7 +4430,6 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -4725,7 +4533,6 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -5542,7 +5349,6 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -5627,71 +5433,24 @@ def test_pass_pending_root_tasks_passes_only_pending_roots() -> None:
     assert set(fake.passed) == {"root1", "root3"}
 
 
-@pytest.mark.parametrize(
-    ("verdict", "reason", "verification", "root"),
-    [
-        (
-            verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True),
-            "verify_settled",
-            "passed",
-            "passed",
-        ),
-        (verify_verdict.VerifyVerdict(last_ok=False), "settled", "failed", "pending"),
-        (
-            verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=True),
-            "settled",
-            "unverified",
-            "pending",
-        ),
-    ],
-    ids=["green", "red", "unverified"],
-)
-def test_a_settled_stop_marks_its_root_task_from_the_gate(
-    tmp_path: pathlib.Path,
-    verdict: verify_verdict.VerifyVerdict,
-    reason: str,
-    verification: str,
-    root: str,
-) -> None:
-    """A red or unverified settled stop marked its root task passed beside a red end line."""
-    from agent6.graph import curator as graph_curator
-    from agent6.graph import models
-    from agent6.sessions import layout
-
-    curator = graph_curator.GraphCurator(
-        layout.SessionLayout(state_dir=tmp_path / ".agent6", session_id="run1")
-    )
-    task = curator.add_subtask(
-        models.AddSubtaskIntent(
-            parent_id=None, draft=models.TaskNodeDraft(title="the run", created_by="user")
-        )
-    )
-    wf = _wf(mode="run", config=_cfg_with_verify(), curator=curator)
-    state = _state(verify=verdict)
-    end = guards.settled_end(state, wf._turn_context(state, turn=5, execution_start=1))
-    result = wf.finish(state, end, turn=5)
-    assert (result.reason, result.verification) == (reason, verification)
-    assert curator.nodes()[task.id].status == root
-
-
 def test_pass_pending_root_tasks_noop_without_curator() -> None:
     """No curator wired (e.g. ask without a DAG) -> the auto-pass is a no-op."""
     wf = _wf(curator=None)
     wf._pass_pending_root_tasks()  # must not raise
 
 
-def test_drive_loop_gateless_settles_after_commit(tmp_path: pathlib.Path) -> None:
-    """A gateless run settles as 'settled' once an edit is committed and the worker goes idle.
-
-    Never 'verify_settled': nothing was verified.
-    """
+def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) -> None:
+    """A gateless run is nudged once an edit is committed and the worker goes idle."""
 
     class ProviderStub:
         def __init__(self) -> None:
             self.calls = 0
+            self.nudges = 0
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
+            if "[harness settled]" in _turn_input(kwargs["messages"]):
+                self.nudges += 1
             if self.calls == 1:
                 # an edit -> gateless auto-commit -> seeds gateless_ever_edited
                 return _tool_resp("apply_edit", {"path": "x", "edits": []}, tool_id="e1")
@@ -5715,7 +5474,6 @@ def test_drive_loop_gateless_settles_after_commit(tmp_path: pathlib.Path) -> Non
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -5740,9 +5498,8 @@ def test_drive_loop_gateless_settles_after_commit(tmp_path: pathlib.Path) -> Non
             root_task_id=None,
             original_task="t",
         )
-    assert result.reason == "settled"
-    assert result.completed is True
-    assert provider.calls < 30  # stopped well before max_turns, not burned to the cap
+    assert provider.nudges == 1
+    assert result.reason == "max_turns"
 
 
 def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
@@ -5760,7 +5517,6 @@ def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -5820,7 +5576,6 @@ def test_save_resume_snapshot_degrades_on_unwritable_state_dir(tmp_path: pathlib
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -5866,11 +5621,10 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
     reasons |= {"finish_session", "finish_planning"}
     assert reasons >= {
         "loop_guard_killed",
-        "verify_settled",
         "verify_command_unexecutable",
         "interactive_stop",
         "finish_planning",
-    }  # the five the docstring omitted
+    }  # four the docstring omitted
     doc = loop_snapshot.SessionResult.__doc__ or ""
     undocumented = {r for r in reasons if r not in doc}
     assert not undocumented, f"SessionResult docstring omits reasons: {sorted(undocumented)}"
@@ -5912,7 +5666,6 @@ def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -6015,7 +5768,6 @@ def test_drive_loop_no_progress_nudges_on_identical_failures(tmp_path: pathlib.P
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6093,7 +5845,6 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6180,7 +5931,6 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6241,7 +5991,6 @@ def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6313,7 +6062,6 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6405,7 +6153,6 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6475,7 +6222,6 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6564,7 +6310,6 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6658,7 +6403,6 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6732,7 +6476,6 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6924,7 +6667,6 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -6957,83 +6699,6 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
     assert result.reason == "tool_error_stuck"
 
 
-def test_drive_loop_gateless_settle_never_claims_verify_passed(tmp_path: pathlib.Path) -> None:
-    """A gateless run that goes idle never claims a verified pass."""
-
-    class ProviderStub:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
-            self.calls += 1
-            if self.calls == 1:
-                return _tool_resp(
-                    "apply_edit",
-                    {"path": "a.py", "edits": [{"kind": "create", "new_string": "x = 1\n"}]},
-                    tool_id="e1",
-                )
-            # Then the worker goes idle: read-only calls, no edits, no finish.
-            return _tool_resp("read_file", {"path": f"a{self.calls}.py"}, tool_id=f"r{self.calls}")
-
-    class DispatcherStub(_StubDispatcher):
-        def dispatch(
-            self, name: str, raw_input: dict[str, Any], *, origin: object = None
-        ) -> tools_results.ToolResult:
-            return tools_results.ExecResult(
-                returncode=0, stdout="ok", stderr="", duration_s=0.1, exec_failed=False
-            )
-
-    provider = ProviderStub()
-    config = types.SimpleNamespace(
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        git=_GIT_STUB,
-        budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            settled_stop_after=12,
-            stagnation_notice_after_s=300.0,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),  # GATELESS
-        ),
-    )
-    events: list[dict[str, Any]] = []
-
-    class _Events:
-        path = tmp_path / "logs.jsonl"
-
-        def emit(self, event: journal.Event) -> None:
-            events.append({"type": event.TYPE, **event.model_dump(mode="json", exclude_unset=True)})
-
-    wf = _wf(
-        root=tmp_path,
-        config=config,
-        mode="run",
-        provider=provider,
-        dispatcher=DispatcherStub(),
-        max_turns=40,
-        events=_Events(),
-    )
-    messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nbuild"}]}]
-    with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
-            system="s",
-            conversation=loop_conversation.Conversation.from_wire(messages),
-            tool_calls=0,
-            start_turn=1,
-            root_task_id=None,
-            original_task="t",
-        )
-    assert result.completed is True
-    assert result.reason == "settled"
-    assert "no verify" in result.summary
-    assert "verify passed" not in result.summary
-    ends = [e for e in events if e["type"] == "session.stop"]
-    assert ends and ends[-1]["reason"] == "settled" and ends[-1]["verification"] == "not_applicable"
-
-
 def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -> None:
     """The REPL hook's "stop" ends the run `interactive_stop` with verification="unverified"."""
 
@@ -7061,7 +6726,6 @@ def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -7133,7 +6797,6 @@ def test_drive_loop_interactive_exit_ends_steer_exit(tmp_path: pathlib.Path) -> 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -7205,7 +6868,6 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -7281,6 +6943,8 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
                     {"path": "pyproject.toml", "edits": [{"kind": "create", "new_string": "x"}]},
                     tool_id="e1",
                 )
+            if self.calls == 5:
+                return _tool_resp("finish_session", {"summary": "built"}, tool_id="fin")
             return _tool_resp(
                 "read_file", {"path": f"f{self.calls}.toml"}, tool_id=f"r{self.calls}"
             )
@@ -7311,7 +6975,7 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     dispatcher = DispatcherStub()
     wf = _wf(
         root=tmp_path,
-        # A real config, gateless; `finish` so the settled end runs the gate it adopts.
+        # A real config, gateless; `finish` so the finish runs the gate it adopts.
         config=config_model.Config.model_validate(
             {
                 "harness": {
@@ -7337,9 +7001,9 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     assert dispatcher.adopted is not None  # the dispatcher gates run_verify now
     assert provider.adoption_notices >= 1  # the gate flip was said to the model
     assert result.completed is True
-    # The settled end runs the adopted verify the worker never ran, so the run ends verified.
+    # The finish runs the adopted verify the worker never ran, so the run ends verified.
     assert dispatcher.gate_runs == 1
-    assert result.reason == "verify_settled"
+    assert result.reason == "finish_session"
     assert result.verification == "passed"
 
 
@@ -7348,7 +7012,7 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
 ) -> None:
     """An inferred command the dispatcher refuses leaves the run gateless.
 
-    Adopting a gate the sandbox cannot execute would turn the honest settle into an abort.
+    Adopting a gate the sandbox cannot execute would turn an honest finish into an abort.
     """
     from agent6.config import model as config_model
 
@@ -7369,6 +7033,8 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
                     {"path": "pyproject.toml", "edits": [{"kind": "create", "new_string": "x"}]},
                     tool_id="e1",
                 )
+            if self.calls == 5:
+                return _tool_resp("finish_session", {"summary": "built"}, tool_id="fin")
             return _tool_resp(
                 "read_file", {"path": f"f{self.calls}.toml"}, tool_id=f"r{self.calls}"
             )
@@ -7405,8 +7071,7 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
         )
     assert wf.config.harness.verify.argv == ()  # still gateless
     assert provider.adoption_notices == 0  # no false gate-flip message
-    assert result.reason == "settled"
-    assert "no verify command existed" in result.summary
+    assert (result.reason, result.verification) == ("finish_session", "not_applicable")
 
 
 def _run_command_provider(calls_before_idle: int) -> Any:
@@ -7466,7 +7131,6 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -7529,7 +7193,6 @@ def test_reachability_note_never_fires_on_a_validation_error(tmp_path: pathlib.P
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -7662,7 +7325,6 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -7780,7 +7442,6 @@ def test_a_red_verify_finish_still_passes_its_root_tasks() -> None:
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=("false",), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
@@ -8138,11 +7799,10 @@ def test_standing_task_gates_finish_session_and_soft_stops() -> None:
     wf._turn_finish_gates(state, turn, _ctx(wf, state, 2))
     assert turn.finish is None  # revoked: the goal continues
     assert any("standing task" in getattr(n, "text", "") for n in turn.tool_results)
-    # Soft stop: verify_settled absorbs and clears its streak.
+    # Soft stop: the plateau absorbs and the settled streak clears.
     state.ok_tool_calls += 1
     turn2 = _turn(number=3)
-    ctx = _ctx(wf, state, 3)
-    turn2.stops.append(advice.Stop(lambda: guards.settled_end(state, ctx), soft="verify_settled"))
+    turn2.stops.append(_plateau_stop())
     state.settled.idle = 9
     conv = loop_conversation.Conversation()
     wf.standing.absorb_soft_stop(state, turn2, conv)
@@ -8377,7 +8037,6 @@ def _loop_config() -> Any:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -9064,17 +8723,17 @@ def test_three_real_improvements_do_not_read_as_a_plateau(tmp_path: pathlib.Path
     assert plateaus == []
 
 
-def _settles_at(
+def _nudged_at(
     wf: loop.Harness, repo: pathlib.Path, state: loop_state.LoopState, *, gated: bool
 ) -> int | None:
-    """The turn the verify-settled stop fires at, or None within a generous window."""
+    """The turn the settled nudge goes out at, or None within a generous window."""
     (repo / "x.txt").write_text("the worker's finished work\n", encoding="utf-8")
     first = _edited_turn(1)
     if gated:
         state.verify.note_pass()
         first.verify_just_passed = True
     wf._turn_auto_commit_and_metric(state, first)
-    _settle(wf, state, first)
+    guards.verify_settled(first, state, _ctx(wf, state, 1))
     for i in range(2, 36):
         turn = loop_state.TurnState(
             number=i,
@@ -9082,19 +8741,19 @@ def _settles_at(
             assistant=loop_conversation.AssistantMessage(raw_content=(), tool_uses=()),
         )
         wf._turn_auto_commit_and_metric(state, turn)
-        _settle(wf, state, turn)
-        if turn.stops:
+        if isinstance(guards.verify_settled(turn, state, _ctx(wf, state, i)), advice.Nudge):
             return i
     return None
 
 
 @pytest.mark.parametrize("gated", [True, False])
-def test_the_settled_stop_still_fires_without_per_turn_commits(
+def test_the_settled_nudge_still_comes_without_per_turn_commits(
     tmp_path: pathlib.Path, gated: bool
 ) -> None:
     """With `[git].commit_per_turn = false` progress is a changed tree; an editing turn seeds.
 
-    The chain never advances, so a dirty worktree is not progress and a gateless run still settles.
+    The chain never advances, so a dirty worktree is not progress and a gateless run is still
+    nudged.
     """
 
     def wf_for(repo: pathlib.Path, base: str, *, commit_per_turn: bool) -> loop.Harness:
@@ -9122,7 +8781,7 @@ def test_the_settled_stop_still_fires_without_per_turn_commits(
 
     repo = tmp_path / "repo"
     on = wf_for(repo, _metric_repo(repo), commit_per_turn=True)
-    baseline = _settles_at(
+    baseline = _nudged_at(
         on, repo, loop_state.LoopState(original_task="t", tool_calls=0), gated=gated
     )
     assert baseline is not None
@@ -9131,7 +8790,7 @@ def test_the_settled_stop_still_fires_without_per_turn_commits(
     off = wf_for(repo2, _metric_repo(repo2), commit_per_turn=False)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
 
-    assert _settles_at(off, repo2, state, gated=gated) == baseline
+    assert _nudged_at(off, repo2, state, gated=gated) == baseline
 
 
 def _ruling_wf(tmp_path: pathlib.Path) -> loop.Harness:
@@ -9485,7 +9144,6 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -9577,7 +9235,6 @@ def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pat
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="turn",

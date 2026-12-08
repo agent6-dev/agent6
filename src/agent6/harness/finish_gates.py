@@ -4,7 +4,7 @@
 
 The loop runs a gate list in order over the turn that declared an end and
 applies the first `Refusal`: `FINISH_GATES` over a finish_session,
-`END_GATES` over an end the harness declares (settled, a plateau),
+`END_GATES` over an end the harness declares (a metric plateau),
 `SILENT_END_GATES` over a silent finish. `turn.ending` names the end judged.
 Every list holds an end back while a child task is pending.
 """
@@ -147,8 +147,6 @@ class FinishGates:
         task_nudges_used: Open-task refusals sent; `TASK_FINISH_PATIENCE` caps them.
         verify_retries_used: Red finish certifications returned; `harness.verify.retries`
             caps them.
-        settled_returns_used: Settled stops returned over a red gate; `harness.verify.retries`
-            caps them apart from the model's own finishes.
         review_rejections: The ends the before-finish panel rejected in the run, persisted
             and never decremented; past `max_rejections` the panel advises.
         stale_gate: The replacement gate the latest finish_session to carry one
@@ -157,7 +155,6 @@ class FinishGates:
 
     task_nudges_used: int = 0
     verify_retries_used: int = 0
-    settled_returns_used: int = 0
     review_rejections: int = 0
     stale_gate: str = ""
 
@@ -390,8 +387,7 @@ def verify_finish(
     """Return a run's end over a tree the gate did not certify.
 
     The end returns `harness.verify.retries` times, then stands: reported finished,
-    never passed. The settled stop counts its own returns, since the model
-    asked for none of them. The model need not fix a gate that was red before the run
+    never passed. The model need not fix a gate that was red before the run
     touched anything, so it is never returned.
 
     Args:
@@ -403,8 +399,6 @@ def verify_finish(
         The refusal with the red notice, or None.
     """
     gates = state.gates
-    settled = turn.ending == "settled"
-    used = gates.settled_returns_used if settled else gates.verify_retries_used
     if not (
         ctx.mode == "run"
         and ctx.tree_green() is False
@@ -412,24 +406,19 @@ def verify_finish(
             ctx.verify_when,
             ctx.verify_retries,
             state.verify,
-            used,
+            gates.verify_retries_used,
             gate_present=ctx.gate_present(),
         )
     ):
         return None
-    used += 1
-    if settled:
-        gates.settled_returns_used = used
-        notice = verify_gate.settled_red_notice(used=used, retries=ctx.verify_retries)
-    else:
-        gates.verify_retries_used = used
-        notice = verify_gate.finish_red_notice(used=used, retries=ctx.verify_retries)
+    gates.verify_retries_used += 1
+    used = gates.verify_retries_used
     ending = turn.ending or "finish_session"
     return advice.Refusal(
-        notice,
+        verify_gate.finish_red_notice(used=used, retries=ctx.verify_retries),
         event=journal.FinishRefusedVerify(turn=turn.number, nudges_used=used, trigger=ending),
         log=(
-            f"  {'settled stop' if settled else 'finish_session'} returned: verify not green"
+            "  finish_session returned: verify not green"
             f" (return #{used} of {ctx.verify_retries}) at turn {turn.number}"
         ),
     )

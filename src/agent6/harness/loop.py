@@ -1320,7 +1320,7 @@ class Harness:
         if self.mode != "run" or not (verified_commit or unjudged_changed):
             return None
         if unjudged_changed:
-            # The idle-stop net needs this where no green verify fires per step.
+            # The settled nudge needs this where no green verify fires per step.
             state.settled.gateless_ever_edited = True
         if not self.chain.per_turn:
             # `commit_per_turn` governs the commit only; the metric block is promised regardless.
@@ -1470,7 +1470,7 @@ class Harness:
             state: The execution's state.
             turn: This turn's state.
             ctx: This turn's context.
-            ending: The end declared, `settled` or `silent_finish`.
+            ending: The end declared, `metric_plateau` or `silent_finish`.
             gates: The gates the end must pass.
 
         Returns:
@@ -1510,7 +1510,6 @@ class Harness:
             execution_start=execution_start,
             went_quiet_max_nudges=self.config.harness.went_quiet_max_nudges,
             loop_guard_kill_threshold=self.config.harness.loop_guard_kill_threshold,
-            settled_stop_after=self.config.harness.settled_stop_after,
             stagnation_notice_after_s=self.config.harness.stagnation_notice_after_s,
             verify_when=self.gate.when,
             verify_retries=self.gate.retries,
@@ -1524,7 +1523,6 @@ class Harness:
                 state, reason=reason, turn=turn
             ),
             gate_present=lambda: self.gate.present(state.verify),
-            verify_command=lambda: self.gate.command(state.verify),
             tree_sha=self.chain.tree_sha,
             head_sha=self.chain.head_sha,
             tree_green=lambda: self.gate.tree_green(state.verify),
@@ -1758,14 +1756,11 @@ class Harness:
         verification = self.gate.verification(state.verify)
         child_pass = (
             self.child_verification(state, tree)
-            if tree and end.completed and verification != "passed" and end.reason != "settled"
+            if tree and end.completed and verification != "passed"
             else None
         )
         if child_pass:
             verification = "passed"
-        if end.reason == "settled" and verification == "passed":
-            # The base's green is not the run's pass: the settled guard says so in its reason.
-            verification = "unverified"
         final_verify_id = None if child_pass else state.verify.final_verify_id
         left: dict[str, Any] = {"final_verify_id": final_verify_id}
         if child_pass:

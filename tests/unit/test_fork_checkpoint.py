@@ -93,7 +93,6 @@ def _wf(
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
@@ -131,7 +130,6 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -195,7 +193,6 @@ def test_checkpoints_are_append_only(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -238,7 +235,6 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0

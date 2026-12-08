@@ -33,7 +33,7 @@ from agent6.harness import (
 )
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log
 from agent6.tools import results
 from tests import review_env
 
@@ -73,7 +73,6 @@ def _wf(
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
@@ -380,8 +379,7 @@ def test_periodic_panel_fires_every_n_turns() -> None:
             when="periodic", interval_turns=2, reviewers=[mock.MagicMock()]
         ),
     )
-    # Each verify pass commits real progress (the normal success path), so the
-    # verify-settled detector stays dormant and all 5 turns run.
+    # Each verify pass commits real progress (the normal success path); all 5 turns run.
     with (
         mock.patch.object(review_gate.ReviewGate, "critique", panel),
         mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha"),
@@ -512,16 +510,13 @@ def test_on_verify_fail_panel_skipped_when_no_verify_call() -> None:
     assert panel.calls == 0
 
 
-# ---- the settled end passes the same gates a finish_session does ------------
+# ---- an end the harness declares passes the same gates a finish_session does ----
 
 
-def _settled_state() -> Any:
+def _idle_state() -> Any:
     from agent6.harness import loop_state
 
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    state.settled.gateless_ever_edited = True
-    state.settled.idle = 12
-    return state
+    return loop_state.LoopState(original_task="t", tool_calls=0)
 
 
 def _idle_turn() -> Any:
@@ -530,53 +525,20 @@ def _idle_turn() -> Any:
     return loop_state.TurnState(number=9, resp=mock.MagicMock(), assistant=mock.MagicMock())
 
 
-def _settle(wf: loop.Harness, state: Any, turn: Any) -> Any:
-    """The settled advisor's answer, applied through the loop (a stop runs the end gates)."""
-    from agent6.harness import guards
+def _plateau(wf: loop.Harness, state: Any, turn: Any) -> Any:
+    """The metric plateau's stop, applied through the loop (a stop runs the end gates)."""
+    from agent6.harness import advice, loop_snapshot
 
+    end = loop_snapshot.End("metric_plateau", "score plateaued", completed=True)
+    stop = advice.Stop(lambda: end, soft="metric_plateau", declared="metric_plateau")
     ctx = wf._turn_context(state, turn=turn.number, execution_start=1)
-    return wf._take(state, turn, ctx, guards.verify_settled(turn, state, ctx))
+    return wf._take(state, turn, ctx, stop)
 
 
-def test_a_settled_end_is_reviewed_like_a_finish() -> None:
-    """A settled end is reviewed like a finish.
+def test_a_periodic_finding_on_an_ending_turn_is_delivered_once() -> None:
+    """A periodic finding on a turn the harness ends is delivered once.
 
-    A gateless run that commits and goes idle ends "settled" without calling finish_session; the
-    before-finish panel judges that end too: a rejection hands the findings to the model and
-    restarts the idle count, an approval lets the end stand.
-    """
-    wf = _wf(review=review_gate.ReviewSettings(when="finish", reviewers=[mock.MagicMock()]))
-    wf.mode = "run"
-    panel = _PanelScript(
-        [
-            review_gate.CritiqueResult(text="* a test is missing", satisfied=False),
-            review_gate.CritiqueResult(text="* fine", satisfied=True),
-        ]
-    )
-    with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        state = _settled_state()
-        turn = _idle_turn()
-        assert _settle(wf, state, turn) is None
-        assert turn.stops == []
-        assert state.settled.idle == 0
-        # The turn's notices went out before the settled check, so the panel's
-        # findings ride the settled path's own notice.
-        assert turn.review_text is None
-        assert any(
-            isinstance(item, loop_conversation.Notice) and "a test is missing" in item.text
-            for item in turn.tool_results
-        )
-        state = _settled_state()
-        turn = _idle_turn()
-        _settle(wf, state, turn)
-        assert [stop.soft for stop in turn.stops] == ["verify_settled"]
-    assert panel.calls == 2
-
-
-def test_a_periodic_finding_on_a_settling_turn_is_delivered_once() -> None:
-    """A periodic finding on a settling turn is delivered once.
-
-    The turn's notices deliver a periodic panel's text, and the settled gate delivers whatever the
+    The turn's notices deliver a periodic panel's text, and the end gates deliver whatever the
     turn still holds; the same finding must not go out twice.
     """
     wf = _wf(
@@ -588,12 +550,12 @@ def test_a_periodic_finding_on_a_settling_turn_is_delivered_once() -> None:
     panel = _PanelScript(
         [review_gate.CritiqueResult(text="* one periodic finding", satisfied=True)]
     )
-    state = _settled_state()
+    state = _idle_state()
     turn = _idle_turn()
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
         wf.review_gate.triggers(state, turn)
         wf._turn_notices(state, turn)
-        _settle(wf, state, turn)
+        _plateau(wf, state, turn)
     delivered = [
         item
         for item in turn.tool_results
@@ -605,7 +567,7 @@ def test_a_periodic_finding_on_a_settling_turn_is_delivered_once() -> None:
 def test_a_rejected_plateau_end_is_named_as_one() -> None:
     """The panel's rejection tells the worker which ending it rejected.
 
-    The metric plateau's wording names the plateau, not a settled end.
+    The metric plateau's wording names the plateau, not a finish_session call.
     """
     wf = _wf(review=review_gate.ReviewSettings(when="finish", reviewers=[mock.MagicMock()]))
     wf.mode = "run"
@@ -614,7 +576,7 @@ def test_a_rejected_plateau_end_is_named_as_one() -> None:
     )
     turn = _idle_turn()
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        assert wf.review_gate.end_rejected(_settled_state(), turn, ending="metric_plateau")
+        assert wf.review_gate.end_rejected(_idle_state(), turn, ending="metric_plateau")
     assert turn.review_text is not None
     assert turn.review_text.startswith("The review panel rejected the end at the metric plateau")
     assert "the gain is unmeasured" in turn.review_text
@@ -635,126 +597,10 @@ def test_an_advising_panel_that_returns_block_is_not_logged_as_approval() -> Non
         panel = _PanelScript([result])
         gate = dataclasses.replace(wf.review_gate, log=lines.append)
         with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-            assert not gate.end_rejected(_settled_state(), _idle_turn(), ending="finish_session")
+            assert not gate.end_rejected(_idle_state(), _idle_turn(), ending="finish_session")
         assert said in lines[-1], lines
     assert 'review.block_on = "none", the end stands' in lines[0] and "approved" not in lines[0]
     assert lines[2].endswith("finish_session stands") and "approved" not in lines[2]
-
-
-def test_a_settled_end_is_certified_by_the_harness_gate() -> None:
-    """A settled end is certified by the harness gate.
-
-    Under `harness.verify.when = "finish"` a settled end over an unverified tree runs the gate as a
-    finish: red returns to the model with the output (bounded by verify_retries), green lets the end
-    stand.
-    """
-    from agent6.config import model as config_model
-
-    cfg = config_model.Config.model_validate(
-        {
-            "harness": {
-                "verify": {"command": ["true"], "when": "finish", "retries": 1},
-            }
-        }
-    )
-    dispatcher = mock.MagicMock(
-        last_verification=None, execution_id="execution", verify_withheld=False
-    )
-    dispatcher.command_policy.return_value = "allow"
-    dispatcher.run_verify.return_value = results.ExecResult(
-        returncode=1, stdout="1 failed", stderr="", duration_s=1.0, exec_failed=False
-    )
-    wf = _wf(config=cfg, dispatcher=dispatcher, review=review_gate.ReviewSettings(reviewers=[]))
-    wf.mode = "run"
-    state = _settled_state()
-    turn = _idle_turn()
-    assert _settle(wf, state, turn) is None
-    dispatcher.run_verify.assert_called_once_with(extra_argv=())
-    assert turn.stops == [] and state.settled.idle == 0
-    assert state.gates.settled_returns_used == 1
-    notices = [r.text for r in turn.tool_results if hasattr(r, "text")]
-    assert any("[harness verify] finish" in n for n in notices)
-    assert any("the next settled stop ends the run" in n for n in notices)
-    # The return is spent: the next settled end stands, red and all.
-    state.settled.idle = 12
-    turn = _idle_turn()
-    _settle(wf, state, turn)
-    assert [stop.soft for stop in turn.stops] == ["verify_settled"]
-    # A green gate certifies the end at once.
-    dispatcher.run_verify.return_value = results.ExecResult(
-        returncode=0, stdout="", stderr="", duration_s=1.0, exec_failed=False
-    )
-    state = _settled_state()
-    turn = _idle_turn()
-    _settle(wf, state, turn)
-    assert turn.stops and state.verify.green_and_untouched
-
-
-class _Events:
-    def __init__(self) -> None:
-        self.events: list[dict[str, Any]] = []
-
-    def emit(self, event: journal.Event) -> None:
-        self.events.append(
-            {"type": event.TYPE, **event.model_dump(mode="json", exclude_unset=True)}
-        )
-
-
-def test_a_red_settled_stop_names_itself_and_spends_no_finish_return() -> None:
-    """The settled stop over a red gate told the model "finish_session not honoured".
-
-    The model had called no finish, and the return came out of its own `harness.verify.retries`.
-    """
-    from agent6.config import model as config_model
-    from agent6.harness import finish_gates
-
-    cfg = config_model.Config.model_validate(
-        {
-            "harness": {
-                "verify": {"command": ["true"], "when": "finish", "retries": 2},
-            }
-        }
-    )
-    dispatcher = mock.MagicMock(
-        last_verification=None, execution_id="execution", verify_withheld=False
-    )
-    dispatcher.command_policy.return_value = "allow"
-    dispatcher.run_verify.return_value = results.ExecResult(
-        returncode=1, stdout="1 failed", stderr="", duration_s=1.0, exec_failed=False
-    )
-    events = _Events()
-    wf = _wf(
-        config=cfg,
-        dispatcher=dispatcher,
-        review=review_gate.ReviewSettings(reviewers=[]),
-        events=events,
-    )
-    wf.mode = "run"
-    state = _settled_state()
-    turn = _idle_turn()
-    assert _settle(wf, state, turn) is None
-    assert turn.stops == [] and turn.end_returned
-    assert state.gates.verify_retries_used == 0 and state.gates.settled_returns_used == 1
-    notices = [r.text for r in turn.tool_results if hasattr(r, "text")]
-    assert not any("finish_session" in n for n in notices)
-    assert notices[-1] == (
-        "[harness settled] The tree stopped changing, but the verify gate is red, so the run"
-        " goes on (return 1 of 2); 1 more settled stop returns before the run ends red."
-    )
-    gated = [e for e in events.events if e["type"] == "finish.refused.verify"]
-    assert gated == [
-        {"type": "finish.refused.verify", "turn": 9, "nudges_used": 1, "trigger": "settled"}
-    ]
-    # The model's own red finish still has both of its returns.
-    ctx = wf._turn_context(state, turn=10, execution_start=1)
-    finishing = _idle_turn()
-    finishing.finish = finish_gates.FinishCall("finish_session", "done")
-    finishing.ending = "finish_session"
-    refusal = finish_gates.verify_finish(finishing, state, ctx)
-    assert refusal is not None and "finish_session not honoured" in refusal.text
-    assert "(return 1 of 2)" in refusal.text
-    assert isinstance(refusal.event, journal.FinishRefusedVerify)
-    assert refusal.event.trigger == "finish_session"
 
 
 def test_a_silent_finish_is_certified_and_reviewed_like_a_finish() -> None:

@@ -104,12 +104,6 @@ def test_exit_code_finish_over_a_red_verify_is_four() -> None:
         )
         == 4
     )
-    assert (
-        finalize.session_exit_code(
-            _result(completed=True, reason="settled", verification="failed"), harness_gate=True
-        )
-        == 4
-    )
 
 
 def test_exit_code_stale_gate_finish_is_four() -> None:
@@ -130,14 +124,14 @@ def test_exit_code_verified_finish_is_zero() -> None:
     )
     assert (
         finalize.session_exit_code(
-            _result(completed=True, reason="settled", verification="not_applicable"),
+            _result(completed=True, reason="finish_session", verification="not_applicable"),
             harness_gate=True,
         )
         == 0
     )
 
 
-@pytest.mark.parametrize("reason", ["verify_settled", "silent_finish", "metric_plateau"])
+@pytest.mark.parametrize("reason", ["silent_finish", "metric_plateau"])
 @pytest.mark.parametrize(
     ("verification", "code"),
     [("passed", 0), ("not_applicable", 0), ("failed", 4), ("unverified", 4)],
@@ -204,7 +198,7 @@ def test_auto_merge_needs_a_model_finish_and_a_vouched_for_tree() -> None:
     )
 
 
-@pytest.mark.parametrize("reason", ["verify_settled", "settled", "silent_finish", "metric_plateau"])
+@pytest.mark.parametrize("reason", ["silent_finish", "metric_plateau"])
 @pytest.mark.parametrize("verification", ["passed", "not_applicable"])
 def test_auto_merge_rejects_a_harness_end(
     reason: loop_snapshot.SessionEndReason, verification: kinds.Verification
@@ -353,7 +347,7 @@ def test_stranded_edits_reads_the_run_record_not_its_branch(tmp_path: pathlib.Pa
         os.chdir(old)
 
 
-@pytest.mark.parametrize("reason", ["finish_session", "silent_finish", "settled"])
+@pytest.mark.parametrize("reason", ["finish_session", "silent_finish"])
 def test_an_unverified_finish_exits_four_only_under_a_harness_gate(
     reason: loop_snapshot.SessionEndReason,
 ) -> None:

@@ -31,8 +31,6 @@ SessionEndReason = Literal[
     "budget_exhausted",
     "provider_error",
     "metric_plateau",
-    "verify_settled",
-    "settled",
     "no_progress",
     "tool_error_stuck",
     "verify_command_unexecutable",
@@ -73,9 +71,6 @@ class SessionResult:
         budget_exhausted: the budget tracker raised; partial progress is kept.
         provider_error: a provider error survived the retry.
         metric_plateau: a metric run tied its prior best after enough samples.
-        verify_settled: the gate passed and the worker stopped changing the tree.
-        settled: a quiet finish nothing verified: no gate, an adopted one that never passed,
-            or edits after the last green.
         no_progress: the same verify failure outlived the no-progress ladder (resumable).
         tool_error_stuck: the same tool error outlived the tool-error ladder (resumable).
         verify_command_unexecutable: the operator's verify or metric command cannot run in the jail.

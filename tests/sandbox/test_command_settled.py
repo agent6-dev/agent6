@@ -141,19 +141,18 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("poll", "turns", "reason"),
-    [(False, 7, "settled"), (True, 8, "finish_session")],
+    ("poll", "nudged"),
+    [(False, True), (True, False)],
     ids=["reads-after-a-command", "selected-live-polls"],
 )
-def test_cli_settles_on_command_free_turns_in_a_row(
+def test_cli_nudges_on_command_free_turns_in_a_row(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     poll: bool,
-    turns: int,
-    reason: str,
+    nudged: bool,
 ) -> None:
-    """A command restarts the streak, selected zero-wait polls hold it, and three reads settle."""
+    """A command restarts the streak, selected zero-wait polls hold it, and three reads nudge."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -169,7 +168,7 @@ def test_cli_settles_on_command_free_turns_in_a_row(
         '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\n'
         'api_key_env = "PROBE_KEY"\n[review]\nwhen = "never"\n'
         '[harness]\nverify.command = ["true"]\nverify.at_start = false\nverify.when = "never"\n'
-        'settled_stop_after = 3\n[git]\ncontrol = "model"\n',
+        '[git]\ncontrol = "model"\n',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
@@ -189,13 +188,15 @@ def test_cli_settles_on_command_free_turns_in_a_row(
     job = json.loads((session_dir / "shells" / "bg1" / "result.json").read_text())
     assert job["running"] is False and not job["error"]
     assert isinstance(job["returncode"], int) and job["returncode"] != 0
-    assert provider.calls == turns
-    assert stop["turns"] == turns and stop["reason"] == reason
+    assert provider.calls == 8
+    assert stop["turns"] == 8 and stop["reason"] == "finish_session"
+    nudges = [event for event in events if event["type"] == "nudge.verify_settled"]
+    assert nudges == ([{**nudges[0], "turn": 7, "idle": 3}] if nudged else [])
     assert stop["verification"] == "unverified"
     assert "committ" not in stop["summary"]
     assert not any(event["type"] == "verify.end" for event in events)
     tool_results = [event for event in events if event["type"] == "tool.result"]
-    assert len(tool_results) == turns and all(event["ok"] for event in tool_results)
+    assert len(tool_results) == 8 and all(event["ok"] for event in tool_results)
     assert tool_results[1]["summary"].startswith("still running as bg1 ")
     if poll:
         assert [event["name"] for event in tool_results[2:]] == ["read_background"] * 5 + [
@@ -205,9 +206,8 @@ def test_cli_settles_on_command_free_turns_in_a_row(
     else:
         assert [event["name"] for event in tool_results[2:]] == ["read_file", "run_command"] + [
             "read_file"
-        ] * 3
+        ] * 3 + ["finish_session"]
         assert tool_results[3]["summary"].startswith("exit=0 ")
-        assert "the worker settled; the verify never passed" in out
     assert (repo / "new.txt").read_text() == "work\n"
     assert _git(repo, "rev-parse", "HEAD") == base
     assert _git(repo, "status", "--porcelain") == "?? new.txt"

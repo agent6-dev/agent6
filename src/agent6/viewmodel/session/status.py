@@ -216,7 +216,7 @@ def status_word(
             "finished",
             "metric plateau" if verification in ("passed", "not_applicable", None) else not_green,
         ),
-        # The harness ended the run over a green gate; the worker called no finish_session.
+        # Ends only an earlier release's settled stop wrote; a saved session still reads them.
         "verify_settled": ("finished", "settled"),
         "settled": ("finished", not_green),
         # The gate was red at the base and red at the finish; the failures were not compared.

@@ -79,7 +79,6 @@ def _wf(
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,
-                settled_stop_after=12,
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
@@ -124,7 +123,6 @@ def test_snapshot_persists_completion_scalars(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -162,7 +160,6 @@ def test_snapshot_preserves_run_lifetime_memory_state(tmp_path: pathlib.Path) ->
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -242,7 +239,6 @@ def test_snapshot_persists_and_restores_parallel_group_counter(tmp_path: pathlib
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -277,7 +273,6 @@ def test_snapshot_persists_and_restores_pins(tmp_path: pathlib.Path) -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -426,7 +421,6 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -515,7 +509,6 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -575,7 +568,6 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -656,7 +648,6 @@ def test_snapshot_written_after_tool_dispatch_advances_turn(tmp_path: pathlib.Pa
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -803,7 +794,6 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -874,7 +864,6 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -920,7 +909,6 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -1057,7 +1045,6 @@ def test_initial_pins_seed_a_fresh_run_out_of_band() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
@@ -1127,7 +1114,6 @@ def test_initial_pins_honor_the_cap_and_skip_empties() -> None:
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
@@ -1191,7 +1177,6 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never",
@@ -1269,7 +1254,6 @@ def test_an_adopted_gate_carries_into_the_next_execution(tmp_path: pathlib.Path)
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
@@ -1528,7 +1512,6 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            settled_stop_after=12,
             stagnation_notice_after_s=300.0,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0

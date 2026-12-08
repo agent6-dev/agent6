@@ -852,8 +852,6 @@ _DONE_LABELS = {
     "budget_exhausted": "failed · budget exhausted",
     "provider_error": "failed · provider error",
     "metric_plateau": "finished · metric plateau",
-    "verify_settled": "finished · settled",
-    "settled": "finished · unverified",
     "no_progress": "failed · no progress",
     "tool_error_stuck": "failed · tool error stuck",
     "verify_command_unexecutable": "failed · verify command unexecutable",
@@ -891,7 +889,7 @@ def test_every_stop_reason_has_a_done_line_label() -> None:
     for reason, label in _DONE_LABELS.items():
         verification = (
             "passed"
-            if reason in ("silent_finish", "metric_plateau", "verify_settled", "children_ranked")
+            if reason in ("silent_finish", "metric_plateau", "children_ranked")
             else "unverified"
         )
         done = next(

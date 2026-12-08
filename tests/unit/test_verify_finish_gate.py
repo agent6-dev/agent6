@@ -13,7 +13,6 @@ from unittest import mock
 
 import pytest
 
-from agent6.app import finalize
 from agent6.config import model as config_model
 from agent6.harness import (
     finish_gates,
@@ -126,41 +125,6 @@ def test_verification_carries_the_same_verdict_the_event_does() -> None:
     assert _verified(_wf(verify=True), last_ok=None) == "unverified"
     # Gateless: nothing ever gated this run, so there is no verdict to claim.
     assert _verified(_wf(verify=False), last_ok=None) == "not_applicable"
-
-
-def test_settled_stranded_edits_are_labelled_not_committed() -> None:
-    """A settled end labels edits that no commit holds."""
-    assert session_status.status_word(
-        finished=True, verification="unverified", stop_reason="settled", stranded=True
-    ) == ("finished", "unverified · not committed")
-
-
-def test_settled_base_only_green_is_unverified(tmp_path: pathlib.Path) -> None:
-    """A settled end cannot claim the base's green as the run's pass."""
-    wf = _wf(verify=True, root=tmp_path)
-    emitted = mock.MagicMock()
-    wf.events = emitted
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    state.verify.note_baseline(ok=True)
-    ctx = wf._turn_context(state, turn=3, execution_start=1)
-    from agent6.harness import guards
-
-    end = guards.settled_end(state, ctx)
-    result = wf.finish(state, end, turn=3)
-    assert result.reason == "settled"
-    assert result.verification == "unverified"
-    event = next(
-        c.args[0].model_dump(exclude_unset=True)
-        for c in emitted.emit.call_args_list
-        if c.args[0].TYPE == "session.stop"
-    )
-    assert event["verification"] == "unverified"
-    assert event["verification"] == "unverified"
-    assert finalize.session_exit_code(result, harness_gate=True) == 4
-    assert finalize.session_exit_code(result, harness_gate=False) == 0
-    assert session_status.status_word(
-        finished=True, verification=event["verification"], stop_reason=result.reason
-    ) == ("finished", "unverified")
 
 
 def test_a_gateless_end_and_its_verdict_agree() -> None:
