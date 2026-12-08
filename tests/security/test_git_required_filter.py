@@ -25,9 +25,10 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
+from agent6.ui.web import git_model
+from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
@@ -79,10 +80,8 @@ def test_a_failed_required_filter_names_its_cause_and_the_remedies(
 def test_a_failed_smudge_names_the_filter_too(tmp_path: pathlib.Path) -> None:
     """A smudge failure, which git words without quotes, carried no note either."""
     root = _rigged(tmp_path / "r")
-    # A new size reads as changed without the clean filter, so git goes on to the smudge.
-    (root / "f.txt").write_text("longer\n", encoding="utf-8")
     with pytest.raises(errors.GitError) as caught:
-        git_ops.restore_worktree_file(root, "f.txt")
+        git_command.run(root, "cat-file", "--filters", ":f.txt")
     assert "smudge filter x failed" in str(caught.value)
     assert "filter 'x' is marked required" in str(caught.value)
 
@@ -310,3 +309,17 @@ def test_children_are_not_cut_from_a_worktree_git_cannot_read(tmp_path: pathlib.
     )
     assert not dispatcher.ensure_clean(1, "the parallel tool dispatch")
     assert any("filter 'x' is marked required" in line for line in logged)
+
+
+def test_a_discard_git_would_turn_into_a_delete_is_refused(tmp_path: pathlib.Path) -> None:
+    """The web Git page's discard left the file deleted: git removes it, then the smudge fails."""
+    root = _rigged(tmp_path / "r")
+    # A new size reads as changed without the clean filter, so git goes on to the smudge.
+    (root / "f.txt").write_text("longer\n", encoding="utf-8")
+    with pytest.raises(git_model.GitRequestError, match="filter 'x' is marked required"):
+        git_model.discard(root, "f.txt")
+    assert (root / "f.txt").read_text(encoding="utf-8") == "longer\n"
+    # A file the filter does not cover still restores.
+    (root / ".gitattributes").write_text("*.txt filter=x\n# edited\n", encoding="utf-8")
+    assert git_model.discard(root, ".gitattributes") == "restored .gitattributes"
+    assert (root / ".gitattributes").read_text(encoding="utf-8") == "*.txt filter=x\n"

@@ -197,18 +197,32 @@ def blanked_filter_note(argv: Sequence[str], stderr: str) -> str:
         The note, or "" when no filter failed or the call ran the one that did as defined.
     """
     for match in _FILTER_FAILED_RE.finditer(stderr):
-        name = match[1] if match[1] is not None else match[2]
-        if f"--config-env=filter.{name}.clean={BLANK_ENV}" in argv:
-            section = shlex.quote(f"filter.{name}")
-            return (
-                f"filter '{name}' is marked required, and agent6 runs no filter command a"
-                " repository's own git config defines (git.run_repo_drivers = false). Trust"
-                " this repository's drivers with `agent6 config set --repo"
-                f" git.run_repo_drivers true`, or define filter '{name}' in your global git"
-                f" config and remove it from the repository's: git config --remove-section"
-                f" {section}"
-            )
+        if note := required_filter_note(argv, match[1] if match[1] is not None else match[2]):
+            return note
     return ""
+
+
+def required_filter_note(argv: Sequence[str], name: str) -> str:
+    """Return the cause and the remedies for a required filter a call blanks.
+
+    Args:
+        argv: The call's argv, or the hardening flags, its driver overrides among them.
+        name: The filter's name.
+
+    Returns:
+        The note, or "" when the call runs the filter as defined.
+    """
+    if f"--config-env=filter.{name}.clean={BLANK_ENV}" not in argv:
+        return ""
+    section = shlex.quote(f"filter.{name}")
+    return (
+        f"filter '{name}' is marked required, and agent6 runs no filter command a"
+        " repository's own git config defines (git.run_repo_drivers = false). Trust"
+        " this repository's drivers with `agent6 config set --repo"
+        f" git.run_repo_drivers true`, or define filter '{name}' in your global git"
+        f" config and remove it from the repository's: git config --remove-section"
+        f" {section}"
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

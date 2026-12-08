@@ -21,6 +21,7 @@ from collections.abc import Collection, Sequence
 from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
 
@@ -386,7 +387,20 @@ def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
     Args:
         path: The repository.
         rel: The repo-relative path of a tracked file.
+
+    Raises:
+        GitError: The file's filter is marked required and agent6 does not run it, so git
+            would delete the file and then fail on the filter; or git refused.
     """
+    # `check-attr -z` prints the path, the attribute and its value.
+    name = git_command.nul_fields(path, "check-attr", "-z", "filter", "--", rel)[2]
+    flag = f"filter.{name}.required"
+    required = git_command.run(path, "config", "--type=bool", "--get", flag, check=False)
+    flags = git_policy.git_hardening_flags(path)
+    if required.stdout.strip() == "true" and (note := git_policy.required_filter_note(flags, name)):
+        raise errors.GitError(
+            f"{rel} was not restored: git would delete it and then fail on its filter.\n{note}"
+        )
     git_command.run(path, "restore", "--worktree", "--", rel, env_extra=git_read.LITERAL_PATHSPECS)
 
 
