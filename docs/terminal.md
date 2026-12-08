@@ -46,7 +46,8 @@ On an ended child, and on an ended run whose worktree is gone or whose manifest 
 When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected run** for it.
 
 - `Ctrl+C` copies the selection, or the whole transcript when nothing is selected
-- `Ctrl+Z` leaves the view: a run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was
+- `Ctrl+Z` leaves the view.
+  A live run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was.
 
 - In a question prompt, pick an option or type in its answer field; `Ctrl+S` submits the answers.
 

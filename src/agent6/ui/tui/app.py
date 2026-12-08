@@ -916,10 +916,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def action_detach_exit(self) -> None:
         """Leave the view; the run `agent6 run --tui` fronts detaches at its next step."""
-        if self.exit_on_end and not ipc.submit_steer(self.session_dir, "detach"):
-            self.notify("could not write the detach request", severity="warning")
-            return
-        self.detached = True
+        if self.session_controllable():
+            if self.exit_on_end and not ipc.submit_steer(self.session_dir, "detach"):
+                self.notify("could not write the detach request", severity="warning")
+                return
+            self.detached = True
         self.exit(TuiExit())
 
     @override

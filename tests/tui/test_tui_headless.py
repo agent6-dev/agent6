@@ -1114,6 +1114,28 @@ def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathli
     asyncio.run(hub_viewer())
 
 
+@pytest.mark.parametrize("exit_on_end", [False, True])
+def test_ctrl_z_leaves_an_ended_run_without_a_detach(
+    tmp_path: pathlib.Path, exit_on_end: bool
+) -> None:
+    """There is no worker to detach or to reattach to after the end hold."""
+    (tmp_path / "logs.jsonl").write_text(
+        '{"type":"session.start","mode":"run","user_task":"read the guide"}\n'
+        '{"type":"session.stop","reason":"completed","verification":"passed"}\n'
+    )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path, exit_on_end=exit_on_end)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await waits.wait_for(pilot, lambda: app.state.finished, "the recorded stop")
+            await pilot.press("ctrl+z")
+        assert app.return_value == tui_app.TuiExit()
+        assert not ipc.steer_request_pending(tmp_path)
+        assert not app.detached  # run_tui prints the reattach hint for a detach
+
+    asyncio.run(scenario())
+
+
 def test_a_typed_stop_is_the_one_stop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
