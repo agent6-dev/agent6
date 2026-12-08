@@ -68,7 +68,7 @@ TASKS = {
     "docs-retries": Task(
         "eval",
         "With no config overrides, how many red finish certifications does the harness return to the model before accepting a red finish? Reply with just the number.",
-        "2",
+        "0",
     ),
     "docs-reviewer-minutes": Task(
         "eval",

@@ -147,20 +147,22 @@ These are single requests or sessions, not estimates of provider reliability.
 ## The default retry count in ask mode
 
 The question asked how many red finish certifications return to the model by default, with only the number as the answer.
-The key is `harness.verify.retries`; its default is `2`.
+With no overrides, `harness.verify.when = "never"`, so the harness returns `0` red finish certifications.
+The original key, `2`, is the default `harness.verify.retries` limit when finish-time verification is on.
 Each ask used a fresh empty git repository, full isolation, the control or no-docs patch, and `chatgpt/gpt-6.2-sol` at medium.
 The journal gives tool calls and the final message.
 
 | Tool offered | Run | Docs calls | Answer | Correct | Turns |
 |---|---:|---:|---:|---|---:|
-| Yes | 1 | 6 | 2 | Yes | 8 |
-| Yes | 2 | 2 | 2 | Yes | 3 |
-| Yes | 3 | 5 | 2 | Yes | 6 |
+| Yes | 1 | 6 | 2 | No | 8 |
+| Yes | 2 | 2 | 2 | No | 3 |
+| Yes | 3 | 5 | 2 | No | 6 |
 | No | 1 | 0 | 3 | No | 4 |
-| No | 2 | 0 | 2 | Yes | 3 |
-| No | 3 | 0 | 2 | Yes | 4 |
+| No | 2 | 0 | 2 | No | 3 |
+| No | 3 | 0 | 2 | No | 4 |
 
-With docs, three of three answers matched; without docs, two of three matched.
+With docs, 3 of 3 answers matched the original key; without docs, 2 of 3 matched.
+Neither arm answered `0`.
 One numeric question cannot distinguish recall from a correct guess.
 
 ## `agent6_docs` on twelve questions
@@ -172,11 +174,13 @@ The ten questions the budget line does not answer are the `docs-*` tasks in [`ru
 
 | Arm | n | Right | Questions right 3 of 3 | Input tokens per ask, median |
 | --- | ---: | ---: | ---: | ---: |
-| `control` | 36 | 30 | 10 | 50,680 |
-| `no-docs` | 36 | 8 | 2 | 3,792 |
-| `paged` | 36 | 36 | 12 | 52,379 |
+| `control` | 36 | 27 | 9 | 50,680 |
+| `no-docs` | 36 | 7 | 2 | 3,792 |
+| `paged` | 36 | 33 | 11 | 52,379 |
 
-- Without the tool, 23 of the 28 wrong answers declined to give a value.
+- On the retry question, `control`, `no-docs` and `paged` scored 3/3, 1/3 and 3/3 against the original key of `2`.
+  All three scored 0/3 against `0`.
+- Without the tool, 23 of the 29 wrong answers declined to give a value.
 - `no-docs` answered `budget.max_usd` and `budget.max_tokens_fallback` 3 of 3: every worker's budget line shows both caps.
 - `control` missed `compaction.keep_recent_chars` and `review.min_remaining_budget_fraction` 3 of 3, answering 0.1 for the latter's 0.25.
   The model saw the first 57,608 characters of `CONFIG.md` and 58,174 of `USAGE.md`, and both settings appear only later.

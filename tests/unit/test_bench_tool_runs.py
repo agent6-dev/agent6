@@ -21,6 +21,17 @@ from tests import launch_env
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
+def test_retry_question_grades_the_default_finish_behavior() -> None:
+    """The retry limit applies only when the harness verifies at finish."""
+    from bench.tools import run
+
+    from agent6.config import harness_config
+
+    verify = harness_config.VerifyConfig()
+    returns = 0 if verify.when == "never" else verify.retries
+    assert run.TASKS["docs-retries"].answer == str(returns)
+
+
 def test_runtime_resolves_commands_only_in_system_directories(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
