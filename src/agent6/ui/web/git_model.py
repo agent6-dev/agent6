@@ -8,6 +8,7 @@ WORKTREE names disk content for files, or the head of a diff or comparison.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import pathlib
@@ -317,9 +318,10 @@ def refs_payload(repo: pathlib.Path) -> dict[str, Any]:
 def _whole_number(raw: str, name: str, default: int) -> int:
     if raw == "":
         return default
-    if not (raw.isascii() and raw.isdigit()):
-        raise GitRequestError(f"{name} must be a whole number")
-    return int(raw)
+    if raw.isascii() and raw.isdigit():
+        with contextlib.suppress(ValueError):  # past `sys.get_int_max_str_digits()` digits
+            return int(raw)
+    raise GitRequestError(f"{name} must be a whole number")
 
 
 def graph_payload(

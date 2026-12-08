@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 from collections.abc import Generator, Iterator
 from http import client
@@ -162,6 +163,15 @@ def test_graph_takes_a_ref_list_and_pages(
     assert "no such ref" in _refused(port, "/api/git/graph?refs=refs/heads/nope")
     assert "no such ref" in _refused(port, "/api/git/graph?refs=main")  # short names are not refs
     assert "whole number" in _refused(port, "/api/git/graph?limit=ten")
+
+
+@pytest.mark.parametrize("name", ["limit", "skip"])
+def test_a_graph_number_too_long_to_convert_is_refused(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, name: str
+) -> None:
+    """A number past `int`'s digit limit escaped as a 500 carrying the conversion error."""
+    digits = "9" * (sys.get_int_max_str_digits() + 1)
+    assert _refused(port, f"/api/git/graph?{name}={digits}") == f"{name} must be a whole number"
 
 
 def test_graph_pages_keep_the_original_tips_when_refs_move(
