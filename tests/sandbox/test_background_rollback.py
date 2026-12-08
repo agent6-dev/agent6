@@ -117,8 +117,11 @@ def test_dispatcher_close_retains_capture_until_copy_succeeds(
 def _assert_dispatcher_close_retries(
     monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel, *, detached: bool
 ) -> None:
-    repo = pathlib.Path(__file__).resolve().parents[2]
-    with tempfile.TemporaryDirectory(dir=repo, prefix=".rollback-records-") as scratch:
+    # Partial isolation grants the host /tmp, so host records live outside it and the checkout.
+    base = pathlib.Path("/var/tmp").resolve()
+    if base.is_relative_to("/tmp"):
+        pytest.skip("requires storage outside partial isolation's shared /tmp")
+    with tempfile.TemporaryDirectory(dir=base, prefix="agent6-rollback-records-") as scratch:
         root = pathlib.Path(scratch)
         work = root / "work"
         work.mkdir()

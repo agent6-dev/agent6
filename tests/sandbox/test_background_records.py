@@ -129,11 +129,11 @@ def test_dispatcher_adoption_does_not_grant_host_records(
     monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
     """Confined commands can use the workspace but cannot read or overwrite adopted records."""
-    # Partial isolation grants the host /tmp, so host records must live outside it.
-    repo = pathlib.Path(__file__).resolve().parents[2]
-    if repo.is_relative_to("/tmp"):
+    # Partial isolation grants the host /tmp, so host records live outside it and the checkout.
+    base = pathlib.Path("/var/tmp").resolve()
+    if base.is_relative_to("/tmp"):
         pytest.skip("requires storage outside partial isolation's shared /tmp")
-    with tempfile.TemporaryDirectory(dir=repo, prefix=".capture-records-") as scratch:
+    with tempfile.TemporaryDirectory(dir=base, prefix="agent6-capture-records-") as scratch:
         tmp_path = pathlib.Path(scratch)
         work = tmp_path / "work"
         work.mkdir()

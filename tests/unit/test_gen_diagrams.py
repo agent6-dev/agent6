@@ -253,12 +253,13 @@ def test_architecture_page_is_not_stale() -> None:
 
 
 def test_tach_graph_uses_a_regular_output_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Generate diagrams when reopening /dev/stdout is unavailable."""
+    """Write tach's graph to a temp file outside the checkout; /dev/stdout fails under `full`."""
     gen = _load_generator()
     run = subprocess.run
 
     def regular_output(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert pathlib.Path(argv[-1]).is_relative_to(_ROOT)
+        output = pathlib.Path(argv[-1])
+        assert not output.is_relative_to("/dev") and not output.is_relative_to(_ROOT)
         return run(argv, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", regular_output)

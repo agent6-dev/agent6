@@ -45,7 +45,7 @@ def _nid(name: str) -> str:
 def _tach_graph() -> str:
     """Return tach's module graph as mermaid text."""
     # From this interpreter, never `uv run`: a uv spawn re-syncs, uninstalling a tested wheel.
-    with tempfile.TemporaryDirectory(dir=_ROOT) as directory:
+    with tempfile.TemporaryDirectory() as directory:
         output = pathlib.Path(directory) / "modules.mmd"
         subprocess.run(
             [sys.executable, "-m", "tach", "show", "--mermaid", "-o", str(output)],
