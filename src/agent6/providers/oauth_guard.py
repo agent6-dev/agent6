@@ -5,6 +5,9 @@
 The rules are `fetch`'s: https, every address the name resolves to public, the request sent to
 the address checked so no second lookup can move it, and no redirect followed. A server whose
 configured `url` is on this machine may name this machine too, over plain http.
+
+A sign-in dials directly and uses no proxy from the environment, also for a server whose
+`http_trust_env` is true: a proxy resolves names itself, beyond the address check.
 """
 
 from __future__ import annotations
@@ -53,7 +56,8 @@ def send(
     """Send one request that follows no redirect, and read its answer whole: a `Sender`.
 
     No proxy, `.netrc` or certificate file from the environment applies, as for a `url` MCP
-    server at its default `http_trust_env = false`.
+    server at its default `http_trust_env = false`. The answer is read as sent: a compressed
+    one would expand past the size cap before the cap saw it.
 
     Args:
         method: The HTTP method.
@@ -68,9 +72,10 @@ def send(
         The response with its body read.
 
     Raises:
-        ProviderError: The answer exceeded `CREDENTIAL_BODY_BYTES` or `timeout_s`.
+        ProviderError: The answer is compressed, or exceeded `CREDENTIAL_BODY_BYTES` or
+            `timeout_s`.
     """
-    sent = dict(headers)
+    sent = {**headers, "accept-encoding": "identity"}
     extensions: dict[str, Any] = {}
     target = url
     if address is not None:
@@ -87,14 +92,20 @@ def send(
         ) as client,
         client.stream(method, target, headers=sent, content=content, extensions=extensions) as resp,
     ):
+        encoding = resp.headers.get("content-encoding", "")
+        if encoding.lower() not in ("", "identity"):
+            shown = oauth_protocol.printable(encoding, 40)
+            raise provider_types.ProviderError(
+                f"{url} answered with content-encoding {shown!r}; only identity is read"
+            )
         body = bytearray()
-        for chunk in resp.iter_bytes():
+        for chunk in resp.iter_raw():
             body.extend(chunk)
             if len(body) > cap:
                 raise provider_types.ProviderError(f"{url} answered more than {cap} bytes")
             if time.monotonic() > deadline:
                 raise provider_types.ProviderError(f"{url} took more than {timeout_s:g} s")
-        # The body is decoded, so the wire's representation headers no longer describe it.
+        # The wire's framing headers do not describe a body rebuilt in memory.
         kept = [
             (k, v)
             for k, v in resp.headers.multi_items()

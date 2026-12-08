@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import gzip
 import json
 import threading
 import time
@@ -707,6 +708,20 @@ def test_send_ignores_the_environment_proxy(monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch.delenv(name, raising=False)
     resp = oauth_guard.send("GET", httpx2.URL(f"{fake.base}/x"), address=None, headers={})
     assert resp.json() == {"ok": True}
+    fake.httpd.shutdown()
+
+
+def test_send_refuses_a_compressed_answer_before_reading_it() -> None:
+    """A compressed body would expand past the size cap before the cap saw it, so none is read.
+
+    The request asks for `identity`; an answer in any other encoding is refused by name.
+    """
+    fake = _start()
+    packed = gzip.compress(json.dumps({"issuer": "x"}).encode())
+    fake.routes[("GET", "/x")] = (200, packed, {"content-encoding": "gzip"})
+    with pytest.raises(provider_types.ProviderError, match=r"/x answered .*'gzip'"):
+        oauth_guard.send("GET", httpx2.URL(f"{fake.base}/x"), address=None, headers={})
+    assert fake.seen[0].headers["accept-encoding"] == "identity"
     fake.httpd.shutdown()
 
 
