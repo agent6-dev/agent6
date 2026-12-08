@@ -124,8 +124,8 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     }
   };
   filesState.closePreview = close;
-  // Reopen and Load new file open the file again from the address, as a link does: nothing the
-  // page held comes back.
+  // Reopen and Load new file open the file again from the address, as a link does: the saved
+  // answers come back, and what the page held unsent does not.
   const again = (label, cls, text) => {
     const said = el('p', cls, text + ' '), button = el('button', 'mini', label);
     button.onclick = () => { close(); route(); };
@@ -133,6 +133,16 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
   };
   const ended = e => { close(); host.replaceChildren(again('Reopen', 'err gf-note', e.message)); };
   const changed = again('Load new file', 'files-preview-note', 'The file changed on disk.');
+  // Each load of a working-tree page fills its answer forms from its answers file; the answers
+  // poll names the file, and why the page shows none of it.
+  const saved = el('p', 'files-preview-note');
+  const showSaved = shown => {
+    if (!shown) { saved.remove(); return; }
+    saved.textContent = shown.reason === null
+      ? `This page shows the saved answers from ${shown.path}.`
+      : `This page does not show the saved answers in ${shown.path}: ${shown.reason}.`;
+    if (!saved.isConnected) note.after(saved);
+  };
   // A renewal the server did not answer, or answered with its own failure, is tried again at the
   // next beat; a refusal, or a lease run out since the last renewal, closes the preview.
   let renewed;
@@ -150,14 +160,17 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     }
     if (!closed) timer = setTimeout(renew, previewLeaseMs / 3);
   };
-  // A Send leaves the page as it is, so its proposal is asked for each second; never while a dialog
-  // is open, since a proposal taken then would have no dialog to show it.
+  // A Send leaves the page as it is, so its proposal is asked for each second, with the answers
+  // file the page shows; never while a dialog is open, since a proposal taken then would have no
+  // dialog to show it.
   const ask = async () => {
     if (closed) return;
     if (!document.querySelector('dialog[open]')) {
       try {
-        const {pending} = await postJSON('/api/files/preview/answers', {key});
-        if (pending && !closed) review('Save form answers?', pending);
+        const {pending, shown} = await postJSON('/api/files/preview/answers', {key});
+        if (closed) return;
+        showSaved(shown);
+        if (pending) review('Save form answers?', pending);
       } catch (e) {
         if (closed) return;
         if (e.status < 500) { ended(e); return; }

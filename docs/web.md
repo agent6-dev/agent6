@@ -226,10 +226,20 @@ Start a machine on the State machines page and watch the current state stream, a
 - after a submit, the page keeps what was typed and ticked, whether you then save or cancel
 - after Save, the message offers **Tell <session>** for each live session working in this checkout, the sessions that refuse Git page writes; the click sends that session an ordinary message, `Saved form answers from <page> to <answers file>.`, and with no such session the message offers nothing
 - one field value becomes a string; repeated names become lists in submission order
+- **Saved answers:** each time the frame loads a working-tree page, its answer forms show what `<page name>.answers.json` holds; neither file changes
+  - only a control with a `name`, not `disabled`, inside a `<form method="post">` with no `action` shows saved values
+  - a text field (an `input` with no `type`, or `text`, `search`, `url`, `tel`, `email`, `number`, `range`, `color`, `date`, `month`, `week`, `time` or `datetime-local`) and a `textarea` show the saved text; a name the file lacks keeps the page's default
+  - a checkbox is ticked only when the file holds its value (`on` when it has none), so a box whose name the file lacks shows unticked
+  - a radio button follows the file as a checkbox does when the file holds its name; a name the file lacks keeps the page's default
+  - a `select` selects each option whose value the file holds; a single select the file lacks keeps the page's default, and a `multiple` select the file lacks selects nothing
+  - fields that share a name take a saved list's items in page order, and boxes and options match by value; where the counts differ, the rest keep the page's default
+  - `hidden`, `password`, `file`, `submit`, `button`, `reset` and `image` inputs, and a control with a `form` attribute, keep the page's values
+  - the bar names the answers file the page shows; otherwise it says why the page shows none of it, for example a file that is not a JSON object of text and lists of text, a page that is not UTF-8, or a line of markup the fill cannot read
+- **Answer pages:** an answer page is one form, since a Send writes the file whole; a Send button can sit in every card, and a tick box per card can mark the card ready
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
 - the UI renews every 10 seconds; a failed renewal is tried again while those 30 seconds run, and the server's refusal closes the preview
 - when the file changes on disk, the preview says so and offers **Load new file**, which opens the file again; it never reloads by itself, since a reload loses what was typed in the page
-- a closed preview says why and offers **Reopen**, which opens the file again as a fresh preview; nothing typed in the page comes back
+- a closed preview says why and offers **Reopen**, which opens the file again as a fresh preview; what the answers file holds comes back, and text typed and never sent does not
 - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
 - the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
 - an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit
@@ -347,8 +357,9 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
     - a granted key serves files only from the page's folder and below
     - `POST /preview/<key>/<page>` accepts URL-encoded fields from the opened working-tree HTML frame, up to 1 MiB and 1024 fields, and answers `204 No Content`, so the frame keeps its page
     - this submission holds one proposal in memory and writes nothing
-    - signed-in `POST /api/files/preview/answers` takes `{key}` and returns `{pending}` once per proposal; the UI asks each second while a working-tree HTML preview is open and no dialog is
-    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file, plus `dropped`: the names the saved file holds and the submission lacks, and `sessions`: the live sessions working in this checkout
+    - signed-in `POST /api/files/preview/answers` takes `{key}` and returns `{pending, shown}`; the UI asks each second while a working-tree HTML preview is open and no dialog is
+    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file, plus `dropped`: the names the saved file holds and the submission lacks, and `sessions`: the live sessions working in this checkout; a proposal comes once
+    - `shown` is null when the page the frame last loaded has no answers file, else `{path, reason}`, where `reason` is null when the page shows the saved answers and otherwise says why it shows none
     - confirmation sends the displayed proposal to `/api/files/text`; a disk change refuses the save
     - markdown runs only its nonce-authorized owned script and escapes raw HTML
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list

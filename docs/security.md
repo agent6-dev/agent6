@@ -644,6 +644,10 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
   Only the signed-in UI can take the proposal for confirmation.
   The server derives the sibling `.answers.json` path from the opened page, not from a field.
   Save uses the Edit route with the confirmed digest.
+- When the frame loads that page, the server fills its answer forms from the answers file, read through the Edit route's reader with its refusals.
+  The fill escapes every value for its attribute or `textarea`, and adds no script; the frame's sandbox and policy stay as they are.
+  It never fills a `password` field, so a saved secret never returns in served HTML.
+  A page or file the fill cannot use is served unchanged, with a reason that quotes no value.
 - The UI accepts markdown messages only from the frame it created (`event.source`).
   The owned checkbox script proposes `{type: "preview-save", name, text}` from the rendered snapshot.
   The UI accepts only the displayed working-tree file's own name.

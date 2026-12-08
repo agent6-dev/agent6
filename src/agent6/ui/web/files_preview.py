@@ -16,7 +16,7 @@ from urllib import parse
 import pydantic
 
 from agent6 import errors, paths
-from agent6.ui.web import files_edit, git_model, markdown
+from agent6.ui.web import files_edit, form_fill, git_model, markdown
 from agent6.viewmodel import listing
 
 _BOUNDARY = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'"
@@ -63,12 +63,26 @@ class PreviewKeyBody(pydantic.BaseModel):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ShownAnswers:
+    """The answers file beside the page the frame last loaded.
+
+    Attributes:
+        path: The answers file.
+        reason: Why the page shows none of its answers; None when it shows them.
+    """
+
+    path: str
+    reason: str | None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Preview:
     """One file's revision, read permission and UI-owned lease.
 
     Attributes:
-        digest: The SHA-256 of the file bytes the frame shows: the bytes last served as the
-            HTML document, or the source of the markdown snapshot.
+        digest: The SHA-256 of the file bytes the frame shows: the page's bytes last served as
+            the HTML document, before any fill, or the source of the markdown snapshot.
+        shown: The answers file beside the working-tree page the frame last loaded.
     """
 
     rev: str
@@ -80,6 +94,7 @@ class Preview:
     remote_allowed: bool = False
     scripts_allowed: bool = False
     pending: str | None = None
+    shown: ShownAnswers | None = None
 
     def accepts_form(self, path: str) -> bool:
         """Return whether this is the opened working-tree HTML document."""
@@ -310,10 +325,11 @@ class Store:
             if expected != destination:
                 raise PreviewError("this resource type is not allowed", 403)
         blob = git_model.blob_payload(self.repo, page.rev, path, ignored=page.ignored)
-        self._shown(key, path, destination, blob.data)
         document = destination == "iframe"
         scripts = document and page.scripts_allowed
         forms = document and page.accepts_form(path)
+        data, shown = self._filled(page, blob.data) if forms else (blob.data, None)
+        self._shown(key, path, destination, blob.data, shown)
         sandbox = (
             "sandbox" + (" allow-forms" if forms else "") + (" allow-scripts" if scripts else "")
         )
@@ -325,15 +341,45 @@ class Store:
             f"style-src 'unsafe-inline' {allowed}; img-src {allowed}; font-src {allowed}; "
             f"media-src {allowed}; frame-src 'none'; worker-src 'none'; connect-src {connections}"
         )
-        return Response(blob.data, content_type, policy)
+        return Response(data, content_type, policy)
 
-    def _shown(self, key: str, path: str, destination: str, data: bytes) -> None:
-        """Record the bytes an open preview's frame shows once it loads the opened file."""
+    def _filled(self, page: Preview, data: bytes) -> tuple[bytes, ShownAnswers | None]:
+        """Fill the working-tree page's answer forms from its answers file, read at this moment.
+
+        Args:
+            page: The open preview.
+            data: The page's bytes.
+
+        Returns:
+            The bytes to serve, and the answers file with the reason the page shows none of it;
+            None when the page has no answers file.
+        """
+        path = _answers_path(page.path)
+        try:
+            saved = files_edit.read(self.repo, path)["text"]
+        except files_edit.FileEditError as exc:
+            return data, ShownAnswers(path, str(exc))
+        if saved is None:
+            return data, None
+        try:
+            filled = form_fill.fill(data.decode("utf-8"), saved, scripting=page.scripts_allowed)
+        except UnicodeDecodeError:
+            return data, ShownAnswers(path, "the page is not UTF-8")
+        except form_fill.FillError as exc:
+            return data, ShownAnswers(path, str(exc))
+        if not filled.controls:
+            return data, ShownAnswers(path, "no field on the page takes them")
+        return filled.text.encode("utf-8"), ShownAnswers(path, None)
+
+    def _shown(
+        self, key: str, path: str, destination: str, data: bytes, shown: ShownAnswers | None
+    ) -> None:
+        """Record the page bytes and answers file an open preview's frame shows once it loads."""
         with self._lock:
             page = self._pages.get(key)
             if page is not None and destination == "iframe" and path == page.path:
                 digest = hashlib.sha256(data).hexdigest()
-                self._pages[key] = dataclasses.replace(page, digest=digest)
+                self._pages[key] = dataclasses.replace(page, digest=digest, shown=shown)
 
     def submit(self, route: str, data: bytes) -> None:
         """Keep one pending form without reading or writing the answers file.
@@ -375,16 +421,20 @@ class Store:
                 `sessions`, or null.
             dropped: The field names the saved answers file holds and this submission lacks.
             sessions: The live sessions working in this checkout, which a Save can tell.
+            shown: Null when the page the frame last loaded has no answers file, else the
+                file's `path` and the `reason` the page shows none of its answers, null when it
+                shows them.
 
         Returns:
-            The proposal, or a null `pending` when no form was submitted.
+            `pending`, null when no form was submitted, and `shown`.
         """
         with self._lock:
             page = self._get(key)
+            shown = dataclasses.asdict(page.shown) if page.shown is not None else None
             if page.pending is None:
-                return {"pending": None}
+                return {"pending": None, "shown": shown}
             self._pages[key] = dataclasses.replace(page, pending=None)
-        path = pathlib.PurePosixPath(page.path).with_suffix(".answers.json").as_posix()
+        path = _answers_path(page.path)
         saved = files_edit.read(self.repo, path)
         dropped = _dropped(saved["text"], json.loads(page.pending))
         return {
@@ -394,8 +444,14 @@ class Store:
                 "digest": saved["digest"],
                 "dropped": dropped,
                 "sessions": list(listing.live_sessions_in_checkout(paths.state_dir(self.repo))),
-            }
+            },
+            "shown": shown,
         }
+
+
+def _answers_path(page: str) -> str:
+    """Return the answers file beside a page: `<page name>.answers.json`."""
+    return pathlib.PurePosixPath(page).with_suffix(".answers.json").as_posix()
 
 
 def _dropped(saved: str | None, answers: dict[str, Any]) -> list[str]:
