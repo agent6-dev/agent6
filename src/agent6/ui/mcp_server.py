@@ -26,6 +26,7 @@ from typing import IO, Any
 import pydantic
 
 from agent6 import __version__, json_input, paths
+from agent6.app import confine
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -202,7 +203,10 @@ class MCPServer:
         self._stdout = stdout
         # The same prepared command session a run has: one jail for the whole serving session,
         # under the configured isolation.
-        isolation = detect.resolve_isolation(config.sandbox.isolation, detect.probed_environment())
+        env = detect.probed_environment()
+        isolation = detect.resolve_isolation(config.sandbox.isolation, env)
+        # A run's start warnings go to stderr: stdout carries the protocol alone.
+        confine.warn_sandbox_gaps(isolation, env, config, root=self._root)
         access = session_runtime.prepare_local_execution(config, self._root, isolation, name="mcp")
         try:
             self._dispatcher = dispatch.ToolDispatcher(

@@ -9,6 +9,7 @@ loading and the stdio reader loop.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -190,3 +191,46 @@ def test_mcp_run_verify_resolves_through_real_dispatcher(tmp_path: pathlib.Path)
     # The bug surfaced as isError + "Unknown tool: run_verify_command"; assert neither.
     assert not result.get("isError"), result
     assert result["structuredContent"]["returncode"] == 0
+
+
+def test_mcp_serve_prints_the_start_warnings_on_stderr_only(tmp_path: pathlib.Path) -> None:
+    """`mcp serve` held a home-directory grant for its commands with none of a run's warnings."""
+    home = tmp_path / "home"
+    home.mkdir()
+    cfg_path = tmp_path / "agent6.toml"
+    cfg_path.write_text(f'[sandbox]\nextra_read_paths = ["{home}"]\n', encoding="utf-8")
+    messages: list[dict[str, object]] = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        },
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    ]
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from agent6.ui.cli import entry; raise SystemExit(entry.main())",
+            "mcp",
+            "serve",
+            "--config",
+            str(cfg_path),
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "HOME": str(home)},
+        input=b"".join(json.dumps(m).encode("utf-8") + b"\n" for m in messages),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    err = done.stderr.decode("utf-8")
+    assert f"[agent6] WARNING: sandbox.extra_read_paths grants {str(home)!r}, your home" in err
+    replies = [json.loads(line) for line in done.stdout.splitlines()]
+    assert [(r["jsonrpc"], r["id"]) for r in replies] == [("2.0", 1), ("2.0", 2)]
