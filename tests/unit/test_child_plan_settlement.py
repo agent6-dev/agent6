@@ -324,3 +324,19 @@ def test_a_settled_childs_plan_reading_keeps_the_time_it_was_read(tmp_path: path
     assert settled is not None
     assert [plan.observed_ns for _, plan in settled.plan_readings] == [5_000_000_000]
     assert [plan.observed_ns for _, plan in running.plan_readings] == [5_000_000_000]
+
+
+def test_a_settled_childs_older_plan_reading_leaves_the_parents_newer_one(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Settling a child replaced the parent's newer reading with the child's older one."""
+    plan = budget.PlanUsage.single
+    child = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    child.record_plan_preflight("p", plan(40, 300, 0, observed_ns=1_000_000_000))
+    budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
+    parent = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    parent.record_plan_preflight("p", plan(70, 300, 0, observed_ns=2_000_000_000))
+    parent.settle_child("child", children.child_usage(tmp_path))
+    account = budget_events.budget_update(parent).account
+    assert account is not None
+    assert (account.used_percent, account.observed_ns) == (70, 2_000_000_000)

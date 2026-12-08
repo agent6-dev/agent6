@@ -767,7 +767,9 @@ class BudgetTracker:
         reset time later by more than `RESET_SLACK_S` is a new window, whose reading counts
         whole. A reading out of order (another reviewer read the account first) counts nothing:
         a lower percent on the same window, or any reading from a window already left.
-        The USD cap counts credit declines in observation order. The lock is held.
+        The USD cap counts credit declines in observation order. The provider's latest reading
+        is the one agent6 received last: a settled child's older reading does not replace it.
+        The lock is held.
 
         Args:
             route: The provider entry the reading came from.
@@ -795,8 +797,10 @@ class BudgetTracker:
             if plan.account_id:
                 account = "account:" + hashlib.sha256(plan.account_id.encode()).hexdigest()
             self._credits.observe((credit_usage.Reading(account, plan.observed_ns, balance),))
-        self._plans.pop(route, None)
-        self._plans[route] = plan
+        held = self._plans.get(route)
+        if held is None or plan.observed_ns >= held.observed_ns:
+            self._plans.pop(route, None)
+            self._plans[route] = plan
 
     def _check_ceilings(self, provider: str, plan_usage: PlanUsage | None = None) -> None:
         """Check the combined USD and plan-point ledgers with the lock held."""
