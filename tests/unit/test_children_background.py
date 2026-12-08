@@ -509,7 +509,7 @@ def test_a_long_task_is_cut_with_the_cut_marked(tmp_path: pathlib.Path) -> None:
     (line,) = child_work.roster(dispatcher)
     assert line.task == "x" * 79 + "…"
     (dispatched,) = [e for e in events if isinstance(e, journal.ParallelDispatched)]
-    assert dispatched.tasks == ["x" * 199 + "…"]
+    assert dispatched.tasks == ("x" * 199 + "…",)
     curator = mock.MagicMock()
     parallel_merge.add_parallel_node(curator, task, None, log=_noop)
     assert curator.add_subtask.call_args.args[0].draft.title == "x" * 199 + "…"

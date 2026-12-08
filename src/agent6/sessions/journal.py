@@ -282,10 +282,10 @@ class CheckpointLeftOut(Event):
 
     TYPE: ClassVar[str] = "checkpoint.left_out"
     turn: int = pydantic.Field(description="The execution's turn number.")
-    ignored: Sequence[Any] = pydantic.Field(
+    ignored: tuple[str, ...] = pydantic.Field(
         description="Ignored edits left outside the checkpoint.",
     )
-    untracked: Sequence[Any] = pydantic.Field(
+    untracked: tuple[str, ...] = pydantic.Field(
         description="Untracked edits left outside the checkpoint.",
     )
 
@@ -304,7 +304,7 @@ class CompactDeduped(Event):
 
     TYPE: ClassVar[str] = "compact.deduped"
     count: int = pydantic.Field(description="Number of affected entries or notices.")
-    calls: Sequence[Any] = pydantic.Field(description="The affected tool call identities.")
+    calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
 
 
 class CompactDropped(Event):
@@ -312,7 +312,7 @@ class CompactDropped(Event):
 
     TYPE: ClassVar[str] = "compact.dropped"
     count: int = pydantic.Field(description="Number of affected entries or notices.")
-    calls: Sequence[Any] = pydantic.Field(description="The affected tool call identities.")
+    calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
 
 
 class CompactGistCall(Event):
@@ -330,8 +330,10 @@ class CompactGistDone(Event):
     demoted: int = pydantic.Field(
         description="Number of summaries replaced by smaller placeholders.",
     )
-    paths: Sequence[Any] = pydantic.Field(description="Affected repository-relative paths.")
-    demoted_paths: Sequence[Any] = pydantic.Field(description="Paths whose summaries were demoted.")
+    paths: tuple[str, ...] = pydantic.Field(description="Affected repository-relative paths.")
+    demoted_paths: tuple[str, ...] = pydantic.Field(
+        description="Paths whose summaries were demoted."
+    )
 
 
 class CompactGistFailed(Event):
@@ -509,7 +511,7 @@ class EnvironmentStarting(Event):
 
     TYPE: ClassVar[str] = "environment.starting"
     execution_id: str | None = pydantic.Field(default=None, description="Execution identifier.")
-    command: Sequence[Any] = pydantic.Field(description="The start command's argv.")
+    command: tuple[str, ...] = pydantic.Field(description="The start command's argv.")
 
 
 class ExecutionEnvironment(Event):
@@ -550,7 +552,7 @@ class FinishRefusedChildren(Event):
 
     TYPE: ClassVar[str] = "finish.refused.children"
     turn: int = pydantic.Field(description="The execution's turn number.")
-    children: Sequence[Any] = pydantic.Field(
+    children: tuple[str, ...] = pydantic.Field(
         description="The session ids of the children whose task was pending.",
     )
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
@@ -561,7 +563,7 @@ class FinishRefusedContract(Event):
 
     TYPE: ClassVar[str] = "finish.refused.contract"
     turn: int = pydantic.Field(description="The execution's turn number.")
-    problems: Sequence[Any] = pydantic.Field(
+    problems: tuple[str, ...] = pydantic.Field(
         description="Violations of the machine's finish contract.",
     )
 
@@ -729,7 +731,7 @@ class MetricEnd(Event):
     """The metric command finished."""
 
     TYPE: ClassVar[str] = "metric.end"
-    command: Sequence[Any] = pydantic.Field(description="Command argv.")
+    command: tuple[str, ...] = pydantic.Field(description="Command argv.")
     exit_code: int | None = pydantic.Field(
         default=None,
         description="Command exit code; null if no exit was observed.",
@@ -772,7 +774,7 @@ class MetricStart(Event):
     """The metric command started."""
 
     TYPE: ClassVar[str] = "metric.start"
-    command: Sequence[Any] = pydantic.Field(description="Command argv.")
+    command: tuple[str, ...] = pydantic.Field(description="Command argv.")
 
 
 class ModelAttempt(Event):
@@ -1184,7 +1186,7 @@ class ParallelDispatched(Event):
     TYPE: ClassVar[str] = "parallel.dispatched"
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     children: int = pydantic.Field(description="Number of children in the group.")
-    tasks: Sequence[Any] = pydantic.Field(
+    tasks: tuple[str, ...] = pydantic.Field(
         description=(
             "Task previews (up to 200 characters each, `…` marking a cut): one per work group or"
             " reviewer."
@@ -1291,7 +1293,7 @@ class PinRestored(Event):
     """A resumed or forked execution restored pinned instructions."""
 
     TYPE: ClassVar[str] = "pin.restored"
-    pins: Sequence[Any] = pydantic.Field(description="The full list of pinned instructions.")
+    pins: tuple[str, ...] = pydantic.Field(description="The full list of pinned instructions.")
     count: int = pydantic.Field(description="Total pinned instructions.")
 
 
@@ -1397,7 +1399,7 @@ class QuestionAnswer(Event):
 
     TYPE: ClassVar[str] = "question.answer"
     id: str = pydantic.Field(description="Question prompt identifier.")
-    answers: Sequence[Any] = pydantic.Field(
+    answers: tuple[str, ...] = pydantic.Field(
         description="Answers aligned with the requested questions.",
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
@@ -1410,7 +1412,7 @@ class QuestionDelivered(Event):
     """Queued answers were delivered to the model."""
 
     TYPE: ClassVar[str] = "question.delivered"
-    ids: Sequence[Any] = pydantic.Field(description="Identifiers of the delivered questions.")
+    ids: tuple[str, ...] = pydantic.Field(description="Identifiers of the delivered questions.")
 
 
 class QuestionPrompt(Event):
@@ -1608,7 +1610,7 @@ class SessionResumeInterrupted(Event):
 
     TYPE: ClassVar[str] = "session.resume.interrupted"
     turn: int = pydantic.Field(description="The execution's turn number.")
-    tools: Sequence[Any] = pydantic.Field(
+    tools: tuple[str, ...] = pydantic.Field(
         description="Interrupted tool calls that will not be rerun.",
     )
 
@@ -1971,7 +1973,7 @@ class ToolResult(Event):
         default=None,
         description="The background job the command continues as, when handed back.",
     )
-    paths: Sequence[Any] | None = pydantic.Field(
+    paths: tuple[str, ...] | None = pydantic.Field(
         default=None,
         description="Affected repository-relative paths.",
     )
@@ -2084,7 +2086,7 @@ class VerifyInferred(Event):
     """The verify command was inferred, restored, adopted or disabled."""
 
     TYPE: ClassVar[str] = "verify.inferred"
-    command: Sequence[Any] = pydantic.Field(
+    command: tuple[str, ...] = pydantic.Field(
         description="Resolved verify argv; empty when no command is adopted.",
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
@@ -2106,7 +2108,7 @@ class VerifyScoped(Event):
     """Verification was narrowed to tests near the changed files."""
 
     TYPE: ClassVar[str] = "verify.scoped"
-    paths: Sequence[Any] = pydantic.Field(description="Affected repository-relative paths.")
+    paths: tuple[str, ...] = pydantic.Field(description="Affected repository-relative paths.")
     turn: int = pydantic.Field(description="The execution's turn number.")
 
 
@@ -2135,11 +2137,11 @@ class VerifyStart(Event):
         default=None,
         description="Content identifier observed before verification.",
     )
-    command: Sequence[Any] = pydantic.Field(description="Command argv.")
+    command: tuple[str, ...] = pydantic.Field(description="Command argv.")
     scoped: bool = pydantic.Field(
         description="Whether verification ran only the selected nearby tests.",
     )
-    selected_paths: Sequence[Any] = pydantic.Field(
+    selected_paths: tuple[str, ...] = pydantic.Field(
         description="Paths selected for scoped verification.",
     )
     timeout_s: float = pydantic.Field(description="Verification wall-clock limit in seconds.")
@@ -2149,8 +2151,8 @@ class VerifySwapped(Event):
     """Resume replaced the saved verify command."""
 
     TYPE: ClassVar[str] = "verify.swapped"
-    was: Sequence[Any] = pydantic.Field(description="Saved verification argv.")
-    now: Sequence[Any] = pydantic.Field(description="Replacement verification argv.")
+    was: tuple[str, ...] = pydantic.Field(description="Saved verification argv.")
+    now: tuple[str, ...] = pydantic.Field(description="Replacement verification argv.")
 
 
 class VerifyTestOnlyGreen(Event):
@@ -2158,7 +2160,7 @@ class VerifyTestOnlyGreen(Event):
 
     TYPE: ClassVar[str] = "verify.test_only_green"
     turn: int = pydantic.Field(description="The execution's turn number.")
-    paths: Sequence[Any] = pydantic.Field(description="Affected repository-relative paths.")
+    paths: tuple[str, ...] = pydantic.Field(description="Affected repository-relative paths.")
 
 
 class WorktreeSetup(Event):

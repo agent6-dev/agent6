@@ -72,7 +72,7 @@ def test_an_end_is_held_while_a_childs_work_has_not_merged() -> None:
         "- run-p2-l1: stopping",
     ]
     assert isinstance(refusal.event, journal.FinishRefusedChildren)
-    assert refusal.event.children == ["run-p1-l1", "run-p2-l1"]
+    assert refusal.event.children == ("run-p1-l1", "run-p2-l1")
 
 
 def test_the_panels_rejection_revokes_the_finish_without_a_text() -> None:

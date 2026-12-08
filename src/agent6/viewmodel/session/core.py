@@ -204,7 +204,7 @@ def held_environment(
     if isinstance(row, journal.EnvironmentStarting):
         return state_types.EnvironmentView(
             execution_id=row.execution_id,
-            starting=tuple(str(c) for c in row.command),
+            starting=row.command,
             outcome=outcome,
         )
     return state_types.EnvironmentView(

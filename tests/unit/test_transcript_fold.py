@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import pathlib
 from typing import Any
 
+from agent6.sessions import event_log, journal
 from agent6.viewmodel import transcript, transcript_text
 from agent6.viewmodel.session import status as session_status
 
@@ -1197,6 +1199,19 @@ def test_parallel_dispatched_counts_children_when_the_event_carries_them() -> No
         [{"type": "parallel.dispatched", "group": "p1", "children": 3, "tasks": ["a", "b"]}]
     )
     assert "dispatched 3 children for 2 tasks (group p1)" in item.body
+
+
+def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
+    """The console's marker lists the tasks of a dispatch the sink hands its listeners.
+
+    A listener gets the record's Python dump, where `tasks` is a tuple, and the marker named none.
+    """
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    rows: list[dict[str, Any]] = []
+    sink.subscribe(rows.append)
+    sink.emit(journal.ParallelDispatched(group="p1", children=2, tasks=["fix it", "add tests"]))
+    (item,) = transcript.fold_transcript(rows)
+    assert item.body.splitlines()[1:] == ["• fix it", "• add tests"]
 
 
 def test_parallel_returned_renders_a_failed_children_reason() -> None:

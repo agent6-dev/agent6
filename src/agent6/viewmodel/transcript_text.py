@@ -142,7 +142,7 @@ def parallel_dispatched_body(event: dict[str, Any]) -> str:
         names the tasks alone.
     """
     tasks_raw = event.get("tasks")
-    tasks = [str(t).strip() for t in tasks_raw] if isinstance(tasks_raw, list) else []
+    tasks = [str(t).strip() for t in tasks_raw] if isinstance(tasks_raw, (list, tuple)) else []
     n = len(tasks)
     if event.get("source") == "panel":
         head = f"dispatched {n} reviewer{'' if n == 1 else 's'} ({parallel_group_label(event)})"
