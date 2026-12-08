@@ -174,9 +174,19 @@ The ten questions the budget line does not answer are the `docs-*` tasks in [`ru
 | --- | ---: | ---: | ---: | ---: |
 | `control` | 36 | 30 | 10 | 50,680 |
 | `no-docs` | 36 | 8 | 2 | 3,792 |
+| `paged` | 36 | 36 | 12 | 52,379 |
 
 - Without the tool, 23 of the 28 wrong answers declined to give a value.
 - `no-docs` answered `budget.max_usd` and `budget.max_tokens_fallback` 3 of 3: every worker's budget line shows both caps.
 - `control` missed `compaction.keep_recent_chars` and `review.min_remaining_budget_fraction` 3 of 3, answering 0.1 for the latter's 0.25.
   The model saw the first 57,608 characters of `CONFIG.md` and 58,174 of `USAGE.md`, and both settings appear only later.
-  `agent6_docs` cuts a doc at 60,000 characters, and the 60,000-byte tool-result cap cuts its JSON reply again.
+  When `control` ran, `agent6_docs` cut a doc at 60,000 characters, and the 60,000-byte tool-result cap cut its JSON reply again.
+- `paged` is the `control` build with `agent6_docs` paged: at most 32,000 bytes per call, from `start_line` for up to `limit` lines, with `read_on` giving the next call's arguments.
+  It ran 11 days after `control`.
+- `paged` answered `compaction.keep_recent_chars` and `review.min_remaining_budget_fraction` 3 of 3.
+  All six asks read `CONFIG.md` past its first page (lines 1 to 362) to reach lines 581 and 524.
+- `paged` made a median of 4 `agent6_docs` calls per ask, against 3.5 for `control`.
+  28 of its 36 asks read past a first page, in 46 calls.
+  16 of those calls used `read_on`'s arguments as given; the other 30 chose their own start line or `limit`.
+- No question lost a right answer.
+  The root opt-in variable took a median of 84,236 input tokens against 17,243: it is on the second page of `SECURITY.md`, and `control` found it with one call.
