@@ -137,20 +137,24 @@ def test_parent_resumes_then_steers_its_ended_child(
     child_calls: list[dict[str, Any]] = []
     parent_calls: list[dict[str, Any]] = []
     resumed = False
-    turns = 0
 
     def parent_reply(body: dict[str, Any]) -> launch_env.Reply:
-        nonlocal turns
         parent_calls.append(body)
         ids = cli._started(body)
         sid = selected if resumed else ids[0] if ids else ""
         if resumed:
-            turns += 1
-            if turns == 1:
+            if len(parent_calls) == 1:
                 return "steer_child", {"id": sid, "text": "REVISIT the saved work"}
-            if turns == 2:
+            last = json.loads(
+                cli._text(next(m for m in reversed(body["messages"]) if m["role"] == "tool"))
+            )
+            if (
+                len(parent_calls) == 2
+                or last.get("running")
+                or last.get("state") == "ended, task pending"
+            ):
                 return "read_background", {"id": sid, "wait_s": 30}
-            if turns == 3 and control == "agent6" and ending != "merged":
+            if control == "agent6" and last.get("mergeable"):
                 assert not (repo / "second").exists()
                 return "merge_child", {"id": sid}
             return launch_env.FINISH
