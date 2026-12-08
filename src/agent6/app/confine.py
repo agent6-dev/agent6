@@ -18,6 +18,7 @@ from agent6.app import role_providers, worktree_setup
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.machine import installed
 from agent6.models import registry
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import policy as tools_policy
@@ -330,21 +331,24 @@ def home_grant_warnings(cfg: config_model.Config) -> tuple[str, ...]:
 
 
 def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
-    """Return the refusal when the workspace and a private dir overlap either way, else None.
+    """Return the refusal when the workspace and a private dir overlap, or it holds a store.
 
     A workspace inside a private dir cannot read its own files; a private dir inside the
     workspace has its transcripts and keys readable by jailed commands and staged into commits.
+    An install store inside it is writable by jailed commands at every level, since Landlock
+    cannot make a folder inside a writable tree read-only.
 
     Args:
         root: The workspace.
 
     Returns:
-        The refusal, or None when no private dir overlaps the workspace.
+        The refusal, or None when no private dir overlaps the workspace and it holds no store.
     """
     resolved = root.resolve()
-    for private in paths.private_dirs():
-        p = private.resolve()
-        if resolved == p or resolved.is_relative_to(p):
+    private = paths.private_dirs()
+    for folder in (*private, paths.data_dir() / "skills", installed.root()):
+        p = folder.resolve()
+        if folder in private and (resolved == p or resolved.is_relative_to(p)):
             return (
                 f"the workspace {str(resolved)!r} is inside agent6's own private"
                 f" directory {str(p)!r}, which is hidden from every tool: the run"
@@ -352,6 +356,13 @@ def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
                 " outside it."
             )
         if p.is_relative_to(resolved):
+            if folder not in private:
+                return (
+                    f"agent6's installed {folder.name} folder {str(p)!r} is inside the"
+                    f" workspace {str(resolved)!r}: jailed commands could rewrite what a"
+                    " later run or machine runs. Keep agent6's data folder outside the"
+                    " workspace."
+                )
             return (
                 f"agent6's private directory {str(p)!r} is inside the workspace"
                 f" {str(resolved)!r}: its transcripts and keys would be readable"

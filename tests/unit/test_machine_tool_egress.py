@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import errors, kinds, paths
 from agent6.app.machine import bundle as machine_bundle
 from agent6.app.machine import host_preflight, run, state_configs
 from agent6.config import model as config_model
@@ -24,6 +24,7 @@ from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
 from agent6.sessions import layout
 from agent6.tools import policy as tools_policy
+from tests import child_env
 
 # A two-tool machine: the first tool opts into the network, the second does not.
 NET_MACHINE = """
@@ -624,6 +625,56 @@ def test_a_bundle_in_the_instances_data_folder_is_refused(
     assert (
         f"{machine.parent / 'scripts'} (the machine's scripts folder) overlaps {data},"
     ) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("isolation", ["partial", _FULL])
+def test_a_workspace_holding_the_install_stores_is_refused_at_start(
+    scratch: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """A tool state rewrote an installed skill and machine: the data folder was in the checkout."""
+    from agent6.ui.cli import entry
+
+    machine = _bundle_at(scratch / "bundle")
+    repo = scratch / "repo"
+    skill = repo / "xdg-data" / "agent6" / "skills" / "sk"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: sk\ndescription: d\n---\nb\n", encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(repo / "xdg-data"))
+    config = _write(scratch, f'[sandbox]\nisolation = "{isolation}"\n', "operator.toml")
+    monkeypatch.chdir(repo)
+    assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
+    assert (
+        f"agent6's installed skills folder {str(skill.parent)!r} is inside the workspace"
+        f" {str(repo)!r}:"
+    ) in capsys.readouterr().err
+
+
+def test_a_packed_workspace_holds_no_install_store(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pack's `.agent6/skills` is a copy: the pack rule refuses the start until unpack."""
+    from agent6.app import confine
+    from agent6.ui.cli import entry
+
+    machine = _bundle_at(scratch / "bundle")
+    skill = paths.data_dir() / "skills" / "sk"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: sk\ndescription: d\n---\nb\n", encoding="utf-8")
+    repo = scratch / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    assert entry.main(["pack"]) == 0
+    assert (repo / ".agent6" / "skills" / "sk" / "SKILL.md").is_file()
+    assert confine.check_workspace_outside_private_dirs(repo) is None
+    config = _write(scratch, '[sandbox]\nisolation = "partial"\n', "operator.toml")
+    run = ["--config", str(config), "machine", "run", str(machine)]
+    with pytest.raises(errors.PackError, match="a pack is present"):
+        entry.main(run)
+    assert entry.main(["unpack", "--yes"]) == 0
+    assert entry.main(run) == 0, capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("isolation", "refused"), [("partial", True), ("full", False)])
