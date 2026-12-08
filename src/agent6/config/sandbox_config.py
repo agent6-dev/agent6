@@ -375,6 +375,41 @@ class SandboxConfig(pydantic.BaseModel):
         return self
 
 
+def _grant_refusal(key: str, group: tuple[str, ...]) -> str:
+    """Return why an MCP server's path grant is refused, or "".
+
+    Args:
+        key: The list's key, as the refusal names it.
+        group: The paths.
+
+    Returns:
+        The first refusal: a user that does not exist, a relative path, or a path inside an
+        agent6-private dir.
+    """
+    for raw in group:
+        try:
+            validation.refuse_unknown_user(key, raw)
+        except ValueError as exc:
+            return str(exc)
+        if not pathlib.Path(raw).expanduser().is_absolute():
+            return (
+                f"sandbox paths must be absolute (or start with ~): {raw!r}."
+                " A relative one would be resolved against whatever"
+                " directory agent6 happened to start in."
+            )
+    for raw in group:
+        # Resolved on both sides: a symlink named here still mounts its target.
+        resolved = pathlib.Path(raw).expanduser().resolve()
+        for private in paths.private_dirs():
+            if resolved.is_relative_to(private.resolve()):
+                return (
+                    f"sandbox path {raw!r} is inside the agent6-private dir"
+                    f" {str(private)!r} (secrets/state); it never enters a"
+                    " jail. Grant a different directory."
+                )
+    return ""
+
+
 class MCPSandbox(pydantic.BaseModel):
     """The extra grants one spawned MCP server gets beyond a jailed command's sandbox.
 
@@ -429,46 +464,33 @@ class MCPSandbox(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: A path is relative, names a user that does not exist or resolves inside
-                an agent6-private dir, or `unconfined` is set with paths or a network.
+            pydantic.ValidationError: A path is relative, names a user that does not exist or
+                resolves inside an agent6-private dir, refused at its list; or `unconfined` is
+                set with paths or a network, refused at `unconfined`, at each path list, and at
+                `network` when it is `host`.
         """
+        groups = (
+            ("extra_read_paths", self.extra_read_paths),
+            ("extra_write_paths", self.extra_write_paths),
+        )
         if not self.unconfined:
-            for key, group in (
-                ("extra_read_paths", self.extra_read_paths),
-                ("extra_write_paths", self.extra_write_paths),
-            ):
-                for raw in group:
-                    validation.refuse_unknown_user(key, raw)
-                    if not pathlib.Path(raw).expanduser().is_absolute():
-                        raise ValueError(
-                            f"sandbox paths must be absolute (or start with ~): {raw!r}."
-                            " A relative one would be resolved against whatever"
-                            " directory agent6 happened to start in."
-                        )
-            for raw in (*self.extra_read_paths, *self.extra_write_paths):
-                # Resolved on both sides: a symlink named here still mounts its target.
-                resolved = pathlib.Path(raw).expanduser().resolve()
-                for private in paths.private_dirs():
-                    if resolved.is_relative_to(private.resolve()):
-                        raise ValueError(
-                            f"sandbox path {raw!r} is inside the agent6-private dir"
-                            f" {str(private)!r} (secrets/state); it never enters a"
-                            " jail. Grant a different directory."
-                        )
+            refusals = [
+                ((key,), group, why) for key, group in groups if (why := _grant_refusal(key, group))
+            ]
+            validation.refuse_at_keys(type(self).__name__, refusals)
             return self
-        stated = [
-            name
-            for name, value in (
-                ("extra_read_paths", self.extra_read_paths),
-                ("extra_write_paths", self.extra_write_paths),
-                ("network", self.network != "auto"),
-            )
-            if value
-        ]
+        stated = [key for key, group in groups if group]
+        if self.network != "auto":
+            stated.append("network")
         if stated:
-            raise ValueError(
+            # A `none` or `session` network stays: `auto` may fall back to the host network.
+            dropped = [key for key in stated if key != "network" or self.network == "host"]
+            validation.refuse_at(
+                self,
                 f"unconfined = true means no sandbox at all, so {', '.join(stated)}"
-                " cannot also apply. Drop unconfined, or drop the rest."
+                " cannot also apply. Drop unconfined, or drop the rest.",
+                "unconfined",
+                *dropped,
             )
         return self
 

@@ -1215,6 +1215,9 @@ def test_fix_drops_the_refused_key_of_a_table_and_keeps_its_siblings(
     assert _global_toml(iso) == kept
 
 
+_MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
+
+
 @pytest.mark.parametrize(
     ("before", "at", "kept"),
     [
@@ -1222,6 +1225,33 @@ def test_fix_drops_the_refused_key_of_a_table_and_keeps_its_siblings(
             '[sandbox]\nrun_commands = "allow"\nextra_read_paths = ["{iso}/g/agent6"]\n',
             ("sandbox.extra_read_paths",),
             {"sandbox": {"run_commands": "allow"}},
+        ),
+        (
+            _MCP + '[mcp.servers.s.sandbox]\nunconfined = true\nnetwork = "none"\n',
+            ("mcp.servers.s.sandbox.unconfined",),
+            {
+                "mcp": {
+                    "servers": {
+                        "s": {"command": ["x"], "enabled": False, "sandbox": {"network": "none"}}
+                    }
+                }
+            },
+        ),
+        (
+            _MCP + '[mcp.servers.s.sandbox]\nunconfined = true\nnetwork = "host"\n',
+            ("mcp.servers.s.sandbox.unconfined", "mcp.servers.s.sandbox.network"),
+            {"mcp": {"servers": {"s": {"command": ["x"], "enabled": False}}}},
+        ),
+        (
+            _MCP + '[mcp.servers.s.sandbox]\nextra_read_paths = ["rel"]\nnetwork = "none"\n',
+            ("mcp.servers.s.sandbox.extra_read_paths",),
+            {
+                "mcp": {
+                    "servers": {
+                        "s": {"command": ["x"], "enabled": False, "sandbox": {"network": "none"}}
+                    }
+                }
+            },
         ),
     ],
 )

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import pathlib
 from collections.abc import Iterable
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import pydantic
 import pydantic.fields
@@ -24,6 +24,25 @@ class ConfigError(errors.OperatorError):
 Refusal = tuple[tuple[str | int, ...], Any, str]
 
 
+def _refusal_error(title: str, refusals: list[Refusal]) -> pydantic.ValidationError:
+    """Return one validation error holding each refusal at its own path.
+
+    Args:
+        title: The model's name.
+        refusals: The refused values.
+
+    Returns:
+        The error.
+    """
+    errors = [
+        pydantic_core.InitErrorDetails(
+            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
+        )
+        for path, value, why in refusals
+    ]
+    return pydantic.ValidationError.from_exception_data(title, errors)
+
+
 def refuse_at_keys(title: str, refusals: Iterable[Refusal]) -> None:
     """Raise each refusal at its own path, so `config fix` drops that key and keeps its siblings.
 
@@ -34,15 +53,27 @@ def refuse_at_keys(title: str, refusals: Iterable[Refusal]) -> None:
     Raises:
         pydantic.ValidationError: One error per refusal, when there is one.
     """
-    errors = [
-        pydantic_core.InitErrorDetails(
-            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
-        )
-        for path, value, why in refusals
-    ]
-    if errors:
-        error = pydantic.ValidationError.from_exception_data(title, errors)
+    if found := list(refusals):
+        error = _refusal_error(title, found)
         raise error
+
+
+def refuse_at(model: pydantic.BaseModel, why: str, *keys: str) -> NoReturn:
+    """Raise one refusal, in the same words, at each named key of a model.
+
+    A rule over several keys sits at the key that asks for more than its default, so
+    `config fix` drops that key and the section's other keys stay.
+
+    Args:
+        model: The model being validated.
+        why: The refusal.
+        *keys: The keys it sits at.
+
+    Raises:
+        pydantic.ValidationError: Always.
+    """
+    error = _refusal_error(type(model).__name__, [((k,), getattr(model, k), why) for k in keys])
+    raise error
 
 
 def model_route(spec: str) -> kinds.ModelRoute:
