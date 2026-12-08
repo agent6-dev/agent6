@@ -802,7 +802,7 @@ def test_a_review_session_panel_sits_on_its_target_once(
     assert kinds == ["ReviewStart", "ReviewVerdict", "ReviewPanel"]
     start, _reviewer, panel = events
     assert start.trigger == "review_target" and start.turn == 0
-    assert start.target["head_tree"] == "ht" and start.target["base_tree"] == "bt"
+    assert start.target.head_tree == "ht" and start.target.base_tree == "bt"
     assert panel.trigger == "review_target" and panel.block_on == "none" and not panel.blocked
     assert [o.finding.title for o in panel.findings] == ["x = 2 breaks the invariant"]
     assert len(state.review_panels) == 1

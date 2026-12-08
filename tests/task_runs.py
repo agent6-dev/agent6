@@ -31,7 +31,18 @@ def live_graph(repo: pathlib.Path, *, child_title: str = "Link pages") -> layout
     )
     sink.emit(
         journal.GraphUpdate(
-            nodes={k: v.model_dump(mode="json") for k, v in graph.nodes().items()}, cursor="0001"
+            nodes={
+                k: {
+                    "title": v.title,
+                    "status": v.status,
+                    "parent_id": v.parent_id,
+                    "children": list(v.children),
+                    "created_by": v.created_by,
+                    "standing": v.standing,
+                }
+                for k, v in graph.nodes().items()
+            },
+            cursor="0001",
         )
     )
     process.write_worker_pid(run.session_dir, os.getpid())

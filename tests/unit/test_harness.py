@@ -8463,7 +8463,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     # No verdict: the turn is not "verify failed" (the panel and checkpoint logic key on the flag).
     assert turn.verify_just_failed is False
     assert any(
-        e.get("command") == [] and e.get("source") == "unadopted" and e.get("adopted_at") == 4
+        e.get("command") == () and e.get("source") == "unadopted" and e.get("adopted_at") == 4
         for e in events
     )
 
