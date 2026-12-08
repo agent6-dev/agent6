@@ -12,7 +12,11 @@ import base64
 import dataclasses
 import gzip
 import json
+import pathlib
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -916,4 +920,166 @@ def test_send_refuses_an_answer_past_the_time_bound() -> None:
     url = httpx2.URL(f"http://127.0.0.1:{httpd.server_port}/x")
     with pytest.raises(provider_types.ProviderError, match="took more than"):
         oauth_guard.send("GET", url, address=None, headers={}, timeout_s=1.0)
+    httpd.shutdown()
+
+
+# TLS: a throwaway CA and two leaf certificates, made by the `openssl` program.
+
+_CA_CONFIG = """[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = agent6 test CA
+[ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+"""
+_LEAF_EXTENSIONS = """subjectAltName = DNS:{name}
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature
+extendedKeyUsage = serverAuth
+authorityKeyIdentifier = keyid
+subjectKeyIdentifier = hash
+"""
+_EC = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+
+
+def _openssl(cwd: pathlib.Path, *args: str) -> None:
+    subprocess.run(["openssl", *args], cwd=cwd, check=True, capture_output=True, timeout=60)
+
+
+@pytest.fixture
+def pki(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A CA in `ca.pem`, and `good.test` and `other.test` certificates it signed."""
+    (tmp_path / "ca.cnf").write_text(_CA_CONFIG)
+    _openssl(
+        tmp_path,
+        "req",
+        "-x509",
+        "-config",
+        "ca.cnf",
+        "-extensions",
+        "ca",
+        *_EC,
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.pem",
+        "-days",
+        "2",
+    )
+    for serial, name in enumerate(("good.test", "other.test"), start=2):
+        (tmp_path / f"{name}.ext").write_text(_LEAF_EXTENSIONS.format(name=name))
+        _openssl(
+            tmp_path,
+            "req",
+            "-new",
+            *_EC,
+            "-subj",
+            f"/CN={name}",
+            "-keyout",
+            f"{name}.key",
+            "-out",
+            f"{name}.csr",
+        )
+        _openssl(
+            tmp_path,
+            "x509",
+            "-req",
+            "-in",
+            f"{name}.csr",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            "ca.key",
+            "-set_serial",
+            str(serial),
+            "-days",
+            "2",
+            "-extfile",
+            f"{name}.ext",
+            "-out",
+            f"{name}.pem",
+        )
+    return tmp_path
+
+
+def _serve_tls(pki: pathlib.Path, name: str) -> tuple[server.HTTPServer, list[str | None]]:
+    """A TLS listener on 127.0.0.1 with the named certificate; it records each SNI it sees."""
+    sni: list[str | None] = []
+
+    class _Handler(server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = json.dumps({"host": self.headers.get("host")}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    httpd = server.HTTPServer(("127.0.0.1", 0), _Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pki / f"{name}.pem", pki / f"{name}.key")
+    context.sni_callback = lambda _sock, server_name, _ctx: sni.append(server_name)
+    httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, sni
+
+
+def _trust(monkeypatch: pytest.MonkeyPatch, pki: pathlib.Path) -> None:
+    """Make the client `send` builds trust the test CA, as a system store trusts a real one."""
+    real = httpx2.Client
+    context = ssl.create_default_context(cafile=str(pki / "ca.pem"))
+
+    def client(*args: Any, **kwargs: Any) -> httpx2.Client:
+        kwargs.setdefault("verify", context)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(httpx2, "Client", client)
+
+
+_NO_OPENSSL = pytest.mark.skipif(
+    shutil.which("openssl") is None, reason="the openssl program is not installed"
+)
+
+
+@_NO_OPENSSL
+def test_send_dials_the_address_and_names_the_host_in_tls(
+    monkeypatch: pytest.MonkeyPatch, pki: pathlib.Path
+) -> None:
+    """Dialled at 127.0.0.1, the handshake names `good.test` and its certificate verifies."""
+    _trust(monkeypatch, pki)
+    httpd, sni = _serve_tls(pki, "good.test")
+    port = httpd.server_port
+    url = httpx2.URL(f"https://good.test:{port}/meta")
+    resp = oauth_guard.send("GET", url, address="127.0.0.1", headers={})
+    httpd.shutdown()
+    assert resp.json() == {"host": f"good.test:{port}"}
+    assert sni == ["good.test"]
+
+
+@_NO_OPENSSL
+def test_send_refuses_a_certificate_for_another_name(
+    monkeypatch: pytest.MonkeyPatch, pki: pathlib.Path
+) -> None:
+    """The certificate is checked against the URL's host, not the address dialled."""
+    _trust(monkeypatch, pki)
+    httpd, _ = _serve_tls(pki, "other.test")
+    url = httpx2.URL(f"https://good.test:{httpd.server_port}/meta")
+    with pytest.raises(httpx2.ConnectError, match="Hostname mismatch"):
+        oauth_guard.send("GET", url, address="127.0.0.1", headers={})
+    httpd.shutdown()
+
+
+@_NO_OPENSSL
+def test_send_refuses_an_unknown_ca(pki: pathlib.Path) -> None:
+    """With the default trust, a certificate from a CA the store does not hold is refused."""
+    httpd, _ = _serve_tls(pki, "good.test")
+    url = httpx2.URL(f"https://good.test:{httpd.server_port}/meta")
+    with pytest.raises(httpx2.ConnectError, match="certificate verify failed"):
+        oauth_guard.send("GET", url, address="127.0.0.1", headers={})
     httpd.shutdown()
