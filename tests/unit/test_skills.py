@@ -147,6 +147,24 @@ class TestParseFrontmatter:
             skills.parse_frontmatter(f"---\n{body}---\n")
         assert str(exc.value).startswith(reason)
 
+    @pytest.mark.parametrize("escape", ["\\e", "\\x1b", "\\0", "\\r", "\\x7f", "\\N", "\\x9b"])
+    @pytest.mark.parametrize("key", ["name", "description"])
+    def test_name_and_description_hold_no_control_character(self, key: str, escape: str) -> None:
+        """An escape put ESC, NUL, DEL or a C1 character into what every skill surface prints."""
+        fields = {"name": "x", "description": "Use when."} | {key: f'"a{escape}b"'}
+        body = "".join(f"{k}: {v}\n" for k, v in fields.items())
+        with pytest.raises(skills.FrontmatterError) as exc:
+            skills.parse_frontmatter(f"---\n{body}---\n")
+        assert str(exc.value) == f"frontmatter key {key!r} holds a control character"
+
+    def test_line_feed_and_tab_are_text_and_other_keys_stay(self) -> None:
+        text = '---\nname: x\ndescription: "a\\tb\\nc"\nother: "\\e"\n---\n'
+        assert skills.parse_frontmatter(text) == {
+            "name": "x",
+            "description": "a\tb\nc",
+            "other": "\x1b",
+        }
+
     def test_nesting_is_refused_past_the_bound(self) -> None:
         depth = skills.FRONTMATTER_MAX_DEPTH
         inner = "[" * (depth - 1) + "]" * (depth - 1)

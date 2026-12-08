@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import stat
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 
 import yaml
@@ -84,7 +85,8 @@ def parse_frontmatter(text: str) -> dict[str, str]:
 
     Raises:
         FrontmatterError: The block is missing, unclosed, over the size cap or refused, or
-            `name` or `description` is not text.
+            `name` or `description` is not text or holds a control character other than a
+            line feed or a tab.
     """
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
@@ -100,8 +102,11 @@ def parse_frontmatter(text: str) -> dict[str, str]:
         )
     values = _read_map(block)
     for key in _TEXT_KEYS:
-        if not isinstance(values.get(key, ""), str):
+        if not isinstance(value := values.get(key, ""), str):
             raise FrontmatterError(f"frontmatter key {key!r} is not text")
+        # Every surface prints these; ESC, DEL or a C1 such as CSI would drive the terminal.
+        if any(unicodedata.category(ch) == "Cc" and ch not in "\n\t" for ch in value):
+            raise FrontmatterError(f"frontmatter key {key!r} holds a control character")
     return {key: value for key, value in values.items() if isinstance(value, str)}
 
 

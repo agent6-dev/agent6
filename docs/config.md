@@ -622,7 +622,7 @@ Discovery skips a skill that breaks this rule with a warning.
     - is over 16,384 characters, is not YAML, or is not a map of keys
     - repeats a key, or holds an anchor, an alias or a second document
     - nests lists and maps more than 8 levels deep
-    - gives `name` or `description` a list or a map
+    - gives `name` or `description` a list, a map, or a control character other than a line feed or a tab
 - repo-local skill dirs are not discovered (repo content is not config); the trust model is in [security.md](security.md)
 
 | Field | Default | Meaning |

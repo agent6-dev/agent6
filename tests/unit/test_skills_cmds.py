@@ -396,6 +396,21 @@ class TestRemoveListComplete:
         assert "[disabled]" in out
         assert "Use when testing tidy." in out
 
+    def test_list_prints_no_control_character_from_an_escape(
+        self, env: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """`skills list` printed the ESC that an escape put in a description to the terminal."""
+        _write_skill_file(_installed(env, "tidy") / "SKILL.md", "tidy")
+        skill = _installed(env, "red") / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            '---\nname: red\ndescription: "plain \\e[31mRED\\e[0m text"\n---\n', encoding="utf-8"
+        )
+        assert cli_skills_cmds._cmd_skills_list() == 0
+        printed = capsys.readouterr()
+        assert "\x1b" not in printed.out + printed.err
+        assert f"{skill}: frontmatter key 'description' holds a control character" in printed.err
+
     def test_completion_names(self, env: pathlib.Path) -> None:
         src = _write_skill_file(env / "src" / "SKILL.md", "tidy")
         assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
