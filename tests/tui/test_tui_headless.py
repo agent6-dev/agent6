@@ -2077,6 +2077,10 @@ def test_dashboard_names_the_manifests_driver_before_the_first_call(tmp_path: pa
             await pilot.pause()
             top = str(app._dash.query_one("#top", widgets.Static).render())
             assert "actor: planner / m1" in top
+            app._handle_event(_ev(type="model.result", actor="planner", ok=True))
+            app._tick()
+            body = str(app._dash.query_one("#stream-body", widgets.Static).render())
+            assert "Model idle" in body
 
     asyncio.run(scenario())
 

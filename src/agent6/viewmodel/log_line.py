@@ -281,7 +281,10 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             focus = str(event.get("focus", ""))
             salient = f"focus: {_cut(focus, 120)}" if focus else "no focus"
         case "compact.restored":
-            salient = f"{event.get('elided')} elided, {event.get('gists')} gists in context"
+            salient = terminal.escape_unprintable(
+                f"Tool results shortened: {event.get('elided')}; "
+                f"summaries kept: {event.get('gists')}"
+            )
         case "compact.refused":
             salient = _cut(str(event.get("reason", "")), 160)
         case "jail.degraded":

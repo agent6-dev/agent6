@@ -65,8 +65,8 @@ class Menu:
 SCROLL_ITEMS: tuple[MenuItem, ...] = (
     MenuItem("Scroll ↑ a page", "page_up", priority=True),
     MenuItem("Scroll ↓ a page", "page_down", priority=True),
-    MenuItem("Scroll → top", "scroll_top", priority=True),
-    MenuItem("Scroll → end", "scroll_bottom", priority=True),
+    MenuItem("Scroll to top", "scroll_top", priority=True),
+    MenuItem("Scroll to end", "scroll_bottom", priority=True),
 )
 
 

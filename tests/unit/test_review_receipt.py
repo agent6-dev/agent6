@@ -260,6 +260,24 @@ def test_attempt_summary_names_only_cut_streams(
     assert "2000" not in summary and "complete capture" not in summary
 
 
+@pytest.mark.parametrize(
+    "target,execution,line",
+    [
+        ("t", None, "Environment: t"),
+        (None, "e", "Execution: e"),
+        ("t", "e", "Environment: t; execution: e"),
+    ],
+)
+def test_verification_keeps_each_recorded_identity(
+    target: str | None, execution: str | None, line: str
+) -> None:
+    """An attempt can name its target or execution without knowing the other."""
+    from agent6.viewmodel import receipt
+
+    summary = receipt.verification_summary(_record(target_id=target, execution_id=execution))
+    assert line in summary.splitlines()
+
+
 def test_receipt_cli_states_the_cap_once_for_multiple_attempts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -281,6 +299,9 @@ def test_receipt_cli_states_the_cap_once_for_multiple_attempts(
     assert out.count("2000 characters") == 1
     assert out.count("stdout truncated") == 1
     assert "complete capture" not in out
+    assert out.count("Environment: not recorded") == 1
+    assert "execution: unknown" not in out and "Environment: unknown" not in out
+    assert "Git commands below" not in out and "These commands are not run." not in out
 
 
 def test_receipt_cli_is_read_only(
@@ -383,6 +404,7 @@ def test_revert_request_carries_recorded_facts(tmp_path: pathlib.Path, method: s
     payload = receipt.as_dict(view)
     commands = [line for line in payload["text"].splitlines() if line.startswith("git revert")]
     assert payload["revert_commands"] == commands and len(commands) == len(view.revert.commits)
+    assert ("These commands are not run." in payload["text"]) == bool(commands)
 
 
 def _record(**changes: Any) -> evidence.VerificationEvidence:

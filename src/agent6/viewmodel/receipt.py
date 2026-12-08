@@ -249,6 +249,16 @@ def as_dict(view: ReceiptView) -> dict[str, Any]:
     return payload
 
 
+def _record_identity(target_id: str | None, execution_id: str | None) -> str:
+    parts = []
+    if target_id:
+        parts.append(f"Environment: {terminal.escape_unprintable(target_id)}")
+    if execution_id:
+        label = "execution" if parts else "Execution"
+        parts.append(f"{label}: {terminal.escape_unprintable(execution_id)}")
+    return "; ".join(parts)
+
+
 def verification_summary(record: evidence.VerificationEvidence) -> str:
     """Describe an attempt's command, tree, scope and capture limits.
 
@@ -270,12 +280,14 @@ def verification_summary(record: evidence.VerificationEvidence) -> str:
     if record.stdout_truncated is None or record.stderr_truncated is None:
         capture.append("capture completeness unknown")
     output = "\nOutput: " + "; ".join(capture) if capture else ""
+    identity = _record_identity(record.target_id, record.execution_id)
+    if identity:
+        identity += "\n"
     return (
         f"{record.verify_id or 'unrecorded id'}: {baseline}{record.outcome}, {code}{scope}\n"
         f"{reason}"
         f"Command: {shlex.join(record.command)}\n"
-        f"Environment: {record.target_id or 'unknown'}; "
-        f"execution: {record.execution_id or 'unknown'}\n"
+        f"{identity}"
         f"Tested tree: {record.tree_before or 'unknown'}; after: {record.tree_after or 'unknown'}\n"
         f"Selected paths: {', '.join(record.selected_paths) or 'none'}\n"
         f"Duration: {record.duration_s:.2f}s; timeout: {record.timeout_s:g}s{output}"
@@ -378,57 +390,53 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
         live: The session's worker is running, so its end has recorded nothing yet.
 
     Returns:
-        Stored observations as plain text, with unknown facts named.
+        Stored observations as plain text.
     """
     lines: list[str] = []
     for stamp in view.targets:
         lines.extend(evidence.target_lines(stamp.target_id, stamp.target))
-        lines.append(f"Execution: {stamp.execution_id or 'unknown'}")
+        if stamp.execution_id:
+            lines.append(f"Execution: {terminal.escape_unprintable(stamp.execution_id)}")
     if not view.targets:
-        lines.append("Environment: unknown")
+        lines.append("Environment: not recorded")
     for held in view.acquisitions:
-        line = (
-            f"Container acquired as {held.role} ({held.reason}); "
-            f"execution: {held.execution_id or 'unknown'}"
-        )
+        line = f"Container acquired as {held.role} ({terminal.escape_unprintable(held.reason)})"
+        if held.execution_id:
+            line += f"; execution: {terminal.escape_unprintable(held.execution_id)}"
         if held.started and held.start_s is not None:
             line += f"; started by this run in {held.start_s:.0f}s"
         lines.append(line)
     for setup in view.setups:
-        lines.append(
-            f"Setup: {shlex.join(setup.command)}; "
-            f"{evidence.result_label(setup.exit_code, 'unavailable')}; "
-            f"Environment: {setup.target_id or 'unknown'}; "
-            f"execution: {setup.execution_id or 'unknown'}"
-        )
+        command = terminal.escape_unprintable(shlex.join(setup.command))
+        line = f"Setup: {command}; {evidence.result_label(setup.exit_code, 'unavailable')}"
+        identity = _record_identity(setup.target_id, setup.execution_id)
+        lines.append(f"{line}; {identity}" if identity else line)
     for jobs in view.jobs:
-        label = "Run jobs settled" if jobs.outcome == "settled" else "Run job settlement unknown"
-        lines.append(
-            f"{label} (target {jobs.target_id or 'unknown'})"
-            + (f": {jobs.reason}" if jobs.reason else "")
+        label = (
+            "Run jobs settled"
+            if jobs.outcome == "settled"
+            else "Could not confirm all run commands stopped"
         )
-    if not view.jobs:
-        lines.append(
-            "Run jobs not settled: the run is live" if live else "Run job settlement unknown"
-        )
+        lines.append(_observation_line(label, jobs.target_id, jobs.reason))
+    if live and not view.jobs:
+        lines.append("Run jobs not settled: the run is live")
     for env in view.environments:
         label = {
             "left_running": "Environment left running",
             "stopped": "Environment stopped",
-            "unknown": "Environment lifecycle unknown",
+            "unknown": "Could not confirm whether the environment stopped",
             "not_applicable": "Environment lifecycle not managed",
         }[env.outcome]
-        lines.append(
-            f"{label} (target {env.target_id or 'unknown'})"
-            + (f": {env.reason}" if env.reason else "")
-        )
-    if not view.environments:
-        lines.append(
-            "Environment lifecycle not recorded: the run is live"
-            if live
-            else "Environment lifecycle unknown"
-        )
+        lines.append(_observation_line(label, env.target_id, env.reason))
+    if live and not view.environments:
+        lines.append("Environment lifecycle not recorded: the run is live")
     return "\n".join(lines)
+
+
+def _observation_line(label: str, target_id: str | None, reason: str) -> str:
+    target = f" (target {terminal.escape_unprintable(target_id)})" if target_id else ""
+    detail = f": {terminal.escape_unprintable(reason)}" if reason else ""
+    return f"{label}{target}{detail}"
 
 
 def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
@@ -558,14 +566,8 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
     if view.review.read_failure:
         lines.append(view.review.read_failure)
     lines.extend(children_section(view.children))
-    lines.extend(
-        (
-            "",
-            "How to revert",
-            view.revert.explanation,
-            "Git commands below are an explanation only, not an action.",
-        )
-    )
-    lines.extend(revert_commands(view))
+    lines.extend(("", "How to revert", view.revert.explanation))
+    commands = revert_commands(view)
+    lines.extend(["These commands are not run.", *commands] if commands else [])
     lines.append("Ask a run to revert through new-work or steering controls.")
     return "\n".join(lines)

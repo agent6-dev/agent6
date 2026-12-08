@@ -184,6 +184,14 @@ def test_menu_dropdown_keys_right_align_to_common_edge() -> None:
     assert opts["c"] == "Theme…"  # keyless row is just the label
 
 
+def test_scroll_destinations_read_as_words() -> None:
+    """The shared View menu names the top and end in words."""
+    opts = menubar._menu_options(menubar.SCROLL_ITEMS, {}, None)
+    labels = {opt.id: cast(text.Text, opt.prompt).plain for opt in opts}
+    assert labels["scroll_top"] == "Scroll to top"
+    assert labels["scroll_bottom"] == "Scroll to end"
+
+
 def test_help_screen_closes_after_resize_reflow() -> None:
     """The help page reflows on resize via recompose, which replaces the focused #help-scroll.
 

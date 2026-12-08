@@ -387,10 +387,11 @@ def test_show_says_a_live_run_has_not_settled_instead_of_unknown(
     live = capsys.readouterr().out
     assert "Run jobs not settled: the run is live" in live
     assert "Environment lifecycle not recorded: the run is live" in live
-    assert "unknown" not in live.replace("Environment: unknown", "")
+    assert "unknown" not in live
     assert entry.main(["sessions", "show", "ended"]) == 0
     ended = capsys.readouterr().out
-    assert "Run job settlement unknown" in ended and "Environment lifecycle unknown" in ended
+    assert "Environment: not recorded" in ended
+    assert "Run job settlement" not in ended and "Environment lifecycle" not in ended
 
 
 def test_show_names_the_session_that_seeded_a_run(

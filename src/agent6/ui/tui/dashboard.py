@@ -588,7 +588,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
         Returns:
             The end story, the live deltas, a waiting, working or starting line, or the
-            dead state; else "(no model call in flight)".
+            dead state; else "Model idle".
         """
         tui = self._tui
         call = s.last_model_call
@@ -635,7 +635,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             st.append(dead[0] + "\n", style=f"bold {theme.status_style(tui.dir_status[0])}")
             st.append(dead[1], style="dim")
         else:
-            st.append("(no model call in flight)", style="dim")
+            st.append("Model idle", style="dim")
         return st
 
     def render_state(self) -> None:

@@ -416,7 +416,8 @@ def test_old_logs_do_not_borrow_a_later_environment(saved: layout.SessionLayout)
     view = receipt.read_receipt(saved.session_dir, pathlib.Path.cwd())
     assert view.setups[0].target_id is None
     assert view.verifications[0].target_id is None
-    assert "Environment: unknown" in receipt.render(view)
+    assert "Environment: unknown" not in receipt.render(view)
+    assert "Setup: true; exit 0\n" in receipt.render(view)
 
 
 @pytest.fixture
@@ -516,6 +517,16 @@ def test_separate_job_and_environment_observations_replay(saved: layout.SessionL
     assert "Run jobs settled" in text
     assert "Environment left running" in text
     assert "ownership unproved; run stop by hand" in text
+
+
+def test_receipt_keeps_unconfirmed_outcomes_and_their_reasons(saved: layout.SessionLayout) -> None:
+    """A recorded failure to confirm cleanup is evidence, even without a target id."""
+    events = event_log.EventSink(saved.logs_path)
+    events.emit(journal.ExecutionJobs(target_id="t", outcome="unknown", reason="lost launcher"))
+    events.emit(journal.ExecutionEnvironment(outcome="unknown", reason="lost contact"))
+    text = receipt.environment_summary(receipt.read_receipt(saved.session_dir, pathlib.Path.cwd()))
+    assert "Could not confirm all run commands stopped (target t): lost launcher" in text
+    assert "Could not confirm whether the environment stopped: lost contact" in text
 
 
 def test_the_receipt_keeps_the_lease_and_how_long_the_start_took(

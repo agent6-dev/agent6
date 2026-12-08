@@ -1091,6 +1091,8 @@ def test_compaction_events_fold_into_elision_counters() -> None:
 
 
 def test_format_log_line_compaction_identities() -> None:
+    restored = log_line.format_log_line({"type": "compact.restored", "elided": 4, "gists": 2})
+    assert "Tool results shortened: 4; summaries kept: 2" in restored
     dropped = log_line.format_log_line(
         {"type": "compact.dropped", "count": 2, "calls": ["read_file a.py", "grep 'q'"]}
     )
