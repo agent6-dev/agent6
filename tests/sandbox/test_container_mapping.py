@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import os
 import pathlib
@@ -38,12 +39,31 @@ def test_mapping_accepts_inherited_setgid_on_private_staging(target: conftest.Ta
     assert not list(root.iterdir())
 
 
+def test_workspace_named_through_a_symlink_proves_the_resolved_directory(
+    target: conftest.Target,
+) -> None:
+    """A host workspace spelled through a symlinked ancestor, as macOS spells /tmp, still maps."""
+    root = target.discovery.target.host_root
+    link = target.home.parent / "linked-parent"
+    link.symlink_to(root.parent, target_is_directory=True)
+    discovery = container.discover(
+        link / root.name,
+        container.ContainerOptions(exec=target.discovery.exec, workspace=root),
+    )
+    assert discovery.target.host_root == link / root.name
+    with conftest.opened(dataclasses.replace(target, discovery=discovery)) as session:
+        result = session.run(("/bin/pwd",))
+        assert isinstance(result, kinds.CommandResult) and result.returncode == 0, result
+        assert result.stdout.strip() == str(root)
+    assert not list(root.iterdir())
+
+
 @pytest.mark.needs_namespaces
 @pytest.mark.parametrize("symlink", [False, True])
 def test_host_mapping_needs_search_not_read_permission(
     target: conftest.Target, symlink: bool
 ) -> None:
-    """A host search-only ancestor permits mapping, but a symlink ancestor still refuses."""
+    """A host search-only ancestor permits mapping, also when a symlinked ancestor names it."""
     assert os.geteuid() != 0
     parent = target.discovery.target.host_root
     root = parent / "repo"
@@ -72,18 +92,13 @@ def test_host_mapping_needs_search_not_read_permission(
     try:
         assert os.access(parent, os.X_OK) and not os.access(parent, os.R_OK)
         assert root.is_dir()
-        if symlink:
-            with pytest.raises(container.ContainerError, match="Not a directory"):
-                session = container.prepare(discovery)
-                session.close()
-        else:
-            session = container.prepare(discovery)
-            try:
-                result = session.run(("/bin/pwd",))
-                assert isinstance(result, kinds.CommandResult) and result.returncode == 0
-                assert result.stdout.strip() == str(alias)
-            finally:
-                assert not session.close()
+        session = container.prepare(discovery)
+        try:
+            result = session.run(("/bin/pwd",))
+            assert isinstance(result, kinds.CommandResult) and result.returncode == 0
+            assert result.stdout.strip() == str(alias)
+        finally:
+            assert not session.close()
         assert not list(root.iterdir())
     finally:
         parent.chmod(0o755)

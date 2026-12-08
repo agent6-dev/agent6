@@ -231,7 +231,8 @@ def prove_mapping(session: jail_session.JailSession, root: pathlib.Path) -> None
     staging = ".agent6-stage-" + secrets.token_hex(16)
     nonce = secrets.token_hex(32)
     with contextlib.ExitStack() as stack:
-        root_fd = _directory_fd(root)
+        # A spelling through a symlink (macOS /tmp, /var) resolves once; the walk follows none.
+        root_fd = _directory_fd(root.resolve(strict=True))
         stack.callback(os.close, root_fd)
         os.mkdir(staging, mode=0o700, dir_fd=root_fd)
         staging_fd = os.open(
