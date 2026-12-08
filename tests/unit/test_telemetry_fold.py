@@ -284,9 +284,9 @@ def test_the_metrics_count_what_the_journal_records() -> None:
         == 1
     )
     snapshot = fold.metrics()
-    assert snapshot.gauges[("agent6_plan_used_ratio", (("provider", "unknown"),))] == 0.12
-    assert snapshot.gauges[("agent6_cost_partial", ())] == 0.0
-    assert snapshot.gauges[("agent6_open_findings", (("severity", "block"),))] == 1
+    assert snapshot.gauges[("agent6_plan_used_ratio", (("provider", "unknown"),))].value == 0.12
+    assert snapshot.gauges[("agent6_cost_partial", ())].value == 0.0
+    assert snapshot.gauges[("agent6_open_findings", (("severity", "block"),))].value == 1
     verify = snapshot.histograms[("agent6_verify_duration_seconds", ())]
     assert verify.count == 1 and verify.total == 30.0
     assert verify.counts[verify.bounds.index(30.0)] == 1 and sum(verify.counts) == 1
@@ -342,7 +342,7 @@ def test_what_follows_an_end_still_folds_against_it() -> None:
     assert bodies["edits left uncommitted"].span_id == root.span_id
     resolved = bodies["finding resolved"]
     assert resolved.span_id == root.span_id and _attr(resolved, "agent6.disposition") == "wont_fix"
-    assert fold.metrics().gauges[("agent6_open_findings", (("severity", "block"),))] == 0
+    assert fold.metrics().gauges[("agent6_open_findings", (("severity", "block"),))].value == 0
     assert [s.name for s in spans].count(telemetry_records.SPAN_TURN) == 2
     assert start["type"] == "review.start" and panel["type"] == "review.panel"
 
@@ -364,8 +364,8 @@ def test_each_providers_plan_reading_is_its_own_series() -> None:
     ]
     fold, _spans, _logs = _run(rows)
     gauges = fold.metrics().gauges
-    assert gauges[("agent6_plan_used_ratio", (("provider", "a"),))] == 0.4
-    assert gauges[("agent6_plan_used_ratio", (("provider", "b"),))] == 0.7
+    assert gauges[("agent6_plan_used_ratio", (("provider", "a"),))].value == 0.4
+    assert gauges[("agent6_plan_used_ratio", (("provider", "b"),))].value == 0.7
 
 
 def test_the_ask_repls_repeated_starts_share_one_cumulative_tracker() -> None:
@@ -409,7 +409,7 @@ def test_a_resume_opens_a_second_trace_and_restarts_the_spend_baseline() -> None
     assert _attr(executions[1], "agent6.execution.kind") == "resume"
     assert _attr(executions[1], "agent6.mode") == "run"
     assert _counter(fold, "agent6_cost_usd_total") == 0.35
-    assert fold.metrics().gauges[("agent6_cost_partial", ())] == 1.0
+    assert fold.metrics().gauges[("agent6_cost_partial", ())].value == 1.0
     assert _counter(fold, "agent6_executions_total") == 2
     assert _counter(fold, "agent6_sessions_total") == 1
 
@@ -535,13 +535,15 @@ def test_free_labels_stop_at_the_bound() -> None:
     )
 
 
-def test_merged_snapshots_add_counts_and_keep_the_latest_reading() -> None:
+def test_merged_snapshots_add_counts_and_keep_the_newest_reading() -> None:
+    """A reading's time picks the winner, not the snapshot's place in the merge."""
+    reading = telemetry_metrics.Reading
     one = telemetry_metrics.MetricsSnapshot(
         {("agent6_sessions_total", ()): 1.0},
         {
-            ("agent6_plan_used_ratio", (("provider", "a"),)): 0.1,
-            ("agent6_plan_used_ratio", (("provider", "b"),)): 0.7,
-            ("agent6_open_findings", (("severity", "block"),)): 1,
+            ("agent6_plan_used_ratio", (("provider", "a"),)): reading(0.1, 30),
+            ("agent6_plan_used_ratio", (("provider", "b"),)): reading(0.7, 10),
+            ("agent6_open_findings", (("severity", "block"),)): reading(1, 10),
         },
         {
             ("agent6_verify_duration_seconds", ()): telemetry_metrics.Histogram(
@@ -552,8 +554,9 @@ def test_merged_snapshots_add_counts_and_keep_the_latest_reading() -> None:
     two = telemetry_metrics.MetricsSnapshot(
         {("agent6_sessions_total", ()): 1.0},
         {
-            ("agent6_plan_used_ratio", (("provider", "a"),)): 0.4,
-            ("agent6_open_findings", (("severity", "block"),)): 2,
+            ("agent6_plan_used_ratio", (("provider", "a"),)): reading(0.4, 20),
+            ("agent6_plan_used_ratio", (("provider", "b"),)): reading(0.2, 20),
+            ("agent6_open_findings", (("severity", "block"),)): reading(2, 20),
         },
         {
             ("agent6_verify_duration_seconds", ()): telemetry_metrics.Histogram(
@@ -563,9 +566,9 @@ def test_merged_snapshots_add_counts_and_keep_the_latest_reading() -> None:
     )
     merged = telemetry_metrics.merge_snapshots([one, two])
     assert merged.counters[("agent6_sessions_total", ())] == 2.0
-    assert merged.gauges[("agent6_plan_used_ratio", (("provider", "a"),))] == 0.4
-    assert merged.gauges[("agent6_plan_used_ratio", (("provider", "b"),))] == 0.7
-    assert merged.gauges[("agent6_open_findings", (("severity", "block"),))] == 3
+    assert merged.gauges[("agent6_plan_used_ratio", (("provider", "a"),))] == reading(0.1, 30)
+    assert merged.gauges[("agent6_plan_used_ratio", (("provider", "b"),))] == reading(0.2, 20)
+    assert merged.gauges[("agent6_open_findings", (("severity", "block"),))] == reading(3, 20)
     histogram = merged.histograms[("agent6_verify_duration_seconds", ())]
     assert (histogram.counts, histogram.total, histogram.count) == ((1, 1), 9.5, 2)
 

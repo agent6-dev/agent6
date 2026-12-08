@@ -32,7 +32,7 @@ class MetricDef:
         unit: The unit in UCUM terms (`1`, `s`, `USD`, `{token}`).
         bounds: A histogram's bucket bounds.
         merge: How sessions' readings of a gauge combine: a count adds up, a reading keeps
-            the latest session's value.
+            the newest value, a flag keeps the highest.
     """
 
     name: str
@@ -40,7 +40,7 @@ class MetricDef:
     help: str
     unit: str
     bounds: tuple[float, ...] = ()
-    merge: Literal["sum", "last"] = "sum"
+    merge: Literal["sum", "last", "max"] = "sum"
 
 
 METRICS: tuple[MetricDef, ...] = (
@@ -70,9 +70,10 @@ METRICS: tuple[MetricDef, ...] = (
     MetricDef(
         "agent6_cost_partial",
         "gauge",
-        "1 when the latest budget reading says some spend is unpriced, so the cost is a floor.",
+        "1 when the cost is a floor: a session's newest budget reading, or a machine attempt's"
+        " booked spend, says some spend is unpriced.",
         "1",
-        merge="last",
+        merge="max",
     ),
     MetricDef(
         "agent6_plan_observed_points_total",
@@ -121,11 +122,19 @@ class Histogram:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Reading:
+    """A gauge's value and the journal time of the event that set it."""
+
+    value: float
+    at_ns: int
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class MetricsSnapshot:
     """The cumulative metrics, keyed by metric name and sorted label pairs."""
 
     counters: Mapping[tuple[str, Attributes], float]
-    gauges: Mapping[tuple[str, Attributes], float]
+    gauges: Mapping[tuple[str, Attributes], Reading]
     histograms: Mapping[tuple[str, Attributes], Histogram]
 
 
@@ -149,7 +158,7 @@ class Meter:
 
     def __init__(self) -> None:
         self._counters: dict[tuple[str, Attributes], float] = {}
-        self._gauges: dict[tuple[str, Attributes], float] = {}
+        self._gauges: dict[tuple[str, Attributes], Reading] = {}
         self._histograms: dict[tuple[str, Attributes], tuple[list[int], float, int]] = {}
         self._labels: dict[str, Labels] = {}
 
@@ -162,9 +171,9 @@ class Meter:
         key = (name, tuple(sorted(labels.items())))
         self._counters[key] = self._counters.get(key, 0.0) + amount
 
-    def gauge(self, name: str, value: float, **labels: AttributeValue) -> None:
-        """Set a gauge."""
-        self._gauges[(name, tuple(sorted(labels.items())))] = value
+    def gauge(self, name: str, value: float, at_ns: int, **labels: AttributeValue) -> None:
+        """Set a gauge, read at `at_ns`."""
+        self._gauges[(name, tuple(sorted(labels.items())))] = Reading(value, at_ns)
 
     def observe(self, name: str, value: float, **labels: AttributeValue) -> None:
         """Record one histogram observation."""
@@ -185,26 +194,34 @@ class Meter:
 
 
 def merge_snapshots(snapshots: Iterable[MetricsSnapshot]) -> MetricsSnapshot:
-    """Return one snapshot for several sessions, in time order.
+    """Return one snapshot for several sessions.
 
     Counters and histograms add up; a gauge follows its definition's `merge`: a count
-    (open findings) adds up, a reading keeps the latest session's value.
+    (open findings) adds up, a flag (unpriced spend) keeps the highest, a reading keeps the
+    newest value for each label set, and of two read at the same time, the later snapshot's.
 
     Args:
-        snapshots: The sessions' snapshots, oldest first.
+        snapshots: The sessions' snapshots.
 
     Returns:
         The merged snapshot.
     """
     counters: dict[tuple[str, Attributes], float] = {}
-    gauges: dict[tuple[str, Attributes], float] = {}
+    gauges: dict[tuple[str, Attributes], Reading] = {}
     histograms: dict[tuple[str, Attributes], Histogram] = {}
     for snapshot in snapshots:
         for key, value in snapshot.counters.items():
             counters[key] = counters.get(key, 0.0) + value
-        for key, value in snapshot.gauges.items():
-            adds = METRIC_BY_NAME[key[0]].merge == "sum"
-            gauges[key] = gauges.get(key, 0.0) + value if adds else value
+        for key, reading in snapshot.gauges.items():
+            seen = gauges.get(key)
+            if seen is None:
+                gauges[key] = reading
+            elif (merge := METRIC_BY_NAME[key[0]].merge) != "last":
+                both = (seen.value, reading.value)
+                value = sum(both) if merge == "sum" else max(both)
+                gauges[key] = Reading(value, max(seen.at_ns, reading.at_ns))
+            elif reading.at_ns >= seen.at_ns:
+                gauges[key] = reading
         for key, histogram in snapshot.histograms.items():
             seen = histograms.get(key)
             if seen is None:

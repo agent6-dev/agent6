@@ -27,6 +27,7 @@ class MachineFold:
         self.meter = telemetry_metrics.Meter()
         self._start_ns = 0
         self._spend: dict[int, telemetry_metrics.Meter] = {}
+        self._partial_ns: int | None = None  # the newest booked spend that was partly unpriced
 
     def feed(self, event: Mapping[str, Any], now: int) -> telemetry_records.Emitted:
         """Return a completed state span and any wait record, recording applicable metrics."""
@@ -42,7 +43,7 @@ class MachineFold:
         if not isinstance(fact, dict):
             return telemetry_records.Emitted()
         if kind in ("step", "attempt.spend", "machine.end"):
-            self._book(seq, fact)
+            self._book(seq, fact, now)
         if kind not in ("step", "machine.end"):
             return telemetry_records.Emitted()
         context = state_parent(self.session_id, self.journal_id, seq)
@@ -102,7 +103,7 @@ class MachineFold:
         self._start_ns = now
         return telemetry_records.Emitted((span,), logs)
 
-    def _book(self, seq: int, fact: Mapping[str, Any]) -> None:
+    def _book(self, seq: int, fact: Mapping[str, Any], now: int) -> None:
         meter = self._spend.setdefault(seq, telemetry_metrics.Meter())
         for name, field, labels in (
             ("agent6_cost_usd_total", "usd_own_calls", dict[str, str]()),
@@ -113,7 +114,7 @@ class MachineFold:
             if amount > 0:
                 meter.count(name, amount, **labels)
         if fact.get("usd_partial") is True:
-            meter.gauge("agent6_cost_partial", 1.0)
+            self._partial_ns = now
 
     def metrics(
         self, workers: Mapping[int, telemetry_metrics.MetricsSnapshot]
@@ -138,8 +139,8 @@ class MachineFold:
                     if name == "agent6_tokens_total":
                         fields.update(model="unattributed", provider="unattributed")
                     missing.count(name, amount - seen, **fields)
-            if booked.gauges:
-                missing.gauge("agent6_cost_partial", 1.0)
+        if self._partial_ns is not None:
+            missing.gauge("agent6_cost_partial", 1.0, self._partial_ns)
         return telemetry_metrics.merge_snapshots(
             [self.meter.snapshot(), *workers.values(), missing.snapshot()]
         )

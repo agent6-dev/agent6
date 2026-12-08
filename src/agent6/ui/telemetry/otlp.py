@@ -164,7 +164,11 @@ def metrics_body(
                 entry["histogram"] = {"dataPoints": points, "aggregationTemporality": _CUMULATIVE}
                 metrics.append(entry)
             continue
-        source = snapshot.counters if definition.kind == "counter" else snapshot.gauges
+        source = (
+            snapshot.counters
+            if definition.kind == "counter"
+            else {key: reading.value for key, reading in snapshot.gauges.items()}
+        )
         points = [
             {**_point(labels, start_ns, now_ns), "asDouble": _double(value)}
             for (name, labels), value in sorted(source.items())

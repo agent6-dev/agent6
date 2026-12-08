@@ -442,13 +442,7 @@ def _session_dirs(cwd: pathlib.Path, session_id: str) -> list[pathlib.Path]:
             )
         return matches
     dirs = listing.session_dirs(state_dir, sessions_layout.SESSION_BUCKETS)
-    dirs = [d for d in dirs if (d / sessions_layout.LOGS_NAME).is_file()]
-    return sorted(
-        [*dirs, *machines],
-        key=lambda d: (
-            (d / ("journal.jsonl" if d in machines else sessions_layout.LOGS_NAME)).stat().st_mtime
-        ),
-    )
+    return [*(d for d in dirs if (d / sessions_layout.LOGS_NAME).is_file()), *machines]
 
 
 def prometheus_text(cwd: pathlib.Path) -> str:

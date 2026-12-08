@@ -427,7 +427,7 @@
                   "unit": "USD"
                 },
                 {
-                  "description": "1 when the latest budget reading says some spend is unpriced, so the cost is a floor.",
+                  "description": "1 when the cost is a floor: a session's newest budget reading, or a machine attempt's booked spend, says some spend is unpriced.",
                   "gauge": {
                     "dataPoints": [
                       {
@@ -1128,7 +1128,7 @@
                 "unit": "USD"
               },
               {
-                "description": "1 when the latest budget reading says some spend is unpriced, so the cost is a floor.",
+                "description": "1 when the cost is a floor: a session's newest budget reading, or a machine attempt's booked spend, says some spend is unpriced.",
                 "gauge": {
                   "dataPoints": [
                     {

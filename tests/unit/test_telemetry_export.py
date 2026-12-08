@@ -629,6 +629,78 @@ def test_machine_exports_parent_workers_and_do_not_double_count_spend(
     assert again.paths() == ["metrics"]
 
 
+def test_merged_readings_keep_the_newest_not_the_last_written_session(
+    repo: pathlib.Path,
+) -> None:
+    """A session that wrote last but read the plan first hid the other session's newer reading."""
+    ts = fold_tests._ts
+
+    def reading(at: int, used: int, *, partial: bool) -> dict[str, Any]:
+        return {
+            "type": "budget.update",
+            "ts": ts(at),
+            "usd_total": 0.0,
+            "usd_own_calls": 0.0,
+            "usd_partial": partial,
+            "account": {"provider": "p", "used_percent": used},
+        }
+
+    start = {"type": "session.start", "ts": ts(0), "execution_id": "e"}
+    _write_session(repo, "older", [start, reading(600, 40, partial=True)])
+    _write_session(repo, "newer", [start, reading(900, 70, partial=False)])
+    later = {"type": "tool.call", "ts": ts(1200), "turn": 1, "name": "read_file", "call_id": "c"}
+    with (paths.state_dir(repo) / "sessions" / "runs" / "older" / "logs.jsonl").open("a") as log:
+        log.write(json.dumps(later) + "\n")
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    os.utime(runs / "newer" / "logs.jsonl", (1, 1))
+    lines = export.prometheus_text(repo).splitlines()
+    assert 'agent6_plan_used_ratio{provider="p"} 0.7' in lines
+
+
+def test_an_older_sessions_unpriced_spend_keeps_the_merged_cost_partial(
+    repo: pathlib.Path,
+) -> None:
+    """The summed cost is a floor while any session's newest reading has unpriced spend."""
+    ts = fold_tests._ts
+
+    def reading(at: int, *, partial: bool) -> dict[str, Any]:
+        return {"type": "budget.update", "ts": ts(at), "usd_total": 0.1, "usd_partial": partial}
+
+    start = {"type": "session.start", "ts": ts(0), "execution_id": "e"}
+    _write_session(repo, "older", [start, reading(600, partial=True)])
+    _write_session(repo, "newer", [start, reading(900, partial=False)])
+    assert "agent6_cost_partial 1" in export.prometheus_text(repo).splitlines()
+    _write_session(repo, "older", [start, reading(600, partial=True), reading(700, partial=False)])
+    assert "agent6_cost_partial 0" in export.prometheus_text(repo).splitlines()
+
+
+def test_a_booked_partial_spend_keeps_the_machine_cost_partial(
+    repo: pathlib.Path,
+) -> None:
+    """A later worker's exact reading does not clear an earlier attempt's unpriced spend."""
+    ts = fold_tests._ts
+
+    def step(seq: int, at: int, *, partial: bool) -> dict[str, Any]:
+        fact = {"kind": "agent", "outcome": "ok", "usd_own_calls": 0.1, "usd_partial": partial}
+        return {"type": "step", "ts": ts(at), "seq": seq, "state": "s", "fact": fact}
+
+    root = paths.state_dir(repo) / "machines" / "demo"
+    worker = root / "states" / "0001-s"
+    worker.mkdir(parents=True)
+    rows = [
+        {"type": "machine.begin", "ts": ts(0), "machine": "demo", "version": 1},
+        step(0, 1, partial=True),
+        step(1, 3, partial=False),
+    ]
+    (root / "journal.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    rows = [
+        {"type": "session.start", "ts": ts(2), "execution_id": "worker"},
+        {"type": "budget.update", "ts": ts(2), "usd_own_calls": 0.1, "usd_partial": False},
+    ]
+    (worker / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert "agent6_cost_partial 1" in export.prometheus_text(repo).splitlines()
+
+
 def test_a_settled_childs_spend_is_exported_once(repo: pathlib.Path) -> None:
     """A parent's budget rows include its settled child, whose own journal is exported too."""
     runs = paths.state_dir(repo) / "sessions" / "runs"

@@ -395,9 +395,11 @@ agent6 config show telemetry            # every key with its origin
   A child contributes its calls through its own journal.
   Account credit declines affect the USD cap but do not count as call costs.
   A record with only a mixed USD total contributes no cost to this metric.
+- `agent6_cost_partial` is 1 when that sum is a floor: a session's newest budget reading, or a machine attempt's booked spend, says some spend is unpriced.
 - `agent6_plan_observed_points_total` counts the plan-window movement a run observed, which is the account's whole window; it is not this run's billing.
   Sessions that ran at the same time, a parent and its children among them, each count the movement they saw.
 - `agent6_plan_used_ratio` carries a `provider` label: each provider's latest reading is its own series.
+  Across merged sessions, it keeps the reading with the newest event time.
 
 ## Other commands
 

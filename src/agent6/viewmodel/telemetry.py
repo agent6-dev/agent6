@@ -522,7 +522,7 @@ class TelemetryFold:
                 self.meter.count("agent6_findings_total", severity=severity)
         for severity in ("block", "warn", "nit"):
             open_count = float(getattr(view.open_counts, severity))
-            self.meter.gauge("agent6_open_findings", open_count, severity=severity)
+            self.meter.gauge("agent6_open_findings", open_count, now, severity=severity)
         execution = self._execution
         kind = event.get("type")
         refused = view.read_failure is not None and view.read_failure != before.read_failure
@@ -591,12 +591,13 @@ class TelemetryFold:
     # --- budget, degradation and the end ----------------------------------------------
 
     def _budget_update(self, step: telemetry_records.Step) -> None:
-        event = step.event
+        event, now = step.event, step.now
         usd = telemetry_records.as_number(event.get("usd_own_calls"))
         if usd is not None and usd > self._usd_seen:
             self.meter.count("agent6_cost_usd_total", usd - self._usd_seen)
             self._usd_seen = usd
-        self.meter.gauge("agent6_cost_partial", 1.0 if event.get("usd_partial") is True else 0.0)
+        partial = 1.0 if event.get("usd_partial") is True else 0.0
+        self.meter.gauge("agent6_cost_partial", partial, now)
         plan = telemetry_records.as_number(
             event.get("plan_observed_points", event.get("plan_consumed"))  # the older key
         )
@@ -610,7 +611,7 @@ class TelemetryFold:
             used_raw = event.get("plan_used_percent")  # the older flat key
         if (used := telemetry_records.as_number(used_raw)) is not None:
             provider = self.meter.label("provider", reading.get("provider"))
-            self.meter.gauge("agent6_plan_used_ratio", used / 100.0, provider=provider)
+            self.meter.gauge("agent6_plan_used_ratio", used / 100.0, now, provider=provider)
 
     def _jail_degraded(self, step: telemetry_records.Step) -> None:
         fields: dict[str, telemetry_records.AttributeValue | None] = {}

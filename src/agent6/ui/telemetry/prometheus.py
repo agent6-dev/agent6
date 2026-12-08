@@ -64,7 +64,11 @@ def exposition(snapshot: telemetry_metrics.MetricsSnapshot) -> str:
                 lines.append(f"{name}_sum{_labels(labels)} {_number(histogram.total)}")
                 lines.append(f"{name}_count{_labels(labels)} {histogram.count}")
             continue
-        source = snapshot.counters if definition.kind == "counter" else snapshot.gauges
+        source = (
+            snapshot.counters
+            if definition.kind == "counter"
+            else {key: reading.value for key, reading in snapshot.gauges.items()}
+        )
         rows = sorted((labels, v) for (metric, labels), v in source.items() if metric == name)
         if not rows:
             continue
