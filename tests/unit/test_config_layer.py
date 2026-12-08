@@ -75,6 +75,24 @@ def test_an_unknown_key_points_at_config_fix(repo: pathlib.Path) -> None:
     assert "fix: agent6 config set sandbox.isolation <value>" in text
 
 
+@pytest.mark.parametrize(
+    ("key", "value", "why"),
+    [
+        ("providers.anthropic.extra_query.x", "1", "Input should be a valid string"),
+        ("providers.anthropic.extra_body.stream", "false", "agent6 controls stream"),
+    ],
+)
+def test_a_refused_write_names_no_file_as_holding_the_value(
+    repo: pathlib.Path, key: str, value: str, why: str
+) -> None:
+    """A refused `config set` said `set in the global config: <path>`, which never took it."""
+    gcfg = pathlib.Path(repo).parent / "g" / "agent6" / "config.toml"
+    error = write.set_config_value(repo, key, value)
+    assert error is not None and f"  - {key}: " in error and why in error
+    assert "set in the" not in error and str(gcfg) not in error and "fix:" not in error
+    assert gcfg.read_text(encoding="utf-8") == _GLOBAL
+
+
 def test_source_map_attribution(repo: pathlib.Path) -> None:
     eff = layer.load_effective(repo)
     assert eff.sources["models.worker.model"] == "global"

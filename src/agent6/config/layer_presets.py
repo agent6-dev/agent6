@@ -312,7 +312,7 @@ def strip_presets(
                     '[presets.none] is refused: "none" is reserved for selecting no preset.'
                 )
             user_presets = layer_data.deep_merge(user_presets, prof)
-        cleaned.append(layer_data.Layer(layer.name, layer.path, data))
+        cleaned.append(dataclasses.replace(layer, data=data))
     return cleaned, user_presets
 
 

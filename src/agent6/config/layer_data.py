@@ -28,12 +28,14 @@ class Layer:
         path: The file it was read from; None for a preset or an in-memory overlay.
         data: The raw parsed table.
         definitions: For a selected user preset, the file layer that defined each leaf.
+        unsaved: The leaves an edit about to be written holds and the file does not yet.
     """
 
     name: LayerName
     path: pathlib.Path | None
     data: dict[str, Any]
     definitions: dict[str, Layer] = dataclasses.field(default_factory=dict)
+    unsaved: frozenset[str] = frozenset()
 
     @property
     def source(self) -> str:
@@ -195,7 +197,10 @@ def discover_layers(
     )
     for name, path in files:
         if candidate is not None and path.resolve() == candidate.path.resolve():
-            layers.append(Layer(name, path, candidate.data))
+            held = flatten_leaves(read_toml(path)) if path.is_file() else {}
+            edited = flatten_leaves(candidate.data).items()
+            unsaved = frozenset(k for k, v in edited if k not in held or held[k] != v)
+            layers.append(Layer(name, path, candidate.data, unsaved=unsaved))
         elif path.is_file():
             layers.append(Layer(name, path, read_toml(path)))
     for explicit_path in explicit_paths:
@@ -407,13 +412,14 @@ def leaf_fix_hint(
     Returns:
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
         set it, with the file and the fix command when the layer has one (an unknown key
-        points at `agent6 config fix`); None for a built-in default.
+        points at `agent6 config fix`); None for a built-in default or an unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
 
     def locate(leaf: str, error_type: str) -> str | None:
         layer = by_name.get(source_of_leaf.get(leaf, ""))
-        if layer is None:
+        if layer is None or leaf in layer.unsaved:
+            # A refused edit's own value: no file holds it, so the error names none.
             return None
         if layer.path is None:
             # A preset's override or a file-less machine overlay: no single file to point at.
