@@ -206,6 +206,12 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
 
 
 @backend.routed
+def is_shallow(path: pathlib.Path) -> bool:
+    """Return whether the repository's history is cut short, as a shallow clone's is."""
+    return git_command.run(path, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+
+
+@backend.routed
 def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
     """Return whether a path-limited commit of these paths would record something.
 

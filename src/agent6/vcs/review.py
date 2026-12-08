@@ -234,17 +234,8 @@ def _classify(
     lexical_hidden = tuple(pathlib.Path(os.path.abspath(p)) for p in hide)  # noqa: PTH100
     workspace = dataclasses.replace(workspace, denied=(*workspace.denied, *lexical_hidden))
     # Rename detection and line counts can read every changed blob, not just the citation.
-    names = git_command.nul_fields(
-        root,
-        "diff-tree",
-        "-r",
-        "-z",
-        "--no-renames",
-        "--name-only",
-        target.base_tree,
-        target.head_tree,
-    )
-    if any(workspace.is_denied(root / name) for name in (location.path, *filter(None, names))):
+    names = git_read.tree_diff_paths(root, target.base_tree, target.head_tree)
+    if any(workspace.is_denied(root / name) for name in (location.path, *names)):
         raise LineOriginError("sandbox.hide_paths prevents complete line-origin evidence.")
     start, end = location.start_line, location.end_line
     if start is None or end is None:
@@ -291,7 +282,7 @@ def _classify(
         raise LineOriginError("The mapped line bytes differ between the base and head blobs.")
     if not target.base_commit or git_read.tree_sha(root, target.base_commit) != target.base_tree:
         raise LineOriginError("The reviewed base has no matching commit history.")
-    if git_command.run(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+    if git_read.is_shallow(root):
         raise LineOriginError("Shallow history cannot provide complete base attribution.")
     blamed = git_files.blame_lines(
         root,
@@ -331,7 +322,6 @@ def _classify(
     )
 
 
-@backend.routed
 def classify_line_origin(
     root: pathlib.Path,
     target: review_records.ReviewTarget,

@@ -175,6 +175,11 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(os.fsdecode(root))
 
 
+def is_shallow(path: pathlib.Path) -> bool:
+    """Return whether the repository's history is cut short, as a shallow clone's is."""
+    return helper.run(path, "is_shallow", _FLAG)
+
+
 def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
     """Return whether a path-limited commit of these paths would record something."""
     if not rel_paths:

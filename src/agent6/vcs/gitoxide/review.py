@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The twins of `agent6.vcs.review`: a review's line origins, selection and diff through the helper.
+"""The twins of `agent6.vcs.review`: a review's selection and diff through the helper.
 
 A review takes the whole repository: the helper matches no pathspec, so a review limited to
 paths refuses.
@@ -8,7 +8,6 @@ paths refuses.
 
 from __future__ import annotations
 
-import dataclasses
 import os
 import pathlib
 
@@ -16,13 +15,10 @@ import pydantic
 
 from agent6 import errors, path_safety, review_records
 from agent6.vcs import review
-from agent6.vcs.git import files as git_files
 from agent6.vcs.gitoxide import helper
-from agent6.vcs.gitoxide import history as gitoxide_history
 from agent6.vcs.gitoxide import read as gitoxide_read
 from agent6.vcs.gitoxide import review_submodules as gitoxide_review_submodules
 
-_FLAG = pydantic.TypeAdapter(bool)
 _SHA = pydantic.TypeAdapter(helper.Sha)
 _SHAS = pydantic.TypeAdapter(list[helper.Sha])
 _COMMIT = pydantic.TypeAdapter(helper.Commit)
@@ -38,126 +34,6 @@ _PATHS_REFUSED = (
     'under git.backend = "gitoxide" a review takes the whole repository: the agent6-gitoxide'
     ' helper matches no pathspec; set git.backend = "git" to review some paths'
 )
-
-
-def _classify(
-    root: pathlib.Path,
-    target: review_records.ReviewTarget,
-    location: review_records.ReviewLocation,
-    hide: tuple[str, ...],
-) -> review_records.LineOrigin:
-    root = (gitoxide_read.toplevel(root) or root).resolve()
-    workspace = path_safety.host_workspace(root, hide)
-    lexical_hidden = tuple(pathlib.Path(os.path.abspath(p)) for p in hide)  # noqa: PTH100
-    workspace = dataclasses.replace(workspace, denied=(*workspace.denied, *lexical_hidden))
-    # Rename detection and line counts can read every changed blob, not just the citation.
-    names = gitoxide_read.tree_diff_paths(root, target.base_tree, target.head_tree)
-    if any(workspace.is_denied(root / name) for name in (location.path, *filter(None, names))):
-        raise review.LineOriginError("sandbox.hide_paths prevents complete line-origin evidence.")
-    start, end = location.start_line, location.end_line
-    if start is None or end is None:
-        raise review.LineOriginError("A file-only citation has no line-origin evidence.")
-    changed = next(
-        (
-            file
-            for file in gitoxide_history.changed_files(root, target.base_tree, target.head_tree)
-            if location.path
-            == (file.old_path or file.path if location.side == "base" else file.path)
-        ),
-        None,
-    )
-    if changed is None:
-        raise review.LineOriginError("The cited path is outside the reviewed diff.")
-    old_path, new_path = changed.old_path or changed.path, changed.path
-    before = review._blob_lines(root, target.base_tree, old_path)
-    after = review._blob_lines(root, target.head_tree, new_path)
-    cited = before if location.side == "base" else after
-    if end > len(cited):
-        raise review.LineOriginError("The cited range is outside the recorded blob.")
-    patch, truncated = gitoxide_history.file_patch(
-        root,
-        target.base_tree,
-        target.head_tree,
-        new_path,
-        changed.old_path,
-        max_bytes=review._EVIDENCE_MAX_BYTES,
-    )
-    if truncated:
-        raise review.LineOriginError("The patch exceeds the 4 MiB line-origin evidence limit.")
-    spans = review._unchanged_spans(patch, len(before), len(after))
-    mapped = review._mapped_range(spans, start, end, location.side)
-    if mapped is None:
-        return review_records.LineOrigin(
-            kind="changed", reason="The cited range includes changed lines."
-        )
-    base_range, head_range = (
-        ((start, end), mapped) if location.side == "base" else (mapped, (start, end))
-    )
-    base_start, base_end = base_range
-    head_start, head_end = head_range
-    if before[base_start - 1 : base_end] != after[head_start - 1 : head_end]:
-        raise review.LineOriginError(
-            "The mapped line bytes differ between the base and head blobs."
-        )
-    if (
-        not target.base_commit
-        or gitoxide_read.tree_sha(root, target.base_commit) != target.base_tree
-    ):
-        raise review.LineOriginError("The reviewed base has no matching commit history.")
-    if helper.run(root, "is_shallow", _FLAG):
-        raise review.LineOriginError("Shallow history cannot provide complete base attribution.")
-    blamed = git_files.blame_lines(
-        root,
-        target.base_commit,
-        old_path,
-        b"",
-        start_line=base_start,
-        lines=base_end - base_start + 1,
-        hide=hide,
-    )
-    if [row.line for row in blamed] != list(range(base_start, base_end + 1)) or not all(
-        row.sha for row in blamed
-    ):
-        raise review.LineOriginError("Blame did not attribute every cited base line.")
-    try:
-        base_location = review_records.ReviewLocation(
-            path=old_path, side="base", start_line=base_start, end_line=base_end
-        )
-    except pydantic.ValidationError as exc:
-        escapes = {value: f"\\{key}" for key, value in git_files.C_ESCAPES.items()}
-        quoted = (
-            '"'
-            + "".join(
-                escapes.get(byte, chr(byte) if 32 <= byte < 127 else f"\\{byte:03o}")
-                for byte in os.fsencode(old_path)
-            )
-            + '"'
-        )
-        raise review.LineOriginError(
-            f"The base path {quoted} cannot be stored as a review location."
-        ) from exc
-    return review_records.LineOrigin(
-        kind="pre_existing",
-        reason="The cited lines exist at the base. This does not date the defect.",
-        base_location=base_location,
-        commits=tuple(sorted({row.sha for row in blamed})),
-    )
-
-
-def classify_line_origin(
-    root: pathlib.Path,
-    target: review_records.ReviewTarget,
-    location: review_records.ReviewLocation,
-    *,
-    hide: tuple[str, ...],
-) -> review_records.LineOrigin:
-    """Return a cited range's origin from immutable blobs and base blame."""
-    try:
-        return _classify(root, target, location, hide)
-    except errors.GitError as exc:
-        return review_records.LineOrigin(reason=exc.safe_message)
-    except (review.LineOriginError, OSError) as exc:
-        return review_records.LineOrigin(reason=str(exc))
 
 
 def has_parent(root: pathlib.Path, commit: str) -> bool:
