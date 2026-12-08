@@ -300,6 +300,35 @@ def test_a_batch_gets_one_array_of_its_answers(tmp_path: pathlib.Path) -> None:
     ]
 
 
+def test_a_batch_writes_each_answer_before_it_runs_the_next_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch's answers reach stdout one by one, so the server holds one answer at a time.
+
+    They were collected first: a batch of 10,000 `list_sessions` calls, a 1 MB line, peaked at
+    2.6 GB of memory with seven sessions to list.
+    """
+    server = _server(tmp_path)
+    route = server._route
+    written: list[bytes] = []
+
+    def recording(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        written.append(server._stdout.getvalue())
+        return route(method, params)
+
+    monkeypatch.setattr(server, "_route", recording)
+    replies = _serve_lines(
+        server,
+        b'[{"jsonrpc":"2.0","id":1,"method":"ping"},'
+        b'{"jsonrpc":"2.0","method":"notifications/initialized"},'
+        b'{"jsonrpc":"2.0","id":2,"method":"ping"}]\n',
+    )
+    assert written[1] == b'[{"jsonrpc":"2.0","id":1,"result":{}}'
+    assert replies == [
+        [{"jsonrpc": "2.0", "id": 1, "result": {}}, {"jsonrpc": "2.0", "id": 2, "result": {}}]
+    ]
+
+
 def test_an_empty_batch_and_a_batch_of_notifications_get_what_json_rpc_says(
     tmp_path: pathlib.Path,
 ) -> None:

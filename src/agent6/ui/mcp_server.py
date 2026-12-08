@@ -245,10 +245,7 @@ class MCPServer:
                     self._write(_response(None, error=_PARSE_ERROR))
                     continue
                 if isinstance(msg, list) and msg:
-                    # A batch (MCP 2025-03-26) gets one array of its answers, or nothing at all.
-                    answers = [a for one in msg if (a := self._answer(one)) is not None]
-                    if answers:
-                        self._write(answers)
+                    self._write_batch(msg)
                 elif (answer := self._answer(msg)) is not None:
                     self._write(answer)
         finally:
@@ -464,10 +461,25 @@ class MCPServer:
             "structuredContent": payload,
         }
 
-    def _write(self, message: dict[str, Any] | list[dict[str, Any]]) -> None:
-        """Write one response, or one batch of them, as a line."""
+    def _write(self, message: dict[str, Any]) -> None:
+        """Write one response as a line."""
         self._stdout.write(json.dumps(message, separators=(",", ":")).encode("utf-8") + b"\n")
         self._stdout.flush()
+
+    def _write_batch(self, batch: list[Any]) -> None:
+        """Write an MCP 2025-03-26 batch's answers as one array line, each as it is computed.
+
+        A batch of notifications writes nothing. Collecting the answers to a batch of thousands
+        of calls first holds gigabytes.
+        """
+        opener = b"["
+        for one in batch:
+            if (answer := self._answer(one)) is not None:
+                self._stdout.write(opener + json.dumps(answer, separators=(",", ":")).encode())
+                opener = b","
+        if opener == b",":
+            self._stdout.write(b"]\n")
+            self._stdout.flush()
 
     def _h_run_verify_command(self, _args: dict[str, Any]) -> dict[str, Any]:
         """Return the verify command's result."""
