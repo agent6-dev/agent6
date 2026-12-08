@@ -300,3 +300,22 @@ All 12 runs counted, so the tie keeps the meter without the directive.
 The meter on turn four rounded to `metered=$0.02/$0.02` in both arms.
 All edits were complete by then, and nine runs had already passed the gate.
 The comparison does not show whether the directive helps when edits remain.
+
+## Plain-run budget notice with work left
+
+**With the directive, 1 of 10 runs called `finish_session` and passed verification; without it, 0 of 10.**
+
+`openai/gpt-6.2-sol` at `medium` worked a twelve-stage task under a $0.06 cap per run, ten runs per arm, alternating.
+A script in the task repository shows a stage's spec only once the previous stage's functions return the expected values on fixed calls, so each turn is small.
+Every run reached the low-budget zone (spend at 75% of the cap or more) with 3 to 7 of 12 stages passing the hidden grader and made 2 or 3 worker calls in it.
+The directive arm is 0.0.46 with the 0.0.44 directive restored; the other arm is 0.0.46.
+
+| Arm | n | Finish and green | Ended by itself | Stopped at cap | Final stages, median (range) | Stages gained in the zone, median (range) |
+|---|---:|---:|---:|---:|---|---|
+| With directive | 10 | 1 | 1 | 9 | 8 (4..9) | 2 (1..3) |
+| Without | 10 | 0 | 2 | 8 | 7.5 (6..9) | 2 (1..3) |
+
+The green finish with the directive stopped at 4 stages, the fewest of the 20 runs, and named the stages left.
+Without the directive, two runs ended by themselves after stage 7 and named the work left: one through `finish_session` with no gate run, one with a text reply.
+By the rule in [Dollar cap](#dollar-cap), the removal holds; the arms differ by one run in ten.
+The six-module task was tried first and dropped: one turn could write every module and cost more than a quarter of the cap, so the zone was skipped or came with no work left.
