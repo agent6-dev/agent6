@@ -503,7 +503,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 
 - One https URL, GET, no redirects followed, no credential, text only, 1 MiB, 20 s.
 - Hosts on `sandbox.hosts` are read without asking (empty by default).
-  Any other host follows `sandbox.unlisted_hosts`: `ask` *(default)* prompts, `deny` refuses without asking.
+  Any other host follows `sandbox.hosts_unlisted`: `ask` *(default)* prompts, `deny` refuses without asking.
   With an empty list and `deny`, `fetch` is withheld.
   An international host is matched, looked up and sent in its ASCII form, so `bücher.de` is listed as `xn--bcher-kva.de`.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
@@ -576,7 +576,7 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
     2. every address the name resolves to is public;
     3. the connection goes to the first checked address, by number;
     4. the TLS server name the client sends equals the `CONNECT` host, read through OpenSSL; then bytes are copied both ways, never decrypted.
-- A host not on `sandbox.hosts` is refused, whatever `sandbox.unlisted_hosts` says.
+- A host not on `sandbox.hosts` is refused, whatever `sandbox.hosts_unlisted` says.
 - A client sends the request head within 8 KiB and 10 s, and the TLS hello within 64 KiB and 10 s; a dial gives up after 10 s; 64 connections are served at once.
 - A command finds `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` set to `http://127.0.0.1:3128`, `NO_PROXY` and `no_proxy` set to `127.0.0.1,localhost,::1`, `NODE_USE_ENV_PROXY=1`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) read-only.
   No resolver file is bound.
@@ -711,7 +711,7 @@ Limits:
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes that hold no answer).
-  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer when `sandbox.unlisted_hosts = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
+  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer when `sandbox.hosts_unlisted = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.

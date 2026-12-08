@@ -203,12 +203,12 @@ def _note(
     )
 
 
-def test_the_parking_note_says_a_fetch_never_parks_under_unlisted_hosts_deny() -> None:
-    """Under `sandbox.unlisted_hosts = "deny"` a fetch never asks, but the note said it parks."""
-    note = _note({"unlisted_hosts": "deny", "hosts": ["pypi.org"]}, _ASKING_MCP)
+def test_the_parking_note_says_a_fetch_never_parks_under_hosts_unlisted_deny() -> None:
+    """Under `sandbox.hosts_unlisted = "deny"` a fetch never asks, but the note said it parks."""
+    note = _note({"hosts_unlisted": "deny", "hosts": ["pypi.org"]}, _ASKING_MCP)
     assert note is not None
     assert "an MCP call parks the run" in note
-    assert 'sandbox.unlisted_hosts = "deny" refuses a fetch outside sandbox.hosts' in note
+    assert 'sandbox.hosts_unlisted = "deny" refuses a fetch outside sandbox.hosts' in note
     assert "fetch approval" not in note and "a fetch outside sandbox.hosts or" not in note
 
 
@@ -226,11 +226,11 @@ def test_the_parking_note_names_no_mcp_call_when_no_server_asks(
     mcp: dict[str, object] | None,
 ) -> None:
     """With no enabled MCP server that asks, the note said an MCP call parks the run."""
-    note = _note({"unlisted_hosts": "ask"}, mcp)
+    note = _note({"hosts_unlisted": "ask"}, mcp)
     assert note is not None and "MCP" not in note
-    assert 'sandbox.unlisted_hosts = "ask" parks the run at a fetch outside sandbox.hosts' in note
+    assert 'sandbox.hosts_unlisted = "ask" parks the run at a fetch outside sandbox.hosts' in note
     assert "AGENT6_DETACHED_AWAY=approve a fetch approval still waits for an answer" in note
-    assert _note({"unlisted_hosts": "deny"}, mcp) is None, "nothing asks, so nothing parks"
+    assert _note({"hosts_unlisted": "deny"}, mcp) is None, "nothing asks, so nothing parks"
 
 
 @pytest.mark.parametrize(
@@ -239,7 +239,7 @@ def test_the_parking_note_names_no_mcp_call_when_no_server_asks(
         ({"network": "host"}, "full"),
         ({}, "partial"),
         ({}, "none"),
-        ({"hosts": [], "unlisted_hosts": "deny"}, "full"),
+        ({"hosts": [], "hosts_unlisted": "deny"}, "full"),
     ],
     ids=["host-network", "partial", "none", "no-host-passes"],
 )
@@ -275,7 +275,7 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
     assert "an MCP call parks the run" in note and "AGENT6_DETACHED_AWAY=deny" in note
     assert "=approve grants the command and MCP scopes" in note
     assert "fetch approval still waits for an answer" in note
-    assert 'sandbox.unlisted_hosts = "ask" parks a fetch outside sandbox.hosts' in note
+    assert 'sandbox.hosts_unlisted = "ask" parks a fetch outside sandbox.hosts' in note
     assert (
         app_preflight.headless_parking_note(
             _ask_cfg(), isolation="full", tui_enabled=False, away="", can_ask=False

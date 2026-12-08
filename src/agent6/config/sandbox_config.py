@@ -93,7 +93,7 @@ class SandboxConfig(pydantic.BaseModel):
         default=(),
         description=(
             "hosts readable by `fetch` without approval, and reachable by jailed commands "
-            'under `sandbox.network = "listed"`; other hosts: `sandbox.unlisted_hosts` for '
+            'under `sandbox.network = "listed"`; other hosts: `sandbox.hosts_unlisted` for '
             "`fetch`; "
             '`sandbox.hosts = ["*"]`: any host; leading dot: subdomains allowed '
             "(`.readthedocs.io`); entries: host names of letters, digits, hyphens and dots, "
@@ -136,7 +136,7 @@ class SandboxConfig(pydantic.BaseModel):
         return v
 
     # An answer for a host is remembered under the approval scope `host.<name>`.
-    unlisted_hosts: Literal["ask", "deny"] = pydantic.Field(
+    hosts_unlisted: Literal["ask", "deny"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
                 "ask": "Ask the operator, who may answer for the session",

@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Decide whether a tool may reach a host: the operator's list, the session's answers, the ask.
 
-A host on `sandbox.hosts` passes. Any other follows `sandbox.unlisted_hosts`: `deny` refuses
+A host on `sandbox.hosts` passes. Any other follows `sandbox.hosts_unlisted`: `deny` refuses
 it, `ask` puts it to the operator, whose answer for the host is remembered under the approval
 scope `host.<name>`, and whose "deny unlisted" refuses every other host too, for the session.
 A literal address carries the scope `host`, which only "deny unlisted" answers. The gate looks
@@ -147,9 +147,9 @@ def check(
     """
     if net_safety.is_listed(host, sandbox.hosts):
         return Verdict(allowed=True)
-    if sandbox.unlisted_hosts == "deny":
+    if sandbox.hosts_unlisted == "deny":
         return Verdict(
-            allowed=False, refusal='it is not in sandbox.hosts and sandbox.unlisted_hosts is "deny"'
+            allowed=False, refusal='it is not in sandbox.hosts and sandbox.hosts_unlisted is "deny"'
         )
     host_scope = scope(host)
     offered = answers if ipc.is_host_scope(host_scope) else ipc.ONE_CALL_ANSWERS

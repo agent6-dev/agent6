@@ -568,7 +568,7 @@ def headless_parking_note(
 
     Commands are settled by `allow` or `deny`, but a call to an enabled MCP server whose
     `approve` is "ask" still asks, and so does a fetch outside `sandbox.hosts` under
-    `sandbox.unlisted_hosts = "ask"` when the run has `fetch`; that approval parks the run
+    `sandbox.hosts_unlisted = "ask"` when the run has `fetch`; that approval parks the run
     until a front-end attaches.
 
     Args:
@@ -586,23 +586,23 @@ def headless_parking_note(
     mcp_asks = any(srv.approve == "ask" for srv in cfg.mcp.enabled_servers.values())
     has_fetch = target_policy.fetch_refusal(cfg, isolation) is None
     if not mcp_asks:
-        if not has_fetch or cfg.sandbox.unlisted_hosts == "deny":
+        if not has_fetch or cfg.sandbox.hosts_unlisted == "deny":
             return None
         return (
-            'no terminal, no front-end and no away-mode: sandbox.unlisted_hosts = "ask" parks'
+            'no terminal, no front-end and no away-mode: sandbox.hosts_unlisted = "ask" parks'
             " the run at a fetch outside sandbox.hosts until `agent6 attach` answers it."
             " AGENT6_DETACHED_AWAY=deny auto-denies. Under AGENT6_DETACHED_AWAY=approve a fetch"
             " approval still waits for an answer."
         )
     if not has_fetch:
         fetch, approve = "", "grants the command and MCP scopes"
-    elif cfg.sandbox.unlisted_hosts == "deny":
+    elif cfg.sandbox.hosts_unlisted == "deny":
         fetch = (
-            ' sandbox.unlisted_hosts = "deny" refuses a fetch outside sandbox.hosts without asking.'
+            ' sandbox.hosts_unlisted = "deny" refuses a fetch outside sandbox.hosts without asking.'
         )
         approve = "grants the command and MCP scopes"
     else:
-        fetch = ' sandbox.unlisted_hosts = "ask" parks a fetch outside sandbox.hosts the same way.'
+        fetch = ' sandbox.hosts_unlisted = "ask" parks a fetch outside sandbox.hosts the same way.'
         approve = (
             "grants the command and MCP scopes, but a fetch approval still waits for an answer"
         )

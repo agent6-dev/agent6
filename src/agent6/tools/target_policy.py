@@ -77,8 +77,8 @@ def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) 
     if resolve_network(config, isolation) == "host":
         return "not available (a jailed command has the network)"
     sandbox = config.sandbox
-    if not sandbox.hosts and sandbox.unlisted_hosts == "deny":
-        return 'not available (sandbox.hosts is empty and sandbox.unlisted_hosts is "deny")'
+    if not sandbox.hosts and sandbox.hosts_unlisted == "deny":
+        return 'not available (sandbox.hosts is empty and sandbox.hosts_unlisted is "deny")'
     return None
 
 
@@ -169,12 +169,12 @@ def effective_controls(
         else "fetch withheld on host networking",
     )
     row(
-        "unlisted_hosts",
-        sb.unlisted_hosts,
+        "hosts_unlisted",
+        sb.hosts_unlisted,
         "fetch withheld on host networking"
         if not fetch_offered
         else "fetch asks about other hosts"
-        if sb.unlisted_hosts == "ask"
+        if sb.hosts_unlisted == "ask"
         else "fetch refuses other hosts"
         if sb.hosts
         else "fetch withheld: no host is listed",
@@ -277,7 +277,7 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "command permission; session approvals may change it",
         "agent6",
     )
-    for name in ("hosts", "unlisted_hosts"):
+    for name in ("hosts", "hosts_unlisted"):
         row(
             name,
             getattr(sb, name),

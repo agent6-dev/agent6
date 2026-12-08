@@ -171,18 +171,18 @@ def test_an_unlisted_host_under_deny_is_refused_and_never_resolved(
 
     monkeypatch.setattr(socket, "getaddrinfo", _resolver)
     operator = _Operator()
-    d, _rows = _run(tmp_path, operator, {"hosts": ["pypi.org"], "unlisted_hosts": "deny"})
+    d, _rows = _run(tmp_path, operator, {"hosts": ["pypi.org"], "hosts_unlisted": "deny"})
     with pytest.raises(
         tool_errors.ToolDeniedError,
-        match=re.escape('it is not in sandbox.hosts and sandbox.unlisted_hosts is "deny"'),
+        match=re.escape('it is not in sandbox.hosts and sandbox.hosts_unlisted is "deny"'),
     ):
         d.dispatch("fetch", {"url": "https://payload.attacker.example/x"})
     assert operator.asked == []
 
 
 def test_deny_with_no_listed_host_withholds_fetch(tmp_path: pathlib.Path) -> None:
-    withheld, _ = _run(tmp_path, _Operator(), {"unlisted_hosts": "deny"})
-    offered, _ = _run(tmp_path, _Operator(), {"unlisted_hosts": "deny", "hosts": ["pypi.org"]})
+    withheld, _ = _run(tmp_path, _Operator(), {"hosts_unlisted": "deny"})
+    offered, _ = _run(tmp_path, _Operator(), {"hosts_unlisted": "deny", "hosts": ["pypi.org"]})
     assert "fetch" not in withheld.available_tool_names()
     with pytest.raises(tool_errors.ToolError, match=re.escape("sandbox.hosts is empty")):
         withheld.dispatch("fetch", {"url": "https://pypi.org/x"})
