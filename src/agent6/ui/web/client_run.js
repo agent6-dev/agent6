@@ -283,8 +283,9 @@ function markPicked(inp) {
 // The fields rest this long before a change is saved as the draft.
 const DRAFT_PAUSE_MS = 600;
 // Fill a question box from its saved draft, and save each change after a pause and when a
-// field loses focus. Returns `settle`, which a Send awaits so no save lands after it.
-function keepDraft(inputs, row, url, id) {
+// field loses focus. `extra` names a machine's agent state. Returns `settle`, which a Send
+// awaits so no save lands after it.
+function keepDraft(inputs, row, url, id, extra) {
   const note = row.appendChild(el('span', 'sub muted'));
   note.setAttribute('role', 'status');
   let timer = 0, dirty = false, typed = false, inflight = Promise.resolve();
@@ -294,14 +295,14 @@ function keepDraft(inputs, row, url, id) {
     if (!dirty) return inflight;
     dirty = false;
     const draft = inputs.map(i => i.value);
-    inflight = inflight.then(() => postJSON(url, { id, draft })).then(() => said('Draft saved', false), e => said(e.message, true));
+    inflight = inflight.then(() => postJSON(url, { id, draft, ...extra })).then(() => said('Draft saved', false), e => said(e.message, true));
     return inflight;
   };
   for (const inp of inputs) {
     inp.addEventListener('input', () => { typed = dirty = true; clearTimeout(timer); timer = setTimeout(save, DRAFT_PAUSE_MS); });
     inp.addEventListener('blur', save);
   }
-  getJSON(url + '?id=' + encodeURIComponent(id)).then(({ draft }) => {
+  getJSON(url + '?' + new URLSearchParams({ id, ...extra })).then(({ draft }) => {
     if (typed || !Array.isArray(draft) || draft.length !== inputs.length) return;
     inputs.forEach((inp, i) => { inp.value = draft[i]; markPicked(inp); });
     said('Draft saved', false);
@@ -403,8 +404,8 @@ function paintPrompts(cards, s) {
       });
       const send = el('button', 'primary', 'Send');
       const end = el('div', 'form-row'); end.appendChild(send); box.appendChild(end);
-      // A run's answers are a draft until Send; a machine's state keeps none.
-      const draft = cards._id ? keepDraft(inputs, end, base + '/draft', q.id) : null;
+      // The answers are a draft until Send, in the run's or the agent state's dir.
+      const draft = keepDraft(inputs, end, base + '/draft', q.id, extra);
       send.onclick = async () => {
         const answers = inputs.map(i => i.value.trim());
         // An all-empty Send asks first, as the TUI and the terminal do: the run reads empty answers.
@@ -412,7 +413,7 @@ function paintPrompts(cards, s) {
         if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
           many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
           'Skip', true)) return;
-        await draft?.settle();
+        await draft.settle();
         try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); }
       };
       return box;

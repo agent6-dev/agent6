@@ -2007,7 +2007,7 @@ Source: `ui.web.model.restate_payload`.
 
 - `text` (`JSON`): The rendered restatement of the session.
 
-### `GET /api/session/<id>/draft` payload
+### `GET /api/session/<id>/draft` and `/api/machine/<name>/draft` payload
 
 Return the draft of a pending `ask_user` prompt, for its form.
 
@@ -2841,6 +2841,7 @@ Source: `ui.web.server.DraftBody`.
 
 - `id` (`str`): The question prompt identifier.
 - `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted.
+- `state` (`str`): The machine execution directory, empty to select the newest.
 
 ### MergeBody
 

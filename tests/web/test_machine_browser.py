@@ -993,3 +993,45 @@ def test_the_summary_and_the_end_note_take_their_neighbours_type(
     assert summary.split()[0] == status.split()[0], fonts
     assert note == line, fonts
     assert not errors
+
+
+def test_a_machines_question_form_keeps_a_draft_until_send(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The machine page's question box opens with the agent state's draft and saves a change.
+
+    The machine page kept typed answers in the page alone, as the run page did before drafts.
+    """
+    from playwright.sync_api import expect
+
+    from agent6.sessions import ipc
+
+    ask = {
+        "type": "question.prompt",
+        "id": "question-1",
+        "questions": [{"question": "Which port?"}],
+    }
+    machine = _machine(tmp_path, "asking", LOOP, [], [*_talk(1), ask], alive=True)
+    state = machine / "states" / "0000-work"
+    ipc.write_question_draft(state, "question-1", ["8080"])
+    page, errors = _open(open_page, port, "asking")
+    box = page.locator(".conv-box .prompts .prompt-box")
+    field = box.get_by_role("textbox", name="Which port?")
+    expect(field).to_have_value("8080")
+    expect(box.get_by_role("status")).to_have_text("Draft saved")
+    field.fill("9090")
+    field.blur()
+    for _ in range(100):
+        if ipc.read_question_draft(state, "question-1", 1) == ("9090",):
+            break
+        page.wait_for_timeout(100)
+    assert ipc.read_question_draft(state, "question-1", 1) == ("9090",)
+    box.get_by_role("button", name="Send", exact=True).click()
+    drafted = state / "questions" / "question-1.draft"
+    for _ in range(100):
+        if ipc.question_answers_written(state, "question-1") and not drafted.exists():
+            break
+        page.wait_for_timeout(100)
+    assert ipc.peek_question_answers(state, "question-1") == ("9090",)
+    assert not drafted.exists()
+    assert not errors

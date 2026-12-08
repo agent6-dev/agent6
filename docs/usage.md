@@ -200,7 +200,7 @@ What you pick or type for a question set is a draft until you send it, and the r
 
 - The draft is `<session dir>/questions/<id>.draft`: a JSON list with one entry per question, `""` for one not drafted yet.
 - Each surface except ACP opens a set with its draft and saves your changes to it:
-    - the web run page saves after a short pause and when a field loses focus, then shows `Draft saved` beside **Send**
+    - the web run and machine pages save after a short pause and when a field loses focus, then show `Draft saved` beside **Send**
     - the TUI dialog saves after a short pause; Esc keeps the draft and closes, and **Answer a question…** reopens it
     - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
     - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question

@@ -190,39 +190,51 @@ def save_question_draft(
     session_dir = model.session_dir_for(cwd, session_id)
     if session_dir is None:
         return False, f"no session {session_id!r}"
-    refusal = _pending_set(session_dir, question_id, len(draft))
+    return _save_draft(session_dir, question_id, draft)
+
+
+def _save_draft(answer_dir: pathlib.Path, question_id: str, draft: list[str]) -> tuple[bool, str]:
+    """Save a pending set's draft in the dir its answer goes to: a run's or an agent state's.
+
+    Args:
+        answer_dir: The dir holding the set's journal and its `questions/`.
+        question_id: The prompt's id; refused unless that prompt is still pending.
+        draft: One entry per question; a count mismatch is refused.
+
+    Returns:
+        Whether the draft was saved, and the note or the refusal.
+    """
+    refusal = _pending_set(answer_dir, question_id, len(draft))
     if isinstance(refusal, str):
         return False, refusal
-    if ipc.question_answers_written(session_dir, question_id):
+    if ipc.question_answers_written(answer_dir, question_id):
         return False, ipc.ANSWERED_ELSEWHERE
-    ipc.write_question_draft(session_dir, question_id, draft)
+    ipc.write_question_draft(answer_dir, question_id, draft)
     return True, ipc.DRAFT_SAVED
 
 
-def question_draft_payload(cwd: pathlib.Path, session_id: str, question_id: str) -> dict[str, Any]:
+def question_draft_payload(answer_dir: pathlib.Path | None, question_id: str) -> dict[str, Any]:
     """Return the draft of a pending `ask_user` prompt, for its form.
 
     Attributes:
         draft: One entry per question; null for no draft or a prompt no longer pending.
 
     Args:
-        cwd: The repository.
-        session_id: The run.
+        answer_dir: The run's or agent state's dir; None for one that does not exist.
         question_id: The prompt's id.
 
     Returns:
         The draft payload.
     """
-    session_dir = model.session_dir_for(cwd, session_id)
-    if session_dir is None:
+    if answer_dir is None:
         return {"draft": None}
     prompt = next(
-        (q for q in session_state.pending_questions(session_dir) if q.id == question_id), None
+        (q for q in session_state.pending_questions(answer_dir) if q.id == question_id), None
     )
     draft = (
         None
         if prompt is None
-        else ipc.read_question_draft(session_dir, question_id, len(prompt.questions))
+        else ipc.read_question_draft(answer_dir, question_id, len(prompt.questions))
     )
     return {"draft": None if draft is None else list(draft)}
 
@@ -434,7 +446,7 @@ def compact_run(cwd: pathlib.Path, session_id: str) -> tuple[bool, str]:
     return True, "compaction requested"
 
 
-def _machine_state_dir(cwd: pathlib.Path, name: str, state: str = "") -> pathlib.Path | None:
+def machine_state_dir(cwd: pathlib.Path, name: str, state: str = "") -> pathlib.Path | None:
     """Return the per-state dir an answer belongs in.
 
     Args:
@@ -530,7 +542,7 @@ def _state_dir_for_verb(
     ok, refusal = machine_state.verb_answer(machine_dir, name, verb)
     if not ok or refusal:
         return False, refusal
-    agent_state = _machine_state_dir(cwd, name, state)
+    agent_state = machine_state_dir(cwd, name, state)
     if agent_state is None:
         return False, f"no active agent state for machine {name!r}"
     newest = machine_logs.newest_state_log(machine_dir)
@@ -594,6 +606,27 @@ def machine_answer(
     if not ipc.write_question_answers(target, question_id, answers):
         return False, ipc.ANSWERED_ELSEWHERE
     return True, "answered"
+
+
+def machine_save_draft(
+    cwd: pathlib.Path, name: str, question_id: str, draft: list[str], *, state: str = ""
+) -> tuple[bool, str]:
+    """Save the draft of a pending `ask_user` prompt in the agent state it was rendered from.
+
+    Args:
+        cwd: The repository.
+        name: The machine instance.
+        question_id: The prompt's id; refused unless that prompt is still open.
+        draft: One entry per question; a count mismatch is refused.
+        state: The state dir the client rendered, or "" for the newest.
+
+    Returns:
+        Whether the draft was saved, and the note or the refusal.
+    """
+    target = _state_dir_for_verb(cwd, name, "answer", state)
+    if not isinstance(target, pathlib.Path):
+        return target
+    return _save_draft(target, question_id, draft)
 
 
 def machine_steer(cwd: pathlib.Path, name: str, text: str, *, state: str = "") -> tuple[bool, str]:

@@ -182,10 +182,12 @@ class DraftBody(_Body):
     Attributes:
         id: The question prompt identifier.
         draft: One entry per question in prompt order, "" for one not drafted.
+        state: The machine execution directory, empty to select the newest.
     """
 
     id: str
     draft: list[str]
+    state: str = ""
 
 
 class MergeBody(_Body):
@@ -1173,6 +1175,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif verb == "answer":
             qb = AnswerBody.model_validate(self._read_body())
             ok, msg = actions.machine_answer(self.cwd, name, qb.id, qb.answers, state=qb.state)
+        elif verb == "draft":
+            db = DraftBody.model_validate(self._read_body())
+            ok, msg = actions.machine_save_draft(self.cwd, name, db.id, db.draft, state=db.state)
         else:
             self._post_not_found(f"not found: machine/{name}/{verb}")
             return
@@ -1646,7 +1651,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(model.restate_payload(session_dir))
         elif sub == "draft":
             question = (parse.parse_qs(parse.urlsplit(self.path).query).get("id") or [""])[0]
-            self._send_json(actions.question_draft_payload(self.cwd, session_id, question))
+            self._send_json(actions.question_draft_payload(session_dir, question))
         elif sub == "diff":
             q = parse.parse_qs(parse.urlsplit(self.path).query)
             payload, why = model.commit_diff_payload(
@@ -1688,6 +1693,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(model.machine_conversation_payload(machine_dir))
             elif sub == "events":
                 self._sse_machine(machine_dir)
+            elif sub == "draft":
+                q = parse.parse_qs(parse.urlsplit(self.path).query)
+                state = actions.machine_state_dir(self.cwd, name, (q.get("state") or [""])[0])
+                self._send_json(actions.question_draft_payload(state, (q.get("id") or [""])[0]))
             else:
                 self._send_json({"error": f"not found: machine/{name}/{sub}"}, status=404)
         except schema.MachineError as exc:
