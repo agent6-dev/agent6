@@ -732,6 +732,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def on_mount(self) -> None:
         """Set the table's columns and load the rows."""
         table = self.query_one("#machines", textual_widgets.DataTable)
+        table.border_title = "machines"
         table.cursor_type = "row"
         table.add_columns("machine", "status", "state", "updated", "states", "spec", "file")
         self._reload()

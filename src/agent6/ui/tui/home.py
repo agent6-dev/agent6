@@ -221,6 +221,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
     def on_mount(self) -> None:
         """Fill the table, focus it and start the poll."""
         table = self.query_one("#sessions", widgets.DataTable)
+        table.border_title = "sessions"
         table.cursor_type = "row"
         self.action_refresh()
         table.focus()

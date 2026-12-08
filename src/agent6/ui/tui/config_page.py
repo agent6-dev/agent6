@@ -324,6 +324,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def on_mount(self) -> None:
         """Set the shared columns, fill the rows and focus the first table."""
+        self.query_one("#config-card").border_title = "settings"
         header = self.query_one("#col-header", textual_widgets.DataTable)
         header.show_cursor = False
         header.can_focus = False

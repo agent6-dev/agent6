@@ -1680,6 +1680,27 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("key,title", [(None, "sessions"), ("M", "machines"), ("c", "settings")])
+def test_full_screen_table_names_its_contents_on_the_border(
+    tmp_path: pathlib.Path, key: str | None, title: str
+) -> None:
+    """The table title sits on the top edge, not on another row of the screen."""
+    from agent6.ui.tui import home as tui_home
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            if key:
+                await pilot.press(key)
+            await pilot.pause()
+            assert any(
+                line.text.startswith(f"╭─ {title} ─")
+                for line in app.screen._compositor.render_strips()
+            )
+
+    asyncio.run(scenario())
+
+
 def test_a_resize_does_not_stamp_the_hub_title_over_config(tmp_path: pathlib.Path) -> None:
     import asyncio
 
