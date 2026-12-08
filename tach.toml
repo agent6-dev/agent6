@@ -857,6 +857,11 @@ path = "agent6.config.secret_store"
 depends_on = ["agent6.config.io", "agent6.paths", "agent6.portable"]
 
 [[modules]]
+# A `url` MCP server's sign-in, in the secrets file `secret_store` owns.
+path = "agent6.config.mcp_sign_in"
+depends_on = ["agent6.config.io", "agent6.config.secret_store", "agent6.paths"]
+
+[[modules]]
 path = "agent6.config.io"
 depends_on = ["agent6.config.validation", "agent6.portable"]
 

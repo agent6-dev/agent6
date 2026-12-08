@@ -6,6 +6,7 @@ import pytest
 
 from agent6 import errors, kinds, pack, path_safety, paths
 from agent6.app import confine
+from agent6.config import mcp_sign_in
 from agent6.config import model as config_model
 from agent6.sandbox import jail
 from agent6.sessions import lock
@@ -168,3 +169,40 @@ def test_a_user_of_a_nested_checkout_stops_a_pack_of_the_workspace_above_it(
         pack.pack(project)
     lock.release_workspaces()
     pack.pack(project)
+
+
+def test_an_mcp_sign_in_travels_with_a_pack_and_stays_private(tmp_path: pathlib.Path) -> None:
+    """`pack` carries `secrets.toml` whole, so a server's sign-in moves with the provider keys.
+
+    The packed copy and the unpacked file are 0600, the unpack listing names the sign-in's
+    fields and shows no value, and the sign-in loads again after the move.
+    """
+    sign_in = mcp_sign_in.SignIn(
+        binding="b1",
+        issuer="https://auth.example.com",
+        token_endpoint="https://auth.example.com/token",
+        revocation_endpoint="",
+        iss_supported=True,
+        resource="https://mcp.example.com/mcp",
+        client_id="client-1",
+        client_secret="",
+        client_auth="none",
+        access_token="mcp-access-do-not-show",
+        refresh_token="mcp-refresh-do-not-show",
+        issued_at=1.0,
+        expires_at=None,
+        scope="",
+        scope_wanted="",
+    )
+    mcp_sign_in.save("tracker", sign_in)
+    pack.pack(tmp_path)
+    packed = tmp_path / ".agent6/config/secrets.toml"
+    assert packed.stat().st_mode & 0o777 == 0o600
+    paths.secrets_path().unlink()
+
+    listed = pack.preview(tmp_path).settings["config/secrets.toml"]
+    access = next(s for s in listed if s.key == "mcp.servers.tracker.access_token")
+    assert access.value == "" and all(s.value == "" for s in listed)
+    pack.unpack(tmp_path)
+    assert paths.secrets_path().stat().st_mode & 0o777 == 0o600
+    assert mcp_sign_in.load("tracker") == sign_in

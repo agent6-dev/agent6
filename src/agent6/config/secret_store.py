@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Store provider credentials and telemetry headers in `secrets.toml`.
+"""Store provider credentials, MCP sign-ins and telemetry headers in `secrets.toml`.
 
 The file sits beside the config and is treated like an SSH private key: a
 regular file owned by the operator, `0600` or refused, written atomically at
@@ -194,7 +194,7 @@ def save_secret(
 
 
 @contextlib.contextmanager
-def _writing_secrets(user: paths.RealUser) -> Generator[dict[str, Any]]:
+def writing_secrets(user: paths.RealUser) -> Generator[dict[str, Any]]:
     """Hold the secrets lock across a validated read, an edit and a private atomic write.
 
     Args:
@@ -241,7 +241,7 @@ def _save_provider_entry(
         The secrets file's path.
     """
     user = user or paths.effective_user()
-    with _writing_secrets(user) as data:
+    with writing_secrets(user) as data:
         providers = data.get("providers")
         if not isinstance(providers, dict):
             providers = dict[str, Any]()
@@ -273,7 +273,7 @@ def write_telemetry_header(
     path = paths.secrets_path(user)
     if value is None and not path.exists():
         return path
-    with _writing_secrets(user) as data:
+    with writing_secrets(user) as data:
         telemetry = data.setdefault("telemetry", {})
         headers = telemetry.setdefault("headers", {}) if isinstance(telemetry, dict) else None
         if not isinstance(headers, dict):
@@ -302,7 +302,7 @@ def delete_provider_secrets(provider_name: str, *, user: paths.RealUser | None =
     path = paths.secrets_path(user)
     if not path.exists():
         return False  # before the lock, whose parent walk would create the config dir
-    with _writing_secrets(user) as data:
+    with writing_secrets(user) as data:
         providers = data.get("providers")
         if not isinstance(providers, dict) or provider_name not in providers:
             return False
@@ -424,32 +424,36 @@ def load_oauth_grant(
         return None
 
 
+def _table(header: str, entry: dict[str, Any]) -> list[str]:
+    """Return one TOML table: its header, then its string and boolean fields in key order."""
+    lines = [header]
+    for field in sorted(entry):
+        value = entry[field]
+        if isinstance(value, bool):
+            lines.append(f"{io.toml_key(field)} = {'true' if value else 'false'}")
+        elif isinstance(value, str):
+            lines.append(f"{io.toml_key(field)} = {portable.toml_basic_string(value)}")
+    return [*lines, ""]
+
+
 def _render_secrets_toml(data: dict[str, Any]) -> str:
-    """Return provider entries and telemetry headers as TOML string tables."""
+    """Return provider entries, MCP sign-ins and telemetry headers as TOML tables."""
     lines = [
         "# agent6 secrets. Written by `agent6 connect` and `agent6 config set --secret`.",
         "# Keep this file private: it is enforced 0600 and owner-only.",
         "",
     ]
     providers = data.get("providers")
-    if isinstance(providers, dict):
-        for name in sorted(providers):
-            entry = providers[name]
-            if not isinstance(entry, dict):
-                continue
-            lines.append(f"[providers.{io.toml_key(name)}]")
-            for field in sorted(entry):
-                value = entry[field]
-                if isinstance(value, str):
-                    lines.append(f"{io.toml_key(field)} = {portable.toml_basic_string(value)}")
-            lines.append("")
+    for name, entry in sorted(providers.items()) if isinstance(providers, dict) else ():
+        if isinstance(entry, dict):
+            lines += _table(f"[providers.{io.toml_key(name)}]", entry)
+    mcp = data.get("mcp")
+    servers = mcp.get("servers") if isinstance(mcp, dict) else None
+    for name, entry in sorted(servers.items()) if isinstance(servers, dict) else ():
+        if isinstance(entry, dict):
+            lines += _table(f"[mcp.servers.{io.toml_key(name)}]", entry)
     telemetry = data.get("telemetry")
     headers = telemetry.get("headers") if isinstance(telemetry, dict) else None
     if isinstance(headers, dict) and headers:
-        lines.append("[telemetry.headers]")
-        for name in sorted(headers):
-            value = headers[name]
-            if isinstance(value, str):
-                lines.append(f"{io.toml_key(name)} = {portable.toml_basic_string(value)}")
-        lines.append("")
+        lines += _table("[telemetry.headers]", headers)
     return "\n".join(lines).rstrip("\n") + "\n"

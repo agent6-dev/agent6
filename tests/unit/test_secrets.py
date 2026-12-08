@@ -255,3 +255,20 @@ def test_a_symlinked_secrets_file_is_refused_at_the_open(
     with pytest.raises(secret_store.SecretsError, match="symlink"):
         secret_store.save_secret("anthropic", "sk-new")
     assert real.read_text(encoding="utf-8").count("sk-planted") == 1
+
+
+def test_a_provider_write_keeps_an_mcp_sign_in(gcfg: pathlib.Path) -> None:
+    """A provider save, a telemetry header write and a provider delete keep `[mcp.servers.x]`.
+
+    The renderer wrote back only `[providers.*]` and `[telemetry.headers]`, so the next write
+    after a sign-in dropped the MCP server's tokens and registration.
+    """
+    path = secret_store.save_secret("anthropic", "sk-ant-xyz")
+    table = '\n[mcp.servers.tracker]\nbinding = "b1"\naccess_token = "AT"\niss_supported = true\n'
+    path.write_text(path.read_text(encoding="utf-8") + table, encoding="utf-8")
+    secret_store.save_secret("openai", "sk-oai")
+    secret_store.write_telemetry_header("Authorization", "Bearer t")
+    secret_store.delete_provider_secrets("anthropic")
+    assert secret_store.load_secrets()["mcp"] == {
+        "servers": {"tracker": {"binding": "b1", "access_token": "AT", "iss_supported": True}}
+    }

@@ -17,6 +17,7 @@ from agent6.ui.cli import config_cmds
 
 _SECRET = "sk-super-secret-do-not-print"
 _ENV_SECRET = "env-secret-also-hidden"
+_MCP_TOKEN = "mcp-sign-in-token-do-not-print"
 
 
 @pytest.fixture
@@ -33,12 +34,18 @@ def config_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
                 "[providers.anthropic]",
                 'backend = "anthropic"',
                 'api_key_env = "AGENT6_TEST_KEY"',
+                "[mcp.servers.tracker]",
+                'url = "https://mcp.example.com/mcp"',
             )
         ),
         encoding="utf-8",
     )
     secrets = home / "agent6" / "secrets.toml"
-    secrets.write_text(f'[providers.anthropic]\napi_key = "{_SECRET}"\n', encoding="utf-8")
+    secrets.write_text(
+        f'[providers.anthropic]\napi_key = "{_SECRET}"\n'
+        f'[mcp.servers.tracker]\naccess_token = "{_MCP_TOKEN}"\nrefresh_token = "{_MCP_TOKEN}"\n',
+        encoding="utf-8",
+    )
     secrets.chmod(0o600)
     monkeypatch.setenv("AGENT6_TEST_KEY", _ENV_SECRET)
     return home
@@ -52,4 +59,6 @@ def test_config_show_prints_no_secret_values(
         out = capsys.readouterr().out
         assert _SECRET not in out
         assert _ENV_SECRET not in out
+        assert _MCP_TOKEN not in out
+        assert "mcp.example.com" in out  # the server shows; its sign-in does not
         assert "api_key_env" in out  # the POINTER to the secret stays visible
