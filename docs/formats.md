@@ -967,7 +967,7 @@ Shared fields: `actor`, `provider`, `model`, `panel_id` (optional), `reviewer_in
 - `execution_id` (`str, optional`): The execution the call ran in; null for a call outside one.
 - `model_call_id` (`str`): The logical model call that made this request.
 - `request_id` (`str`): HTTP attempt identifier, also stored at the transcript's top level.
-- `target` (`str`): The immutable review target, or provider request class.
+- `target` (`str`): The provider request class: `inference` for a model call's request.
 
 ### provider.retry
 

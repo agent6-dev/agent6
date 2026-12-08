@@ -1426,7 +1426,7 @@ class ProviderRequest(Event):
         description="HTTP attempt identifier, also stored at the transcript's top level.",
     )
     target: str = pydantic.Field(
-        description="The immutable review target, or provider request class.",
+        description="The provider request class: `inference` for a model call's request.",
     )
 
 
