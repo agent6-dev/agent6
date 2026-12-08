@@ -131,7 +131,7 @@ class SandboxConfig(pydantic.BaseModel):
     unlisted_hosts: Literal["ask", "deny"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
-                "ask": "Ask the operator, who may answer for the host for the session",
+                "ask": "Ask the operator, who may answer for the session",
                 "deny": "Refuse without asking",
             }
         },
@@ -498,7 +498,7 @@ class MCPServerEntry(pydantic.BaseModel):
         default=(),
         description=(
             "Environment variables a spawned server needs, by name; everything else is agent6's "
-            "curated base environment. Provider `api_key_env` names and "
+            "curated base environment; provider `api_key_env` names and "
             "`AGENT6_WEB_SECRET` are refused."
         ),
     )
@@ -557,7 +557,7 @@ class MCPServerEntry(pydantic.BaseModel):
         default=60.0,
         description=(
             "Seconds one `tools/call` may take before it fails; a spawned server is restarted "
-            "after a timeout. A call starts at most one replacement. If the server exited or "
+            "after a timeout; a call starts at most one replacement; if the server exited or "
             "its replacement timed out, the next call restarts it."
         ),
     )

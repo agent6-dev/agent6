@@ -40,7 +40,7 @@ class SkillsConfig(pydantic.BaseModel):
         default=(),
         description=(
             "Additional directories scanned for skills, before the installed skills dir; a skill "
-            "of the same name in an earlier dir wins. Each is absolute or starts with `~`."
+            "of the same name in an earlier dir wins; each is absolute or starts with `~`."
         ),
     )
 
