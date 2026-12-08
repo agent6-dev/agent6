@@ -79,13 +79,19 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
         "queued-run-BBB222",
         "ended-run-CCC333",
     ]
-    expect(cards.nth(0).locator(".qset-status.waits")).to_have_text("waiting · asked 1m ago")
+    expect(page.locator(".qset.waits .qset-status")).to_have_text("waiting · asked 1m ago")
     expect(cards.nth(1).locator(".qset-status")).to_have_text("queued · asked 10m ago")
     expect(cards.nth(2).locator(".qset-status")).to_have_text("ended · asked 5m ago")
     expect(cards.nth(2).locator(".prompt-box > .sub")).to_have_text(
         "the run has ended; a resume reads the answer"
     )
     expect(cards.nth(1).locator(".prompt-box > .sub")).to_have_count(0)
+    # The box's bar marked every set; it marks only the set a run waits on.
+    bars = [
+        c.locator(".prompt-box").evaluate("e => getComputedStyle(e).borderLeftColor")
+        for c in cards.all()
+    ]
+    assert bars[0] != "rgba(0, 0, 0, 0)" and bars[1:] == ["rgba(0, 0, 0, 0)"] * 2, bars
     expect(page.get_by_role("link", name="Questions, 3 open")).to_be_visible()
     expect(cards.nth(1).get_by_role("textbox", name="Keep the cache?")).to_have_value(
         "yes, for now"

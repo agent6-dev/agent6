@@ -125,7 +125,9 @@
 .qset-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.625rem; }
 .qset-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 .qset-status { color: var(--muted); font-size: var(--fs-m); }
-.qset-status.waits { color: var(--warn); font-weight: 600; }
+.qset.waits .qset-status { color: var(--warn); font-weight: 600; }
+/* The bar marks a set a run waits on; the run page's box is a waiting question. */
+.qset:not(.waits) .prompt-box { border-left-color: transparent; }
 /* An answer field shares its options' row while it keeps 210px, room for its whole placeholder. */
 .prompt-box .form-row > input.field { flex: 1 1 13.125rem; min-width: 0; }
 /* The next question, or the row that sends the answers, stands 14px under a field. */

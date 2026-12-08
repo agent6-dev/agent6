@@ -50,7 +50,7 @@ function questionCard(set) {
 function paintQuestionHead(card, set) {
   const status = card.querySelector('.qset-status');
   status.textContent = set.status + (set.age ? ' · asked ' + set.age + ' ago' : '');
-  status.classList.toggle('waits', set.waits);
+  card.classList.toggle('waits', set.waits);
 }
 
 // A form the operator is in, or typed into here, stays when its set closes elsewhere, disabled
