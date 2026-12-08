@@ -1077,7 +1077,7 @@ def test_connect_status_lists_local_credentials_without_secrets(
     rows = [line.split() for line in lines[1:] if line.strip()]
     expected = [
         ["keyed", "anthropic", "CST_API_KEY", "ok"],
-        ["chatgpt", "chatgpt", "ChatGPT", "sign-in", "ok", "acct-7", "expires", "in", "42", "min"],
+        ["chatgpt", "chatgpt", "ChatGPT", "sign-in", "ok", "acct-7", "expires", "in", "42min"],
         ["old_format", "chatgpt", "ChatGPT", "sign-in", "missing"],
         ["issuer", "openai", "login.example", "missing"],
         ["claude", "claude_code", "none", "ok"],
@@ -1103,7 +1103,7 @@ def test_connect_status_lists_local_credentials_without_secrets(
     ):
         row.extend(live.split())
     # The verified ChatGPT sign-in adds its plan reading from the free usage read.
-    expected[1].extend(["73%", "·", "resets", "in", "2", "h", "10", "min"])
+    expected[1].extend(["73%", "·", "resets", "in", "2h", "10min"])
     assert rows == ([expected[1]] if filtered else expected)
     endpoints = [
         "https://api.anthropic.com/v1/models",

@@ -176,7 +176,7 @@ def test_status_renews_an_expired_sign_in_before_the_live_check(
     expected = "verified" if response == 200 else "refused: HTTP 401"
     if kind == "chatgpt" and response == 200:
         # The plan column follows a verified sign-in: the window's percent and its reset.
-        expected += " 73% · resets in 2 h 10 min"
+        expected += " 73% · resets in 2h 10min"
     assert row.endswith(f"ok account-7 refreshes on use {expected}")
     assert "operator@example" not in output.out
     endpoint = (
@@ -235,9 +235,9 @@ def test_status_rotates_a_refused_unexpired_token_once(
     models = "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0"
     usage = ["https://chatgpt.com/backend-api/codex/usage"] if second == 200 else []
     assert requests == [models, token_url, models, *usage]
-    plan = "verified 5% · resets in 2 h 10 min"
+    plan = "verified 5% · resets in 2h 10min"
     assert row.endswith(
-        f"ok account-7 expires in 1 h 0 min {plan if second == 200 else 'refused: HTTP 401'}"
+        f"ok account-7 expires in 1h 0min {plan if second == 200 else 'refused: HTTP 401'}"
     )
 
 
@@ -369,9 +369,9 @@ def test_status_with_nothing_configured_says_so_in_one_line(
 @pytest.mark.parametrize(
     ("remaining", "expected"),
     [
-        (14367 * 60, "expires in 9 d 23 h"),
-        (192 * 60, "expires in 3 h 12 min"),
-        (42 * 60, "expires in 42 min"),
+        (14367 * 60, "expires in 9d 23h"),
+        (192 * 60, "expires in 3h 12min"),
+        (42 * 60, "expires in 42min"),
         (0, "refreshes on use"),
     ],
 )

@@ -28,10 +28,10 @@ It refreshes an expired access token as a run does, spends nothing, and exits 0 
 With no name, a row `mcp.<name>` follows for each `url` MCP server with a stored sign-in: its state, and the check `agent6 check mcp` makes.
 
 ```text
-name        backend      authentication   state                                live                  plan
-openrouter  openai       secrets.toml     ok                                   verified
-chatgpt     chatgpt      ChatGPT sign-in  ok <account-id> expires in 9 d 19 h  verified              73% · resets in 2 h 10 min
-claude      claude_code  none             ok                                   verified
+name        backend      authentication   state                              live                  plan
+openrouter  openai       secrets.toml     ok                                 verified
+chatgpt     chatgpt      ChatGPT sign-in  ok <account-id> expires in 9d 19h  verified              73% · resets in 2h 10min
+claude      claude_code  none             ok                                 verified
 ```
 
 A provider whose sign-in is not built in takes a hand-written [`[providers.<name>].oauth`](config.md#configured-oauth) table; `agent6 connect <name>` then signs in at that issuer and stores the grant, bound to the entry's settings.
@@ -86,7 +86,7 @@ Scopes asked: issues:read issues:write
 Continue? [y/N] y
 Open this URL to sign in at https://auth.example.com:
 ...
-Signed in. The token lasts 1 h 0 min; agent6 refreshes it.
+Signed in. The token lasts 1h 0min; agent6 refreshes it.
 tracker: 23 tools.
 ```
 
@@ -102,7 +102,7 @@ tracker: 23 tools.
   `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
 - A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.
   A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
-- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42 min, refreshes)`, or `sign-in expired` when it holds no refresh token.
+- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42min, refreshes)`, or `sign-in expired` when it holds no refresh token.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
 - What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
 

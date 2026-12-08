@@ -1441,7 +1441,7 @@ def test_subscription_header_separates_every_segment(
             # The saved reading's window has reset since it was read; both facts are said.
             assert re.fullmatch(
                 r"passed  usage: 0pt  budget: 0%"
-                r"  plan: 52% · window reset since · read \d+ d \d+ h ago"
+                r"  plan: 52% · window reset since · read \d+d \d+h ago"
                 r" \(moved 0/10pt this run\)",
                 top,
             ), top

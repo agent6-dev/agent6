@@ -50,10 +50,10 @@ def _only_s(tmp_path: pathlib.Path, fakes: env.Fakes) -> list[str]:
     ("stored", "state"),
     [
         (None, ""),
-        ((_HOUR_OUT, {}), "signed in (expires in 1 h 0 min, refreshes)"),
-        ((_MONTH_OUT, {}), "signed in (expires in 30 d 0 h, refreshes)"),
-        ((_HOUR_OUT, {"refresh_token": ""}), "signed in (expires in 1 h 0 min)"),
-        ((_TWO_HOURS_PAST, {}), "signed in (expired 2 h 0 min ago, refreshes)"),
+        ((_HOUR_OUT, {}), "signed in (expires in 1h 0min, refreshes)"),
+        ((_MONTH_OUT, {}), "signed in (expires in 30d 0h, refreshes)"),
+        ((_HOUR_OUT, {"refresh_token": ""}), "signed in (expires in 1h 0min)"),
+        ((_TWO_HOURS_PAST, {}), "signed in (expired 2h 0min ago, refreshes)"),
         ((_TWO_HOURS_PAST, {"refresh_token": ""}), "sign-in expired"),
         ((None, {"refresh_token": ""}), "signed in (no expiry)"),
     ],
@@ -164,7 +164,7 @@ def test_check_mcp_refreshes_a_stale_token_as_a_run_does_and_shows_the_new_state
     row = next(line for line in out.splitlines() if line.startswith("[PASS] mcp.s: "))
     assert re.fullmatch(
         r"\[PASS\] mcp\.s: 1 tool, protocol 2025-11-25, network: remote \(not jailed\),"
-        r" approve: \w+, signed in \(expires in 1 h 0 min, refreshes\)",
+        r" approve: \w+, signed in \(expires in 1h 0min, refreshes\)",
         row,
     )
     assert [f["grant_type"] for f in fakes.forms if f["path"] == "/token"] == ["refresh_token"]
@@ -195,19 +195,19 @@ def test_check_mcp_adds_no_state_for_a_server_without_a_sign_in(
         (
             _HOUR_OUT,
             {},
-            r"mcp\.s +mcp +sign-in +signed in \(expires in 1 h 0 min, refreshes\) +verified",
+            r"mcp\.s +mcp +sign-in +signed in \(expires in 1h 0min, refreshes\) +verified",
             False,
         ),
         (
             _MONTH_OUT,
             {},
-            r"mcp\.s +mcp +sign-in +signed in \(expires in 30 d 0 h, refreshes\) +verified",
+            r"mcp\.s +mcp +sign-in +signed in \(expires in 30d 0h, refreshes\) +verified",
             False,
         ),
         (
             _TWO_HOURS_PAST,
             {},
-            r"mcp\.s +mcp +sign-in +signed in \(expired 2 h 0 min ago, refreshes\) +verified",
+            r"mcp\.s +mcp +sign-in +signed in \(expired 2h 0min ago, refreshes\) +verified",
             True,
         ),
         (

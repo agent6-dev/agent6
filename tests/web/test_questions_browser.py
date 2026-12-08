@@ -79,9 +79,9 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
         "queued-run-BBB222",
         "ended-run-CCC333",
     ]
-    expect(page.locator(".qset.waits .qset-status")).to_have_text("waiting · asked 1m ago")
-    expect(cards.nth(1).locator(".qset-status")).to_have_text("queued · asked 10m ago")
-    expect(cards.nth(2).locator(".qset-status")).to_have_text("ended · asked 5m ago")
+    expect(page.locator(".qset.waits .qset-status")).to_have_text("waiting · asked 1min ago")
+    expect(cards.nth(1).locator(".qset-status")).to_have_text("queued · asked 10min ago")
+    expect(cards.nth(2).locator(".qset-status")).to_have_text("ended · asked 5min ago")
     expect(cards.nth(2).locator(".prompt-box > .sub")).to_have_text(
         "the run has ended; a resume reads the answer"
     )

@@ -44,6 +44,12 @@ def _make_run(
     return d
 
 
+@pytest.mark.parametrize(("seconds", "text"), [(365, "6min 5s"), (7500, "2h 5min")])
+def test_status_duration_attaches_each_unit(seconds: int, text: str) -> None:
+    """A second component below ten has no leading zero."""
+    assert sessions_show._fmt_dur(seconds) == text
+
+
 def test_sessions_show_uses_the_verification_marker(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -854,7 +860,7 @@ def test_status_text_labels_plan_points_on_a_resumed_run(
     out = capsys.readouterr().out
     assert "plan moved=0/2pt (latest execution)" in out
     assert "usage 1pt (all 2 executions)" in out
-    assert "elapsed:    1m25s (wall, 2 executions)" in out
+    assert "elapsed:    1min 25s (wall, 2 executions)" in out
 
 
 def test_status_text_labels_execution_scoped_figures_on_a_resumed_run(

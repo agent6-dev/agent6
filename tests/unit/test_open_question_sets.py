@@ -87,7 +87,7 @@ def test_sets_a_run_waits_on_come_first_then_the_rest_oldest_first(tmp_path: pat
     first = sets[0]
     assert (first.title, first.live, first.answer_dir.name) == ("task of waiter", True, "waiter")
     assert [(q.question, q.options) for q in first.prompt.questions] == [("Which one?", ("a", "b"))]
-    assert first.age(300.0 + 720) == "12m"
+    assert first.age(300.0 + 720) == "12min"
 
 
 def test_an_answered_set_leaves_the_list(tmp_path: pathlib.Path) -> None:

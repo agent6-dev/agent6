@@ -101,7 +101,7 @@ def stopped_words(end: child_records.ChildEnd) -> str:
     context = end.context
     size = f"{context.tokens} tokens" if context.tokens is not None else "unknown"
     age = (
-        f"last ran {format.format_age(time.time() - context.last_run_at)} ago"
+        f"last ran {format.format_age(time.time() - context.last_run_at, minute_unit='m')} ago"
         if context.last_run_at is not None
         else "last ran: unknown"
     )

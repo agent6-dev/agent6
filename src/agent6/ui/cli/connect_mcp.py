@@ -64,7 +64,7 @@ def sign_in_state(sign_in: mcp_sign_in.SignIn | None, *, now: float) -> str:
         now: The time, as Unix time.
 
     Returns:
-        `signed in (expires in 2 h 10 min, refreshes)` and its kin, in the provider rows'
+        `signed in (expires in 2h 10min, refreshes)` and its kin, in the provider rows'
         `format.duration_words`; `sign-in expired`; "" when none is stored.
     """
     if sign_in is None:

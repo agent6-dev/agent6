@@ -152,13 +152,13 @@ def format_when(epoch: float, *, short: bool = False) -> str:
     return time.strftime("%H:%M" if (then.tm_yday, then.tm_year) == today else "%m-%d", then)
 
 
-def format_age(seconds: float) -> str:
-    """Return a compact age for status cells: `<1m`, `12m`, `3h`, `2d`, floored."""
+def format_age(seconds: float, *, minute_unit: Literal["min", "m"] = "min") -> str:
+    """Return a floored age: `<1min`, `12min`, `3h`, `2d`. Model text uses `m`."""
     s = max(0.0, seconds)
     if s < 60:
-        return "<1m"
+        return f"<1{minute_unit}"
     if s < 3600:
-        return f"{int(s // 60)}m"
+        return f"{int(s // 60)}{minute_unit}"
     if s < 172800:
         return f"{int(s // 3600)}h"
     return f"{int(s // 86400)}d"
@@ -240,17 +240,17 @@ def duration_words(seconds: float) -> str:
         seconds: The duration; under a minute reads as such.
 
     Returns:
-        `3 d 2 h`, `2 h 10 min`, `4 min` or `under a minute`, minutes rounded up.
+        `3d 2h`, `2h 10min`, `4min` or `under a minute`, minutes rounded up.
     """
     if seconds < 60:
         return "under a minute"
     hours, minutes = divmod(math.ceil(seconds / 60), 60)
     days, hours = divmod(hours, 24)
     if days:
-        return f"{days} d {hours} h"
+        return f"{days}d {hours}h"
     if hours:
-        return f"{hours} h {minutes} min"
-    return f"{minutes} min"
+        return f"{hours}h {minutes}min"
+    return f"{minutes}min"
 
 
 def plan_readout(
@@ -265,8 +265,8 @@ def plan_readout(
         observed_at: When the reading was taken, as epoch seconds; 0 leaves it unsaid.
 
     Returns:
-        `73%`, then `resets in 2 h 10 min` (`window reset since` once the reset passed) when
-        the reset is known, then `read 4 min ago` (`read just now`) when the time is known,
+        `73%`, then `resets in 2h 10min` (`window reset since` once the reset passed) when
+        the reset is known, then `read 4min ago` (`read just now`) when the time is known,
         joined by ` · `.
     """
     parts = [f"{used_percent:g}%"]

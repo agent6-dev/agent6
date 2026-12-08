@@ -79,7 +79,7 @@ class OpenSet:
         return "" if self.live else ENDED_NOTE
 
     def age(self, now: float) -> str:
-        """Return how long ago the set was asked (`12m`), "" when the journal has no time."""
+        """Return how long ago the set was asked (`12min`), "" when the journal has no time."""
         asked = self.prompt.asked_at
         return format.format_age(now - asked) if asked is not None else ""
 

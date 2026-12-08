@@ -424,7 +424,7 @@ def stagnation(
         text.format(minutes=minutes),
         event=journal.NudgeStagnation(turn=turn.number, elapsed_s=int(elapsed)),
         log=(
-            f"  stagnation: {minutes}m with no edit and no verify;"
+            f"  stagnation: {minutes}min with no edit and no verify;"
             " the model is reminded the budget is finite"
         ),
     )

@@ -135,19 +135,19 @@ def test_a_paste_sign_in_stores_the_grant_and_lists_the_tools(
     )
     exchange = next(f for f in fakes.forms if f["path"] == "/token")
     assert (exchange["resource"], exchange["client_id"]) == (fakes.url, "dyn-1")
-    assert out.endswith("Signed in. The token lasts 1 h 0 min; agent6 refreshes it.\ns: 1 tool.\n")
+    assert out.endswith("Signed in. The token lasts 1h 0min; agent6 refreshes it.\ns: 1 tool.\n")
     assert env.CODE not in out and "at-1" not in out and "rt-1" not in out
 
 
 @pytest.mark.parametrize(
     ("life", "refresh_token", "line"),
     [
-        (3600.0, "rt", "Signed in. The token lasts 1 h 0 min; agent6 refreshes it."),
-        (30 * 86400.0, "rt", "Signed in. The token lasts 30 d 0 h; agent6 refreshes it."),
+        (3600.0, "rt", "Signed in. The token lasts 1h 0min; agent6 refreshes it."),
+        (30 * 86400.0, "rt", "Signed in. The token lasts 30d 0h; agent6 refreshes it."),
         (
             30 * 86400.0,
             "",
-            "Signed in. The token lasts 30 d 0 h; then run agent6 connect mcp.s again.",
+            "Signed in. The token lasts 30d 0h; then run agent6 connect mcp.s again.",
         ),
         (None, "rt", "Signed in. The token states no expiry."),
     ],

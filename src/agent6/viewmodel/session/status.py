@@ -307,7 +307,7 @@ class StatusFacts:
 def _waiting_reason(facts: StatusFacts) -> str:
     """Return what a waiting run waits on and for how long."""
     if facts.blocked_kind and facts.blocked_since_ep is not None:
-        age = format.format_age(time.time() - facts.blocked_since_ep)
+        age = format.format_age(time.time() - facts.blocked_since_ep, minute_unit="m")
         return f"{facts.blocked_kind} {age}"
     return "needs answer"
 

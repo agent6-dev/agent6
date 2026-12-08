@@ -45,8 +45,8 @@ def _fmt_dur(seconds: float | None) -> str:
     if s < 60:
         return f"{s}s"
     if s < 3600:
-        return f"{s // 60}m{s % 60:02d}s"
-    return f"{s // 3600}h{(s % 3600) // 60:02d}m"
+        return f"{s // 60}min {s % 60}s"
+    return f"{s // 3600}h {(s % 3600) // 60}min"
 
 
 def _print_lineage(manifest: sessions_manifest.SessionManifest) -> None:
