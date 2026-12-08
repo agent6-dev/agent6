@@ -364,8 +364,10 @@ def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
     assert "answer" in {c["name"] for c in commands}
     _prompt(connection, current, "/answer question-7 pg")
     assert not ran
-    assert "answered question-7: pg" in _notices(out)
-    assert "next prompt resumes the run" in _notices(out)
+    assert (
+        "answered question-7; saved: the next prompt resumes the run and delivers it\n  1. pg"
+        in _notices(out)
+    )
     assert ipc.read_question_answers(saved.session_dir, "question-7", timeout_s=1.0) == ("pg",)
     out.seek(0)
     out.truncate()

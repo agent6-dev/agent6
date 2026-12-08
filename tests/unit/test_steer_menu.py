@@ -807,4 +807,4 @@ def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     assert "no pending question 'question-9'" in printed
     assert asked == [("Which DB?",)]
     assert ipc.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
-    assert "answered question-2" in printed
+    assert "answered question-2; the run reads it at its next turn\n  1. pg\n" in printed

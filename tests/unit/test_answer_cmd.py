@@ -58,6 +58,25 @@ def test_answer_writes_the_file_the_run_is_waiting_on(
     assert "answered curious-fox-AAAA11" in capsys.readouterr().out
 
 
+def test_each_answer_prints_on_its_own_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Answers joined by commas made "Installation, Security" read as two answers."""
+    _run_with_question(
+        tmp_path,
+        monkeypatch,
+        questions=[{"question": "Which pages?"}, {"question": "Anything else?"}],
+    )
+
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("Installation, Security", "No.")) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "answered curious-fox-AAAA11 question-1",
+        "  1. Installation, Security",
+        "  2. No.",
+    ]
+
+
 def test_answer_with_no_text_prints_the_question_and_its_options(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

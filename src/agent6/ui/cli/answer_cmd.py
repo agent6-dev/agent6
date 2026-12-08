@@ -11,7 +11,7 @@ from agent6.sessions import id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap
 from agent6.ui.cli import common
-from agent6.viewmodel import listing
+from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
@@ -83,13 +83,12 @@ def _write(
     if not ipc.write_question_answers(layout.session_dir, prompt.id, answers):
         common.refuse(f"{session_id}: {ipc.ANSWERED_ELSEWHERE}.")
         return 2
-    given = f"answered {session_id} {prompt.id}: {', '.join(answers)}"
+    given = f"answered {session_id} {prompt.id}"
     if not listing.session_is_live(layout.session_dir):
-        print(f"{given}; saved: `agent6 resume {session_id}` delivers it")
-    elif prompt.blocking:
-        print(given)
-    else:
-        print(f"{given}; the run reads it at its next turn")
+        given += f"; saved: `agent6 resume {session_id}` delivers it"
+    elif not prompt.blocking:
+        given += "; the run reads it at its next turn"
+    print(format.answered_lines(given, answers))
     return 0
 
 

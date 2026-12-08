@@ -15,7 +15,7 @@ import math
 import pathlib
 import shlex
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from agent6 import budget, paths, terminal
@@ -413,6 +413,14 @@ _MODE_IMPLIED: dict[str, str] = {"planned": "plan", "answered": "ask"}
 
 # An unmerged mark means something only once the run is over.
 ENDED_WORDS = frozenset({"passed", "failed", "finished", "stopped", "undone"})
+
+
+def answered_lines(head: str, answers: Sequence[str]) -> str:
+    """Return the head line, then each answer on its own numbered line.
+
+    Joined on one line, an answer holding a comma would read as two.
+    """
+    return "\n".join([head, *(f"  {n}. {answer}" for n, answer in enumerate(answers, start=1))])
 
 
 def child_count(n: int) -> str:

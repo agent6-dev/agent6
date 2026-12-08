@@ -182,7 +182,9 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         return f"[agent6] {prompt.id} left unanswered"
     if not ipc.write_question_answers(session_dir, prompt.id, answers):
         return f"[agent6] {prompt.id}: {ipc.ANSWERED_ELSEWHERE}"
-    return f"[agent6] answered {prompt.id}: {', '.join(answers)}; the run reads it at its next turn"
+    return format.answered_lines(
+        f"[agent6] answered {prompt.id}; the run reads it at its next turn", answers
+    )
 
 
 def _print_tasks(session_dir: pathlib.Path) -> None:

@@ -13,7 +13,7 @@ from agent6 import review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import ipc, process
 from agent6.ui.acp import model, prompt, rpc, session, updates
-from agent6.viewmodel import receipt, review, tail, transcript
+from agent6.viewmodel import format, receipt, review, tail, transcript
 from agent6.viewmodel.session import state as session_state
 
 
@@ -137,10 +137,12 @@ def _answer_reply(
         )
     if not ipc.write_question_answers(saved.session_dir, prompt.id, answers):
         raise rpc.RpcError(rpc.INVALID_PARAMS, ipc.ANSWERED_ELSEWHERE)
-    given = f"answered {prompt.id}: {', '.join(answers)}"
-    if current.is_running() or process.worker_is_alive(saved.session_dir):
-        return given if prompt.blocking else f"{given}; the run reads it at its next turn"
-    return f"{given}; saved: the next prompt resumes the run and delivers it"
+    given = f"answered {prompt.id}"
+    if not (current.is_running() or process.worker_is_alive(saved.session_dir)):
+        given += "; saved: the next prompt resumes the run and delivers it"
+    elif not prompt.blocking:
+        given += "; the run reads it at its next turn"
+    return format.answered_lines(given, answers)
 
 
 def _fix_targets(
