@@ -403,7 +403,7 @@
     "sessionUpdate": "agent_message_chunk",
     "content": {
      "type": "text",
-     "text": "[agent6] Final tree not certified\nunrecorded id: failed, exit 1, full gate\nCommand: pytest -x -q\nEnvironment: unknown; execution: unknown\nTested tree: unknown; after: unknown\nSelected paths: none\nDuration: 1.71s; timeout: 600s\nOutput: capture completeness unknown\n"
+     "text": "[agent6] Final tree not certified\nunrecorded id: failed, exit 1, full gate\nCommand: pytest -x -q\nTested tree: unknown; after: unknown\nSelected paths: none\nDuration: 1.71s; timeout: 600s\nOutput: capture completeness unknown\n"
     }
    }
   }
