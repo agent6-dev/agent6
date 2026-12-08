@@ -1355,14 +1355,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 if path.endswith("/answers"):
                     self._send_json(self.server.previews.take_answers(key))
                     return
+                if path.endswith("/renew"):
+                    self._send_json({"ok": True, "changed": self.server.previews.renew(key)})
+                    return
                 if path.endswith("/close"):
                     self.server.previews.close(key)
                 elif path.endswith("/remote"):
                     self.server.previews.allow_remote(key)
-                elif path.endswith("/scripts"):
-                    self.server.previews.allow_scripts(key)
                 else:
-                    self.server.previews.renew(key)
+                    self.server.previews.allow_scripts(key)
                 self._send_json({"ok": True})
         except git_model.BlobTooLargeError as exc:
             self._send_json({"error": str(exc)}, status=413)

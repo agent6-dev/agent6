@@ -228,6 +228,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - one field value becomes a string; repeated names become lists in submission order
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
 - the UI renews every 10 seconds; a failed renewal is tried again while those 30 seconds run, and the server's refusal closes the preview
+- when the file changes on disk, the preview says so and offers **Load new file**, which opens the file again; it never reloads by itself, since a reload loses what was typed in the page
 - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
 - the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
 - an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit
@@ -336,6 +337,7 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
 - preview capabilities: signed-in `POST /api/files/preview` accepts `{rev, path, ignored, digest}` and returns a random `key`, a frame `url`, the resolved `rev`, `kind` and full remote addresses in `images` and `media`
     - markdown requires the digest from `/api/git/text`; a mismatch returns 409, and the server keeps the rendered snapshot until close
     - `POST /api/files/preview/renew` and `/close` take `{key}` and require the sign-in header; a key expires after 30 seconds without renewal
+    - a renewal answers `{ok, changed}`; `changed` is true when the working-tree file's bytes differ from the ones the frame shows, or the file no longer reads
     - `GET /preview/<key>/<path>` reads through the Files blob reader with the opened revision and ignored-file permission; query parameters cannot change either
     - HTML and markdown documents require `Sec-Fetch-Dest: iframe`; the reader checks resource destinations and media types
     - missing metadata, standalone documents, objects and embeds receive a plain 403; browser previews need HTTPS or localhost for Fetch Metadata

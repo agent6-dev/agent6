@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import pathlib
 import re
@@ -63,12 +64,18 @@ class PreviewKeyBody(pydantic.BaseModel):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Preview:
-    """One file's revision, read permission and UI-owned lease."""
+    """One file's revision, read permission and UI-owned lease.
+
+    Attributes:
+        digest: The SHA-256 of the file bytes the frame shows: the bytes last served as the
+            HTML document, or the source of the markdown snapshot.
+    """
 
     rev: str
     path: str
     ignored: bool
     expires: float
+    digest: str
     rendered: markdown.Rendered | None = None
     remote_allowed: bool = False
     scripts_allowed: bool = False
@@ -135,6 +142,7 @@ class Store:
         rev = str(git_model.tree_payload(self.repo, body.rev, ignored=body.ignored)["rev"])
         key = secrets.token_urlsafe(32)
         rendered = None
+        digest = body.digest
         if suffix in {".md", ".markdown"}:
             text = git_model.text_payload(
                 self.repo, rev, body.path, whole=True, ignored=body.ignored
@@ -147,13 +155,16 @@ class Store:
                 text["text"], rev=rev, path=body.path, prefix=f"/preview/{key}/"
             )
         else:
-            git_model.blob_payload(self.repo, rev, body.path, ignored=body.ignored)
+            blob = git_model.blob_payload(self.repo, rev, body.path, ignored=body.ignored)
+            digest = hashlib.sha256(blob.data).hexdigest()
         now = time.monotonic()
         with self._lock:
             self._pages = {k: p for k, p in self._pages.items() if p.expires > now}
             if len(self._pages) >= 128:
                 raise PreviewError("close a preview before opening another", 429)
-            self._pages[key] = Preview(rev, body.path, body.ignored, now + LEASE_SECONDS, rendered)
+            self._pages[key] = Preview(
+                rev, body.path, body.ignored, now + LEASE_SECONDS, digest, rendered
+            )
         return {
             "key": key,
             "url": f"/preview/{key}/{parse.quote(body.path, safe='/')}",
@@ -168,11 +179,29 @@ class Store:
         with self._lock:
             self._pages.pop(key, None)
 
-    def renew(self, key: str) -> None:
-        """Extend an unexpired lease only for the signed-in UI."""
+    def renew(self, key: str) -> bool:
+        """Extend an unexpired lease only for the signed-in UI.
+
+        Args:
+            key: The preview's key.
+
+        Returns:
+            Whether the working-tree file's bytes differ from the ones the frame shows, or the
+            file no longer reads; False at a commit.
+
+        Raises:
+            PreviewError: The preview is closed.
+        """
         with self._lock:
             page = self._get(key)
             self._pages[key] = dataclasses.replace(page, expires=time.monotonic() + LEASE_SECONDS)
+        if page.rev != "WORKTREE":
+            return False
+        try:
+            data = git_model.blob_payload(self.repo, page.rev, page.path, ignored=page.ignored).data
+        except READ_ERRORS:
+            return True
+        return hashlib.sha256(data).hexdigest() != page.digest
 
     def allow_remote(self, key: str) -> None:
         """Grant only the remote origins captured when the signed-in UI opened the page.
@@ -281,6 +310,7 @@ class Store:
             if expected != destination:
                 raise PreviewError("this resource type is not allowed", 403)
         blob = git_model.blob_payload(self.repo, page.rev, path, ignored=page.ignored)
+        self._shown(key, path, destination, blob.data)
         document = destination == "iframe"
         scripts = document and page.scripts_allowed
         forms = document and page.accepts_form(path)
@@ -296,6 +326,14 @@ class Store:
             f"media-src {allowed}; frame-src 'none'; worker-src 'none'; connect-src {connections}"
         )
         return Response(blob.data, content_type, policy)
+
+    def _shown(self, key: str, path: str, destination: str, data: bytes) -> None:
+        """Record the bytes an open preview's frame shows once it loads the opened file."""
+        with self._lock:
+            page = self._pages.get(key)
+            if page is not None and destination == "iframe" and path == page.path:
+                digest = hashlib.sha256(data).hexdigest()
+                self._pages[key] = dataclasses.replace(page, digest=digest)
 
     def submit(self, route: str, data: bytes) -> None:
         """Keep one pending form without reading or writing the answers file.

@@ -330,6 +330,47 @@ def test_preview_actions_require_the_sign_in_header(served: tuple[pathlib.Path, 
     assert api(port, "/renew", key=opened["key"])[0] == 200
 
 
+def test_a_renewal_says_whether_the_opened_file_changed_on_disk(
+    served: tuple[pathlib.Path, int],
+) -> None:
+    """An open preview never learned that its file changed on disk after it opened."""
+    repo, port = served
+    page = repo / "index.html"
+    page.write_text("<h1>One</h1>")
+    test_git_history._git(repo, "add", "index.html")
+    test_git_history._git(repo, "commit", "-qm", "page")
+    notes = repo / "notes.md"
+    notes.write_text("# One\n")
+    digest = hashlib.sha256(notes.read_bytes()).hexdigest()
+    keys = {
+        "html": api(port, rev="WORKTREE", path="index.html")[1]["key"],
+        "markdown": api(port, rev="WORKTREE", path="notes.md", digest=digest)[1]["key"],
+        "HEAD": api(port, rev="HEAD", path="index.html")[1]["key"],
+    }
+    changed: dict[str, list[bool]] = {name: [] for name in keys}
+
+    def renew() -> None:
+        for name, key in keys.items():
+            status, body = api(port, "/renew", key=key)
+            assert status == 200, body
+            changed[name].append(body["changed"])
+
+    renew()
+    page.write_text("<h1>Two</h1>")
+    notes.write_text("# Two\n")
+    renew()
+    url = f"/preview/{keys['html']}/index.html"
+    assert get(port, url, "iframe")[0] == 200  # the frame loads the new bytes
+    renew()
+    page.unlink()
+    renew()
+    assert changed == {
+        "html": [False, True, False, True],
+        "markdown": [False, True, True, True],
+        "HEAD": [False] * 4,
+    }
+
+
 def test_preview_expiry_cannot_be_renewed_from_its_address(
     served: tuple[pathlib.Path, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:

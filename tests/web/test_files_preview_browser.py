@@ -322,6 +322,38 @@ def test_a_preview_closes_on_a_refusal_or_once_its_lease_runs_out(
     assert len(renewals) == (1 if refused else 3)
 
 
+def test_a_preview_says_when_its_file_changed_on_disk(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A changed file went unmentioned; the page never reloads by itself; Load new file reads it."""
+    from playwright import sync_api
+
+    repo, port = served
+    file = repo / "index.html"
+    file.write_text('<h1>First</h1><input type="checkbox" aria-label="Tick">')
+    page, _errors = open_page(port)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/index.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    inside = page.locator(".files-preview iframe").content_frame
+    inside.get_by_label("Tick").check()
+    note = page.locator(".files-preview-note", has_text="The file changed on disk.")
+    _pause(page)
+    with page.expect_response("**/api/files/preview/renew"):
+        page.clock.run_for(10_000)
+    page.wait_for_timeout(300)
+    sync_api.expect(note).to_have_count(0)
+    file.write_text("<h1>Second</h1>")
+    with page.expect_response("**/api/files/preview/renew"):
+        page.clock.run_for(10_000)
+    sync_api.expect(note).to_be_visible()
+    sync_api.expect(inside.get_by_role("heading")).to_have_text("First")
+    sync_api.expect(inside.get_by_label("Tick")).to_be_checked()
+    note.get_by_role("button", name="Load new file").click()
+    sync_api.expect(inside.get_by_role("heading")).to_have_text("Second")
+    sync_api.expect(note).to_have_count(0)
+
+
 def _pause(page: Page) -> None:
     """Stop the page's clock, so only `run_for` fires the renewal timer."""
     # Python's clock takes seconds; a second ahead, so rounding never asks for the past.
