@@ -182,6 +182,50 @@ def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> No
     assert skipped == [("past_bound", reason), ("deep", reason)]
 
 
+def test_a_schema_fits_at_64_kib_of_compact_json_but_not_one_byte_more(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The limit counts UTF-8 bytes, not characters, indentation or ASCII escape sequences."""
+    room = 65536 - len(b'{"description":""}')
+    text = "é" * (room // 2) + "x" * (room % 2)
+    tools = [
+        {"name": name, "inputSchema": {"description": text + suffix}}
+        for name, suffix in [("fits", ""), ("too_big", "!")]
+    ]
+    # The schemas belong on the wire, not in a single OS argument.
+    script = tmp_path / "peer.py"
+    script.write_text(_server_script(tools), encoding="utf-8")
+    spec = mcp_client.MCPServerSpec("s", (sys.executable, str(script)), 5, 5)
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        assert [t.tool_name for t in mgr.descriptors()] == ["fits"]
+        assert [(s.tool_name, s.reason) for s in mgr.skipped()["s"]] == [
+            ("too_big", "its input schema exceeds 64 KiB of compact JSON")
+        ]
+    finally:
+        mgr.close()
+
+
+def test_the_listing_a_header_mismatch_refreshes_skips_an_oversized_schema_too() -> None:
+    """The stateless refresh after a header mismatch applies the 64 KiB bound, as a start does."""
+    tool = {"name": "t", "inputSchema": {"type": "object"}}
+    big = {"name": "too_big", "inputSchema": {"type": "object", "description": "x" * 65536}}
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool]}})
+
+        def mismatch(_: mcp_peer.Message) -> mcp_peer.Reply:
+            peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool, big]}})
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": []}})
+            return mcp_peer.error(-32020, "changed schema")
+
+        peer.answers["tools/call"] = mismatch
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            manager.call("mcp__s__t", {})
+            assert [(s.tool_name, s.reason) for s in manager.skipped()["s"]] == [
+                ("too_big", "its input schema exceeds 64 KiB of compact JSON")
+            ]
+
+
 def test_a_listing_nested_past_max_depth_is_dropped_and_the_server_fails_to_start() -> None:
     """A schema 2,000 objects deep makes the listing line malformed JSON, which the reader drops.
 

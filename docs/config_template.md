@@ -571,7 +571,8 @@ After a handshake agent6 answers a server's `ping`, refuses the server's other r
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
 A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
-A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, an earlier tool of the server has the same model name, or its input schema nests more than 64 levels deep or has a `type` other than `object`.
+A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
+Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
 agent6 inspects at most 1,000 tool entries per server, including entries it skips.
 A run journals one `mcp.tools_skipped` event per affected server; the notices name the first 20 skipped tools, count the other inspected skips and say when the listing was cut short.
 `agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).

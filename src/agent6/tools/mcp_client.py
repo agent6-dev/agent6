@@ -129,6 +129,7 @@ _MAX_LISTED_TOOLS = 1000
 _MAX_STATE_RETRIES = 4
 # Under `json_input.MAX_DEPTH`, so a deep schema skips its tool where the ceiling drops the listing.
 _MAX_SCHEMA_DEPTH = 64
+_MAX_SCHEMA_BYTES = 64 * 1024
 
 
 def _depth(value: Any) -> int:
@@ -266,8 +267,8 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
 
     One bad entry would break the provider's whole tools array, so a tool without a usable name,
     one over the length bound, one whose model name another tool already holds, and one whose
-    schema nests past the depth bound or is no object schema are skipped; of two that collide,
-    the first listed wins.
+    schema exceeds the size or depth bound or is no object schema are skipped; of two that
+    collide, the first listed wins.
 
     Args:
         server_name: The server's name in config.
@@ -316,6 +317,15 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
             elif tool.input_schema.get("type", "object") != "object":
                 # MCP requires it, and `tools/call` sends the arguments as an object.
                 reason = "its input schema's type is not 'object'"
+            elif (
+                len(
+                    json.dumps(tool.input_schema, ensure_ascii=False, separators=(",", ":")).encode(
+                        "utf-8", errors="backslashreplace"
+                    )
+                )
+                > _MAX_SCHEMA_BYTES
+            ):
+                reason = f"its input schema exceeds {_MAX_SCHEMA_BYTES >> 10} KiB of compact JSON"
             else:
                 try:
                     marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()
