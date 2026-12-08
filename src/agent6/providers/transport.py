@@ -282,7 +282,10 @@ def error_excerpt(
     if "html" not in content_type and not sniffed:
         return redact(text)[:limit]
     match = _HTML_TITLE.search(text, 0, _TITLE_SCAN_CHARS)
-    title = " ".join(html.unescape(match.group(1)).split()) if match else ""
+    try:
+        title = " ".join(html.unescape(match.group(1)).split()) if match else ""
+    except ValueError:  # a decimal reference past `sys.get_int_max_str_digits()` digits
+        title = ""
     try:
         phrase = http.HTTPStatus(resp.status_code).phrase
     except ValueError:
