@@ -302,6 +302,12 @@ WEB_SEARCH_LINE = "The provider's web search is available.\n"
 # Fills {plan_line} when a role rides a subscription provider: those calls meter in plan percent.
 PLAN_BUDGET_LINE = " Subscription-plan calls meter in plan percent ({percent_cap})."
 
+# The scope and precedence of AGENTS.md files, stated under the conventions header.
+AGENTS_MD_SCOPE_LINE = (
+    "Each AGENTS.md applies to its folder and every folder below it; where two conflict, the"
+    " one nearest the changed file wins, and the operator's instructions win over all of them."
+)
+
 V2_REPO_BLOCK_TEMPLATE = """<repo-priors>
 {repo_line}
 Top-level (dot-prefixed entries omitted): {top_level}

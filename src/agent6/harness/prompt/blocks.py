@@ -176,7 +176,9 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
         repo_line = "Directory (not a git repository; no branch, history, or tracked-file map)."
     # No AGENTS.md, no section: an "(empty)" header is noise.
     agents_block = (
-        f"AGENTS.md (project conventions):\n{repo.agents_md}\n\n" if repo.agents_md else ""
+        f"AGENTS.md (project conventions):\n{loop.AGENTS_MD_SCOPE_LINE}\n\n{repo.agents_md}\n\n"
+        if repo.agents_md
+        else ""
     )
     return loop.V2_REPO_BLOCK_TEMPLATE.format(
         repo_line=repo_line,

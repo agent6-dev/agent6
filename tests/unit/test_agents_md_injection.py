@@ -11,7 +11,9 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
+from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
+from agent6.prompts import loop as prompts_loop
 
 
 def _git_repo(root: pathlib.Path) -> None:
@@ -108,3 +110,15 @@ def test_non_git_dir_reads_only_its_own_file(tmp_path: pathlib.Path) -> None:
     (tmp_path / "AGENTS.md").write_text("LOCAL\n", encoding="utf-8")
     assert repo_context.agents_md_text(tmp_path) == "LOCAL\n"
     assert repo_context.agents_md_notices(tmp_path) == ()
+
+
+def test_the_conventions_header_states_scope_and_precedence(tmp_path: pathlib.Path) -> None:
+    """The prompt states which AGENTS.md wins, directly under the conventions header."""
+    _git_repo(tmp_path)
+    (tmp_path / "AGENTS.md").write_text("ROOT RULES\n", encoding="utf-8")
+
+    block = prompt_blocks.repo_priors_block(repo_context.load_repo_summary(tmp_path))
+
+    header = "AGENTS.md (project conventions):\n"
+    assert f"{header}{prompts_loop.AGENTS_MD_SCOPE_LINE}\n\nROOT RULES" in block
+    assert "the one nearest the changed file wins" in prompts_loop.AGENTS_MD_SCOPE_LINE
