@@ -1264,6 +1264,11 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("mcp.servers.s.pass_env",),
             {"mcp": {"servers": {"s": {"url": "https://mcp.example/x", "enabled": False}}}},
         ),
+        (
+            '[harness.prompt]\nsystem_prompt_file = "/nonexistent"\ndecompose = "off"\n',
+            ("harness.prompt.system_prompt_file",),
+            {"harness": {"prompt": {"decompose": "off"}}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(

@@ -284,15 +284,18 @@ class PromptConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: `system_prompt_file` is set and names a user that does not exist, or is
-                not a readable file.
+            pydantic.ValidationError: `system_prompt_file` is set and names a user that does not
+                exist, or is not a readable file, refused at that key.
         """
         if self.system_prompt_file:
             key = "harness.prompt.system_prompt_file"
-            validation.refuse_unknown_user(key, self.system_prompt_file)
+            try:
+                validation.refuse_unknown_user(key, self.system_prompt_file)
+            except ValueError as exc:
+                validation.refuse_at(self, str(exc), "system_prompt_file")
             p = pathlib.Path(self.system_prompt_file).expanduser()
             if not p.is_file():
-                raise ValueError(f"harness.prompt.system_prompt_file: not a readable file: {p}")
+                validation.refuse_at(self, f"{key}: not a readable file: {p}", "system_prompt_file")
         return self
 
 
