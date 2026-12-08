@@ -69,13 +69,21 @@ class _FarSide:
 
 @dataclasses.dataclass
 class _Proxy:
-    """A proxy on the loopback, and what it looked up, dialled and refused."""
+    """A proxy on the loopback, and what it looked up, dialled, refused and failed on."""
 
     port: int
     far: _FarSide
     looked_up: list[str]
     dialled: list[tuple[str, int]]
     refusals: list[proxy.Refusal]
+    failures: list[BaseException]
+
+    def failed(self, count: int) -> list[BaseException]:
+        """Return the connections' failures, once `count` of them have reached the caller."""
+        deadline = time.monotonic() + _DEADLINE_S
+        while len(self.failures) < count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self.failures
 
 
 def _listed(host: str) -> bool:
@@ -92,6 +100,7 @@ def _serving(**policy: object) -> Generator[_Proxy]:
     looked_up: list[str] = []
     dialled: list[tuple[str, int]] = []
     refusals: list[proxy.Refusal] = []
+    failures: list[BaseException] = []
 
     def resolve(host: str, _port: int) -> list[str]:
         looked_up.append(host)
@@ -106,6 +115,7 @@ def _serving(**policy: object) -> Generator[_Proxy]:
     arguments: dict[str, object] = {
         "allowed": _listed,
         "refused": refusals.append,
+        "failed": failures.append,
         "resolve": resolve,
         "dial": dial,
         **policy,
@@ -114,7 +124,7 @@ def _serving(**policy: object) -> Generator[_Proxy]:
     server = proxy.Server(listener, proxy.Policy(**arguments))  # type: ignore[arg-type]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        yield _Proxy(listener.getsockname()[1], far, looked_up, dialled, refusals)
+        yield _Proxy(listener.getsockname()[1], far, looked_up, dialled, refusals, failures)
     finally:
         server.shutdown()
         server.server_close()
@@ -384,3 +394,19 @@ def test_past_the_connection_cap_a_client_is_closed_unanswered(served: _Proxy) -
         pytest.fail("a freed slot was never served")
     for client in held:
         client.close()
+
+
+def _broken(_host: str) -> bool:
+    raise ValueError("the list broke")
+
+
+def test_a_connections_failure_reaches_the_caller_not_stderr(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """`socketserver` printed a failing connection's traceback to stderr, over a terminal UI."""
+    with _serving(allowed=_broken) as served:
+        client = _client(served.port, _connect())
+        assert _rest(client) == b""
+        (failure,) = served.failed(1)
+    assert isinstance(failure, ValueError) and str(failure) == "the list broke"
+    assert capfd.readouterr().err == ""

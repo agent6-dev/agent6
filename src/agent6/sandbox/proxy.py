@@ -28,6 +28,7 @@ import selectors
 import socket
 import socketserver
 import ssl
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -75,12 +76,14 @@ class Policy:
     Attributes:
         allowed: Whether the host is on the list or allowed for the session.
         refused: Told of each refused host.
+        failed: Told of each connection that ended on an unexpected error.
         resolve: The resolver; the system's by default.
         dial: Connects to a checked address by number within a timeout.
     """
 
     allowed: Callable[[str], bool]
     refused: Callable[[Refusal], None]
+    failed: Callable[[BaseException], None]
     resolve: net_safety.Resolver = net_safety.lookup
     dial: Dialer = socket.create_connection
 
@@ -332,3 +335,9 @@ class Server(socketserver.ThreadingTCPServer):
     def finish_request(self, request: Any, client_address: Any) -> None:
         """Serve one connection."""
         serve(request, self.policy)
+
+    @override
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Hand the caller an error that ended a connection; `socketserver` prints it to stderr."""
+        if (exc := sys.exception()) is not None:
+            self.policy.failed(exc)
