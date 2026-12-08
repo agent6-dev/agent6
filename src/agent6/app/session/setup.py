@@ -622,7 +622,8 @@ def _warn_servers_that_keep_the_network(
     for name, srv in sorted(cfg.mcp.enabled_servers.items()):
         if srv.jailed and srv.effective_network == "auto":
             reporter.warn(
-                f"MCP server {name!r} uses the host network. Keeping it off the host network"
-                f" requires sandbox.isolation = 'full', but this host resolved to {isolation!r}."
+                f"MCP server {name!r} uses the host network, including 127.0.0.1 and the cloud"
+                " metadata address 169.254.169.254. Keeping it off the host network requires"
+                f" sandbox.isolation = 'full', but this host resolved to {isolation!r}."
                 " Under 'partial', set its sandbox.network = 'none' to refuse the run instead."
             )

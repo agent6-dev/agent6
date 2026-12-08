@@ -100,7 +100,7 @@ def test_a_server_a_run_never_starts_refuses_no_run(
 def test_auto_degrades_with_a_warning_naming_the_server(
     capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    """`auto` degrades with a warning naming the server.
+    """`auto` degrades with a warning naming the server and what the host network reaches.
 
     The default cannot be enforced everywhere, so where it cannot it says so once, per server, at
     MCP setup, where the operator is already being told about their servers, rather than inside the
@@ -112,7 +112,8 @@ def test_auto_degrades_with_a_warning_naming_the_server(
     assert confine.check_mcp_network_support(cfg, "partial") is None  # never a refusal
     session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "partial")
     err = capsys.readouterr().err
-    assert "MCP server 's'" in err and "network" in err
+    assert "MCP server 's' uses the host network, including 127.0.0.1 and the cloud metadata" in err
+    assert "address 169.254.169.254." in err
 
 
 def test_a_table_less_server_degrades_with_the_same_warning(
