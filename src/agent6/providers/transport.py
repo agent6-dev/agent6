@@ -164,11 +164,16 @@ def _has_assistant_output(data: dict[str, Any]) -> bool:
 # The documented statuses behind string error codes, so an in-band error keeps its retry class.
 _ERROR_CODE_STATUS: dict[str, int] = {
     # OpenAI-family `code`
+    "context_length_exceeded": 400,
     "insufficient_quota": 402,
     "invalid_api_key": 401,
     "model_not_found": 404,
-    # The Responses stream's `type`
+    # Open Responses `type`, with the status its error-type table gives
     "invalid_request": 400,
+    "model_error": 500,
+    "not_found": 404,
+    "server_error": 500,
+    "too_many_requests": 429,
     # Anthropic `type`
     "invalid_request_error": 400,
     "authentication_error": 401,

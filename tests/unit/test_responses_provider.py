@@ -426,3 +426,39 @@ def test_an_infinite_usage_count_on_a_budgeted_reply_is_a_provider_error() -> No
         pytest.raises(provider_types.ProviderError, match=r"usage\.input_tokens"),
     ):
         _provider(budget=budget).call(system="s", messages=[{"role": "user", "content": "go"}])
+
+
+@pytest.mark.parametrize(
+    ("error_type", "status", "permanent"),
+    [
+        ("invalid_request", 400, True),
+        ("not_found", 404, True),
+        ("model_error", 500, False),
+        ("server_error", 500, False),
+        ("too_many_requests", 429, False),
+    ],
+)
+def test_an_open_responses_error_type_keeps_the_status_its_table_gives(
+    error_type: str, status: int, permanent: bool
+) -> None:
+    """A streamed `not_found` carried no status, so a missing model retried for ten minutes."""
+    from agent6.harness import provider_call
+
+    lines = _evt(
+        {
+            "type": "error",
+            "sequence_number": 0,
+            "error": {"type": error_type, "code": None, "message": "no such model", "param": None},
+        }
+    )
+    lines += _evt({"type": "response.failed", "sequence_number": 1, "response": {}})
+    with (
+        mock.patch(
+            "agent6.providers.stream_lifecycle.http_stream",
+            return_value=_FakeStreamResponse(lines=lines),
+        ),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        _provider().call(system="s", messages=[], text_delta_callback=print)
+    assert (exc.value.status_code, provider_call.is_permanent(exc.value)) == (status, permanent)
+    assert f"Responses stream error: {error_type}: no such model" in str(exc.value)

@@ -458,6 +458,7 @@ def stream_error(
     code = str(err.get("code") or "")
     # The frame's own class, as for every provider's stream: a refused request is permanent.
     status = 429 if code in usage_limit_codes else transport.envelope_status(err)
+    error_label = code or str(err.get("type") or "") or "error"
     detail = str(err.get("message") or code or "unknown error")
     tier_refused = provider_types.refuses_service_tier(err, status)
     if tier_refused:
@@ -471,7 +472,7 @@ def stream_error(
         plan = str(err.get("plan_type") or "")
         detail += f" ({label} {plan} plan usage limit)" if plan else f" ({label} usage limit)"
     return provider_types.ProviderError(
-        f"{label} stream error: {code or 'error'}: {detail}",
+        f"{label} stream error: {error_label}: {detail}",
         status_code=status,
         tier_refused=tier_refused,
     )

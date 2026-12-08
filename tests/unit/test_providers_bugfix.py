@@ -148,6 +148,7 @@ def test_envelope_status_classifies_string_codes() -> None:
     from agent6.providers import transport
 
     permanent = [
+        ({"code": "context_length_exceeded"}, 400),
         ({"code": "insufficient_quota"}, 402),
         ({"code": "invalid_api_key"}, 401),
         ({"code": "model_not_found"}, 404),
