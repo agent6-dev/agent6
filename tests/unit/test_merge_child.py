@@ -78,7 +78,7 @@ def test_a_requested_merge_survives_resume(tmp_path: pathlib.Path, conflict: boo
     end, merge = record.child(sid).end, record.child(sid).merge
     assert end is not None and merge is not None
     # A stopped child reads stopped whether or not its merge on request went through.
-    assert end.state == "stopped"
+    assert end.status == "stopped"
     if conflict:
         assert resumed.parallel.chain.tip() == before
         assert (repo / "README.md").read_text() == "parent\n"

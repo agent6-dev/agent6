@@ -35,7 +35,7 @@ def covering_pass(
         if record.state == "complete" and record.source != "panel"
         for child in record.children
         if child.end is not None
-        and child.end.state == "finished"
+        and child.end.status == "finished"
         and child.merge is not None
         and child.merge.status not in ("failed", "conflict")
         and layout.is_safe_session_id(child.session_id)

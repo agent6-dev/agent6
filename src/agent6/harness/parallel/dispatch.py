@@ -507,7 +507,7 @@ class ParallelDispatcher:
         Returns:
             Whether the completed record stands again, as after a refused launch.
         """
-        if task.completed is None or not results or results[0].end.state != "never_started":
+        if task.completed is None or not results or results[0].end.status != "never_started":
             return False
         self.write(task.completed)
         if task.completed.node_id:
@@ -592,7 +592,7 @@ class ParallelDispatcher:
         """
         return any(
             child.end is not None
-            and child.end.state == "finished"
+            and child.end.status == "finished"
             and child.merge is not None
             and child.merge.status in ("merged", "no_changes", "retained")
             and not (self.chain.ref and record.outranked(child.session_id))
@@ -627,7 +627,7 @@ class ParallelDispatcher:
             results = [self.result_of(task.record, child) for child in task.children]
             if self.restored(task, results):
                 continue
-            if task.record.node_id and all(res.end.state != "finished" for res in results):
+            if task.record.node_id and all(res.end.status != "finished" for res in results):
                 # No work can merge. Release the listed task even if the parent never resumes.
                 self.complete(task.record, results, turn=turn)
             else:
@@ -668,7 +668,7 @@ class ParallelDispatcher:
         record = self.settled(record, by_id, turn=turn)
         clean = (
             record.merge_policy == "record_only"
-            or all(res.end.state != "finished" for res in results)
+            or all(res.end.status != "finished" for res in results)
             or self.ensure_clean(turn, "merging children")
         )
         record = self.merged(record, by_id, clean=clean)
@@ -777,7 +777,7 @@ class ParallelDispatcher:
             if child.settled:
                 continue
             res = by_id.get(child.session_id)
-            if child.end is not None and child.end.state == "never_started":
+            if child.end is not None and child.end.status == "never_started":
                 usage = agent6_budget.UsageSettlement(
                     usd=0, usd_partial=False, tokens=0, model_tokens=token_usage.ZERO
                 )
@@ -837,7 +837,7 @@ class ParallelDispatcher:
             if record.merge_policy == "record_only" or not held:
                 merge = child_records.ChildMerge("no_changes")
             elif (
-                end.state != "finished"
+                end.status != "finished"
                 or not self.chain.ref
                 or child.continuation is not None
                 or record.outranked(child.session_id)

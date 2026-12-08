@@ -755,7 +755,7 @@ def test_three_tasks_each_record_their_own_outcome(tmp_path: pathlib.Path) -> No
 
     merged = events.of("parallel.returned")
     assert [
-        (ln["end"]["state"], ln["merge"]["status"]) for r in merged for ln in r["children"]
+        (ln["end"]["status"], ln["merge"]["status"]) for r in merged for ln in r["children"]
     ] == [
         ("finished", "merged"),
         ("finished", "no_changes"),
@@ -858,7 +858,7 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
     assert result.reason == "max_turns"  # did not crash
     merged = events.of("parallel.returned")
     assert [
-        (ln["end"]["state"], ln["merge"]["status"]) for r in merged for ln in r["children"]
+        (ln["end"]["status"], ln["merge"]["status"]) for r in merged for ln in r["children"]
     ] == [
         ("failed", "no_changes"),
         ("finished", "merged"),

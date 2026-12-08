@@ -23,7 +23,7 @@ DispatchSource = Literal["operator", "model", "panel"]
 # best-ranked one alone.
 MergePolicy = Literal["merge", "record_only", "rank"]
 # How one execution of a child ended.
-EndState = Literal["never_started", "finished", "stopped", "failed"]
+EndStatus = Literal["never_started", "finished", "stopped", "failed"]
 # What on the parent's side stopped a child; "" when nothing there did.
 StoppedBy = Literal["", "parent", "deadline", "budget"]
 # What the parent did with one child's work.
@@ -195,7 +195,7 @@ class ChildEnd:
     """How one execution of a child ended, and what it left.
 
     Attributes:
-        state: `never_started` (its worker never reported a start; it used nothing),
+        status: `never_started` (its worker never reported a start; it used nothing),
             `finished` (it ended by itself and left a result), `stopped` (it was stopped and
             left a result up to the stop; agent6 never merges it by itself) or `failed` (it
             ended and the parent holds no result).
@@ -210,7 +210,7 @@ class ChildEnd:
         context: Its last measured conversation size and activity.
     """
 
-    state: EndState
+    status: EndStatus
     stopped_by: StoppedBy = ""
     error: str = ""
     ref: str = ""
@@ -220,17 +220,17 @@ class ChildEnd:
     @property
     def has_result(self) -> bool:
         """Whether it left a result: it finished, or it was stopped after one."""
-        return self.state in ("finished", "stopped")
+        return self.status in ("finished", "stopped")
 
     @property
     def words(self) -> str:
         """Return how it ended, as every surface says it."""
         stop = STOP_WORDS[self.stopped_by] if self.stopped_by else ""
-        if self.state == "finished":
+        if self.status == "finished":
             return "finished"
-        if self.state == "stopped":
+        if self.status == "stopped":
             return stop or STOP_WORDS[""]
-        if self.state == "never_started":
+        if self.status == "never_started":
             # A launch's error already says what stopped it.
             why = self.error or stop
             return f"never started: {why}" if why else "never started"

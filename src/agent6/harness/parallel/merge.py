@@ -116,7 +116,7 @@ def _failed_held(end: child_records.ChildEnd) -> str:
 
 def _unfinished(end: child_records.ChildEnd) -> str:
     """Return how a child with no result ended, and for a failed one what holds its commits."""
-    if end.state != "failed":
+    if end.status != "failed":
         return end.words
     return f"{end.words}; {_failed_held(end)}"
 
@@ -141,8 +141,8 @@ def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
     if merge is not None and status in ("conflict", "failed"):
         why = f"{merge.conflict_words}; {end.ref} holds its work" if status == "conflict" else ""
         return prefix + (why or f"not merged: {merge.error}")
-    if end.state != "finished":
-        return stopped_words(end) if end.state == "stopped" else _unfinished(end)
+    if end.status != "finished":
+        return stopped_words(end) if end.status == "stopped" else _unfinished(end)
     if status == "retained":
         # Under model-owned git the model may have merged its chain ref itself.
         unknown = "; merge unknown" if end.ref == git_read.chain_ref_for(child.session_id) else ""
@@ -165,7 +165,7 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
     if end is None or not end.has_result:
         work = f"{end.ref} not merged" if end is not None and end.ref else "no work imported"
         return f"{sid} ended; {work}: {end.words if end is not None else 'no end recorded'}"
-    if end.state == "stopped" and (merge is None or merge.status != "merged"):
+    if end.status == "stopped" and (merge is None or merge.status != "merged"):
         stop = child_records.STOP_WORDS[end.stopped_by]
         return f"{sid} {stop}; not merged; {_stop_held(end)}"
     if merge is not None and merge.status == "no_changes":
@@ -207,15 +207,15 @@ def end_notice(res: child_records.ChildResult) -> str:
         its work.
     """
     sid, end = res.spec.session_id, res.end
-    if end.state == "never_started":
+    if end.status == "never_started":
         return f"[parallel] child {sid} ended without a result: {end.words}"
-    if end.state == "failed":
+    if end.status == "failed":
         stop = f", {child_records.STOP_WORDS[end.stopped_by]}" if end.stopped_by else ""
         why = f" ({end.error})" if end.error else ""
         return f"[parallel] child {sid} ended without a result{stop}{why}; {_failed_held(end)}"
-    how = "finished" if end.state == "finished" else stopped_words(end)
+    how = "finished" if end.status == "finished" else stopped_words(end)
     head = f"[parallel] child {sid} {how}."
-    if end.state == "finished" and end.ref and end.commits != 0:
+    if end.status == "finished" and end.ref and end.commits != 0:
         head += f" {_held(end)}."
     report = res.report.strip()
     return f"{head}\nsummary: " + report.replace("\n", "\n  ") if report else head
@@ -260,7 +260,7 @@ def summary_text(
     statuses = {child.merge.status for child in children if child.merge is not None}
     if "merged" in statuses:
         lines.append("Review what merged and continue.")
-    elif children and all(c.end is not None and c.end.state == "stopped" for c in children):
+    elif children and all(c.end is not None and c.end.status == "stopped" for c in children):
         lines.append("Every child stopped: nothing merged.")
     else:
         lines.append("Agent6 made no merge." if "retained" in statuses else "Nothing merged.")
@@ -291,7 +291,7 @@ def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:
         # A stopped child, a reviewer included, says what stopped it.
         ranked = f" ({rank})" if rank else ""
         return f"{sid}: {end.words} with no changes to merge{ranked}."
-    if end.state == "stopped":
+    if end.status == "stopped":
         return f"{sid}: {stopped_words(end)}."
     return f"{sid}: {merge_words(child, rank)}."
 
@@ -307,7 +307,7 @@ def rank_summary(record: child_dispatch.DispatchRecord) -> str:
         ref that holds its work, stopped, or how it ended without a result.
     """
     children = record.children
-    ranked = sum(1 for c in children if c.end is not None and c.end.state == "finished")
+    ranked = sum(1 for c in children if c.end is not None and c.end.status == "finished")
     lines = [f"{ranked} of {len(children)} child(ren) ranked:"]
     for child in children:
         end, merge = child.end, child.merge
@@ -315,7 +315,7 @@ def rank_summary(record: child_dispatch.DispatchRecord) -> str:
         rank = record.place(child.session_id)
         if merge is not None and status == "merged":
             what = f"first; merged into parent chain at {merge.sha[:12]}"
-        elif end is None or end.state != "finished":
+        elif end is None or end.status != "finished":
             what = merge_words(child.returned)
         elif status == "no_changes":
             what = f"{rank or 'first'}; it changed nothing"

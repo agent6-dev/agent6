@@ -316,7 +316,7 @@ def _recorded_child(
         if record.state == "running" and not row.launched and record.source != "panel":
             return row.with_status("unreported" if child.reported else "starting")
         return row
-    if end.state == "never_started":
+    if end.status == "never_started":
         row = row.with_status("never started")
     elif not row.launched:
         # The parent holds its end; the child's own record is gone.

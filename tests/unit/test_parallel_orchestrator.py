@@ -1379,7 +1379,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
         spawner=spawner,
     )
 
-    assert (res.end.state, res.end.error) == ("never_started", "boom")
+    assert (res.end.status, res.end.error) == ("never_started", "boom")
     assert not git_read.branch_exists(origin, "agent6/co-p1-l1")
 
 
@@ -1418,7 +1418,7 @@ def test_a_failed_child_never_merges_into_the_parent(
         poll_interval_s=0.01,
     )
 
-    assert res.end.state == "failed"
+    assert res.end.status == "failed"
     assert "failed" in res.end.error and "provider error" in res.end.error
     # The work is not lost: the branch was imported before the verdict.
     assert "agent6/co-pf-l1 holds 1 commit" in parallel_merge.end_notice(res)
@@ -1459,7 +1459,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
         poll_interval_s=0.01,
     )
 
-    assert res.end.state == "failed"
+    assert res.end.status == "failed"
     shown = parallel_merge.end_notice(res)
     assert "stale" in shown and "agent6/co-ps-l1" in shown
     assert git_read.branch_exists(origin, "agent6/co-ps-l1")
@@ -1888,7 +1888,7 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         should_stop=hard_stop.is_set,
         hard_stop=hard_stop,
     )
-    assert (res.end.state, res.end.stopped_by) == ("failed", "parent")
+    assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
     assert res.end.words.startswith(
         "stopped by its parent: no result (child was asked to stop and did not end within the"
         " grace; its process "
@@ -2274,7 +2274,7 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
         group="failed11",
         spawner=spawn_child,
     )
-    assert result.end.state == "never_started"
+    assert result.end.status == "never_started"
     assert "child refused before creating a session" in result.end.error
     capsys.readouterr()
     child = children[0].worktree
@@ -2455,7 +2455,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         stop_is_now=lambda: bool(asked),  # the second stop arrives after the first was written
     )
     assert asked == [False, True]
-    assert (res.end.state, res.end.stopped_by) == ("failed", "parent")
+    assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
     assert ipc.stop_request_is_now(child_dir)
 
 
@@ -2796,7 +2796,7 @@ def test_a_parent_stop_keeps_the_clone_before_the_result_returns(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert (result.end.state, result.end.stopped_by) == ("stopped", "parent")
+    assert (result.end.status, result.end.stopped_by) == ("stopped", "parent")
     assert spec.worktree.is_dir()
     assert git_read.branch_exists(origin, result.branch)
 
@@ -2827,7 +2827,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert (result.end.state, result.end.stopped_by) == ("failed", "parent")
+    assert (result.end.status, result.end.stopped_by) == ("failed", "parent")
     assert not spec.worktree.exists()
     assert git_read.branch_exists(origin, result.branch)
 

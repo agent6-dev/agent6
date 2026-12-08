@@ -44,7 +44,7 @@ def test_headless_log_names_child_activity_and_merge_results(tmp_path: pathlib.P
             children=[
                 {
                     "session_id": "c2",
-                    "end": {"state": "finished", "ref": "kept", "commits": 2},
+                    "end": {"status": "finished", "ref": "kept", "commits": 2},
                     "merge": {"status": "retained"},
                 }
             ],

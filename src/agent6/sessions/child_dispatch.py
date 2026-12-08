@@ -176,7 +176,7 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     @property
     def stopped_unmerged(self) -> bool:
         """Whether the child was stopped and its work has not merged since."""
-        stopped = self.end is not None and self.end.state == "stopped"
+        stopped = self.end is not None and self.end.status == "stopped"
         return stopped and (self.merge is None or self.merge.status != "merged")
 
     @property

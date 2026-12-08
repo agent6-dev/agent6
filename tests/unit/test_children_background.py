@@ -412,7 +412,7 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
     assert (record.state, record.delivered, record.children[0].reported) == ("complete", True, True)
     end, merge = record.children[0].end, record.children[0].merge
     assert end is not None and merge is not None
-    assert (end.state, end.stopped_by, end.commits, end.ref, merge) == (
+    assert (end.status, end.stopped_by, end.commits, end.ref, merge) == (
         "stopped",
         "parent",
         1,
@@ -675,7 +675,7 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
     assert [
         (
             c.session_id,
-            c.end and c.end.state,
+            c.end and c.end.status,
             c.end and c.end.stopped_by,
             c.merge and c.merge.status,
         )
@@ -711,7 +711,7 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     assert dispatcher.settle(conversation, 2)
 
     assert [
-        (c.end and c.end.state, c.end and c.end.commits, c.merge and c.merge.status)
+        (c.end and c.end.status, c.end and c.end.commits, c.merge and c.merge.status)
         for c in _merged(dispatcher, started.groups[0])
     ] == [("stopped", 1, "retained"), ("stopped", 0, "no_changes")]
     (record,) = child_dispatch.read_records(repo.parent / "root")
@@ -758,7 +758,7 @@ def test_a_resume_merges_the_task_of_a_child_that_ended_by_itself(tmp_path: path
 
     first, second = child_dispatch.read_records(repo.parent / "root")
     assert first.children[0].merge is not None and second.children[0].end is not None
-    assert (first.children[0].merge.status, second.children[0].end.state) == (
+    assert (first.children[0].merge.status, second.children[0].end.status) == (
         "merged",
         "stopped",
     )
@@ -869,7 +869,7 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
     (failed,) = [list[Any](), *(_events(tmp_path / "run", "parallel.failed"))][-1:]
     assert failed == [], "a stopped child is no failed merge"
     rows = _events(tmp_path / "run", "parallel.returned")
-    assert rows[0]["children"][0]["end"]["state"] == "stopped"
+    assert rows[0]["children"][0]["end"]["status"] == "stopped"
     assert rows[0]["children"][0]["end"]["commits"] == 1
 
 

@@ -597,7 +597,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         spawner=spawn,
         poll_interval_s=0.01,
     )
-    assert result.end.state == "failed" and "budget exhausted" in result.end.error
+    assert result.end.status == "failed" and "budget exhausted" in result.end.error
     assert not child.worktree.exists()
     capsys.readouterr()
     assert cli_entry.cli_main(["sessions", "show", "capped-fan-l1"]) == 0

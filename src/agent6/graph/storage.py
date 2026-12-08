@@ -358,7 +358,7 @@ def with_holds(
         if holders := record.holders:
             view[nid] = nodes[nid].model_copy(update={"held_by": holders})
         if record.state == "complete" and any(
-            c.end is not None and c.end.state != "never_started" and not c.detached
+            c.end is not None and c.end.status != "never_started" and not c.detached
             for c in record.children
         ):
             returned.add(nid)

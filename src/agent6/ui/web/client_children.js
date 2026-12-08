@@ -119,8 +119,8 @@ function childrenCard(drawer, readOnly) {
     card.style.display = children.length ? '' : 'none';
     const counts = new Map();
     for (const c of children) {
-      // A finished child counts by what its parent did with its work, any other by its status.
-      const word = (c.end?.state === 'finished' && c.merge ? c.merge.status : c.status).replaceAll('_', ' ');
+      // A finished child counts by what its parent did with its work, any other by its own status.
+      const word = (c.end?.status === 'finished' && c.merge ? c.merge.status : c.status).replaceAll('_', ' ');
       counts.set(word, (counts.get(word) || 0) + 1);
     }
     const label = 'children: ' + [...counts].map(([word, count]) => `${count} ${word}`).join(', ');

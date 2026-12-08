@@ -60,7 +60,7 @@ def standing(
                 return "in review"
         return "running"
     end = dispatcher.result_of(task.record, started).end
-    if end.state == "stopped":
+    if end.status == "stopped":
         return parallel_merge.stopped_words(end)
     return "being ranked" if task.judging is not None and end.has_result else "ended, task pending"
 

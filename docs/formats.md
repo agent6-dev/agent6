@@ -848,7 +848,7 @@ A dispatch ended, whether or not any child work merged.
 
 Shared fields: `group`.
 
-- `children` (`list`): Each child in dispatch order: its `session_id`, its `end` (`state`, `stopped_by`, `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty when the launch yielded no results.
+- `children` (`list`): Each child in dispatch order: its `session_id`, its `end` (`status`, `stopped_by`, `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty when the launch yielded no results.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### pin.added
@@ -3513,7 +3513,7 @@ How one execution of a child ended, and what it left.
 
 Source: `child_records.ChildEnd`.
 
-- `state` (`Literal['never_started', 'finished', 'stopped', 'failed']`): `never_started` (its worker never reported a start; it used nothing), `finished` (it ended by itself and left a result), `stopped` (it was stopped and left a result up to the stop; agent6 never merges it by itself) or `failed` (it ended and the parent holds no result).
+- `status` (`Literal['never_started', 'finished', 'stopped', 'failed']`): `never_started` (its worker never reported a start; it used nothing), `finished` (it ended by itself and left a result), `stopped` (it was stopped and left a result up to the stop; agent6 never merges it by itself) or `failed` (it ended and the parent holds no result).
 - `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): What on the parent's side stopped it: its parent, its deadline or the run's budget; "" when nothing there did. A `stopped` child with "" was stopped directly (`agent6 stop`, the Stop control, a signal).
 - `error` (`str`): Why it never started or left no result; "" otherwise.
 - `ref` (`str`): The ref in the parent's repository that holds its commits; "" when the import brought none.

@@ -20,7 +20,7 @@ from agent6.vcs.git import ops as git_ops
 
 
 def _res(
-    state: child_records.EndState = "finished",
+    status: child_records.EndStatus = "finished",
     *,
     error: str = "",
     ref: str = "agent6/child-1",
@@ -38,7 +38,7 @@ def _res(
         session_dir=pathlib.Path("/nowhere"),
         branch="agent6/child-1",
         end=child_records.ChildEnd(
-            state, stopped_by=stopped_by, error=error, ref=ref, commits=commits
+            status, stopped_by=stopped_by, error=error, ref=ref, commits=commits
         ),
     )
 
@@ -331,7 +331,7 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     done = tmp_path / "done"
     _ended_child(done, reason="finish_session", verification="not_applicable")
     res = children.recorded_result(spec, "", done, child_records.Imported(done), origin=tmp_path)
-    assert res.end.state == "finished" and res.report == "The suite passes: 3 tests, exit 0."
+    assert res.end.status == "finished" and res.report == "The suite passes: 3 tests, exit 0."
 
     # A stopped child keeps its result and reports why it stopped.
     halted = tmp_path / "halted"
@@ -344,7 +344,7 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
         origin=tmp_path,
         stopped_by="budget",
     )
-    assert (res.end.state, res.end.stopped_by, res.end.ref, res.end.commits) == (
+    assert (res.end.status, res.end.stopped_by, res.end.ref, res.end.commits) == (
         "stopped",
         "budget",
         "",
@@ -355,7 +355,7 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     res = children.recorded_result(
         spec, "", halted, child_records.Imported(halted), origin=tmp_path
     )
-    assert (res.end.state, res.end.stopped_by) == ("stopped", "")
+    assert (res.end.status, res.end.stopped_by) == ("stopped", "")
     assert parallel_merge.end_notice(res).splitlines()[0] == (
         "[parallel] child done stopped, not merged; no commit imported;"
         " conversation at last call: unknown; last ran: unknown."
@@ -369,4 +369,4 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     cut = tmp_path / "cut"
     _ended_child(cut, reason="max_turns", verification="unverified")
     res = children.recorded_result(spec, "", cut, child_records.Imported(cut), origin=tmp_path)
-    assert res.end.state == "failed" and res.report == ""
+    assert res.end.status == "failed" and res.report == ""

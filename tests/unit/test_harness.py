@@ -7930,7 +7930,7 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
     assert "FAILED -- no result (child failed); nothing merged." in said
     (child,) = wf.parallel.record("run-p1").children
     assert child.end is not None and child.merge is not None
-    assert (child.end.state, child.merge.status) == ("failed", "no_changes")
+    assert (child.end.status, child.merge.status) == ("failed", "no_changes")
     assert not wf.parallel.settle(conversation, 4), "a completed task is told once"
     before = len(conversation.messages)
     # A refusal before any child names itself and dispatches nothing.

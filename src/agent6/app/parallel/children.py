@@ -598,7 +598,7 @@ def finish_import(
         res.spec, res.branch, dest, imported, origin=origin, stopped_by=stopped_by
     )
     # A child recorded `stopped` keeps its clone and private launch for its continuation.
-    if result.end.state == "stopped":
+    if result.end.status == "stopped":
         return result
     # Each child removes its own dirs only; the group dir goes with whichever empties it last.
     worktrees.cleanup(
@@ -653,7 +653,7 @@ def recorded_result(
     ok = session_status.produced_result(summary.status)
     # A stop counts as a result, and one that never merges by itself: the child's own
     # record says it was one, whoever asked.
-    state: child_records.EndState = (
+    status: child_records.EndStatus = (
         "failed"
         if not ok
         else "stopped"
@@ -661,7 +661,7 @@ def recorded_result(
         else "finished"
     )
     end = child_records.ChildEnd(
-        state,
+        status,
         stopped_by=stopped_by,
         error="" if ok else format.status_label(summary.status, summary.detail),
         ref=imported.ref,
@@ -1064,15 +1064,15 @@ def _end_activity(
 ) -> journal.ParallelChildActivity:
     """Return the activity row that tells a parent's journal how its child ended."""
     end = ended.end
-    if end.state == "finished":
+    if end.status == "finished":
         return journal.ParallelChildActivity(
             child=session_id, activity="finished", detail=ended.report
         )
-    if end.state == "stopped":
+    if end.status == "stopped":
         # A direct stop says no more than the activity.
         stop = child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else ""
         return journal.ParallelChildActivity(child=session_id, activity="stopped", detail=stop)
-    if end.state == "never_started":
+    if end.status == "never_started":
         # A launch's error already says what stopped it.
         why = end.error or (child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else "")
         return journal.ParallelChildActivity(child=session_id, activity="never_started", detail=why)

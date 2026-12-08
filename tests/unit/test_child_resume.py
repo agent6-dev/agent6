@@ -351,7 +351,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
         runtime=app_children.ChildRuntime(spawn=unexpected_spawn),
     )
     assert isinstance(result, child_records.ChildResult)
-    assert result.end.state == "never_started" and "clone" in result.end.error
+    assert result.end.status == "never_started" and "clone" in result.end.error
     assert private.read_bytes() == before
 
 
@@ -379,7 +379,7 @@ def test_a_continuation_that_never_starts_removes_only_a_fresh_clone(
         continuation="finish",
         workspace=child_resume.Workspace(receipt, "a clone", fresh=fresh),
     )
-    assert result.end.state == "never_started"
+    assert result.end.status == "never_started"
     assert "before reporting its start" in result.end.error
     assert retained_child.worktree.exists() is not fresh
 
@@ -550,6 +550,6 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         runtime=app_children.ChildRuntime(spawn=spawn),
         watch=child_watch.ChildWatch(prompts, parent),
     )
-    assert (result.end.state, result.end.error) == ("never_started", "exited before start")
+    assert (result.end.status, result.end.error) == ("never_started", "exited before start")
     assert ipc.answer_written(directory, "approval-1") is (owner == "ours")
     assert asked == ([] if owner == "other" else ["[attempt 1 root-p1-l1] Current setup?"])

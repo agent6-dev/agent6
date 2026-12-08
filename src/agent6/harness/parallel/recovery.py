@@ -194,7 +194,7 @@ def _unstarted(
         if child.session_id not in returned
         and child.continuation is None
         and (
-            (child.end is not None and child.end.state == "never_started")
+            (child.end is not None and child.end.status == "never_started")
             or (child.end is None and record.state != "complete")
         )
     }

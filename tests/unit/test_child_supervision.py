@@ -287,7 +287,7 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
         poll_interval_s=0.01,
         limits=child_records.ChildLimits(deadline_at=time.time() - 1.0),
     )
-    assert (res.end.state, res.end.stopped_by) == ("failed", "deadline")
+    assert (res.end.status, res.end.stopped_by) == ("failed", "deadline")
     assert "killed" in res.end.error and "not imported" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
@@ -336,7 +336,7 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
         watch=watch,
     )
     assert polled == [(d, "attempt 1 spent-l1")]
-    assert (res.end.state, res.end.stopped_by) == ("failed", "budget")
+    assert (res.end.status, res.end.stopped_by) == ("failed", "budget")
     assert res.end.words.startswith("stopped at the run's budget: no result (child")
     assert "killed" in res.end.error
     assert ipc.stop_request_is_now(d)
@@ -374,7 +374,7 @@ def test_a_child_whose_clone_failed_reads_never_started_in_its_parents_journal(
         res = child.result.result(timeout=10)
     finally:
         group.close()
-    assert res.end.state == "never_started"
+    assert res.end.status == "never_started"
     rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     bodies = [item.body for item in transcript.fold_transcript(rows)]
     assert bodies == ["child co-p1-l1 never started: git clone failed: disk full"]
@@ -433,7 +433,7 @@ def test_a_child_can_be_stopped_before_its_start_report(
     finally:
         group.close()
     reason = {"deadline": "deadline", "budget": "budget"}.get(end, "stopped by its parent")
-    assert res.end.state == "never_started" and reason in res.end.error
+    assert res.end.status == "never_started" and reason in res.end.error
     assert res.pid > 0 and not process.pid_alive(res.pid) and _reaped(res.pid)
     assert not res.session_dir.exists() and res.spec.worktree.is_dir()
 
@@ -488,7 +488,7 @@ time.sleep(60)
         assert opened.wait(5)
         child.stop()
         result = child.result.result(timeout=5)
-        assert result.end.state == "never_started"
+        assert result.end.status == "never_started"
         assert "stopped by its parent" in result.end.error
         assert not process.pid_alive(result.pid) and _reaped(result.pid)
         assert not ipc.answer_written(directory, "approval-1")

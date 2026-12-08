@@ -251,7 +251,7 @@ def test_parent_resumes_then_steers_its_ended_child(
             child = original.child(sid)
             assert child.merge == child_records.ChildMerge("retained")
             assert child.end is not None
-            assert (child.end.state, child.end.error, child.end.ref, child.end.commits) == (
+            assert (child.end.status, child.end.error, child.end.ref, child.end.commits) == (
                 "failed",
                 "failed · budget exhausted",
                 ref,

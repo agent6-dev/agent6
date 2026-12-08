@@ -548,7 +548,7 @@ def rank(
         [
             res
             for child in record.children
-            if (res := by_id.get(child.session_id)) is not None and res.end.state == "finished"
+            if (res := by_id.get(child.session_id)) is not None and res.end.status == "finished"
         ],
         base=record.base,
         task=record.children[0].task if record.children else "",

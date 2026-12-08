@@ -215,15 +215,15 @@ def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
     end, merge = row.get("end"), row.get("merge")
     end = end if isinstance(end, dict) else {}
     merge = merge if isinstance(merge, dict) else {}
-    state, status = str(end.get("state") or ""), str(merge.get("status") or "")
-    if panel and state in ("finished", "stopped"):
+    end_status, merge_status = str(end.get("status") or ""), str(merge.get("status") or "")
+    if panel and end_status in ("finished", "stopped"):
         word = "returned"  # a reviewer has no work to merge; its verdict follows in the panel
-    elif status == "merged":
+    elif merge_status == "merged":
         word = "merged into parent chain"
-    elif state in ("stopped", "failed", "never_started"):
-        word = state.replace("_", " ")
+    elif end_status in ("stopped", "failed", "never_started"):
+        word = end_status.replace("_", " ")
     else:
-        word = status.replace("_", " ")
+        word = merge_status.replace("_", " ")
     parts = [word, str(row.get("session_id", "?"))]
     if ref := str(end.get("ref") or "").strip():
         parts.append(ref)
@@ -233,7 +233,7 @@ def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
     stop = str(end.get("stopped_by") or "")
     parts.append(child_records.STOP_WORDS.get(stop, stop) if stop else "")
     conflicts = merge.get("conflicts")
-    if status == "conflict" and isinstance(conflicts, list) and conflicts:
+    if merge_status == "conflict" and isinstance(conflicts, list) and conflicts:
         parts.append(f"merge conflict in {', '.join(str(c) for c in conflicts)}")
     parts.extend((str(end.get("error") or "").strip(), str(merge.get("error") or "").strip()))
     return "  ".join(part for part in parts if part)

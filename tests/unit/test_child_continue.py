@@ -63,7 +63,7 @@ def test_a_parent_continues_its_stopped_child(tmp_path: pathlib.Path, control: s
     assert child_task is not None
     assert child_task.number == 1
     assert child_task.instruction == "finish the test"
-    finished = dataclasses.replace(previous.end, state="finished", stopped_by="")
+    finished = dataclasses.replace(previous.end, status="finished", stopped_by="")
     future.set_result(dataclasses.replace(previous, end=finished, report="test complete"))
     dispatcher.settle(conversation, 3)
     assert not child_work.unmerged(dispatcher)
@@ -153,7 +153,7 @@ def test_a_second_attempt_keeps_its_number_on_continuation(
     record = child_dispatch.read_records(tmp_path / "parent")[0]
     assert record.child(first) == before
     ended = children.results[second].result()
-    finished = dataclasses.replace(ended.end, state="finished", stopped_by="")
+    finished = dataclasses.replace(ended.end, status="finished", stopped_by="")
     future.set_result(dataclasses.replace(ended, end=finished))
     dispatcher.settle(conversation, 3)
     assert not child_work.unmerged(dispatcher)

@@ -732,7 +732,7 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
         origin=repo,
         record_state=paths.state_dir(repo),
     )
-    assert (res.end.state, res.end.stopped_by) == ("stopped", "parent")
+    assert (res.end.status, res.end.stopped_by) == ("stopped", "parent")
     assert res.end.words == "stopped by its parent"
 
 
@@ -942,7 +942,7 @@ def test_recovering_unknown_usage_does_not_return_a_completed_group_again(
     (child / "logs.jsonl").unlink()
     charged, refused = wire.manifest_header(parent)["children"]
     # Recovery recorded the end of the child that ran; no merge step ran for the group.
-    assert (charged["status_label"], charged["end"]["state"], charged["spend_usd"]) == (
+    assert (charged["status_label"], charged["end"]["status"], charged["spend_usd"]) == (
         "unreported",
         "finished",
         0.5,
@@ -950,7 +950,7 @@ def test_recovering_unknown_usage_does_not_return_a_completed_group_again(
     assert not charged["launched"] and charged["merge"] is None and charged["error"] == ""
     assert (refused["status"], refused["error"]) == ("never started", "launch refused")
     assert refused["end"] == {
-        "state": "never_started",
+        "status": "never_started",
         "stopped_by": "",
         "error": "launch refused",
         "ref": "",

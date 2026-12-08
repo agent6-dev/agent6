@@ -111,7 +111,7 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     why = "no attempt ranked first"
     if first is not None:
         end = first.end
-        finished = end is not None and end.state == "finished"
+        finished = end is not None and end.status == "finished"
         merge = first.merge.status if first.merge is not None else "failed"
         ref = end.ref if end is not None else ""
         word, certified = _verification(session_dir.parent, first.session_id)

@@ -53,7 +53,7 @@ def request(dispatcher: parallel_dispatch.ParallelDispatcher, child_id: str) -> 
                 )
             if child.continuation is None and any(
                 c.end is not None
-                and c.end.state == "finished"
+                and c.end.status == "finished"
                 and c.merge is not None
                 and c.merge.status in ("merged", "no_changes")
                 and not record.outranked(c.session_id)

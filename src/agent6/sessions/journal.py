@@ -1248,7 +1248,7 @@ class ParallelReturned(Event):
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     children: Sequence[Any] = pydantic.Field(
         description=(
-            "Each child in dispatch order: its `session_id`, its `end` (`state`, `stopped_by`,"
+            "Each child in dispatch order: its `session_id`, its `end` (`status`, `stopped_by`,"
             " `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`,"
             " `conflicts`, `error`), each null when not recorded. Empty when the launch"
             " yielded no results."

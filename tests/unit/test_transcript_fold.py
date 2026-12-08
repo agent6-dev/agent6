@@ -284,13 +284,13 @@ def test_parallel_returned_names_child_ids_branches_shas() -> None:
                 "group": "p1",
                 "children": [
                     {"session_id": "co-p1-l1",
-                     "end": {"state": "finished", "ref": "agent6/co-p1-l1", "commits": 1},
+                     "end": {"status": "finished", "ref": "agent6/co-p1-l1", "commits": 1},
                      "merge": {"status": "merged", "sha": "abcdef1234567890"}},
                     {"session_id": "co-p1-l2",
-                     "end": {"state": "finished", "ref": "agent6/co-p1-l2", "commits": 2},
+                     "end": {"status": "finished", "ref": "agent6/co-p1-l2", "commits": 2},
                      "merge": {"status": "conflict", "conflicts": ["a.py"]}},
                     {"session_id": "co-p1-l3",
-                     "end": {"state": "never_started", "error": "git clone failed"}},
+                     "end": {"status": "never_started", "error": "git clone failed"}},
                 ],
             }
         ]
@@ -323,12 +323,12 @@ def test_a_panel_dispatch_reads_as_review_reviewers_not_children() -> None:
                 "children": [
                     {
                         "session_id": "run-rpanel-l1",
-                        "end": {"state": "finished"},
+                        "end": {"status": "finished"},
                         "merge": {"status": "no_changes"},
                     },
                     {
                         "session_id": "run-rpanel-l2",
-                        "end": {"state": "failed", "error": "child deadline exceeded"},
+                        "end": {"status": "failed", "error": "child deadline exceeded"},
                         "merge": {"status": "no_changes"},
                     },
                 ],
@@ -1212,7 +1212,7 @@ def test_parallel_returned_renders_a_failed_children_reason() -> None:
                     {
                         "session_id": "run-p1-l1",
                         "end": {
-                            "state": "failed",
+                            "status": "failed",
                             "error": "no result (stale)",
                             "ref": "agent6/run-p1-l1",
                             "commits": 1,

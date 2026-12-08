@@ -255,7 +255,7 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
     child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
     (row,) = wire.manifest_header(parent)["children"]
     assert (row["status"], row["merge"]["status"], row["status_label"]) == (word, merge, label)
-    assert row["end"]["state"] == end.state and row["error"] == error
+    assert row["end"]["status"] == end.status and row["error"] == error
     assert label in receipt.render(receipt.read_receipt(parent, tmp_path))
 
 
@@ -660,7 +660,7 @@ def test_stopped_and_never_started_children_stay_in_the_header(tmp_path: pathlib
     )
     child_dispatch.write_record(parent, refused, now=2)
     held, absent = wire.manifest_header(parent)["children"]
-    assert (held["status"], held["end"]["state"], held["commits"]) == ("finished", "stopped", 2)
+    assert (held["status"], held["end"]["status"], held["commits"]) == ("finished", "stopped", 2)
     assert held["end"]["ref"] == "agent6/child"
     assert not absent["launched"] and absent["status"] == "never started"
     assert "no route" in absent["error"]

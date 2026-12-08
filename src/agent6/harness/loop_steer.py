@@ -222,7 +222,7 @@ def ranked_opening(
             "no_child_passed"
             if any(
                 child.end is not None
-                and child.end.state == "finished"
+                and child.end.status == "finished"
                 and record.outranked(child.session_id)
                 for record in failed
                 for child in record.children

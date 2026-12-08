@@ -930,11 +930,11 @@ def test_cli_child_roster_json(
         0.25,
     )
     assert live["elapsed_s"] > 0
-    for row, state, name, commits in [
+    for row, end_status, name, commits in [
         (stopped, "stopped", "stopped", 3),
         (held, "finished", "retained", 4),
     ]:
-        assert (row["end"]["state"], row["merge"]["status"]) == (state, "retained")
+        assert (row["end"]["status"], row["merge"]["status"]) == (end_status, "retained")
         assert (row["end"]["ref"], row["commits"]) == (f"refs/heads/{name}-work", commits)
     assert (
         not absent["launched"]
