@@ -49,7 +49,7 @@ File tools, credentials and session records stay on the host; the start block sh
 The receipt names the environment each check ran in and whether the container was left running; `container.stop` runs only for a container the run started, after every attached run ended.
 Children, reviewers, forks and `--worktree` runs get their worktrees under `container.worktree_base_dir` (`.agent6/worktrees` in the project), which the container mounts; agent6 keeps that directory out of git through `.git/info/exclude`.
 With `git.worktree.kind = "linked"`, a fork or a `--worktree` run refuses when the container mounts the workspace at another path than the host's, because a linked worktree names its repository by the host path; a clone, the default, runs at any path.
-`agent6 exec` and `agent6 mcp serve` refuse under container isolation (for a shell, use the runtime's own exec).
+`agent6 exec`, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create` refuse under container isolation (for a shell, use the runtime's own exec).
 
 ```toml
 [sandbox]

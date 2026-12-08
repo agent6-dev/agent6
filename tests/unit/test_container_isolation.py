@@ -389,3 +389,39 @@ def test_a_machine_refuses_under_container_isolation(
     assert machine_run.run_machine(mfile, reporter, config_paths=(explicit,)) == 2
     assert any("is for runs" in line for line in refused), refused
     assert json.dumps(refused)  # the reporter received text, not objects
+
+
+def test_machine_create_refuses_under_container_isolation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`machine create` ran its model's commands on this host with no jail under `container`."""
+    from agent6.app.machine import create as machine_create
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    explicit = tmp_path / "explicit.toml"
+    explicit.write_text(
+        '[providers.local]\nbackend = "openai"\nbase_url = "http://127.0.0.1:9"\n\n'
+        '[models.default]\nmodel = "local/test-model"\n\n[sandbox]\nisolation = "container"\n',
+        encoding="utf-8",
+    )
+
+    def selected(*_args: object, **_kwargs: object) -> kinds.IsolationLevel:
+        raise AssertionError("machine create went on to select an isolation level")
+
+    monkeypatch.setattr(session_runtime, "select_isolation", selected)
+    refused: list[str] = []
+    reporter = app_reporter.Reporter(out=lambda _msg: None, err=refused.append)
+    code = machine_create.create_machine(
+        "count files",
+        reporter,
+        output=None,
+        max_attempts=1,
+        confirm_unconfined=lambda _level, _cfg: True,
+        config_paths=(explicit,),
+    )
+    assert code == 2
+    assert any("is for runs" in line and "machine create" in line for line in refused), refused

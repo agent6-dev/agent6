@@ -152,6 +152,13 @@ def _open_draft(
     except validation.ConfigError as exc:
         reporter.error(str(exc))
         raise preflight.SessionRefusedError(2) from exc
+    if cfg.sandbox.isolation == "container":
+        # The drafting agent runs its commands through the local jail, which is `none` there.
+        reporter.refuse(
+            "sandbox.isolation = 'container' is for runs: `agent6 machine create` runs its"
+            " commands on this host. Set sandbox.isolation to a local level for machines."
+        )
+        raise preflight.SessionRefusedError(2)
     missing = session_setup.check_provider_keys(cfg)
     if missing is not None:
         reporter.err(missing)
