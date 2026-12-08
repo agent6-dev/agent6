@@ -246,7 +246,10 @@ def sweep_checkout(cwd: pathlib.Path) -> pathlib.Path:
 
 
 def _still_needs_worktree(
-    repo: pathlib.Path, session_dir: pathlib.Path, manifest: sessions_manifest.SessionManifest
+    repo: pathlib.Path,
+    session_dir: pathlib.Path,
+    manifest: sessions_manifest.SessionManifest,
+    head: tuple[str, str],
 ) -> str:
     """Return why the session still needs its worktree, or "".
 
@@ -257,6 +260,7 @@ def _still_needs_worktree(
         repo: The repository the worktree is linked to.
         session_dir: The session's directory.
         manifest: The session's manifest.
+        head: The worktree's HEAD sha and branch, as `git_read.head_commit` returns them.
 
     Returns:
         "live", HEAD's unmerged commit count, "unmerged" for a chain without a covering
@@ -268,20 +272,19 @@ def _still_needs_worktree(
     merged = stamp is not None and git_read.merge_stamp_holds(
         repo, session_dir.name, manifest.run_branch or "", stamp.tip
     )
-    if manifest.worktree is not None and manifest.worktree.is_dir():
-        head_sha, branch = git_read.head_commit(manifest.worktree)
-        base = git_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
-        if base and head_sha:
-            count = len(git_read.list_run_commits(repo, base, head_sha))
-            # Squash and task merges cover the fork point without making it reachable from the base.
-            if count and not (
-                merged
-                and stamp is not None
-                and stamp.tip
-                and git_read.is_ancestor(repo, head_sha, stamp.tip)
-            ):
-                name = terminal.printable_name(branch or "detached HEAD")
-                return f"{count} unmerged commit{'s' if count != 1 else ''} on {name}"
+    head_sha, branch = head
+    base = git_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
+    if base and head_sha:
+        count = len(git_read.list_run_commits(repo, base, head_sha))
+        # Squash and task merges cover the fork point without making it reachable from the base.
+        if count and not (
+            merged
+            and stamp is not None
+            and stamp.tip
+            and git_read.is_ancestor(repo, head_sha, stamp.tip)
+        ):
+            name = terminal.printable_name(branch or "detached HEAD")
+            return f"{count} unmerged commit{'s' if count != 1 else ''} on {name}"
     chain = git_read.chain_ref_for(session_dir.name)
     if stamp is None and git_read.chain_tip(repo, chain) is None:
         return ""
@@ -330,16 +333,22 @@ def sweep_fork_worktrees(
     for worktree, sessions in worktree_owners(state).items():
         if not worktree.exists():
             continue
-        needs = {d.name: why for d, m in sessions if (why := _still_needs_worktree(repo, d, m))}
+        try:
+            head = git_read.head_commit(worktree)
+        except (errors.GitError, OSError) as exc:
+            kept.extend((d.name, _unread(exc)) for d, _ in sessions)
+            continue
+        needs = {
+            d.name: why for d, m in sessions if (why := _still_needs_worktree(repo, d, m, head))
+        }
         if needs:
             first = next(iter(needs))
             kept.extend((d.name, needs.get(d.name, f"shared with {first}")) for d, _ in sessions)
             continue
-        head = git_read.head_commit(worktree)[0]
         gone, note = remove_fork_worktree(repo, worktree, _worktree_tips(repo, sessions))
         if gone:
             removed.extend(
-                (d.name, "merged" if m.merged or head != m.base_sha else "committed nothing")
+                (d.name, "merged" if m.merged or head[0] != m.base_sha else "committed nothing")
                 for d, m in sessions
             )
         elif note:

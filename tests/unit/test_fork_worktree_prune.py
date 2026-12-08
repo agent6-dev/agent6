@@ -184,3 +184,22 @@ def test_prune_keeps_work_committed_after_the_merge(
     if commit_to == "branch":
         assert "2 unmerged commits on operator-work" in out
     assert "worktrees: removed 0, kept 1" in out
+
+
+def test_prune_keeps_a_worktree_whose_head_git_cannot_read(
+    merged_fork: tuple[pathlib.Path, sessions_layout.SessionLayout],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The HEAD read's GitError ended `sessions prune` before its summary, sweep unfinished."""
+    worktree, _ = merged_fork
+    (pathlib.Path(_git(worktree, "rev-parse", "--absolute-git-dir")) / "HEAD").write_text(
+        "garbage\n", encoding="utf-8"
+    )
+    capsys.readouterr()
+
+    assert entry.main(["sessions", "prune"]) == 0
+
+    out = capsys.readouterr().out
+    assert worktree.is_dir()
+    assert "kept fork's worktree (may hold work git could not read: " in out, out
+    assert "worktrees: removed 0, kept 1" in out
