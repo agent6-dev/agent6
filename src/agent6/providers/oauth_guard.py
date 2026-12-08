@@ -146,21 +146,28 @@ class Guard:
         """Return whether the loopback exception covers the address's host."""
         return self.loopback and surface_config.is_loopback_host(parts.hostname or "")
 
-    def refusal(self, url: str) -> str:
+    def refusal(self, url: str, *, field: str = "address") -> str:
         """Return why a remote-named address may not be dialled or opened, or "".
 
         Args:
             url: The address.
+            field: Where the address came from, for the message.
 
         Returns:
             `credential_url_refusal`'s answer: not https, no host, userinfo, a fragment or a
             bad port. The loopback exception allows plain http to this machine.
         """
-        parts = parse.urlsplit(url)
+        refusal = oauth_config.credential_url_refusal(url, field=field)
+        if not refusal or not self.loopback:
+            return refusal
+        try:
+            parts = parse.urlsplit(url)
+        except ValueError:
+            return refusal
         if parts.scheme != "http" or not self._excepted(parts):
-            return oauth_config.credential_url_refusal(url, field="address")
+            return refusal
         https = parse.urlunsplit(parts._replace(scheme="https"))
-        refusal = oauth_config.credential_url_refusal(https, field="address")
+        refusal = oauth_config.credential_url_refusal(https, field=field)
         return refusal.replace(repr(https), repr(url), 1)
 
     def request(

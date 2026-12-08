@@ -721,6 +721,69 @@ def test_an_endpoint_the_metadata_names_must_pass_the_address_rules(endpoint: st
             oauth_discovery.find_auth_server("https://auth.example.com", guard)
 
 
+_METADATA = {
+    "issuer": "https://auth.example.com",
+    "authorization_endpoint": "https://auth.example.com/authorize",
+    "token_endpoint": "https://auth.example.com/token",
+    "registration_endpoint": "https://auth.example.com/register",
+    "revocation_endpoint": "https://auth.example.com/revoke",
+    "code_challenge_methods_supported": ["S256"],
+}
+
+
+@pytest.mark.parametrize("port", ["99999", "x"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "resource_metadata",
+        "resource",
+        "issuer",
+        "authorization_endpoint",
+        "token_endpoint",
+        "registration_endpoint",
+        "revocation_endpoint",
+    ],
+)
+def test_a_bad_port_in_a_remote_named_address_is_a_refusal_naming_its_field(
+    field: str, port: str
+) -> None:
+    """A port out of range or not a number ends the sign-in by name, not with a traceback."""
+    server = "https://mcp.example.com/mcp"
+    bad = f"https://h.example.com:{port}/x"
+    prm: dict[str, Any] = {
+        "resource": server,
+        "authorization_servers": ["https://auth.example.com"],
+    }
+    metadata = dict(_METADATA)
+    if field in ("resource", "authorization_endpoint", "token_endpoint"):
+        (prm if field == "resource" else metadata)[field] = bad
+    elif field in ("registration_endpoint", "revocation_endpoint"):
+        metadata[field] = bad
+    elif field == "issuer":
+        prm["authorization_servers"] = [bad]
+
+    def sender(
+        method: str,
+        url: httpx2.URL,
+        *,
+        address: str | None,
+        headers: Any,
+        content: bytes | None = None,
+        timeout_s: float = 30.0,
+    ) -> httpx2.Response:
+        if "oauth-protected-resource" in url.path:
+            return httpx2.Response(200, json=prm)
+        return httpx2.Response(200, json=metadata)
+
+    guard = oauth_guard.Guard(resolve=_resolver(_PUBLIC), sender=sender)
+    named = bad if field == "resource_metadata" else ""
+    with pytest.raises(provider_types.ProviderError, match=field):
+        resource = oauth_discovery.find_resource(
+            server, oauth_discovery.Challenge(resource_metadata=named), guard
+        )
+        oauth_discovery.find_auth_server(resource.issuer, guard)
+
+
 # `send` against a loopback server: the transport's own rules.
 
 

@@ -90,12 +90,20 @@ class ProtectedResource:
     scopes_supported: tuple[str, ...] | None
 
 
-def _origin(url: str) -> tuple[str, str, int | None]:
-    """Return a URL's scheme, host and port, the default port filled in."""
-    parts = parse.urlsplit(url)
+def _origin(url: str, field: str) -> tuple[str, str, int | None]:
+    """Return a URL's scheme, host and port, the default port filled in.
+
+    Raises:
+        ProviderError: The URL or its port cannot be read; the message names the field.
+    """
+    try:
+        parts = parse.urlsplit(url)
+        port = parts.port
+    except ValueError as exc:
+        shown = oauth_protocol.printable(url)
+        raise provider_types.ProviderError(f"{field} {shown!r} cannot be read: {exc}") from exc
     scheme = parts.scheme.lower()
-    port = parts.port or {"https": 443, "http": 80}.get(scheme)
-    return scheme, (parts.hostname or "").lower(), port
+    return scheme, (parts.hostname or "").lower(), port or {"https": 443, "http": 80}.get(scheme)
 
 
 def _strings(value: object, field: str, where: str) -> tuple[str, ...] | None:
@@ -180,8 +188,9 @@ def find_resource(url: str, challenge: Challenge, guard: oauth_guard.Guard) -> P
     """
     if challenge.resource_metadata:
         named = challenge.resource_metadata
+        same_origin = _origin(named, "resource_metadata") == _origin(url, "url")
         parts = parse.urlsplit(named)
-        if _origin(named) != _origin(url) or parts.username or parts.password or parts.fragment:
+        if not same_origin or parts.username or parts.password or parts.fragment:
             shown = oauth_protocol.printable(named)
             raise provider_types.ProviderError(
                 f"the server at {url} names its metadata at {shown}, off its own origin"
@@ -212,10 +221,11 @@ def _checked_resource(data: dict[str, Any], url: str, where: str) -> ProtectedRe
         raise provider_types.ProviderError(f"{where} names no resource")
     if not isinstance(servers, list) or not servers or not isinstance(servers[0], str):
         raise provider_types.ProviderError(f"{where} names no authorization_servers")
+    same_origin = _origin(resource, "resource") == _origin(url, "url")
     parts = parse.urlsplit(resource)
     mine = parse.urlsplit(url).path.rstrip("/") + "/"
     if (
-        _origin(resource) != _origin(url)
+        not same_origin
         or parts.fragment
         or parts.username
         or parts.password
@@ -274,9 +284,9 @@ def find_auth_server(issuer: str, guard: oauth_guard.Guard) -> AuthServer:
         ProviderError: The issuer or an endpoint is refused, no address answers, the metadata
             names another issuer, or it does not list PKCE with S256.
     """
-    refusal = guard.refusal(issuer)
+    refusal = guard.refusal(issuer, field="issuer")
     if refusal:
-        raise provider_types.ProviderError(f"the server's sign-in service: {refusal}")
+        raise provider_types.ProviderError(refusal)
     if parse.urlsplit(issuer).query:
         raise provider_types.ProviderError(f"issuer {issuer!r} carries a query (RFC 8414 2)")
     candidates = [
@@ -327,9 +337,9 @@ def _checked_auth_server(
             continue
         if not isinstance(value, str) or not value:
             raise provider_types.ProviderError(f"{where} names no usable {field}")
-        refusal = guard.refusal(value)
+        refusal = guard.refusal(value, field=field)
         if refusal:
-            raise provider_types.ProviderError(f"{where}: {field}: {refusal}")
+            raise provider_types.ProviderError(f"{where}: {refusal}")
         endpoints[field] = value
     auth_methods = _strings(
         data.get("token_endpoint_auth_methods_supported"), "auth method list", where
