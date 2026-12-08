@@ -1386,8 +1386,12 @@ def test_model_squash_message_spends_the_runs_budget_and_reaches_the_log(
     def _no_files(*_a: object) -> list[tuple[str, str]]:
         return []
 
+    def _no_diff(*_a: object) -> str:
+        return ""
+
     monkeypatch.setattr(transport, "http_post", post)
     monkeypatch.setattr(git_read, "range_name_status", _no_files)
+    monkeypatch.setattr(git_read, "diff_range", _no_diff)
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     transcripts = tmp_path / "transcripts"
     tracker = agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
