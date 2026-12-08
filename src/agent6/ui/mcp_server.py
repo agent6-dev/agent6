@@ -37,7 +37,7 @@ from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, mcp_client, tool_errors
-from agent6.viewmodel import listing
+from agent6.viewmodel import listing, transcript_text
 
 _SERVER_INFO = {"name": "agent6", "version": __version__}
 _CAPABILITIES: dict[str, dict[str, Any]] = {"tools": {}}
@@ -225,6 +225,11 @@ class MCPServer:
         except BaseException:
             access.close()
             raise
+        # A run journals the note as `jail.degraded`; serving has no journal, so stderr carries it.
+        if access.session.startup_stderr:
+            app_reporter.STDIO_REPORTER.note(
+                transcript_text.jail_degraded_body({"detail": access.session.startup_stderr})
+            )
         # Absent from tools/list either way; `_call_tool` names the reason to a client anyway.
         self._commands_withdrawn = config.sandbox.run_commands in ("ask", "deny")
         self._gate_missing = not config.harness.verify.argv

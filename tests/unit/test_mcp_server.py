@@ -13,13 +13,14 @@ from typing import Any, override
 import pytest
 
 from agent6 import paths
+from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import models, storage
 from agent6.mcp import protocol
 from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import results, tool_errors
+from agent6.tools import command_tools, results, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
 
 _VALID_TOML = """
@@ -83,6 +84,26 @@ def _roundtrip(
 # ---------------------------------------------------------------------------
 # JSON-RPC framing
 # ---------------------------------------------------------------------------
+
+
+def test_serve_prints_the_launchers_setup_note_as_a_run_does(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run prints `sandbox degraded` for a hostname the launcher could not set; serving did not.
+
+    A run's dispatcher journals the note, and `mcp serve` keeps no journal.
+    """
+    note = "[agent6-jail] warning: sethostname failed (EPERM: Operation not permitted)"
+    prepare = session_runtime.prepare_local_execution
+
+    def _degraded(*args: Any, **kwargs: Any) -> command_tools.JailAccess:
+        access = prepare(*args, **kwargs)
+        access.session.startup_stderr = note
+        return access
+
+    monkeypatch.setattr(session_runtime, "prepare_local_execution", _degraded)
+    assert _roundtrip(_server(tmp_path), []) == []
+    assert capsys.readouterr().err == f"[agent6] sandbox degraded: {note}\n"
 
 
 def test_initialize_returns_server_info(tmp_path: pathlib.Path) -> None:
