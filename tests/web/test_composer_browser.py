@@ -438,7 +438,9 @@ def test_a_picked_and_a_pasted_image_go_with_the_message(
         base64.b64encode(pasted).decode("ascii"),
     )
     expect(page.locator(".composer .attachment")).to_have_count(2)
-    expect(page.get_by_role("button", name="Remove pasted.png")).to_be_visible()
+    remove = page.get_by_role("button", name="Remove pasted.png")
+    expect(remove).to_be_visible()
+    expect(remove.locator('svg[aria-hidden="true"] path')).to_have_count(1)
 
     entry.fill("what changed between these?")
     with page.expect_request("**/api/session/live-AAA111/steer") as request:

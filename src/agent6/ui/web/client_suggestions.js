@@ -142,9 +142,8 @@ function attachImages(ta, root, onChange = () => {}) {
     tray.replaceChildren(...items.map((item, i) => {
       const chip = el('span', 'attachment');
       const thumb = el('img'); thumb.src = 'data:' + item.media_type + ';base64,' + item.data; thumb.alt = '';
-      const remove = el('button', 'quiet x-btn', '×'); remove.type = 'button';
-      remove.setAttribute('aria-label', 'Remove ' + item.name);
-      remove.onclick = () => { items.splice(i, 1); paint(); };
+      const remove = closeButton('Remove ' + item.name, () => { items.splice(i, 1); paint(); });
+      remove.type = 'button';
       chip.append(thumb, el('span', null, item.name + ' · ' + Math.ceil(item.size / 1024) + ' KiB'), remove);
       return chip;
     }));
