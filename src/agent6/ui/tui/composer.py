@@ -653,7 +653,8 @@ class ApprovalRow(containers.Vertical):
     DEFAULT_CSS = """
     ApprovalRow { height: auto; padding: 0 1; background: $surface; }
     ApprovalRow #approval-answers { height: auto; }
-    ApprovalRow Static { width: auto; padding: 0 2 0 0; }
+    ApprovalRow _AnswerLabel { width: auto; padding: 0 2 0 0; }
+    ApprovalRow .answer-hint { width: 1fr; }
     ApprovalRow .answer-yes { color: ansi_green; text-style: bold; }
     ApprovalRow .answer-session { color: ansi_green; }
     ApprovalRow .answer-no { color: ansi_red; text-style: bold; }
@@ -690,7 +691,7 @@ class ApprovalRow(containers.Vertical):
         with containers.Horizontal(id="approval-answers"):
             for entry in self._choices:
                 yield _AnswerLabel(entry.key, entry.answer, entry.label)
-            yield widgets.Static(rich_text.Text(self._hint, style="dim"))
+            yield widgets.Static(rich_text.Text(self._hint, style="dim"), classes="answer-hint")
 
     def offers(self, answer: str) -> bool:
         """Return whether the prompt offers the answer."""

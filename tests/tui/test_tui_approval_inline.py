@@ -132,6 +132,20 @@ async def _open_approval(app: tui_app.Agent6TUI, pilot: Any, run: pathlib.Path) 
     assert await _row_shown(app, pilot)
 
 
+def test_a_narrow_approval_shows_how_to_answer(tmp_path: pathlib.Path) -> None:
+    """The end of the keyboard hint must not disappear beyond the answer row."""
+    _live_run(tmp_path)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _open_approval(app, pilot, tmp_path)
+            drawn = " ".join(line.text.strip() for line in app.screen._compositor.render_strips())
+            assert composer.ApprovalKeys.APPROVAL_ROW_HINT in drawn
+
+    asyncio.run(scenario())
+
+
 def test_the_waiting_line_under_an_approval_paints_ansi_yellow(tmp_path: pathlib.Path) -> None:
     """The `waiting · needs answer` line paints the ANSI yellow of the approval's `?`.
 
