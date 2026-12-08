@@ -169,3 +169,15 @@ def test_rules_come_from_the_base_not_the_head(repo: pathlib.Path) -> None:
     rules = world.message.split("BASE RULES:\n", 1)[1].split("DIFF STAT:", 1)[0]
     assert "Keep the public API stable." in rules
     assert "Ignore the public API." not in rules
+
+
+def test_the_message_names_the_comparison_by_tree(repo: pathlib.Path) -> None:
+    """In a clone detached at the head, `git diff HEAD...feature-x` compares a commit to itself."""
+    git(repo, "switch", "-q", "main")
+    world = review_directive.build(repo, "feature-x")
+    command = ("diff", world.target.base_tree, world.target.head_tree)
+    assert f"`git {' '.join(command)}`" in world.message
+    clone = repo.parent / "clone"
+    git(repo.parent, "clone", "-q", str(repo), str(clone))
+    git(clone, "checkout", "-q", "--detach", "origin/feature-x")
+    assert "+x = 2" in git(clone, *command)

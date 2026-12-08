@@ -101,7 +101,8 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         f"Base: {base_name or 'HEAD'} -> {resolved.base_commit or 'empty tree'} "
         f"(tree {resolved.base_tree})\n"
         f"Head: {head_name or 'HEAD'} -> {resolved.head_commit or 'working tree snapshot'} "
-        f"(tree {resolved.head_tree})",
+        f"(tree {resolved.head_tree})\n"
+        f"`git diff {resolved.base_tree} {resolved.head_tree}` shows this diff in any checkout.",
         review_prompt.INSTRUCTION.strip(),
         f"BASE RULES:\n{rules.text or '(no AGENTS.md at the base)'}",
         f"DIFF STAT:\n{compared.stat.rstrip() or '(no file changes)'}",
