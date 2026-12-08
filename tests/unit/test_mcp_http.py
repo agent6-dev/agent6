@@ -497,6 +497,31 @@ def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object) -> N
         httpd.shutdown()
 
 
+def test_a_wrong_id_is_shown_bounded_and_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A peer that echoes the bearer token in a long id gets neither into the error."""
+    monkeypatch.setenv("MCP_TEST_TOKEN", "s3cr3t")
+    wrong_id = "s3cr3t" + "x" * 10_000
+    body = f'data: {{"jsonrpc":"2.0","id":{json.dumps(wrong_id)},"result":"other"}}\n\n'.encode()
+    url, _seen, httpd = _serve(None, sse=True, body=body)
+    try:
+        srv = mcp_client._MCPServer(
+            name="s",
+            command=(),
+            startup_timeout_s=5.0,
+            call_timeout_s=5.0,
+            http=tools_mcp_http.HttpTransport(name="s", url=url, token_env="MCP_TEST_TOKEN"),
+            protocol_version="2025-11-25",
+        )
+        with pytest.raises(mcp_client.MCPError) as caught:
+            srv._request("tools/call", {}, timeout_s=5.0)
+    finally:
+        httpd.shutdown()
+    message = str(caught.value)
+    assert "s3cr3t" not in message
+    assert "a response to id '<REDACTED>xxx" in message
+    assert message.endswith("x …[agent6: truncated], not to 1")
+
+
 def test_a_server_request_is_not_taken_as_a_response() -> None:
     """A stream holding only the server's own request carries no response to the call."""
     body = b'data: {"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","params":{}}\n\n'

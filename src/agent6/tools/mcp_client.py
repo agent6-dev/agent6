@@ -1319,9 +1319,10 @@ class _MCPServer:
                 raise MCPError(f"server {self.name!r} sent no response to {method}")
             reply_id = response.get("id")
             if type(reply_id) is not int or reply_id != req_id:
+                shown = _bounded_inline_text(self._redact_secrets(repr(reply_id)))
                 raise MCPError(
                     f"server {self.name!r} answered {method} with a response to"
-                    f" id {reply_id!r}, not to {req_id}"
+                    f" id {shown}, not to {req_id}"
                 )
         error = response.get("error")
         if (
