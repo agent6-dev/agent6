@@ -278,6 +278,20 @@ def test_a_stray_response_gets_no_reply(
     assert [frame["id"] for frame in frames] == [listed]
 
 
+def test_a_close_notification_closes_without_a_reply(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """The v2 close callback sent a reply even when the editor sent no id."""
+    _provider, connect = scripted
+    editor = connect(2)
+    session = _open(editor, tmp_path / "repo")
+    editor.notify("session/close", {"sessionId": session})
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Hello.")})
+    frames = editor.until(lambda f: f.get("id") == prompt)
+    assert [f["id"] for f in frames] == [prompt]
+    assert frames[0]["error"]["code"] == -32002
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_an_explicit_null_id_is_not_a_notification(
     scripted: tuple[_Provider, Callable[[int], _Editor]], version: int

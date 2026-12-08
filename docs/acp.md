@@ -245,7 +245,8 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - `session/set_config_option` needs `type: "id"`
 - `session/request_permission` carries the prompt as `title` and names the gated call as its `subject`; a prompt that gates no call has no subject.
   A request nobody waits on any more is cancelled with `$/cancel_request`.
-- `session/close` replies after the cancelled work's last update, and closing a session that is not open succeeds
+- `session/close` replies after the cancelled work's last update, and closing a session that is not open succeeds.
+  A close notification sends no reply.
 - `session/cancel` ends with `idle` and `stopReason: "cancelled"`; a prompt cancelled before its message is in answers `-32800`
 - an unknown session answers `-32002` with `data.sessionId`
 - a request with a null `id`, and an `initialize` after another request, answer `-32600`

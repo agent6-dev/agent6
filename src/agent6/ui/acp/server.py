@@ -415,19 +415,18 @@ class ACPServer:
 
         Args:
             params: The `sessionId`.
-            req_id: The id the reply answers.
+            req_id: The id the reply answers, absent for a notification.
 
         Returns:
-            Under v1 the empty reply at once, the cancelled prompt answering after it. Under
-            v2 `DEFERRED`: the reply follows the cancelled work's last update, and closing a
-            conversation that is not open succeeds.
+            The empty result, not sent for a notification. A v2 request to close an open
+            session returns `DEFERRED`: its reply follows the cancelled work's last update.
 
         Raises:
             RpcError: Under v1, no such session.
         """
         sessions = self._sessions()
         closed: dict[str, Any] = {}
-        if self.protocol_version == 1:
+        if self.protocol_version == 1 or req_id is None:
             sessions.close(params, settled=lambda: None)
             return closed
         try:
