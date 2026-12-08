@@ -251,6 +251,37 @@ def test_resolve_and_reopen_record_the_reason_and_tui_source(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(("key", "said"), [("f", "finding f1?"), ("F", "every open finding?")])
+def test_a_live_fix_asks_before_it_steers(tmp_path: pathlib.Path, key: str, said: str) -> None:
+    """`f` or `F` alone never steers a live run; Enter in the dialog sends nothing."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    process.write_worker_pid(saved.session_dir, os.getpid())
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _open_findings(pilot)
+            await pilot.press(key)
+            confirm = await waits.mounted(pilot, modals.ConfirmModal)
+            text = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
+            assert text.startswith("Steer to fix\n\nSteer this run to reproduce ") and said in text
+            assert confirm.focused is confirm.query_one("#no")
+            assert not list(ipc.review_requests(saved.session_dir))
+            await pilot.press("enter")
+            await waits.mounted(pilot, review.FindingsScreen)
+            assert not list(ipc.review_requests(saved.session_dir))
+            await pilot.press(key)
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
+            await app.workers.wait_for_complete()
+            assert len(list(ipc.review_requests(saved.session_dir))) == 1
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        process.clear_worker_pid(saved.session_dir)
+
+
 def test_live_fix_uses_the_single_writer_bridge(tmp_path: pathlib.Path) -> None:
     """Fix queues a TUI action without writing the live worker's journal."""
     saved = review_helpers.reviewed_session(tmp_path)
@@ -261,6 +292,8 @@ def test_live_fix_uses_the_single_writer_bridge(tmp_path: pathlib.Path) -> None:
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_findings(pilot)
             await pilot.press("f")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             await app.workers.wait_for_complete()
             pending = list(ipc.review_requests(saved.session_dir))
             assert len(pending) == 1

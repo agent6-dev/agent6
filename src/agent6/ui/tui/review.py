@@ -308,17 +308,19 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         return True if (finding.status == "resolved") == (action == "reopen") else None
 
     def action_fix(self) -> None:
-        """Steer a live worker or confirm a resume to fix the selected finding."""
+        """Confirm, then steer a live worker or resume the run to fix the selected finding."""
         finding = self._selected()
         if finding is None or self._busy:
             return
+        fid = finding.finding_id
         self._fix(
-            (finding.finding_id,),
-            keymap.REVIEW_TEXT["confirm"].format(finding_id=finding.finding_id),
+            (fid,),
+            keymap.REVIEW_TEXT["confirm"].format(finding_id=fid),
+            keymap.REVIEW_TEXT["confirm_live"].format(finding_id=fid),
         )
 
     def action_fix_all(self) -> None:
-        """Steer every open finding without a queued Fix as one instruction."""
+        """Confirm, then fix every open finding without a queued Fix as one instruction."""
         if self._busy:
             return
         finding_ids = review_actions.fixable_findings(self._session_dir, self._view)
@@ -327,10 +329,12 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 keymap.REVIEW_TEXT["nothing_to_fix"]
             )
             return
-        self._fix(finding_ids, keymap.REVIEW_TEXT["confirm_all"])
+        self._fix(
+            finding_ids, keymap.REVIEW_TEXT["confirm_all"], keymap.REVIEW_TEXT["confirm_all_live"]
+        )
 
-    def _fix(self, finding_ids: tuple[str, ...], confirm_text: str) -> None:
-        """Submit one Fix to a live worker, or confirm the resume that carries it."""
+    def _fix(self, finding_ids: tuple[str, ...], resume_text: str, steer_text: str) -> None:
+        """Confirm one Fix: a steer to a live worker, or the resume that carries it."""
         live = process.worker_is_alive(self._session_dir)
         request = review_records.FindingAction(
             request_id=uuid.uuid4().hex,
@@ -338,17 +342,11 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             action="fix",
             resume=not live,
         )
-        if live:
-            self._submit(finding_ids, request)
-        else:
-            self.app.push_screen(
-                modals.ConfirmModal(
-                    keymap.REVIEW_TEXT["resume"],
-                    confirm_text,
-                    confirm_label=keymap.REVIEW_TEXT["resume"],
-                ),
-                lambda confirmed: self._submit(finding_ids, request) if confirmed else None,
-            )
+        verb = keymap.REVIEW_TEXT["steer" if live else "resume"]
+        self.app.push_screen(
+            modals.ConfirmModal(verb, steer_text if live else resume_text, confirm_label=verb),
+            lambda confirmed: self._submit(finding_ids, request) if confirmed else None,
+        )
 
     def action_resolve(self) -> None:
         """Ask for a disposition and reason."""
