@@ -387,6 +387,21 @@ def test_compare_keeps_its_head_in_the_graph_after_the_ref_filter_drops_it(
     assert not errors
 
 
+def test_an_empty_tree_compare_walks_the_graph_from_its_head(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """A compare from the empty tree has no commit range, and the graph lost its head's row."""
+    from playwright import sync_api
+
+    empty = _git(tmp_path, "hash-object", "-t", "tree", "/dev/null")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/{empty}..refs%2Fagent6%2Frun-2%2Fhead")
+    sync_api.expect(page.locator(".gcmp-sum")).to_contain_text("chain-only commit")
+    head = page.locator(".gc-row", has_text="chain-only commit")
+    sync_api.expect(head.locator(".gc-end")).to_have_text("head")
+    assert not errors
+
+
 def test_reopening_a_review_comparison_keeps_the_tree_identities(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:

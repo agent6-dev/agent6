@@ -634,14 +634,14 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     graphPage = page;
     return page;
   };
-  // Compare's ends ({ base, head, range }) or null. Every fresh walk of the graph starts from the
-  // compared commits too, so one outside the selected refs shows; `walkTips` are those the last
-  // fresh walk started from. The graph walks again for an end neither loaded nor walked, and when
-  // the last walk started from a commit Compare has left; otherwise it repaints, or a page in
-  // flight does.
+  // Compare's ends ({ base, head, range, tips }) or null; `tips` are the ends that are commits.
+  // Every fresh walk of the graph starts from them too, so one outside the selected refs shows;
+  // `walkTips` are those the last fresh walk started from. The graph walks again for an end
+  // neither loaded nor walked, and when the last walk started from a commit Compare has left;
+  // otherwise it repaints, or a page in flight does.
   const showCompared = (next) => {
     compared = next;
-    compareTips = next?.range ? [next.range.base, next.range.head] : [];
+    compareTips = next?.tips || [];
     const loaded = new Set(commits.map(c => c.sha));
     if (!graphPage || compareTips.some(s => !loaded.has(s) && !walkTips.includes(s)) || walkTips.some(s => !compareTips.includes(s))) {
       return loadGraph(true);
@@ -926,8 +926,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         const ctx = {base: d.base.sha, head: d.head.sha, files: d.files, panel: reviewed ? query.get('panel') : '', query};
         result.appendChild(fileList(d.files, d.truncated, (i) => showDiff(ctx, i)));
         reveal = { sha: d.head.sha, top };
+        // Without a range (an empty-tree base or a recorded review tree), the head may still be a commit.
+        const r = d.commit_range, tips = r ? [r.base, r.head] : reviewed || d.head.sha === GIT_WORKTREE ? [] : [d.head.sha];
         await Promise.all([
-          showCompared({ base: d.base.sha, head: d.head.sha, range: d.commit_range || null }),
+          showCompared({ base: d.base.sha, head: d.head.sha, range: r || null, tips }),
           path && selectedFile >= 0 && showDiff(ctx, selectedFile),
         ]);
       } catch (e) {
