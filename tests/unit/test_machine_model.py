@@ -601,6 +601,48 @@ def test_an_operator_record_sets_every_required_field(tmp_path: pathlib.Path) ->
     assert "variable 'floor': missing required field 'confidence'" in problems, problems
 
 
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        (
+            '{ name = "a", window = {} }',
+            "variable 'policy'.window: missing required field 'seconds'",
+        ),
+        (
+            '{ name = "a", window = { seconds = 5 }, spare = { size = {} } }',
+            "variable 'policy'.spare.size: missing required field 'seconds'",
+        ),
+    ],
+    ids=["nested", "optional-nested"],
+)
+def test_every_record_inside_an_operator_record_sets_every_required_field(
+    tmp_path: pathlib.Path, value: str, problem: str
+) -> None:
+    """A record holds records only as fields (a list holds scalars), and each one is checked."""
+    body = VALID_MACHINE.replace(
+        'poll_secs = { type = "int", value = 300 }',
+        'poll_secs = { type = "int", value = 300 }\n'
+        f'policy = {{ type = "policy", value = {value} }}',
+    ).replace(
+        "[schemas.scan_result]",
+        '[schemas.window]\nseconds = "int"\n\n'
+        '[schemas.burst]\nsize = "window"\n\n'
+        '[schemas.policy]\nname = "str"\nwindow = "window"\n'
+        'spare = { type = "burst", optional = true }\n\n'
+        "[schemas.scan_result]",
+    )
+    assert problem in _problems(tmp_path, body)
+
+
+def test_a_list_cannot_hold_records(tmp_path: pathlib.Path) -> None:
+    body = VALID_MACHINE.replace(
+        'poll_secs = { type = "int", value = 300 }',
+        'poll_secs = { type = "int", value = 300 }\n'
+        'floors = { type = "list[classification]", value = [] }',
+    )
+    assert any("list element type must be a scalar" in p for p in _problems(tmp_path, body))
+
+
 def test_an_operator_fixture_sets_every_required_field(tmp_path: pathlib.Path) -> None:
     """A `--blackboard` operator record gets the check its declared value gets."""
     body = VALID_MACHINE.replace(
