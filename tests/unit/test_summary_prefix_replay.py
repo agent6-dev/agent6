@@ -39,7 +39,8 @@ def point() -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
     following = copy.deepcopy(first)
     following["input"] = [
         task,
-        *reply,
+        {**reply[0], "summary": []},  # a reasoning item goes back with the summary it requires
+        reply[1],
         {"type": "function_call_output", "call_id": "x", "output": "last read"},
     ]
     return first, reply, following
