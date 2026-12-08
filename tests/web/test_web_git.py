@@ -30,6 +30,7 @@ from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import format
 from tests.unit.test_git_history import (
     PNG_BLUE_2X2,
     PNG_RED_1X1,
@@ -172,6 +173,27 @@ def test_a_graph_number_too_long_to_convert_is_refused(
     """A number past `int`'s digit limit escaped as a 500 carrying the conversion error."""
     digits = "9" * (sys.get_int_max_str_digits() + 1)
     assert _refused(port, f"/api/git/graph?{name}={digits}") == f"{name} must be a whole number"
+
+
+@pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
+def test_a_commit_time_too_long_to_convert_reads_as_git_reads_it(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, url: str
+) -> None:
+    """A commit whose author time is past `int`'s digit limit made the graph and search a 500."""
+    path, _ = repo
+    digits = "9" * (sys.get_int_max_str_digits() + 1)
+    tree = _git(path, "rev-parse", "HEAD^{tree}")
+    body = f"tree {tree}\nauthor a <a@b> {digits} +0000\ncommitter a <a@b> {digits} +0000\n\nfar\n"
+    sha = subprocess.run(
+        ["git", "-C", str(path), "hash-object", "-t", "commit", "-w", "--literally", "--stdin"],
+        input=body,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _git(path, "update-ref", "refs/heads/far", sha)
+    (row,) = [c for c in _ok(port, url)["commits"] if c["sha"] == sha]
+    assert (row["date"], row["when"]) == ("1970-01-01T00:00:00Z", format.format_when(0))
 
 
 def test_graph_pages_keep_the_original_tips_when_refs_move(

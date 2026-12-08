@@ -173,7 +173,9 @@ class LogCommit:
     subject: str
 
 
-_LOG_FORMAT = "%H%x1f%P%x1f%an%x1f%aI%x1f%at%x1f%s"
+# `%ad` under `--date=unix` is the time git read: 0 for one it cannot hold, where `%at` copies
+# the commit's digits, however many.
+_LOG_FORMAT = "%H%x1f%P%x1f%an%x1f%aI%x1f%ad%x1f%s"
 
 
 def _parse_log(stdout: str) -> tuple[LogCommit, ...]:
@@ -210,6 +212,7 @@ def log_commits(
         "--topo-order",
         f"--max-count={limit}",
         f"--skip={skip}",
+        "--date=unix",
         f"--format={_LOG_FORMAT}",
         "--end-of-options",
         *revs,
@@ -238,6 +241,7 @@ def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit,
         "-z",
         "--all",
         f"--max-count={limit}",
+        "--date=unix",
         f"--format={_LOG_FORMAT}",
         *grep,
         check=False,
