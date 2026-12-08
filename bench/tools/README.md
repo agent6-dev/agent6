@@ -1,6 +1,6 @@
 # Tool measurements
 
-Each comparison uses the same committed tree, route (`chatgpt/gpt-6.2-sol`), effort (`medium`), tasks and caps on both sides.
+Each comparison uses the same committed tree, route (`chatgpt/gpt-6.2-sol`, or `chatgpt/gpt-6.1-terra` for the twelve docs questions), effort (`medium`), tasks and caps on both sides.
 `control` offers the shipped tools and text.
 
 | Comparison with `control` | Development | Evaluation | Question |
