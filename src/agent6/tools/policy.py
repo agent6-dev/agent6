@@ -619,6 +619,12 @@ def _recorded(root: pathlib.Path) -> tuple[str, str]:
     """Return the level the workspace's `.git` access record names, and its refusal words.
 
     A record that names no level (an older agent6 wrote a time) counts as the strongest.
+
+    Args:
+        root: The workspace.
+
+    Returns:
+        The level and its refusal words; two empty strings when the workspace has no record.
     """
     try:
         word = paths.git_exposure_record(root).read_text(encoding="utf-8").strip()

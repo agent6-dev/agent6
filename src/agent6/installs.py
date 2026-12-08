@@ -52,6 +52,12 @@ def without_credential(url: str) -> str:
 
     A token is typed as either the user or the password of an http(s) URL. The record and
     every line that names a source use this form; only the fetch takes the URL as typed.
+
+    Args:
+        url: The source as typed.
+
+    Returns:
+        The source in that form.
     """
     found = _AUTHORITY.match(url)
     if found is None:
@@ -111,6 +117,12 @@ def short_source(url: str) -> str:
     """Return a compact label for a source: no credential, URL scheme or `.git`, `$HOME` as `~`.
 
     A record written with its credential is labelled without it.
+
+    Args:
+        url: The source.
+
+    Returns:
+        The label.
     """
     url = without_credential(url).removesuffix(".git")
     for scheme in ("https://", "http://", "ssh://", "git://"):

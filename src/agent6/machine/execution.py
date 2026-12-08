@@ -39,6 +39,13 @@ def _store_output(
 ) -> None:
     """Write a state's output to its variable, in place, once it fits the variable's type.
 
+    Args:
+        spec: The validated machine.
+        variable: The state's `output`.
+        value: The output.
+        blackboard: The blackboard, written in place.
+        where: Names the output in the error.
+
     Raises:
         StateRuntimeError: The output does not fit; the machine halts before a poison fact is
             journaled.

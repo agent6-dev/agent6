@@ -431,6 +431,13 @@ def _mismatch_note(data: dict[str, object]) -> str | None:
 
     Records from before the alpha carry higher numbers than this agent6's, so the number
     alone cannot tell the direction; the writer's agent6 version decides.
+
+    Args:
+        data: The manifest as parsed.
+
+    Returns:
+        The note: a newer record, an older one, or one in another format, naming both
+        versions; None when the version is not an integer above `MANIFEST_VERSION`.
     """
     version = data.get("version")
     if not isinstance(version, int) or version <= MANIFEST_VERSION:

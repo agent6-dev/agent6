@@ -591,6 +591,13 @@ def edges(spec: MachineSpec) -> tuple[Edge, ...]:
 def var_type(spec: MachineSpec, name: str) -> str:
     """Return the type a declared variable names, as its `type` key spells it.
 
+    Args:
+        spec: The machine.
+        name: The variable.
+
+    Returns:
+        The type.
+
     Raises:
         KeyError: No owner table declares it, which `validate_semantics` rules out.
     """

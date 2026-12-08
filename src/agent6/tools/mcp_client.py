@@ -808,6 +808,14 @@ class _MCPServer:
     def _left(self, deadline: float, method: str, timeout_s: float) -> float:
         """Return the seconds left of a request's `timeout_s`, which ends at `deadline`.
 
+        Args:
+            deadline: The `time.monotonic()` reading at which the request times out.
+            method: The request's method, named in the error.
+            timeout_s: The request's timeout, named in the error.
+
+        Returns:
+            The seconds left.
+
         Raises:
             MCPError: None are left.
         """

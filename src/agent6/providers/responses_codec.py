@@ -120,6 +120,12 @@ def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
     The raw `content` goes: Open Responses takes a reasoning input item's `content` only
     as null or absent, and the thinking block holds that text. The input item requires
     `summary`, so an item without a list sends an empty one.
+
+    Args:
+        item: The reasoning output item.
+
+    Returns:
+        The item without `content`, its `summary` a list.
     """
     sent = {key: value for key, value in item.items() if key != "content"}
     if not isinstance(sent.get("summary"), list):

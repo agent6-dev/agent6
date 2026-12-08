@@ -497,6 +497,13 @@ def used_value(s: ConfigSetting) -> str:
     A string prints bare, as a worked-out word: `"auto"  (full)`. A value read from a file
     or a provider's `extra_body` names it: `["make", "test"] from AGENTS.md`,
     `0.7 from providers.x.extra_body.temperature`.
+
+    Args:
+        s: The setting.
+
+    Returns:
+        The used value, naming its file or key when it has one; "" when it matches the
+        written one.
     """
     if s.replaced_by:
         return f"{_replacing(s)} from {s.replaced_by}"
@@ -508,6 +515,12 @@ def display_value(s: ConfigSetting) -> str:
     """Return the value column: the written value, then the value a run uses when it differs.
 
     A replaced value reads `0.2  (replaced: 0.7)`; `uses` names the replacing key or file.
+
+    Args:
+        s: The setting.
+
+    Returns:
+        The column's text.
     """
     shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
     if s.replaced_by:

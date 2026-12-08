@@ -348,6 +348,12 @@ class MCPServer:
 
         Anything else, an empty batch included, is an invalid request, answered under its id
         when that is an integer or a string.
+
+        Args:
+            msg: One parsed message.
+
+        Returns:
+            The response, or None.
         """
         if not isinstance(msg, dict):
             return _response(None, error=_INVALID_REQUEST)
@@ -475,6 +481,9 @@ class MCPServer:
 
         A batch of notifications writes nothing. Collecting the answers to a batch of thousands
         of calls first holds gigabytes.
+
+        Args:
+            batch: The batch's parsed messages.
         """
         opener = b"["
         for one in batch:

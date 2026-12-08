@@ -101,6 +101,13 @@ def _clause_end(text: str, limit: int) -> int:
     """Return where the last clause inside the limit ends, -1 for none.
 
     A clause ends at a `;` or `,` followed by a space, outside brackets and backticks.
+
+    Args:
+        text: The text.
+        limit: The length the clause ends within.
+
+    Returns:
+        The index of the clause's `;` or `,`; -1 for none.
     """
     depth, code, end = 0, False, -1
     for i, ch in enumerate(text[:limit]):
@@ -121,6 +128,13 @@ def _fit(text: str, limit: int = _SUBJECT_LIMIT) -> str:
     """Return the text within the limit: its last whole clause, else whole words then `…`.
 
     A clause shorter than half the limit says too little, so the word cut serves it.
+
+    Args:
+        text: The text.
+        limit: The most characters returned, the `…` included.
+
+    Returns:
+        The text, or its cut.
     """
     if len(text) <= limit:
         return text
