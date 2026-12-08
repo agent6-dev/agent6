@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Callable, Iterable
-from typing import Any, ClassVar, override
+from typing import ClassVar, override
 
 from agent6.config import layer_presets
 
 try:
+    from rich import cells as rich_cells
     from rich import text
     from textual import app, events, widgets
     from textual import screen as textual_screen
@@ -60,26 +61,31 @@ _NARROWEST_COLS = 80
 _WIDE_COLS = 140
 
 
-def _sync_columns(table: widgets.DataTable[Any], width: int) -> tuple[str, ...]:
-    """Empty the table and give it fresh columns for the width, for a refill.
+type _Row = tuple[tuple[str | text.Text, ...], session_status.TaskLabel]
 
-    Fresh columns, since `clear()` keeps each column as wide as its widest past cell.
 
-    Args:
-        table: The hub table.
-        width: The terminal width; the usage column hides below `_NARROWEST_COLS`.
-
-    Returns:
-        The column labels.
-    """
-    labels = ("updated", "status", "usage", "id", "task")
-    if width < _NARROWEST_COLS:
-        labels = ("updated", "status", "id", "task")
-    if width >= _WIDE_COLS:
-        labels = (*labels[:-1], "branch", "task")
+def _fill_table(
+    table: widgets.DataTable[str | text.Text], labels: list[str], rows: list[_Row]
+) -> None:
+    """Measure the cells before painting, so the first frame fits their contents."""
+    # The task column takes what the other columns leave, floor 24, as `sessions list` sizes it.
     table.clear(columns=True)
-    table.add_columns(*labels)
-    return labels
+    fixed = 0
+    for i, label in enumerate(labels):
+        widest = max((rich_cells.cell_len(str(cells[i])) for cells, _ in rows), default=0)
+        col_w = max(len(label), widest)
+        table.add_column(label, width=col_w)
+        fixed += col_w + 2
+    task_w = max(24, table.scrollable_content_region.width - fixed - 2)
+    table.add_column("task", width=task_w)
+    for cells, task in rows:
+        # A Text cell: the task is typed input and may carry markup brackets.
+        lines = task.line(max_chars=task_w).splitlines()
+        table.add_row(
+            *cells,
+            text.Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
+            height=max(1, len(lines)),
+        )
 
 
 def attention_notice(
@@ -259,8 +265,14 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         if self._runs and 0 <= table.cursor_row < len(self._runs):
             selected = self._runs[table.cursor_row].name
         # A zero width is the mount-time fill before layout: laid out as wide.
-        narrow = (self.size.width or _NARROW_COLS) < _NARROW_COLS
-        labels = _sync_columns(table, self.size.width or _NARROW_COLS)
+        width = self.size.width or _NARROW_COLS
+        narrow = width < _NARROW_COLS
+        labels = ["updated", "status"]
+        if width >= _NARROWEST_COLS:
+            labels.append("usage")
+        labels.append("id")
+        if width >= _WIDE_COLS:
+            labels.append("branch")
         # `_runs` stays 1:1 with the rows: a dir that vanished since the listing is dropped from
         # both, or every cursor-indexed action past the gap maps to the wrong session.
         survivors: list[pathlib.Path] = []
@@ -275,7 +287,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         )
         self._groups = {row.summary.session_id: row for row in listing if row.children}
 
-        pending: list[tuple[tuple[str | text.Text, ...], session_status.TaskLabel]] = []
+        pending: list[_Row] = []
 
         def add(row: viewmodel_listing.ListingRow, id_cell: str) -> None:
             # The time is the row's: a group's latest child activity, as `sessions list` shows it.
@@ -289,7 +301,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             }
             pending.append(
                 (
-                    tuple(cells[label] for label in labels[:-1]),
+                    tuple(cells[label] for label in labels),
                     s.task_label,
                 )
             )
@@ -317,20 +329,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         for row in listing:
             emit(row, 0)
-        # The task column takes what the other columns leave, floor 24, as `sessions list` sizes it.
-        fixed = sum(
-            max(len(label), max((len(str(cells[i])) for cells, _task in pending), default=0)) + 2
-            for i, label in enumerate(labels[:-1])
-        )
-        task_w = max(24, table.scrollable_content_region.width - fixed - 2)
-        for cells, task in pending:
-            # A Text cell: the task is typed input and may carry markup brackets.
-            lines = task.line(max_chars=task_w).splitlines()
-            table.add_row(
-                *cells,
-                text.Text("\n".join(lines)),
-                height=max(1, len(lines)),
-            )
+        _fill_table(table, labels, pending)
         self._runs = survivors
         self._summaries = rows
         self._announce(rows)
