@@ -32,10 +32,9 @@ from agent6.graph import storage
 from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, id, manifest
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import dispatch, tool_errors
+from agent6.tools import dispatch, mcp_client, tool_errors
 from agent6.viewmodel import listing
 
-_PROTOCOL_VERSION = "2024-11-05"
 _SERVER_NAME = "agent6"
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 
@@ -340,7 +339,7 @@ class MCPServer:
 
         Args:
             method: The JSON-RPC method.
-            params: The request's params; only `tools/call` reads them.
+            params: The request's params, read by `initialize` and `tools/call`.
 
         Returns:
             The handshake for `initialize`, the tools offered for `tools/list`, or the
@@ -350,8 +349,14 @@ class MCPServer:
             _RpcError: The method is unknown, or the call is malformed.
         """
         if method == "initialize":
+            # The client's version when it is one agent6 speaks, else the newest one it speaks.
+            requested = params.get("protocolVersion")
             return {
-                "protocolVersion": _PROTOCOL_VERSION,
+                "protocolVersion": (
+                    requested
+                    if requested in mcp_client.PROTOCOL_VERSIONS
+                    else mcp_client.PROTOCOL_VERSIONS[0]
+                ),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": _SERVER_NAME, "version": __version__},
             }

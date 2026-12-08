@@ -33,8 +33,9 @@ from agent6 import __version__, child_env, kinds, portable
 from agent6.sandbox import jail
 from agent6.tools import mcp_http
 
-# Negotiated in `initialize`; whatever the server answers is accepted.
-_MCP_PROTOCOL_VERSION = "2024-11-05"
+# The protocol revisions agent6 speaks, newest first. The client asks for the first and accepts
+# any of them; `agent6 mcp serve` answers the client's own when it is listed, else the first.
+PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -411,18 +412,7 @@ class _MCPServer:
             MCPError: A request failed; the server is closed first.
         """
         try:
-            init_result = self._request(
-                "initialize",
-                {
-                    "protocolVersion": _MCP_PROTOCOL_VERSION,
-                    "capabilities": {},
-                    "clientInfo": {"name": "agent6", "version": __version__},
-                },
-                timeout_s=self.startup_timeout_s,
-            )
-            if not isinstance(init_result, dict):
-                raise MCPError(f"server {self.name!r} returned non-dict initialize result")
-            self._notify("notifications/initialized", {})
+            self._initialize()
             tools_raw = self._list_tools()
         except MCPError:
             self.close()
@@ -598,23 +588,35 @@ class _MCPServer:
             self._next_id += 1
             return req_id
 
-    def _reinitialize(self) -> None:
-        """Re-run `initialize` after an HTTP session expiry; the tool list does not change.
+    def _initialize(self) -> None:
+        """Run `initialize` and `notifications/initialized`, agreeing on a protocol version.
 
         Raises:
-            MCPError: The server returned a non-dict result.
+            MCPError: A request failed, or the server answered a version agent6 does not speak.
         """
+        if self.http is not None:
+            # The header names an agreed version, and a new session has none yet.
+            self.http.protocol_version = ""
         init = self._request(
             "initialize",
             {
-                "protocolVersion": _MCP_PROTOCOL_VERSION,
+                "protocolVersion": PROTOCOL_VERSIONS[0],
                 "capabilities": {},
                 "clientInfo": {"name": "agent6", "version": __version__},
             },
             timeout_s=self.startup_timeout_s,
         )
         if not isinstance(init, dict):
-            raise MCPError(f"server {self.name!r} returned non-dict re-initialize result")
+            raise MCPError(f"server {self.name!r} returned non-dict initialize result")
+        version = init.get("protocolVersion")
+        if version not in PROTOCOL_VERSIONS:
+            answered = _bounded_inline_text(self._redact_secrets(repr(version)))
+            raise MCPError(
+                f"server {self.name!r} answered protocol version {answered};"
+                f" agent6 speaks {', '.join(PROTOCOL_VERSIONS)}"
+            )
+        if self.http is not None:
+            self.http.protocol_version = version
         self._notify("notifications/initialized", {})
 
     def _request(
@@ -652,7 +654,8 @@ class _MCPServer:
                 response = self.http.send(payload, timeout_s=timeout_s)
             except mcp_http.MCPSessionExpiredError:
                 # Retried once; the re-initialize carries no session id, so it cannot loop back.
-                self._reinitialize()
+                # The tool list does not change.
+                self._initialize()
                 try:
                     response = self.http.send(payload, timeout_s=timeout_s)
                 except mcp_http.MCPHttpError as exc:

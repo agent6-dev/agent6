@@ -93,7 +93,7 @@ def test_initialize_returns_server_info(tmp_path: pathlib.Path) -> None:
     assert resps[0]["id"] == 1
     info = resps[0]["result"]
     assert info["serverInfo"]["name"] == "agent6"
-    assert info["protocolVersion"] == "2024-11-05"
+    assert info["protocolVersion"] == "2025-11-25"
     assert "tools" in info["capabilities"]
 
 

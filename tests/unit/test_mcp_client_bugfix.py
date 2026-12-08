@@ -76,7 +76,7 @@ def _echoed_secret_server_argv(*, tool_level: bool = False) -> tuple[str, ...]:
                 continue
             method = msg.get("method")
             if method == "initialize":
-                result = {{}}
+                result = {{"protocolVersion": "2025-11-25"}}
             elif method == "tools/list":
                 result = {{"tools": [{{"name": "fail", "inputSchema": {{}}}}]}}
             else:
@@ -268,7 +268,7 @@ def test_tools_list_follows_pagination(monkeypatch: pytest.MonkeyPatch) -> None:
         if method == "notifications/initialized":
             return None
         if method == "initialize":
-            result: dict[str, Any] = {}
+            result: dict[str, Any] = {"protocolVersion": "2025-11-25"}
         elif payload["params"].get("cursor") == "page-2":
             result = {"tools": [{"name": "second", "description": "", "inputSchema": {}}]}
         else:
@@ -311,7 +311,7 @@ def test_tools_list_pagination_is_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         if method == "notifications/initialized":
             return None
         if method == "initialize":
-            result: dict[str, Any] = {}
+            result: dict[str, Any] = {"protocolVersion": "2025-11-25"}
         else:
             pages += 1
             result = {"tools": [], "nextCursor": f"page-{pages}"}

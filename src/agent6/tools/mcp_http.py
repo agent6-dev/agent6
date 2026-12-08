@@ -50,10 +50,6 @@ def _clean_session_id(value: str) -> str:
     return ""
 
 
-# Negotiated in `initialize` and echoed on every later request, as the spec requires.
-PROTOCOL_VERSION = "2024-11-05"
-
-
 class MCPHttpError(Exception):
     """The server could not be reached, or answered with something unusable."""
 
@@ -69,7 +65,8 @@ class MCPSessionExpiredError(MCPHttpError):
 class HttpTransport:
     """A connection to one operator-run MCP server.
 
-    Not frozen: `session_id` is live connection state; the rest is config.
+    Not frozen: `session_id` and `protocol_version` are live connection state; the rest is
+    config.
 
     Attributes:
         name: The server's name in config.
@@ -81,6 +78,8 @@ class HttpTransport:
         session_id: The streamable-HTTP session id the server assigns on `initialize`, echoed
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
+        protocol_version: The version `initialize` agreed, sent as `MCP-Protocol-Version` on
+            every later request; "" until one is agreed.
     """
 
     name: str
@@ -88,6 +87,7 @@ class HttpTransport:
     token_env: str = ""
     http_trust_env: bool = False
     session_id: str = ""
+    protocol_version: str = ""
 
     def _auth(self) -> str:
         """Return the bearer header value, or "" when no token is configured.
@@ -114,7 +114,6 @@ class HttpTransport:
             "content-type": "application/json",
             # Streamable HTTP: a server may answer with either.
             "accept": "application/json, text/event-stream",
-            "mcp-protocol-version": PROTOCOL_VERSION,
             # Compression is declined here and refused by read_capped if sent anyway.
             "accept-encoding": "identity",
         }
@@ -122,6 +121,8 @@ class HttpTransport:
             headers["authorization"] = auth
         if self.session_id:
             headers["mcp-session-id"] = self.session_id
+        if self.protocol_version:
+            headers["mcp-protocol-version"] = self.protocol_version
         return headers
 
     def send(self, payload: dict[str, Any], *, timeout_s: float) -> dict[str, Any] | None:

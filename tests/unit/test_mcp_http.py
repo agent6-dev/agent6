@@ -112,7 +112,8 @@ def test_a_failed_initialized_notification_fails_the_handshake(
         del timeout_s
         method = payload["method"]
         if method == "initialize":
-            return {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+            result = {"protocolVersion": "2025-11-25"}
+            return {"jsonrpc": "2.0", "id": payload["id"], "result": result}
         if method == "notifications/initialized":
             raise tools_mcp_http.MCPHttpError("notification refused")
         if method == "tools/list":
