@@ -31,7 +31,8 @@ class ConfigSetting:
         section: The top-level section, such as "sandbox".
         value: The raw effective value; None for an unset or adaptive setting.
         effective_value: The resolved value; equal to `value` unless a caller resolved it.
-        default: The built-in default; None when unknown or not static.
+        default: The value with no layer setting it, worked out for a named entry; None when
+            unknown or not static.
         source: The layer that set it: default, preset, global, repo, flag or machine.
         source_key: The key that holds the value; `models.default.effort` on an inherited
             `models.helper.effort`, else `key`.
@@ -272,6 +273,60 @@ def _configured_choices(eff: layer_data.EffectiveConfig, leaf: str) -> tuple[str
     return None
 
 
+def _entry_defaults(eff: layer_data.EffectiveConfig) -> dict[str, Any]:
+    """Return the default of each set leaf of a named entry, worked out for that entry.
+
+    An entry fills some defaults from its siblings (a provider's `server_compaction` from its
+    `deployment` and `base_url`), so the schema default can be wrong for it: the leaf's default
+    is the value the entry takes when validated again without it.
+
+    Args:
+        eff: The effective config.
+
+    Returns:
+        The default by dotted leaf; a leaf the entry cannot do without is left out.
+    """
+    merged, _ = layer_data.merge_layers(list(eff.layers))
+    out: dict[str, Any] = {}
+
+    def walk(model: pydantic.BaseModel, raw: dict[str, Any], prefix: tuple[str, ...]) -> None:
+        for name in type(model).model_fields:
+            value, sub = getattr(model, name), raw.get(name)
+            if not isinstance(sub, dict):
+                continue
+            if isinstance(value, pydantic.BaseModel):
+                walk(value, sub, (*prefix, name))
+            elif isinstance(value, dict):
+                for key, entry in value.items():
+                    if isinstance(entry, pydantic.BaseModel) and isinstance(sub.get(key), dict):
+                        entry_defaults(entry, sub[key], (*prefix, name, key))
+
+    def entry_defaults(
+        entry: pydantic.BaseModel, raw: dict[str, Any], prefix: tuple[str, ...]
+    ) -> None:
+        for leaf in layer_data.flatten_leaves(raw):
+            try:
+                checked = type(entry).model_validate(_without(raw, io.split_key(leaf)))
+            except pydantic.ValidationError:
+                continue
+            key = io.render_key((*prefix, *io.split_key(leaf)))
+            out[key] = io.read_toml_leaf(checked.model_dump(), leaf)
+
+    walk(eff.config, merged, ())
+    return out
+
+
+def _without(table: dict[str, Any], parts: list[str]) -> dict[str, Any]:
+    """Return a copy of the table without the leaf at the path."""
+    out = dict(table)
+    head, *rest = parts
+    if rest and isinstance(out.get(head), dict):
+        out[head] = _without(out[head], rest)
+    else:
+        out.pop(head, None)
+    return out
+
+
 def build_config_view(
     eff: layer_data.EffectiveConfig, *, resolved: dict[str, Any] | None = None
 ) -> ConfigView:
@@ -289,6 +344,7 @@ def build_config_view(
     """
     resolved = resolved or {}
     leaves = layer_data.config_leaves(eff.config)
+    entry_defaults = _entry_defaults(eff)
     by_section: dict[str, list[str]] = {}
     for leaf in leaves:
         by_section.setdefault(io.split_key(leaf)[0], []).append(leaf)
@@ -320,7 +376,7 @@ def build_config_view(
                     section=section,
                     value=value,
                     effective_value=eff_val,
-                    default=schema.default,
+                    default=entry_defaults.get(leaf, schema.default),
                     source=source,
                     source_key=holder,
                     source_label=layer_data.source_text(leaf, holder, label),
@@ -439,7 +495,7 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
     Attributes:
         value: The effective raw config value, masked when secret.
         effective: The resolved config value, masked when secret.
-        default: The built-in config default.
+        default: The value with no layer setting it, worked out for a named entry.
         source: The layer that supplied the value.
         source_key: The key that holds the value; another key on an inherited role field.
         source_label: The source for display, with the name and defining file of a preset,

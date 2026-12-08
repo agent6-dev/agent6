@@ -642,3 +642,18 @@ def test_an_inherited_role_field_names_the_key_that_holds_it(
         f"models.helper.effort is not set in {gpath};"
         " its value comes from models.default.effort (global).\n"
     )
+
+
+def test_an_entry_prints_its_own_default(tmp_path: pathlib.Path) -> None:
+    """A Vertex entry's `server_compaction = true` printed `default: true`; its own is false."""
+    cfg = tmp_path / "vertex.toml"
+    cfg.write_text(
+        '[providers.v]\nbackend = "anthropic"\ndeployment = "vertex"\n'
+        'base_url = "https://vertex.example/v1"\nserver_compaction = true\n',
+        encoding="utf-8",
+    )
+    eff = layer.load_effective(tmp_path, (cfg,))
+    detail = config_view.render_key_detail(eff, ["providers.v.server_compaction"])
+    assert "    value:   true\n    default: false\n" in detail
+    data = json.loads(config_view.render_show(eff, as_json=True))
+    assert data["providers.v.server_compaction"]["default"] is False

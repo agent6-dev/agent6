@@ -1968,7 +1968,7 @@ Source: `viewmodel.config_view._leaf_json`.
 
 - `value` (`JSON`): The effective raw config value, masked when secret.
 - `effective` (`JSON`): The resolved config value, masked when secret.
-- `default` (`JSON`): The built-in config default.
+- `default` (`JSON`): The value with no layer setting it, worked out for a named entry.
 - `source` (`JSON`): The layer that supplied the value.
 - `source_key` (`JSON`): The key that holds the value; another key on an inherited role field.
 - `source_label` (`JSON`): The source for display, with the name and defining file of a preset, after `source_key` when that is another key.
