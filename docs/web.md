@@ -81,135 +81,153 @@ A question the model queued, or an ended run's, keeps its box: the answer reache
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
 When the server stops answering, the Sessions and State machines lists, a session and a machine keep what they last showed, under a line that names the reason and the time of the last update, until the next answer.
 
-- **Sessions page**: every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#a-rows-merge-note)
-    - a run's row names its worktree and its branch while the branch exists; **Review** fills the composer with `/review <branch>`, and **Merge** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume <id> --merge <branch>` that merges the base into the run's work for the run to resolve
-    - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
-    - the composer starts a run, plan or ask under a chosen preset and model (the model box shows what the config resolves; a pick overrides it); **worktree** starts the run in a new git worktree (`run --worktree`); **advanced** holds the plan to run from (`run --from`) and a spend cap (`--max-usd`): a plain number such as `2.5`; while the cap holds anything else, Start waits and **advanced** stays open
-    - on a phone the pickers fold behind one line that names the mode, the preset, the model and any run option set; a tap on it opens them
-    - on a screen under 576px tall at the default text size (a zoomed window, a phone on its side), the composer sits below the list instead of over it and messages show under the top bar, here and on the State machines page
-    - **Run this plan** on a plan's view opens this composer with the plan chosen; Enter on an empty task runs the plan as written
-    - on a phone, **Maintenance** folds the notification, prune and clear-saved-asks controls
-- **State machines page**: instances, `machine create` drafts, and authored machine files listed by name and path; the composer creates a new one; its lists take the same keys and clicks as the Sessions list
-    - a file that has never run offers **Run**; a stopped, unfinished instance offers **Resume** and **Restart**; a finished instance offers **Restart**
-    - **Restart** asks before it archives the old instance and starts from the initial state
-    - the composer keeps the machine description when you leave the page and clears it after a successful create
-- **Session view** (live over SSE): the conversation, the same folded transcript the CLI and TUI render, with the turn in flight streaming underneath; a detail toggle cycles collapsed, expanded, hidden, and a click on an item with more to show, or Enter on its first line, opens or closes it; the conversation is one Tab stop, and the arrow keys, Home and End move between those items
-    - the conversation footer counts only the checkpoint commits recorded by that execution, not its children's commits or earlier executions' checkpoints
-    - on a phone, **Stop now** stays visible and **More** holds the other run actions. Press Escape, click outside More or choose an action to close it.
-    - **Tool calls** rows open to selectable arguments and recorded output
-    - **Budget** shows labelled meters for capped usage and plain text for uncapped usage
-    - In a live **Task graph**, select a pending or in-progress task and choose **Retire task**.
-      Confirm to mark it obsolete at the next step without stopping a worker.
-      A graph shown as of a commit is read-only.
-    - In **Findings**, choose **Resolve**, pick a disposition and give a reason.
-      The form keeps your reason and focus while the finding still accepts the same action.
-    - **Children** folds to one line in Details, such as `children: 1 merged, 1 ranked, 1 running`.
-      Each child counts once by its recorded outcome, or by its status if it has no outcome.
-      On a phone, choose **Children** from **Widgets**.
-      Open the card to see each task, its status, and its recorded model, tool, turn, tokens, spend and elapsed time.
-      The row shows the child's status before the parent's outcome, such as `answered · no changes`.
-      A merged child names the parent and the commit on its chain.
-      A stopped child shows the commits its ref holds; a model-owned child names its retained ref.
-      A work child shows the measured number of commits beyond its start, including while it runs.
-      A child that never started shows the reason.
-      A reviewer shows its verdict when available.
-      Open a row to read the prompt and recent conversation in place.
-      A long prompt shows its first lines.
-      Open **Full prompt** to read the rest.
-      **Send** messages the live child.
-      **Stop** asks before stopping that child and its live descendants.
-      These controls also work on a live reviewer.
-    - The composer takes [slash commands](slash-commands.md) for a live or ended run.
-      To resume, choose the preset and model above it (on a phone, open the line that names them).
-      Enter sends the message, as does **Send** or **Resume** (the send icon on a phone).
-      Ctrl+Enter sends a live steer as `/now`.
-      Ctrl+R searches past messages.
-    - an ended child, and an ended run whose worktree is gone or whose manifest cannot be read, closes the composer; the line under it says why, as `agent6 sessions show` does, and **Fork** continues a child in a worktree of its own
-    - an ended run whose manifest cannot be read also dims **Fork** and **Merge**, whose tooltips say why
-    - **?** outside a field lists the keyboard shortcuts; `>` typed into Ctrl+K's box opens the command palette: the pages, the switcher, the theme, new work and the controls the current page shows, each by name
-    - Type `/` in Ctrl+K on any page, then part of a path to find a file in the working tree.
-      Enter opens the highlighted file on the Files page.
-      If the tree listing is cut, the picker searches only the listed files and says so.
-    - Ctrl+K on any page opens the session switcher: live and recent sessions newest first, narrowed as you type by id, task, branch or worktree; each row names its checkout and the ref holding its commits; Enter opens the highlighted one, **Review** and **Merge** act as the Sessions page's row buttons do; a draft typed in a composer waits for the way back, the new-work composer's with its picks
-    - a click on a line number in the diff card quotes that line into the composer, with its path, side and commit; Tab reaches the numbers, ↑ and ↓ move through them, and Enter or Space quotes; write your words beneath the quote and send it
-- **Machine view**: the state overview with the status and its reason, as the list words them, the path taken and when a parked machine wakes, and the conversation of the agent state the machine is in, or last ran; the entry submits as **Steer** (into the current state) or **Message** (a `poke` a waiting machine's next tool reads), and Enter sends the filled one; **Stop** parks the instance at its next transition and `machine run` resumes it
-    - as in a run, the conversation shows its detail button only when it has detail to hide or reveal
-    - an ended machine replaces its composer controls with the reason it ended
-- **Config page**: every setting with value and source, one collapsible section per table in the order every surface shares (`[agent6]`, `[providers]`, `[models]`, then the rest by name), filterable; click a row to set it, with the choices an enum or a provider's model listing offers, or to add or remove an entry of its table (a provider, an MCP server, a skill, a reviewer) from the same popup; **Preset: name** sets `preset`, and the page edits the selected preset's table, as a line under the bar says ([Presets](config.md#presets)); secrets never shown
+### Sessions page
 
-    - Tab and Shift+Tab keep the focused setting below the sticky toolbar when its buttons wrap.
-    - Removing an entry or reviewer asks inside the editor and names the target layer.
-      Cancel or Escape returns to the draft and its selected layer.
-      After you confirm, Config reloads even if the reply is lost.
-      A removal cannot switch to a different preset or config layer.
-      If the reviewer roster no longer matches your confirmation, nothing is removed.
+- every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#a-rows-merge-note)
+- a run's row names its worktree and its branch while the branch exists; **Review** fills the composer with `/review <branch>`, and **Merge** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume <id> --merge <branch>` that merges the base into the run's work for the run to resolve
+- the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
+- the composer starts a run, plan or ask under a chosen preset and model (the model box shows what the config resolves; a pick overrides it); **worktree** starts the run in a new git worktree (`run --worktree`); **advanced** holds the plan to run from (`run --from`) and a spend cap (`--max-usd`): a plain number such as `2.5`; while the cap holds anything else, Start waits and **advanced** stays open
+- on a phone the pickers fold behind one line that names the mode, the preset, the model and any run option set; a tap on it opens them
+- on a screen under 576px tall at the default text size (a zoomed window, a phone on its side), the composer sits below the list instead of over it and messages show under the top bar, here and on the State machines page
+- **Run this plan** on a plan's view opens this composer with the plan chosen; Enter on an empty task runs the plan as written
+- on a phone, **Maintenance** folds the notification, prune and clear-saved-asks controls
 
-- **Git page**: the repository's commit graph, a commit's files and diffs, and a compare of any two revisions, over the repository `agent6 web` was started in
-    - follow a graph column down to a commit's first parent; a side line leads to another parent of a merge
-    - **Compare** counts the commits between the base and head. If the histories diverge, it shows how many commits the head is ahead and behind.
-      A working-tree head counts to `HEAD` and checks for uncommitted changes at the time of the comparison.
-      An empty tree or recorded review tree has no commit count.
-    - **Compared commits** lists the commits reachable from just one side, including commits outside the selected refs.
-      **Show all commits** returns to the graph for your selected refs without closing Compare.
-      Closing Compare also restores that graph.
-    - your own hands, file by file: the working-tree panel stages and unstages a file, discards one tracked file's unstaged edits after a confirm (restored from the index; no untracked file is ever deleted), and commits the index with the message you type under the repository's own identity; the toolbar switches branches, creates one at HEAD, and **Review** fills the new-work composer with `/review <branch>`
-    - each working-tree row says when its changes are staged or partly staged, and an untracked file reads `U`
-    - every write is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block); push, pull, rebase, amend and reset stay in your terminal
-    - **Fetch** brings the chosen remote's branches into `<remote>/<branch>` and prunes deleted branches there
-      `HEAD` and `pr/` are reserved for the default branch and pull requests.
-      Fetch refuses a branch that collides with either.
-      Fetch refuses overlapping remote names, such as `team` and `team/mirror`, because they share tracking refs.
-    - **Fetch PR** brings one pull request into `<remote>/pr/<number>` (the remote's `refs/pull/<number>/head`, as GitHub, Gitea and Forgejo name it), left selected for **Review**; nothing is merged, and no branch, tag or checkout moves
-        - the fetch goes to the URL shown beside the buttons, over https, ssh or a local path, and reads [none of the repository's own git config](security.md#7-git)
-    - **blame** uses each line's own side: removed lines use the base, added and inline context lines use the head, split cells use their column, and old/new views use their selected side
-    - recorded review comparisons preserve their tree identities and Files links; full context and commit blame are unavailable there
-    - an open diff hides the repository toolbar, and the unselected graph has no empty details pane
-    - On a narrow screen the side panel takes the graph's place in the Tab order. **Graph** brings the graph and toolbar back.
-    - split diffs fall back to inline when the diff pane is too narrow, keeping the saved split choice
-    - a click on a line number in a diff quotes that line, with its path, side and revision, for the new-work composer on the Sessions page; Tab reaches the numbers, ↑ and ↓ move through them, and Enter or Space quotes; several lines queue up before you write and start the run
-- **Files page**: opens on the working tree of the checkout where you started `agent6 web`.
-    - choose a commit in the revision box to read its files instead
-    - **Search file contents** finds literal, case-sensitive text at the selected revision when you press Enter or choose **Search**.
-      A working-tree search includes untracked files but excludes ignored files.
-      Open a match to read its source line.
-      The results say when the search was cut.
-    - a symlink shows its target as a link when the revision lists it and the path is UTF-8
-    - a markdown file opens rendered in a sandboxed frame, with any raw HTML shown as its source; **Source** shows the text; **Show ignored** lists the files every exclude rule hides, badged `I`
-    - an HTML file opens as **Source**; **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision
-    - HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs
-    - **Run scripts** asks each time the page opens; a page with scripts can read every file under its folder and send them to any server through WebRTC; for a page at the top of the repository that is every file Files shows
-    - closing the preview ends the grant
-    - a working-tree HTML form can submit answers with `<form method="post">` and no `action`
-    - **Save form answers?** shows the sibling file, byte count and whether Save creates or replaces it
-    - Save writes `<page name>.answers.json` instead of editing the HTML; Cancel writes nothing
-    - one field value becomes a string; repeated names become lists in submission order
-    - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
-    - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
-    - the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
-    - an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit
-    - **Checkboxes:** click a `- [ ]` or `- [x]` item in working-tree markdown to change its mark.
-      The dialog shows the file and byte count.
-      **Save** changes only that mark if the file still matches the displayed version.
-      Checkboxes at a commit are read-only.
-    - **Edit** opens working-tree text in a dialog with **Save** and **Cancel**; it loads the complete file, up to 20 MiB, even when the source preview is cut
-    - the editor checks the disk every two seconds and the server checks again at Save
-    - a conflict keeps your draft and shows the disk version.
-      The footer offers **Load new file**, **Overwrite with mine**, and **Save as new file**.
-      The focus **Save** held moves to the disk version, where a repeated Enter changes nothing.
-      Enter a new name to save a copy beside the original.
-    - Overwrite acknowledges only the disk version shown; another change refuses it again; Save as new file never replaces an existing file
-    - hidden paths, symlinks, hardlinks, binary files and invalid UTF-8 cannot be edited; saves preserve CRLF line endings and neither stage nor commit
-    - the tree keeps the folders you open and opens the ones holding a linked file; ↑ and ↓ move through it, → and ← open and close a folder
-    - each file row links to the file at the selected revision, so you can open it in another browser tab
-      A path that is not UTF-8 has no Files URL, so its row shows the reason instead.
-    - Back and Forward move between the files opened, and the tree keeps its filter and folds
-    - **Refresh** rereads the tree and the open file at the selected revision, keeping the filter and folder folds
+### State machines page
+
+- instances, `machine create` drafts, and authored machine files listed by name and path; the composer creates a new one; its lists take the same keys and clicks as the Sessions list
+- a file that has never run offers **Run**; a stopped, unfinished instance offers **Resume** and **Restart**; a finished instance offers **Restart**
+- **Restart** asks before it archives the old instance and starts from the initial state
+- the composer keeps the machine description when you leave the page and clears it after a successful create
 
 Start a machine on the State machines page and watch the current state stream, answering its approvals and questions in place:
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox">
   <source src="/screenshots/out/web-machine.webm" type="video/webm">
 </video>
+
+### Session view
+
+- live over SSE: the conversation, the same folded transcript the CLI and TUI render, with the turn in flight streaming underneath; a detail toggle cycles collapsed, expanded, hidden, and a click on an item with more to show, or Enter on its first line, opens or closes it; the conversation is one Tab stop, and the arrow keys, Home and End move between those items
+- the conversation footer counts only the checkpoint commits recorded by that execution, not its children's commits or earlier executions' checkpoints
+- on a phone, **Stop now** stays visible and **More** holds the other run actions. Press Escape, click outside More or choose an action to close it.
+- **Tool calls** rows open to selectable arguments and recorded output
+- **Budget** shows labelled meters for capped usage and plain text for uncapped usage
+- In a live **Task graph**, select a pending or in-progress task and choose **Retire task**.
+  Confirm to mark it obsolete at the next step without stopping a worker.
+  A graph shown as of a commit is read-only.
+- In **Findings**, choose **Resolve**, pick a disposition and give a reason.
+  The form keeps your reason and focus while the finding still accepts the same action.
+- **Children** folds to one line in Details, such as `children: 1 merged, 1 ranked, 1 running`.
+  Each child counts once by its recorded outcome, or by its status if it has no outcome.
+  On a phone, choose **Children** from **Widgets**.
+  Open the card to see each task, its status, and its recorded model, tool, turn, tokens, spend and elapsed time.
+  The row shows the child's status before the parent's outcome, such as `answered · no changes`.
+  A merged child names the parent and the commit on its chain.
+  A stopped child shows the commits its ref holds; a model-owned child names its retained ref.
+  A work child shows the measured number of commits beyond its start, including while it runs.
+  A child that never started shows the reason.
+  A reviewer shows its verdict when available.
+  Open a row to read the prompt and recent conversation in place.
+  A long prompt shows its first lines.
+  Open **Full prompt** to read the rest.
+  **Send** messages the live child.
+  **Stop** asks before stopping that child and its live descendants.
+  These controls also work on a live reviewer.
+- The composer takes [slash commands](slash-commands.md) for a live or ended run.
+  To resume, choose the preset and model above it (on a phone, open the line that names them).
+  Enter sends the message, as does **Send** or **Resume** (the send icon on a phone).
+  Ctrl+Enter sends a live steer as `/now`.
+  Ctrl+R searches past messages.
+- an ended child, and an ended run whose worktree is gone or whose manifest cannot be read, closes the composer; the line under it says why, as `agent6 sessions show` does, and **Fork** continues a child in a worktree of its own
+- an ended run whose manifest cannot be read also dims **Fork** and **Merge**, whose tooltips say why
+- **?** outside a field lists the keyboard shortcuts; `>` typed into Ctrl+K's box opens the command palette: the pages, the switcher, the theme, new work and the controls the current page shows, each by name
+- Type `/` in Ctrl+K on any page, then part of a path to find a file in the working tree.
+  Enter opens the highlighted file on the Files page.
+  If the tree listing is cut, the picker searches only the listed files and says so.
+- Ctrl+K on any page opens the session switcher: live and recent sessions newest first, narrowed as you type by id, task, branch or worktree; each row names its checkout and the ref holding its commits; Enter opens the highlighted one, **Review** and **Merge** act as the Sessions page's row buttons do; a draft typed in a composer waits for the way back, the new-work composer's with its picks
+- a click on a line number in the diff card quotes that line into the composer, with its path, side and commit; Tab reaches the numbers, ↑ and ↓ move through them, and Enter or Space quotes; write your words beneath the quote and send it
+
+### Machine view
+
+- the state overview with the status and its reason, as the list words them, the path taken and when a parked machine wakes, and the conversation of the agent state the machine is in, or last ran; the entry submits as **Steer** (into the current state) or **Message** (a `poke` a waiting machine's next tool reads), and Enter sends the filled one; **Stop** parks the instance at its next transition and `machine run` resumes it
+- as in a run, the conversation shows its detail button only when it has detail to hide or reveal
+- an ended machine replaces its composer controls with the reason it ended
+
+### Config page
+
+- every setting with value and source, one collapsible section per table in the order every surface shares (`[agent6]`, `[providers]`, `[models]`, then the rest by name), filterable; click a row to set it, with the choices an enum or a provider's model listing offers, or to add or remove an entry of its table (a provider, an MCP server, a skill, a reviewer) from the same popup; **Preset: name** sets `preset`, and the page edits the selected preset's table, as a line under the bar says ([Presets](config.md#presets)); secrets never shown
+- Tab and Shift+Tab keep the focused setting below the sticky toolbar when its buttons wrap.
+- Removing an entry or reviewer asks inside the editor and names the target layer.
+  Cancel or Escape returns to the draft and its selected layer.
+  After you confirm, Config reloads even if the reply is lost.
+  A removal cannot switch to a different preset or config layer.
+  If the reviewer roster no longer matches your confirmation, nothing is removed.
+
+### Git page
+
+- the repository's commit graph, a commit's files and diffs, and a compare of any two revisions, over the repository `agent6 web` was started in
+- follow a graph column down to a commit's first parent; a side line leads to another parent of a merge
+- **Compare** counts the commits between the base and head. If the histories diverge, it shows how many commits the head is ahead and behind.
+  A working-tree head counts to `HEAD` and checks for uncommitted changes at the time of the comparison.
+  An empty tree or recorded review tree has no commit count.
+- **Compared commits** lists the commits reachable from just one side, including commits outside the selected refs.
+  **Show all commits** returns to the graph for your selected refs without closing Compare.
+  Closing Compare also restores that graph.
+- your own hands, file by file: the working-tree panel stages and unstages a file, discards one tracked file's unstaged edits after a confirm (restored from the index; no untracked file is ever deleted), and commits the index with the message you type under the repository's own identity; the toolbar switches branches, creates one at HEAD, and **Review** fills the new-work composer with `/review <branch>`
+- each working-tree row says when its changes are staged or partly staged, and an untracked file reads `U`
+- every write is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block); push, pull, rebase, amend and reset stay in your terminal
+- **Fetch** brings the chosen remote's branches into `<remote>/<branch>` and prunes deleted branches there
+  `HEAD` and `pr/` are reserved for the default branch and pull requests.
+  Fetch refuses a branch that collides with either.
+  Fetch refuses overlapping remote names, such as `team` and `team/mirror`, because they share tracking refs.
+- **Fetch PR** brings one pull request into `<remote>/pr/<number>` (the remote's `refs/pull/<number>/head`, as GitHub, Gitea and Forgejo name it), left selected for **Review**; nothing is merged, and no branch, tag or checkout moves
+    - the fetch goes to the URL shown beside the buttons, over https, ssh or a local path, and reads [none of the repository's own git config](security.md#7-git)
+- **blame** uses each line's own side: removed lines use the base, added and inline context lines use the head, split cells use their column, and old/new views use their selected side
+- recorded review comparisons preserve their tree identities and Files links; full context and commit blame are unavailable there
+- an open diff hides the repository toolbar, and the unselected graph has no empty details pane
+- On a narrow screen the side panel takes the graph's place in the Tab order. **Graph** brings the graph and toolbar back.
+- split diffs fall back to inline when the diff pane is too narrow, keeping the saved split choice
+- a click on a line number in a diff quotes that line, with its path, side and revision, for the new-work composer on the Sessions page; Tab reaches the numbers, ↑ and ↓ move through them, and Enter or Space quotes; several lines queue up before you write and start the run
+
+### Files page
+
+- opens on the working tree of the checkout where you started `agent6 web`.
+- choose a commit in the revision box to read its files instead
+- **Search file contents** finds literal, case-sensitive text at the selected revision when you press Enter or choose **Search**.
+  A working-tree search includes untracked files but excludes ignored files.
+  Open a match to read its source line.
+  The results say when the search was cut.
+- a symlink shows its target as a link when the revision lists it and the path is UTF-8
+- a markdown file opens rendered in a sandboxed frame, with any raw HTML shown as its source; **Source** shows the text; **Show ignored** lists the files every exclude rule hides, badged `I`
+- an HTML file opens as **Source**; **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision
+- HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs
+- **Run scripts** asks each time the page opens; a page with scripts can read every file under its folder and send them to any server through WebRTC; for a page at the top of the repository that is every file Files shows
+- closing the preview ends the grant
+- a working-tree HTML form can submit answers with `<form method="post">` and no `action`
+- **Save form answers?** shows the sibling file, byte count and whether Save creates or replaces it
+- Save writes `<page name>.answers.json` instead of editing the HTML; Cancel writes nothing
+- one field value becomes a string; repeated names become lists in submission order
+- **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
+- markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
+- the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
+- an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit
+- **Checkboxes:** click a `- [ ]` or `- [x]` item in working-tree markdown to change its mark.
+  The dialog shows the file and byte count.
+  **Save** changes only that mark if the file still matches the displayed version.
+  Checkboxes at a commit are read-only.
+- **Edit** opens working-tree text in a dialog with **Save** and **Cancel**; it loads the complete file, up to 20 MiB, even when the source preview is cut
+- the editor checks the disk every two seconds and the server checks again at Save
+- a conflict keeps your draft and shows the disk version.
+  The footer offers **Load new file**, **Overwrite with mine**, and **Save as new file**.
+  The focus **Save** held moves to the disk version, where a repeated Enter changes nothing.
+  Enter a new name to save a copy beside the original.
+- Overwrite acknowledges only the disk version shown; another change refuses it again; Save as new file never replaces an existing file
+- hidden paths, symlinks, hardlinks, binary files and invalid UTF-8 cannot be edited; saves preserve CRLF line endings and neither stage nor commit
+- the tree keeps the folders you open and opens the ones holding a linked file; ↑ and ↓ move through it, → and ← open and close a folder
+- each file row links to the file at the selected revision, so you can open it in another browser tab
+  A path that is not UTF-8 has no Files URL, so its row shows the reason instead.
+- Back and Forward move between the files opened, and the tree keeps its filter and folds
+- **Refresh** rereads the tree and the open file at the selected revision, keeping the filter and folder folds
 
 ## Receipts
 

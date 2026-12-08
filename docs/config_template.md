@@ -388,7 +388,7 @@ Headless surfaces without a dispatcher answer "not available".
 
 <!-- config-table: review -->
 
-The [TUI](terminal.md#configuration) and [web](web.md#pages) config pages edit the ordered roster with **Add reviewer…** and positional removal.
+The [TUI](terminal.md#configuration) and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.
 Each edit writes the whole list to the global or repo config, including `[]` after the last removal.
 
 Each `reviewers` entry has these fields:

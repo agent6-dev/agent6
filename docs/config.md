@@ -526,7 +526,7 @@ Headless surfaces without a dispatcher answer "not available".
 | `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster runs in batches, in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | turns a reviewer may take, turns that ask for tools included; each turn tells the reviewer which reply it is, and a tool call in the last is not run; no verdict within the limit: abstention, reported by the panel |
 
-The [TUI](terminal.md#configuration) and [web](web.md#pages) config pages edit the ordered roster with **Add reviewer…** and positional removal.
+The [TUI](terminal.md#configuration) and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.
 Each edit writes the whole list to the global or repo config, including `[]` after the last removal.
 
 Each `reviewers` entry has these fields:
