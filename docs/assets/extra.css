@@ -1,75 +1,49 @@
-/* agent6 docs theme: colours lifted from the TUI themes in
-   src/agent6/ui/tui/theme.py (agent6-dark / agent6-light) so the site and the
-   terminal read as one product. */
+/* The docs use the web UI palette from src/agent6/ui/web/styles.css. */
+[data-md-color-scheme] {
+  --md-text-font: system-ui;
+  --md-code-font: ui-monospace;
 
-/* ---- Dark scheme (mirrors agent6-dark) -------------------------------- */
-[data-md-color-scheme="slate"] {
-  --a6-bg: #0f1414;        /* near-black teal background               */
-  --a6-surface: #161c1c;   /* raised card                              */
-  --a6-panel: #1e2626;     /* panel / table header                     */
-  --a6-fg: #c0caf5;        /* soft lavender text                       */
-  --a6-primary: #7aa2f7;   /* selection / links                        */
-  --a6-accent: #06f5f3;    /* focus / hover, vivid cyan               */
-  --a6-amber: #ffa62b;     /* footer-key warm amber                    */
+  --md-default-bg-color: light-dark(#f6f8fa, #0e1116);
+  --a6-surface: light-dark(#ffffff, #161b22);
+  --a6-panel: light-dark(#eef1f5, #1c2230);
+  --a6-border: light-dark(#d5dae1, #2a3140);
+  --md-default-fg-color: light-dark(#1b2028, #d7dde5);
+  --md-default-fg-color--light: light-dark(#5a6472, #8b95a5);
+  --md-default-fg-color--lighter: light-dark(#7d8794, #626d80);
+  --md-default-fg-color--lightest: var(--a6-border);
+  --md-primary-fg-color: light-dark(#1b5bc9, #6ea8fe);
+  --md-accent-fg-color: light-dark(#a3246f, #e58bbd);
+  --md-primary-bg-color: light-dark(#ffffff, #05121f);
+  --md-accent-bg-color: var(--md-primary-bg-color);
+  --md-typeset-a-color: var(--md-primary-fg-color);
+  --md-typeset-table-color: var(--a6-border);
 
-  --md-hue: 232;
-  --md-primary-fg-color: var(--a6-primary);
-  --md-primary-fg-color--light: #8fb3f9;
-  --md-primary-fg-color--dark: #5d86e0;
-  --md-accent-fg-color: var(--a6-accent);
+  --md-code-bg-color: var(--a6-panel);
+  --md-code-fg-color: var(--md-default-fg-color);
+  --md-code-hl-keyword-color: light-dark(#a626a4, #c678dd);
+  --md-code-hl-function-color: light-dark(#1f56c9, #61afef);
+  --md-code-hl-string-color: light-dark(#366e36, #98c379);
+  --md-code-hl-comment-color: light-dark(#606168, #8a8f99);
+  --md-code-hl-constant-color: light-dark(#9a4d00, #d19a66);
+  --md-code-hl-number-color: var(--md-code-hl-constant-color);
+  --md-code-hl-operator-color: light-dark(#016893, #56b6c2);
+  --md-code-hl-variable-color: var(--md-code-fg-color);
+  --md-code-hl-special-color: light-dark(#b8291b, #e06c75);
 
-  --md-default-bg-color: var(--a6-bg);
-  --md-default-fg-color: var(--a6-fg);
-  --md-default-fg-color--light: #a9b3df;
-  --md-default-fg-color--lighter: #6f78a0;
-  --md-default-fg-color--lightest: #34384a;
-
-  --md-typeset-a-color: var(--a6-primary);
-  --md-code-bg-color: #1b1b1e;
-  --md-code-fg-color: #c8d3f5;
-
-  --md-footer-bg-color: #0f0f11;
-  --md-footer-bg-color--dark: #0f0f11;
+  --md-footer-bg-color: var(--a6-surface);
+  --md-footer-bg-color--dark: var(--a6-surface);
+  --md-footer-fg-color: var(--md-default-fg-color);
+  --md-footer-fg-color--light: var(--md-default-fg-color--light);
+  --md-footer-fg-color--lighter: var(--md-default-fg-color--light);
 }
 
-/* The header tracks the surface (a calm dark bar) rather than a saturated
-   primary block, same low-contrast resting state as the TUI. */
-[data-md-color-scheme="slate"] .md-header,
-[data-md-color-scheme="slate"] .md-tabs {
+.md-header,
+.md-tabs {
   background-color: var(--a6-surface);
-  color: var(--a6-fg);
-  border-bottom: 1px solid var(--a6-panel);
+  color: var(--md-default-fg-color);
+  border-bottom: 1px solid var(--a6-border);
 }
 
-/* ---- Light scheme (mirrors agent6-light) ------------------------------ */
-[data-md-color-scheme="default"] {
-  --a6-bg: #f4f5f8;
-  --a6-surface: #eaecf2;
-  --a6-panel: #dee1ea;
-  --a6-fg: #2a2e3f;
-  --a6-primary: #2e5ba8;
-  --a6-accent: #4c7a2f;        /* green focus accent */
-
-  --md-primary-fg-color: var(--a6-primary);
-  --md-primary-fg-color--light: #3f6dbc;
-  --md-primary-fg-color--dark: #244a8c;
-  --md-accent-fg-color: var(--a6-accent);
-
-  --md-default-bg-color: var(--a6-bg);
-  --md-default-fg-color: var(--a6-fg);
-
-  --md-typeset-a-color: var(--a6-primary);
-  --md-code-bg-color: #eaecf2;
-}
-
-[data-md-color-scheme="default"] .md-header,
-[data-md-color-scheme="default"] .md-tabs {
-  background-color: var(--a6-surface);
-  color: var(--a6-fg);
-  border-bottom: 1px solid var(--a6-panel);
-}
-
-/* Search input should sit on a panel surface in both schemes. */
 .md-search__input {
   background-color: var(--a6-panel);
 }
@@ -84,6 +58,7 @@
   padding: 2.2rem 0 1.4rem;
 }
 .a6-hero h1 {
+  color: var(--md-default-fg-color);
   font-size: 2.6rem;
   font-weight: 800;
   margin: 0;
@@ -116,7 +91,7 @@
 /* Screenshots: rounded, framed, click-to-zoom (glightbox). */
 .md-typeset img[src*="screenshots/"] {
   border-radius: 0.5rem;
-  border: 1px solid var(--a6-panel);
+  border: 1px solid var(--a6-border);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 }
 
@@ -142,7 +117,7 @@
 }
 .a6-chapters button {
   padding: 0.3rem 0.8rem;
-  border: 1px solid var(--a6-panel);
+  border: 1px solid var(--a6-border);
   border-radius: 0.5rem;
   background-color: var(--a6-surface);
   color: var(--md-default-fg-color--light);
@@ -163,7 +138,7 @@
 }
 
 .a6-grid .a6-card {
-  border: 1px solid var(--a6-panel);
+  border: 1px solid var(--a6-border);
   border-radius: 0.5rem;
   padding: 1rem 1.1rem;
   background-color: var(--a6-surface);
@@ -182,6 +157,6 @@
 .md-typeset video {
   width: 100%;
   border-radius: 0.5rem;
-  border: 1px solid var(--a6-panel);
+  border: 1px solid var(--a6-border);
 }
 

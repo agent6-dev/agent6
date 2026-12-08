@@ -42,11 +42,8 @@ theme:
   favicon: assets/favicon.svg
   icon:
     repo: fontawesome/brands/github
-  font:
-    text: Inter
-    code: JetBrains Mono
+  font: false
   palette:
-    # Dark is the brand default, mirroring the TUI's agent6-dark theme.
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
       primary: custom

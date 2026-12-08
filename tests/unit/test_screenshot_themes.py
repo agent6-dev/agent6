@@ -29,18 +29,24 @@ def test_tape_theme_matches_the_terminal_palette(tape: pathlib.Path) -> None:
         )
 
 
-def test_docs_dark_surfaces_match_the_tui_palette() -> None:
-    """The docs dark surfaces and header border use the TUI palette."""
-    css = (_SCREENSHOTS.parent / "assets" / "extra.css").read_text(encoding="utf-8")
-    dark = css.split('[data-md-color-scheme="slate"] {', 1)[1].split("}", 1)[0]
-    colours = dict(re.findall(r"(--a6-[a-z]+):\s*(#[0-9a-fA-F]{6});", dark))
-    assert {key: colours[key] for key in ("--a6-bg", "--a6-surface", "--a6-panel")} == {
-        "--a6-bg": theme.AGENT6_DARK.background,
-        "--a6-surface": theme.AGENT6_DARK.surface,
-        "--a6-panel": theme.AGENT6_DARK.panel,
-    }
-    header = css.split('[data-md-color-scheme="slate"] .md-tabs {', 1)[1].split("}", 1)[0]
-    assert "border-bottom: 1px solid var(--a6-panel);" in header
+def test_docs_palette_matches_the_web_ui_in_both_schemes() -> None:
+    """The docs keep the web UI's surfaces, text and accents in light and dark mode."""
+    docs = (_SCREENSHOTS.parent / "assets" / "extra.css").read_text(encoding="utf-8")
+    web = (_SCREENSHOTS.parents[1] / "src/agent6/ui/web/styles.css").read_text(encoding="utf-8")
+    pair = r"(--[\w-]+):\s*light-dark\((#[\da-f]{6}, #[\da-f]{6})\)"
+    site = dict(re.findall(pair, docs))
+    source = dict(re.findall(pair, web))
+    for token, role in {
+        "--md-default-bg-color": "--bg",
+        "--a6-surface": "--surface",
+        "--a6-panel": "--surface2",
+        "--a6-border": "--border",
+        "--md-default-fg-color": "--text",
+        "--md-default-fg-color--light": "--muted",
+        "--md-primary-fg-color": "--accent",
+        "--md-accent-fg-color": "--accent2",
+    }.items():
+        assert site[token] == source[role]
 
 
 def test_vhs_theme_is_independent_of_ansi_text(monkeypatch: pytest.MonkeyPatch) -> None:
