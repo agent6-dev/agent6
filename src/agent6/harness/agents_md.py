@@ -229,19 +229,25 @@ def _due(
         limit = room - len(Load(name, "").heading.encode()) - 4  # two newlines on each side
         if limit >= 0:
             workspace = wf.dispatcher.tool_context().workspace
-            if (load := _read_load(workspace, given.base, name, limit)) is not None:
+            load = _read_load(workspace, given.base, given.start, name, limit)
+            if load is not None:
                 loads.append(load)
     return tuple(loads)
 
 
 def _read_load(
-    workspace: path_safety.Workspace, base: pathlib.Path, name: str, limit: int
+    workspace: path_safety.Workspace,
+    base: pathlib.Path,
+    start: pathlib.PurePath,
+    name: str,
+    limit: int,
 ) -> Load | None:
     """Read at most the room for this file plus one byte through the contained descriptor.
 
     Args:
-        workspace: The dispatcher's resolved file boundary.
+        workspace: The dispatcher's resolved file boundary, rooted at the start folder.
         base: The git root, or the start folder outside git.
+        start: The start folder, relative to the base.
         name: The rule file relative to the base.
         limit: The bytes available after the answer and heading.
 
@@ -250,7 +256,8 @@ def _read_load(
     """
     try:
         path = base / name
-        sp = workspace.resolve_read(path.relative_to(workspace.root).as_posix())
+        # Named from the start folder: `base` is unresolved outside git, the boundary's root is not.
+        sp = workspace.resolve_read(pathlib.PurePath(name).relative_to(start).as_posix())
         git = base / ".git"
         if path_safety.path_within(path, git) or path_safety.path_within(
             sp.abs_path, pathlib.Path(os.path.realpath(git))

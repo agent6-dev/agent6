@@ -194,6 +194,24 @@ def test_a_subfolder_start_gives_its_chain_then_loads_below_it(tmp_path: pathlib
     assert _loaded(events) == ["packages/api/AGENTS.md"]
 
 
+def test_a_start_folder_reached_through_a_link_outside_git_loads_its_rules(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A linked start folder outside git loads a nested file: its read is named from the start."""
+    plain = tmp_path / "plain"
+    (plain / "sub").mkdir(parents=True)
+    (plain / "sub/AGENTS.md").write_text("SUB RULES\n", encoding="utf-8")
+    (plain / "sub/x.py").write_text("X = 1\n", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(plain)
+
+    provider, events = _drive(link, tmp_path / "session", [[("read_file", {"path": "sub/x.py"})]])
+
+    (only,) = _results(provider).values()
+    assert only.endswith("SUB RULES\n"), only
+    assert _loaded(events) == ["sub/AGENTS.md"]
+
+
 def test_the_record_survives_a_resume(tmp_path: pathlib.Path) -> None:
     """A resumed run is not given a file again while the result that carried it is in context."""
     repo = _layout(tmp_path)
