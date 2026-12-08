@@ -47,7 +47,12 @@ SETTING_WIRE_PATHS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "chatgpt": {"effort": ("reasoning.effort",)},
     "openai": {
-        "effort": ("reasoning.effort", "reasoning.enabled", "reasoning_effort"),
+        "effort": (
+            "reasoning.effort",
+            "reasoning.enabled",
+            "reasoning.max_tokens",
+            "reasoning_effort",
+        ),
         "output_cap": ("max_completion_tokens", "max_tokens"),
         "temperature": ("temperature",),
     },

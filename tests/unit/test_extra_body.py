@@ -136,6 +136,11 @@ def test_the_openai_body() -> None:
         **base,
         "reasoning": {"effort": "high"},
     }
+    # OpenRouter takes one of `reasoning.effort` and `reasoning.max_tokens`.
+    assert _body(_openai({"reasoning": {"max_tokens": 2000}})) == {
+        **base,
+        "reasoning": {"max_tokens": 2000},
+    }
 
 
 def test_the_responses_body() -> None:
