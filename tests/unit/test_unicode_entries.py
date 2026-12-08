@@ -24,7 +24,7 @@ from agent6.app import run as app_run
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
-from agent6.providers import openai, provider_types
+from agent6.providers import anthropic, openai, provider_types
 from agent6.sessions import ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
@@ -135,6 +135,75 @@ def test_a_pair_split_across_two_deltas_is_one_character() -> None:
         )
     assert resp.text == "done \U0001f600 here"
     assert json.dumps(resp.raw, ensure_ascii=False).encode("utf-8")
+
+
+def test_a_thinking_block_with_a_split_pair_replays_as_the_model_wrote_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A thinking pair split across deltas crashed the turn marker; joined, it replays as sent."""
+    events: list[tuple[str, dict[str, Any]]] = [
+        ("message_start", {"message": {"usage": {"input_tokens": 1}}}),
+        (
+            "content_block_start",
+            {"index": 0, "content_block": {"type": "thinking", "thinking": ""}},
+        ),
+        (
+            "content_block_delta",
+            {"index": 0, "delta": {"type": "thinking_delta", "thinking": "a \ud83d"}},
+        ),
+        (
+            "content_block_delta",
+            {"index": 0, "delta": {"type": "thinking_delta", "thinking": "\ude00 b"}},
+        ),
+        (
+            "content_block_delta",
+            {"index": 0, "delta": {"type": "signature_delta", "signature": "sig"}},
+        ),
+        ("content_block_stop", {"index": 0}),
+        (
+            "content_block_start",
+            {
+                "index": 1,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "tu_1",
+                    "name": "list_dir",
+                    "input": {},
+                },
+            },
+        ),
+        (
+            "content_block_delta",
+            {"index": 1, "delta": {"type": "input_json_delta", "partial_json": '{"path": "."}'}},
+        ),
+        ("content_block_stop", {"index": 1}),
+        ("message_delta", {"delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 1}}),
+        ("message_stop", {}),
+    ]
+    lines = [
+        line
+        for kind, data in events
+        for line in (f"event: {kind}", f"data: {json.dumps(data)}", "")
+    ]
+    with mock.patch(
+        "agent6.providers.stream_lifecycle.http_stream",
+        return_value=FakeStreamResponse(status_code=200, lines=lines),
+    ):
+        reply = anthropic.AnthropicProvider(api_key="k", model="m", effort="high").call(
+            system="s",
+            messages=[{"role": "user", "content": "x"}],
+            text_delta_callback=lambda _s: None,
+        )
+    result, provider = _ask(tmp_path, reply, _resp("done"))
+    assert result.reason == "answered"
+    sent = provider.call.call_args_list[-1].kwargs["messages"]
+    (thinking,) = [
+        b for m in sent if m["role"] == "assistant" for b in m["content"] if b["type"] == "thinking"
+    ]
+    original = {"type": "thinking", "thinking": "a \U0001f600 b", "signature": "sig"}
+    assert thinking == original
+    # The bytes the transport sends, which the block's signature covers.
+    assert json.dumps(thinking).encode() == json.dumps(original).encode()
 
 
 def test_a_notice_holds_valid_text() -> None:
