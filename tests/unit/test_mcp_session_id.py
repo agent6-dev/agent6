@@ -22,8 +22,11 @@ class _Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     issue_session: str = ""  # "" = stateless: never send the header
     expire_after: int = -1  # request # that answers 404 (spec: session expired)
-    seen_headers: list[str]
     count: int = 0
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.seen_headers: list[str] = []
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -54,8 +57,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 @pytest.fixture
 def server():
-    srv = _Server(("127.0.0.1", 0), _Handler)
-    srv.seen_headers = []
+    srv = _Server()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv
     srv.shutdown()

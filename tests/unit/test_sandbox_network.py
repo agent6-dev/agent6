@@ -149,6 +149,7 @@ def _stub_loop(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     class _CapturingWf(_FakeWf):
         def __init__(self, **kw: object) -> None:
+            super().__init__(**kw)
             captured["harness"] = kw
 
     def _disp(**kw: object) -> _Dispatcher:

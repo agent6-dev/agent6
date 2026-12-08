@@ -73,7 +73,8 @@ def test_a_dashboard_that_never_registers_does_not_hold_the_run(
     session_dir.mkdir()
 
     class _Gone(_Dashboard):
-        def __init__(self, _session_dir: pathlib.Path) -> None:
+        def __init__(self, session_dir: pathlib.Path) -> None:
+            super().__init__(session_dir)
             self.returncode = 1
 
         @override

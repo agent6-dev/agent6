@@ -318,11 +318,12 @@ def test_an_empty_tool_call_response_is_an_attempt_of_the_same_call(
 
 def test_a_stopped_empty_tool_retry_keeps_the_last_attempts_usage(tmp_path: pathlib.Path) -> None:
     inner = mock.Mock()
-    inner.call.return_value = dataclasses.replace(
+    call: mock.Mock = inner.call
+    call.return_value = dataclasses.replace(
         _ok(), text="", stop_reason="tool_use", cost_usd=0.25, serving=kinds.Serving(model="served")
     )
     caller = dataclasses.replace(
-        _caller(_wrapped(inner, tmp_path), retry_count=1), should_abort=lambda: inner.call.called
+        _caller(_wrapped(inner, tmp_path), retry_count=1), should_abort=lambda: call.called
     )
     with pytest.raises(provider_types.ProviderAborted):
         caller.call("s", [], [], 10)

@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
-import types
-from typing import cast
 
 import pytest
 
@@ -35,10 +33,7 @@ def test_headless_approval_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The helper both lifecycles call first.
     """
-    ask = cast(
-        config_model.Config,
-        types.SimpleNamespace(sandbox=types.SimpleNamespace(run_commands="ask")),
-    )
+    ask = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
     assert (
         preflight.headless_approval_refusal(ask, tui_enabled=False, away="", can_ask=False)
         is not None
@@ -54,10 +49,7 @@ def test_headless_approval_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (
         preflight.headless_approval_refusal(ask, tui_enabled=False, away="", can_ask=True) is None
     )
-    allowed = cast(
-        config_model.Config,
-        types.SimpleNamespace(sandbox=types.SimpleNamespace(run_commands="allow")),
-    )
+    allowed = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     assert (
         preflight.headless_approval_refusal(allowed, tui_enabled=False, away="", can_ask=False)
         is None

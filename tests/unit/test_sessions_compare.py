@@ -17,7 +17,6 @@ import subprocess
 import sys
 import threading
 import time
-import types
 from collections.abc import Callable
 from typing import Any, Literal, cast, override
 
@@ -525,10 +524,7 @@ def _rank(
     cfg: config_model.Config, candidates: list[child_records.CandidateBrief], cwd: pathlib.Path
 ) -> app_compare.RankOutcome:
     """Rank through the CLI's adapter, as `sessions compare` does after loading its config."""
-    effective = cast(
-        layer_data.EffectiveConfig,
-        types.SimpleNamespace(config=cfg, explicit_leaves=frozenset[str]()),
-    )
+    effective = layer_data.EffectiveConfig(config=cfg, sources={}, layers=())
     return compare_ranking.rank(effective, candidates, cwd=cwd)
 
 
