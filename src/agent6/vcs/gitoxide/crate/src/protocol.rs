@@ -181,6 +181,8 @@ pub enum Operation {
         max_bytes: u64,
     },
     Refs {
+        /// Only the refs whose name starts with it; null lists every ref, and an empty prefix
+        /// is a bad request.
         #[serde(default)]
         prefix: Option<Bytes>,
     },
@@ -434,6 +436,7 @@ pub enum Operation {
     },
     SourceRefs {
         source: Bytes,
+        /// The refs' name prefix; an empty prefix is a bad request.
         prefix: Bytes,
     },
     ListRemotes,

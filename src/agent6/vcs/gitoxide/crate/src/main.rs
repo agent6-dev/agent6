@@ -170,8 +170,17 @@ fn json(value: impl Serialize) -> Result<Value> {
     serde_json::to_value(value).map_err(|e| Error::failed(format!("cannot encode a result: {e}")))
 }
 
-fn oid(hex: &str) -> Result<ObjectId> {
-    ObjectId::from_hex(hex.as_bytes()).map_err(|e| Error::no_answer(format!("{hex}: {e}")))
+/// A request's hex object id; an id of another hash than the repository's names no object.
+fn oid(repo: &gix::Repository, hex: &str) -> Result<ObjectId> {
+    let id =
+        ObjectId::from_hex(hex.as_bytes()).map_err(|e| Error::no_answer(format!("{hex}: {e}")))?;
+    if id.kind() != repo.object_hash() {
+        return Err(Error::no_answer(format!(
+            "{hex}: not a {} object id",
+            repo.object_hash()
+        )));
+    }
+    Ok(id)
 }
 
 fn hex(id: ObjectId) -> String {
@@ -384,14 +393,14 @@ fn run(session: &mut Session, op: Operation) -> Result<Value> {
         }
         Operation::ResolveCommit { spec } => json(hex(read::resolve_commit(repo, spec.as_bstr())?)),
         Operation::Resolve { spec } => json(hex(read::resolve(repo, spec.as_bstr())?)),
-        Operation::ObjectExists { sha } => json(read::object_exists(repo, &oid(&sha)?)?),
+        Operation::ObjectExists { sha } => json(read::object_exists(repo, &oid(repo, &sha)?)?),
         Operation::BlobAt {
             rev,
             path,
             max_bytes,
         } => json(read::blob_at(repo, rev.as_bstr(), path.as_bstr(), max_bytes)?.map(Bytes)),
         Operation::ReadBlob { sha, max_bytes } => {
-            let (size, data) = read::blob(repo, oid(&sha)?, max_bytes)?;
+            let (size, data) = read::blob(repo, oid(repo, &sha)?, max_bytes)?;
             json(protocol::Blob {
                 size,
                 data: data.map(Bytes),
@@ -532,8 +541,10 @@ fn run(session: &mut Session, op: Operation) -> Result<Value> {
                 })
                 .collect::<Vec<_>>(),
         ),
-        Operation::StashApply { sha } => json(stash::apply(repo, &c.options, root, oid(&sha)?)?),
-        Operation::StashDrop { sha } => json(stash::drop_by_id(repo, oid(&sha)?)?),
+        Operation::StashApply { sha } => {
+            json(stash::apply(repo, &c.options, root, oid(repo, &sha)?)?)
+        }
+        Operation::StashDrop { sha } => json(stash::drop_by_id(repo, oid(repo, &sha)?)?),
         Operation::Status { ignored } => json(status_rows(status::status(
             repo, &c.options, root, ignored,
         )?)),
@@ -708,7 +719,7 @@ fn run(session: &mut Session, op: Operation) -> Result<Value> {
             let expected = if expected.is_empty() {
                 None
             } else {
-                Some(oid(&expected)?)
+                Some(oid(repo, &expected)?)
             };
             json(hex(write::commit_and_move(
                 repo,

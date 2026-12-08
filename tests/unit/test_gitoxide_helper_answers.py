@@ -12,6 +12,7 @@ import subprocess
 import pydantic
 import pytest
 
+from agent6 import errors
 from agent6.vcs.gitoxide import helper
 
 pytestmark = pytest.mark.skipif(
@@ -19,6 +20,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 _LOG = pydantic.TypeAdapter(list[helper.Commit])
+_REFS = pydantic.TypeAdapter(list[helper.Ref])
+_SHA = pydantic.TypeAdapter(helper.Sha)
+_BLOB = pydantic.TypeAdapter(helper.Blob)
+_BYTES = pydantic.TypeAdapter(helper.Bytes)
 
 
 def _git(root: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> str:
@@ -69,3 +74,50 @@ def test_a_log_hides_a_tip_its_hidden_side_reaches_in_the_same_second(
         )
         want = _git(same_second, "rev-list", *order, shown, "--not", hidden).split()
         assert [row.sha for row in rows] == want, (shown, hidden)
+
+
+def test_an_empty_ref_prefix_is_a_bad_request_not_a_crash(same_second: pathlib.Path) -> None:
+    """The loose-ref walk of gix panicked on an empty prefix, which read as a crash."""
+    with pytest.raises(errors.GitError, match="an empty ref prefix: null lists every ref"):
+        helper.run(same_second, "refs", _REFS, prefix=b"")
+
+
+@pytest.mark.parametrize("offset", [100 * 3600, -100 * 3600, 2**31 - 1])
+def test_an_offset_a_commit_cannot_hold_is_a_bad_request_not_a_crash(
+    same_second: pathlib.Path, offset: int
+) -> None:
+    """Writing an author offset past 99 hours panicked in gix, which read as a crash."""
+    author = {"name": b"T", "email": b"t@e", "time": 0, "offset": offset}
+    with pytest.raises(errors.GitError, match=f"a UTC offset of {offset}s does not fit"):
+        helper.run(
+            same_second,
+            "commit_tree",
+            _SHA,
+            identity=(b"T", b"t@e"),
+            tree_rev=b"HEAD",
+            parents=[],
+            message=b"m",
+            author=author,
+        )
+
+
+def test_an_id_of_another_hash_is_no_answer_not_a_crash(same_second: pathlib.Path) -> None:
+    """A SHA-256 id in a SHA-1 repository failed an assertion of gix, which a debug build aborts."""
+    with pytest.raises(helper.NoAnswer, match="not a sha1 object id"):
+        helper.run(same_second, "read_blob", _BLOB, sha="a" * 64, max_bytes=10)
+
+
+def test_a_context_past_half_the_range_is_the_whole_file(same_second: pathlib.Path) -> None:
+    """Twice the context wrapped, so the widest context merged no hunks and dropped lines."""
+    root = same_second
+    (root / "a.txt").write_bytes(b"".join(b"%d\n" % i for i in range(20)))
+    _git(root, "commit", "-qam", "twenty")
+    (root / "a.txt").write_bytes(
+        b"".join(b"%d\n" % (i if i not in (3, 15) else -1) for i in range(20))
+    )
+    _git(root, "commit", "-qam", "two lines")
+    whole = helper.run(root, "patch", _BYTES, base=b"HEAD~1", head=b"HEAD", context=2**31 - 1)
+    assert b"@@ -1,20 +1,20 @@" in whole
+    assert (
+        helper.run(root, "patch", _BYTES, base=b"HEAD~1", head=b"HEAD", context=2**32 - 1) == whole
+    )

@@ -121,8 +121,15 @@ fn peeled_tag(repo: &gix::Repository, id: &str) -> Result<String> {
 /// any, and the object a tag under `refs/tags/` peels to or "".
 pub type RefRow = (BString, String, Option<BString>, String);
 
-/// Every ref.
+/// Every ref, or those whose name starts with `prefix`; an empty prefix is a bad request, as
+/// null already lists every ref.
 pub fn refs(repo: &gix::Repository, prefix: Option<&BStr>) -> Result<Vec<RefRow>> {
+    if prefix.is_some_and(|p| p.is_empty()) {
+        return Err(Error::new(
+            crate::error::Kind::BadRequest,
+            "an empty ref prefix: null lists every ref",
+        ));
+    }
     let platform = repo.references().or_fail()?;
     let iter = match prefix {
         Some(p) => platform.prefixed(p).or_fail()?,

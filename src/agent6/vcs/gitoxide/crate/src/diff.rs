@@ -254,12 +254,17 @@ pub fn hunks_text(old: &[u8], new: &[u8], context: u32) -> BString {
     let mut i = 0;
     while i < hunks.len() {
         let mut j = i;
-        while j + 1 < hunks.len() && hunks[j + 1].before.start - hunks[j].before.end <= 2 * context
+        while j + 1 < hunks.len()
+            && hunks[j + 1].before.start - hunks[j].before.end <= context.saturating_mul(2)
         {
             j += 1;
         }
         let start_old = hunks[i].before.start.saturating_sub(context);
-        let end_old = (hunks[j].before.end + context).min(old_lines.len() as u32);
+        let end_old = hunks[j]
+            .before
+            .end
+            .saturating_add(context)
+            .min(old_lines.len() as u32);
         let start_new = hunks[i]
             .after
             .start

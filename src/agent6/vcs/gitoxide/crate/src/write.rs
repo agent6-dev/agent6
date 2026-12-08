@@ -9,15 +9,22 @@ use crate::error::{Error, OrFail, Result};
 use crate::open::OpenOptions;
 use crate::read::{Sig, resolve};
 
-fn signature(sig: &Sig) -> gix::actor::Signature {
-    gix::actor::Signature {
+/// A request's author or committer; an offset git cannot write as `+HHMM` is a bad request.
+fn signature(sig: &Sig) -> Result<gix::actor::Signature> {
+    if sig.3.unsigned_abs() / 3600 > 99 {
+        return Err(Error::new(
+            crate::error::Kind::BadRequest,
+            format!("a UTC offset of {}s does not fit a commit's +HHMM", sig.3),
+        ));
+    }
+    Ok(gix::actor::Signature {
         name: sig.0.clone(),
         email: sig.1.clone(),
         time: gix::date::Time {
             seconds: sig.2,
             offset: sig.3,
         },
-    }
+    })
 }
 
 fn full_name(name: &BStr) -> Result<FullName> {
@@ -44,11 +51,11 @@ pub fn commit_tree(
     committer: Option<&Sig>,
 ) -> Result<ObjectId> {
     let author = match author {
-        Some(sig) => signature(sig),
+        Some(sig) => signature(sig)?,
         None => configured(repo.author())?,
     };
     let committer = match committer {
-        Some(sig) => signature(sig),
+        Some(sig) => signature(sig)?,
         None => configured(repo.committer())?,
     };
     let commit = gix::objs::Commit {
