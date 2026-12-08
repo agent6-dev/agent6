@@ -487,6 +487,11 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range.
   let commits = [], tips = null, hasMore = false, selected = null, anchor = null, loadError = '';
   let compared = null, compareTips = [], graphPage = null; // see showCompared
+  // A compare that opens scrolls its head row into view at the next paint: { sha, top }, where
+  // `top` is the graph's scroll offset when the compare started, to tell a reader's scroll.
+  let reveal = null;
+  // The graph scrolls in its own box, or with the page on a phone.
+  const graphScroller = () => phoneLayout.matches ? document.scrollingElement : graph;
   const settle = rovingRows(graph, '.gc-row');
   // The selected row reads current, and Tab enters the graph there.
   const markRow = (sha) => {
@@ -515,28 +520,45 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     }
     return seen;
   };
-  // While comparing, a row reads its part: the base, the head, and the commits Compare counts,
-  // those reachable from one end but not both. Badges show it, and the row's description says it.
-  const compareMarker = () => {
-    if (!compared) return () => {};
-    const r = compared.range, bySha = new Map(commits.map(c => [c.sha, c]));
-    const fromBase = r ? reachable(r.base, bySha) : new Set(), fromHead = r ? reachable(r.head, bySha) : new Set();
-    return (row, sha) => {
-      const counted = sha === GIT_WORKTREE ? compared.head === sha : fromBase.has(sha) !== fromHead.has(sha);
-      const ends = ['base', 'head'].filter(end => compared[end] === sha);
-      row.classList.toggle('compared', counted);
-      row.querySelector('.gc-subj').prepend(...ends.map(end => el('span', 'gc-end', end)));
-      const says = ends.map(end => 'compare ' + end).concat(counted ? ['in the compared range'] : []);
-      if (says.length) row.setAttribute('aria-description', says.join(', '));
-    };
+  // The loaded commits Compare counts: those reachable from one end but not both. The loaded
+  // rows are a prefix of the topological order, so the walk among them is exact.
+  const countedCommits = () => {
+    const r = compared?.range;
+    if (!r) return new Set();
+    const bySha = new Map(commits.map(c => [c.sha, c]));
+    const fromBase = reachable(r.base, bySha), fromHead = reachable(r.head, bySha);
+    return new Set(commits.filter(c => fromBase.has(c.sha) !== fromHead.has(c.sha)).map(c => c.sha));
+  };
+  // While comparing, a row reads its part: the base, the head, or a counted commit. Badges show
+  // it, and the row's description says it.
+  const markCompared = (row, sha, counted) => {
+    if (!compared) return;
+    const inRange = sha === GIT_WORKTREE ? compared.head === sha : counted.has(sha);
+    const ends = ['base', 'head'].filter(end => compared[end] === sha);
+    row.classList.toggle('compared', inRange);
+    row.querySelector('.gc-subj').prepend(...ends.map(end => el('span', 'gc-end', end)));
+    const says = ends.map(end => 'compare ' + end).concat(inRange ? ['in the compared range'] : []);
+    if (says.length) row.setAttribute('aria-description', says.join(', '));
+  };
+  // A highlight that the unloaded pages cut short says so: an end not loaded, or the count of
+  // compared commits loaded so far.
+  const compareNote = (counted) => {
+    const r = compared?.range;
+    if (!r || !hasMore) return '';
+    const below = ['base', 'head'].filter(end => !commits.some(c => c.sha === r[end]));
+    if (below.length) return 'the ' + below.join(' and the ') + (below.length > 1 ? ' are' : ' is') + ' below the loaded commits: Load more';
+    const total = r.ahead + r.behind;
+    return counted.size < total ? counted.size + ' of ' + total + ' compared commits are loaded: Load more' : '';
   };
   const paintGraph = () => {
     // A repaint keeps the focus on the row that held it.
     const focused = graph.contains(document.activeElement) ? document.activeElement.dataset.sha : '';
+    // Read before the rows change: a shorter graph would clamp the offset.
+    const unscrolled = reveal && graphScroller().scrollTop === reveal.top;
     graph.innerHTML = '';
     // The working tree tops the graph as a commit whose parent is HEAD.
     const dirty = wt.files.length > 0;
-    const mark = compareMarker();
+    const counted = countedCommits();
     const lays = gitLayout(dirty ? [{ sha: GIT_WORKTREE, parents: head.sha ? [head.sha] : [] }, ...commits] : commits);
     let cols = 1;
     for (const l of lays) cols = Math.max(cols, l.before.length, l.after.length, l.column + 1);
@@ -550,7 +572,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n + (wt.files.length === 1 && !wt.truncated ? ' uncommitted file' : ' uncommitted files')));
       row.appendChild(subj);
       actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n + ' uncommitted files');
-      mark(row, GIT_WORKTREE);
+      markCompared(row, GIT_WORKTREE, counted);
       graph.appendChild(row);
     }
     commits.forEach((c, i) => {
@@ -570,7 +592,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
       actionable(row, (e) => e.shiftKey ? pickRange(c.sha) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
-      mark(row, c.sha);
+      markCompared(row, c.sha, counted);
       graph.appendChild(row);
     });
     if (loadError) graph.appendChild(el('div', 'empty err', 'error: ' + loadError)).setAttribute('role', 'alert');
@@ -588,8 +610,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     }
     if (!markRow(selected)) settle(graph.querySelector('.gc-row'));
     if (focused) graph.querySelector('.gc-row[data-sha="' + focused + '"]')?.focus({ preventScroll: true });
+    if (unscrolled) graph.querySelector('.gc-row[data-sha="' + reveal.sha + '"]')?.scrollIntoView({ block: 'nearest' });
+    reveal = null;
     const count = commits.length + (hasMore ? '+' : '') + (commits.length === 1 && !hasMore ? ' commit' : ' commits');
-    counts.textContent = (loadError ? '' : count + ' · ') + selectedRefs().length + ' of ' + refs.length + ' refs';
+    counts.textContent = [loadError ? '' : count, selectedRefs().length + ' of ' + refs.length + ' refs', compareNote(counted)].filter(Boolean).join(' · ');
   };
   // While a page loads, the graph reads busy and, past a moment, dims. A first page that fails
   // reads as the error in the graph; a later one keeps the rows it has and raises a toast.
@@ -866,7 +890,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     const run = async () => {
       const { base, head: h } = gitState.compare;
       result.innerHTML = '';
-      const n = ++compareRun;
+      const n = ++compareRun, top = graphScroller().scrollTop;
       if (!base || !h) { setViewHash('#/git'); result.appendChild(el('div', 'empty', 'pick a base and a head: a branch, a tag, a commit, or text from a commit message')); return showCompared(null); }
       setViewHash('#/git/compare/' + encodeURIComponent(base.rev) + '..' + encodeURIComponent(h.rev) + (query.size ? '?' + query : ''));
       result.appendChild(el('div', 'muted gcmp-status', 'comparing…'));
@@ -899,6 +923,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         }
         const ctx = {base: d.base.sha, head: d.head.sha, files: d.files, panel: reviewed ? query.get('panel') : '', query};
         result.appendChild(fileList(d.files, d.truncated, (i) => showDiff(ctx, i)));
+        reveal = { sha: d.head.sha, top };
         await Promise.all([
           showCompared({ base: d.base.sha, head: d.head.sha, range: d.commit_range || null }),
           path && selectedFile >= 0 && showDiff(ctx, selectedFile),

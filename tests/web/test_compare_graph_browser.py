@@ -217,6 +217,79 @@ def test_shift_enter_on_a_focused_row_compares_from_the_keyboard(
     assert not errors
 
 
+def test_compare_says_when_its_range_is_below_the_loaded_commits(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    git_port: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A highlight cut short by the page size read as the whole compared range.
+
+    The toolbar names an end below the loaded commits, or counts the compared commits loaded,
+    until Load more brings the rest.
+    """
+    from playwright import sync_api
+
+    monkeypatch.setattr(git_model, "GRAPH_PAGE", 2)
+    page, errors = open_page(git_port)
+    counts = page.locator(".git-bar .git-counts").first
+    more = page.get_by_role("button", name="Load more")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..main")
+    sync_api.expect(counts).to_contain_text("the base is below the loaded commits: Load more")
+    more.click()
+    sync_api.expect(counts).to_have_text("4 commits · 5 of 7 refs")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/main..feature")
+    sync_api.expect(counts).to_contain_text("1 of 2 compared commits are loaded: Load more")
+    more.click()
+    sync_api.expect(counts).to_have_text("4 commits · 5 of 7 refs")
+    assert not errors
+
+
+def test_compare_scrolls_its_head_row_into_view_once(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """A compare whose head row sat below the fold left the reader at the top of the graph.
+
+    The head row scrolls into view when the compare opens, not on a later repaint, and not when
+    the reader scrolled while the compare loaded.
+    """
+    from playwright import sync_api
+
+    for n in range(60):
+        _git(tmp_path, "commit", "-q", "--allow-empty", "-m", f"empty {n}")
+    page, errors = open_page(git_port)
+    graph = page.locator(".git-graph")
+    feature = page.locator(".gc-row", has_text="feature: rename")
+    root = page.locator(".gc-row", has_text="root commit")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..feature")
+    sync_api.expect(feature.locator(".gc-end")).to_have_text("head")
+    sync_api.expect(feature).to_be_in_viewport()
+    graph.evaluate("g => { g.scrollTop = 0; }")
+    sync_api.expect(feature).not_to_be_in_viewport()
+    refresh = page.get_by_role("button", name="refresh", exact=True)
+    refresh.click()
+    sync_api.expect(refresh).to_be_enabled()
+    sync_api.expect(feature).not_to_be_in_viewport()
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/api/git/compare?*", hold)
+    page.get_by_role("button", name="swap base and head").click()
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held
+    graph.evaluate("g => { g.scrollTop = 5; }")
+    page.wait_for_timeout(200)
+    held[0].continue_()
+    sync_api.expect(root.locator(".gc-end")).to_have_text("head")
+    assert graph.evaluate("g => g.scrollTop") == 5
+    sync_api.expect(root).not_to_be_in_viewport()
+    assert not errors
+
+
 def test_reopening_a_review_comparison_keeps_the_tree_identities(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:

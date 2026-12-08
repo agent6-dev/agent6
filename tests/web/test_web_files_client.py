@@ -89,6 +89,7 @@ const history = {
 const window = {isSecureContext: true, addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({matches:false})};
 const getComputedStyle = () => ({fontSize: '16px'});
+const phoneLayout = window.matchMedia(); // the page's narrow-screen query, a wide screen here
 const MutationObserver = class { observe() {} disconnect() {} };
 const ResizeObserver = class { observe() {} };
 let activeTab = '';
