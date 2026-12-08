@@ -192,6 +192,46 @@ def test_default_searches_docker_then_podman(workspace: pathlib.Path) -> None:
     assert [c["argv"] for c in docker.calls()] == [ps_args(workspace)]
 
 
+_REFUSAL = {"exit": 1, "stderr": "permission denied while trying to connect to the docker API"}
+
+
+def test_automatic_discovery_passes_over_an_engine_it_cannot_use(workspace: pathlib.Path) -> None:
+    """Docker on PATH without socket access stopped discovery before Podman was asked."""
+    docker = runtime(workspace)
+    docker.replies(_REFUSAL)
+    podman = runtime(workspace, "podman")
+    ready(podman, inspect_row(workspace))
+    found = container.discover(workspace, container.ContainerOptions())
+    assert found.runtime == (str(podman.path),)
+    (line,) = found.skipped
+    assert str(docker.path) in line and "permission denied" in line
+    assert line.endswith(f"; using {shlex.join((str(podman.path),))}")
+
+
+def test_every_unusable_engine_is_named_when_none_works(workspace: pathlib.Path) -> None:
+    runtime(workspace).replies(_REFUSAL)
+    runtime(workspace, "podman").replies({"exit": 125, "stderr": "no podman socket"})
+    with pytest.raises(container.ContainerRuntimeError) as error:
+        container.discover(workspace, container.ContainerOptions())
+    assert "permission denied" in str(error.value) and "no podman socket" in str(error.value)
+
+
+def test_an_explicit_engine_the_host_cannot_use_refuses(workspace: pathlib.Path) -> None:
+    docker = runtime(workspace)
+    docker.replies(_REFUSAL)
+    podman = runtime(workspace, "podman")
+    ready(podman, inspect_row(workspace))
+    with pytest.raises(container.ContainerRuntimeError, match="permission denied"):
+        container.discover(workspace, container.ContainerOptions(runtime=("docker",)))
+    assert not podman.log.exists()
+
+
+def test_a_usable_engine_reports_no_skip(workspace: pathlib.Path) -> None:
+    ready(runtime(workspace), inspect_row(workspace))
+    found = container.discover(workspace, container.ContainerOptions())
+    assert found.skipped == ()
+
+
 @pytest.mark.parametrize("across_runtimes", [False, True])
 def test_ambiguous_running_matches_refuse_with_ids(
     workspace: pathlib.Path, across_runtimes: bool

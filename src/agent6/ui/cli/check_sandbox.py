@@ -418,6 +418,9 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         out.append(
             kinds.DoctorCheck(name="container.discovery", status="PASS", detail=report.detail)
         )
+        for line in report.skipped:
+            check_render.result("WARN", "container.runtime", line)
+            out.append(kinds.DoctorCheck(name="container.runtime", status="WARN", detail=line))
         for line in report.exposures:
             check_render.line("  ", f"the container exposes a {line}", warning=True)
             out.append(kinds.DoctorCheck(name="container.exposure", status="WARN", detail=line))

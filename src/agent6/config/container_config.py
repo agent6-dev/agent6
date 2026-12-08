@@ -84,8 +84,9 @@ class ContainerConfig(pydantic.BaseModel):
         default=(),
         description=(
             "argv prefix for the runtime's CLI, used by discovery and by the exec it derives; "
-            "empty: the `docker`, then `podman`, found on PATH; a host whose docker needs sudo "
-            'sets `["sudo", "-n", "docker"]`'
+            "empty: the `docker`, then `podman`, found on PATH, passing over with a warning one "
+            "that cannot be asked; set: that runtime alone, which refuses when it cannot be "
+            'asked; a host whose docker needs sudo sets `["sudo", "-n", "docker"]`'
         ),
     )
     workspace: ContainerPath = pydantic.Field(

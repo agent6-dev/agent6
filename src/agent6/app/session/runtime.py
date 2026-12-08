@@ -472,10 +472,12 @@ class ContainerReport:
     Attributes:
         detail: The container, user and workspace path, or the opaque prefix.
         exposures: Host paths and sockets the container mounts from outside the workspace.
+        skipped: Each runtime discovery could not ask, why, and the runtime it used.
     """
 
     detail: str
     exposures: tuple[str, ...]
+    skipped: tuple[str, ...] = ()
 
 
 def describe_container(cfg: config_model.Config, root: pathlib.Path) -> ContainerReport:
@@ -497,7 +499,7 @@ def describe_container(cfg: config_model.Config, root: pathlib.Path) -> Containe
         f"container {target.container_id or 'behind the exec prefix'}; user"
         f" {target.user or 'unknown'}; workspace {target.command_root}"
     )
-    return ContainerReport(detail, container.exposures(found))
+    return ContainerReport(detail, container.exposures(found), found.skipped)
 
 
 def prepare_container_execution(
@@ -569,6 +571,8 @@ def prepare_container_execution(
                 start_s=acquired.start_s,
             )
         )
+    for line in acquired.discovery.skipped:
+        reporter.warn(f"container: {line}")
     for line in container.exposures(acquired.discovery):
         reporter.warn(f"the container exposes a {line}")
     settle = functools.partial(

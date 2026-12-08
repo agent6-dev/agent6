@@ -102,6 +102,8 @@ class ContainerDiscovery:
     remote_env: tuple[tuple[str, str | None], ...] = ()
     # Inspected bind mounts as (host source, container destination); empty behind a manual exec.
     mounts: tuple[tuple[str, str], ...] = ()
+    # One line per runtime an automatic choice could not ask: why, and the runtime it used.
+    skipped: tuple[str, ...] = ()
 
 
 class _InspectModel(pydantic.BaseModel):
@@ -513,7 +515,8 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
 
     Raises:
         ContainerRuntimeUnavailableError: The runtime executable is absent.
-        ContainerRuntimeError: A runtime query failed or exceeded its bounds.
+        ContainerRuntimeError: A query of the set runtime failed or exceeded its bounds; with
+            none set, a runtime failed and no other matched.
         ContainerMetadataError: Runtime output or metadata is malformed or inconsistent.
         ContainerMappingError: The workspace has no unambiguous container path.
         ContainerNotFoundError: Queries succeeded but no running container matched.
@@ -536,7 +539,19 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
         )
     runtimes = _runtimes(options.runtime)
     roots = tuple(dict.fromkeys((host_root, host_root.resolve())))
-    matches = _matches(runtimes, roots)
+    matches: list[tuple[tuple[str, ...], str]] = []
+    unusable: list[ContainerRuntimeError] = []
+    for each in runtimes:
+        try:
+            matches.extend(_matches((each,), roots))
+        except ContainerRuntimeError as exc:
+            # An automatic choice passes over a runtime it cannot ask; an explicit one refuses.
+            if options.runtime:
+                raise
+            unusable.append(exc)
+    if unusable and not matches:
+        # The container may run under a runtime that could not be asked.
+        raise ContainerRuntimeError("\n".join(str(exc) for exc in unusable))
     if not matches:
         stopped = _matches(runtimes, roots, stopped=True)
         definitions = (
@@ -568,6 +583,9 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
         runtime=runtime,
         remote_env=remote_env,
         mounts=tuple((m.source, m.destination) for m in row.mounts if m.type == "bind"),
+        skipped=tuple(
+            f"{str(exc).splitlines()[0]}; using {shlex.join(runtime)}" for exc in unusable
+        ),
         target=kinds.ExecutionTarget(
             transport="container",
             host_root=host_root,
