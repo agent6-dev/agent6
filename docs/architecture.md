@@ -170,6 +170,12 @@ Each entry is the package's docstring.
 - **[`vcs/git`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/vcs/git)**: agent6's own git: the hardened runner, its policy, reads, writes, diffs and snapshots.
     - Part of `vcs`: it imports `sandbox` and no layer above it.
     - Main modules: `command`, `policy`, `ops`, `read`, `history`, `files`, `fetch`, `snapshots`.
+- **[`vcs/gitoxide`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/vcs/gitoxide)**: The gitoxide backend: the twins `git.backend = "gitoxide"` runs, over the helper program.
+    - Part of `vcs`: it imports no layer above it.
+    - Each module holds the twins of one git module's routed functions, with the same names and signatures.
+    - `helper` starts the agent6-gitoxide program and checks its reply.
+    - Nothing here starts git, and no module under `agent6.vcs.git` imports this package.
+    - Main modules: `helper`, `read`, `ops`, `history`, `files`, `fetch`, `review`.
 - **[`viewmodel`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/viewmodel)**: Fold the JSONL event stream into the render-ready state every front-end paints.
     - A shared package: any layer may import it, and it imports no layer.
     - The CLI, the TUI, the web UI and ACP fold the same `<session-dir>/logs.jsonl` through it.
