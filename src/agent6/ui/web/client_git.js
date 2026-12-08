@@ -693,8 +693,14 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     stage: '/api/git/stage', unstage: '/api/git/unstage', discard: '/api/git/discard',
     commit: '/api/git/commit', branch: '/api/git/branch', switch: '/api/git/switch',
   };
+  // Keep the editor when staging repaints the working tree.
+  const msg = el('textarea', 'field'); msg.setAttribute('aria-label', 'Commit message');
   const gitWrite = async (verb, body) => {
-    try { const d = await postJSON(GIT_WRITES[verb], body); toast(d.message || verb); await reload(); }
+    try {
+      const d = await postJSON(GIT_WRITES[verb], body);
+      if (verb === 'switch' || (verb === 'commit' && body.message === msg.value)) msg.value = '';
+      toast(d.message || verb); await reload();
+    }
     catch (e) { toast(e.message, true); }
   };
   // A fetch can take a network's time: its two buttons wait, the pressed one saying so. A
@@ -784,7 +790,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     selected = anchor = GIT_WORKTREE;
     setViewHash('#/git/worktree');
     markRow(GIT_WORKTREE);
-    const path = focusInSide()?.closest('.gf')?.dataset.path;
+    const held = focusInSide(), path = held?.closest('.gf')?.dataset.path;
     const refocus = keepFocus();
     side.innerHTML = '';
     side.appendChild(sideHead('Working tree'));
@@ -809,11 +815,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     // edits after a confirm, commit what is staged. Nothing here touches an untracked file.
     const staged = wt.files.filter(f => f.staged);
     const commitBox = el('div', 'row git-commit');
-    const msg = el('textarea', 'field');
-    msg.placeholder = staged.length ? 'commit message for ' + fileCount(staged.length) + ' staged…' : 'stage files to commit';
-    msg.disabled = !staged.length;
+    msg.placeholder = staged.length ? 'commit message for ' + fileCount(staged.length) + ' staged…' : 'Commit message';
     // Commit staged waits for staged files and a message.
     const commitBtn = el('button', 'primary', 'Commit staged');
+    if (!staged.length) commitBtn.title = 'Nothing staged';
     const gateCommit = () => { commitBtn.disabled = !staged.length || !msg.value.trim(); };
     msg.oninput = gateCommit; gateCommit();
     commitBtn.onclick = () => gitWrite('commit', { message: msg.value });
@@ -835,7 +840,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     };
     pad.appendChild(fileList(wt.files, wt.truncated, (i) => showDiff({ base: wt.base, head: GIT_WORKTREE, files: wt.files }, i), fileActions));
     openSide();
-    refocus([...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
+    refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
   };
   const showCommit = async (sha, selection = new URLSearchParams()) => {
     closeDiff();

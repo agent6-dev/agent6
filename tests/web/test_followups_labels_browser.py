@@ -40,6 +40,8 @@ def test_composers_have_visible_associated_labels(
     ]:
         page.goto(f"http://127.0.0.1:{port}/#{route}")
         expect(page.get_by_label(name, exact=True)).to_have_count(1)
+        if route in ("/", "/machines"):
+            assert page.get_by_label(name, exact=True).get_attribute("placeholder") is None
         label = page.locator("label", has_text=name)
         expect(label).to_be_visible()
         label.click()

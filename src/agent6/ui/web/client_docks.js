@@ -14,7 +14,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   const pending = window.pendingNewWork || {}; delete window.pendingNewWork;
   let draft = {};
   try { draft = pending.task || pending.seed_from ? {} : JSON.parse(recall('a6-draft-new', '{}')) || {}; } catch (_) {}
-  const task = el('textarea', 'field'); task.placeholder = 'task / question…';
+  const task = el('textarea', 'field');
   task.value = pending.task || draft.task || '';
   const mode = el('select', 'field');
   for (const m of ['run', 'plan', 'ask']) { const o = el('option', null, m); o.value = m; mode.appendChild(o); }
@@ -136,7 +136,7 @@ function newWorkDock(presets, presetDefault, sessions) {
 function createMachineDock() {
   const root = el('div', 'composer dock');
   const row = el('div', 'row');
-  const ct = el('textarea', 'field'); ct.placeholder = 'describe a machine to create…';
+  const ct = el('textarea', 'field');
   const key = 'a6-machine-description';
   ct.value = recall(key, '');
   const cbtn = el('button', 'primary', 'Create machine');

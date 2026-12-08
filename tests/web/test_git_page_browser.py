@@ -490,6 +490,36 @@ def test_create_fetch_pr_and_commit_wait_for_their_input(
     assert errors == [], errors
 
 
+def test_a_commit_message_can_be_written_before_staging(
+    open_page: OpenPage, git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """Staging the first file kept the message field disabled until the panel was replaced."""
+    from playwright.sync_api import expect
+
+    (tmp_path / "first.txt").write_text("first\n")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/worktree")
+    msg = page.locator(".git-commit textarea")
+    commit = page.get_by_role("button", name="Commit staged", exact=True)
+    expect(msg).to_be_editable()
+    msg.fill("Add the first file")
+    expect(commit).to_be_disabled()
+    expect(commit).to_have_attribute("title", "Nothing staged")
+    staged = _held(page, "**/api/git/worktree")
+    page.get_by_role("button", name="Stage", exact=True).click()
+    reading = _first(page, staged)
+    msg.focus()
+    reading.continue_()
+    expect(commit).to_be_enabled()
+    expect(msg).to_be_focused()
+    page.unroute("**/api/git/worktree")
+    expect(msg).to_have_value("Add the first file")
+    commit.click()
+    expect(msg).to_be_empty()
+    assert _git(tmp_path, "log", "-1", "--format=%s") == "Add the first file"
+    assert not errors
+
+
 def test_create_from_the_keyboard_hands_its_focus_to_the_name_field(
     open_page: OpenPage, git_port: int
 ) -> None:

@@ -224,8 +224,8 @@ def drive_repo(page: Page, mode: str) -> None:
     click(page, ".gc-row.gc-wt", settle=1200)
     staged = ".git-side .gf[data-path='release.md']"
     click(page, f"{staged} button[data-act=stage]", label="Stage a file", settle=1200)
-    # The message box opens once the panel shows the staged file.
-    click(page, ".git-commit textarea:enabled", settle=300)
+    page.locator(f"{staged} button[data-act=unstage]").wait_for()
+    click(page, page.get_by_role("textbox", name="Commit message"), settle=300)
     page.keyboard.type("Add the release checklist", delay=45)
     click(page, ".git-commit button.primary", label="Commit what is staged", settle=1600)
     commit = page.locator(".gc-row:not(.gc-wt)", has_text="Add the release checklist")
