@@ -22,7 +22,7 @@ from collections.abc import Generator
 from typing import Any
 
 from agent6 import budget, errors, installs, name_rule, paths
-from agent6.app.machine import bundle
+from agent6.app.machine import bundle, state_configs
 from agent6.config import layer_data
 from agent6.machine import installed, schema, semantics
 from agent6.ui.cli import common
@@ -119,7 +119,9 @@ def _stage(machine_file: pathlib.Path) -> pathlib.Path:
     return staging
 
 
-def _checked(staging: pathlib.Path, source: pathlib.Path) -> schema.MachineSpec:
+def _checked(
+    staging: pathlib.Path, source: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+) -> schema.MachineSpec:
     """Return the machine a staged copy declares, once it passes what install checks.
 
     The copy is checked rather than its source, so the bytes checked are the bytes installed.
@@ -127,13 +129,15 @@ def _checked(staging: pathlib.Path, source: pathlib.Path) -> schema.MachineSpec:
     Args:
         staging: The staged bundle.
         source: The source `.asm.toml`, which messages name.
+        config_paths: The `--config FILE` layers its `[config]` tables merge over.
 
     Returns:
         The parsed machine.
 
     Raises:
-        OperatorError: The copy holds a link or a special file, the machine does not load, or
-            a script it names is missing or leaves its `scripts/` folder.
+        OperatorError: The copy holds a link or a special file, the machine does not load, a
+            script it names is missing or leaves its `scripts/` folder, or a start here would
+            refuse its `[config]`.
     """
     machine_file = staging / installed.FILE
     _refuse_odd(machine_file, source)
@@ -143,6 +147,9 @@ def _checked(staging: pathlib.Path, source: pathlib.Path) -> schema.MachineSpec:
         problems = exc.problems
     else:
         problems = bundle.validate_bundle(spec, machine_file)
+        refusal = state_configs.overlay_error(spec, pathlib.Path.cwd(), config_paths)
+        if refusal is not None:
+            problems.append(refusal)
         if not problems:
             return spec
     lines = "".join(f"\n  - {p}" for p in problems)
@@ -217,7 +224,13 @@ def _print_capabilities(spec: schema.MachineSpec) -> None:
 
 
 def _install(
-    files: list[pathlib.Path], *, url: str, kind: str, source_sha: str, force: bool
+    files: list[pathlib.Path],
+    *,
+    url: str,
+    kind: str,
+    source_sha: str,
+    force: bool,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> list[schema.MachineSpec]:
     """Copy every machine a source offers to staging, check each copy, then swap each into place.
 
@@ -230,6 +243,7 @@ def _install(
         kind: How the source was read: `file`, `dir` or `git`.
         source_sha: The cloned commit, or "".
         force: Replace an installed machine of the same name.
+        config_paths: The `--config FILE` layers each machine's `[config]` merges over.
 
     Returns:
         The installed machines.
@@ -245,7 +259,7 @@ def _install(
     try:
         for f in files:
             staging = _stage(f)
-            staged.append((_checked(staging, f), staging))
+            staged.append((_checked(staging, f, config_paths), staging))
         by_name: dict[str, list[pathlib.Path]] = collections.defaultdict(list)
         for f, (spec, _) in zip(files, staged, strict=True):
             by_name[spec.machine].append(f)
@@ -269,7 +283,7 @@ def _install(
     return [spec for spec, _ in staged]
 
 
-def cmd_install(source: str, *, force: bool) -> int:
+def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, ...]) -> int:
     """Install the machines a file, a folder or a git repository offers.
 
     A folder, or a clone, is read as `agent6 machine` reads a repository: the `.asm.toml` files
@@ -278,6 +292,7 @@ def cmd_install(source: str, *, force: bool) -> int:
     Args:
         source: A `.asm.toml` file, a folder, or a git URL.
         force: Replace an installed machine of the same name.
+        config_paths: The `--config FILE` layers each machine's `[config]` merges over.
 
     Returns:
         The exit code, 0.
@@ -290,13 +305,22 @@ def cmd_install(source: str, *, force: bool) -> int:
         url = str(local.resolve())
         kind = "dir" if local.is_dir() else "file"
         files = machine_state.machine_files(local) if kind == "dir" else [local]
-        specs = _install(files, url=url, kind=kind, source_sha="", force=force)
+        specs = _install(
+            files, url=url, kind=kind, source_sha="", force=force, config_paths=config_paths
+        )
     else:
         with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(source, clone)
             files = machine_state.machine_files(clone)
-            specs = _install(files, url=source, kind="git", source_sha=sha, force=force)
+            specs = _install(
+                files,
+                url=source,
+                kind="git",
+                source_sha=sha,
+                force=force,
+                config_paths=config_paths,
+            )
         url = source
     for spec in sorted(specs, key=lambda s: s.machine):
         _print_capabilities(spec)
@@ -341,13 +365,14 @@ def _declaring(files: list[pathlib.Path], name: str) -> pathlib.Path | None:
     return None
 
 
-def _update_one(folder: pathlib.Path) -> tuple[str, str]:
+def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> tuple[str, str]:
     """Install one machine again from its recorded origin when the origin changed it.
 
     A replaced machine prints what it can do.
 
     Args:
         folder: The installed machine's folder.
+        config_paths: The `--config FILE` layers its `[config]` merges over.
 
     Returns:
         `updated`, `unchanged` or `skipped`, and the note a skip carries.
@@ -367,7 +392,7 @@ def _update_one(folder: pathlib.Path) -> tuple[str, str]:
             return "skipped", "(gone from origin)"
         staging = _stage(source)
         try:
-            spec = _checked(staging, source)
+            spec = _checked(staging, source, config_paths)
             if bundle_digest(staging) == origin.sha256:
                 return "unchanged", ""
             _publish(staging, folder.name, url=origin.url, kind=origin.kind, source_sha=sha)
@@ -398,13 +423,14 @@ def _installed_folder(name: str) -> pathlib.Path:
     return folder
 
 
-def cmd_update(name: str) -> int:
+def cmd_update(name: str, *, config_paths: tuple[pathlib.Path, ...]) -> int:
     """Fetch one installed machine, or every one, from its origin and print a row for each.
 
     A copy edited since install is skipped: `install --force` replaces it.
 
     Args:
         name: The machine, or "" for every installed one.
+        config_paths: The `--config FILE` layers each machine's `[config]` merges over.
 
     Returns:
         The exit code, 0.
@@ -420,7 +446,7 @@ def cmd_update(name: str) -> int:
     counts = {"updated": 0, "unchanged": 0, "skipped": 0}
     for folder in targets:
         try:
-            status, note = _update_one(folder)
+            status, note = _update_one(folder, config_paths)
         except errors.OperatorError as exc:
             raise errors.OperatorError(f"{folder.name}: {exc}") from exc
         counts[status] += 1

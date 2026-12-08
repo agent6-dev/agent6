@@ -722,7 +722,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         table = self.query_one("#machines", textual_widgets.DataTable)
         selected = self._selected_row()
         table.clear()
-        self._machines = listing.machine_rows(self.repo_cwd, self.agent6_dir)
+        self._machines = listing.machine_rows(self.repo_cwd, self.agent6_dir, self.config_paths)
         for row in self._machines:
             status = (
                 rich_text.Text(

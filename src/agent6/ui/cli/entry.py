@@ -1085,7 +1085,7 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
     )
 
     if args.machine_command == "list":
-        return machine_cmds._cmd_machine_list()
+        return machine_cmds._cmd_machine_list(args.config)
     cwd = pathlib.Path.cwd()
     if args.machine_command == "check":
         machine = machine_listing.machine_file(args.file, cwd)
@@ -1110,14 +1110,15 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
             auto_approve=args.auto_approve,
             no_commands=args.no_commands,
         )
-    if args.machine_command == "status":
-        return machine_cmds._cmd_machine_status(args.machine_id)
+    by_id = {
+        "replay": machine_cmds._cmd_machine_replay,
+        "status": machine_cmds._cmd_machine_status,
+        "stop": machine_cmds._cmd_machine_stop,
+    }
+    if args.machine_command in by_id:
+        return by_id[args.machine_command](args.machine_id)
     if args.machine_command == "poke":
         return machine_cmds._cmd_machine_poke(args.machine_id, data=args.data, message=args.message)
-    if args.machine_command == "stop":
-        return machine_cmds._cmd_machine_stop(args.machine_id)
-    if args.machine_command == "replay":
-        return machine_cmds._cmd_machine_replay(args.machine_id)
     if args.machine_command == "create":
         return create.create_machine(
             args.task,
@@ -1129,10 +1130,11 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
             budget_overrides=session_setup.BudgetOverrides.from_args(args),
         )
     if args.machine_command == "install":
-        return machine_install.cmd_install(args.source, force=args.force)
-    by_name = {"update": machine_install.cmd_update, "remove": machine_install.cmd_remove}
-    if args.machine_command in by_name:
-        return by_name[args.machine_command](args.name)
+        return machine_install.cmd_install(args.source, force=args.force, config_paths=args.config)
+    if args.machine_command == "update":
+        return machine_install.cmd_update(args.name, config_paths=args.config)
+    if args.machine_command == "remove":
+        return machine_install.cmd_remove(args.name)
     raise AssertionError("unreachable")  # pragma: no cover -- machine subparser is required
 
 

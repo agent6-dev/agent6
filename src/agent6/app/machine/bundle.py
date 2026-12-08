@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
+from agent6.app.machine import state_configs
 from agent6.machine import installed, schema, semantics
 
 
@@ -173,14 +174,18 @@ class MachineFileSummary:
     spec: str
 
 
-def summarize_machine_file(path: pathlib.Path) -> MachineFileSummary:
-    """Summarize whether a machine file checks out, as `machine check` and `run` judge it.
+def summarize_machine_file(
+    path: pathlib.Path, cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+) -> MachineFileSummary:
+    """Summarize whether a machine file parses, its bundle holds and a start accepts its config.
 
     The verdict word is "valid", never "ok" (a machine run's terminal status). A file that does
     not parse has no name to show.
 
     Args:
         path: The `.asm.toml`.
+        cwd: The repository whose config layers apply.
+        config_paths: The `--config FILE` layers.
 
     Returns:
         The file's listing columns.
@@ -190,5 +195,7 @@ def summarize_machine_file(path: pathlib.Path) -> MachineFileSummary:
     except (schema.MachineError, OSError):
         return MachineFileSummary("-", "-", "invalid")
     problems = validate_bundle(spec, path)
+    if (refusal := state_configs.overlay_error(spec, cwd, config_paths)) is not None:
+        problems.append(refusal)
     verdict = "valid" if not problems else f"{len(problems)} issue(s)"
     return MachineFileSummary(spec.machine, str(len(spec.states)), verdict)

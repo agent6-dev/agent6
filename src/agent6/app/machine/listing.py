@@ -14,7 +14,7 @@ import pathlib
 
 from agent6 import errors, installs, paths
 from agent6.app.machine import bundle
-from agent6.machine import installed
+from agent6.machine import installed, schema, semantics
 from agent6.viewmodel.machine import state as machine_state
 
 
@@ -51,6 +51,17 @@ class MachineRow:
 def listed_files(cwd: pathlib.Path) -> list[pathlib.Path]:
     """Return the machine files the listing shows: the repository's, then the installed ones."""
     return [*machine_state.machine_files(cwd), *installed.machine_files()]
+
+
+def declared_names(cwd: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
+    """Return each listed machine file and the name it declares, "-" for one that does not parse."""
+    declared: list[tuple[pathlib.Path, str]] = []
+    for path in listed_files(cwd):
+        try:
+            declared.append((path, semantics.load_machine(path).machine))
+        except (schema.MachineError, OSError):
+            declared.append((path, "-"))
+    return declared
 
 
 def display_path(file: pathlib.Path, cwd: pathlib.Path) -> str:
@@ -90,7 +101,7 @@ def machine_file(arg: str, cwd: pathlib.Path) -> pathlib.Path:
     """
     if "/" in arg or "." in arg:
         return pathlib.Path(arg)
-    declared = [(p, bundle.summarize_machine_file(p).name) for p in listed_files(cwd)]
+    declared = declared_names(cwd)
     files = [p for p, name in declared if name == arg]
     if len(files) > 1:
         raise errors.OperatorError(
@@ -113,21 +124,26 @@ def machine_summaries(state_dir: pathlib.Path) -> list[machine_state.MachineSumm
     ]
 
 
-def machine_rows(cwd: pathlib.Path, state_dir: pathlib.Path) -> list[MachineRow]:
+def machine_rows(
+    cwd: pathlib.Path, state_dir: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+) -> list[MachineRow]:
     """List a repository's instances and authored machine files.
 
     Args:
         cwd: The repository containing the authored files.
         state_dir: The repository's state directory.
+        config_paths: The `--config FILE` layers a start would read.
 
     Returns:
         The instances newest first, then the remaining files.
     """
-    return join_machine_rows(cwd, machine_summaries(state_dir))
+    return join_machine_rows(cwd, machine_summaries(state_dir), config_paths)
 
 
 def join_machine_rows(
-    cwd: pathlib.Path, instances: list[machine_state.MachineSummary]
+    cwd: pathlib.Path,
+    instances: list[machine_state.MachineSummary],
+    config_paths: tuple[pathlib.Path, ...],
 ) -> list[MachineRow]:
     """List instances newest first, then the machine files no instance ran.
 
@@ -137,11 +153,12 @@ def join_machine_rows(
     Args:
         cwd: The repository the authored files are found under.
         instances: The repo's instance summaries, newest first.
+        config_paths: The `--config FILE` layers a start would read.
 
     Returns:
         The rows in listing order.
     """
-    files = [(p, bundle.summarize_machine_file(p)) for p in listed_files(cwd)]
+    files = [(p, bundle.summarize_machine_file(p, cwd, config_paths)) for p in listed_files(cwd)]
     rows: list[MachineRow] = []
     joined: set[pathlib.Path] = set()
     starts = {inst.name: inst.start_actions for inst in instances}

@@ -859,7 +859,7 @@ Any repository runs it by name: `agent6 machine run <name>`.
 
 - `agent6 machine install <source> [--force]` takes a `.asm.toml` with the `scripts/` beside it, a folder, or a git repository URL
     - a folder or a clone is read as a repository: the `.asm.toml` files in it and in its `machines/`
-    - install runs nothing from the machine: it copies each bundle without following a link, then checks that the copy parses, its types hold and its scripts exist; a link or a special file refuses
+    - install runs nothing from the machine: it copies each bundle without following a link, then checks that the copy parses, its types hold, its scripts exist and a start accepts its `[config]` tables; a link or a special file refuses
     - it prints what each machine can do (its states, budget, tool commands, the variables it asks for, the sandbox keys it sets), then `Installed`
     - a name installed already refuses without `--force`, and one refusal installs nothing
 - `agent6 machine update [name]` installs again from the recorded origin

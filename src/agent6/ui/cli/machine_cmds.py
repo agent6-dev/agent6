@@ -32,16 +32,19 @@ from agent6.viewmodel.machine import state as machine_state
 from agent6.viewmodel.machine import watch as machine_watch
 
 
-def _cmd_machine_list() -> int:
+def _cmd_machine_list(config_paths: tuple[pathlib.Path, ...]) -> int:
     """List the machines: every instance newest first, then the files no instance ran.
 
     The rows are `app.machine.listing.machine_rows`, the ones the TUI machines page shows.
+
+    Args:
+        config_paths: The `--config FILE` layers, which a file's verdict reads.
 
     Returns:
         The exit code, 0.
     """
     cwd = pathlib.Path.cwd()
-    machines = listing.machine_rows(cwd, paths.state_dir(cwd))
+    machines = listing.machine_rows(cwd, paths.state_dir(cwd), config_paths)
     if not machines:
         print('no machines yet. Draft one with `agent6 machine create "<task>"`.')
         return 0

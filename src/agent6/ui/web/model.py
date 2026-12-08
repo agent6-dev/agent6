@@ -365,7 +365,9 @@ def hub_payload(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()) 
     return {
         "sessions": _list_sessions(cwd),
         "machines": [_machine_row(inst) for inst in instances],
-        "machine_files": list_machine_files(machine_listing.join_machine_rows(cwd, instances)),
+        "machine_files": list_machine_files(
+            machine_listing.join_machine_rows(cwd, instances, config_paths)
+        ),
         "drafts": _list_drafts(cwd),
         "presets": layer_presets.available_preset_names(cwd, config_paths),
         "preset_default_label": choices.default_label(choices.default_preset(cwd, config_paths)),

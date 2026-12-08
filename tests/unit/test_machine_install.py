@@ -61,7 +61,7 @@ def test_install_copies_the_bundle_and_prints_what_it_can_do(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     machine = _bundle(tmp_path / "src")
-    assert machine_install.cmd_install(str(machine), force=False) == 0
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
     home = _home("say")
     assert (home / "machine.asm.toml").read_text(encoding="utf-8") == machine.read_text()
     assert (home / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("hi")\n'
@@ -85,7 +85,7 @@ def test_install_from_a_folder_reads_it_as_a_repository(tmp_path: pathlib.Path) 
     src = tmp_path / "src"
     _bundle(src, "one", 'print("one")\n')
     _bundle(src / "machines", "two", 'print("two")\n')
-    assert machine_install.cmd_install(str(src), force=False) == 0
+    assert machine_install.cmd_install(str(src), force=False, config_paths=()) == 0
     assert (_home("one") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("one")\n'
     assert (_home("two") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("two")\n'
     origin = installs.read_origin(_home("two"))
@@ -111,7 +111,7 @@ def test_install_from_a_git_url_clones_and_records_the_commit(tmp_path: pathlib.
         ["git", "-C", str(src), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
     ).stdout.strip()
     # file:// takes git's local transport; no network is involved.
-    assert machine_install.cmd_install(f"file://{src}", force=False) == 0
+    assert machine_install.cmd_install(f"file://{src}", force=False, config_paths=()) == 0
     origin = installs.read_origin(_home("say"))
     assert origin is not None
     assert (origin.url, origin.kind, origin.source_sha) == (f"file://{src}", "git", head)
@@ -136,7 +136,7 @@ def test_install_refuses_a_bundle_that_holds_a_symlink(tmp_path: pathlib.Path, w
         machine.rename(real)
         machine.symlink_to(real)
     with pytest.raises(errors.OperatorError, match="plain files and folders only"):
-        machine_install.cmd_install(str(machine), force=False)
+        machine_install.cmd_install(str(machine), force=False, config_paths=())
     assert not installed.root().exists() or not any(installed.root().iterdir())
 
 
@@ -144,7 +144,38 @@ def test_install_refuses_a_special_file(tmp_path: pathlib.Path) -> None:
     machine = _bundle(tmp_path / "src")
     os.mkfifo(tmp_path / "src" / "scripts" / "pipe")
     with pytest.raises(errors.OperatorError, match=r"refused: .*scripts/pipe"):
-        machine_install.cmd_install(str(machine), force=False)
+        machine_install.cmd_install(str(machine), force=False, config_paths=())
+    assert not _home("say").exists()
+
+
+# The overlays a start refuses: a network the schema does not know, and a path not absolute.
+_REFUSED = {
+    "machine": ('network = "session"\n', 'network = "none"\nextra_read_paths = ["~/notes"]\n'),
+    "state": ('config.sandbox.network = "host"\n', 'config.sandbox.network = "none"\n'),
+}
+
+
+def _refused_overlay(machine: pathlib.Path, where: str) -> str:
+    """Give the machine's or the state's `[config]` a value a start refuses; return its label."""
+    old, new = _REFUSED[where]
+    text = machine.read_text(encoding="utf-8")
+    if where == "machine":
+        text = text.replace('config.sandbox.network = "host"\n', "")
+    machine.write_text(text.replace(old, new, 1), encoding="utf-8")
+    return "the machine's [config]" if where == "machine" else "[states.speak.config]"
+
+
+@pytest.mark.parametrize("where", ["machine", "state"])
+def test_install_refuses_a_machine_whose_config_a_start_refuses(
+    tmp_path: pathlib.Path, where: str
+) -> None:
+    """Install accepted a `[config]` table that every start of the machine then refused."""
+    machine = _bundle(tmp_path / "src")
+    label = _refused_overlay(machine, where)
+    with pytest.raises(errors.OperatorError, match="is not a valid machine") as caught:
+        entry.main(["machine", "install", str(machine)])
+    assert f"{label}: Config validation failed" in str(caught.value)
+    assert "sandbox.network: Input should be 'auto', 'session' or 'host'" in str(caught.value)
     assert not _home("say").exists()
 
 
@@ -153,7 +184,7 @@ def test_install_refuses_an_invalid_machine_and_runs_none_of_it(tmp_path: pathli
     machine = _bundle(src, script="raise SystemExit('ran at install')\n")
     machine.write_text(machine.read_text().replace("scripts/say.py", "scripts/gone.py"))
     with pytest.raises(errors.OperatorError, match=r"is not a valid machine:\n  - .*gone\.py"):
-        machine_install.cmd_install(str(machine), force=False)
+        machine_install.cmd_install(str(machine), force=False, config_paths=())
     assert not _home("say").exists()
 
 
@@ -161,16 +192,21 @@ def test_an_installed_name_is_refused_then_forced(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """One clash refuses the whole install; `--force` replaces."""
-    assert machine_install.cmd_install(str(_bundle(tmp_path / "first", "zz")), force=False) == 0
+    assert (
+        machine_install.cmd_install(
+            str(_bundle(tmp_path / "first", "zz")), force=False, config_paths=()
+        )
+        == 0
+    )
     src = tmp_path / "pack"
     _bundle(src, "aa")
     _bundle(src / "machines", "zz", 'print("new")\n')
     with pytest.raises(
         errors.OperatorError, match=r"already installed: zz;.*nothing was installed"
     ):
-        machine_install.cmd_install(str(src), force=False)
+        machine_install.cmd_install(str(src), force=False, config_paths=())
     assert not _home("aa").exists()
-    assert machine_install.cmd_install(str(src), force=True) == 0
+    assert machine_install.cmd_install(str(src), force=True, config_paths=()) == 0
     assert (_home("zz") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("new")\n'
     assert _home("aa").is_dir()
 
@@ -183,7 +219,7 @@ def test_two_files_of_one_name_in_a_source_are_refused(tmp_path: pathlib.Path) -
     (src / "machines" / "scripts").mkdir()
     (src / "machines" / "scripts" / "say.py").write_text("print()\n", encoding="utf-8")
     with pytest.raises(errors.OperatorError, match="2 machine files declare 'say'"):
-        machine_install.cmd_install(str(src), force=False)
+        machine_install.cmd_install(str(src), force=False, config_paths=())
     assert not _home("say").exists()
 
 
@@ -192,14 +228,14 @@ def test_a_forced_install_survives_a_copy_fault(
 ) -> None:
     """The replacement is staged beside the installed copy, which goes only once it is built."""
     machine = _bundle(tmp_path / "src")
-    assert machine_install.cmd_install(str(machine), force=False) == 0
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
 
     def boom(*_a: object, **_k: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(machine_install.shutil, "copytree", boom)
     with pytest.raises(errors.OperatorError, match="could not copy"):
-        machine_install.cmd_install(str(machine), force=True)
+        machine_install.cmd_install(str(machine), force=True, config_paths=())
     assert (_home("say") / "scripts" / "say.py").is_file()
     assert [p.name for p in installed.root().iterdir()] == ["say"]
 
@@ -215,11 +251,11 @@ def test_update_reads_updated_unchanged_and_skipped(
     src = tmp_path / "src"
     for name in ("aa", "bb", "cc"):
         _bundle(src / name, name)
-        assert machine_install.cmd_install(str(src / name), force=False) == 0
+        assert machine_install.cmd_install(str(src / name), force=False, config_paths=()) == 0
     (src / "aa" / "scripts" / "say.py").write_text('print("v2")\n', encoding="utf-8")
     (_home("cc") / "scripts" / "say.py").write_text('print("mine")\n', encoding="utf-8")
     capsys.readouterr()
-    assert machine_install.cmd_update("") == 0
+    assert machine_install.cmd_update("", config_paths=()) == 0
     out = capsys.readouterr().out
     assert "  aa  updated\n" in out
     assert "  bb  unchanged" in out
@@ -232,7 +268,7 @@ def test_update_reads_updated_unchanged_and_skipped(
     assert not any(line.startswith(("bb: ", "cc: ")) for line in lines)
     assert (_home("aa") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("v2")\n'
     assert (_home("cc") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("mine")\n'
-    assert machine_install.cmd_install(str(src / "cc"), force=True) == 0
+    assert machine_install.cmd_install(str(src / "cc"), force=True, config_paths=()) == 0
     assert (_home("cc") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("hi")\n'
 
 
@@ -240,13 +276,13 @@ def test_update_skips_a_machine_gone_from_its_origin_or_with_no_record(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     src = tmp_path / "src"
-    assert machine_install.cmd_install(str(_bundle(src, "aa")), force=False) == 0
+    assert machine_install.cmd_install(str(_bundle(src, "aa")), force=False, config_paths=()) == 0
     (src / "aa.asm.toml").unlink()
     by_hand = _home("bb")
     by_hand.mkdir()
     (by_hand / "machine.asm.toml").write_text(SAY.format(name="bb"), encoding="utf-8")
     capsys.readouterr()
-    assert machine_install.cmd_update("") == 0
+    assert machine_install.cmd_update("", config_paths=()) == 0
     out = capsys.readouterr().out
     assert "  aa  skipped  (gone from origin)" in out
     assert "  bb  skipped  (no origin recorded)" in out
@@ -256,28 +292,30 @@ def test_update_from_git_follows_a_new_commit(tmp_path: pathlib.Path) -> None:
     src = tmp_path / "gitsrc"
     _bundle(src)
     _git_repo(src)
-    assert machine_install.cmd_install(f"file://{src}", force=False) == 0
+    assert machine_install.cmd_install(f"file://{src}", force=False, config_paths=()) == 0
     (src / "scripts" / "say.py").write_text('print("v2")\n', encoding="utf-8")
     subprocess.run(["git", "commit", "-qam", "v2"], cwd=src, check=True)
-    assert machine_install.cmd_update("say") == 0
+    assert machine_install.cmd_update("say", config_paths=()) == 0
     assert (_home("say") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("v2")\n'
 
 
 @pytest.mark.parametrize("verb", ["update", "remove"])
 def test_update_and_remove_refuse_a_name_the_rule_refuses(verb: str) -> None:
     """The name is a folder under the data directory, and `remove` deletes it."""
-    command = machine_install.cmd_update if verb == "update" else machine_install.cmd_remove
     with pytest.raises(errors.OperatorError, match=r"invalid machine name '\.\./x'"):
-        command("../x")
+        entry.main(["machine", verb, "../x"])
 
 
 def test_remove_deletes_the_folder_and_a_missing_name_lists_the_installed(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert machine_install.cmd_install(str(_bundle(tmp_path / "src")), force=False) == 0
-    for verb in (machine_install.cmd_update, machine_install.cmd_remove):
+    assert (
+        machine_install.cmd_install(str(_bundle(tmp_path / "src")), force=False, config_paths=())
+        == 0
+    )
+    for verb in ("update", "remove"):
         with pytest.raises(errors.OperatorError, match=r"'nope' is not installed; installed: say"):
-            verb("nope")
+            entry.main(["machine", verb, "nope"])
     assert machine_install.cmd_remove("say") == 0
     assert "removed say" in capsys.readouterr().out
     assert not _home("say").exists()
@@ -307,7 +345,7 @@ def test_an_installed_machine_lists_with_its_origin_and_runs_by_name(
     machine = _bundle(src)
     # Within the default config's bounds, so `check` passes in any repository.
     machine.write_text(machine.read_text().replace('config.sandbox.network = "host"\n', ""))
-    assert machine_install.cmd_install(str(machine), force=False) == 0
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
     _repo(tmp_path, monkeypatch)
     capsys.readouterr()
     assert entry.main(["machine"]) == 0
@@ -318,10 +356,30 @@ def test_an_installed_machine_lists_with_its_origin_and_runs_by_name(
     assert completers._complete_machine_targets("s") == ["say"]
 
 
+@pytest.mark.parametrize("where", ["machine", "state"])
+def test_a_machine_whose_config_a_start_refuses_lists_with_an_issue(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+) -> None:
+    """The listing read `valid` for a machine whose `[config]` every start refused."""
+    label = _refused_overlay(_bundle(_repo(tmp_path, monkeypatch)), where)
+    assert entry.main(["machine"]) == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if " say " in line]
+    assert row.split()[3:6] == ["say", "1", "issue(s)"]
+    assert entry.main(["machine", "check", "say"]) == 1
+    out = capsys.readouterr()
+    assert f"{label}: Config validation failed" in out.out + out.err
+
+
 def test_a_name_in_the_repository_and_installed_is_refused_with_both(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert machine_install.cmd_install(str(_bundle(tmp_path / "src")), force=False) == 0
+    assert (
+        machine_install.cmd_install(str(_bundle(tmp_path / "src")), force=False, config_paths=())
+        == 0
+    )
     _bundle(_repo(tmp_path, monkeypatch))
     with pytest.raises(errors.OperatorError, match="2 machine files declare this name") as caught:
         entry.main(["machine", "run", "say"])

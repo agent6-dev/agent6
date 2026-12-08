@@ -260,6 +260,67 @@ def config_widening(
     return problems
 
 
+def _load_overlay(
+    spec: schema.MachineSpec,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    state_overlay: dict[str, object] | None,
+    where: str,
+) -> layer_data.EffectiveConfig:
+    """Merge the machine's `[config]`, and a state's table if given, over the layers and validate.
+
+    Args:
+        spec: The machine.
+        cwd: The repository whose config layers apply.
+        config_paths: The `--config FILE` layers.
+        state_overlay: One state's `config` table, or None for the machine's alone.
+        where: The table's label, which starts the message of a refusal.
+
+    Returns:
+        The effective config.
+
+    Raises:
+        ConfigError: A layer or an overlay is invalid.
+    """
+    try:
+        return layer.load_effective_with_overlay(
+            cwd, spec.config, explicit_paths=config_paths, state_overlay=state_overlay
+        )
+    except validation.ConfigError as exc:
+        raise validation.ConfigError(f"{where}: {exc}") from exc
+
+
+def overlay_error(
+    spec: schema.MachineSpec, cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+) -> str | None:
+    """Return why a start refuses the machine's or a state's `[config]`, or None.
+
+    The tables are loaded as `resolve_configs` loads them, in its order, so the reason is the
+    one a start gives. The bounds a start also checks, the operator's ceiling among them,
+    are left to `resolve_configs`.
+
+    Args:
+        spec: The machine.
+        cwd: The repository whose config layers apply.
+        config_paths: The `--config FILE` layers.
+
+    Returns:
+        The first refusal, or None.
+    """
+    tables: list[tuple[dict[str, object] | None, str]] = [(None, "the machine's [config]")]
+    tables.extend(
+        (dict(state.config), f"[states.{name}.config]")
+        for name, state in spec.states.items()
+        if isinstance(state, (schema.AgentState, schema.ToolState)) and state.config
+    )
+    for table, where in tables:
+        try:
+            _load_overlay(spec, cwd, config_paths, table, where)
+        except validation.ConfigError as exc:
+            return str(exc)
+    return None
+
+
 def resolve_configs(
     spec: schema.MachineSpec,
     cwd: pathlib.Path,
@@ -306,12 +367,7 @@ def resolve_configs(
     def one(
         state_overlay: dict[str, object] | None, where: str
     ) -> tuple[StateConfig, dict[str, str]]:
-        try:
-            eff = layer.load_effective_with_overlay(
-                cwd, spec.config, explicit_paths=config_paths, state_overlay=state_overlay
-            )
-        except validation.ConfigError as exc:
-            raise validation.ConfigError(f"{where}: {exc}") from exc
+        eff = _load_overlay(spec, cwd, config_paths, state_overlay, where)
         cfg = with_flags(eff.config)
         isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
         resolved = StateConfig(cfg, isolation, eff)
