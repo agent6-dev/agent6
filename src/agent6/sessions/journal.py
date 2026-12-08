@@ -77,6 +77,10 @@ class ApprovalAnswer(Event):
         description='Whether the answer covers the scope\'s later calls ("allow all", "deny all").',
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
+    call_id: int | None = pydantic.Field(
+        default=None,
+        description="The tool call the answer gates; null for a verify the harness runs.",
+    )
 
 
 class ApprovalPrompt(Event):

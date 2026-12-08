@@ -139,6 +139,7 @@ Shared fields: `id`, `source`.
 
 - `approved` (`bool`): Whether the request was approved.
 - `standing` (`bool, optional`): Whether the answer covers the scope's later calls ("allow all", "deny all").
+- `call_id` (`int, optional`): The tool call the answer gates; null for a verify the harness runs.
 
 ### approval.prompt
 

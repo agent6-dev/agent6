@@ -299,7 +299,11 @@ class OperatorPrompts:
             and self._session_dir is not None
             and ipc.session_allow_set(self._session_dir, scope)
         ):
-            self._journal(journal.ApprovalAnswer(id=request.id, approved=True, source="session"))
+            self._journal(
+                journal.ApprovalAnswer(
+                    id=request.id, approved=True, source="session", call_id=call_id
+                )
+            )
             return True
         started = time.monotonic()
         with waits.during(), self.one_at_a_time:
@@ -325,6 +329,7 @@ class OperatorPrompts:
                     approved=verdict.approved,
                     standing=verdict.standing,
                     source=answer.source,
+                    call_id=call_id,
                 )
             )
         return verdict.approved

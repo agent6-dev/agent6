@@ -224,6 +224,18 @@ def test_the_answer_row_says_whether_the_choice_stands(
     assert marked is standing
 
 
+@pytest.mark.parametrize("granted", [False, True])
+def test_the_answer_row_names_the_call_it_gates(tmp_path: pathlib.Path, granted: bool) -> None:
+    """A call a standing "allow all" answered left a row naming no tool call."""
+    session_dir = tmp_path / "run"
+    prompts = _prompts(session_dir, _sink(session_dir), approver=_deny)
+    if granted:
+        ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
+    prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE, call_id=7)
+    (row,) = _of(session_dir, "approval.answer")
+    assert (row["source"], row["call_id"]) == ("session" if granted else "stdin", 7)
+
+
 def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
     tmp_path: pathlib.Path,
 ) -> None:
