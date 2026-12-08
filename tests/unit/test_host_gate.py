@@ -464,3 +464,23 @@ def test_deny_unlisted_on_the_run_covers_a_childs_command(tmp_path: pathlib.Path
     assert len(operator.asked) == 1
     assert ipc.standing_answer(second, "host.c.test") == "deny-unlisted"
     assert not _door(second).allowed("b.test")
+
+
+def test_deny_unlisted_on_the_run_closes_a_host_its_child_was_allowed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child kept its own "allow host" after the run's operator denied unlisted hosts."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    parent_dir = tmp_path / "parent"
+    parent_dir.mkdir()
+    operator = _Operator("session", "deny-unlisted")
+    run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir)
+    child, child_gate = _child(tmp_path, "child", relay.ChildWatch(run_gate, parent_dir))
+    ipc.share_standing_answers(child, parent_dir)
+    assert _command_ask("pypi.org", child, child_gate).allowed
+    assert _door(child).allowed("pypi.org")
+    denied = host_gate.Verdict(allowed=False, refusal=_UNLISTED_DENIED)
+    assert _command_ask("files.pythonhosted.org", parent_dir, run_gate) == denied
+    assert not _door(child).allowed("pypi.org")
+    assert _command_ask("pypi.org", child, child_gate) == denied
+    assert len(operator.asked) == 2

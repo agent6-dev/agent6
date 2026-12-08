@@ -491,6 +491,43 @@ def is_host_scope(scope: str | None) -> bool:
     return scope is not None and scope.startswith(HOST_SCOPE_PREFIX)
 
 
+# The session dirs of this process whose standing answers another dir holds: a child's, its run's.
+_shared_standing: dict[pathlib.Path, pathlib.Path] = {}
+
+
+def share_standing_answers(session_dir: pathlib.Path, run_dir: pathlib.Path) -> None:
+    """Hold a session's standing answers in its run's dir, for the life of this process.
+
+    A child calls it once at its start, before its gate, door and tools are built. Nothing is
+    written: the same session started on its own, in another process, holds its own answers.
+
+    Args:
+        session_dir: The child's session dir.
+        run_dir: The dir that holds its run's standing answers.
+    """
+    _shared_standing[session_dir.resolve()] = run_dir
+
+
+def standing_dir(session_dir: pathlib.Path) -> pathlib.Path:
+    """Return the session dir whose markers hold this session's standing answers.
+
+    A run and the sessions dispatched under it share one set, in the run's dir. A session
+    that shares none, or whose run's dir is gone, holds its own.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The run's dir this process shares the session's answers with, else `session_dir`.
+    """
+    if not _shared_standing:
+        return session_dir
+    run_dir = _shared_standing.get(session_dir.resolve())
+    if run_dir is None or not run_dir.is_dir():
+        return session_dir
+    return run_dir
+
+
 def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Path:
     """Return one scope's marker path; the writers create the dir, a probe never does.
 
@@ -500,13 +537,16 @@ def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Pa
         scope: The approval scope.
 
     Returns:
-        The contained path.
+        The contained path, in the dir that holds the session's standing answers.
 
     Raises:
         ValueError: The scope is not a plain file suffix.
     """
     return _contained(
-        approvals_path(session_dir), f"{stem}.{scope}", untrusted=scope, what="approval scope"
+        approvals_path(standing_dir(session_dir)),
+        f"{stem}.{scope}",
+        untrusted=scope,
+        what="approval scope",
     )
 
 
@@ -727,10 +767,12 @@ def clear_away_mode(session_dir: pathlib.Path) -> None:
 def clear_session_grants(session_dir: pathlib.Path) -> None:
     """Drop every per-scope allow marker; they expire with the away mode. `--auto-approve` stays.
 
+    A run and its children share the markers, so the clear drops the allows of both.
+
     Args:
         session_dir: The session directory.
     """
-    approvals = approvals_path(session_dir)
+    approvals = approvals_path(standing_dir(session_dir))
     if approvals.is_dir():
         for marker in approvals.glob(f"{SESSION_ALLOW_FILE}.*"):
             with contextlib.suppress(FileNotFoundError):

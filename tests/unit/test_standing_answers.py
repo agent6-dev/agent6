@@ -13,12 +13,14 @@ from typing import Any
 
 import pytest
 
+from agent6 import portable
 from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sessions import ipc, journal
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
+from tests.unit import test_host_gate
 from tests.unit.test_mcp_client import _fake_server_argv
 
 _DENY_ALL_TEXT = 'not approved: the operator answered "deny all" for commands this session'
@@ -388,3 +390,102 @@ def test_a_plain_no_to_an_mcp_call_names_the_setting(tmp_path: pathlib.Path) -> 
     assert str(denied.value) == (
         "mcp__fake__echo not approved (set [mcp.servers.fake].approve = 'allow' to stop asking)"
     )
+
+
+@pytest.mark.parametrize(
+    ("scope", "tool", "commands"),
+    [(ipc.COMMAND_SCOPE, "run_command", "deny"), ("mcp.fake", "mcp__fake__echo", "ask")],
+)
+def test_deny_all_on_the_run_withdraws_a_tool_its_child_was_allowed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str, tool: str, commands: str
+) -> None:
+    """A child kept its own "allow all" after a terminal start cleared the run's and it denied."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    run = tmp_path / "run"
+    run.mkdir()
+    operator = test_host_gate._Operator("session", "session-deny")
+    run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=run)
+    child, child_gate = test_host_gate._child(tmp_path, "child", relay.ChildWatch(run_gate, run))
+    ipc.share_standing_answers(child, run)
+    d, mgr = _mcp_dispatcher(child, child_gate)
+    try:
+        assert child_gate.approve(f"Allow {tool}", scope=scope).approved
+        ipc.clear_session_grants(run)
+        assert not run_gate.approve(f"Allow {tool}", scope=scope).approved
+        assert ipc.standing_answer(child, scope) == "session-deny"
+        assert tool not in d.available_tool_names()
+    finally:
+        mgr.close()
+    assert ipc.effective_run_commands("ask", child) == commands
+    assert len(operator.asked) == 2
+
+
+def test_a_grandchild_reads_a_deny_recorded_on_the_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A grandchild's tools read its own markers, which a deny on the run never reached."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    run = tmp_path / "run"
+    run.mkdir()
+    operator = test_host_gate._Operator("session-deny")
+    run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=run)
+    child, child_gate = test_host_gate._child(tmp_path, "child", relay.ChildWatch(run_gate, run))
+    grandchild, grandchild_gate = test_host_gate._child(
+        tmp_path, "grandchild", relay.ChildWatch(child_gate, child)
+    )
+    ipc.share_standing_answers(child, run)
+    ipc.share_standing_answers(grandchild, ipc.standing_dir(child))
+    assert ipc.standing_dir(grandchild) == run
+    assert not run_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
+    assert ipc.effective_run_commands("ask", grandchild) == "deny"
+    assert not grandchild_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
+    assert len(operator.asked) == 1
+
+
+def test_a_runs_terminal_start_clears_the_allows_its_child_holds(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child kept its own "allow all" past the run's terminal start, which drops the run's."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    run = tmp_path / "run"
+    run.mkdir()
+    operator = test_host_gate._Operator("session", "no")
+    run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=run)
+    child, child_gate = test_host_gate._child(tmp_path, "child", relay.ChildWatch(run_gate, run))
+    ipc.share_standing_answers(child, run)
+    assert child_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    frontend.settle_away_mode(run, config_model.Config(), can_ask=True)
+    assert not child_gate.approve("Allow run_command: pip", scope=ipc.COMMAND_SCOPE).approved
+    assert [request.prompt for request in operator.asked] == [
+        "[child child] Allow run_command: ls",
+        "[child child] Allow run_command: pip",
+    ]
+
+
+def test_a_shared_dir_that_is_gone_reads_as_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write shared with a run's dir that is gone recreated that dir outside the session."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    child, gone = tmp_path / "child", tmp_path / "gone"
+    ipc.share_standing_answers(child, gone)
+    assert ipc.standing_dir(child) == child
+    ipc.set_session_allow(child, ipc.COMMAND_SCOPE)
+    assert ipc.standing_answer(child, ipc.COMMAND_SCOPE) == "session"
+    assert [p.name for p in ipc.approvals_path(child).iterdir()] == ["session.allow.command"]
+    assert not gone.exists()
+
+
+@pytest.mark.parametrize(("shared", "looked_up"), [("link", "child"), ("child", "link")])
+def test_two_spellings_of_a_child_dir_share_one_store(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, shared: str, looked_up: str
+) -> None:
+    """A share under one spelling of a child's dir missed a lookup under the other."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    run, child = tmp_path / "run", tmp_path / "child"
+    run.mkdir()
+    child.mkdir()
+    (tmp_path / "link").symlink_to(child)
+    ipc.share_standing_answers(tmp_path / shared, run)
+    assert ipc.standing_dir(tmp_path / looked_up) == run
