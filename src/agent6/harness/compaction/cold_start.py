@@ -35,11 +35,13 @@ class Trigger:
         Returns:
             The journal row with its operator-facing line.
         """
-        cause = (
-            f"route changed from {self.previous_route} to {self.route}"
-            if self.reason == "route_changed"
-            else f"{self.gap_s:.1f}s since the last worker request (limit {self.idle_compact_s:g}s)"
-        )
+        if self.reason == "route_changed":
+            cause = f"route changed from {self.previous_route} to {self.route}"
+        else:
+            assert self.gap_s is not None  # `detect` fires "idle" only on a measured gap
+            cause = (
+                f"{self.gap_s:.1f}s since the last worker request (limit {self.idle_compact_s:g}s)"
+            )
         detail = {
             "resend": "resend history",
             "drop": "drop eligible old results",
