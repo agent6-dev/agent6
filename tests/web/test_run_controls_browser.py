@@ -22,6 +22,29 @@ port = test_web_browser.port
 OpenPage = Callable[[int], tuple["Page", list[str]]]
 
 
+def test_stop_after_turn_writes_no_request_until_confirmed(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Cancel leaves the worker alone; Stop requests the boundary, not an abort."""
+    from playwright import sync_api
+
+    session = session_logs.write_run(tmp_path, "live", [], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/live")
+    stop = page.get_by_role("button", name="Stop after turn")
+    stop.click()
+    question = page.get_by_role("alertdialog", name="Stop after this turn?")
+    cancel = question.get_by_role("button", name="Cancel")
+    sync_api.expect(cancel).to_be_focused()
+    cancel.click()
+    assert not ipc.stop_request_pending(session)
+    stop.click()
+    question.get_by_role("button", name="Stop", exact=True).click()
+    sync_api.expect(page.locator("#toasts")).to_contain_text("stops after its current turn")
+    assert ipc.stop_request_pending(session) and not ipc.stop_request_is_now(session)
+    assert not errors
+
+
 def test_new_work_offers_only_the_selected_modes_commands(open_page: OpenPage, port: int) -> None:
     from playwright import sync_api
 

@@ -211,11 +211,14 @@ function sessionsCard() {
   const action = (label, run) => { const b = el('button', 'mini quiet danger', label); runOnce(b, run); toolbar.appendChild(b); };
   // Squash merges leave the source commits unreachable; plain prune keeps them.
   const prune = async (deleteSquashed) => {
-    if (deleteSquashed && !await confirmDialog('Force-delete branches and chain refs recorded as squash-merged?', 'Their commits stay in the base; each deletion prints an undelete command.', 'Force-delete', true)) return;
+    const confirmed = deleteSquashed
+      ? await confirmDialog('Force-delete branches and chain refs recorded as squash-merged?', 'Their commits stay in the base; each deletion prints an undelete command.', 'Force-delete', true)
+      : await confirmDialog(...pruneMergedConfirm, true);
+    if (!confirmed) return;
     try { const d = await postJSON('/api/sessions/prune', { delete_squashed: deleteSquashed }); toast(d.message || 'pruned', 'hold'); route(); }
     catch (e) { toast(e.message, true); }
   };
-  action('Prune merged runs', () => prune(false));
+  action('Prune merged runs…', () => prune(false));
   action('Prune merged runs, squash-merged too…', () => prune(true));
   action('Clear saved asks…', async () => {
     if (!await confirmDialog('Delete every saved ask?', 'Runs `agent6 sessions remove --asks`: removes every saved `agent6 ask` transcript for this directory. Asks run elsewhere are untouched.', 'Delete', true)) return;

@@ -62,6 +62,11 @@ def client_script(name: str) -> str:
         The script as served in the page.
     """
     source = _ASSETS.joinpath(name).read_text(encoding="utf-8")
+    if name == "client_dialogs.js":
+        return (
+            f"const pruneMergedConfirm = {json.dumps(keymap.PRUNE_MERGED_CONFIRM)};\n"
+            f"const stopTurnConfirm = {json.dumps(keymap.STOP_TURN_CONFIRM)};\n" + source
+        )
     if name == "client_suggestions.js":
         commands = {
             mode: [

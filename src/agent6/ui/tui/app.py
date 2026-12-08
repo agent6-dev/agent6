@@ -40,7 +40,7 @@ from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, journal, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui import directive_actions, spawn
+from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing, merges, tail, transcript, transcript_items
@@ -667,13 +667,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if yes:
                 self._stop_session(after_turn=True)
 
+        title, body, action = keymap.STOP_TURN_CONFIRM
         self.push_screen(
-            modals.ConfirmModal(
-                "Stop after this turn?",
-                "The current turn finishes (its tool results and auto-commit land), "
-                "then the run stops. A run `agent6 resume` accepts stays resumable.",
-                confirm_label="Stop",
-            ),
+            modals.ConfirmModal(title, body, confirm_label=action),
             _confirmed,
         )
 

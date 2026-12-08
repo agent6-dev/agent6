@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "b10cdac5040ab9eeb887f7d1544e2bc007fb18d68a2fb3b39a9586701cbb8cde"
+PAGE_SHA256 = "6831e425903243dc9e65cad00c0da05347de5155d37c3af062f429f65487bd9d"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -541,7 +541,7 @@ def test_the_hub_shows_its_maintenance_actions_in_one_toolbar() -> None:
         "el('div', 'toolbar')" in page.CLIENT_JS and "el('details', 'more')" not in page.CLIENT_JS
     )
     for label in (
-        "Prune merged runs",
+        "Prune merged runs…",
         "Prune merged runs, squash-merged too…",
         "Clear saved asks…",
     ):

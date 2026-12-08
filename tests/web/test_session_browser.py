@@ -274,7 +274,7 @@ def test_an_ended_runs_bar_offers_only_what_it_can_do_and_ends_in_delete(
     live: bool,
     width: int,
 ) -> None:
-    """An ended run's bar has no Stop now, Stop after turn or Compact context; Delete ends the bar.
+    """An ended run hides Stop now…, Stop after turn… and Compact context; Delete comes last.
 
     The three sat disabled on every ended run, and Delete stood between Merge and the free space.
     """
@@ -291,7 +291,7 @@ def test_an_ended_runs_bar_offers_only_what_it_can_do_and_ends_in_delete(
     delete = bar.get_by_role("button", name="Delete…", exact=True)
     live_controls = [
         bar.get_by_role("button", name=name, include_hidden=True)
-        for name in ("Stop now", "Stop after turn", "Compact context")
+        for name in ("Stop now…", "Stop after turn…", "Compact context")
     ]
     if live:
         expect(delete).to_be_disabled()

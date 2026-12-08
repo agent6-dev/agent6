@@ -25,7 +25,7 @@ def test_maintenance_folds_only_on_narrow_screens(
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"http://127.0.0.1:{port}/#/")
-    prune = page.get_by_role("button", name="Prune merged runs", exact=True)
+    prune = page.get_by_role("button", name="Prune merged runs…", exact=True)
     if width == 390:
         expect(prune).to_be_hidden()
         page.locator(".maintenance summary").click()

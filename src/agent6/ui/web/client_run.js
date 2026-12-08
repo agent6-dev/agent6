@@ -59,8 +59,9 @@ async function renderRun(id, opts, gen) {
     const stopBtn = el('button', 'danger');
     stopBtn.append(icon('stop'), '\u00a0Stop now…'); // the mark keeps to its word
     stopBtn.onclick = () => stopRun('/api/session/' + encodeURIComponent(id), 'this session');
-    const turnBtn = el('button', null, 'Stop after turn');
+    const turnBtn = el('button', null, 'Stop after turn…');
     turnBtn.onclick = async () => {
+      if (!await confirmDialog(...stopTurnConfirm, true)) return;
       try { const d = await postJSON('/api/session/' + encodeURIComponent(id) + '/stop', { after_turn: true }); toast(d.message || 'stopping after the current turn'); }
       catch (e) { toast(e.message, true); }
     };

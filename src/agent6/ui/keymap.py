@@ -123,6 +123,22 @@ def composer_help(name: str, help_text: str, *, web: bool) -> str:
 
 FINDINGS = "Findings"
 ANSWER_QUESTION = "Answer a question…"
+PRUNE_MERGED_CONFIRM = (
+    "Prune merged runs?",
+    "Runs `agent6 sessions prune`: deletes run branches git can remove as merged"
+    " (reachable from the checked-out branch), merged runs' chain refs, the"
+    " worktrees of merged forks and group clone dirs whose children are all here."
+    " A run whose base branch already holds its work is recorded as merged first."
+    " Squash-merged branches and ones merged elsewhere are kept and named;"
+    " unmerged ones are never touched.",
+    "Prune",
+)
+STOP_TURN_CONFIRM = (
+    "Stop after this turn?",
+    "The current turn finishes (its tool results and auto-commit land), "
+    "then the run stops. A run `agent6 resume` accepts stays resumable.",
+    "Stop",
+)
 REVIEW_TEXT = {
     "back": "Back",
     "fix": "Fix",

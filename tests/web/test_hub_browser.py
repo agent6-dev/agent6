@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import paths
 from tests import review_helpers
-from tests.unit import test_sessions_show_group
+from tests.unit import test_git_history, test_sessions_show_group
 from tests.web import test_web_actions, test_web_browser
 
 if TYPE_CHECKING:
@@ -427,6 +427,33 @@ def test_a_merge_conflict_offers_the_resume_that_resolves_it(
     assert [e for e in errors if "422" not in e] == []
 
 
+def test_prune_keeps_the_merged_branch_until_confirmed(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """Cancel keeps the branch; only Prune deletes it."""
+    from playwright.sync_api import expect
+
+    branch = "agent6/merged"
+    test_git_history._git(tmp_path, "init", "-q", "-b", "main")
+    test_git_history._git(tmp_path, "commit", "--allow-empty", "-qm", "Start")
+    test_git_history._git(tmp_path, "branch", branch)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    prune = page.get_by_role("button", name=re.compile(r"^Prune merged runs…?$"))
+    prune.click()
+    question = page.get_by_role("alertdialog", name="Prune merged runs?")
+    cancel = question.get_by_role("button", name="Cancel")
+    expect(cancel).to_be_focused()
+    cancel.click()
+    assert test_git_history._git(tmp_path, "branch", "--list", branch) == branch
+    prune.click()
+    with page.expect_response(lambda r: r.url.endswith("/api/sessions/prune")) as pruned:
+        question.get_by_role("button", name="Prune", exact=True).click()
+    assert pruned.value.ok, pruned.value.text()
+    assert not test_git_history._git(tmp_path, "branch", "--list", branch)
+    assert not errors
+
+
 def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
@@ -450,17 +477,16 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.get_by_role("button", name="Merge…", exact=True)).to_be_visible()
     page.evaluate("clearInterval(hubTimer)")  # only the action may repaint the page
-    for name in ("Prune merged runs", "Merge…"):
+    for name, action in (("Prune merged runs…", "Prune"), ("Merge…", "Merge")):
         button = page.get_by_role("button", name=name, exact=True)
         pressed = button.element_handle()
         button.focus()
         page.keyboard.press("Enter")
-        if name == "Merge…":
-            question = page.get_by_role("alertdialog", name="Merge run run-A?")
-            expect(question.get_by_role("button", name="Cancel")).to_be_focused()
-            page.keyboard.press("Shift+Tab")
-            expect(question.get_by_role("button", name="Merge")).to_be_focused()
-            page.keyboard.press("Enter")
+        question = page.get_by_role("alertdialog")
+        expect(question.get_by_role("button", name="Cancel")).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(question.get_by_role("button", name=action, exact=True)).to_be_focused()
+        page.keyboard.press("Enter")
         page.wait_for_function("b => !b.isConnected", arg=pressed)  # the page repainted
         expect(button).to_be_focused()
     assert not errors
@@ -485,7 +511,8 @@ def test_a_repeated_start_or_prune_sends_one_request(
     task.fill("probe")
     task.press("Enter")
     task.press("Enter")
-    page.get_by_role("button", name="Prune merged runs", exact=True).dblclick()
+    page.get_by_role("button", name="Prune merged runs…", exact=True).dblclick()
+    page.get_by_role("alertdialog").get_by_role("button", name="Prune").click()
     page.wait_for_timeout(500)
     assert [r.request.url.rsplit("/", 1)[1] for r in held] == ["new", "prune"]
     for route in held:
