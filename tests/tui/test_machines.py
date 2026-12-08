@@ -1282,6 +1282,48 @@ def test_watch_screen_stop_on_a_parked_machine_says_why(
     asyncio.run(scenario())
 
 
+def test_watch_screen_asks_before_it_stops_a_machine(tmp_path: pathlib.Path) -> None:
+    """`x` alone never stops a live machine; Enter in its dialog keeps it running."""
+    import os
+
+    from agent6.machine import journal as machine_journal
+    from agent6.machine import semantics
+
+    spec = semantics.load_machine(_write(tmp_path / "tiny.asm.toml", TINY))
+    instance = tmp_path / "machines" / "tiny"
+    instance.mkdir(parents=True)
+    (instance / "machine.asm.toml").write_text(TINY, encoding="utf-8")
+    machine_journal.MachineJournal(instance).begin(machine="tiny", version=1)
+    process.write_worker_pid(instance, os.getpid())
+
+    class _WatchHost(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    async def scenario() -> None:
+        app = _WatchHost()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("x")
+            confirm = await waits.mounted(pilot, modals.ConfirmModal)
+            said = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
+            assert said == (
+                "Stop tiny?\n\nIt parks at its next transition,"
+                " and `agent6 machine run tiny` resumes it."
+            )
+            assert confirm.focused is confirm.query_one("#no")
+            await pilot.press("enter")
+            await waits.mounted(pilot, machmod.MachineWatchScreen)
+            assert not (instance / "stop").exists()
+            await pilot.press("x")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
+            await pilot.pause()
+            assert (instance / "stop").exists()
+
+    asyncio.run(scenario())
+
+
 def test_machine_run_confirm_backs_out_on_q(tmp_path: pathlib.Path, monkeypatch: object) -> None:
     """The footer under the confirm reads "Esc/q Back": q backs out like Esc."""
     _write(tmp_path / "m.asm.toml")

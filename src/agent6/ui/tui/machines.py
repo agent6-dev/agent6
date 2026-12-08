@@ -303,16 +303,32 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         return cb
 
     def action_stop(self) -> None:
-        """Ask the machine to park at its next transition; the instance stays resumable."""
-        ok, answer = machine_state.verb_answer(self._root, self._root.name, "stop")
-        if not ok:
-            self.app.notify(answer, severity="warning", timeout=6.0)
+        """Confirm, then ask the machine to park at its next transition; it stays resumable."""
+        if not self._stop_allowed():
             return
-        if answer:
-            self.app.notify(answer, timeout=6.0)
+        name = self._root.name
+        self.app.push_screen(
+            modals.ConfirmModal(
+                f"Stop {name}?",
+                f"It parks at its next transition, and `agent6 machine run {name}` resumes it.",
+                confirm_label="Stop",
+            ),
+            self._on_stop_confirm,
+        )
+
+    def _on_stop_confirm(self, confirmed: bool | None) -> None:
+        """Write the stop request, re-reading the gate since the worker can end meanwhile."""
+        if not confirmed or not self._stop_allowed():
             return
         machine_journal.write_stop_request(self._root)
         self.app.notify("stop requested; the machine parks at its next boundary", timeout=4.0)
+
+    def _stop_allowed(self) -> bool:
+        """Return whether a stop reaches a live worker; say why when it does not."""
+        ok, answer = machine_state.verb_answer(self._root, self._root.name, "stop")
+        if answer:
+            self.app.notify(answer, severity="information" if ok else "warning", timeout=6.0)
+        return ok and not answer
 
     def action_answer_question(self) -> None:
         """Open the current agent state's oldest pending question whose dialog is closed."""
