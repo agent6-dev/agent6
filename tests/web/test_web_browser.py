@@ -427,7 +427,7 @@ def test_removal_controls_reach_the_cli(
     page, errors = open_page(git_port)
     route = "#/" if asks else f"#/session/{session_id}"
     page.goto(f"http://127.0.0.1:{git_port}/{route}")
-    button = page.get_by_role("button", name="Clear saved asks" if asks else "Delete", exact=True)
+    button = page.get_by_role("button", name="Clear saved asks…" if asks else "Delete…", exact=True)
     expect(button).to_be_enabled()
     button.click()
     endpoint = "/api/sessions/rm_asks" if asks else f"/api/session/{session_id}/rm"
@@ -793,7 +793,7 @@ def test_the_git_toolbar_fetches_a_pull_request_and_offers_it_for_review(
     branch = page.locator(".git-branch select").first
     expect(branch).to_have_value("up/pr/3")
     expect(page.get_by_role("button", name="Switch", exact=True)).to_be_disabled()
-    page.get_by_role("button", name="Review", exact=True).click()
+    page.get_by_role("button", name="Review…", exact=True).click()
     expect(page.locator(".dock textarea")).to_have_value("/review up/pr/3")
     assert errors == [], errors
 
@@ -1344,7 +1344,7 @@ def test_the_switchers_merge_reports_a_failure_on_the_page(
     page.wait_for_selector(".cfg")
     page.keyboard.press("Control+K")
     switcher = page.get_by_role("dialog", name="Switch session")
-    switcher.get_by_role("button", name="Merge", exact=True).click()
+    switcher.get_by_role("button", name="Merge…", exact=True).click()
     toast = page.locator(".toast", has_text="merge preview failed")
     expect(toast).to_be_visible()
     expect(switcher).to_have_count(0)

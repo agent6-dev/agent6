@@ -957,7 +957,7 @@ def test_a_switcher_rows_buttons_sit_in_a_grid_not_a_list_box(
     rows = dialog.get_by_role("grid").get_by_role("row")
     expect(rows).to_have_count(2)
     buttons = rows.nth(1).get_by_role("gridcell").nth(1).locator("button:not(.copy-button)")
-    expect(buttons).to_have_text(["Review", "Merge"])  # the Sessions row's words
+    expect(buttons).to_have_text(["Review…", "Merge…"])  # the Sessions row's words
     expect(dialog.get_by_role("listbox")).to_have_count(0)
     page.keyboard.type(">")
     expect(page.get_by_role("dialog", name="Commands").get_by_role("listbox")).to_be_visible()
@@ -1260,7 +1260,7 @@ def test_a_dialog_keeps_its_close_button_in_view_while_it_scrolls(
 @pytest.mark.parametrize(
     ("hash_", "files", "asker", "title", "action", "opens_on", "post"),
     [
-        ("#/", [], "Clear saved asks", "Delete every saved ask?", "Delete", "Cancel", "rm_asks"),
+        ("#/", [], "Clear saved asks…", "Delete every saved ask?", "Delete", "Cancel", "rm_asks"),
         ("#/machines", ["code-fixer"], "Run code-fixer", "Run code-fixer?", "Run", "Cancel", "run"),
         (
             "#/machines",

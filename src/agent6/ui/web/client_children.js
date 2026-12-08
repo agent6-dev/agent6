@@ -39,7 +39,7 @@ function childRow(sid, card, readOnly) {
   const entry = el('textarea', 'field');
   entry.rows = 2;
   const send = el('button', 'primary', 'Send');
-  const stop = el('button', 'danger', 'Stop');
+  const stop = el('button', 'danger', 'Stop…');
   stop.onclick = () => stopRun(base, sid);
   const buttons = el('div', 'row wrap');
   buttons.append(send, stop);

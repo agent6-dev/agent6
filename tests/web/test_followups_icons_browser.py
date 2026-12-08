@@ -30,7 +30,7 @@ def test_control_icons_use_labelled_svg_not_font_glyphs(
     page, errors = open_page(git_port)
     page.set_viewport_size({"width": width, "height": 900})
     for route, name in [
-        ("/session/icons-AAA111", "Stop now"),
+        ("/session/icons-AAA111", "Stop now…"),
         ("/git", "refresh"),
         ("/git/compare/HEAD~1..HEAD", "swap base and head"),
     ]:
@@ -42,5 +42,5 @@ def test_control_icons_use_labelled_svg_not_font_glyphs(
             expect(page.locator(".gc-row").first).to_be_visible()
         elif route.startswith("/git/compare/"):
             expect(page.locator(".gf-open").first).to_be_visible()
-        captures.save(page, "icons-" + name.replace(" ", "-"))
+        captures.save(page, "icons-" + name.removesuffix("…").replace(" ", "-"))
     assert not errors

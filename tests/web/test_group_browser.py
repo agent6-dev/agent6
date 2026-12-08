@@ -215,7 +215,7 @@ def test_merge_returns_only_when_the_child_advances(
     page, errors = open_page(parent_port)
     page.goto(f"http://127.0.0.1:{parent_port}/#/session/{first.session_id}")
     expect(page.locator(".card-head")).to_contain_text("merged into co's chain")
-    button = page.get_by_role("button", name="Merge", exact=True)
+    button = page.get_by_role("button", name="Merge…", exact=True)
     expect(button).to_be_hidden()
     git(repo, "commit", "--allow-empty", "-qm", "Extend answer")
     git(repo, "update-ref", ref, "HEAD")

@@ -30,7 +30,7 @@ def test_config_keeps_its_filter_and_names_its_preset(
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"http://127.0.0.1:{port}/#/config")
-    expect(page.get_by_role("button", name="Preset: none", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Preset: none…", exact=True)).to_be_visible()
     page.locator(".cfg-section").last.scroll_into_view_if_needed()
     expect(page.locator(".cfg-bar input.filter")).to_be_in_viewport()
     captures.save(page, "config-sticky")
@@ -108,7 +108,7 @@ def test_cancelling_removal_returns_to_the_editor_draft(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/config")
     for key, action in [
-        ("providers.local.base_url", "Remove provider"),
+        ("providers.local.base_url", "Remove provider…"),
         ("review.reviewers", "Remove reviewer 1: tests"),
     ]:
         page.get_by_role("button", name=f"edit {key}", exact=True).click()
@@ -244,7 +244,7 @@ def test_config_reads_a_preset_through_a_foreign_owned_symlink(
         page.goto(f"http://127.0.0.1:{port}/#/config")
     assert response.value.ok, response.value.text()
     page.get_by_role("button", name="edit providers.local.backend", exact=True).click()
-    page.get_by_role("button", name="Remove provider", exact=True).click()
+    page.get_by_role("button", name="Remove provider…", exact=True).click()
     sync_api.expect(page.get_by_role("alertdialog")).to_have_accessible_description(
         re.compile(r"\[presets\.work\].*global config")
     )
@@ -288,7 +288,7 @@ def test_a_lost_removal_reply_requires_a_fresh_entry_confirmation(
     page.goto(f"http://127.0.0.1:{port}/#/config")
     edit = page.get_by_role("button", name="edit providers.local.backend", exact=True)
     edit.click()
-    remove = page.get_by_role("button", name="Remove provider", exact=True)
+    remove = page.get_by_role("button", name="Remove provider…", exact=True)
     remove.click()
     question = page.get_by_role("alertdialog", name="Remove provider 'local'?")
     question.get_by_role("button", name="Remove", exact=True).click()

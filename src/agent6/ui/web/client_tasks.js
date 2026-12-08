@@ -2,7 +2,7 @@
 function taskTree(host, base) {
   const note = el('div', 'sub muted'), tree = el('div', 'tree');
   const empty = el('div', 'muted', 'no task graph yet');
-  const retire = el('button', 'mini', 'Retire task');
+  const retire = el('button', 'mini', 'Retire task…');
   host.append(note, tree, empty, retire);
   const choice = () => tree.querySelector('input:checked');
   runOnce(retire, async () => {

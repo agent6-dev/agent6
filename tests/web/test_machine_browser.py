@@ -905,7 +905,7 @@ def test_the_palette_offers_the_machine_views_actions(
     expect(page.locator("dialog[open] input")).to_be_focused()
     page.keyboard.type(">this page")
     expect(page.locator("dialog[open] .ac-item")).to_have_text(
-        ["Stop · this page", "Notifications blocked · this page"]
+        ["Stop… · this page", "Notifications blocked · this page"]
     )
     page.keyboard.press("Enter")
     question = page.get_by_role("alertdialog", name="Stop working?")
@@ -925,7 +925,7 @@ def test_stop_asks_by_the_instance_name(
 
     _machine(tmp_path, "working", LOOP, [], _talk(2), alive=True)
     page, errors = _open(open_page, port, "working")
-    stop = page.get_by_role("button", name="Stop", exact=True)
+    stop = page.get_by_role("button", name="Stop…", exact=True)
     stop.click()
     question = page.get_by_role("alertdialog", name="Stop working?")
     text = question.locator("p")

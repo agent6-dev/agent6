@@ -972,7 +972,7 @@ def test_a_detached_head_reads_as_detached(
     branch = page.locator(".git-branch select").first
     expect(branch.locator("option:checked")).to_have_text(f"HEAD (detached at {sha[:7]})")
     switch = page.get_by_role("button", name="Switch", exact=True)
-    review = page.get_by_role("button", name="Review", exact=True)
+    review = page.get_by_role("button", name="Review…", exact=True)
     expect(switch).to_be_disabled()
     expect(review).to_be_disabled()
     for badges in (

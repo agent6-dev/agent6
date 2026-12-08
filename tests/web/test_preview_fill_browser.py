@@ -265,7 +265,7 @@ def test_a_filled_value_never_runs_as_script(
     dialogs: list[str] = []
     page.on("dialog", lambda dialog: dialogs.append(dialog.message))
     inside = preview(page, port, "bad.html")
-    page.get_by_role("button", name="Run scripts", exact=True).click()
+    page.get_by_role("button", name="Run scripts…", exact=True).click()
     page.get_by_role("alertdialog").get_by_role("button", name="Run scripts", exact=True).click()
     sync_api.expect(inside.locator("body")).to_have_attribute("data-ran", "yes")
     sync_api.expect(inside.locator("script")).to_have_count(1)

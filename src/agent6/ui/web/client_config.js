@@ -40,7 +40,7 @@ async function renderConfig(gen = routeGen, state = {}) {
     catch (e) { if (gen === routeGen && card.isConnected) showProblem('Could not reload Config', e.message, true); }
   };
   // The preset button opens `agent6.preset`; the rows are the config under that preset.
-  const presetBtn = el('button', null, 'Preset: ' + (selected || 'none'));
+  const presetBtn = el('button', null, 'Preset: ' + (selected || 'none') + '…');
   presetBtn.onclick = () => editConfig('agent6.preset', data['agent6.preset'], registry.tables, refresh, data);
   bar.appendChild(presetBtn);
   const addPresetBtn = el('button', null, 'Add preset…');
@@ -54,7 +54,7 @@ async function renderConfig(gen = routeGen, state = {}) {
   const reviewerBtn = el('button', null, 'Add reviewer…');
   reviewerBtn.onclick = () => addReviewer(refresh);
   bar.appendChild(reviewerBtn);
-  const removePresetBtn = el('button', 'danger', 'Remove preset');
+  const removePresetBtn = el('button', 'danger', 'Remove preset…');
   removePresetBtn.disabled = !selected;
   removePresetBtn.title = selected
     ? 'Remove [presets.' + selected + '] from the global and repo config and reset preset to none'
@@ -513,7 +513,7 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
   let unsetBtn = null;
   // An inherited value is not set on this key: its row opens the key that holds it instead.
   if (s.modified && s.source_key !== key) {
-    const openBtn = el('button', null, 'Open ' + s.source_key);
+    const openBtn = el('button', null, 'Open ' + s.source_key + '…');
     openBtn.onclick = () => { close(); editConfig(s.source_key, data[s.source_key], tables, refresh, data); };
     row.appendChild(openBtn);
   } else if (s.source === 'repo' || s.source === 'global' || (preset && s.source === 'preset')) {
@@ -537,7 +537,7 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
     const addBtn = el('button', null, 'Add ' + table.label + '…');
     addBtn.onclick = () => { close(); addEntry(table, refresh); };
     row.appendChild(addBtn);
-    removeBtn = el('button', 'danger', 'Remove ' + table.label);
+    removeBtn = el('button', 'danger', 'Remove ' + table.label + '…');
     removeBtn.disabled = !(['global', 'repo'].includes(entry.source) || (preset && entry.source === 'preset'));
     removeBtn.title = removeBtn.disabled
       ? 'This entry comes from ' + entry.source + '; Remove edits only global and repo config.'
@@ -566,7 +566,7 @@ function editConfig(key, s, tables, refresh = () => {}, data = {}) {
       const item = el('div', 'row');
       const label = `${index + 1}: ${reviewer.focus}`;
       item.appendChild(el('span', null, label));
-      const remove = el('button', 'danger', 'Remove'); remove.disabled = !editable;
+      const remove = el('button', 'danger', 'Remove…'); remove.disabled = !editable;
       remove.setAttribute('aria-label', 'Remove reviewer ' + label);
       remove.onclick = () => confirmConfigRemoval(dialog, remove, `Remove reviewer ${label}?`,
         `This saves the remaining roster to ${rosterWhere}, including an empty list after the last reviewer.`, refresh,

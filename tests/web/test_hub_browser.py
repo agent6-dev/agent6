@@ -363,8 +363,8 @@ def test_a_rows_buttons_name_the_row_they_act_on(
     page.route("**/api/hub", lambda route: route.fulfill(json={"sessions": rows}))
     page.goto(f"http://127.0.0.1:{port}/#/")
     for task, names in (
-        ("Merge me", ["Review", "Merge"]),
-        ("Review me too", ["Review"]),
+        ("Merge me", ["Review…", "Merge…"]),
+        ("Review me too", ["Review…"]),
         ("Fan out", ["children: 1 · show"]),
     ):
         buttons = page.locator(".item", has_text=task).locator("button:not(.copy-button)")
@@ -413,7 +413,7 @@ def test_a_merge_conflict_offers_the_resume_that_resolves_it(
     )
     page.route("**/api/session/run-A/resume", resume)
     page.goto(f"http://127.0.0.1:{port}/#/")
-    page.get_by_role("button", name="Merge", exact=True).click()
+    page.get_by_role("button", name="Merge…", exact=True).click()
     page.get_by_role("alertdialog", name="Merge run run-A?").get_by_role(
         "button", name="Merge"
     ).click()
@@ -448,14 +448,14 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     page.route("**/api/sessions/prune", lambda route: route.fulfill(json={"ok": True}))
     page.route("**/api/session/run-A/merge", lambda route: route.fulfill(json={"ok": True}))
     page.goto(f"http://127.0.0.1:{port}/#/")
-    expect(page.get_by_role("button", name="Merge", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Merge…", exact=True)).to_be_visible()
     page.evaluate("clearInterval(hubTimer)")  # only the action may repaint the page
-    for name in ("Prune merged runs", "Merge"):
+    for name in ("Prune merged runs", "Merge…"):
         button = page.get_by_role("button", name=name, exact=True)
         pressed = button.element_handle()
         button.focus()
         page.keyboard.press("Enter")
-        if name == "Merge":
+        if name == "Merge…":
             question = page.get_by_role("alertdialog", name="Merge run run-A?")
             expect(question.get_by_role("button", name="Cancel")).to_be_focused()
             page.keyboard.press("Shift+Tab")

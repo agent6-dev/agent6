@@ -44,7 +44,7 @@ def test_only_the_confirmed_form_answers_are_written(
     page.get_by_role("button", name="Preview", exact=True).click()
     iframe = page.locator(".files-preview iframe")
     if scripts:
-        page.get_by_role("button", name="Run scripts", exact=True).click()
+        page.get_by_role("button", name="Run scripts…", exact=True).click()
         page.get_by_role("alertdialog").get_by_role(
             "button", name="Run scripts", exact=True
         ).click()

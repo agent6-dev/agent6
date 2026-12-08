@@ -116,7 +116,7 @@ def test_html_scripts_require_a_new_confirmation_each_time(
     preview.click()
     iframe = page.locator(".files-preview iframe")
     result = iframe.content_frame.locator("output")
-    run = page.get_by_role("button", name="Run scripts", exact=True)
+    run = page.get_by_role("button", name="Run scripts…", exact=True)
     sync_api.expect(result).to_have_text("Static")
     run.click(timeout=3000)
     dialog = page.get_by_role("alertdialog")
@@ -152,7 +152,7 @@ def test_the_script_warning_names_the_whole_repository_for_a_top_level_page(
     page, _errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/top.html")
     page.get_by_role("button", name="Preview", exact=True).click()
-    page.get_by_role("button", name="Run scripts", exact=True).click()
+    page.get_by_role("button", name="Run scripts…", exact=True).click()
     sync_api.expect(page.get_by_role("alertdialog")).to_contain_text(
         "This page's scripts can read every file Files shows in this repository"
         " and send them to any server. The browser cannot stop that."
@@ -179,7 +179,7 @@ def test_html_preview_uses_the_listed_commit(
     sync_api.expect(page.frame_locator(".files-preview iframe").locator("h1")).to_have_text(
         "Committed page"
     )
-    sync_api.expect(page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
+    sync_api.expect(page.get_by_role("button", name="Edit…", exact=True)).to_have_count(0)
 
 
 def test_preview_refuses_an_insecure_remote_address(

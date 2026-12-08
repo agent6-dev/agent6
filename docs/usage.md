@@ -145,7 +145,7 @@ The model reads the file itself if needed.
 The web composer and an editor over ACP send images with a task or an instruction, and `--image PATH` sends them with the task of `agent6 run` or `agent6 plan` or with an `agent6 ask` question.
 The model receives each as an image, as it does one `read_file` reads.
 
-- on the web, paste or drop an image on a composer, or press **Image**; an editor puts `image` blocks in its prompt; `agent6 ask --image shot.png "why is this button cut off?"` reads the file on your machine, repeatable
+- on the web, paste or drop an image on a composer, or press **Image…**; an editor puts `image` blocks in its prompt; `agent6 ask --image shot.png "why is this button cut off?"` reads the file on your machine, repeatable
 - a message carries at most four images: static PNG, JPEG, GIF or WebP, each at most 2 MiB, 4 MiB together
 - an image can be the whole message
 - anything else is refused with the reason and nothing is sent: an SVG, a PDF, an animation, an image whose bytes are not the type it was sent as
@@ -371,7 +371,7 @@ agent6 sessions reopen <id> <finding-id> --reason "Still reproducible"
 - Fix builds its instruction from the stored finding and reviewed target, and asks the worker to reproduce the report before changing code.
   It leaves the finding open, queues behind a steer in flight, and refuses a second Fix of a finding whose Fix is still queued or of unknown delivery.
 - Several findings share one steer: a block per finding under one heading, one result line per finding.
-  `--all-findings` takes every open finding without a queued Fix; the web and TUI Findings card has **Fix all open** for the same.
+  `--all-findings` takes every open finding without a queued Fix; the web and TUI Findings card has **Fix all open…** for the same.
 - `--resume` confirms the background resume of the same session.
   - A successful launch reports `run resumed to fix finding <id>`.
   - `; submission acknowledgement pending` means the worker has not yet recorded taking the instruction.

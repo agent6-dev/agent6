@@ -135,7 +135,7 @@ const IMAGE_MAX_BYTES = 2 * 1024 * 1024, IMAGE_MAX_COUNT = 4;
 function attachImages(ta, root, onChange = () => {}) {
   const tray = el('div', 'attachments'); tray.hidden = true;
   const input = el('input'); input.type = 'file'; input.accept = IMAGE_TYPES.join(','); input.multiple = true; input.hidden = true;
-  const button = el('button', 'quiet attach', 'Image'); button.type = 'button';
+  const button = el('button', 'quiet attach', 'Image…'); button.type = 'button';
   button.title = 'Attach an image; a paste or a drop attaches one too';
   let items = [];
   const paint = () => {

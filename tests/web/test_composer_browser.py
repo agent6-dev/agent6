@@ -423,7 +423,7 @@ def test_a_picked_and_a_pasted_image_go_with_the_message(
     expect(send).to_be_disabled()
 
     with page.expect_file_chooser() as chooser:
-        page.get_by_role("button", name="Image", exact=True).click()
+        page.get_by_role("button", name="Image…", exact=True).click()
     chooser.value.set_files(shot)
     expect(page.locator(".composer .attachment")).to_have_count(1)
     expect(send).to_be_enabled()  # an image alone is a message

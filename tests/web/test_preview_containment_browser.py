@@ -122,7 +122,7 @@ h1 {{font-family: demo}}</style>
     )
 
     def grant_scripts() -> None:
-        page.get_by_role("button", name="Run scripts", exact=True).click()
+        page.get_by_role("button", name="Run scripts…", exact=True).click()
         page.get_by_role("alertdialog").get_by_role("button", name="Run scripts").click()
         html = frame.locator("html")
         sync_api.expect(html).to_have_attribute("data-repository-script", "ran")

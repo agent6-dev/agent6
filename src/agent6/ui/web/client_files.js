@@ -198,7 +198,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
       };
     } else {
       if (opened.rev === GIT_WORKTREE) { frame.sandbox.add('allow-forms'); asking = setTimeout(ask, 1000); }
-      const run = el('button', null, 'Run scripts');
+      const run = el('button', null, 'Run scripts…');
       note.replaceChildren(el('span', null, 'Scripts are off for this page.'), ' ', run);
       run.onclick = async () => {
         // The grant covers the page's folder and everything under it: the whole listing for a top-level page.
@@ -604,7 +604,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       note.textContent = facts.join(' · '); box.appendChild(el('div', 'muted gf-note', 'binary file: no text')); return;
     }
     if (rev === GIT_WORKTREE && !f.path.split('/').some(part => part.startsWith('.'))) {
-      const edit = el('button', 'mini', 'Edit'); edit.setAttribute('aria-haspopup', 'dialog');
+      const edit = el('button', 'mini', 'Edit…'); edit.setAttribute('aria-haspopup', 'dialog');
       edit.onclick = () => editFileText(f.path, savedPath => current() && loadTree(savedPath));
       head.insertBefore(edit, note);
     }

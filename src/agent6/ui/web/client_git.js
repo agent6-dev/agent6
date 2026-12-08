@@ -420,7 +420,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const branchSel = el('select', 'field'); branchSel.title = 'the branch to switch to or review; a remote-tracking ref is for review';
   const switchBtn = el('button', null, 'Switch');
   switchBtn.title = 'check this branch out (git switch); refused while a session is live here or local changes would be lost';
-  const reviewBtn = el('button', null, 'Review');
+  const reviewBtn = el('button', null, 'Review…');
   reviewBtn.title = 'start a review session over this branch: /review <branch> in the new-work composer';
   const newName = el('input', 'field'); newName.placeholder = 'new branch…';
   const createBtn = el('button', null, 'Create'); createBtn.title = 'create the branch at HEAD and check it out';
@@ -821,14 +821,14 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(commitBox);
     const fileActions = (f) => {
       const row = el('span', 'gf-acts');
-      const add = (label, title, run) => {
-        const b = el('button', 'mini', label); b.title = title; b.dataset.act = label.toLowerCase();
+      const add = (act, label, title, run) => {
+        const b = el('button', 'mini', label); b.title = title; b.dataset.act = act;
         b.onclick = run;
         row.appendChild(b);
       };
-      if (f.unstaged || f.untracked) add('Stage', 'add this file to the index (git add)', () => gitWrite('stage', { paths: [f.path] }));
-      if (f.staged) add('Unstage', 'take this file out of the index; its content stays (git restore --staged)', () => gitWrite('unstage', { paths: [f.path] }));
-      if (f.unstaged && !f.untracked) add('Discard', 'restore this file from the index, dropping its unstaged edits (git restore)', async () => {
+      if (f.unstaged || f.untracked) add('stage', 'Stage', 'add this file to the index (git add)', () => gitWrite('stage', { paths: [f.path] }));
+      if (f.staged) add('unstage', 'Unstage', 'take this file out of the index; its content stays (git restore --staged)', () => gitWrite('unstage', { paths: [f.path] }));
+      if (f.unstaged && !f.untracked) add('discard', 'Discard…', 'restore this file from the index, dropping its unstaged edits (git restore)', async () => {
         if (await confirmDialog('Discard the unstaged edits to ' + f.path + '?', 'The file is restored from the index; the edits are not kept anywhere.', 'Discard', true)) gitWrite('discard', { path: f.path });
       });
       return row.children.length ? row : null;

@@ -91,7 +91,7 @@ def test_git_control_gates_session_actions(
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/session/git-control")
     fork = page.get_by_role("button", name="Fork", exact=True)
-    merge = page.get_by_role("button", name="Merge", exact=True)
+    merge = page.get_by_role("button", name="Merge…", exact=True)
     if control == "model":
         for button in (fork, merge):
             expect(button).to_be_disabled()

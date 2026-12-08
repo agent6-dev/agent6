@@ -147,7 +147,7 @@ function findingActions(card, entry, cards) {
     row.appendChild(fix);
   }
   const verb = entry.finding.status === 'open' ? 'resolve' : 'reopen';
-  const button = el('button', 'mini', verb === 'resolve' ? 'Resolve' : 'Reopen'); row.appendChild(button);
+  const button = el('button', 'mini', verb === 'resolve' ? 'Resolve…' : 'Reopen…'); row.appendChild(button);
   const form = el('form', 'finding-form'); card.appendChild(form);
   const disposition = el('select', 'field'); disposition.setAttribute('aria-label', 'Disposition');
   for (const [value, label] of Object.entries(dispositionLabels)) {
@@ -208,7 +208,7 @@ function paintSessionFinding(card, entry, cards) {
     if (fresh && !cards._readOnly) findingActions(card, entry, cards);
   }
   if (card.fix) {
-    card.fix.textContent = cards._reviewDead ? 'Resume to fix' : 'Fix';
+    card.fix.textContent = cards._reviewDead ? 'Resume to fix…' : 'Fix…';
     card.fix.disabled = entry.finding.fix_state === 'delivery_unknown';
   }
 }
@@ -281,7 +281,7 @@ function makeFindings(cards) {
       '. Merge requires review.block_on = "none" or a resolution for each.');
     merge.classList.toggle('err', !!guard);
     legacy.textContent = review.legacy_notice || ''; legacy.hidden = !review.legacy_notice;
-    all.textContent = cards._reviewDead ? 'Resume to fix all open' : 'Fix all open';
+    all.textContent = cards._reviewDead ? 'Resume to fix all open…' : 'Fix all open…';
     all.hidden = !(review.findings || []).some(f => f.status === 'open');
     patchRows(panels, (review.panels || []).map(panel => ({key: panel.panel_id, data: panel, paint: () => reviewPanel(panel)})));
     panels.hidden = !panels.children.length;
@@ -380,7 +380,7 @@ function drawReceipt(host, receipt) {
       block.appendChild(el('pre', null, v[stream + '_tail']));
     }
   }
-  const ask = el('button', 'mini', 'Ask a run to revert'); host.appendChild(ask);
+  const ask = el('button', 'mini', 'Ask a run to revert…'); host.appendChild(ask);
   ask.onclick = () => {
     handToNewWork({ task: receipt.revert_request });
     location.hash = '#/';

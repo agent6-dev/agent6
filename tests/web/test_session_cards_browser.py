@@ -175,7 +175,7 @@ def test_the_findings_card_spaces_its_parts_and_labels_its_filters(
             part.getBoundingClientRect().top - parts[i].getBoundingClientRect().bottom)); }"""
     )
     assert set(gaps) == {6}
-    body.locator(".finding").first.get_by_role("button", name="Resolve", exact=True).click()
+    body.locator(".finding").first.get_by_role("button", name="Resolve…", exact=True).click()
     selects = body.locator("select:visible")
     expect(selects).to_have_count(3)
     assert selects.evaluate_all("all => all.map(s => s.className)") == ["field"] * 3
@@ -371,7 +371,7 @@ def test_a_finding_card_on_its_session_links_away_and_sizes_its_submit(
     finding = page.locator(".card-findings .finding").first
     expect(finding.get_by_role("link", name="Reviewed comparison")).to_be_visible()
     expect(finding.get_by_role("link", name="Session findings")).to_have_count(0)
-    finding.get_by_role("button", name="Resolve", exact=True).click()
+    finding.get_by_role("button", name="Resolve…", exact=True).click()
     form = finding.locator(".finding-form")
     submit = form.get_by_role("button", name="Submit resolution")
     expect(submit).to_be_visible()
@@ -550,7 +550,7 @@ def test_a_button_keeps_the_keyboard_focus_while_its_request_is_in_flight(
     page.route("**/findings/*/resolve", hold)
     page.route("**/review-run/review", hold)
     card = page.locator(".card-findings .finding").first
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     card.get_by_role("textbox", name="Reason").fill("the test fixture says so")
     submit = card.get_by_role("button", name="Submit resolution", exact=True)
     review = page.get_by_role("button", name="Review run", exact=True)
@@ -588,7 +588,7 @@ def test_a_findings_buttons_and_links_name_their_finding(
     titled = 0
     for finding in findings.all():
         title = finding.locator(".finding-title").inner_text()
-        resolve = finding.get_by_role("button", name="Resolve", exact=True)
+        resolve = finding.get_by_role("button", name="Resolve…", exact=True)
         expect(resolve).to_have_accessible_description(title)
         links = finding.get_by_role("link")
         expect(links.filter(has_text="Reviewed")).to_have_count(2)
@@ -611,7 +611,7 @@ def test_a_resolved_finding_hands_the_focus_on(
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     card = page.locator(".card-findings")
     finding = card.locator(".finding").first
-    finding.get_by_role("button", name="Resolve", exact=True).click()
+    finding.get_by_role("button", name="Resolve…", exact=True).click()
     finding.get_by_role("textbox", name="Reason").fill("the test fixture says so")
     submit = finding.get_by_role("button", name="Submit resolution", exact=True)
     pressed = submit.element_handle()
@@ -625,8 +625,8 @@ def test_a_resolved_finding_hands_the_focus_on(
 @pytest.mark.parametrize(
     ("name", "asked"),
     [
-        ("Fix", "Steer this run to reproduce finding f1?"),
-        ("Fix all open", "Steer this run to reproduce every open finding?"),
+        ("Fix…", "Steer this run to reproduce finding f1?"),
+        ("Fix all open…", "Steer this run to reproduce every open finding?"),
     ],
 )
 def test_a_fix_on_a_live_run_asks_before_it_steers(
@@ -658,10 +658,10 @@ def test_a_fix_on_a_live_run_asks_before_it_steers(
     assert fixes == []
     dialog = page.get_by_role("alertdialog", name=asked)
     expect(dialog).to_have_accessible_description(
-        "The finding stays open." if name == "Fix" else "They stay open."
+        "The finding stays open." if name == "Fix…" else "They stay open."
     )
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
-    if name == "Fix":
+    if name == "Fix…":
         captures.save(page, "ui-keys-fix-live")
         page.set_viewport_size({"width": 390, "height": 844})
         captures.save(page, "ui-keys-fix-live")
@@ -802,7 +802,7 @@ def test_details_and_resolve_say_whether_what_they_open_shows(
     expect(details).to_have_attribute("aria-expanded", "false")
     details.click()
     finding = page.locator(".card-findings .finding").first
-    resolve = finding.get_by_role("button", name="Resolve", exact=True)
+    resolve = finding.get_by_role("button", name="Resolve…", exact=True)
     expect(resolve).to_have_attribute("aria-expanded", "false")
     resolve.click()
     expect(finding.locator(".finding-form")).to_be_visible()

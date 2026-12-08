@@ -668,7 +668,7 @@ Limits:
   Repository images, native video and audio, and error reads use the confined preview path.
   Before consent, `img-src` and `media-src` permit only that path.
   Remote images, video and audio have no fetching attribute before consent.
-- **Run scripts** asks for confirmation each time an HTML preview opens.
+- **Run scripts…** asks for confirmation each time an HTML preview opens.
   A page with scripts can send every file under its folder to any server through WebRTC.
   For a page at the top of the repository that is every file Files shows.
   The browser cannot stop that.

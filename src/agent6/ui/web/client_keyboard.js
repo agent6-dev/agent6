@@ -98,11 +98,11 @@ function openSwitcher() {
       copyButton(acts, 'session id', r.session_id);
       if (r.branch) copyButton(acts, 'branch name', r.branch);
       if (!r.branch || LIVE_WORDS.includes(r.status)) return acts.childElementCount ? acts : null;
-      const review = el('button', 'mini', 'Review');
+      const review = el('button', 'mini', 'Review…');
       review.onclick = () => { close(); toNewWork({ task: '/review ' + r.branch }); };
       acts.appendChild(review);
       if (r.unmerged) {
-        const merge = el('button', 'mini', 'Merge');
+        const merge = el('button', 'mini', 'Merge…');
         merge.onclick = async () => {
           close();
           if (!await confirmMerge(r)) return;
@@ -143,10 +143,10 @@ function paletteItems() {
     { label: 'Files', hint: 'page', run: go('#/files') },
     { label: 'State machines', hint: 'page', run: go('#/machines') },
     { label: 'Config', hint: 'page', run: go('#/config') },
-    { label: 'Switch session', hint: 'Ctrl+K', run: () => openSwitcher() },
+    { label: 'Switch session…', hint: 'Ctrl+K', run: () => openSwitcher() },
     { label: 'Keyboard shortcuts', hint: '?', run: () => openKeys() },
     { label: 'Toggle theme', hint: 'light or dark', run: () => toggleTheme() },
-    { label: 'New session', hint: 'the Sessions composer', run: () => toNewWork({}) },
+    { label: 'New session…', hint: 'the Sessions composer', run: () => toNewWork({}) },
   ];
   for (const b of view.querySelectorAll('.toolbar button, .actions button')) {
     if (b.matches(':disabled, [aria-disabled=true]') || b.offsetParent === null) continue;

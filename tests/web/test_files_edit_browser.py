@@ -32,7 +32,7 @@ def test_edit_keeps_the_draft_and_offers_three_conflict_choices(
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
@@ -80,7 +80,7 @@ def test_editor_grows_with_the_viewport_and_keeps_actions_visible(
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 650})
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     sync_api.expect(editor).to_have_value("# Plan\n")
@@ -122,7 +122,7 @@ def test_overwrite_refuses_a_second_disk_change(
     repo, port = served
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
@@ -172,7 +172,7 @@ def test_a_conflicting_save_moves_the_focus_to_the_disk_version(
 
     page.route("**/api/files/text*", hold_the_poll)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
@@ -199,7 +199,7 @@ def test_a_disk_change_the_poll_finds_keeps_the_focus_save_held(
     repo, port = served
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
@@ -223,7 +223,7 @@ def test_edit_loads_the_whole_file_and_escape_keeps_unsaved_text(
     (repo / "long.txt").write_text(content, encoding="utf-8")
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/long.txt")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit long.txt")
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_be_enabled()
@@ -246,7 +246,7 @@ def test_cancel_and_historical_files_never_write(
     repo, port = served
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit plan.md")
     dialog.get_by_role("textbox", name="File text", exact=True).fill("discard\n")
     dialog.get_by_role("button", name="Cancel", exact=True).click()
@@ -254,5 +254,5 @@ def test_cancel_and_historical_files_never_write(
     assert (repo / "plan.md").read_text() == "# Plan\n"
     page.goto(f"http://127.0.0.1:{port}/#/files/HEAD/b.txt")
     expect(page.locator(".files-source [data-line='1']")).to_be_visible()
-    expect(page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Edit…", exact=True)).to_have_count(0)
     assert not errors

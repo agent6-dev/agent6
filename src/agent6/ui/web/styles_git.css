@@ -25,9 +25,10 @@
 .git-commit textarea { flex: 1 1 20em; min-width: 0; }
 .git-commit button { flex: none; margin-left: auto; }
 /* A working-tree row is a grid: each verb has its own slot, so the counts and the buttons line up
-   down the list. A narrow side panel moves the buttons to a line under the path. */
+   down the list. A narrow side panel moves the buttons to a line under the path. A slot's
+   minimum holds the widest verb, Discard… (5.7em). */
 .gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; row-gap: 0.25rem; }
-.gf-acts { display: grid; grid-template-columns: repeat(3, minmax(5.4em, max-content)); gap: 0.25rem; }
+.gf-acts { display: grid; grid-template-columns: repeat(3, minmax(6em, max-content)); gap: 0.25rem; }
 .gf-acts > [data-act=stage] { grid-column: 1; }
 .gf-acts > [data-act=unstage] { grid-column: 2; }
 .gf-acts > [data-act=discard] { grid-column: 3; }

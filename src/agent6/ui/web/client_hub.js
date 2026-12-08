@@ -164,12 +164,12 @@ function paintSession(r, depth, regroup) {
     const title = g.querySelector('a.title');
     if (r.branch && !live) {
       const actions = el('div', 'item-actions');
-      const review = el('button', 'mini', 'Review');
+      const review = el('button', 'mini', 'Review…');
       review.onclick = () => fillAsEdit(view.querySelector('.dock textarea'), '/review ' + r.branch);
       actions.appendChild(review);
       describedBy(title, review);
       if (r.unmerged) {
-        const merge = el('button', 'mini', 'Merge');
+        const merge = el('button', 'mini', 'Merge…');
         runOnce(merge, async () => {
           if (!await confirmMerge(r)) return;
           await postMerge(r);
@@ -216,8 +216,8 @@ function sessionsCard() {
     catch (e) { toast(e.message, true); }
   };
   action('Prune merged runs', () => prune(false));
-  action('Prune merged runs, squash-merged too', () => prune(true));
-  action('Clear saved asks', async () => {
+  action('Prune merged runs, squash-merged too…', () => prune(true));
+  action('Clear saved asks…', async () => {
     if (!await confirmDialog('Delete every saved ask?', 'Runs `agent6 sessions remove --asks`: removes every saved `agent6 ask` transcript for this directory. Asks run elsewhere are untouched.', 'Delete', true)) return;
     try { const d = await postJSON('/api/sessions/rm_asks', {}); toast(d.message || 'cleared'); route(); }
     catch (e) { toast(e.message, true); }
@@ -250,7 +250,7 @@ function machineFilesCard() {
   const frow = el('div', 'list machine-files'); frow.setAttribute('role', 'list');
   const button = (mf, label) => {
     const restart = label === 'Restart';
-    const b = el('button', null, label);
+    const b = el('button', null, label + '…');
     b.setAttribute('aria-label', label + ' ' + mf.name);
     runOnce(b, async () => {
       const note = (restart ? 'Archives the previous run and starts from the initial state. ' : '') + 'The run can spend against your provider.';

@@ -288,7 +288,7 @@ def test_an_ended_runs_bar_offers_only_what_it_can_do_and_ends_in_delete(
     bar = page.locator(".run-app .actions")
     if width == 390:
         page.get_by_role("button", name="More", exact=True).click()
-    delete = bar.get_by_role("button", name="Delete", exact=True)
+    delete = bar.get_by_role("button", name="Delete…", exact=True)
     live_controls = [
         bar.get_by_role("button", name=name, include_hidden=True)
         for name in ("Stop now", "Stop after turn", "Compact context")
@@ -318,9 +318,9 @@ def test_stop_now_is_named_by_its_words_alone(
     session_logs.write_run(tmp_path, "stop-AAA111", [], live=True)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/stop-AAA111")
-    stop = page.locator(".run-app .actions").get_by_role("button", name="Stop now", exact=True)
+    stop = page.locator(".run-app .actions").get_by_role("button", name="Stop now…", exact=True)
     expect(stop).to_be_visible()
-    expect(stop).to_have_text("Stop now")
+    expect(stop).to_have_text("Stop now…")
     expect(stop.locator("svg")).to_have_attribute("aria-hidden", "true")
     assert not errors
 
@@ -437,7 +437,7 @@ def test_a_run_whose_manifest_cannot_be_read_closes_its_composer_and_says_why(
     expect(composer.locator(".pickers")).to_be_hidden()
     expect(composer.locator(".hint")).to_be_hidden()
     reason = (refusal.text_content() or "").removeprefix("cannot resume: ")
-    for name in ("Fork", "Merge"):
+    for name in ("Fork", "Merge…"):
         button = page.locator(".actions button", has_text=re.compile(f"^{name}$"))
         expect(button).to_be_disabled()
         expect(button).to_have_attribute("title", reason)

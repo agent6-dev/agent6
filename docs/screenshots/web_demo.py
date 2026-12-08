@@ -202,7 +202,7 @@ def drive_repo(page: Page, mode: str) -> None:
     click(page, task, label="Tick a task: Save writes it to the file", settle=900)
     click(page, "dialog[open] button.primary", settle=1300)
     preview.get_by_role("checkbox", name="Update the changelog", checked=True).wait_for()
-    edit = page.get_by_role("button", name="Edit", exact=True)
+    edit = page.get_by_role("button", name="Edit…", exact=True)
     click(page, edit, label="Edit the page's text", settle=900)
     # The editor enables its text once the file has loaded.
     page.locator("dialog[open] textarea.file-text:enabled").press("Control+End")
@@ -407,7 +407,7 @@ def steer_and_stop(page: Page) -> None:
     click(page, rows.nth(0).get_by_role("button", name="Send", exact=True), settle=1500)
     stopped = rows.nth(2)
     click(page, stopped.locator(":scope > summary"), label="Stop another", settle=700)
-    click(page, stopped.get_by_role("button", name="Stop", exact=True), settle=900)
+    click(page, stopped.get_by_role("button", name="Stop…", exact=True), settle=900)
     click(page, "dialog[open] button.danger", settle=1200)
     stopped.locator(":scope > summary", has_text="stopped").wait_for(timeout=30000)
     page.wait_for_timeout(1200)
@@ -454,7 +454,7 @@ def merge_run(page: Page) -> None:
     toast(page, "One merged into the run, one ranked second, one stopped")
     page.wait_for_timeout(2400)
     page.evaluate("location.hash = '#/'")
-    merge = run.get_by_role("button", name="Merge", exact=True)
+    merge = run.get_by_role("button", name="Merge…", exact=True)
     click(page, merge, label="Merge the run into its base branch", settle=900)
     click(page, "dialog[open] button.primary", settle=1500)
     # The row drops "unmerged" from its status once the merge is recorded.

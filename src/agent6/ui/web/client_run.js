@@ -57,7 +57,7 @@ async function renderRun(id, opts, gen) {
       catch (e) { toast(e.message, true); }
     };
     const stopBtn = el('button', 'danger');
-    stopBtn.append(icon('stop'), '\u00a0Stop now'); // the mark keeps to its word
+    stopBtn.append(icon('stop'), '\u00a0Stop now…'); // the mark keeps to its word
     stopBtn.onclick = () => stopRun('/api/session/' + encodeURIComponent(id), 'this session');
     const turnBtn = el('button', null, 'Stop after turn');
     turnBtn.onclick = async () => {
@@ -67,14 +67,14 @@ async function renderRun(id, opts, gen) {
     const compactBtn = el('button', null, 'Compact context');
     cards._compact_btn = compactBtn;
     compactBtn.onclick = post('compact', 'compaction requested');
-    const mergeBtn = el('button', null, 'Merge'); // no glyph: U+2443 was tofu in common fonts
+    const mergeBtn = el('button', null, 'Merge…'); // no glyph: U+2443 was tofu in common fonts
     mergeBtn.onclick = async () => {
       const r = { session_id: id };
       if (!await confirmMerge(r)) return;
       await postMerge(r); // routes again, so the state and branch rows agree with the toast
     };
     cards._merge_btn = mergeBtn; // paintRun gates it on the run actually having a branch
-    const rmBtn = el('button', 'danger delete-btn', 'Delete');
+    const rmBtn = el('button', 'danger delete-btn', 'Delete…');
     rmBtn.onclick = async () => {
       // History only, and not undoable, so it asks. The CLI refuses a live run.
       // The branch is named only while it exists (the snapshot's run_branch); a fork's
@@ -93,7 +93,7 @@ async function renderRun(id, opts, gen) {
     // chosen as the run's seed (`agent6 run --from <id>`); the plan itself is
     // untouched (the composer keeps revising it). paintRun shows this only on
     // a plan with a plan.md.
-    const planBtn = el('button', null, 'Run this plan');
+    const planBtn = el('button', null, 'Run this plan…');
     planBtn.style.display = 'none';
     planBtn.onclick = () => { handToNewWork({ seed_from: id }); location.hash = '#/'; };
     // A new run from the latest checkpoint, unstarted (the CLI's `fork --no-run`,

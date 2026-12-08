@@ -53,7 +53,7 @@ def test_resolution_shows_the_disposition_labels_and_names_the_reason(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     card = page.locator('.card-findings [data-finding="rename"]')
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     options = card.get_by_role("combobox", name="Disposition").get_by_role("option")
     assert [(o.inner_text(), o.get_attribute("value")) for o in options.all()] == list(
         keymap.REVIEW_DISPOSITIONS
@@ -79,7 +79,7 @@ def test_another_resolution_preserves_the_reason_and_uses_the_new_version(
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     findings = page.locator(".card-findings")
     card = findings.locator('[data-finding="rename"]')
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     reason = card.get_by_role("textbox", name="Reason")
     reason.fill("Keep this format.")
     code, review = test_findings._request(port)
@@ -123,7 +123,7 @@ def test_a_worker_refusal_allows_a_fresh_resolution(
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     findings = page.locator(".card-findings")
     card = findings.locator('[data-finding="rename"]')
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     card.get_by_role("textbox", name="Reason").fill("The renamed file works.")
     submit = card.get_by_role("button", name="Submit resolution")
     url = "**/findings/rename/resolve"
@@ -162,7 +162,7 @@ def test_a_fix_to_the_open_finding_keeps_its_resolution_form(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
     card = page.locator('.card-findings [data-finding="rename"]')
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     card.get_by_label("Disposition").select_option("duplicate")
     card.get_by_label("Duplicate finding ID").fill("delete")
     reason = card.get_by_role("textbox", name="Reason")

@@ -113,10 +113,10 @@ async function run() {
   await renderConfig();
   const bar = all(view).find(e => e.className === 'toolbar cfg-bar');
   assert.deepEqual(bar.children.map(e => e.textContent), [
-    '', 'Modified only', 'Preset: none', 'Add preset…',
-    'Add provider…', 'Add MCP server…', 'Add skill…', 'Add reviewer…', 'Remove preset',
+    '', 'Modified only', 'Preset: none…', 'Add preset…',
+    'Add provider…', 'Add MCP server…', 'Add skill…', 'Add reviewer…', 'Remove preset…',
   ]);
-  assert.equal(button('Remove preset').disabled, true);  // preset = none
+  assert.equal(button('Remove preset…').disabled, true);  // preset = none
   assert.equal(bar.children[0].placeholder, 'filter settings…');
   bar.children[0].value = 'providers.';
   bar.children[0].oninput();
@@ -192,7 +192,7 @@ async function run() {
     const editor = dialog();
     for (const answer of ['Cancel', 'Remove']) {
       const before = writes.length;
-      button('Remove ' + label, editor).onclick();
+      button('Remove ' + label + '…', editor).onclick();
       const question = dialog();
       assert.equal(question, editor);
       assert.equal(question.role, 'alertdialog');
@@ -306,9 +306,9 @@ async function run() {
   // Add preset selects the new preset; the page then edits it: a save lands in its table.
   await postJSON('/api/config/preset', {name: 'fast'});
   await renderConfig();
-  assert.equal(button('Remove preset').disabled, false);
+  assert.equal(button('Remove preset…').disabled, false);
   assert.equal(button('Add provider…').disabled, false);
-  button('Preset: fast').onclick();
+  button('Preset: fast…').onclick();
   assert.equal(all(dialog()).find(e => e.tag === 'select').value, 'fast');
   await button('Cancel', dialog()).onclick();
   row('sandbox.network').onclick();
@@ -320,7 +320,7 @@ async function run() {
   assert.equal(refetched['sandbox.network'].source, 'preset');
   await postJSON('/api/config/preset/remove', {name: 'fast'});
   await renderConfig();
-  assert.equal(button('Remove preset').disabled, true);
+  assert.equal(button('Remove preset…').disabled, true);
   row('sandbox.run_commands').onclick();
   const saving = button('Save', dialog()).onclick();
   routeGen++; dialog().close();

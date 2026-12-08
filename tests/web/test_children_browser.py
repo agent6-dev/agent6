@@ -192,7 +192,7 @@ def test_a_long_prompt_leaves_the_conversation_and_controls_in_view(
     for element in (
         row.get_by_text("The quoted comma stays in one field.", exact=False),
         row.get_by_role("textbox", name="Message"),
-        row.get_by_role("button", name="Stop", exact=True),
+        row.get_by_role("button", name="Stop…", exact=True),
     ):
         sync_api.expect(element).to_be_in_viewport(ratio=1)
     disclosure = row.locator("details")
@@ -289,7 +289,7 @@ def test_read_and_message_a_child_in_place(
     assert sent.value.ok
     assert (child / ipc.STEER_ANSWER_FILE).read_text().strip() == "Check doubled quotes too."
     sync_api.expect(entry).to_have_value("")
-    row.get_by_role("button", name="Stop", exact=True).click()
+    row.get_by_role("button", name="Stop…", exact=True).click()
     dialog = page.get_by_role("alertdialog")
     sync_api.expect(dialog).to_contain_text(CHILD)
     with page.expect_response(lambda r: r.url.endswith(f"/{CHILD}/stop")) as stopped:
@@ -301,7 +301,7 @@ def test_read_and_message_a_child_in_place(
         append(child, {"type": "session.stop", "reason": "steer_abort", "ts": time.time()})
     assert stopped.value.ok
     sync_api.expect(entry).to_be_hidden()
-    sync_api.expect(row.get_by_role("button", name="Stop", exact=True)).to_be_hidden()
+    sync_api.expect(row.get_by_role("button", name="Stop…", exact=True)).to_be_hidden()
     sync_api.expect(summary).to_have_text("children: 1 answered, 2 stopped")
     sync_api.expect(page).to_have_url(url)
     assert not errors
@@ -332,6 +332,6 @@ def test_a_live_reviewer_can_receive_a_message_from_its_parent(
     entry.press("Enter")
     sync_api.expect(entry).to_have_value("")
     assert (directory / ipc.STEER_ANSWER_FILE).read_text().strip() == "Check both attempts."
-    row.get_by_role("button", name="Stop", exact=True).click()
+    row.get_by_role("button", name="Stop…", exact=True).click()
     sync_api.expect(page.get_by_role("alertdialog")).to_contain_text(reviewer)
     assert not errors

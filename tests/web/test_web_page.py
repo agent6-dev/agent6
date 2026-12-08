@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "5fb2ab4dfa9d394e27c7ef31108b5413bea6c4f1caa09e307e1c1e192a8b8ef3"
+PAGE_SHA256 = "d489b8e493c3f26fa0621fd3248a4fad8d6d3897494e6a961ced86f311b3042d"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -484,7 +484,7 @@ function field(id) { return nodes().find(n => n.id === id); }
     focus: 'security', model: 'p/m', effort: 'off', temperature: '0', repo: true,
   }});
   editConfig('review.reviewers', setting);
-  const removes = nodes().filter(n => n.tag === 'button' && n.text === 'Remove');
+  const removes = nodes().filter(n => n.tag === 'button' && n.text === 'Remove…');
   assert.equal(removes.length, 2);
   assert.ok(nodes().some(n => n.text === '1: tests'));
   assert.ok(nodes().some(n => n.text === '2: tests'));
@@ -540,7 +540,11 @@ def test_the_hub_shows_its_maintenance_actions_in_one_toolbar() -> None:
     assert (
         "el('div', 'toolbar')" in page.CLIENT_JS and "el('details', 'more')" not in page.CLIENT_JS
     )
-    for label in ("Prune merged runs", "Prune merged runs, squash-merged too", "Clear saved asks"):
+    for label in (
+        "Prune merged runs",
+        "Prune merged runs, squash-merged too…",
+        "Clear saved asks…",
+    ):
         assert f"action('{label}'" in page.CLIENT_JS
     assert "also squash-merged branches" not in page.CLIENT_JS
 

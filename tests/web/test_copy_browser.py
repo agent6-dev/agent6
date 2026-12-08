@@ -175,7 +175,7 @@ def test_finding_and_panel_ids_copy_and_resolve_still_opens_the_form(
     whole = panel.locator("xpath=..").get_attribute("title")
     panel.click()
     assert whole and clipboard(page) == whole
-    card.get_by_role("button", name="Resolve", exact=True).click()
+    card.get_by_role("button", name="Resolve…", exact=True).click()
     expect(card.get_by_label("Disposition")).to_be_visible()
 
 
