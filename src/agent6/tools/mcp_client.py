@@ -209,7 +209,7 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
 
 
 def _offered_tools(
-    server_name: str, listed: list[Any]
+    server_name: str, listed: list[Any], redact: Callable[[str], str]
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -220,6 +220,8 @@ def _offered_tools(
     Args:
         server_name: The server's name in config.
         listed: Every page's tool entries, unvalidated.
+        redact: Strips the server's credentials from a skipped tool's name and reason, which
+            reach stderr and the journal; before the bound, which could cut a credential short.
 
     Returns:
         The offered tools in listing order, then each skipped tool with its reason.
@@ -256,7 +258,7 @@ def _offered_tools(
             else:
                 offered[qualified] = tool
                 continue
-        skipped.append(MCPToolSkip(server_name, _bounded_inline_text(name), reason))
+        skipped.append(MCPToolSkip(server_name, _bounded_inline_text(redact(name)), redact(reason)))
     return tuple(offered.values()), tuple(skipped)
 
 
@@ -553,7 +555,7 @@ class _MCPServer:
         except MCPError:
             self.close()
             raise
-        self._tools, self._skipped = _offered_tools(self.name, tools_raw)
+        self._tools, self._skipped = _offered_tools(self.name, tools_raw, self._redact_secrets)
 
     @property
     def tools(self) -> tuple[MCPToolDescriptor, ...]:

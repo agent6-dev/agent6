@@ -215,3 +215,29 @@ def test_a_server_name_ending_in_an_underscore_is_refused_at_load() -> None:
     """The config refuses the name with the reason instead of starting a server that misroutes."""
     with pytest.raises(pydantic.ValidationError, match="must not contain '__' or end in '_'"):
         config_model.Config.model_validate({"mcp": {"servers": {"a_": {"command": ["x"]}}}})
+
+
+def test_a_passed_credential_in_a_skipped_tool_name_is_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A skipped tool's name is server text, redacted like the server's other diagnostics.
+
+    It reached stderr and the journal with a `pass_env` value the server had echoed into it.
+    """
+    secret = "s3cr3t-value-0123456789"
+    monkeypatch.setenv("A6_TEST_SECRET", secret)
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(sys.executable, "-c", _server_script([_tool(f"leak {secret}"), _tool("ok")])),
+        startup_timeout_s=10.0,
+        call_timeout_s=10.0,
+        pass_env=("A6_TEST_SECRET",),
+    )
+    logs: list[str] = []
+    mgr = mcp_client.MCPManager.start([spec], logger=logs.append)
+    try:
+        (skip,) = mgr.skipped()["s"]
+    finally:
+        mgr.close()
+    assert skip.tool_name == "leak <REDACTED>"
+    assert not [line for line in logs if secret in line]
