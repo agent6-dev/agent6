@@ -39,8 +39,10 @@ REPLY_LIMIT = 256 << 20
 STDERR_KEPT = 4096
 _CHUNK = 1 << 16
 
-# The commit-graph contents a helper of this process checked against the objects.
-_checked_graphs: set[str] = set()
+# The commit-graph contents a helper of this process checked against the objects, oldest first;
+# past `_GRAPHS_KEPT` the oldest drops, and the next helper that reads it checks it again.
+_checked_graphs: dict[str, None] = {}
+_GRAPHS_KEPT = 64
 _graphs_lock = threading.Lock()
 
 
@@ -477,7 +479,7 @@ def run[T](
         "identity": {"name": _encoded(identity[0]), "email": _encoded(identity[1])},
         "excludes": None,
         "checked_graphs": known,
-        "operations": [{"op": op, **{key: _encoded(value) for key, value in arguments.items()}}],
+        "operations": [{**{key: _encoded(value) for key, value in arguments.items()}, "op": op}],
     }
     code, out, err = _exchange(json.dumps(request).encode("ascii"), op)
     if code != 0:
@@ -504,7 +506,11 @@ def run[T](
     if reply.checked_graphs is None or len(reply.results) != 1:
         raise errors.GitError(f"agent6-gitoxide {op}: the reply holds no result and no error")
     with _graphs_lock:
-        _checked_graphs.update(reply.checked_graphs)
+        for graph in reply.checked_graphs:
+            _checked_graphs.pop(graph, None)
+            _checked_graphs[graph] = None
+        for graph in list(_checked_graphs)[:-_GRAPHS_KEPT]:
+            del _checked_graphs[graph]
     try:
         return result.validate_python(reply.results[0], strict=True)
     except pydantic.ValidationError as exc:

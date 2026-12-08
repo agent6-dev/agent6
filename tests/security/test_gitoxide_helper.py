@@ -262,8 +262,50 @@ def test_checked_commit_graphs_travel_to_the_next_request(
         print(json.dumps({{"results": ["ok"], "checked_graphs": [{_SHA!r}]}}))
         """,
     )
-    monkeypatch.setattr(helper, "_checked_graphs", set())
+    monkeypatch.setattr(helper, "_checked_graphs", {})
     helper.run(tmp_path, "toplevel", _TEXT)
     assert json.loads(record.read_text(encoding="utf-8")) == []
     helper.run(tmp_path, "toplevel", _TEXT)
     assert json.loads(record.read_text(encoding="utf-8")) == [_SHA]
+
+
+def test_the_remembered_graphs_keep_the_newest_64(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checked graphs grew without bound in a long-lived process."""
+    graphs = tmp_path / "graphs.json"
+    _stub(
+        tmp_path,
+        monkeypatch,
+        f"""
+        import json, sys
+        json.load(sys.stdin)
+        graphs = json.load(open({str(graphs)!r}))
+        print(json.dumps({{"results": ["ok"], "checked_graphs": graphs}}))
+        """,
+    )
+    monkeypatch.setattr(helper, "_checked_graphs", {})
+    names = [f"{n:040x}" for n in range(65)]
+    for reply in (names[:64], names[:1], names[64:]):
+        graphs.write_text(json.dumps(reply), encoding="utf-8")
+        helper.run(tmp_path, "toplevel", _TEXT)
+    assert list(helper._checked_graphs) == [*names[2:64], names[0], names[64]]
+
+
+def test_an_argument_named_op_cannot_replace_the_operation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The operation's name went first, so an argument named `op` replaced it."""
+    record = tmp_path / "request.json"
+    _stub(
+        tmp_path,
+        monkeypatch,
+        f"""
+        import json, sys
+        request = json.load(sys.stdin)
+        open({str(record)!r}, "w").write(json.dumps(request["operations"]))
+        print(json.dumps({{"results": ["ok"], "checked_graphs": []}}))
+        """,
+    )
+    helper.run(tmp_path, "toplevel", _TEXT, op="init_repo")
+    assert json.loads(record.read_text(encoding="utf-8")) == [{"op": "toplevel"}]
