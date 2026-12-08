@@ -38,7 +38,9 @@ from agent6.providers import (
     openai_parse,
     provider_types,
     stream_lifecycle,
+    transport,
 )
+from tests import provider_endpoint
 
 
 # --------------------------------------------------------------------------
@@ -50,8 +52,9 @@ class _FakeJSONResponse:
         self.headers: dict[str, str] = {}
         self.text = text
 
-    def json(self) -> Any:
-        return json.loads(self.text)  # raises on non-JSON
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
 
 
 def test_openai_non_json_200_is_provider_error() -> None:
@@ -77,6 +80,24 @@ def test_anthropic_non_json_200_is_provider_error() -> None:
         provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
     assert ei.value.status_code is None
     assert "non-JSON" in str(ei.value)
+
+
+_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_a_2xx_body_python_cannot_hold_is_a_retryable_provider_error() -> None:
+    """A 2xx body nested 100,000 deep escaped the non-streaming call as RecursionError."""
+    with provider_endpoint.serve(_DEEP) as (url, calls):
+        provider = openai.OpenAIProvider(api_key="", model="m", base_url=url, auth_style="none")
+        with pytest.raises(provider_types.ProviderError, match="non-JSON response") as ei:
+            provider.call(system="", messages=[{"role": "user", "content": "go"}])
+    assert len(calls) == 1 and ei.value.status_code is None
+
+
+def test_an_error_body_python_cannot_hold_names_no_status_or_tier() -> None:
+    """A deep error body escaped the 429 status and the tier check as RecursionError."""
+    assert transport.error_status(429, _DEEP) == 429
+    assert not provider_types.refuses_service_tier(_DEEP, 400)
 
 
 def test_anthropic_redirect_status_is_preserved() -> None:
@@ -513,11 +534,12 @@ def _capture_body(provider: openai.OpenAIProvider) -> dict[str, Any]:
         def __init__(self) -> None:
             self.headers: dict[str, str] = {}
 
-        def json(self) -> Any:
-            return {
+        content = json.dumps(
+            {
                 "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1},
             }
+        ).encode()
 
     def fake_post(url: str, **kwargs: Any) -> _Resp:
         captured.update(json.loads(kwargs["content"]))

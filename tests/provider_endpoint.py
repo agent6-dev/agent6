@@ -14,9 +14,9 @@ from typing import Any, override
 
 @contextlib.contextmanager
 def serve(
-    reply: dict[str, Any] | list[dict[str, Any]], *, status: int = 200
+    reply: dict[str, Any] | list[dict[str, Any]] | str, *, status: int = 200
 ) -> Generator[tuple[str, list[dict[str, Any]]]]:
-    """Serve one JSON object or a sequence of SSE data frames on every request."""
+    """Serve one JSON object, a sequence of SSE data frames or a raw body on every request."""
     calls: list[dict[str, Any]] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -33,11 +33,12 @@ def serve(
             stream = isinstance(reply, list)
             self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
             self.end_headers()
-            body = (
-                "".join(f"data: {json.dumps(frame)}\n\n" for frame in reply)
-                if stream
-                else json.dumps(reply)
-            )
+            if isinstance(reply, str):
+                body = reply
+            elif stream:
+                body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in reply)
+            else:
+                body = json.dumps(reply)
             self.wfile.write(body.encode())
 
         @override

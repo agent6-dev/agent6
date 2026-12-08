@@ -1288,9 +1288,7 @@ def test_nonfinite_plan_metadata_is_ignored() -> None:
 def _usage_get(body: dict[str, Any], status: int = 200):
     class _Resp:
         status_code = status
-
-        def json(self) -> Any:
-            return body
+        content = json.dumps(body).encode()
 
     calls: list[str] = []
 
@@ -1369,6 +1367,17 @@ def test_the_budget_reads_the_plan_once_more_after_the_run(
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
         tracker.settle()
     assert urls == ["https://chatgpt.com/backend-api/codex/usage"] * 2
+
+
+def test_a_usage_reply_python_cannot_hold_is_no_reading(
+    signed_in: oauth.OAuthCredential,
+) -> None:
+    """A `/usage` body nested 100,000 deep escaped the preflight as RecursionError."""
+    url = "https://chatgpt.com/backend-api/codex/usage"
+    deep = "[" * 100_000 + "]" * 100_000
+    response = httpx2.Response(200, text=deep, request=httpx2.Request("GET", url))
+    with mock.patch.object(transport, "http_request", return_value=response):
+        assert _provider(signed_in).preflight() is None
 
 
 @pytest.mark.parametrize("cap", [16, 1024])

@@ -21,7 +21,7 @@ from collections.abc import Callable, Generator, Mapping
 from email import utils
 from typing import Any, Literal, Protocol
 
-from agent6 import kinds, media, paths, portable
+from agent6 import json_input, kinds, media, paths, portable
 from agent6.sessions import objects, retention
 
 
@@ -119,7 +119,7 @@ def refuses_service_tier(error: object, status: int | None) -> bool:
     """
     if isinstance(error, str):
         with contextlib.suppress(ValueError):
-            error = json.loads(error)
+            error = json_input.loads(error)
     if isinstance(error, dict):
         error = error.get("error", error)
     if isinstance(error, dict):

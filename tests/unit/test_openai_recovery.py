@@ -47,7 +47,11 @@ class _Response:
     def __init__(self, content: str):
         self._content = content
 
-    def json(self) -> dict[str, Any]:
+    @property
+    def content(self) -> bytes:
+        return json.dumps(self.payload()).encode()
+
+    def payload(self) -> dict[str, Any]:
         return {
             "choices": [
                 {
@@ -104,7 +108,7 @@ def test_tagged_unknown_tool_is_recovered_for_an_error() -> None:
 
 def test_unknown_tagged_call_returns_the_dispatcher_error(tmp_path: pathlib.Path) -> None:
     model_text = '<tool_call>{"name":"write_file","arguments":{"path":"a.py"}}</tool_call>'
-    response = openai_parse.parse_response(_Response(model_text).json(), tool_names=_TOOLS)
+    response = openai_parse.parse_response(_Response(model_text).payload(), tool_names=_TOOLS)
     conversation = loop_conversation.Conversation()
     conversation.notice("Write a.py")
     assistant = conversation.assistant(response.raw["content"])

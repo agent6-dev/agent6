@@ -267,6 +267,47 @@ def test_never_raises_on_bad_payload(
     assert models_cache.list_models("openai", entry, "sk") == []
 
 
+_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+@pytest.mark.parametrize("backend", ["chatgpt", "openai"])
+def test_a_listing_python_cannot_hold_is_a_failed_listing(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, backend: str
+) -> None:
+    """A listing body nested 100,000 deep escaped `list_models` as RecursionError."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "g"))
+    entry: provider_config.ProviderEntry = provider_config.OpenAIProviderEntry(backend="openai")
+    if backend == "chatgpt":
+        entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
+        now = time.time()
+        fingerprint = oauth.binding_fingerprint(entry)
+        grant = secret_store.StoredGrant(fingerprint, "AT", "RT", now, now + 3600, "", 0, None, "a")
+        secret_store.save_oauth_grant(backend, grant)
+
+    def _deep(method: str, url: str, **_kw: object) -> httpx2.Response:
+        return httpx2.Response(200, text=_DEEP, request=httpx2.Request(method, url))
+
+    monkeypatch.setattr(transport, "http_request", _deep)
+    reasons: list[str] = []
+    assert models_cache.list_models(backend, entry, "sk", on_error=reasons.append) == []
+    assert reasons == [f"{backend} model listing: JSONLimitError"]
+
+
+def test_a_listing_error_body_python_cannot_hold_reads_as_its_status(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 4xx listing body nested 100,000 deep escaped `list_models` as RecursionError."""
+
+    def _deep(method: str, url: str, **_kw: object) -> httpx2.Response:
+        return httpx2.Response(400, text=_DEEP, request=httpx2.Request(method, url))
+
+    monkeypatch.setattr(transport, "http_request", _deep)
+    reasons: list[str] = []
+    entry = provider_config.OpenAIProviderEntry(backend="openai")
+    assert models_cache.list_models("openai", entry, "sk", on_error=reasons.append) == []
+    assert reasons[0].startswith("openai model listing: HTTP 400: [[[")
+
+
 def test_unsafe_provider_name_has_no_cache_path() -> None:
     # A provider name with path separators / traversal must not form a cache
     # path (no writing the cache outside cache_dir/models).

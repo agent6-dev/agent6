@@ -516,12 +516,13 @@ def test_non_streaming_path_unchanged_when_callback_is_none(
         def __init__(self) -> None:
             self.headers: dict[str, str] = {}
 
-        def json(self) -> dict[str, Any]:
-            return {
+        content = json.dumps(
+            {
                 "content": [{"type": "text", "text": "ok"}],
                 "stop_reason": "end_turn",
                 "usage": {"input_tokens": 1, "output_tokens": 1},
             }
+        ).encode()
 
     def fake_post(*_a: Any, **_kw: Any) -> _R:
         return _R()

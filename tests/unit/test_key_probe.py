@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from typing import Any
 from unittest import mock
 
@@ -19,10 +20,7 @@ from agent6.providers import transport
 class _FakeResp:
     def __init__(self, status_code: int, payload: Any = None) -> None:
         self.status_code = status_code
-        self._payload = payload if payload is not None else {"data": []}
-
-    def json(self) -> Any:
-        return self._payload
+        self.content = json.dumps(payload if payload is not None else {"data": []}).encode()
 
 
 def _patch_get(monkeypatch: pytest.MonkeyPatch, resp_or_exc: Any) -> list[str]:
@@ -76,6 +74,18 @@ def test_key_probe_uses_the_capped_request(monkeypatch: pytest.MonkeyPatch, cap:
             ok=True, status="ok", detail="provider returned 1 models"
         )
     request.assert_called_once_with("GET", url, headers={"authorization": "Bearer AT"}, timeout=7.0)
+
+
+def test_a_probe_reply_python_cannot_hold_still_accepts_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 2xx probe body nested 100,000 deep escaped `probe_provider_key` as RecursionError."""
+    request = httpx2.Request("GET", "https://api.openai.com/v1/models")
+    _patch_get(
+        monkeypatch, httpx2.Response(200, text="[" * 100_000 + "]" * 100_000, request=request)
+    )
+    r = cache.probe_provider_key(provider_config.OpenAIProviderEntry(backend="openai"), "sk-real")
+    assert r == cache.KeyProbeResult(ok=True, status="ok", detail="provider accepted the key")
 
 
 def test_probe_ok_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:

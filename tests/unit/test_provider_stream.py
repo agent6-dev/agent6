@@ -564,8 +564,7 @@ def test_a_malformed_2xx_body_normalizes_at_the_transport_seam() -> None:
         headers: ClassVar[dict[str, str]] = {}
         text = "{}"
 
-        def json(self) -> dict[str, Any]:
-            return {"choices": [{}]}
+        content = b'{"choices": [{}]}'
 
     with pytest.raises(provider_types.ProviderError, match="did not match the wire shape"):
         call._decode_success({}, _Resp(), transcript=provider_types.TranscriptAttempt())  # pyrefly: ignore[bad-argument-type]

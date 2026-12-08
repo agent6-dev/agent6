@@ -30,9 +30,10 @@ class _FakeResponse:
         self._payload = payload
         self.text = text
 
-    def json(self) -> dict[str, Any]:
+    @property
+    def content(self) -> bytes:
         assert self._payload is not None
-        return self._payload
+        return json.dumps(self._payload).encode()
 
 
 def _scan_for_secret(transcripts_dir: pathlib.Path, secret: str) -> list[pathlib.Path]:
@@ -422,6 +423,26 @@ def test_unrelated_errors_are_not_media_rejections(
                 }
             ],
         )
+    assert not isinstance(caught.value, provider_types.MediaInputError)
+
+
+def test_a_media_error_body_python_cannot_hold_is_the_plain_http_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 400 body nested 100,000 deep escaped the media check as RecursionError."""
+    text = '{"error": ' + "[" * 100_000 + "]" * 100_000 + "}"
+
+    def fake_post(*args: Any, **kwargs: Any) -> _FakeResponse:
+        return _FakeResponse(status_code=400, text=text)
+
+    monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
+    provider = anthropic.AnthropicProvider(api_key="key", model="m")
+    image = {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": "eA=="},
+    }
+    with pytest.raises(provider_types.ProviderError, match="API error 400") as caught:
+        provider.call(system="s", messages=[{"role": "user", "content": [image]}])
     assert not isinstance(caught.value, provider_types.MediaInputError)
 
 

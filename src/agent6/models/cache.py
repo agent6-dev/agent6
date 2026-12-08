@@ -22,7 +22,7 @@ from urllib import parse
 
 import httpx2
 
-from agent6 import kinds, media
+from agent6 import json_input, kinds, media
 from agent6.config import provider_config
 from agent6.models import listing_store
 from agent6.models import pricing as models_pricing
@@ -413,7 +413,7 @@ def _fetch(
         url, headers = _chatgpt_models_endpoint(provider_name, entry)
         resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
         resp.raise_for_status()
-        ids, context = _chatgpt_listing(resp.json())
+        ids, context = _chatgpt_listing(json_input.loads(resp.content))
         return Listing(ids, {}, context, {})  # A subscription prices nothing.
     if entry.oauth is not None:
         api_key = oauth.OAuthCredential(provider_name, entry).token(refresh=refresh)
@@ -422,7 +422,7 @@ def _fetch(
     url, headers = _models_endpoint(entry, api_key)
     resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
     resp.raise_for_status()
-    payload = resp.json()
+    payload = json_input.loads(resp.content)
     return Listing(
         _parse_models(payload),
         _parse_pricing(payload),
@@ -506,7 +506,7 @@ def probe_provider_key(
     if resp.status_code >= 400:
         return KeyProbeResult(ok=False, status="unreachable", detail=f"HTTP {resp.status_code}")
     try:
-        n = len(_parse_models(resp.json()))
+        n = len(_parse_models(json_input.loads(resp.content)))
         detail = f"provider returned {n} models" if n else "provider accepted the key"
     except ValueError:
         detail = "provider accepted the key"
@@ -584,7 +584,7 @@ def fetch_models_live(
             resp = exc.response
             detail = resp.text
             with contextlib.suppress(ValueError):
-                payload = resp.json()
+                payload = json_input.loads(resp.content)
                 error = payload.get("error", payload) if isinstance(payload, dict) else None
                 if isinstance(error, dict) and isinstance(error.get("message"), str):
                     detail = error["message"]

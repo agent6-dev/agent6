@@ -22,7 +22,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import json_input, kinds
 from agent6.providers import (
     provider_types,
     request_headers,
@@ -233,7 +233,7 @@ class ChatGPTProvider:
             )
             if resp.status_code != 200:
                 return None
-            body = resp.json()
+            body = json_input.loads(resp.content)
         except (provider_types.ProviderError, httpx2.HTTPError, ValueError, OSError):
             return None
         plan = plan_usage_from_usage_body(body) if isinstance(body, dict) else None

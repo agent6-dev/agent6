@@ -23,7 +23,7 @@ from urllib import parse
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds, media
+from agent6 import json_input, kinds, media
 from agent6.config import surface_config
 from agent6.providers import media_errors, provider_types, request_headers
 
@@ -246,7 +246,7 @@ def error_status(status: int, body: str) -> int:
     if status != 429:
         return status
     try:
-        data = json.loads(body)
+        data = json_input.loads(body)
     except ValueError:
         return status
     named = envelope_status(data.get("error")) if isinstance(data, dict) else None
@@ -639,7 +639,7 @@ class ProviderCall:
             ProviderError: A non-JSON or malformed body, an error envelope or a tier mismatch.
         """
         try:
-            data: Any = resp.json()
+            data: Any = json_input.loads(resp.content)
         except (json.JSONDecodeError, ValueError) as exc:
             # A gateway glitch; without a status the error is retryable.
             raise provider_types.ProviderError(

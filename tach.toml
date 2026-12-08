@@ -894,7 +894,7 @@ depends_on = ["agent6.config.harness_config", "agent6.config.io", "agent6.config
 
 [[modules]]
 path = "agent6.models.cache"
-depends_on = ["agent6.config.provider_config", "agent6.kinds", "agent6.media", "agent6.models.listing_store", "agent6.models.pricing", "agent6.providers"]
+depends_on = ["agent6.config.provider_config", "agent6.json_input", "agent6.kinds", "agent6.media", "agent6.models.listing_store", "agent6.models.pricing", "agent6.providers"]
 
 [[modules]]
 # Curated model capabilities (context windows, compaction sizing, per-model

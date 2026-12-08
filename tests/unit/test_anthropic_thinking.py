@@ -33,8 +33,9 @@ class _FakeResponse:
         self._payload = payload
         self.text = ""
 
-    def json(self) -> dict[str, Any]:
-        return self._payload
+    @property
+    def content(self) -> bytes:
+        return json.dumps(self._payload).encode()
 
 
 def _ok_payload() -> dict[str, Any]:

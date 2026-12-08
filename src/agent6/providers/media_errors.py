@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, Literal
 
-from agent6 import media
+from agent6 import json_input, media
 from agent6.providers import provider_types
 
 _CODES: dict[
@@ -39,7 +38,7 @@ def raise_rejection(status: int | None, text: str, body: dict[str, Any]) -> None
     if not modalities:
         return
     try:
-        obj = json.loads(text[text.index("{") :])
+        obj = json_input.loads(text[text.index("{") :])
     except (ValueError, TypeError):
         obj = dict[str, Any]()
     error = obj.get("error", obj) if isinstance(obj, dict) else {}
