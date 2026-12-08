@@ -392,10 +392,12 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const bar = el('div', 'git-bar page-pad row wrap'); app.appendChild(bar);
   const refsBtn = el('button', 'git-refs', 'Refs');
   const compareBtn = el('button', null, 'Compare');
+  // A phone's ‹ Graph hides the compare panel and keeps the compare; Show Compare brings it back.
+  const showBtn = el('button', 'git-show', 'Show Compare');
   const reloadBtn = el('button'); reloadBtn.appendChild(icon('refresh')); reloadBtn.title = 'refresh: re-read the refs, the graph and the working tree';
   reloadBtn.setAttribute('aria-label', 'refresh');
   const counts = el('span', 'muted git-counts');
-  bar.append(refsBtn, compareBtn, reloadBtn, counts);
+  bar.append(refsBtn, compareBtn, showBtn, reloadBtn, counts);
   // A field and the buttons that act on it wrap as one group.
   const together = (...controls) => { const g = el('span', 'git-group'); for (const c of controls) g.appendChild(c); return g; };
 
@@ -684,7 +686,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   gateCreate(); gatePull();
 
   // -- the side panel: a commit, or the compare --------------------------------------
-  // A phone's panel covers the graph; ‹ Graph closes it, and the focus it held goes to the graph.
+  // A phone's panel covers the graph; ‹ Graph hides it, and the focus it held goes to the graph,
+  // once its first page is in. A compare stays: the graph highlights it, and Close Compare ends it.
   const emptySide = () => {
     side.replaceChildren(el('div', 'empty', 'click a commit for its files and diff, or Compare for any two revisions'));
     side.classList.remove('open');
@@ -703,8 +706,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     back.append(icon('back'), ' Graph');
     back.onclick = async () => {
       const had = document.activeElement === back;
-      if (comparing) await closeCompare(); else side.classList.remove('open');
-      if (had && (document.activeElement === back || document.activeElement === document.body)) {
+      side.classList.remove('open');
+      if (!had) return;
+      if (!graph.querySelector('.gc-row')) await graphPage;
+      if (document.activeElement === back || document.activeElement === document.body) {
         (graph.querySelector('.gc-row[tabindex="0"]') || compareBtn).focus();
       }
     };
@@ -925,6 +930,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     return run();
   };
   compareBtn.onclick = () => side.querySelector('.gcmp') ? closeCompare() : showCompare();
+  showBtn.onclick = () => { const refocus = keepFocus(); openSide(); refocus(); };
 
   // Shift+click or Shift+Enter on a row compares it with the anchor, which stays for the next
   // pick. On the anchor itself, or with no anchor in the graph, the row opens.

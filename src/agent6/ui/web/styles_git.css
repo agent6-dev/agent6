@@ -96,7 +96,7 @@
 .git-side-head h3 { margin: 0; font-size: var(--fs-s); font-weight: 600; line-height: 1.25rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 /* The heading takes the focus a new panel replaces or covers; its ring sits outside it. */
 .git-side-head h3:focus-visible { outline-offset: 2px; border-radius: var(--r-sm); }
-.git-back { display: none; }
+.git-back, .git-show { display: none; }
 .gd-subject { font-weight: 600; margin: 0.5rem 0; overflow-wrap: anywhere; }
 .gd-status { margin-block: 0.5rem; overflow-wrap: anywhere; } /* a loading or error line, where the subject will stand */
 .gd-meta { margin: 0.375rem 0 0.625rem; align-items: baseline; }
@@ -183,6 +183,8 @@
     background: var(--bg);
   }
   .git-back { display: inline-block; }
+  /* Show Compare stands in the toolbar while ‹ Graph has hidden the compare panel. */
+  .git-app:has(> .git-body > .git-side:not(.open) > .gcmp) > .git-bar > .git-show { display: inline-block; }
   .git-body.diffing > .git-diff {
     position: fixed; left: 0; right: 0; z-index: 16; background: var(--bg);
     top: calc(var(--hdr-h) + env(safe-area-inset-top)); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));

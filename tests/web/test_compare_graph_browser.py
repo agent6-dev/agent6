@@ -72,10 +72,11 @@ def test_compare_keeps_the_whole_graph_and_highlights_what_it_counts(
     dirty_git_port: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Compare narrowed the graph to the compared commits, hiding the rest.
+    """Compare narrowed the graph to the compared commits, and a phone's Graph closed Compare.
 
     The graph keeps every commit and walks from both ends, so a head outside the ref filter
-    shows; two-commit pages extend the highlight as they load.
+    shows; two-commit pages extend the highlight as they load. On a phone, Graph shows the
+    highlighted graph, Show Compare brings the panel back, and Close Compare ends the compare.
     """
     from playwright import sync_api
 
@@ -114,10 +115,21 @@ def test_compare_keeps_the_whole_graph_and_highlights_what_it_counts(
     sync_api.expect(page.get_by_text("chain-only commit")).to_have_count(0)
     page.get_by_role("button", name="Compare", exact=True).click()
     sync_api.expect(counted).to_have_count(1)
+    show = page.get_by_role("button", name="Show Compare", exact=True)
+    heading = page.get_by_role("heading", name="Compare")
+    sync_api.expect(show).to_be_hidden()
     page.set_viewport_size({"width": 390, "height": 844})
     page.get_by_role("button", name="Graph", exact=True).press("Enter")
-    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(0)
+    sync_api.expect(heading).to_be_hidden()
+    sync_api.expect(page.locator(".gc-row.compared").first).to_be_visible()
     sync_api.expect(page.locator('.gc-row[tabindex="0"]')).to_be_focused()
+    assert "#/git/compare/" in page.url
+    show.click()
+    sync_api.expect(heading).to_be_focused()
+    page.get_by_role("button", name="Graph", exact=True).click()
+    page.get_by_role("button", name="Close Compare").click()
+    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(0)
+    sync_api.expect(show).to_be_hidden()
     assert page.url.endswith("#/git")
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/compare/v1..WORKTREE")
@@ -224,10 +236,10 @@ def test_reopening_a_review_comparison_keeps_the_tree_identities(
     assert not errors
 
 
-def test_close_compare_returns_focus_when_the_first_graph_page_arrives(
+def test_graph_returns_focus_when_the_first_graph_page_arrives_after_it(
     open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
 ) -> None:
-    """Graph restores focus even when the operator closes Compare before the first page arrives."""
+    """A phone's Graph, pressed while the first graph page loads, left the focus on no row."""
     from playwright import sync_api
 
     page, errors = open_page(git_port)
