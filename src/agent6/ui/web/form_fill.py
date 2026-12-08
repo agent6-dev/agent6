@@ -53,6 +53,13 @@ _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 _LEGACY = frozenset(name for name in html.entities.html5 if not name.endswith(";"))
 # The character after a name is looked at, not taken: another reference can start there.
 _REFERENCE = re.compile(r"&([A-Za-z][A-Za-z0-9]*)(?=(.?))", re.DOTALL)
+# Characters a numeric reference names that the fill cannot keep; see `_lost`.
+_LOST = frozenset(
+    {*range(0x01, 0x09), 0x0B, 0x0D, *range(0x0E, 0x20), 0x7F, *range(0xFDD0, 0xFDF0)}
+    | {plane << 16 | low for plane in range(17) for low in (0xFFFE, 0xFFFF)}
+)
+_NUMERIC = re.compile(r"&#(?:([0-9]+)|[xX]([0-9A-Fa-f]+))")
+_LOST_REASON = "holds a reference to a character the fill cannot keep"
 # Characters handed to a fresh reader; the window doubles while reading runs on unbroken, so
 # each restart copies about as much as was read since the last one.
 _WINDOW = 1 << 10
@@ -156,8 +163,29 @@ def _rebuilt(tag: str, attrs: Attributes, name: str, value: str | None) -> str:
     return f"<{tag}{rendered}>"
 
 
-def _misread(tag: str) -> bool:
-    """Return whether a tag holds a reference some CPython releases decode unlike a browser.
+def _lost(text: str) -> int | None:
+    """Return where text holds a numeric reference to a character the fill cannot keep.
+
+    Every release's reader drops a C0 control other than U+0000, tab, line feed, form feed and
+    carriage return, U+007F and a noncharacter, where a browser keeps each; a carriage return
+    written back into a tag reads as a line feed.
+
+    Args:
+        text: Page text: a start tag, or the source of a select.
+
+    Returns:
+        The reference's offset in `text`, or None.
+    """
+    for match in _NUMERIC.finditer(text):
+        digits = (match[1] or match[2]).lstrip("0")
+        # Past seven digits a point is beyond U+10FFFF, read as U+FFFD; `int` refuses huge ones.
+        if len(digits) <= 7 and int(digits or "0", 10 if match[1] else 16) in _LOST:
+            return match.start()
+    return None
+
+
+def _misread(tag: str) -> str | None:
+    """Return why the fill cannot trust a tag's attribute values as a browser reads them.
 
     In an attribute, a browser keeps a name read without its semicolon as text when a letter,
     digit or `=` follows it; the reader of CPython 3.13.0, among others, decodes it.
@@ -166,16 +194,18 @@ def _misread(tag: str) -> bool:
         tag: The start tag as the page spells it.
 
     Returns:
-        Whether such a reference appears anywhere in the tag.
+        The reason, or None when the fill reads every value as a browser does.
     """
+    if _lost(tag) is not None:
+        return _LOST_REASON
     for name, after in _REFERENCE.findall(tag):
         if after == ";" and f"{name};" in html.entities.html5:
             continue
         if name in _LEGACY and after != "=":
             continue
         if any(name[:end] in _LEGACY for end in range(2, len(name) + 1)):
-            return True
-    return False
+            return "holds a character reference without its semicolon"
+    return None
 
 
 def _value(option: _Option) -> str:
@@ -213,8 +243,9 @@ class _Option:
 
 @dataclasses.dataclass(slots=True)
 class _Select:
-    """An open select: its name when the fill sets it, and its options so far."""
+    """An open select: where it starts, its name when the fill sets it, and its options so far."""
 
+    at: int
     name: str | None
     multiple: bool
     options: list[_Option] = dataclasses.field(default_factory=list[_Option])
@@ -284,7 +315,8 @@ class _Fill:
         """Read the page, handing the reader the markup between declarations a window at a time.
 
         Raises:
-            FillError: A tag never ends although the page holds a later `>`.
+            FillError: A tag never ends although the page holds a later `>`, or a select's
+                option text holds a reference the reader drops.
         """
         size = len(self.page)
         pos, window, declaration = 0, _WINDOW, self.next_declaration(0)
@@ -313,7 +345,7 @@ class _Fill:
                 break
             pos, window = self.declaration_end(stop), _WINDOW
             declaration = self.next_declaration(pos)
-        self.close_select()
+        self.close_select(size)
 
     def next_declaration(self, at: int) -> int:
         """Return where the next comment, declaration or processing instruction may start."""
@@ -506,19 +538,22 @@ class _Fill:
             first: Each attribute's first value.
 
         Raises:
-            FillError: A named select or its option holds a reference a release may misread.
+            FillError: An answer form, a named select or its option holds a reference the
+                reader may read unlike a browser.
         """
         if tag == "form":
             if self.form is None:  # a browser ignores a form inside a form
                 method = (first.get("method") or "").translate(_ASCII_LOWER)
                 self.form = method == "post" and "action" not in first
+                if self.form:
+                    self.refuse_misread(at, end)
         elif tag == "input":
             self.input(at, end, attrs, first)
         elif tag == "select":
             name = self.name(first)
             if name is not None:
                 self.refuse_misread(at, end)
-            self.select = _Select(name, "multiple" in first)
+            self.select = _Select(at, name, "multiple" in first)
         elif self.select is not None and tag in {"hr", "optgroup", "option"}:
             self.select.open = None
             if tag == "option":
@@ -537,7 +572,8 @@ class _Fill:
             tag: The tag name, lowercased.
 
         Raises:
-            FillError: A tag whose meaning browsers differ on, inside SVG, MathML or a select.
+            FillError: A tag whose meaning browsers differ on, inside SVG, MathML or a select,
+                or a select's option text holds a reference the reader drops.
         """
         at = self.offset(pos)
         if self.foreign:
@@ -556,7 +592,7 @@ class _Fill:
         elif self.select is not None and tag in {"optgroup", "option"}:
             self.select.open = None
         elif tag == "select":
-            self.close_select()
+            self.close_select(at)
 
     def name(self, first: dict[str, str | None]) -> str | None:
         """Return a control's name when the fill may set it: named, enabled, in an answer form."""
@@ -573,10 +609,10 @@ class _Fill:
             end: The offset after it.
 
         Raises:
-            FillError: The tag holds a reference that a browser keeps as text.
+            FillError: The tag holds a reference the reader reads unlike a browser.
         """
-        if _misread(self.page[at:end]):
-            reason = "holds a character reference without its semicolon"
+        reason = _misread(self.page[at:end])
+        if reason is not None:
             raise FillError(f"line {self.line(at)} {reason}")
 
     def textarea(self, at: int, end: int, first: dict[str, str | None]) -> None:
@@ -588,8 +624,8 @@ class _Fill:
             first: Each attribute's first value.
 
         Raises:
-            FillError: The tag holds a reference a release may misread, or the filled textarea
-                has no end tag.
+            FillError: The tag holds a reference the reader may read unlike a browser, or the
+                filled textarea has no end tag.
             _Resume: Always, at the end tag.
         """
         stop = self.raw_end("textarea", end)
@@ -622,7 +658,7 @@ class _Fill:
             first: Each attribute's first value.
 
         Raises:
-            FillError: The tag holds a reference a release may misread.
+            FillError: The tag holds a reference the reader may read unlike a browser.
         """
         name = self.name(first)
         kind = (first.get("type") or "").translate(_ASCII_LOWER)
@@ -650,11 +686,21 @@ class _Fill:
                 self.edits.append((at, end, _rebuilt("input", attrs, "value", saved[index])))
         self.controls += 1
 
-    def close_select(self) -> None:
-        """End the open select, selecting the options whose values are saved."""
+    def close_select(self, end: int) -> None:
+        """End the open select, selecting the options whose values are saved.
+
+        Args:
+            end: Where the select ends: its end tag, or the page's end.
+
+        Raises:
+            FillError: Option text holds a reference whose character the reader drops.
+        """
         select, self.select = self.select, None
         if select is None or select.name is None:
             return
+        lost = _lost(self.page[select.at : end])
+        if lost is not None:
+            raise FillError(f"line {self.line(select.at + lost)} {_LOST_REASON}")
         saved = self.answers.get(select.name)
         if saved is None and not select.multiple:
             return

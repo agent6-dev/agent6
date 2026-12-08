@@ -198,6 +198,12 @@ def test_a_control_holding_a_reference_readers_disagree_on_is_not_filled(
         ("&notin;", "\u2209"),
         ("&#169=", "\u00a9="),
         ("&#x41z", "Az"),
+        ("a&#0;b", "a\ufffdb"),
+        ("a&#9;b&#10;c&#12;d", "a\tb\nc\x0cd"),
+        ("a&#x80;b&#x81;c", "a\u20acb\x81c"),
+        ("a&#xD800;b&#x110000;c", "a\ufffdb\ufffdc"),
+        ("a&#x10FFFD;b", "a\U0010fffdb"),
+        ("a&#" + "9" * 9 + ";b", "a\ufffdb"),
     ],
 )
 def test_a_reference_every_reader_reads_as_a_browser_does_is_filled(
@@ -206,6 +212,61 @@ def test_a_reference_every_reader_reads_as_a_browser_does_is_filled(
     """A filled tag keeps each other attribute's value as a browser reads it from the page."""
     page = form(f'<input name="q" data-x="{source}">')
     assert filled(page, {"q": "v"}) == form(f'<input name="q" data-x="{written}" value="v">')
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        '<input name="q" data-url="a&#1;b">',
+        '<input name="q" data-url="a&#x7f;b">',
+        '<input name="q" data-url="a&#xFFFE;b">',
+        '<input name="q" data-url="a&#11;b">',
+        '<input name="q" data-url="a&#13;b">',
+        '<input name="q" data-url="a&#x0001F;b&#1z">',
+        '<input name="q" data-url="a&#x10FFFF;b">',
+        '<input name="q&#1;">',
+        '<input type="check&#1;box" name="q">',
+        '<input type="checkbox" name="q" value="a&#1;">',
+        '<select name="q"><option value="a&#1;">a</select>',
+        '<select name="q"><option>a&#1;b</select>',
+        '<textarea name="q" title="&#xFDD0;"></textarea>',
+    ],
+)
+def test_a_control_holding_a_character_the_reader_drops_is_not_filled(control: str) -> None:
+    """Every release's reader dropped a `&#1;` a browser keeps, so `a&#1;b` was rebuilt as `ab`."""
+    with pytest.raises(form_fill.FillError) as raised:
+        form_fill.fill(form("\n" + control), json.dumps({"q": "x"}), scripting=False)
+    assert str(raised.value) == "line 2 holds a reference to a character the fill cannot keep"
+
+
+@pytest.mark.parametrize(
+    ("tag", "reason"),
+    [
+        ('<form method="po&#1;st">', "holds a reference to a character the fill cannot keep"),
+        ('<form method="post" id="&sect1">', "holds a character reference without its semicolon"),
+    ],
+)
+def test_an_answer_form_whose_tag_readers_disagree_on_is_not_filled(tag: str, reason: str) -> None:
+    """The reader read `po&#1;st` as `post`, so a form a browser sends by GET was filled."""
+    with pytest.raises(form_fill.FillError) as raised:
+        form_fill.fill(tag + '<input name="q">', '{"q": "x"}', scripting=False)
+    assert str(raised.value) == f"line 1 {reason}"
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        '<input name="&#1;">',
+        '<input type="hidden&#1;" name="q">',
+        '<select name="&#1;"><option>a</select>',
+        '<textarea name="&#xFFFF;">t</textarea>',
+    ],
+)
+def test_a_control_the_reader_reads_as_unnamed_or_hidden_stays_unfilled(control: str) -> None:
+    """A browser reads these as named or as text fields; the fill leaves them as they are."""
+    page = form(control)
+    result = form_fill.fill(page, json.dumps({"q": "x", "\x01": "x"}), scripting=False)
+    assert (result.text, result.controls) == (page, 0)
 
 
 def test_a_tag_the_fill_does_not_read_keeps_its_references() -> None:

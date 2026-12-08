@@ -230,6 +230,11 @@ def test_the_fill_changes_neither_the_sandbox_nor_the_policy(
             "line 1 holds a character reference without its semicolon",
         ),
         (
+            b'<form method="post"><input name="a" data-url="a&#1;b"></form>',
+            b'{"a": "1"}',
+            "line 1 holds a reference to a character the fill cannot keep",
+        ),
+        (
             b'<form method="get"><input name="a"></form>',
             b'{"a": "1"}',
             "no field on the page takes them",
