@@ -71,13 +71,10 @@ def _python_strings(source: str) -> Iterator[tuple[int, str]]:
 
 def _javascript_strings(source: str) -> Iterator[tuple[int, str]]:
     data = source.encode()
-    parser = tree_sitter_language_pack.get_parser("javascript")
-    tree = parser.parse(data)
+    language = tree_sitter_language_pack.get_language("javascript")
+    tree = tree_sitter.Parser(language).parse(data)
     assert not tree.root_node.has_error
-    query = tree_sitter.Query(
-        tree_sitter_language_pack.get_language("javascript"),
-        "(string) @literal (template_string) @literal",
-    )
+    query = tree_sitter.Query(language, "(string) @literal (template_string) @literal")
     for node in tree_sitter.QueryCursor(query).captures(tree.root_node).get("literal", []):
         line = data[: node.start_byte].count(b"\n") + 1
         yield line, data[node.start_byte + 1 : node.end_byte - 1].decode()

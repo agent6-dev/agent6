@@ -31,7 +31,7 @@ from tests.collector_env import require_collector
 from tests.jail_env import require_userns_jail
 
 # Resolved once, with the operator's own environment: the grammars already downloaded.
-_GRAMMAR_CACHE = str(pathlib.Path(tree_sitter_language_pack.cache_dir()).absolute())
+_GRAMMAR_CACHE = str(pathlib.Path(tree_sitter_language_pack.Pack.default().cache_dir()).absolute())
 
 _XDG_HOMES = ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")
 # `git bisect run`, `git rebase --exec` and hooks export these; a test's git would act on that repo.
@@ -67,6 +67,19 @@ def pytest_configure(config: pytest.Config) -> None:
         home = base / name.lower()
         home.mkdir()
         os.environ[name] = str(home)
+        if name == "XDG_CACHE_HOME":
+            _link_grammars(home, config.stash[_SESSION_GRAMMAR_CACHE])
+
+
+def _link_grammars(cache_home: pathlib.Path, grammar_cache: str) -> None:
+    """Link the original grammars into a throwaway cache home.
+
+    The pack finds its grammars under `XDG_CACHE_HOME` on every load.
+    """
+    # The cache is tree-sitter-language-pack/<version>/libs.
+    grammars = pathlib.Path(grammar_cache).parents[1]
+    grammars.mkdir(parents=True, exist_ok=True)
+    (cache_home / grammars.name).symlink_to(grammars)
 
 
 def pytest_configure_node(node: workermanage.WorkerController) -> None:
@@ -75,17 +88,12 @@ def pytest_configure_node(node: workermanage.WorkerController) -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Use the original grammar cache and detach the session from its controlling terminal.
+    """Detach the session from its controlling terminal.
 
     A test that reaches a `/dev/tty` prompt (`sessions remove` without `--yes`) then gets the
     headless path instead of waiting on the developer's keyboard. A pty test forks its own
     session leader, which takes the pty as its terminal unaffected.
     """
-    # PackConfig takes the root above tree-sitter-language-pack/<version>/libs.
-    cache_root = pathlib.Path(session.config.stash[_SESSION_GRAMMAR_CACHE]).parents[2]
-    tree_sitter_language_pack.configure(
-        tree_sitter_language_pack.PackConfig(cache_dir=str(cache_root))
-    )
     detach_controlling_tty()
 
 
@@ -132,7 +140,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     if marker := item.get_closest_marker("needs_grammar"):
         language = marker.kwargs["language"]
         cache = item.config.stash[_SESSION_GRAMMAR_CACHE]
-        if language not in tree_sitter_language_pack.downloaded_languages():
+        if language not in tree_sitter_language_pack.Pack.default().downloaded_languages():
             pytest.skip(f"tree-sitter grammar {language!r} is not cached at {cache}")
 
 
@@ -241,6 +249,7 @@ def _allow_this_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
 def _isolate_state(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path_factory: pytest.TempPathFactory,
+    pytestconfig: pytest.Config,
 ) -> None:
     """Point agent6's per-repo state base and global config at throwaway dirs.
 
@@ -249,10 +258,13 @@ def _isolate_state(
     keeps operator config and secrets out. The cache and data homes are isolated too: a
     developer's model-price cache or installed skills would otherwise reach a test. A test
     that needs a price or a skill seeds its own dir, and may override any of these itself.
+    The cache home keeps the session's grammars.
     """
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("agent6-state")))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("agent6-config")))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("agent6-cache")))
+    cache = tmp_path_factory.mktemp("agent6-cache")
+    _link_grammars(cache, pytestconfig.stash[_SESSION_GRAMMAR_CACHE])
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("agent6-data")))
 
 

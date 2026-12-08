@@ -8,6 +8,7 @@ import contextlib
 import errno
 import os
 import pathlib
+from typing import NoReturn
 from unittest import mock
 
 import pytest
@@ -18,9 +19,10 @@ from tests import conftest
 
 def test_isolating_xdg_keeps_the_original_grammar_directory(pytestconfig: pytest.Config) -> None:
     """The pack looks in the same versioned directory before and after XDG isolation."""
-    assert (
-        tree_sitter_language_pack.cache_dir() == pytestconfig.stash[conftest._SESSION_GRAMMAR_CACHE]
-    )
+    isolated = pathlib.Path(tree_sitter_language_pack.Pack.default().cache_dir())
+    original = pathlib.Path(pytestconfig.stash[conftest._SESSION_GRAMMAR_CACHE])
+    assert isolated != original
+    assert isolated.resolve() == original.resolve()
 
 
 def test_xdist_workers_receive_the_original_grammar_cache(
@@ -95,15 +97,18 @@ def test_the_grammar_marker_checks_the_requested_language_without_downloading(
 ) -> None:
     """An absent grammar skips; a cached one reaches the test, even without a network."""
 
-    def no_download(language: str) -> None:
-        pytest.fail(f"the capability check tried to load {language}")
+    class ListsOnly:
+        @staticmethod
+        def default() -> ListsOnly:
+            return ListsOnly()
 
-    monkeypatch.setattr(tree_sitter_language_pack, "get_parser", no_download)
-    monkeypatch.setattr(
-        tree_sitter_language_pack,
-        "downloaded_languages",
-        lambda: ["python"] if cached else ["rust"],
-    )
+        def downloaded_languages(self) -> list[str]:
+            return ["python"] if cached else ["rust"]
+
+        def __getattr__(self, name: str) -> NoReturn:
+            pytest.fail(f"the capability check called Pack.{name}")
+
+    monkeypatch.setattr(tree_sitter_language_pack, "Pack", ListsOnly)
     request.node.add_marker(pytest.mark.needs_grammar(language="python"))
     assert isinstance(request.node, pytest.Item)
     if cached:

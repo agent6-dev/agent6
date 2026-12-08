@@ -11,6 +11,7 @@ before the deadline is read again. The text never depends on it.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import time
 
@@ -51,6 +52,12 @@ _CLASSES = {
 }
 
 
+@functools.cache
+def _grammar(language: str) -> tree_sitter.Language:
+    """Return the language's grammar, kept: the pack checks and loads it on every call (6 ms)."""
+    return tree_sitter_language_pack.get_language(language)
+
+
 def language_of(path: str) -> str:
     """Return the pack's language name for a path, or "" when it names none or plain text."""
     if path.lower().endswith(".txt"):
@@ -79,14 +86,13 @@ def spans(text: str, language: str) -> list[list[Span]]:
         return time.monotonic() > deadline
 
     try:
-        parser = tree_sitter_language_pack.get_parser(language)
+        lang = _grammar(language)
         source = tree_sitter_language_pack.get_highlights_query(language)
-        lang = parser.language
-        if source is None or lang is None:
+        if source is None:
             return []
+        parser = tree_sitter.Parser(lang)
         # Only the read-callback overload takes a progress callback; stopped, it raises ValueError.
         tree = parser.parse(lambda offset, _point: data[offset:], progress_callback=expired)
-        # No progress callback: tree-sitter 0.26.1 crashes the interpreter on a query's first one.
         matches = tree_sitter.QueryCursor(tree_sitter.Query(lang, source)).matches(tree.root_node)
     except (tree_sitter_language_pack.Error, OSError, ValueError):
         return []

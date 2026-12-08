@@ -111,11 +111,12 @@ jobs:
         name: Fetch and parse with the test grammars
         run: |
           uv run --no-sync python - <<'PY'
-          import tree_sitter_language_pack as pack
+          import tree_sitter_language_pack
 
+          pack = tree_sitter_language_pack.Pack.default()
           languages = "c cpp csharp go java javascript php python ruby rust typescript".split()
           pack.prefetch(languages)
-          tree = pack.get_parser("python").parse(b"def f(): pass\n")
+          tree = pack.parser("python").parse(b"def f(): pass\n")
           assert not tree.root_node.has_error
           missing = set(languages) - set(pack.downloaded_languages())
           assert not missing, f"Grammars missing from {pack.cache_dir()}: {sorted(missing)}"
