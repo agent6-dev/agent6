@@ -380,6 +380,12 @@ def test_a_port_out_of_range_is_a_fetch_refusal_and_a_note_needs_a_30x() -> None
     assert "redirects are not followed" in moved.to_wire()["note"]
 
 
+def test_an_over_long_label_is_a_fetch_refusal() -> None:
+    """A label past 63 characters reads "does not resolve", not a tool failure."""
+    with pytest.raises(fetch.FetchRefusedError, match="does not resolve"):
+        fetch.fetch_url(fetch.check_url("https://" + "a" * 64 + ".example/x"))
+
+
 def test_the_approval_line_names_a_port_other_than_443() -> None:
     """The consent line names the port: the operator consents to `h.example:8443`, not to a host."""
     assert fetch.check_url("https://h.example:8443/admin").prompt() == "h.example:8443 /admin"

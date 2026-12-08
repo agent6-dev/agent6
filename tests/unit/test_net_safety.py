@@ -173,3 +173,10 @@ def test_an_entry_is_a_host_name(entry: str) -> None:
 )
 def test_text_that_is_not_a_host_is_not_an_entry(entry: str) -> None:
     assert not net_safety.is_entry(entry)
+
+
+@pytest.mark.parametrize("host", ["a" * 64 + ".example", "a..example"])
+def test_a_name_the_resolver_cannot_encode_does_not_resolve(host: str) -> None:
+    """`getaddrinfo` raises `UnicodeError` for a label it cannot encode, before any lookup."""
+    with pytest.raises(net_safety.AddressRefusedError, match="does not resolve"):
+        net_safety.resolve_public(host, 443)

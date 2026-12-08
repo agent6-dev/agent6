@@ -170,7 +170,8 @@ def resolve_public(host: str, port: int, resolve: Resolver = lookup) -> tuple[st
     """
     try:
         answers = resolve(host, port)
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
+        # `getaddrinfo` raises UnicodeError for a label it cannot encode, such as one past 63.
         raise AddressRefusedError(f"{host} does not resolve: {exc}") from exc
     addresses: list[str] = []
     for answer in answers:
