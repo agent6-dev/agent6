@@ -771,14 +771,21 @@ class ToolDispatcher:
                 f"{args[:_APPROVAL_PROMPT_MAX_CHARS]}"
                 f" ...[{len(args)} chars total; full payload: {full}]"
             )
-        if not self._approve(f"Allow {name}: {args}", scope=f"{ipc.MCP_SCOPE_PREFIX}{server}"):
+        answer = self._prompts.approve(
+            f"Allow {name}: {args}",
+            scope=f"{ipc.MCP_SCOPE_PREFIX}{server}",
+            call_id=self._gating_call_id(),
+        )
+        if answer.approved:
+            return
+        if answer.standing or answer.source == "session":
             raise tool_errors.ToolDeniedError(
-                f"{name} not approved (set [mcp.servers.{server}].approve = 'allow' to stop asking)"
+                f'{name} not approved: the operator answered "deny all" for server'
+                f" {server!r} this session"
             )
-
-    def _approve(self, prompt: str, *, scope: str | None = None) -> bool:
-        """Return the operator's answer to an approval of the call being dispatched."""
-        return self._prompts.approve(prompt, scope=scope, call_id=self._gating_call_id()).approved
+        raise tool_errors.ToolDeniedError(
+            f"{name} not approved (set [mcp.servers.{server}].approve = 'allow' to stop asking)"
+        )
 
     @property
     def operator_wait_s(self) -> float:

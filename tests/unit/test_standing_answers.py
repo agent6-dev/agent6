@@ -17,8 +17,9 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sessions import ipc, journal
-from agent6.tools import dispatch, fetch, operator_prompts, tool_errors
+from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
+from tests.unit.test_mcp_client import _fake_server_argv
 
 _DENY_ALL_TEXT = 'not approved: the operator answered "deny all" for commands this session'
 
@@ -321,3 +322,69 @@ def test_a_start_under_approve_keeps_a_scopes_deny_all(
     granted = {scope: "session" for scope in answers if scope != denied}
     assert answers == {**granted, denied: "session-deny"}
     assert after_two == after_one
+
+
+def _mcp_dispatcher(
+    tmp_path: pathlib.Path, prompts: operator_prompts.OperatorPrompts
+) -> tuple[dispatch.ToolDispatcher, mcp_client.MCPManager]:
+    """A dispatcher over the in-tree fake MCP server `fake`, asking under `prompts`."""
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"fake": {"command": ["true"]}}}}
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="fake", command=_fake_server_argv(), startup_timeout_s=5.0, call_timeout_s=5.0
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    d = dispatch.ToolDispatcher(
+        root=tmp_path, config=cfg, mcp_manager=mgr, prompts=prompts, session_dir=tmp_path
+    )
+    return d, mgr
+
+
+def test_an_mcp_call_a_deny_all_refuses_says_so(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An MCP call the operator's "deny all" refused said to set `approve` to stop asking."""
+    queue = _Queue()
+    operator = _FirstAnswerWaits(queue, "session-deny")
+    prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=tmp_path)
+    monkeypatch.setattr(prompts, "one_at_a_time", queue)
+    d, mgr = _mcp_dispatcher(tmp_path, prompts)
+    refused: list[str] = []
+
+    def _call() -> None:
+        try:
+            d.dispatch("mcp__fake__echo", {"text": "hi"})
+        except tool_errors.ToolDeniedError as exc:
+            refused.append(str(exc))
+
+    try:
+        first = threading.Thread(target=_call)
+        first.start()
+        queue.wait_for(1)
+        _call()
+        first.join(5)
+    finally:
+        mgr.close()
+    deny_all = (
+        "mcp__fake__echo not approved: the operator answered \"deny all\" for server 'fake'"
+        " this session"
+    )
+    # The first answered "deny all" at its prompt; the second waited and took that answer.
+    assert refused == [deny_all, deny_all]
+    assert len(operator.asked) == 1
+
+
+def test_a_plain_no_to_an_mcp_call_names_the_setting(tmp_path: pathlib.Path) -> None:
+    def _no(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        return operator_prompts.ApprovalAnswer("no", "frontend")
+
+    d, mgr = _mcp_dispatcher(tmp_path, operator_prompts.OperatorPrompts(approver=_no))
+    try:
+        with pytest.raises(tool_errors.ToolDeniedError) as denied:
+            d.dispatch("mcp__fake__echo", {"text": "hi"})
+    finally:
+        mgr.close()
+    assert str(denied.value) == (
+        "mcp__fake__echo not approved (set [mcp.servers.fake].approve = 'allow' to stop asking)"
+    )
