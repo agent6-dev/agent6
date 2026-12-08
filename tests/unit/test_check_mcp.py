@@ -166,3 +166,49 @@ def test_a_server_script_inside_the_workspace_is_checked(
     assert [(c.name, c.status) for c in checks] == [("mcp.inrepo", "PASS")], checks
     assert "1 tool," in checks[0].detail
     assert "inrepo: 1 tool," in capsys.readouterr().out
+
+
+def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A server that listed tools, none of them usable, reads "no usable tools" with the reasons.
+
+    It read "started but exposed no tools" above the tools it had listed.
+    """
+    skip = mcp_client.MCPToolSkip("remote", "a b", "its name has a character outside A-Z")
+
+    class _Manager:
+        def __init__(self) -> None:
+            self.networks = {"remote": "remote (not jailed)"}
+            self.failures: tuple[()] = ()
+
+        def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
+            return []
+
+        def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
+            return {"remote": (skip,)}
+
+        def close(self) -> None:
+            return None
+
+    def _start(
+        _specs: list[mcp_client.MCPServerSpec], *, session_net: jail.SessionNetwork | None = None
+    ) -> _Manager:
+        return _Manager()
+
+    def _full(_requested: str, _env: object) -> str:
+        return "full"
+
+    monkeypatch.setattr(detect, "probed_environment", object)
+    monkeypatch.setattr(detect, "resolve_isolation", _full)
+    monkeypatch.setattr(mcp_client.MCPManager, "start", staticmethod(_start))
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"remote": {"url": "https://mcp.example"}}}}
+    )
+
+    checks = check_cmds._doctor_check_mcp(cfg)
+
+    assert [(c.name, c.status, c.detail) for c in checks] == [
+        ("mcp.remote", "FAIL", "started but exposed no usable tools")
+    ]
+    assert f"    {skip.notice}" in capsys.readouterr().out

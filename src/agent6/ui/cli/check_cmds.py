@@ -207,7 +207,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
                 f"{mcp_client.tool_count(len(tools))}, network: {manager.networks[name]},"
                 f" approve: {cfg.mcp.servers[name].approve}"
                 if ok
-                else why_missing.get(name, "started but exposed no tools")
+                else why_missing.get(name, "started but exposed no usable tools")
             )
             skips = mcp_client.skip_notices(manager.skipped().get(name, ()))
             print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))

@@ -140,4 +140,4 @@ def test_check_names_the_spawn_error_not_a_symptom(capsys: pytest.CaptureFixture
     checks = _doctor_check_mcp(_cfg(["/nonexistent/mcp-server"]))
     assert [c.status for c in checks] == ["FAIL"]
     assert "No such file" in checks[0].detail
-    assert "exposed no tools" not in checks[0].detail
+    assert "exposed no" not in checks[0].detail
