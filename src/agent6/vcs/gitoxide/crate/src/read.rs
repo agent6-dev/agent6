@@ -213,14 +213,15 @@ pub type Sig = (BString, BString, i64, i32);
 /// One log row: id, parent ids, author, committer, raw message.
 pub type LogRow = (String, Vec<String>, Sig, Sig, BString);
 
-pub fn sig(s: gix::actor::SignatureRef<'_>) -> Result<Sig> {
-    let time = s.time().or_fail()?;
-    Ok((
+/// A time gix cannot read is 0 at +0000, as git's `%ad` and `%aI` read a time past its range.
+pub fn sig(s: gix::actor::SignatureRef<'_>) -> Sig {
+    let time = s.time().unwrap_or_default();
+    (
         s.name.to_owned(),
         s.email.to_owned(),
         time.seconds,
         time.offset,
-    ))
+    )
 }
 
 fn row(repo: &gix::Repository, id: ObjectId, roots: &HashSet<ObjectId>) -> Result<LogRow> {
@@ -231,8 +232,8 @@ fn row(repo: &gix::Repository, id: ObjectId, roots: &HashSet<ObjectId>) -> Resul
     } else {
         decoded.parents().map(|p| p.to_string()).collect()
     };
-    let author = sig(decoded.author().or_fail()?)?;
-    let committer = sig(decoded.committer().or_fail()?)?;
+    let author = sig(decoded.author().or_fail()?);
+    let committer = sig(decoded.committer().or_fail()?);
     Ok((
         id.to_string(),
         parents,
@@ -420,8 +421,10 @@ impl<'r> DateWalk<'r> {
             None => {
                 let commit = self.repo.find_commit(id).or_fail()?;
                 let decoded = commit.decode().or_fail()?;
+                // git's walk reads a commit time past its range as the newest.
+                let time = decoded.committer().or_fail()?.time();
                 (
-                    decoded.committer().or_fail()?.time().or_fail()?.seconds,
+                    time.map_or(i64::MAX, |t| t.seconds),
                     decoded.parents().collect(),
                 )
             }

@@ -327,7 +327,7 @@ fn blame(
         let committed = !l.commit.is_null();
         if committed && !authors.contains_key(&l.commit) {
             let commit = c.repo.find_commit(l.commit).or_fail()?;
-            authors.insert(l.commit, person(read::sig(commit.author().or_fail()?)?));
+            authors.insert(l.commit, person(read::sig(commit.author().or_fail()?)));
         }
         out.push(protocol::BlameLine {
             line: l.line,

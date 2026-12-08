@@ -633,3 +633,22 @@ def test_a_commit_date_reads_as_git_prints_it(
         blamed = git_files.blame_lines(tmp_path, sha, "b.txt", b"", lines=1)
     assert (row.date, info.author_date, info.committer_date) == (want, want, want)
     assert [(line.sha, line.date) for line in blamed] == [(sha, want)]
+
+
+@pytest.mark.parametrize("backend", _BACKENDS)
+@pytest.mark.parametrize("seconds", ["9223372036854775808", "9" * 30])
+def test_a_commit_time_past_an_int64_reads_as_git_reads_it(
+    tmp_path: pathlib.Path, backend: str, seconds: str
+) -> None:
+    """The helper failed a whole log on a time gix cannot hold, where git reads it as 0."""
+    build_history(tmp_path)
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    sha = _hand_built(tmp_path, f"{seconds} +0000", head)
+    _git(tmp_path, "update-ref", "refs/heads/far", sha)
+    with git_policy.use(git_policy.GitPolicy(backend=backend)):
+        rows = git_history.log_commits(tmp_path, [sha], limit=2)
+        found = git_history.search_log(tmp_path, "far", limit=1)
+    date, epoch = _git(tmp_path, "log", "-1", "--date=unix", "--format=%aI %ad", head).split()
+    far = (sha, "1970-01-01T00:00:00Z", 0)
+    assert [(row.sha, row.date, row.epoch) for row in rows] == [far, (head, date, int(epoch))]
+    assert [(row.sha, row.date, row.epoch) for row in found] == [far]
