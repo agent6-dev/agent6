@@ -1029,6 +1029,7 @@ depends_on = [
   "agent6.config.model",
   "agent6.graph.storage",
   "agent6.json_input",
+  "agent6.kinds",
   "agent6.paths",
   "agent6.sandbox",
   "agent6.sandbox.detect",

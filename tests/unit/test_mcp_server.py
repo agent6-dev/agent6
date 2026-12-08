@@ -58,6 +58,7 @@ def _server(tmp_path: pathlib.Path, **kwargs: Any) -> ui_mcp_server.MCPServer:
     return ui_mcp_server.MCPServer(
         root=tmp_path,
         config=cfg,
+        isolation="none",
         stdin=io.BytesIO(),
         stdout=io.BytesIO(),
     )
@@ -159,7 +160,11 @@ def test_the_gate_tools_are_withdrawn_when_the_workspace_has_no_gate(
         encoding="utf-8",
     )
     server = ui_mcp_server.MCPServer(
-        root=tmp_path, config=config_model.load_config(p), stdin=io.BytesIO(), stdout=io.BytesIO()
+        root=tmp_path,
+        config=config_model.load_config(p),
+        isolation="none",
+        stdin=io.BytesIO(),
+        stdout=io.BytesIO(),
     )
     resps = _roundtrip(
         server,
@@ -1037,7 +1042,7 @@ def test_run_server_lets_a_config_fault_reach_the_cli_sorting(
 
 
 def test_the_server_runs_commands_through_a_prepared_session(tmp_path: pathlib.Path) -> None:
-    """One jail session for the serving session, under the configured isolation (D38 g)."""
+    """One jail session for the serving session, under the given isolation (D38 g)."""
     server = _server(tmp_path, run_commands="allow")
     try:
         assert server._dispatcher.execution_target is not None

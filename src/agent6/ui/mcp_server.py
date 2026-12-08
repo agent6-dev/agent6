@@ -25,7 +25,7 @@ from typing import IO, Any
 
 import pydantic
 
-from agent6 import __version__, json_input, paths
+from agent6 import __version__, json_input, kinds, paths
 from agent6.app import confine
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
@@ -198,6 +198,7 @@ class MCPServer:
         *,
         root: pathlib.Path,
         config: config_model.Config,
+        isolation: kinds.IsolationLevel,
         stdin: IO[bytes],
         stdout: IO[bytes],
     ) -> None:
@@ -206,9 +207,7 @@ class MCPServer:
         self._agent6_dir = paths.state_dir(self._root)
         self._stdin = stdin
         self._stdout = stdout
-        # The same prepared command session a run has: one jail for the whole serving session,
-        # under the configured isolation.
-        isolation = detect.resolve_isolation(config.sandbox.isolation, detect.probed_environment())
+        # The same prepared command session a run has: one jail for the whole serving session.
         access = session_runtime.prepare_local_execution(config, self._root, isolation, name="mcp")
         try:
             self._dispatcher = dispatch.ToolDispatcher(
@@ -588,6 +587,7 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
         server = MCPServer(
             root=root,
             config=cfg,
+            isolation=isolation,
             stdin=sys.stdin.buffer,
             stdout=sys.stdout.buffer,
         )

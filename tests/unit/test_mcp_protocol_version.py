@@ -175,6 +175,7 @@ def test_mcp_serve_answers_the_clients_version_or_its_newest(
     mcp_server.MCPServer(
         root=tmp_path,
         config=config_model.Config.model_validate({}),
+        isolation="none",
         stdin=io.BytesIO(json.dumps(request).encode() + b"\n"),
         stdout=out,
     ).serve()
