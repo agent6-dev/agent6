@@ -737,20 +737,19 @@ def test_a_closed_editor_stops_waiting_for_answers_it_will_never_get() -> None:
 
     The read loop is the only thing that delivers a client's answer.
     """
-    server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
+    wire = _Wire()
     answered: list[dict[str, Any]] = []
     asking = threading.Thread(
         target=lambda: answered.append(
-            server.request("session/request_permission", {}, timeout_s=30.0)
+            wire.server.request("session/request_permission", {}, timeout_s=30.0)
         ),
         daemon=True,
     )
     asking.start()
-    for _ in range(100):  # let it register its pending slot
-        if server._pending:
-            break
-        threading.Event().wait(0.01)
-    server.abandon_pending()
+    try:
+        assert wire.recv()["method"] == "session/request_permission"
+    finally:
+        wire.close()
     asking.join(timeout=5.0)
     assert answered == [{}], "the worker was left waiting"
 
@@ -966,29 +965,23 @@ def test_an_approval_closes_the_tool_call_it_announced() -> None:
     assert len(closes) == 1 and closes[0]["params"]["update"]["status"] == "completed"
 
 
-def test_a_malformed_frame_cannot_answer_an_outstanding_approval() -> None:
+def test_a_malformed_frame_cannot_answer_an_outstanding_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Only a frame answering an outstanding request under its own id is that request's answer.
 
     Any junk carrying the id became the answer, and an unreadable answer denies the command.
     """
     server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
-    answered: list[dict[str, Any]] = []
-    asking = threading.Thread(
-        target=lambda: answered.append(
-            server.request("session/request_permission", {}, timeout_s=3)
-        ),
-        daemon=True,
-    )
-    asking.start()
-    for _ in range(100):
-        if server._pending:
-            break
-        threading.Event().wait(0.01)
-    req_id = next(iter(server._pending))
-    assert server._deliver(req_id, {"id": req_id}) is False
-    assert server._pending, "the slot was consumed by a non-response"
-    server.abandon_pending()
-    asking.join(timeout=5.0)
+
+    def reply(request: dict[str, Any]) -> None:
+        req_id = request["id"]
+        assert not server._deliver(req_id, {"id": req_id})
+        assert req_id in server._pending, "the slot was consumed by a non-response"
+        server.abandon_pending()
+
+    monkeypatch.setattr(server, "notify_raw", reply)
+    assert server.request("session/request_permission", {}, timeout_s=3) == {}
 
 
 def test_the_approval_dialog_is_scrubbed_too() -> None:
