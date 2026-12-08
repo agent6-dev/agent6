@@ -1036,3 +1036,38 @@ def test_a_message_whose_content_the_flags_hide_prints_no_heading(
 
     assert entry.main(["sessions", "transcript", "my-run"]) == 0
     assert "## assistant  (seq 1)\n-> read_file(" in capsys.readouterr().out
+
+
+_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_a_call_whose_arguments_nest_deeply_renders_as_its_text(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`sessions transcript` crashed with RecursionError on a call's 100,000-deep arguments."""
+    from agent6.ui.cli import entry
+
+    arguments = '{"path": ' + _DEEP + "}"
+    transcript = json.loads(json.dumps(_OPENAI[0]))
+    call = transcript["response"]["body"]["choices"][0]["message"]["tool_calls"][0]
+    call["function"]["arguments"] = arguments
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "st"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    tdir = paths.state_dir(repo) / "sessions" / "runs" / "my-run" / "transcripts"
+    tdir.mkdir(parents=True)
+    (tdir.parent / "logs.jsonl").write_text("{}\n", encoding="utf-8")
+    (tdir / "20260101-000001.json").write_text(json.dumps(transcript), encoding="utf-8")
+
+    assert entry.main(["sessions", "transcript", "my-run"]) == 0
+    assert f"-> read_file({arguments})" in capsys.readouterr().out
+
+
+def test_a_response_body_that_nests_deeply_reads_as_no_message() -> None:
+    """A recorded response body of 100,000-deep text crashed the fold with RecursionError."""
+    attempt = {**_OPENAI[0], "seq": 2, "response": {"body": _DEEP}}
+
+    messages = transcript_render.fold_conversation([attempt])
+
+    assert [m.role for m in messages] == ["system", "user"]

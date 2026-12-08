@@ -21,7 +21,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from agent6 import kinds
+from agent6 import json_input, kinds
 from agent6.providers import claude_code_wire, responses_codec
 from agent6.sessions import objects
 from agent6.viewmodel import format
@@ -95,7 +95,7 @@ def _as_dict(value: Any) -> dict[str, Any]:
     """Return the value as a dict, a JSON string decoded, empty for anything else."""
     if isinstance(value, str):
         try:
-            value = json.loads(value)
+            value = json_input.loads(value)
         except ValueError:
             return {}
     return value if isinstance(value, dict) else {}
@@ -216,7 +216,7 @@ def _pretty_args(raw: Any) -> str:
     """Return tool-call arguments as compact one-line JSON, or as text when not JSON."""
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw)
+            raw = json_input.loads(raw)
         except ValueError:
             return raw.strip()
     if isinstance(raw, dict):
