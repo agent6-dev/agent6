@@ -346,12 +346,7 @@ network = "host"                    # except this reviewed tool
 
 - a `tool` command is fixed and operator-reviewed; `host` on an `agent` state gives the model's own commands the host network
 
-**Secrets (opt-in, none by default).**
-
-- a `tool`'s `pass_env`: environment variable names its jailed command receives from the operator's environment, e.g. `pass_env = ["X_TOKEN"]`
-- only names the operator lists in `[machine].pass_env` reach a jail (global/repo config or `--config FILE`, never the machine overlay)
-- a state naming one not listed refuses the run at startup, naming the variable
-- a provider's `api_key_env` is never allowed there, as for an MCP server's `pass_env`
+**Secrets.** A `tool` state receives a secret through `pass_env`: [Secrets](#secrets).
 
 **Script bundles.** A machine is a bundle: the `.asm.toml` plus an optional sibling `scripts/` of operator-reviewed helpers (the kind `machine create` may draft).
 
@@ -495,6 +490,20 @@ A state writes one variable. When a step yields more than that one value:
 
 - for several values, make the output a record and read the fields you need
 - for a literal on success, a copy of another variable or a field turned into a string, the script prints it, or the template that reads the value builds it (`"run {{ check.summary }}"`)
+
+### Secrets
+
+A secret is never an output and never printed.
+
+- every output is written as plain text to the instance's `journal.jsonl` and `snapshots/`, and `agent6 machine status` prints the blackboard
+- a `tool` state's stdout and stderr are journaled whether or not it names an `output`
+- a jailed command cannot read the journal or snapshots under `full` or `partial` `sandbox.isolation`; under `none` nothing hides them
+- a state also passes a value to a later state through the data dir, the jail's `HOME` or a commit ([security](security.md#11-state-machines))
+- a `tool` state gets a secret through `pass_env`, or fetches it inside the one script that uses it
+    - `pass_env = ["X_TOKEN"]` names the environment variables its jailed command receives from the operator's environment
+    - only names the operator lists in `[machine].pass_env` reach a jail (global/repo config or `--config FILE`, never the machine overlay)
+    - a state naming one not listed refuses the run at startup, naming the variable
+    - a provider's `api_key_env` is never allowed there, as for an MCP server's `pass_env`
 
 ### Templating and list-splicing
 
