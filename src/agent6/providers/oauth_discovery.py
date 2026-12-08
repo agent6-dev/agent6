@@ -94,6 +94,13 @@ class ProtectedResource:
 def _origin(url: str, field: str) -> tuple[str, str, int | None]:
     """Return a URL's scheme, host and port, the default port filled in.
 
+    Args:
+        url: The address.
+        field: Where the address came from, for the message.
+
+    Returns:
+        The lowercase scheme and host, and the port; None for a scheme with no default.
+
     Raises:
         ProviderError: The URL or its port cannot be read; the message names the field.
     """
@@ -109,6 +116,14 @@ def _origin(url: str, field: str) -> tuple[str, str, int | None]:
 
 def _strings(value: object, field: str, where: str) -> tuple[str, ...] | None:
     """Return a metadata list of strings; None when the field is absent.
+
+    Args:
+        value: The field's value; None when it is absent.
+        field: The field, for the message.
+        where: The metadata's address, for the message.
+
+    Returns:
+        The strings; None when the field is absent.
 
     Raises:
         ProviderError: The field is present but not a list of strings.
@@ -217,6 +232,14 @@ def find_resource(url: str, challenge: Challenge, guard: oauth_guard.Guard) -> P
 def _checked_resource(data: dict[str, Any], url: str, where: str) -> ProtectedResource:
     """Return the server's metadata once its fields and its `resource` check out.
 
+    Args:
+        data: The metadata.
+        url: The server's configured `url`.
+        where: The metadata's address, for the message.
+
+    Returns:
+        The server's metadata.
+
     Raises:
         ProviderError: A field is missing or malformed, or `resource` names another server.
     """
@@ -313,6 +336,15 @@ def _checked_auth_server(
     data: dict[str, Any], issuer: str, where: str, guard: oauth_guard.Guard
 ) -> AuthServer:
     """Return a sign-in service's metadata once its issuer, PKCE and endpoints check out.
+
+    Args:
+        data: The metadata.
+        issuer: The issuer the server's metadata named.
+        where: The metadata's address, for the message.
+        guard: The guard for the server's sign-in.
+
+    Returns:
+        The sign-in service's metadata.
 
     Raises:
         ProviderError: The metadata names another issuer, lacks PKCE with S256, or an
@@ -440,6 +472,10 @@ def register(
 def _register_dynamically(server: AuthServer, guard: oauth_guard.Guard) -> Registration:
     """Register agent6 as a native public client at the service's registration endpoint.
 
+    Args:
+        server: The sign-in service's metadata.
+        guard: The guard for the server's sign-in.
+
     Returns:
         The client the service registered, with the authentication it named.
 
@@ -511,6 +547,13 @@ def _client_auth(secret: str, server: AuthServer) -> oauth_protocol.ClientAuth:
 
     Basic when the service lists it or lists nothing (RFC 8414's default), else the form
     method; a service that lists only `none` takes no secret.
+
+    Args:
+        secret: The client's secret; "" for a public client.
+        server: The sign-in service's metadata.
+
+    Returns:
+        The client authentication.
 
     Raises:
         ProviderError: The client has a secret and the service lists no method agent6 has.

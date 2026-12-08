@@ -237,6 +237,14 @@ class Guard:
     def _loopback_address(self, url: str, host: str, port: int) -> str:
         """Return the first address this machine's host resolves to, once every one is loopback.
 
+        Args:
+            url: The address, for the message.
+            host: The address's host.
+            port: The address's port.
+
+        Returns:
+            The first address.
+
         Raises:
             ProviderError: The host does not resolve, or resolves off this machine.
         """
