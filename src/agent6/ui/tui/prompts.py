@@ -5,9 +5,10 @@
 One modal per unanswered question the run waits on (approvals dock as a row
 instead), its answer written to the session's file bridge, and the claim every
 surface takes a prompt through. A queued question is announced once and opened
-on request, so no modal stacks over a run that went on. A question another
-front-end answered closes its modal, which writes nothing. Shared by the run
-views and the machine watch view.
+on request, so no modal stacks over a run that went on; so is a waiting one whose
+modal Esc closed. A modal opens with the set's draft and saves it as the operator
+types. A question another front-end answered closes its modal, which writes nothing.
+Shared by the run views and the machine watch view.
 """
 
 from __future__ import annotations
@@ -67,38 +68,59 @@ class PromptDispatcher:
             elif not qp.blocking or not self._answerable():
                 if self.claim(session_dir, qp.id):
                     first = qp.questions[0].question if qp.questions else ""
+                    drafted = (
+                        f"; {ipc.DRAFT_SAVED}"
+                        if ipc.read_question_draft(session_dir, qp.id, len(qp.questions))
+                        else ""
+                    )
                     self._app.notify(
-                        f"{qp.id} {qp.kind()}: {first}\nRun menu: Answer a question", timeout=8.0
+                        f"{qp.id} {qp.kind()}{drafted}: {first}\nRun menu: Answer a question",
+                        timeout=8.0,
                     )
             elif self.claim(session_dir, qp.id):
-                modal = modals.QuestionModal(qp.id, qp.questions, from_harness=qp.from_harness)
-                self._open[key] = modal
-                self._app.push_screen(modal, self._on_question(session_dir, qp.id))
+                self._push(session_dir, qp, queued=False, live=True)
 
-    def open_queued(self, session_dir: pathlib.Path, state: state_types.SessionState) -> bool:
-        """Push the modal for the oldest queued question not already open.
+    def open_pending(self, session_dir: pathlib.Path, state: state_types.SessionState) -> bool:
+        """Push the modal for the oldest pending question not already open.
 
         Args:
             session_dir: The session the answer is written to.
             state: That session's fold.
 
         Returns:
-            Whether a modal opened; False when no queued question is pending.
+            Whether a modal opened; False when no question is pending.
         """
         live = self._answerable()
         for qp in state.questions:
-            key = f"{session_dir}|{qp.id}"
-            if qp.answered or (qp.blocking and live) or key in self._open:
+            if qp.answered or f"{session_dir}|{qp.id}" in self._open:
                 continue
             if ipc.question_answers_written(session_dir, qp.id):
                 continue  # answered here already; the run reads the file at its next turn
-            modal = modals.QuestionModal(
-                qp.id, qp.questions, from_harness=qp.from_harness, queued=True, live=live
-            )
-            self._open[key] = modal
-            self._app.push_screen(modal, self._on_question(session_dir, qp.id, queued=True))
+            # A waiting question opened here is claimed, so the dispatch never stacks a second.
+            self.claim(session_dir, qp.id)
+            self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
             return True
         return False
+
+    def _push(
+        self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool, live: bool
+    ) -> None:
+        """Push a question's modal, filled from its draft and saving to it."""
+
+        def save(draft: tuple[str, ...]) -> None:
+            ipc.write_question_draft(session_dir, qp.id, draft)
+
+        modal = modals.QuestionModal(
+            qp.id,
+            qp.questions,
+            from_harness=qp.from_harness,
+            queued=queued,
+            live=live,
+            draft=ipc.read_question_draft(session_dir, qp.id, len(qp.questions)) or (),
+            save_draft=save,
+        )
+        self._open[f"{session_dir}|{qp.id}"] = modal
+        self._app.push_screen(modal, self._on_question(session_dir, qp, queued=queued))
 
     def claim(self, session_dir: pathlib.Path, prompt_id: str) -> bool:
         """Claim a prompt for one surface.
@@ -124,18 +146,23 @@ class PromptDispatcher:
         return f"{session_dir}|{prompt_id}" in self._seen
 
     def _on_question(
-        self, session_dir: pathlib.Path, prompt_id: str, *, queued: bool = False
+        self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool
     ) -> Callable[[tuple[str, ...] | None], None]:
+        prompt_id = qp.id
+
         def cb(answers: tuple[str, ...] | None) -> None:
             if self._open.pop(f"{session_dir}|{prompt_id}", None) is None:
                 self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
                 return
-            if queued and answers is None:
-                return  # Esc: the question stays pending
+            if answers is None:
+                # Esc: the question stays pending, with its draft when one was typed.
+                if ipc.read_question_draft(session_dir, qp.id, len(qp.questions)) is not None:
+                    self._app.notify(f"{prompt_id}: {ipc.DRAFT_SAVED}", timeout=6.0)
+                return
             if not queued and not self._answerable():
                 self._app.notify(self._lost, severity="warning", timeout=6.0)
                 return
-            if not ipc.write_question_answers(session_dir, prompt_id, answers or ()):
+            if not ipc.write_question_answers(session_dir, prompt_id, answers):
                 self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
                 return
             if queued:

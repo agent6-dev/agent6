@@ -124,3 +124,78 @@ def test_stop_modal_names_group_wait_and_conditional_resume(
             assert "A run `agent6 resume` accepts stays resumable." in body
 
     asyncio.run(scenario())
+
+
+def test_the_question_dialog_keeps_a_draft_until_send(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At 140x40: the dialog opens with the draft, saves a change, Esc keeps it, Send sends it.
+
+    Esc sent an empty answer per question, so the run went on without the typed text.
+    """
+    monkeypatch.chdir(tmp_path)
+    saved = paths.state_dir(tmp_path) / "sessions" / "runs" / "draft-run-AAAAAA"
+    saved.mkdir(parents=True)
+    rows = [
+        {"type": "session.start", "session_id": saved.name, "mode": "run", "user_task": "t"},
+        {
+            "type": "question.prompt",
+            "id": "question-1",
+            "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}],
+        },
+    ]
+    (saved / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    process.write_worker_pid(saved, os.getpid())
+    ipc.write_question_draft(saved, "question-1", ["postgres"])
+
+    def field(app: _App) -> widgets.Input:
+        return app.screen.query_one("#ans-0", widgets.Input)
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(
+                pilot,
+                lambda: (
+                    isinstance(app.screen, modals.QuestionModal)
+                    and bool(app.screen.query("#ans-0"))
+                ),
+                "the question modal",
+            )
+            assert field(app).value == "postgres"
+            assert str(app.screen.query_one("#question-submit", widgets.Button).label) == (
+                "Send (ctrl+s)"
+            )
+            field(app).value = "postgres 16"
+            await waits.wait_for(
+                pilot,
+                lambda: ipc.read_question_draft(saved, "question-1", 1) == ("postgres 16",),
+                "the paused change saved as the draft",
+            )
+            await pilot.press("escape")
+            await waits.wait_for(
+                pilot, lambda: not isinstance(app.screen, modals.QuestionModal), "Esc to close"
+            )
+            assert "question-1: draft saved" in app.notices
+            assert not ipc.question_answers_written(saved, "question-1")
+            app._heartbeat_at = 0.0
+            app._tick()
+            assert app.waiting_label().endswith("question-1: draft saved")
+            app.action_answer_question()
+            await waits.wait_for(
+                pilot,
+                lambda: (
+                    isinstance(app.screen, modals.QuestionModal)
+                    and bool(app.screen.query("#ans-0"))
+                ),
+                "the reopened modal",
+            )
+            assert field(app).value == "postgres 16"
+            await pilot.press("ctrl+s")
+            await waits.wait_for(
+                pilot, lambda: ipc.question_answers_written(saved, "question-1"), "the answer"
+            )
+            assert ipc.read_question_answers(saved, "question-1", timeout_s=1.0) == ("postgres 16",)
+            assert not (saved / "questions" / "question-1.draft").exists()
+
+    asyncio.run(scenario())

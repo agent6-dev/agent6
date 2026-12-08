@@ -9,10 +9,12 @@ click, so an accidental click cannot answer it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import ClassVar, override
 
 from rich import text as rich_text
 from textual import app, binding, containers, events, screen, widgets
+from textual import timer as textual_timer
 
 from agent6.ui.tui import forms
 from agent6.viewmodel.session import records as state_types
@@ -391,11 +393,11 @@ class HistorySearchModal(screen.ModalScreen[str | None]):
 
 
 class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
-    """An `ask_user` prompt: related questions answered together and submitted at once.
+    """An `ask_user` prompt: related questions answered together and sent at once.
 
-    Each question has an answer field its option buttons fill. Submit returns the
-    answers aligned to the questions; Esc submits empties, so the agent gets its
-    defaults, except for a queued question, which Esc leaves pending.
+    Each question has an answer field its option buttons fill, filled from the set's draft.
+    A change saves the draft after a short pause; Esc saves it at once and closes, leaving
+    the set pending. Send returns the answers aligned to the questions.
     """
 
     DEFAULT_CSS = """
@@ -427,9 +429,11 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
     BINDINGS: ClassVar = [
         *_ARROW_NAV,
-        binding.Binding("ctrl+s", "submit", "Submit", show=True),
-        binding.Binding("escape", "skip", "Skip", show=True),
+        binding.Binding("ctrl+s", "submit", "Send", show=True),
+        binding.Binding("escape", "keep_draft", "Keep draft", show=True),
     ]
+    # How long the fields rest before a change is saved as the draft.
+    DRAFT_PAUSE_S: ClassVar = 0.5
 
     def __init__(
         self,
@@ -439,6 +443,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         from_harness: bool = False,
         queued: bool = False,
         live: bool = True,
+        draft: tuple[str, ...] = (),
+        save_draft: Callable[[tuple[str, ...]], None] | None = None,
     ) -> None:
         """Create the prompt for a question id and its questions.
 
@@ -446,8 +452,10 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             question_id: The prompt's id.
             questions: The questions.
             from_harness: Whether agent6 itself asked.
-            queued: Whether the answer waits for a turn or a resume; Esc leaves it pending.
+            queued: Whether the answer waits for a turn or a resume.
             live: Whether the run can read the answer without a resume.
+            draft: The set's draft, one entry per question, or empty.
+            save_draft: Saves the fields as the set's draft; None keeps no draft.
         """
         super().__init__()
         self.question_id = question_id
@@ -455,6 +463,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self.from_harness = from_harness
         self.queued = queued
         self.live = live
+        self.draft = draft
+        self._save_draft = save_draft
+        self._draft_timer: textual_timer.Timer | None = None
         self._answered_elsewhere = False
 
     def close_answered_elsewhere(self, *, on_top: bool) -> None:
@@ -465,6 +476,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         Args:
             on_top: Whether this modal is the app's top screen.
         """
+        self._stop_draft_timer()
         if on_top:
             self.dismiss(None)
         else:
@@ -493,9 +505,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 head.append(
                     " (queued: the run went on; it reads the answer at its next turn)"
                     if self.live
-                    else " (answer saved on Submit; the resume delivers it)"
+                    else " (answer saved on Send; the resume delivers it)"
                 )
-            head.append(". Answer, then Submit (ctrl+s):" if multi else ":")
+            head.append(". Answer, then Send (ctrl+s):" if multi else ":")
             yield widgets.Static(head)
             for qi, q in enumerate(self.questions):
                 body = rich_text.Text()
@@ -512,13 +524,15 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                             )
                 pick = "pick above or " if q.options else ""
                 yield widgets.Input(
+                    self.draft[qi] if len(self.draft) == len(self.questions) else "",
                     placeholder=f"{pick}type an answer",
                     id=f"ans-{qi}",
                     classes="q-ans",
                 )
-            yield widgets.Button("Submit (ctrl+s)", id="question-submit", compact=True)
-            skip = "Esc keep it pending" if self.queued else "Esc skip"
-            yield widgets.Static(f"Enter next field · Ctrl+S submit · {skip}", id="question-hint")
+            yield widgets.Button("Send (ctrl+s)", id="question-submit", compact=True)
+            yield widgets.Static(
+                "Enter next field · Ctrl+S send · Esc keep as draft", id="question-hint"
+            )
 
     def on_mount(self) -> None:
         """Focus the first answer field."""
@@ -535,6 +549,31 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 int(oi)
             ]
 
+    def on_input_changed(self, _event: widgets.Input.Changed) -> None:
+        """Save the fields as the draft once they rest for `DRAFT_PAUSE_S`."""
+        if self._save_draft is None:
+            return
+        self._stop_draft_timer()
+        self._draft_timer = self.set_timer(self.DRAFT_PAUSE_S, self._keep_draft)
+
+    def _fields(self) -> tuple[str, ...]:
+        """Return each answer field's text, as typed."""
+        return tuple(
+            self.query_one(f"#ans-{qi}", widgets.Input).value for qi in range(len(self.questions))
+        )
+
+    def _keep_draft(self) -> None:
+        """Save the fields as the set's draft."""
+        self._draft_timer = None
+        if self._save_draft is not None:
+            self._save_draft(self._fields())
+
+    def _stop_draft_timer(self) -> None:
+        """Cancel a pending draft save."""
+        if self._draft_timer is not None:
+            self._draft_timer.stop()
+            self._draft_timer = None
+
     def on_input_submitted(self, event: widgets.Input.Submitted) -> None:
         """Advance to the next field on Enter, or submit from the last one."""
         idx = int((event.input.id or "ans-0").removeprefix("ans-"))
@@ -544,13 +583,12 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             self.action_submit()
 
     def action_submit(self) -> None:
-        """Dismiss with every answer, stripped."""
-        answers = tuple(
-            self.query_one(f"#ans-{qi}", widgets.Input).value.strip()
-            for qi in range(len(self.questions))
-        )
-        self.dismiss(answers)
+        """Send: dismiss with every answer, stripped."""
+        self._stop_draft_timer()
+        self.dismiss(tuple(field.strip() for field in self._fields()))
 
-    def action_skip(self) -> None:
-        """Dismiss with an empty answer per question; a queued question stays pending."""
-        self.dismiss(None if self.queued else tuple("" for _ in self.questions))
+    def action_keep_draft(self) -> None:
+        """Save the fields as the draft now and close; the set stays pending."""
+        self._stop_draft_timer()
+        self._keep_draft()
+        self.dismiss(None)

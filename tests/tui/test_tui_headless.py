@@ -215,7 +215,7 @@ def test_consequential_modal_buttons_name_their_answers() -> None:
                 "q",
                 (state_types.Question(question="Choose one", options=("literal [one]", "two")),),
             )
-        ) == ["literal [one]", "two", "Submit (ctrl+s)"]
+        ) == ["literal [one]", "two", "Send (ctrl+s)"]
 
     asyncio.run(scenario())
 
@@ -2185,7 +2185,7 @@ def test_the_compact_summary_counts_the_runs_tool_calls_not_the_window(
 
 
 def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path) -> None:
-    """A queued question is announced, opened on request, kept by Esc and answered by Submit."""
+    """A queued question is announced, opened on request, kept by Esc and answered by Send."""
     folded = state.fold_session(
         [
             {"type": "session.start", "mode": "run", "user_task": "t"},
@@ -2218,14 +2218,14 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             assert [n for n in app.notices if "question-2 queued" in n] == [
                 "question-2 queued: Which DB?\nRun menu: Answer a question"
             ]
-            assert app.dispatcher.open_queued(tmp_path, folded) is True
+            assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             assert isinstance(app.screen, modals.QuestionModal) and app.screen.queued
             await pilot.press("escape")
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
             assert not ipc.question_answers_written(tmp_path, "question-2")
-            assert app.dispatcher.open_queued(tmp_path, folded) is True
+            assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             modal = app.screen
             assert isinstance(modal, modals.QuestionModal)
@@ -2235,7 +2235,7 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             await pilot.pause()
             assert "question-2 answer saved; the resume delivers it" in app.notices
             # The answer file is on disk until the run reads it: the question is not offered again.
-            assert app.dispatcher.open_queued(tmp_path, folded) is False
+            assert app.dispatcher.open_pending(tmp_path, folded) is False
             assert ipc.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
 
     asyncio.run(scenario())
@@ -2274,7 +2274,7 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
             assert len([n for n in app.notices if "Run menu: Answer a question" in n]) == 1
-            assert app.dispatcher.open_queued(tmp_path, folded) is True
+            assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             modal = app.screen
             assert isinstance(modal, modals.QuestionModal) and modal.queued
@@ -2282,7 +2282,7 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
             await pilot.pause()
             await pilot.press("ctrl+s")
             await pilot.pause()
-            assert app.dispatcher.open_queued(tmp_path, folded) is False  # the file waits
+            assert app.dispatcher.open_pending(tmp_path, folded) is False  # the file waits
             assert ipc.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == ("pg",)
 
     asyncio.run(scenario())

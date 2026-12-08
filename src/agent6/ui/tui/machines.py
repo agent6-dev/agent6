@@ -37,7 +37,7 @@ from agent6.app.machine import listing
 from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
 from agent6.sessions import ipc, layout, process
-from agent6.ui import notify, spawn
+from agent6.ui import keymap, notify, spawn
 from agent6.ui.tui import composer, forms, menubar, modals, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel import events as viewmodel_events
@@ -112,6 +112,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             (
                 menubar.MenuItem("Steer the running state", "steer"),
                 menubar.MenuItem("Message a waiting machine", "poke"),
+                menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
                 menubar.MenuItem("Stop at the next transition", "stop"),
             ),
         ),
@@ -312,6 +313,17 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             return
         machine_journal.write_stop_request(self._root)
         self.app.notify("stop requested; the machine parks at its next boundary", timeout=4.0)
+
+    def action_answer_question(self) -> None:
+        """Open the current agent state's oldest pending question whose dialog is closed."""
+        state_log = self._execution_fold.log
+        prompts = self._prompts
+        if (
+            state_log is None
+            or prompts is None
+            or not prompts.open_pending(state_log.parent, self._execution_fold.state)
+        ):
+            self.app.notify("no pending question", timeout=4.0)
 
     def action_poke(self) -> None:
         """Open the message box for a waiting machine."""

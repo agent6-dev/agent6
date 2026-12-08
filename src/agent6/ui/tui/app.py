@@ -226,6 +226,15 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """The listing label for every run screen, with its mode and unmerged mark."""
         return self._merge.status_label(self.state.mode or self.mode, *self.dir_status)
 
+    def waiting_label(self) -> str:
+        """Return the status label, marked when the question set the run waits on has a draft."""
+        waited = next((q for q in self.state.questions if q.blocking and not q.answered), None)
+        if waited is not None and ipc.read_question_draft(
+            self.session_dir, waited.id, len(waited.questions)
+        ):
+            return f"{self.status_label} · {waited.id}: {ipc.DRAFT_SAVED}"
+        return self.status_label
+
     def run_title(self) -> str:
         """Return the dashboard's subtitle: the mode word and the task."""
         return self.screen_title(self.mode)
@@ -864,9 +873,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         return state_view.context_fill(self.state)
 
     def action_answer_question(self) -> None:
-        """Open the oldest queued question for an answer on this terminal."""
-        if not self._prompts.open_queued(self.session_dir, self.state):
-            self.notify("no queued question")
+        """Open the oldest pending question whose dialog is closed, on this terminal."""
+        if not self._prompts.open_pending(self.session_dir, self.state):
+            self.notify("no pending question")
 
     def session_controllable(self) -> bool:
         """Return whether the run can receive operator input over the file bridge.

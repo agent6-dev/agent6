@@ -501,7 +501,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             # Blocked on the operator: a thinking pulse would lie under the very prompt asking.
             live.display = True
             # A span: textual parses a base style's "yellow" as #ffff00 instead of ANSI yellow.
-            live.update(rich_text.Text.assemble((self._host.status_label, "bold yellow")))
+            live.update(rich_text.Text.assemble((self._host.waiting_label(), "bold yellow")))
             return
         call_in_flight = self._host.model_call_in_flight()
         if not call_in_flight:

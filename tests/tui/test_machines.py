@@ -957,9 +957,9 @@ def test_watch_footer_steer_key_follows_liveness(tmp_path: pathlib.Path) -> None
 
 
 def _blocked_machine(
-    tmp_path: pathlib.Path, *, alive: bool
+    tmp_path: pathlib.Path, *, alive: bool, prompt: dict[str, object] | None = None
 ) -> tuple[pathlib.Path, schema.MachineSpec]:
-    """A machine instance whose newest agent state is blocked on an unanswered approval."""
+    """A machine instance whose newest agent state is blocked on an unanswered prompt."""
     import json
     import os
 
@@ -980,7 +980,7 @@ def _blocked_machine(
     (state / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"})
         + "\n"
-        + json.dumps({"type": "approval.prompt", "id": "ap1", "prompt": "Allow rm -rf"})
+        + json.dumps(prompt or {"type": "approval.prompt", "id": "ap1", "prompt": "Allow rm -rf"})
         + "\n",
         encoding="utf-8",
     )
@@ -1028,6 +1028,50 @@ def test_watch_screen_docks_the_approval_on_a_live_machine(tmp_path: pathlib.Pat
             screen = app.screen
             assert isinstance(screen, machmod.MachineWatchScreen)
             await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+
+    asyncio.run(scenario())
+
+
+def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.Path) -> None:
+    """At 120x40: Esc keeps the draft in the agent state's dir; the Machine menu reopens it.
+
+    Esc sent an empty answer per question, and the watch screen had no way back to the question.
+    """
+    from agent6.sessions import ipc
+
+    question = {
+        "type": "question.prompt",
+        "id": "question-1",
+        "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}],
+    }
+    instance, spec = _blocked_machine(tmp_path, alive=True, prompt=question)
+    state = instance / "states" / "0000-route"
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    def field(app: _Host) -> widgets.Input:
+        return app.screen.query_one("#ans-0", widgets.Input)
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.mounted(pilot, modals.QuestionModal)
+            field(app).value = "postgres"
+            await pilot.press("escape")
+            await waits.wait_for(
+                pilot,
+                lambda: isinstance(app.screen, machmod.MachineWatchScreen),
+                "Esc to close the dialog",
+            )
+            assert ipc.read_question_draft(state, "question-1", 1) == ("postgres",)
+            assert not ipc.question_answers_written(state, "question-1")
+            watch = app.screen
+            assert isinstance(watch, machmod.MachineWatchScreen)
+            watch.action_answer_question()
+            await waits.mounted(pilot, modals.QuestionModal)
+            assert field(app).value == "postgres"
 
     asyncio.run(scenario())
 

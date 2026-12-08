@@ -622,7 +622,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             if call.streamed_text:
                 st.append(call.streamed_text[-1200:])
         elif tui.dir_status[0] == "waiting":
-            st.append(tui.status_label, style="bold yellow")
+            st.append(tui.waiting_label(), style="bold yellow")
         elif active and call is not None:
             spinner = format.spinner_frame(tui.spin)
             secs = tui.seconds_since_event()
