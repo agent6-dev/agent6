@@ -2779,17 +2779,22 @@ def test_the_web_names_a_crashed_run_where_it_paints_no_conversation(
     assert "s.dead_state" in page.CLIENT_JS
 
 
+@pytest.mark.parametrize(
+    "length",
+    [b"abc", b"9" * 20, b"9" * (sys.get_int_max_str_digits() + 1)],
+    ids=["not a number", "past 19 digits", "past the int digit limit"],
+)
 def test_a_content_length_that_is_not_a_number_closes_the_connection(
-    server: tuple[web_server.WebServer, int],
+    server: tuple[web_server.WebServer, int], length: bytes, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    """A bad Content-Length closes the connection, so the unread body is never a request."""
+    """A Content-Length past `int`'s digit limit dropped the connection with a traceback."""
     _srv, port = server
     sock = socket.create_connection(("127.0.0.1", port), timeout=10)
     try:
         body = b'{"mode":"run","task":"t"}'
         bad = (
             b"POST /api/new HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-            b"Content-Type: application/json\r\nContent-Length: abc\r\n\r\n" + body
+            b"Content-Type: application/json\r\nContent-Length: " + length + b"\r\n\r\n" + body
         )
         follow = b"GET /api/meta HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         sock.sendall(bad + follow)
@@ -2803,7 +2808,8 @@ def test_a_content_length_that_is_not_a_number_closes_the_connection(
     finally:
         sock.close()
     assert raw.count(b"HTTP/1.1 ") == 1 and b" 400 " in raw, raw
-    assert b"501" not in raw, raw
+    assert b"bad Content-Length" in raw and b"501" not in raw, raw
+    assert "Traceback" not in capfd.readouterr().err
 
 
 def test_a_stream_header_error_does_not_start_an_orphaned_tailer(

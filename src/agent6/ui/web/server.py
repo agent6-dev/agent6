@@ -625,14 +625,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """Parse the request's one Content-Length, or send 400 and close the connection.
 
         Two values, or one that is not a plain decimal (`1_0`, `+2` and non-ASCII
-        digits pass `int()`), leave the framing ambiguous.
+        digits pass `int()`), leave the framing ambiguous. A length has at most 19 digits,
+        the most a signed 64-bit byte count prints.
 
         Returns:
             Whether the header parsed.
         """
         lengths: list[str] = self.headers.get_all("Content-Length", [])
         raw = "0" if not lengths else (lengths[0].strip() if len(lengths) == 1 else "")
-        if not (raw.isascii() and raw.isdigit()):
+        if not (raw.isascii() and raw.isdigit() and len(raw) <= 19):
             self.close_connection = True
             self._send_json({"error": "bad Content-Length"}, status=400)
             return False
