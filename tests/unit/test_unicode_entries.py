@@ -162,12 +162,16 @@ def test_a_launch_record_and_its_words_agree(tmp_path: pathlib.Path) -> None:
     assert ipc.take_launch_input(tmp_path, "do \ufffd it") == message
 
 
-def test_directives_and_answers_hold_valid_text(tmp_path: pathlib.Path) -> None:
-    """A goal, a compact focus or a question's answer with a lone surrogate failed its write."""
+def test_directives_hold_valid_text(tmp_path: pathlib.Path) -> None:
+    """A goal or a compact focus with a lone surrogate failed its write."""
     ipc.queue_request(tmp_path, "standing", "goal \ud800")
     assert [r.text for r in ipc.drain_requests(tmp_path)] == ["goal \ufffd"]
     assert ipc.request_compact(tmp_path, "focus \ud800")
     assert ipc.read_compact_request(tmp_path) == "focus \ufffd"
+
+
+def test_an_answer_holds_valid_text(tmp_path: pathlib.Path) -> None:
+    """A question's answer stored its lone surrogate as an escape, and the run read it back."""
     assert ipc.write_question_answers(tmp_path, "q1", ["yes \ud800"])
     assert ipc.peek_question_answers(tmp_path, "q1") == ("yes \ufffd",)
 
