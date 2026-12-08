@@ -737,7 +737,9 @@ Limits:
   An unattended machine auto-denies.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.
   An "allow all" or "deny all" given on the run covers its children for that scope, and a "deny unlisted" covers their asks for any host.
-  A child's proxy reads the child's own answers, so after "allow host" on the run a child's first connection to that host is refused, and its ask takes the run's answer without asking.
+  A run and every session it dispatches and answers for share one set of standing answers, in the run's session dir.
+  A deny or a cleared allow on the run holds for each child at its next read, and after "allow host" on the run a child's proxy lets that host through at its first connection.
+  A child started on its own holds its own answers, and so does a child nobody answers for (`compare`'s judges).
 - `agent6 mcp serve` has no operator at all, so the tools that would prompt are not published, and a host a command reached under `listed` stays refused.
   Under `run_commands = "ask"` or `"deny"` its command tools are absent from `tools/list`, and a client that names one is told which setting withheld it ([the tools](acp.md#as-an-mcp-server)).
 

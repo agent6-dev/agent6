@@ -341,7 +341,7 @@ The invariants:
 | `objects/<sha256 hex>.json` | distinct sanitized JSON values shared by transcripts and numbered checkpoints, and each file's text before and after an edit, referenced by its `tool.result` |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the live worker's pid and start time, where every surface reads liveness |
-| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#drafts)), and in `approvals/` the session-wide allow and deny marker per scope |
+| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#drafts)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`), read at the turn boundary |
