@@ -291,6 +291,7 @@ The Findings card's **Receipt** button opens a wide dialog with Testing, Review,
 - `#/git/worktree` opens the working tree's uncommitted changes
 - `#/files/<rev>/<path>` opens a file, with `WORKTREE` for the working tree; the revision is the one picked, so a link to `HEAD` or a branch follows it
 - `?line=<number>` on a file link opens Source at that line, counted from 1.
+  A click on a Files line number opens that link, and a copy button in the file's header then copies it.
   Search hits at a commit link to its resolved SHA.
 - `?anchor=<id>` on a markdown link scrolls the rendered file to the heading with that id
 - `?view=preview` on an HTML link opens its **Preview**, and `&anchor=<id>` scrolls it to the element with that id, as `#<id>` inside the page does; an id the page lacks opens it at the top.

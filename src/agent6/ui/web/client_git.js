@@ -109,7 +109,7 @@ function shortLabel(c) { return c.short + ' ' + c.subject; }
 function rovingRows(list, selector, entry) {
   const stop = (row) => {
     for (const r of list.querySelectorAll(selector)) r.tabIndex = r === row ? 0 : -1;
-    for (const b of list.querySelectorAll(entry + ' .copy-button')) b.tabIndex = row && b.closest(entry).contains(row) ? 0 : -1;
+    if (entry) for (const b of list.querySelectorAll(entry + ' .copy-button')) b.tabIndex = row && b.closest(entry).contains(row) ? 0 : -1;
   };
   list.addEventListener('focusin', (e) => { if (e.target.matches(selector)) stop(e.target); });
   list.addEventListener('keydown', (e) => {

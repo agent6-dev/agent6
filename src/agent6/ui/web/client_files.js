@@ -616,13 +616,14 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       cut.appendChild(all); box.appendChild(cut);
     }
     box.appendChild(sourceBox);
-    const source = renderLines(splitLines(t.text), t.spans, null);
+    const source = renderLines(splitLines(t.text), t.spans, null, n => filesHash(f.path) + '?line=' + n, line || 1);
     // A cut file has no copy button: it would copy part of the file.
     if (!t.truncated) { sourceBox.classList.add('copy-block'); copyButton(sourceBox, 'file contents', t.text, {stop: true}); }
     sourceBox.appendChild(source);
     if (line) {
       const row = source.querySelector(`[data-line="${line}"]`);
       if (row) {
+        copyButton(head, 'line link', location.href, {stop: true});
         row.setAttribute('aria-current', 'location'); row.tabIndex = -1;
         row.focus({preventScroll: true}); row.scrollIntoView({block: 'center'});
       } else sourceBox.prepend(el('div', 'err gf-note', `Line ${line} is not in this file.`));

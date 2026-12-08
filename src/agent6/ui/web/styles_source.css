@@ -5,6 +5,9 @@
 /* Line numbers are drawn from `data-n`, never in the text, so copied code carries none. */
 .numbered .g { width: var(--gw, 3ch); margin-right: 1ch; text-align: right; color: var(--muted); font-style: normal; user-select: none; }
 .numbered .g::before { content: attr(data-n); }
+.numbered a.g:hover { color: var(--accent); text-decoration: underline; }
+/* The pane clips what lies past its edge, so a line link draws its ring inside itself. */
+.numbered a.g:focus-visible { outline-offset: -2px; }
 /* A numbered line is a row: blame when it is on, the line numbers, then the code, which wraps
    in a column of its own; a finding on the line takes the next row. */
 .diff.numbered .dl, .src .sl, .ds-cell { display: flex; flex-wrap: wrap; }

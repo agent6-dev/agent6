@@ -297,17 +297,23 @@ function quoteDiffLines(host, where, deliver) {
 // Render a file's lines with their numbers and highlight spans (the server's, per line as
 // [start, end, class]); `marks` is a Set of line numbers to mark as changed. Each line is
 // one element carrying `data-line`.
-function renderLines(lines, spans, marks) {
+// With `lineHref`, each line number links to its line; the list is one Tab stop, at `selected`.
+function renderLines(lines, spans, marks, lineHref, selected = 1) {
   const box = el('pre', 'src numbered');
   box.style.setProperty('--gw', gutterWidth(lines.length));
   lines.forEach((text, i) => {
     const n = i + 1;
     const s = el('span', 'sl' + (marks && marks.has(n) ? ' changed' : ''));
     s.dataset.line = n;
-    s.appendChild(gutter(n));
+    if (lineHref) {
+      const link = el('a', 'g'); link.dataset.n = String(n); link.href = lineHref(n);
+      link.setAttribute('aria-label', 'Line ' + n); link.tabIndex = n === selected ? 0 : -1;
+      s.appendChild(link);
+    } else s.appendChild(gutter(n));
     s.appendChild(codeSpan(text, spans && spans[i]));
     box.appendChild(s);
   });
+  if (lineHref) rovingRows(box, 'a.g');
   return box;
 }
 // Rows name their side, segment (hunk), displayed path, node and BlameLine. A blame cell

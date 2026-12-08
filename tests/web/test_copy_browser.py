@@ -552,3 +552,25 @@ def test_full_commit_hash_wraps_and_copies_at_320_pixels(
     assert clipboard(page) == revs["head"]
     page.get_by_role("button", name=revs["base"][:7], exact=True).click()
     expect(sha).to_have_text(revs["base"])
+
+
+def test_a_files_line_number_links_to_its_line_and_back_returns(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A Files line number was a bare gutter; it links to `?line=N`, which then copies."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    url = f"http://127.0.0.1:{port}/#/files/{revs['head']}/new.txt"
+    page.goto(url)
+    link = page.get_by_role("link", name="Line 2", exact=True)
+    expect(link).to_have_attribute("href", url[url.index("#") :] + "?line=2")
+    link.click()
+    expect(page).to_have_url(url + "?line=2")
+    expect(page.locator('.sl[aria-current="location"]')).to_have_attribute("data-line", "2")
+    page.get_by_role("button", name="Copy line link", exact=True).click()
+    assert clipboard(page) == url + "?line=2"
+    page.go_back()
+    expect(page).to_have_url(url)
+    expect(page.locator('.sl[aria-current="location"]')).to_have_count(0)
