@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
+from typing import Any
 
 import pytest
 
 from agent6.app.review import directive as review_directive
+from agent6.vcs import review
 from agent6.vcs.git import read as git_read
 
 
@@ -181,3 +183,21 @@ def test_the_message_names_the_comparison_by_tree(repo: pathlib.Path) -> None:
     git(repo.parent, "clone", "-q", str(repo), str(clone))
     git(clone, "checkout", "-q", "--detach", "origin/feature-x")
     assert "+x = 2" in git(clone, *command)
+
+
+def test_the_refs_a_clone_sets_are_the_ones_the_comparison_read(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A branch that moved during the build put a commit the patch lacked into the clone."""
+    git(repo, "switch", "-q", "main")
+    real = review.comparison
+
+    def moving(root: pathlib.Path, **kw: Any) -> review.Comparison:
+        compared = real(root, **kw)
+        late = git(repo, "commit-tree", "feature-x^{tree}", "-p", "feature-x", "-m", "late")
+        git(repo, "update-ref", "refs/heads/feature-x", late)
+        return compared
+
+    monkeypatch.setattr(review, "comparison", moving)
+    world = review_directive.build(repo, "main...feature-x")
+    assert dict(world.refs)["refs/heads/feature-x"] == world.target.head_commit

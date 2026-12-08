@@ -32,8 +32,8 @@ class ReviewWorld:
         head_branch: The local branch the reviewed head is, or "" for a commit or a tag.
         rules: The base tree's AGENTS.md text.
         diff: The whole comparison diff, which the review panel grounds its findings on.
-        refs: The refs the range names and the objects they point at, which a clone of the
-            repository sets so the names resolve there.
+        refs: The refs the range names and the objects the comparison read from them, which
+            a clone of the repository sets so the names resolve there.
     """
 
     target: review_records.ReviewTarget
@@ -66,10 +66,15 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         base_name, head_name = target.split("..", 1)
     else:
         base_name, head_name = "HEAD", target or "working tree"
+    # Each name is read once, so the comparison and the refs a clone sets agree.
+    sides = (base_name, head_name) if target else ()
+    named = {side: git_read.named_ref(root, side) for side in sides}
+    pinned = {side: f"{n.oid}{n.suffix}" if n else side for side, n in named.items()}
+    dots = ".." if ".." in target and "..." not in target else "..."
     try:
         compared = review.comparison(
             root,
-            base=target if ".." in target or not target else f"HEAD...{target}",
+            base=f"{pinned[base_name]}{dots}{pinned[head_name]}" if target else "",
             head="HEAD",
             paths=(),
             hide=hide,
@@ -121,9 +126,7 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         parts.append(
             "Untracked repositories not in the patch: " + ", ".join(compared.untracked_repositories)
         )
-    # A bare `/review` has no names: it reviews the working tree in place.
-    sides = (base_name, head_name) if target else ()
-    refs = tuple(dict.fromkeys(ref for name in sides if (ref := git_read.named_ref(root, name))))
+    refs = tuple(dict.fromkeys((n.ref, n.oid) for n in named.values() if n))
     return ReviewWorld(
         resolved,
         "\n\n".join(parts),

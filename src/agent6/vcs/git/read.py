@@ -375,8 +375,23 @@ def branch_exists(path: pathlib.Path, name: str) -> bool:
     ).ok
 
 
-def named_ref(path: pathlib.Path, rev: str) -> tuple[str, str] | None:
-    """Return the ref a revision starts from and the object it points at.
+@dataclasses.dataclass(frozen=True, slots=True)
+class NamedRev:
+    """A revision that starts from a ref, with the ref read once.
+
+    Attributes:
+        ref: The full ref name, such as `refs/heads/main`.
+        oid: The object the ref pointed at when read.
+        suffix: The rest of the revision, such as `~2`; `oid + suffix` names what it named.
+    """
+
+    ref: str
+    oid: str
+    suffix: str
+
+
+def named_ref(path: pathlib.Path, rev: str) -> NamedRev | None:
+    """Return the ref a revision starts from, read once.
 
     The name is the part before a `~`, `^`, `:` or `@{` suffix, which no ref name holds; an
     empty one is HEAD, which names the branch it is on.
@@ -386,10 +401,15 @@ def named_ref(path: pathlib.Path, rev: str) -> tuple[str, str] | None:
         rev: A revision, such as `main`, `feature~2` or `v1^{commit}`.
 
     Returns:
-        The full ref name and its object id; None when the revision starts from no ref (a
-        commit id, or a detached HEAD).
+        The ref, its object id and the suffix; None when the revision starts from no ref (a
+        commit id, a detached HEAD, `:/text`) or takes a reflog or upstream `@{...}` selector.
     """
-    name = re.split(r"[~^:]|@\{", rev, maxsplit=1)[0] or "HEAD"
+    name = re.split(r"[~^:]|@\{", rev, maxsplit=1)[0]
+    suffix = rev[len(name) :]
+    # These select by reflog, upstream or message: the ref's id does not keep their meaning.
+    if suffix.startswith("@{") or (suffix and not name):
+        return None
+    name = name or "HEAD"
     # `--verify` takes one revision and refuses a flag-shaped one.
     full = git_command.run(
         path, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", name, check=False
@@ -398,7 +418,7 @@ def named_ref(path: pathlib.Path, rev: str) -> tuple[str, str] | None:
     if not ref.startswith("refs/"):
         return None
     target = git_command.run(path, "rev-parse", "--verify", "--quiet", ref, check=False)
-    return (ref, target.stdout.strip()) if target.ok else None
+    return NamedRev(ref, target.stdout.strip(), suffix) if target.ok else None
 
 
 def valid_branch_name(name: str) -> bool:
