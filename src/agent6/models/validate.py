@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent6 import directive as agent6_directive
-from agent6 import kinds
+from agent6 import grammar, kinds
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.config import model as config_model
 from agent6.models import cache as models_cache
@@ -325,7 +325,8 @@ def directive_model_refusal(
 
 def warning_message(v: ModelValidation) -> str:
     """Return the warning line for a `warned` outcome, naming the unvalidated models."""
+    models = grammar.plural(len(v.unknown), "unvalidated model")
     return (
-        f"unvalidated model(s) {', '.join(v.unknown)}: no fresh provider listing"
+        f"{models} {', '.join(v.unknown)}: no fresh provider listing"
         " to check against; proceeding (run `agent6 model` to refresh)."
     )

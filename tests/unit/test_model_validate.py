@@ -129,7 +129,7 @@ def test_unknown_no_cache_warns_and_proceeds(cache_home: pathlib.Path) -> None:
     v = validate.validate_spec_models([_r("totally-made-up")], _cfg())
     assert v.warned and not v.refused
     assert not v.can_validate
-    assert "o/totally-made-up" in validate.warning_message(v)
+    assert "1 unvalidated model o/totally-made-up:" in validate.warning_message(v)
 
 
 def test_none_children_skipped(cache_home: pathlib.Path) -> None:
