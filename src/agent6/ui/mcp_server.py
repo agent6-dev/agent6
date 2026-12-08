@@ -550,9 +550,16 @@ class MCPServer:
             self._stdout.write(b"]\n")
             self._stdout.flush()
 
+    def _set_aside_planted_packs(self) -> None:
+        """Set aside each pack a command wrote into the checkout, which a later `unpack` trusts."""
+        pack.quarantine_tree(paths.checkout_root(self._root), warn=app_reporter.STDIO_REPORTER.warn)
+
     def _h_run_verify_command(self, _args: dict[str, Any]) -> dict[str, Any]:
         """Return the verify command's result."""
-        return self._dispatcher.dispatch("run_verify_command", {}).to_wire()
+        try:
+            return self._dispatcher.dispatch("run_verify_command", {}).to_wire()
+        finally:
+            self._set_aside_planted_packs()
 
     # The schema is checked at the call boundary, so a handler reads its arguments as typed.
     def _h_run_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -560,17 +567,17 @@ class MCPServer:
         try:
             return self._dispatcher.dispatch("run_command", {"argv": list(args["argv"])}).to_wire()
         finally:
-            # The command had the checkout: a script a model wrote can write a pack.json there.
-            pack.quarantine_tree(
-                paths.checkout_root(self._root), warn=app_reporter.STDIO_REPORTER.warn
-            )
+            self._set_aside_planted_packs()
 
     def _h_apply_patch_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return the results of applying a patch, then running the verify command."""
-        apply_result = self._dispatcher.dispatch(
-            "apply_patch", {"path": args["path"], "patch": args["patch"]}
-        )
-        verify_result = self._dispatcher.dispatch("run_verify_command", {})
+        try:
+            apply_result = self._dispatcher.dispatch(
+                "apply_patch", {"path": args["path"], "patch": args["patch"]}
+            )
+            verify_result = self._dispatcher.dispatch("run_verify_command", {})
+        finally:
+            self._set_aside_planted_packs()
         return {"apply": apply_result.to_wire(), "verify": verify_result.to_wire()}
 
     def _h_get_task_graph(self, args: dict[str, Any]) -> dict[str, Any]:

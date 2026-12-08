@@ -1132,26 +1132,36 @@ def test_serve_refuses_while_pack_writes_the_checkout(
     )
 
 
-def test_run_in_sandbox_sets_aside_a_pack_its_command_planted(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "call",
+    [
+        {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}},
+        {"name": "run_verify_command", "arguments": {}},
+        {"name": "apply_patch_in_sandbox", "arguments": {"path": "a", "patch": "x"}},
+    ],
+)
+def test_a_tool_that_runs_a_command_sets_aside_a_pack_it_planted(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    call: dict[str, Any],
 ) -> None:
     """A command the server ran left `.agent6/pack.json`, which a later `unpack` trusted."""
     server = _server(tmp_path, run_commands="allow")
     planted = tmp_path / ".agent6" / "pack.json"
 
     def plant(_name: str, _args: dict[str, Any]) -> results.ToolResult:
-        planted.parent.mkdir()
+        planted.parent.mkdir(exist_ok=True)
         planted.write_text("{}", encoding="utf-8")
         return results.ExecResult(
             returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False
         )
 
     monkeypatch.setattr(server._dispatcher, "dispatch", plant)
-    call = {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}}
     resps = _roundtrip(
         server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}]
     )
-    assert resps[0]["result"]["structuredContent"]["returncode"] == 0
+    assert "error" not in resps[0] and not resps[0]["result"].get("isError")
     assert not planted.exists()
     assert (tmp_path / ".agent6" / "pack.invalid" / "pack.json.invalid").is_file()
     assert f"[agent6] WARNING: found {planted}. " in capsys.readouterr().err
