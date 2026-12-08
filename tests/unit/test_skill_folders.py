@@ -192,7 +192,8 @@ def test_a_skills_folder_in_a_region_that_holds_one_warns_once_for_the_whole(
         config, workspace, tools_policy.resolve_grants(config, workspace)
     )
     machines = data / "agent6" / "machines"
-    assert skill_folders.write_warnings(config, workspace, "full", writes) == (
+    regions = skill_folders.jail_regions(workspace, "full", writes)
+    assert skill_folders.write_warnings(config, workspace, regions) == (
         (
             "skills",
             f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it):"
@@ -308,7 +309,8 @@ def _warnings(
         {"skills": {"extra_dirs": [str(p) for p in extra_dirs]}}
     )
     writes = tools_policy.write_grants(config, root, tools_policy.resolve_grants(config, root))
-    return [line for _noun, line in skill_folders.write_warnings(config, root, isolation, writes)]
+    regions = skill_folders.jail_regions(root, isolation, writes)
+    return [line for _noun, line in skill_folders.write_warnings(config, root, regions)]
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])

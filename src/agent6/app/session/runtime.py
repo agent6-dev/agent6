@@ -492,11 +492,14 @@ class ContainerReport:
         detail: The container, user and workspace path, or the opaque prefix.
         exposures: Host paths and sockets the container mounts from outside the workspace.
         skipped: Each runtime discovery could not ask, why, and the runtime it used.
+        writable: The host folders the container mounts writable; None behind a manual exec
+            prefix, whose mounts are not inspected.
     """
 
     detail: str
     exposures: tuple[str, ...]
     skipped: tuple[str, ...] = ()
+    writable: tuple[str, ...] | None = None
 
 
 def describe_container(cfg: config_model.Config, root: pathlib.Path) -> ContainerReport:
@@ -518,7 +521,12 @@ def describe_container(cfg: config_model.Config, root: pathlib.Path) -> Containe
         f"container {target.container_id or 'behind the exec prefix'}; user"
         f" {target.user or 'unknown'}; workspace {target.command_root}"
     )
-    return ContainerReport(detail, container.exposures(found), found.skipped)
+    writable = (
+        tuple(source for source, _destination, rw in found.mounts if rw)
+        if target.container_id is not None
+        else None
+    )
+    return ContainerReport(detail, container.exposures(found), found.skipped, writable)
 
 
 def prepare_container_execution(

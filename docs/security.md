@@ -1225,6 +1225,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - every jailed run, resume, machine and exec starts with a warning for each folder skills are found in (the installed store, each `skills.extra_dirs` entry) that sits in such a region or behind a link in one, or holds one, and `agent6 check sandbox` shows the same warning
         - a jailed MCP server's own `sandbox.extra_write_paths` entry counts as such a region: the model drives the server through its calls
         - a skill whose folder or `SKILL.md` is a link that leads into such a region, or an installed machine whose folder is, gets its own warning naming where it lives
+        - under `sandbox.isolation = "container"` the regions are the host folders the container mounts writable, as `agent6 check sandbox` inspects them; a run warns before it finds its container, so it counts the workspace alone
     - a folder reached through a link in such a region, or inside a region another machine state writes, gets no grant: a command could change what the grant names
     - a folder that holds one of those regions is granted around it: the region keeps its own rule
     - a folder holding more than 4,096 files and folders, or split by its withheld entries into more than 64 grants, gets no grant

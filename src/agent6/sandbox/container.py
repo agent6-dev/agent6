@@ -101,8 +101,9 @@ class ContainerDiscovery:
     target: kinds.ExecutionTarget
     runtime: tuple[str, ...] = ()
     remote_env: tuple[tuple[str, str | None], ...] = ()
-    # Inspected bind mounts as (host source, container destination); empty behind a manual exec.
-    mounts: tuple[tuple[str, str], ...] = ()
+    # Inspected bind mounts as (host source, container destination, writable); empty behind a
+    # manual exec.
+    mounts: tuple[tuple[str, str, bool], ...] = ()
     # One line per runtime an automatic choice could not ask: why, and the runtime it used.
     skipped: tuple[str, ...] = ()
 
@@ -124,6 +125,8 @@ class _Mount(_InspectModel):
     type: str = pydantic.Field(alias="Type")
     source: str = pydantic.Field(default="", alias="Source")
     destination: str = pydantic.Field(alias="Destination")
+    # A runtime that omits the flag is read as mounting writable: the warnings stay on.
+    rw: bool = pydantic.Field(default=True, alias="RW")
 
     @pydantic.field_validator("destination")
     @classmethod
@@ -475,7 +478,7 @@ def check_hidden_paths(discovery: ContainerDiscovery, hide_paths: tuple[str, ...
         )
     for hidden in hide_paths:
         path = pathlib.Path(hidden).resolve()
-        for source, destination in discovery.mounts:
+        for source, destination, _writable in discovery.mounts:
             mounted = pathlib.Path(source).resolve()
             if path.is_relative_to(mounted) or mounted.is_relative_to(path):
                 raise ContainerMappingError(
@@ -496,7 +499,7 @@ def exposures(discovery: ContainerDiscovery) -> tuple[str, ...]:
     """
     root = discovery.target.host_root.resolve()
     lines: list[str] = []
-    for source, destination in discovery.mounts:
+    for source, destination, _writable in discovery.mounts:
         if pathlib.Path(source).resolve().is_relative_to(root):
             continue
         kind = "socket" if source.endswith(".sock") else "host path"
@@ -607,7 +610,7 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
         exec=(*runtime, "exec", "-i", "--user", user, id_),
         runtime=runtime,
         remote_env=remote_env,
-        mounts=tuple((m.source, m.destination) for m in row.mounts if m.type == "bind"),
+        mounts=tuple((m.source, m.destination, m.rw) for m in row.mounts if m.type == "bind"),
         skipped=tuple(
             f"{str(exc).splitlines()[0]}; using {shlex.join(runtime)}" for exc in unusable
         ),

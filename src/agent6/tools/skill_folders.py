@@ -239,11 +239,67 @@ def _denied(config: config_model.Config) -> tuple[pathlib.Path, ...]:
     )
 
 
+_WORKSPACE = ("it is inside the workspace", "the workspace lies inside it")
+
+
+def jail_regions(
+    root: pathlib.Path, isolation: kinds.IsolationLevel, writes: Sequence[policy.WriteGrant]
+) -> dict[pathlib.Path, tuple[str, str]]:
+    """Return each region a jailed session's commands write, as `write_warnings` takes them.
+
+    Args:
+        root: The workspace root.
+        isolation: The resolved isolation level; `none` jails nothing and warns for itself.
+        writes: The session's write grants (`policy.write_grants`).
+
+    Returns:
+        Each resolved region, the workspace first, with the reason it gives for a folder inside
+        it and for a folder it lies inside; empty under `none`.
+    """
+    if isolation == "none":
+        return {}
+    regions = {root.resolve(): _WORKSPACE}
+    if isolation != "full":
+        tmp, partial = policy.HOST_TMP, "which commands write under `partial` `sandbox.isolation`"
+        regions.setdefault(
+            tmp, (f"it is inside {tmp}, {partial}", f"{tmp}, {partial}, lies inside it")
+        )
+    for grant in writes:
+        regions.setdefault(
+            grant.real,
+            (f"`{grant.key}` covers it", f"`{grant.key}` entry {grant.real} lies inside it"),
+        )
+    return regions
+
+
+def container_regions(
+    root: pathlib.Path, writable: Sequence[str] | None
+) -> dict[pathlib.Path, tuple[str, str]]:
+    """Return each host folder a container's commands write, as `write_warnings` takes them.
+
+    Args:
+        root: The workspace root, which the container mounts.
+        writable: The host folders the container mounts writable; None when its mounts are not
+            known, which leaves the workspace alone.
+
+    Returns:
+        Each resolved folder, the workspace first when a mount covers it, with its reasons.
+    """
+    if writable is None:
+        return {root.resolve(): _WORKSPACE}
+    mounted = [pathlib.Path(source).resolve() for source in writable]
+    covered = any(path_safety.path_within(root.resolve(), m) for m in mounted)
+    regions = {root.resolve(): _WORKSPACE} if covered else {}
+    for m in mounted:
+        mounts = "which the container mounts writable"
+        regions.setdefault(m, (f"it is inside {m}, {mounts}", f"{m}, {mounts}, lies inside it"))
+    return regions
+
+
 def write_warnings(
     config: config_model.Config,
     root: pathlib.Path,
-    isolation: kinds.IsolationLevel,
-    writes: Sequence[policy.WriteGrant],
+    regions: Mapping[pathlib.Path, tuple[str, str]],
 ) -> tuple[tuple[str, str], ...]:
     """Return one warning per folder of operator-installed content a session's commands write.
 
@@ -256,28 +312,14 @@ def write_warnings(
     Args:
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
         root: The workspace root.
-        isolation: The resolved isolation level; `none` jails nothing and warns for itself.
-        writes: The session's write grants (`policy.write_grants`).
+        regions: What the commands write (`jail_regions` or `container_regions`).
 
     Returns:
         Each warning with what its folder holds, `skills` or `machines`, in search order.
     """
-    if isolation == "none":
+    if not regions:
         return ()
     denied = _denied(config)
-    partial = "which commands write under `partial` `sandbox.isolation`"
-    # Each region commands write, the workspace first, with why it covers a folder or part of one.
-    regions = {root.resolve(): ("it is inside the workspace", "the workspace lies inside it")}
-    if isolation != "full":
-        tmp = policy.HOST_TMP
-        regions.setdefault(
-            tmp, (f"it is inside {tmp}, {partial}", f"{tmp}, {partial}, lies inside it")
-        )
-    for grant in writes:
-        regions.setdefault(
-            grant.real,
-            (f"`{grant.key}` covers it", f"`{grant.key}` entry {grant.real} lies inside it"),
-        )
     # Each folder: its path, what it holds, one item of that, and what a later run does.
     folders: list[tuple[str, str, str, str]] = []
     if config.skills.enabled:

@@ -9,6 +9,7 @@ home-directory row.
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Mapping
 
 from agent6 import errors, evidence, kinds, path_safety
 from agent6 import paths as agent6_paths
@@ -396,6 +397,26 @@ def _git_exposure(controls: tuple[kinds.EffectiveControl, ...]) -> None:
         check_render.line("  ", evidence.GIT_WRITABLE, warning=True)
 
 
+def _folder_rows(
+    cfg: config_model.Config, root: pathlib.Path, regions: Mapping[pathlib.Path, tuple[str, str]]
+) -> list[kinds.DoctorCheck]:
+    """Print the warning a run starts with for each skills or machines folder commands write.
+
+    Args:
+        cfg: The config.
+        root: The workspace root.
+        regions: What the commands write.
+
+    Returns:
+        A `sandbox.skills` or `sandbox.machines` row per warning.
+    """
+    out: list[kinds.DoctorCheck] = []
+    for noun, warning in skill_folders.write_warnings(cfg, root, regions):
+        check_render.line("  ", warning, warning=True)
+        out.append(kinds.DoctorCheck(name=f"sandbox.{noun}", status="WARN", detail=warning))
+    return out
+
+
 def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     """Print the container a run would select, inspected and never started or stopped.
 
@@ -413,12 +434,18 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     _git_exposure(target_policy.container_controls(cfg))
     out: list[kinds.DoctorCheck] = []
     root = pathlib.Path.cwd()
+    grants = tools_policy.resolve_grants(cfg, root)
+    ws = tools_policy.workspace_for(
+        cfg, root, memory_dir=memory.memory_dir(agent6_paths.state_dir(root)), grants=grants
+    )
+    writable: tuple[str, ...] | None = None
     try:
         report = session_runtime.describe_container(cfg, root)
     except jail.JailUnavailableError as exc:
         check_render.result("FAIL", "container.discovery", str(exc))
         out.append(kinds.DoctorCheck(name="container.discovery", status="FAIL", detail=str(exc)))
     else:
+        writable = report.writable
         check_render.result("PASS", "container.discovery", report.detail)
         out.append(
             kinds.DoctorCheck(name="container.discovery", status="PASS", detail=report.detail)
@@ -436,6 +463,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     else:
         detail = "every explicit setting works inside a container"
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="PASS", detail=detail))
+    out += _folder_rows(cfg, ws.root, skill_folders.container_regions(ws.root, writable))
     print()
     check_render.line(f"  {common.sgr('effective controls', '1')} ", "(as a run resolves them):")
     for control in target_policy.container_controls(cfg):
@@ -444,10 +472,6 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
             "  ", f"{control.leaf}: {control.behaviour} ({control.owner}, {control.probe}){reason}"
         )
     print()
-    grants = tools_policy.resolve_grants(cfg, root)
-    ws = tools_policy.workspace_for(
-        cfg, root, memory_dir=memory.memory_dir(agent6_paths.state_dir(root)), grants=grants
-    )
     check_render.line(
         f"  {common.sgr('in-process file tools', '1')} ", f"({_FILE_TOOLS}; no approval):"
     )
@@ -510,11 +534,8 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     for warning in confine.home_grant_warnings(cfg):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
-    for noun, warning in skill_folders.write_warnings(
-        cfg, ws.root, selected, tools_policy.write_grants(cfg, ws.root, grants)
-    ):
-        check_render.line("  ", warning, warning=True)
-        out.append(kinds.DoctorCheck(name=f"sandbox.{noun}", status="WARN", detail=warning))
+    writes = tools_policy.write_grants(cfg, ws.root, grants)
+    out += _folder_rows(cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes))
     print()
     for legend in (
         "sys: system paths, including granted device nodes",

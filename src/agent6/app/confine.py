@@ -10,7 +10,7 @@ A half-measure reads as a guarantee it cannot keep, so these checks warn or refu
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from agent6 import errors, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
@@ -137,6 +137,8 @@ def warn_sandbox_gaps(
     if (warning := _confinement_warning(isolation, env, cfg)) is not None:
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
+        # The container is not known yet; its commands write the workspace it mounts.
+        _warn_folders(cfg, root, skill_folders.container_regions(root, None), reporter)
         # The rest describes the local jail; the start block's policy lines cover the container.
         return
     warn_unscoped(isolation, env, cfg, reporter=reporter)
@@ -289,11 +291,20 @@ def _warn_grants(
         for dropped in session_setup.mcp_server_grants(cfg, root, srv, name).dropped:
             if dropped.key.startswith("mcp."):
                 reporter.warn(dropped.line())
+    for line in home_grant_warnings(cfg):
+        reporter.warn(line)
     writes = tools_policy.write_grants(cfg, root, grants)
-    for line in (
-        *home_grant_warnings(cfg),
-        *(line for _noun, line in skill_folders.write_warnings(cfg, root, isolation, writes)),
-    ):
+    _warn_folders(cfg, root, skill_folders.jail_regions(root, isolation, writes), reporter)
+
+
+def _warn_folders(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    regions: Mapping[pathlib.Path, tuple[str, str]],
+    reporter: app_reporter.Reporter,
+) -> None:
+    """Warn for each skills or machines folder the commands write, from their regions."""
+    for _noun, line in skill_folders.write_warnings(cfg, root, regions):
         reporter.warn(line)
 
 

@@ -198,6 +198,85 @@ def test_the_start_warning_names_the_container_not_the_host(
     assert "inside the selected container" in err and "UNSANDBOXED" not in err
 
 
+def test_a_container_run_warns_for_a_skills_folder_in_the_workspace(
+    capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    """The container's commands write the workspace it mounts, and the start said nothing."""
+    folder = tmp_path / "myskills"
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container"}, "skills": {"extra_dirs": [str(folder)]}}
+    )
+    confine.warn_sandbox_gaps("none", detect.probed_environment(), cfg, root=tmp_path)
+    assert (
+        f"[agent6] WARNING: commands can write the skills in {folder} (it is inside the"
+        " workspace): a command can rewrite a skill, and every later run that lists"
+        f" `{folder}` in `skills.extra_dirs` loads it.\n" in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("writable", [True, False])
+def test_check_sandbox_warns_for_a_store_the_container_mounts_writable(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writable: bool,
+) -> None:
+    """The container section showed no skills row; a read-only mount writes nothing.
+
+    No real container runs: the fake runtime answers `ps` and `inspect`.
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "bin").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(workspace)
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    cli = fake_runtime.runtime(workspace)
+    mounted = {**fake_runtime.mount(data, "/home/vscode/.local/share"), "RW": writable}
+    fake_runtime.ready(
+        cli,
+        fake_runtime.inspect_row(
+            workspace, mounts=[fake_runtime.mount(workspace, "/work"), mounted]
+        ),
+    )
+    rows = [r for r in check_sandbox.check_sandbox_section(_cfg()) if r.name == "sandbox.skills"]
+    out = capsys.readouterr().out
+    if not writable:
+        assert rows == []
+        return
+    detail = (
+        f"commands can write the skills in {store} (it is inside {data}, which the container"
+        " mounts writable): a command can rewrite a skill, and every later run loads it."
+    )
+    assert [(r.status, r.detail) for r in rows] == [("WARN", detail)]
+    assert f"  ! {detail}" in out
+
+
+def test_check_sandbox_warns_for_the_workspace_when_no_container_is_found(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no container to inspect, the workspace alone is what its commands write."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(workspace)
+    folder = workspace / "myskills"
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container"}, "skills": {"extra_dirs": [str(folder)]}}
+    )
+    rows = {r.name: r for r in check_sandbox.check_sandbox_section(cfg)}
+    assert rows["container.discovery"].status == "FAIL"
+    assert rows["sandbox.skills"].detail == (
+        f"commands can write the skills in {folder} (it is inside the workspace): a command can"
+        f" rewrite a skill, and every later run that lists `{folder}` in `skills.extra_dirs`"
+        " loads it."
+    )
+    assert f"  ! {rows['sandbox.skills'].detail}" in capsys.readouterr().out
+
+
 def test_selection_skips_the_unconfined_confirm(tmp_path: pathlib.Path) -> None:
     """The container is the boundary the operator chose; no `none` confirmation fires."""
 
@@ -224,7 +303,7 @@ def test_the_control_rows_name_the_container_as_the_owner() -> None:
 
 
 def _discovery(
-    mounts: tuple[tuple[str, str], ...], container_id: str | None
+    mounts: tuple[tuple[str, str, bool], ...], container_id: str | None
 ) -> container.ContainerDiscovery:
     return container.ContainerDiscovery(
         exec=("docker", "exec", "-i", "x"),
@@ -243,7 +322,9 @@ def _discovery(
 
 def test_a_hidden_path_a_mount_exposes_refuses() -> None:
     """An explicit hidden path reachable inside the container refuses; unseen mounts refuse too."""
-    found = _discovery((("/home/op/repo", "/work"), ("/home/op/.ssh", "/root/.ssh")), "a" * 64)
+    found = _discovery(
+        (("/home/op/repo", "/work", True), ("/home/op/.ssh", "/root/.ssh", False)), "a" * 64
+    )
     container.check_hidden_paths(found, ())
     container.check_hidden_paths(found, ("/home/op/other",))
     with pytest.raises(container.ContainerMappingError, match="exposed to commands"):
@@ -260,9 +341,9 @@ def test_exposures_name_host_paths_and_sockets_outside_the_workspace() -> None:
     """The start block warns about what the container mounts beyond the workspace."""
     found = _discovery(
         (
-            ("/home/op/repo", "/work"),
-            ("/var/run/docker.sock", "/var/run/docker.sock"),
-            ("/home/op/.aws", "/home/vscode/.aws"),
+            ("/home/op/repo", "/work", True),
+            ("/var/run/docker.sock", "/var/run/docker.sock", True),
+            ("/home/op/.aws", "/home/vscode/.aws", False),
         ),
         "a" * 64,
     )
