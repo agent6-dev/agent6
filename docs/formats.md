@@ -2173,7 +2173,7 @@ Source: `ui.web.git_model._log_row`.
 - `parents` (`JSON`): The parent commit identifiers in order.
 - `author` (`JSON`): The commit author's name.
 - `date` (`JSON`): The author date from Git.
-- `when` (`JSON`): The rendered commit time.
+- `when` (`JSON`): The rendered commit time; empty for a time git holds and the platform cannot show.
 - `subject` (`JSON`): The commit's first message line.
 - `is_merge` (`JSON`): Whether the commit has more than one parent.
 
