@@ -232,7 +232,7 @@ class ParallelDispatcher:
             )
         # Agent6-owned git commits a changed tree first, or refuses stale work.
         entry = "the parallel tool" if source == "model" else "/parallel"
-        if not self.ensure_clean(turn, f"{entry} dispatch"):
+        if self.ensure_clean(turn, f"{entry} dispatch"):
             if self.chain.ref is None:
                 return self.refused(
                     source,
@@ -672,12 +672,17 @@ class ParallelDispatcher:
         by_id = {res.spec.session_id: res for res in results}
         turn = record.turn if turn is None else turn
         record = self.settled(record, by_id, turn=turn)
-        clean = (
-            record.merge_policy == "record_only"
-            or all(res.end.status != "finished" for res in results)
-            or self.ensure_clean(turn, "merging children")
-        )
-        record = self.merged(record, by_id, clean=clean)
+        refusal = ""
+        if record.merge_policy != "record_only" and any(
+            res.end.status == "finished" for res in results
+        ):
+            refusal = self.ensure_clean(
+                turn,
+                "merging children",
+                dirty="the working tree holds uncommitted work that could not be committed"
+                " (git.commit_per_turn is off)",
+            )
+        record = self.merged(record, by_id, refusal=refusal)
         returned = [child.returned for child in record.children]
         if record.node_id is None:
             # Persist the id before recording its work so a resume reuses the node.
@@ -812,7 +817,7 @@ class ParallelDispatcher:
         record: child_dispatch.DispatchRecord,
         by_id: dict[str, child_records.ChildResult],
         *,
-        clean: bool = True,
+        refusal: str = "",
     ) -> child_dispatch.DispatchRecord:
         """Record each remaining child's end, then merge it or retain its work, in order.
 
@@ -824,7 +829,7 @@ class ParallelDispatcher:
         Args:
             record: The dispatch's record.
             by_id: The children's results by session id.
-            clean: Whether the tree holds only committed work; a merge needs it.
+            refusal: Why the working tree cannot receive a merge, or "" when it can.
 
         Returns:
             The record in the `merging` state with every child's end and merge recorded.
@@ -850,13 +855,9 @@ class ParallelDispatcher:
             ):
                 # Its ref stays imported: the operator can still merge it by hand.
                 merge = child_records.ChildMerge("retained")
-            elif not clean:
-                # Its ref stays imported: nothing merges over work no commit holds.
-                merge = child_records.ChildMerge(
-                    "failed",
-                    error="the working tree holds uncommitted work that could not be committed"
-                    " (git.commit_per_turn is off)",
-                )
+            elif refusal:
+                # Its ref stays imported: nothing merges into a tree git could not commit or read.
+                merge = child_records.ChildMerge("failed", error=refusal)
             else:
                 merge = self.merge_child(end.ref)
             record = record.with_child(child.model_copy(update={"merge": merge}))
@@ -962,7 +963,13 @@ class ParallelDispatcher:
         budget_events.emit_budget_update(self.budget, self.emit)
         self.emit(budget_events.budget_turn(self.budget, turn))
 
-    def ensure_clean(self, turn: int, what: str) -> bool:
+    def ensure_clean(
+        self,
+        turn: int,
+        what: str,
+        *,
+        dirty: str = "the working tree holds uncommitted work; commit it before retrying",
+    ) -> str:
         """Chain-commit a changed tree, so children are cut from, and merge on, committed work.
 
         With `commit_per_turn` off a changed tree cannot be captured.
@@ -970,25 +977,31 @@ class ParallelDispatcher:
         Args:
             turn: The turn just completed, for the checkpoint subject.
             what: What the checkpoint precedes, for its subject.
+            dirty: The refusal for a tree with changes that could not be committed.
 
         Returns:
-            Whether the chain tip carries the worktree's content; False when git cannot say.
+            The refusal, or "" when the tree is clean.
         """
         try:
             if not self.chain.is_dirty():
-                return True
+                return ""
             if not self.chain.per_turn:
-                return False
+                return dirty
             subject = f"checkpoint before {what} (turn {turn})"
-            sha = self.chain.commit(subject)
-            if sha:
-                self.log(f"  checkpoint before {what}: {sha[:12]}")
-                self.emit(journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject))
-                self.emit(run_checkpoint.diff_event(self.chain.root, sha))
-            return not self.chain.is_dirty()
+            try:
+                sha = self.chain.commit(subject)
+                if sha:
+                    self.log(f"  checkpoint before {what}: {sha[:12]}")
+                    self.emit(journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject))
+                    self.emit(run_checkpoint.diff_event(self.chain.root, sha))
+            except (errors.GitError, OSError) as exc:
+                self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")
+                return dirty
+            return dirty if self.chain.is_dirty() else ""
         except (errors.GitError, OSError) as exc:
             self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")
-            return False
+            why = exc.safe_message if isinstance(exc, errors.GitError) else str(exc)
+            return f"git could not read the working tree: {why}"
 
     def refused(self, source: child_records.DispatchSource, msg: str) -> child_records.Started:
         """Return a work dispatch refused before any child started, logged once."""

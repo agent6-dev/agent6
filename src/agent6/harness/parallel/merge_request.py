@@ -183,8 +183,6 @@ def merge(
         return child_records.ChildMerge(
             "failed", error="git.control is model; merge the ref with git"
         )
-    if not dispatcher.ensure_clean(turn, "merging a child"):
-        return child_records.ChildMerge(
-            "failed", error="the working tree holds uncommitted work; commit it before retrying"
-        )
+    if refusal := dispatcher.ensure_clean(turn, "merging a child"):
+        return child_records.ChildMerge("failed", error=refusal)
     return dispatcher.merge_child(ref)

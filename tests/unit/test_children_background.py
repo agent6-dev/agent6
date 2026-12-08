@@ -602,6 +602,35 @@ def test_the_run_summary_counts_a_child_whose_usage_is_unknown(tmp_path: pathlib
     assert line.endswith(" (settled; usage unknown for 1 child)")
 
 
+@pytest.mark.parametrize("requested", [False, True], ids=["automatic", "requested"])
+def test_a_child_merge_reports_why_git_could_not_read_the_worktree(
+    tmp_path: pathlib.Path, requested: bool
+) -> None:
+    """A failed read of the receiving tree was reported to the parent as uncommitted work."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, children)
+    conversation = loop_conversation.Conversation()
+    _start(dispatcher, ("", "write a"))
+    sid = "root-p1-l1"
+    children.end(sid, path="a.txt", stopped_by="parent" if requested else None)
+    if requested:
+        dispatcher.settle(conversation, 2)
+        merge_request.request(dispatcher, sid)
+
+    _git(repo, "config", "filter.rig.required", "true")
+    _git(repo, "config", "filter.rig.clean", "cat")
+    (repo / ".gitattributes").write_text("*.bin filter=rig\n", encoding="utf-8")
+    (repo / "data.bin").write_bytes(b"data")
+    assert dispatcher.settle(conversation, 3)
+    notice = str(conversation.to_wire())
+    assert "git could not read the working tree: " in notice
+    assert "filter 'rig' is marked required" in notice
+    assert "fatal:" not in notice
+    assert not (repo / "a.txt").exists()
+
+
 def test_a_parents_uncommitted_work_is_committed_before_a_child_merges(
     tmp_path: pathlib.Path,
 ) -> None:

@@ -308,7 +308,9 @@ def test_children_are_not_cut_from_a_worktree_git_cannot_read(tmp_path: pathlib.
         emit=mock.MagicMock(),
         emit_graph_snapshot=mock.MagicMock(),
     )
-    assert not dispatcher.ensure_clean(1, "the parallel tool dispatch")
+    assert "git could not read the working tree" in dispatcher.ensure_clean(
+        1, "the parallel tool dispatch"
+    )
     assert any("filter 'x' is marked required" in line for line in logged)
 
 
