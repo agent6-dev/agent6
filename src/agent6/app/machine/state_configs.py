@@ -387,7 +387,8 @@ def resolve_configs(
         ConfigError: A layer or an overlay is invalid; the message names the overlay.
         ConfigWidenedError: An overlay sets a sandbox or budget key wider than the operator's; it
             carries every table's problems.
-        IsolationUnavailableError: An explicit isolation level is unavailable on this host.
+        IsolationUnavailableError: An explicit isolation level is unavailable on this host, or
+            the machine's config or a state's sets `container`.
     """
 
     def with_flags(cfg: config_model.Config) -> config_model.Config:
@@ -437,6 +438,11 @@ def resolve_configs(
         )
     if widened:
         raise ConfigWidenedError(widened)
+    if any(sc.config.sandbox.isolation == "container" for sc in (machine, *states.values())):
+        raise detect.IsolationUnavailableError(
+            "sandbox.isolation = 'container' is for runs: a machine's states run their commands"
+            " on this host. Set sandbox.isolation to a local level for machines."
+        )
     for name, resolved in states.items():
         state = spec.states[name]
         if (

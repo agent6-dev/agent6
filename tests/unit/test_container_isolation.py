@@ -403,6 +403,32 @@ def test_a_machine_refuses_under_container_isolation(
     assert json.dumps(refused)  # the reporter received text, not objects
 
 
+def test_machine_check_and_list_report_the_refusal_a_run_gives_under_container_isolation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`machine check` and `machine list` called a machine valid that `machine run` refuses."""
+    from agent6.app.machine import bundle as machine_bundle
+    from agent6.app.machine import check as machine_check
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    explicit = tmp_path / "explicit.toml"
+    explicit.write_text('[sandbox]\nisolation = "container"\n', encoding="utf-8")
+    mfile = repo / "judge.asm.toml"
+    mfile.write_text(_AGENT_MACHINE, encoding="utf-8")
+    with pytest.raises(machine_check.CheckError) as caught:
+        machine_check.check_bundle(mfile, repo, config_paths=(explicit,))
+    assert caught.value.label == "config"
+    assert "is for runs" in caught.value.problems[0]
+    summary = machine_bundle.summarize_machine_file(
+        mfile, repo, (explicit,), detect.probed_environment()
+    )
+    assert summary.spec == "1 issue(s)"
+
+
 def test_machine_create_refuses_under_container_isolation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
