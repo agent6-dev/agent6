@@ -410,3 +410,29 @@ def test_a_connections_failure_reaches_the_caller_not_stderr(
         (failure,) = served.failed(1)
     assert isinstance(failure, ValueError) and str(failure) == "the list broke"
     assert capfd.readouterr().err == ""
+
+
+def test_a_connection_whose_thread_cannot_start_frees_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slot taken for a thread that never started stayed taken; 64 closed the proxy for good."""
+    start = threading.Thread.start
+
+    def refuse_request_threads(thread: threading.Thread) -> None:
+        if getattr(getattr(thread, "_target", None), "__name__", "") == "process_request_thread":
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    with _serving() as served:
+        monkeypatch.setattr(threading.Thread, "start", refuse_request_threads)
+        for _ in range(proxy.CONNECTIONS + 1):
+            client = _client(served.port, _connect())
+            assert _rest(client) == b""
+            client.close()
+        monkeypatch.undo()
+        assert len(served.failed(proxy.CONNECTIONS + 1)) == proxy.CONNECTIONS + 1
+        hello = _hello("listed.test")
+        client = _client(served.port, _connect())
+        assert _head(client) == b"HTTP/1.1 200 Connection established\r\n\r\n"
+        client.sendall(hello)
+        _tunnelled(served, client, hello)

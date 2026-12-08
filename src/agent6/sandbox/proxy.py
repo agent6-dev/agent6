@@ -321,7 +321,12 @@ class Server(socketserver.ThreadingTCPServer):
         if not self._slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            # The thread did not start, so nothing else frees its slot.
+            self._slots.release()
+            raise
 
     @override
     def process_request_thread(self, request: Any, client_address: Any) -> None:
