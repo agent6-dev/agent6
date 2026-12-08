@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
+import threading
 
 import pytest
 
@@ -153,6 +155,31 @@ def test_ask_refuses_a_file_it_cannot_read(
     assert "--file missing.py: cannot read it: No such file or directory" in capsys.readouterr().err
     assert provider.messages == []
     assert not (paths.state_dir(repo) / "sessions" / "asks").exists()
+
+
+def test_a_file_that_is_not_text_is_read_once(tmp_path: pathlib.Path) -> None:
+    """The image check opened the path again, which waits forever on a pipe whose writer left."""
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+
+    def write() -> None:
+        with pipe.open("wb") as out:
+            out.write("café\n".encode("latin-1"))
+
+    threading.Thread(target=write, daemon=True).start()
+    result: list[str | None] = []
+    reader = threading.Thread(
+        target=lambda: result.append(ask.seed_files(tmp_path, ["pipe"])), daemon=True
+    )
+    reader.start()
+    reader.join(timeout=30)
+    stuck = reader.is_alive()
+    if stuck:
+        # A writer that opens and closes ends the second open, so the thread finishes.
+        os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+        reader.join(timeout=30)
+    assert not stuck, "seed_files opened the pipe a second time"
+    assert result == [None]
 
 
 def test_ask_checks_the_question_before_the_file_context(

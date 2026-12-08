@@ -17,7 +17,7 @@ from agent6.harness import loop, loop_snapshot, operator_bridge
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui import operator_images
+from agent6.tools import media_files, tool_errors
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -280,11 +280,14 @@ def _file_text(path: pathlib.Path, name: str) -> str:
     if text is not None and "\x00" not in text:
         return text
     try:
-        operator_images.read([path])
-    except operator_images.ImageRefusedError:
-        reason = "is not UTF-8 text" if text is None else "is binary: it holds a NUL byte"
-        raise errors.OperatorError(f"--file {name} {reason}") from None
-    raise errors.OperatorError(f"--file {name} is an image; use --image {name} to send it")
+        # The bytes in hand: a second open of a pipe waits for a writer that has gone.
+        image = media_files.inspect_media(raw, name).modality == "image"
+    except tool_errors.ToolError:
+        image = False
+    if image:
+        raise errors.OperatorError(f"--file {name} is an image; use --image {name} to send it")
+    reason = "is not UTF-8 text" if text is None else "is binary: it holds a NUL byte"
+    raise errors.OperatorError(f"--file {name} {reason}")
 
 
 def seed_files(cwd: pathlib.Path, files: list[str]) -> str | None:
