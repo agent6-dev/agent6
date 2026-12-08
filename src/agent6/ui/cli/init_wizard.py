@@ -216,11 +216,11 @@ def _setup_verify_command(
 ) -> None:
     """Set `harness.verify.command` from the repo when unset, asking before an override."""
     effective = layer.load_effective(root, config_paths)
-    leaf = layer.effective_leaf(effective, "harness.verify.command")
-    value, source = leaf or ("auto", "default")
-    already = value != "auto" and bool(value)
+    verify = effective.config.harness.verify
+    already = not verify.auto
     if already:
-        print(f"  harness.verify.command already set ({source}): {' '.join(value)}")
+        _, source = layer.effective_leaf(effective, "harness.verify.command") or ("", "default")
+        print(f"  harness.verify.command already set ({source}): {' '.join(verify.argv) or '[]'}")
         if not ask("  Re-infer and replace it?", False):
             return
     inferred = worktree_setup.inferred_gate(effective.config, root)

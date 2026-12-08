@@ -197,6 +197,25 @@ def test_init_never_overwrites_or_writes_suggested(tmp_path: pathlib.Path) -> No
     assert layer.load_effective(repo).config.harness.verify.command == ("my-test",)
 
 
+def test_init_yes_keeps_an_explicit_empty_verify_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`init --yes` read `[]` as unset and wrote the inferred pytest gate over it."""
+    from agent6.ui.cli import entry as cli_entry
+
+    repo = _repo(tmp_path)
+    (repo / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    cfgp = paths.repo_config_path(repo)
+    cfgp.parent.mkdir(parents=True, exist_ok=True)
+    cfgp.write_text("[harness.verify]\ncommand = []\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    assert cli_entry.main(["init", "--yes"]) == 0
+
+    assert layer.load_effective(repo).config.harness.verify.command == ()
+    assert "harness.verify.command already set (repo): []" in capsys.readouterr().out
+
+
 def test_init_gitignore_is_idempotent(tmp_path: pathlib.Path) -> None:
     repo = _repo(tmp_path)
     init_wizard.init_workspace(repo)
