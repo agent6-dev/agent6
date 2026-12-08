@@ -137,7 +137,7 @@ def warn_sandbox_gaps(
     if cfg.sandbox.isolation == "container":
         # The rest describes the local jail; the start block's policy lines cover the container.
         return
-    warn_unscoped_sockets(isolation, env, cfg, reporter=reporter)
+    warn_unscoped(isolation, env, cfg, reporter=reporter)
     if isolation == "partial" and paths.is_root():
         # The root banner names running as root; this names what it costs at this level.
         reporter.warn(
@@ -185,18 +185,18 @@ def warn_sandbox_gaps(
         # notes.exposes_home_dir is the ordinary state of a dev box; `agent6 check` lists it.
 
 
-def warn_unscoped_sockets(
+def warn_unscoped(
     isolation: kinds.IsolationLevel,
     env: detect.Environment,
     cfg: config_model.Config,
     *,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> None:
-    """Warn when jailed commands share the host's abstract unix sockets with no Landlock scope.
+    """Warn when jailed commands reach host abstract sockets or processes with no Landlock scope.
 
-    `partial`, and `full` on the host network, share the host's network namespace; the
-    launcher scopes abstract sockets there on Landlock ABI 6, and an older kernel enforces
-    nothing.
+    `partial`, and `full` on the host network, share the host's network namespace;
+    `partial` also shares its PID namespace. The launcher scopes abstract sockets there,
+    and signals under `partial`, on Landlock ABI 6; an older kernel enforces neither.
 
     Args:
         isolation: The resolved isolation level.
@@ -207,12 +207,14 @@ def warn_unscoped_sockets(
     shares_host_sockets = isolation == "partial" or (
         isolation == "full" and target_policy.resolve_network(cfg, isolation) == "host"
     )
-    if shares_host_sockets and env.landlock_abi < 6:
-        reporter.warn(
-            "abstract unix sockets stay reachable from jailed commands: this kernel's Landlock"
-            f" ABI {env.landlock_abi} has no socket scope (ABI 6, Linux 6.12), so a command can"
-            " talk to a host daemon listening on one (an X server, a session D-Bus)."
-        )
+    if not shares_host_sockets or env.landlock_abi >= 6:
+        return
+    signals = " and signal any process of yours" if isolation == "partial" else ""
+    reporter.warn(
+        "a jailed command can talk to a host daemon on an abstract unix socket (an X server,"
+        f" a session D-Bus){signals}: this kernel's Landlock ABI {env.landlock_abi} has no"
+        " such scope (ABI 6, Linux 6.12)."
+    )
 
 
 def exposure_warning(hidden: pathlib.Path, region: pathlib.Path, source: str) -> str:

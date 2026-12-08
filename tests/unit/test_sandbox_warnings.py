@@ -410,12 +410,13 @@ def test_a_plain_partial_run_neither_warns_nor_refuses(
     ("isolation", "network", "abi", "reachable"),
     [
         ("partial", "host", 5, True),
+        ("partial", "host", 6, False),
         ("full", "host", 5, True),
         ("full", "host", 0, True),
         ("full", "session", 5, False),
     ],
 )
-def test_unscoped_abstract_sockets_are_warned_where_the_host_network_is_shared(
+def test_unscoped_sockets_and_signals_are_warned_where_the_host_is_shared(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -424,7 +425,7 @@ def test_unscoped_abstract_sockets_are_warned_where_the_host_network_is_shared(
     abi: int,
     reachable: bool,
 ) -> None:
-    """Below Landlock ABI 6, a shared network namespace leaves a host daemon's socket in reach."""
+    """Below Landlock ABI 6, a host daemon's socket stays in reach, and under `partial` a signal."""
     for var in ("CONFIG", "STATE", "DATA"):
         monkeypatch.setenv(f"XDG_{var}_HOME", f"/nonexistent-private/{var.lower()}")
     monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
@@ -433,7 +434,8 @@ def test_unscoped_abstract_sockets_are_warned_where_the_host_network_is_shared(
     )
     confine.warn_sandbox_gaps(isolation, _env(abi), cfg, root=tmp_path)
     err = capsys.readouterr().err
-    assert ("abstract unix sockets stay reachable" in err) is reachable, err
+    assert ("host daemon on an abstract unix socket" in err) is reachable, err
+    assert ("signal any process of yours" in err) is (reachable and isolation == "partial"), err
 
 
 def test_partial_warns_when_private_state_sits_in_a_granted_region(

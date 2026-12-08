@@ -340,8 +340,9 @@ fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> ! {
             let ruleset = Some(
                 landlock_full(policy).unwrap_or_else(|e| die(format!("landlock failed: {e}"))),
             );
+            // The PID namespace hides every outside process, so signals need no scope.
             if policy.network == "host" {
-                if let Err(e) = scope_abstract_sockets() {
+                if let Err(e) = scope_to_jail(Scope::AbstractUnixSocket.into()) {
                     die(format!("landlock scope failed: {e}"));
                 }
             }
@@ -437,7 +438,8 @@ fn run_partial(policy: &Policy) -> ! {
     // CLONE_NEWUSER is blocked.
     let ruleset =
         Some(landlock_partial(policy).unwrap_or_else(|e| die(format!("landlock failed: {e}"))));
-    if let Err(e) = scope_abstract_sockets() {
+    // No PID namespace: one scope, before the first thread, keeps every job's signals in the jail.
+    if let Err(e) = scope_to_jail(Scope::AbstractUnixSocket | Scope::Signal) {
         die(format!("landlock scope failed: {e}"));
     }
     if let Err(e) = apply_seccomp() {
@@ -1820,10 +1822,11 @@ fn landlock_partial(policy: &Policy) -> io::Result<RulesetCreated> {
     Ok(ruleset)
 }
 
-/// Keep all jobs in one abstract-socket scope, without access to host sockets.
-fn scope_abstract_sockets() -> io::Result<()> {
+/// Scope `scopes` (abstract sockets, signals) to this launcher's Landlock domain and its jobs.
+/// A kernel below Landlock ABI 6 enforces none.
+fn scope_to_jail(scopes: BitFlags<Scope>) -> io::Result<()> {
     Ruleset::default()
-        .scope(Scope::AbstractUnixSocket)
+        .scope(scopes)
         .map_err(io_err)?
         .create()
         .map_err(io_err)?

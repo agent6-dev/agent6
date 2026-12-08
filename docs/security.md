@@ -67,8 +67,8 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
       On the host network a command reaches services on `127.0.0.1` and the cloud metadata address `169.254.169.254`, and can listen on this machine's ports
     - with `providers.<name>.web_search` set, the model sends search queries of its choosing through the provider ([Network](#5-network))
 - `partial` `sandbox.isolation` confines the content of files and nothing else: a command runs as your user, beside your processes, on your network.
-  It can hand work to a daemon of yours (tmux, `systemd --user`, an ssh agent), signal your processes, change the mode and timestamps of files you own, and reach every address this machine reaches.
-  Abstract unix sockets are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves them reachable, and the run warns
+  It can hand work to a daemon of yours (tmux, `systemd --user`, an ssh agent), change the mode and timestamps of files you own, and reach every address this machine reaches.
+  Abstract unix sockets and signals are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves both open, and the run warns
     - the environment carries no address for one, but a daemon's socket sits at its usual path.
       A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host, plus `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` set by agent6 (a machine tool also `AGENT6_MACHINE_DATA_DIR`), and the `[git.commit]` name and email as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` when the config sets them.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
@@ -305,7 +305,7 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
 - Each subreaper opens its own `/proc/thread-self/children` before filesystem Landlock enforcement.
   The descriptor is close-on-exec and grants no command extra `/proc` access.
 - The session supervisor prepares and validates the filesystem ruleset; each job subreaper applies it before spawning the command.
-  The trusted session supervisor retains filesystem access needed to create later subreapers, while seccomp and the abstract-socket scope remain shared across the session.
+  The trusted session supervisor retains filesystem access needed to create later subreapers, while seccomp and the Landlock scope (abstract sockets; signals under `partial`) remain shared across the session.
 - Cleanup signals only children held unreaped by that owner, then repeats as descendants reparent to it.
   Each cleanup pass is bounded by five seconds and reports survivors rather than claiming success.
   Process-group membership grants no cleanup authority: another job can join the same group.
@@ -318,7 +318,8 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
   Losing the channel before receiving completion leaves the command outcome unknown; a previously received exit code remains known.
 
 Cleanup is not a guarantee against uninterruptible kernel sleep, lost signal permission, or destruction of every owning supervisor outside a private PID namespace.
-`partial` and `none` do not stop a command from signalling any process of the same user, its supervisors included; `none` also provides no filesystem or privilege boundary.
+Under `partial` on Landlock ABI 6 (Linux 6.12) a command can signal only the processes of its own jail, its supervisors and the run's other commands included.
+Below ABI 6, and under `none`, it can signal any process of the same user; `none` also provides no filesystem or privilege boundary.
 A lost transport leaves cleanup unconfirmed even if the remaining subreaper succeeds.
 Under `full`, destruction of the namespace's init additionally makes the kernel kill its remaining processes.
 

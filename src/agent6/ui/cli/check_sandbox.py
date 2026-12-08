@@ -118,12 +118,17 @@ def _header(
     net = target_policy.resolve_network(cfg, selected)
     sockets = ""
     if selected == "partial" or (selected == "full" and net == "host"):
-        # The jail shares the host's network namespace, so only the Landlock scope keeps a
-        # command off a host daemon's abstract unix socket.
+        # Only the Landlock scope keeps a command off a host daemon's abstract unix socket
+        # and, under `partial`, from signalling a process outside the jail.
+        scoped = (
+            "abstract unix sockets and signals"
+            if selected == "partial"
+            else "abstract unix sockets"
+        )
         sockets = (
-            " (abstract unix sockets scoped)"
+            f" ({scoped} scoped)"
             if env.landlock_abi >= 6
-            else " (abstract unix sockets reachable: the scope needs ABI 6)"
+            else f" ({scoped} unscoped: the scope needs ABI 6)"
         )
     check_render.line(
         f"  isolation: {common.sgr(selected, '1')}  ",
