@@ -20,6 +20,8 @@ import json
 import re
 from typing import Any
 
+from agent6 import json_input
+
 _OPENER_RE = re.compile(r"(?m)^ {0,3}(?:`{3,}|~{3,})|<tool_call>|<function\s*=")
 _FENCE_OPEN_RE = re.compile(
     r"(?m)^ {0,3}(?P<marker>`{3,}|~{3,})[ \t]*(?P<lang>[^\s`~]*)[^\n]*(?:\n|$)"
@@ -57,8 +59,8 @@ def lenient_json_object(raw: object) -> dict[str, Any] | None:
     if not isinstance(raw, str) or not raw.strip():
         return None
     try:
-        parsed, _ = json.JSONDecoder(strict=False).raw_decode(raw.strip())
-    except (json.JSONDecodeError, ValueError):
+        parsed, _ = json_input.raw_decode(raw.strip(), strict=False)
+    except json.JSONDecodeError:
         return None
     return parsed if isinstance(parsed, dict) else None
 
@@ -160,7 +162,7 @@ def _coerce_param_value(value: str, declared_type: str | None) -> Any:  # noqa: 
         return v
     if declared_type in ("array", "object"):
         try:
-            return json.loads(v.strip())
+            return json_input.loads(v.strip())
         except (json.JSONDecodeError, TypeError):
             return v  # pydantic surfaces the validation error
     if declared_type == "integer":
@@ -183,7 +185,7 @@ def _coerce_param_value(value: str, declared_type: str | None) -> Any:  # noqa: 
     stripped = v.strip()
     if stripped[:1] in ("[", "{"):
         try:
-            return json.loads(stripped)
+            return json_input.loads(stripped)
         except (json.JSONDecodeError, TypeError):
             return v
     return v
@@ -254,7 +256,7 @@ def _extract_tool_call_obj(
     if not candidate:
         return None
     try:
-        obj = json.loads(candidate)
+        obj = json_input.loads(candidate)
     except (json.JSONDecodeError, TypeError):
         return None
     if not isinstance(obj, dict):
@@ -272,7 +274,7 @@ def _extract_tool_call_obj(
     # A few templates double-encode the args as a JSON string.
     if isinstance(raw_args, str):
         try:
-            raw_args = json.loads(raw_args)
+            raw_args = json_input.loads(raw_args)
         except (json.JSONDecodeError, TypeError):
             repaired = lenient_json_object(raw_args)
             raw_args = repaired if repaired is not None else {"_raw_arguments": raw_args}

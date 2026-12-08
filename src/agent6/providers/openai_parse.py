@@ -14,6 +14,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from agent6 import json_input
 from agent6.providers import openai_recovery, provider_types
 
 
@@ -169,7 +170,7 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
             # The `_raw_arguments` diagnostic is capped so a degenerate payload cannot re-enter.
             raw_args_cap = 500
             try:
-                parsed_input = json.loads(args_raw) if args_raw else {}
+                parsed_input = json_input.loads(args_raw) if args_raw else {}
                 if not isinstance(parsed_input, dict):
                     parsed_input = {"_value": parsed_input}
             except (json.JSONDecodeError, TypeError):

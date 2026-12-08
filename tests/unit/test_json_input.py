@@ -36,3 +36,22 @@ def test_a_limit_is_a_json_decode_error_without_a_position(text: str, message: s
 def test_bad_syntax_raises_as_json_loads_raises() -> None:
     with pytest.raises(json.JSONDecodeError, match="Expecting value: line 1 column 1"):
         json_input.loads("nope")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),
+        ("[" * 100_000 + "]" * 100_000, "the value nests too deeply to parse"),
+    ],
+    ids=["long-int", "deep-nesting"],
+)
+def test_raw_decode_refuses_a_limit_as_malformed(text: str, message: str) -> None:
+    """`raw_decode` raised ValueError and RecursionError past a `json.JSONDecodeError` handler."""
+    with pytest.raises(json.JSONDecodeError) as raised:
+        json_input.raw_decode(f"x {text} y", 2)
+    assert str(raised.value) == message
+
+
+def test_raw_decode_returns_the_value_and_where_it_ends() -> None:
+    assert json_input.raw_decode('x {"a": "\t"} y', 2, strict=False) == ({"a": "\t"}, 12)

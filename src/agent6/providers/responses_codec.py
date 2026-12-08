@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx2
 
+from agent6 import json_input
 from agent6.providers import (
     openai_messages,
     openai_recovery,
@@ -306,7 +307,7 @@ def _tool_use_of(item: dict[str, Any], *, n: int) -> dict[str, Any] | None:
         return None
     args_raw = item.get("arguments", "")
     try:
-        parsed = json.loads(args_raw) if args_raw else {}
+        parsed = json_input.loads(args_raw) if args_raw else {}
         if not isinstance(parsed, dict):
             parsed = {"_value": parsed}
     except (json.JSONDecodeError, TypeError):
@@ -567,7 +568,7 @@ def consume_stream(  # noqa: PLR0912
         if not data_str or data_str == "[DONE]":
             continue
         try:
-            evt: dict[str, Any] = json.loads(data_str)
+            evt: dict[str, Any] = json_input.loads(data_str)
         except json.JSONDecodeError:
             continue
         call.transcript.observe_serving(evt.get("response"))

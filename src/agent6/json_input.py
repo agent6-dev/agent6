@@ -9,9 +9,10 @@ bad syntax crashes on either; through `loads` both arrive as a `json.JSONDecodeE
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, NoReturn
 
 
@@ -57,6 +58,24 @@ def refuse_constant(constant: str) -> NoReturn:
     raise ValueError(f"{constant} is not a JSON value")
 
 
+@contextlib.contextmanager
+def _limits_as_malformed(text: str | bytes) -> Iterator[None]:
+    """Raise Python's nesting and integer limits as `JSONLimitError`.
+
+    Raises:
+        JSONLimitError: The text nests too deeply or holds an integer too long for Python.
+    """
+    try:
+        yield
+    except RecursionError as exc:
+        raise JSONLimitError("the value nests too deeply to parse", text) from exc
+    except _LongIntegerError as exc:
+        limit = sys.get_int_max_str_digits()
+        raise JSONLimitError(
+            f"an integer has {exc.digits} digits; the limit is {limit}", text
+        ) from exc
+
+
 def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = None) -> Any:
     """Parse JSON as `json.loads` does.
 
@@ -73,12 +92,25 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
     """
     if isinstance(text, str) and text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
         raise json.JSONDecodeError("Unexpected byte order mark (U+FEFF)", text, 0)
-    try:
+    with _limits_as_malformed(text):
         return json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
-    except RecursionError as exc:
-        raise JSONLimitError("the value nests too deeply to parse", text) from exc
-    except _LongIntegerError as exc:
-        limit = sys.get_int_max_str_digits()
-        raise JSONLimitError(
-            f"an integer has {exc.digits} digits; the limit is {limit}", text
-        ) from exc
+
+
+def raw_decode(text: str, index: int = 0, *, strict: bool = True) -> tuple[Any, int]:
+    """Parse the JSON value that starts at `index`, as `json.JSONDecoder.raw_decode` does.
+
+    Args:
+        text: The text holding the value.
+        index: Where the value starts.
+        strict: False lets a raw control character into a string.
+
+    Returns:
+        The value and the index just past it; what follows is not read.
+
+    Raises:
+        JSONDecodeError: No JSON value starts at `index`, as `raw_decode` raises it.
+        JSONLimitError: The value nests too deeply or holds an integer too long for Python.
+    """
+    decoder = json.JSONDecoder(parse_int=_parse_int, strict=strict)
+    with _limits_as_malformed(text):
+        return decoder.raw_decode(text, index)

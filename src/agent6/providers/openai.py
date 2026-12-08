@@ -21,7 +21,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import json_input, kinds
 from agent6.config import provider_config
 from agent6.providers import (
     openai_messages,
@@ -473,7 +473,7 @@ class OpenAIProvider:
                 if not data_str:
                     continue
                 try:
-                    evt: dict[str, Any] = json.loads(data_str)
+                    evt: dict[str, Any] = json_input.loads(data_str)
                 except json.JSONDecodeError:
                     continue
                 call.transcript.observe_serving(evt)

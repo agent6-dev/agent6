@@ -19,7 +19,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import json_input, kinds
 from agent6.providers import (
     anthropic_parse,
     provider_types,
@@ -672,7 +672,7 @@ class AnthropicProvider:
                 if not data_str:
                     continue
                 try:
-                    evt: dict[str, Any] = json.loads(data_str)
+                    evt: dict[str, Any] = json_input.loads(data_str)
                 except json.JSONDecodeError as exc:
                     raise provider_types.ProviderError(
                         "Anthropic stream event was not JSON"
@@ -857,10 +857,10 @@ class AnthropicProvider:
                         partial = "".join(json_partial.pop(idx, []))
                         if partial:
                             try:
-                                tu["input"] = json.loads(partial)
+                                tu["input"] = json_input.loads(partial)
                             except json.JSONDecodeError as exc:
                                 raise provider_types.ProviderError(
-                                    "Anthropic content tool_use input JSON was incomplete"
+                                    f"Anthropic tool_use input JSON did not parse: {exc}"
                                 ) from exc
                         content_blocks.append(tu)
                     elif idx in unknown_acc:
