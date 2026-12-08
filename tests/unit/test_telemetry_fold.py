@@ -573,6 +573,19 @@ def test_merged_snapshots_add_counts_and_keep_the_newest_reading() -> None:
     assert (histogram.counts, histogram.total, histogram.count) == ((1, 1), 9.5, 2)
 
 
+def test_a_reading_older_than_the_one_held_leaves_the_session_gauge() -> None:
+    """A session's out-of-order reading replaced its newer one before the merge compared times."""
+    meter = telemetry_metrics.Meter()
+    meter.gauge("agent6_plan_used_ratio", 0.7, 30, provider="p")
+    meter.gauge("agent6_plan_used_ratio", 0.1, 10, provider="p")
+    meter.gauge("agent6_open_findings", 3, 30, severity="block")
+    meter.gauge("agent6_open_findings", 1, 10, severity="block")
+    gauges = meter.snapshot().gauges
+    reading = telemetry_metrics.Reading
+    assert gauges[("agent6_plan_used_ratio", (("provider", "p"),))] == reading(0.7, 30)
+    assert gauges[("agent6_open_findings", (("severity", "block"),))] == reading(1, 10)
+
+
 def test_event_ns_keeps_microseconds_exactly() -> None:
     assert (
         telemetry_records.event_ns("2026-10-25T10:00:00.123456+00:00") == 1_792_922_400_123_456_000

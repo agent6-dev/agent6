@@ -172,8 +172,11 @@ class Meter:
         self._counters[key] = self._counters.get(key, 0.0) + amount
 
     def gauge(self, name: str, value: float, at_ns: int, **labels: AttributeValue) -> None:
-        """Set a gauge, read at `at_ns`."""
-        self._gauges[(name, tuple(sorted(labels.items())))] = Reading(value, at_ns)
+        """Set a gauge read at `at_ns`; a `last` gauge keeps the newer of two readings."""
+        key = (name, tuple(sorted(labels.items())))
+        seen = self._gauges.get(key)
+        if seen is None or METRIC_BY_NAME[name].merge != "last" or at_ns >= seen.at_ns:
+            self._gauges[key] = Reading(value, at_ns)
 
     def observe(self, name: str, value: float, **labels: AttributeValue) -> None:
         """Record one histogram observation."""
