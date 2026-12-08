@@ -28,6 +28,14 @@ gix-odb = { path = "vendor/gix-odb" }
 [profile.dev]
 panic = "abort"
 
+# Hashing and compression at full speed in debug builds too: unoptimised, sha1dc hashes about
+# 1.5 MB/s, so a test that stages a large file would run for hours.
+[profile.dev.package.sha1dc]
+opt-level = 3
+
+[profile.dev.package.zlib-rs]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

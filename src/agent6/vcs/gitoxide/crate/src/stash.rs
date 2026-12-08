@@ -230,7 +230,7 @@ fn log_path(repo: &gix::Repository) -> std::path::PathBuf {
 
 /// The reflog of `refs/stash`, oldest first; empty when there is none.
 fn read_log(repo: &gix::Repository) -> Result<Vec<LogLine>> {
-    let data = match std::fs::read(log_path(repo)) {
+    let data = match crate::open::read_file(&log_path(repo)) {
         Ok(d) => d,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(crate::error::from_any(e)),

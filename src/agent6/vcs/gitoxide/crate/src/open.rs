@@ -6,8 +6,21 @@ use gix::bstr::BString;
 
 use crate::error::{Error, Kind, OrFail, Result};
 
-/// The largest object read in full, in bytes; larger blobs diff as binary.
+/// The largest object or repository file read in full, in bytes; larger blobs diff as binary.
 pub const OBJECT_LIMIT: u64 = 64 << 20;
+
+/// The whole of a file of the repository, an error past `OBJECT_LIMIT` bytes: the repository
+/// sets its size.
+pub fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(path)?.take(OBJECT_LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > OBJECT_LIMIT {
+        let message = format!("{} is larger than {OBJECT_LIMIT} bytes", path.display());
+        return Err(std::io::Error::new(std::io::ErrorKind::FileTooLarge, message));
+    }
+    Ok(data)
+}
 
 /// The operator's own settings, from the request: every repository opened here gets them.
 #[derive(Debug, Clone, Default)]

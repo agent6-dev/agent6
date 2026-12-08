@@ -167,10 +167,7 @@ impl<'r> Disk<'r> {
                     return Ok(false);
                 }
                 let file = open_no_follow(&path)?;
-                let mut converted = self.pipeline.convert_to_git(file, os_path(rela), self.index).or_fail()?;
-                let mut buf = Vec::new();
-                std::io::copy(&mut converted, &mut buf).or_fail()?;
-                Ok(hash_blob(self.repo, &buf)? == side.id)
+                Ok(file_blob(self.repo, &mut self.pipeline, self.index, file, rela, |_| false)? == side.id)
             }
             _ => Ok(false),
         }
@@ -250,6 +247,70 @@ pub fn open_no_follow(path: &Path) -> Result<std::fs::File> {
 
 pub fn hash_blob(repo: &gix::Repository, data: &[u8]) -> Result<ObjectId> {
     gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, data).or_fail()
+}
+
+/// The blob id of `file`, the working-tree file at `rela`, as git stores it; the blob is also
+/// written to the store when `write` returns true for its id. A file no filter changes is
+/// hashed and written as a stream, so its size never sets an allocation.
+pub fn file_blob(
+    repo: &gix::Repository,
+    pipeline: &mut gix::filter::Pipeline<'_>,
+    index: &gix::index::State,
+    file: std::fs::File,
+    rela: &BStr,
+    write: impl FnOnce(ObjectId) -> bool,
+) -> Result<ObjectId> {
+    use gix::filter::plumbing::pipeline::convert::ToGitOutcome;
+    use gix::objs::Write as _;
+    use std::io::{Read, Seek};
+    let size = file.metadata().or_fail()?.len();
+    let mut output = Vec::new();
+    let data: &[u8] = match pipeline.convert_to_git(file, os_path(rela), index).or_fail()? {
+        ToGitOutcome::Unchanged(mut file) => {
+            let interrupt = std::sync::atomic::AtomicBool::new(false);
+            let kind = gix::objs::Kind::Blob;
+            let id = gix::objs::compute_stream_hash(repo.object_hash(), kind, &mut file, size, &mut gix::progress::Discard, &interrupt).or_fail()?;
+            if write(id) {
+                file.rewind().or_fail()?;
+                let written = repo.objects.write_stream(kind, size, &mut Exactly { inner: file, left: size }).or_fail()?;
+                if written != id {
+                    return Err(Error::failed(format!("{rela}: the file changed while it was read")));
+                }
+            }
+            return Ok(id);
+        }
+        ToGitOutcome::Buffer(buf) => buf,
+        ToGitOutcome::Process(mut read) => {
+            read.read_to_end(&mut output).or_fail()?;
+            &output
+        }
+    };
+    let id = hash_blob(repo, data)?;
+    if write(id) {
+        repo.write_blob(data).or_fail()?;
+    }
+    Ok(id)
+}
+
+/// Exactly `left` bytes of `inner`, failing if it ends sooner: the object's header names the size.
+struct Exactly<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: std::io::Read> std::io::Read for Exactly<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let want = buf.len().min(usize::try_from(self.left).unwrap_or(usize::MAX));
+        if want == 0 {
+            return Ok(0);
+        }
+        let n = self.inner.read(&mut buf[..want])?;
+        if n == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the file shrank while it was read"));
+        }
+        self.left -= n as u64;
+        Ok(n)
+    }
 }
 
 /// What the move does at one path.

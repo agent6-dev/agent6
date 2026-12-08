@@ -256,6 +256,20 @@ fn status() {
     assert_eq!(lines(&git(dir, &["ls-tree", "-r", "--name-only", tree])), [".gitignore", "edited.txt", "kept.txt", "new/untracked.txt", "staged.txt"]);
 }
 
+/// A file the end-of-line filter converts is staged from gix's buffer; every other file is
+/// staged as a stream.
+#[test]
+fn a_converted_file_stages_as_git_stages_it() {
+    let s = Scratch::new("converted");
+    let dir = s.path();
+    repo_with(dir, &[(".gitattributes", "*.txt text eol=lf\n")]);
+    write_files(dir, &[("crlf.txt", "a\r\nb\r\n"), ("kept.bin", "x\r\n")]);
+    ok(dir, json!([{"op": "add_to_index", "specs": [b64("crlf.txt"), b64("kept.bin")]}]));
+    assert_eq!(git(dir, &["show", ":crlf.txt"]), "a\nb\n");
+    assert_eq!(git(dir, &["show", ":kept.bin"]), "x\r\n");
+    assert_eq!(git(dir, &["status", "--porcelain"]), "A  crlf.txt\nA  kept.bin\n");
+}
+
 #[test]
 fn staging_and_commit() {
     let s = Scratch::new("staging");

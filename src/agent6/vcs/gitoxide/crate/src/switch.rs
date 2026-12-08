@@ -61,7 +61,7 @@ fn branch_name(name: &BStr) -> Result<FullName> {
 /// The worktree another checkout of this repository has `branch` checked out in, if any.
 fn checked_out_elsewhere(repo: &gix::Repository, branch: &FullName) -> Result<Option<String>> {
     let wanted = moving("ref: ", branch.as_bstr());
-    let names = |head: &Path| std::fs::read(head).is_ok_and(|text| text.trim() == wanted.as_slice());
+    let names = |head: &Path| crate::open::read_file(head).is_ok_and(|text| text.trim() == wanted.as_slice());
     let own = repo.git_dir().to_path_buf();
     let common = repo.common_dir().to_path_buf();
     if common != own && names(&common.join("HEAD")) {

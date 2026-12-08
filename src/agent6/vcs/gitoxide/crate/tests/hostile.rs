@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{b64, git, reply, request, run_raw, Scratch};
+use common::{b64, git, reply, repo_with, request, run_raw, start, Scratch};
 use serde_json::{json, Value};
 
 /// Hex text that does not compress, from a fixed seed.
@@ -107,4 +107,29 @@ fn a_truncated_pack_never_gets_a_wrong_answer() {
     writer.join().unwrap();
     eprintln!("empty pack before the run: {before:?}; racing writer: {endings:?}");
     assert_eq!(ending(&input, &expected), Ending::Answered, "the restored pack answers");
+}
+
+/// The design's probe: a 6 GiB sparse file in the working tree, snapshotted under a 3 GiB
+/// address-space limit. The helper hashes the file as a stream and answers the tree git
+/// would write, or answers a typed error; it never aborts on an allocation.
+#[test]
+#[ignore = "hashes and writes 6 GiB: run it with --ignored"]
+fn a_file_larger_than_the_address_space_is_staged_as_a_stream() {
+    let s = Scratch::new("big-file");
+    let dir = s.path();
+    repo_with(dir, &[("a.txt", "a\n")]);
+    std::fs::File::create(dir.join("big.bin")).unwrap().set_len(6 << 30).unwrap();
+    let input = request(Some(dir), json!([{"op": "worktree_tree"}])).to_string();
+    let limit = format!("--as={}", 3u64 << 30);
+    let out = start(&["/usr/bin/prlimit", &limit, "--"], input.as_bytes(), &[]).wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    if let Some(error) = answer.get("error") {
+        eprintln!("a typed error: {error}");
+        return;
+    }
+    let tree = answer["results"][0].as_str().unwrap();
+    let blob = git(dir, &["hash-object", "--no-filters", "big.bin"]);
+    assert_eq!(git(dir, &["rev-parse", &format!("{tree}:big.bin")]), blob);
+    assert_eq!(git(dir, &["cat-file", "-s", blob.trim()]), format!("{}\n", 6u64 << 30));
 }

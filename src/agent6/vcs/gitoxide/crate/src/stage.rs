@@ -155,30 +155,30 @@ pub fn entry_from_disk(repo: &gix::Repository, pipeline: &mut gix::filter::Pipel
         Err(e) => return Err(crate::error::from_any(e)),
     };
     let stat = Stat::from_fs(&gix::index::fs::Metadata::from_path_no_follow(&path).or_fail()?).or_fail()?;
-    let (mode, data) = if meta.file_type().is_symlink() {
-        (Mode::SYMLINK, std::fs::read_link(&path).or_fail()?.as_os_str().as_bytes().to_vec())
+    // A partial clone's index names blobs its store may lack: git writes each one it hashes.
+    let write = |id| prior.map(|p| p.id) != Some(id) || !repo.has_object(id);
+    let side = if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(&path).or_fail()?;
+        let id = checkout::hash_blob(repo, target.as_os_str().as_bytes())?;
+        if write(id) {
+            repo.write_blob(target.as_os_str().as_bytes()).or_fail()?;
+        }
+        Side { mode: Mode::SYMLINK, id }
     } else if meta.is_file() {
         let file = checkout::open_no_follow(&path)?;
-        let mut converted = pipeline.convert_to_git(file, os_path(rela), index).or_fail()?;
-        let mut buf = Vec::with_capacity(meta.len() as usize);
-        std::io::copy(&mut converted, &mut buf).or_fail()?;
+        let id = checkout::file_blob(repo, pipeline, index, file, rela, write)?;
         let exec = if executable_bit {
             meta.permissions().mode() & 0o100 != 0
         } else {
             prior.is_some_and(|p| p.mode == Mode::FILE_EXECUTABLE)
         };
-        (if exec { Mode::FILE_EXECUTABLE } else { Mode::FILE }, buf)
+        Side { mode: if exec { Mode::FILE_EXECUTABLE } else { Mode::FILE }, id }
     } else if meta.is_dir() {
         return Ok(None);
     } else {
         return Err(Error::failed(format!("{rela}: can only add regular files, symbolic links or git-directories")));
     };
-    let id = checkout::hash_blob(repo, &data)?;
-    // A partial clone's index names blobs its store may lack: git writes each one it hashes.
-    if prior.map(|p| p.id) != Some(id) || !repo.has_object(id) {
-        repo.write_blob(&data).or_fail()?;
-    }
-    Ok(Some((Side { mode, id }, stat)))
+    Ok(Some((side, stat)))
 }
 
 /// `git add [-A] -- <specs>` into `index` (`git add -u` without `untracked`), with `exclude`

@@ -4,7 +4,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use base64::Engine;
@@ -105,9 +105,18 @@ pub fn request(repo: Option<&Path>, operations: Value) -> Value {
     })
 }
 
-/// Run the helper on `input` with an empty environment.
-pub fn run_raw(input: &[u8], args: &[&str]) -> Output {
-    let mut child = Command::new(HELPER)
+/// Start the helper with an empty environment and `input` on its stdin, through `prefix` when
+/// it names a program that runs the rest of its command line.
+pub fn start(prefix: &[&str], input: &[u8], args: &[&str]) -> Child {
+    let mut command = match prefix.split_first() {
+        Some((program, rest)) => {
+            let mut command = Command::new(program);
+            command.args(rest).arg(HELPER);
+            command
+        }
+        None => Command::new(HELPER),
+    };
+    let mut child = command
         .args(args)
         .env_clear()
         .stdin(Stdio::piped())
@@ -116,7 +125,12 @@ pub fn run_raw(input: &[u8], args: &[&str]) -> Output {
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(input).unwrap();
-    child.wait_with_output().unwrap()
+    child
+}
+
+/// Run the helper on `input` with an empty environment.
+pub fn run_raw(input: &[u8], args: &[&str]) -> Output {
+    start(&[], input, args).wait_with_output().unwrap()
 }
 
 /// The helper's reply to `request`; it must exit 0.

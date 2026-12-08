@@ -9,10 +9,15 @@
 //! this process checked (`checked`), so a graph is checked once per content, not once per process.
 
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gix::ObjectId;
+
+/// The most bytes the graph files may hold together, about four million commits at 60 bytes
+/// each; past it the walk reads every commit from the objects.
+const GRAPH_LIMIT: u64 = 256 << 20;
 
 static VERIFIED: Mutex<Option<HashSet<ObjectId>>> = Mutex::new(None);
 
@@ -34,7 +39,7 @@ fn graph_files(info: &Path) -> Option<Vec<PathBuf>> {
         return Some(vec![single]);
     }
     let dir = info.join("commit-graphs");
-    let chain = std::fs::read_to_string(dir.join("commit-graph-chain")).ok()?;
+    let chain = String::from_utf8(crate::open::read_file(&dir.join("commit-graph-chain")).ok()?).ok()?;
     let files: Vec<PathBuf> = chain
         .lines()
         .map(str::trim)
@@ -51,14 +56,17 @@ pub fn verified(repo: &gix::Repository) -> Option<gix::commitgraph::Graph> {
     let paths = graph_files(&info)?;
     let mut hasher = gix::hash::hasher(repo.object_hash());
     let mut files = Vec::with_capacity(paths.len());
+    let mut total = 0;
     for path in paths {
-        let bytes = std::fs::read(&path).ok()?;
-        if bytes.is_empty() {
+        let mut file = std::fs::File::open(&path).ok()?;
+        let len = file.metadata().ok()?.len();
+        total += len;
+        if len == 0 || total > GRAPH_LIMIT {
             return None;
         }
-        hasher.update(&bytes);
-        let mut anon = memmap2::MmapMut::map_anon(bytes.len()).ok()?;
-        anon.copy_from_slice(&bytes);
+        let mut anon = memmap2::MmapMut::map_anon(usize::try_from(len).ok()?).ok()?;
+        file.read_exact(&mut anon).ok()?;
+        hasher.update(&anon);
         let map = anon.make_read_only().ok()?;
         files.push(gix::commitgraph::File::new(map, path).ok()?);
     }

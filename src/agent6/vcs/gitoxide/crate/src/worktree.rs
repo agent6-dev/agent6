@@ -33,7 +33,7 @@ pub struct Row {
 /// A HEAD file read as git reads it: the branch it names, and the commit it resolves to; an
 /// unreadable file names neither.
 fn read_head(repo: &gix::Repository, file: &Path) -> Result<(Option<FullName>, Option<ObjectId>)> {
-    let Ok(text) = std::fs::read(file) else { return Ok((None, None)) };
+    let Ok(text) = crate::open::read_file(file) else { return Ok((None, None)) };
     let text = text.trim();
     if let Some(name) = text.strip_prefix(b"ref: ") {
         let name = FullName::try_from(name.as_bstr()).or_fail()?;

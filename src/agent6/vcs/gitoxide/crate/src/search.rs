@@ -141,8 +141,9 @@ pub fn search(repo: &gix::Repository, options: &OpenOptions, root: &Path, rev: O
             if file.metadata().or_fail()?.len() > limit {
                 continue;
             }
+            // The limit holds for a file that grows after the check.
             let mut data = Vec::new();
-            std::io::Read::read_to_end(&mut &file, &mut data).or_fail()?;
+            std::io::Read::read_to_end(&mut std::io::Read::take(&file, limit), &mut data).or_fail()?;
             if !rows.file(path.as_bstr(), &data, pattern) {
                 break;
             }
