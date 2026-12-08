@@ -186,16 +186,59 @@ def test_status_renews_an_expired_sign_in_before_the_live_check(
     )
     exchange = [("POST", "https://login.example/exchange")] if kind == "exchange" else []
     usage = [("GET", "https://chatgpt.com/backend-api/codex/usage")] if kind == "chatgpt" else []
-    assert requests == [
-        ("POST", token_url),
-        *exchange,
-        ("GET", endpoint),
-        *(usage if response == 200 else []),
-    ]
+    # A 401 on the renewed bearer rotates it once more, as a run does: an exchange
+    # profile exchanges again, any other refreshes again.
+    rotation = exchange or [("POST", token_url)]
+    after = usage if response == 200 else [*rotation, ("GET", endpoint)]
+    assert requests == [("POST", token_url), *exchange, ("GET", endpoint), *after]
     stored = secret_store.load_oauth_grant("work")
     assert stored is not None and stored.refresh_token == "fresh-refresh"
     for secret in ("access-secret", "refresh-secret", "exchanged-secret", "fresh-"):
         assert secret not in output.out + output.err
+
+
+@pytest.mark.parametrize("second", [200, 401])
+def test_status_rotates_a_refused_unexpired_token_once(
+    status_config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    second: int,
+) -> None:
+    """A 401 on an unexpired bearer read "refused" while a run rotated it and went on."""
+    status_config.write_text('[providers.work]\nbackend = "chatgpt"\n')
+    entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
+    # The sign-in's own clock is the real one, so the grant is issued now.
+    start = time.time()
+    grant = oauth.stored_grant_for(
+        oauth_protocol.TokenGrant("access-secret", "refresh-secret", 3600), entry, now=start
+    )
+    secret_store.save_oauth_grant("work", dataclasses.replace(grant, account_id="account-7"))
+    monkeypatch.setattr(time, "time", lambda: start)
+    token_url = oauth.profile_for(entry).token_endpoint
+    requests: list[str] = []
+
+    def request(method: str, url: str, *, headers: dict[str, str], **_: object) -> httpx2.Response:
+        requests.append(url)
+        sent = httpx2.Request(method, url)
+        if url == token_url:
+            renewed = {"access_token": "fresh-access", "refresh_token": "fresh-refresh"}
+            return httpx2.Response(200, json={**renewed, "expires_in": 3600}, request=sent)
+        fresh = headers["authorization"] == "Bearer fresh-access"
+        body = {
+            "rate_limit": {"primary_window": {"used_percent": 5.0, "reset_after_seconds": 7800}}
+        }
+        return httpx2.Response(second if fresh else 401, json=body, request=sent)
+
+    monkeypatch.setattr(transport, "http_request", request)
+    assert cli_entry.main(["connect", "--status", "work"]) == 0
+    row = " ".join(capsys.readouterr().out.splitlines()[1].split())
+    models = "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0"
+    usage = ["https://chatgpt.com/backend-api/codex/usage"] if second == 200 else []
+    assert requests == [models, token_url, models, *usage]
+    plan = "verified 5% · resets in 2 h 10 min"
+    assert row.endswith(
+        f"ok account-7 expires in 1 h 0 min {plan if second == 200 else 'refused: HTTP 401'}"
+    )
 
 
 def test_status_names_an_unreachable_token_endpoint_unreachable(

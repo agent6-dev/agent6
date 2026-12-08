@@ -59,7 +59,7 @@ def credential_status(
 def _live_status(
     name: str, entry: provider_config.ProviderEntry, secrets: dict[str, Any], state: str
 ) -> str:
-    """Return a free check's result; a stale sign-in is renewed first, as a run renews it."""
+    """Return a free check's result; a sign-in's bearer is renewed as a run renews it."""  # noqa: DOC501  # the 401 re-raise is caught below
     if state.split(" ", 1)[0] != "ok":
         return f"skipped: {state}"
     try:
@@ -68,14 +68,20 @@ def _live_status(
             live = f"refused: {' '.join(refusal.split())[:200]}" if refusal else "verified"
         elif entry.deployment != "direct":
             live = "skipped: no /models listing for this deployment"
-        elif (
-            isinstance(entry, provider_config.ChatGPTProviderEntry)
-            or entry.oauth
-            or entry.auth_style == "none"
-        ):
-            if isinstance(entry, provider_config.ChatGPTProviderEntry) or entry.oauth:
-                # The run's own renewal, under the lock beside secrets.toml.
-                oauth.OAuthCredential(name, entry).token()
+        elif isinstance(entry, provider_config.ChatGPTProviderEntry) or entry.oauth:
+            # The run's own renewal under the lock beside secrets.toml: a stale bearer
+            # refreshes first, and a 401 rotates it once more.
+            credential = oauth.OAuthCredential(name, entry)
+            bearer = credential.token()
+            try:
+                cache._fetch(name, entry, None, _LIVE_TIMEOUT_S, refresh=False)
+            except httpx2.HTTPStatusError as exc:
+                if not credential.invalidate(exc.response.status_code, bearer):
+                    raise
+                credential.token()
+                cache._fetch(name, entry, None, _LIVE_TIMEOUT_S, refresh=False)
+            live = "verified"
+        elif entry.auth_style == "none":
             cache._fetch(name, entry, None, _LIVE_TIMEOUT_S, refresh=False)
             live = "verified"
         else:

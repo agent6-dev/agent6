@@ -1141,7 +1141,8 @@ def test_connect_status_names_bound_grant_causes(
     assert expected in " ".join(output.out.split())
     live = f"skipped: {expected}" if state != "expired" else "refused: HTTP 401"
     assert output.out.splitlines()[1].endswith(live)
-    assert len(requests) == (2 if state == "expired" else 0)
+    # The renewal, the refused listing, the one rotation a 401 earns and the listing again.
+    assert len(requests) == (4 if state == "expired" else 0)
     assert _grant_jwt() not in output.out + output.err
     assert "refresh-secret" not in output.out + output.err
 
