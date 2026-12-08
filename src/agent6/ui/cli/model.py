@@ -80,10 +80,10 @@ def _prompt_for_model(config_paths: tuple[pathlib.Path, ...], provider: str) -> 
         choice = common.safe_input("Model (name or number): ")
         if choice is None:
             return ""
-        if choice.isdigit():
-            idx = int(choice) - 1
-            if 0 <= idx < len(options):
-                return options[idx]
+        if choice.isascii() and choice.isdigit():
+            # A number past 5 digits is past any list; `int` refuses one past 4,300.
+            if len(choice) <= 5 and 1 <= int(choice) <= len(options):
+                return options[int(choice) - 1]
             common.error(f"no model {choice}: the list has {len(options)}.")
             return None
         return choice

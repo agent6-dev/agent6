@@ -10,6 +10,7 @@ import json
 import pathlib
 import stat
 import subprocess
+import sys
 import time
 import tomllib
 from collections.abc import Callable
@@ -1697,6 +1698,29 @@ def test_a_number_outside_the_model_list_is_refused(
     assert cli_entry.main(["--config", str(cfg), "model", "worker", "anthropic"]) == 2
     err = capsys.readouterr().err
     assert err.count("ERROR") == 1 and "no model 7" in err
+
+
+@pytest.mark.parametrize(
+    ("typed", "picked", "refusal"),
+    [
+        ("9" * (sys.get_int_max_str_digits() + 1), None, "no model 999"),
+        ("123456", None, "no model 123456: the list has 2"),
+        ("\u00b2", "\u00b2", ""),
+    ],
+    ids=["past the int digit limit", "past 5 digits", "a digit int does not read"],
+)
+def test_a_typed_model_reads_as_a_number_only_in_ascii_digits(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str,
+    picked: str | None,
+    refusal: str,
+) -> None:
+    """A choice `isdigit` passed and `int` refused raised ValueError out of the picker."""
+    monkeypatch.setattr(modelmod, "_models_for", lambda _paths, _provider: ["a", "b"])
+    monkeypatch.setattr(common, "safe_input", lambda _prompt: typed)
+    assert modelmod._prompt_for_model((), "p") == picked
+    assert refusal in capsys.readouterr().err
 
 
 def _connect_terminal(
