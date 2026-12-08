@@ -64,7 +64,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 - A Linux release as recent as Debian 13 or Ubuntu 26.04 LTS; older ones are not supported
 - Linux on x86_64 or aarch64 for the sandbox
 - Unprivileged user namespaces for `full` `sandbox.isolation`
-- A Rust toolchain to build from source (the PyPI wheels bundle `agent6-jail`)
+- A Rust toolchain to build from source (the PyPI wheels bundle the launchers: `agent6-jail` on Linux, `agent6-jail-x86_64` and `agent6-jail-aarch64` on macOS)
 
 - On other architectures and on macOS, `sandbox.isolation = "auto"` resolves to `none`: commands run as ordinary subprocesses behind a startup warning, and an explicit `full` or `partial` refuses.
 - On macOS, `sandbox.isolation = "container"` runs commands in a Linux dev container ([static launcher](#static-launcher-for-commands-inside-a-dev-container)).
