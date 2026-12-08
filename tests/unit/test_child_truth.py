@@ -22,8 +22,17 @@ from tests.unit import test_children_cli as children_cli
 
 
 def _run(
-    tmp: pathlib.Path, monkeypatch: pytest.MonkeyPatch, control: str, *, when: str = "never"
+    tmp: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    control: str,
+    *,
+    when: str = "never",
+    edit: bool = True,
 ) -> pathlib.Path:
+    """Run `run --parallel 1` whose child writes `answer` (or, without `edit`, changes nothing).
+
+    The child runs the gate (`answer` exists, or `README.md` without `edit`) and finishes.
+    """
     repo = tmp / "repo"
     repo.mkdir()
     git = children_cli._git
@@ -36,7 +45,7 @@ def _run(
     monkeypatch.chdir(repo)
 
     def reply(body: dict[str, Any]) -> launch_env.Reply:
-        turn = children_cli._turn(body)
+        turn = children_cli._turn(body) + (0 if edit else 1)
         if turn == 0:
             return [("apply_edit", {"path": "answer", "old_string": "", "new_string": "done\n"})]
         if control == "model" and turn == 1:
@@ -52,7 +61,12 @@ def _run(
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"verify": {"command": ["test", "-f", "answer"], "when": when}},
+                "harness": {
+                    "verify": {
+                        "command": ["test", "-f", "answer" if edit else "README.md"],
+                        "when": when,
+                    }
+                },
                 "review": {"when": "never"},
             }
         )
@@ -104,6 +118,26 @@ def test_parent_names_the_child_that_verified_its_exact_tree(
             )
         )
         assert child_verify.covering_pass(parent, tree, command) is None, changes
+
+
+def test_a_child_that_changed_nothing_verifies_the_parents_unchanged_tree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The child's pass on the base tree was its baseline, so the parent ended `unverified`.
+
+    The child's own end read `passed` on the same tree with the same full command.
+    """
+    parent = _run(tmp_path, monkeypatch, "agent6", edit=False)
+    (record,) = child_dispatch.read_records(parent)
+    (child,) = record.children
+    assert child.merge is not None and child.merge.status == "no_changes"
+    capsys.readouterr()
+    assert entry.cli_main(["sessions", "show", child.session_id, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["verification"] == "passed"
+    assert entry.cli_main(["sessions", "show", parent.name, "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["verification"] == "passed"
+    assert shown["child_verification"]["session_id"] == child.session_id
 
 
 def test_a_child_pass_does_not_cancel_the_parents_finish_gate(

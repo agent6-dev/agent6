@@ -57,7 +57,7 @@ def covering_pass(
         if (
             attempt.certifies(tree)
             and attempt.exit_code == 0
-            and not (attempt.baseline or attempt.scoped or attempt.selected_paths)
+            and not (attempt.scoped or attempt.selected_paths)
             and attempt.command == command
         ):
             return journal.ChildVerification(
