@@ -70,7 +70,7 @@ header .crumb { display: flex; min-width: 0; margin: 0 auto 0 0; font: inherit; 
 header .crumb > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header .crumb > .pill { display: block; line-height: inherit; color: var(--text); }
 header .crumb > .pill::before { display: inline-block; margin-right: 0.4375rem; vertical-align: 1px; }
-header .crumb > .pill + span::before { content: "\a0· "; }
+header .crumb > .pill + *::before { content: "\a0· "; }
 /* The header's buttons are icons centred in a square. */
 header > button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -465,8 +465,8 @@ dialog .err:empty { display: none; }
   /* A session's id goes under its state in smaller text; the two lines fit a control's height. */
   header .crumb { flex-direction: column; line-height: 1.25; }
   header .crumb > .pill { font-size: var(--fs-m); }
-  header .crumb > .pill + span { font-size: var(--fs-s); }
-  header .crumb > .pill + span::before { content: none; }
+  header .crumb > .pill + * { font-size: var(--fs-s); }
+  header .crumb > .pill + *::before { content: none; }
   /* The logo mark alone leaves the crumb the word's room; the link keeps its name. */
   header .brand b { display: none; }
   main { padding: calc(var(--hdr-h) + env(safe-area-inset-top)) 0 calc(var(--nav-h) + 1.5rem); }
@@ -593,11 +593,12 @@ button.active, button[aria-pressed=true] {
 
 .path-part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: bottom; }
 
-/* Copyable text reads as the text around it; a copy button is a small icon. */
-button.copy-text {
+/* Copyable text reads as the text around it, and a page's own rule for its place still applies; a
+   copy button is a small icon. */
+button:where(.copy-text) {
   all: unset; cursor: copy; user-select: text; overflow-wrap: inherit; white-space: inherit;
 }
-button.copy-text:hover { text-decoration: underline dotted; }
+button.copy-text:hover { background: none; border-color: transparent; text-decoration: underline dotted; }
 button.copy-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.copy-button {
   display: inline-grid; place-items: center; flex: none; width: 1.375rem; height: 1.375rem;

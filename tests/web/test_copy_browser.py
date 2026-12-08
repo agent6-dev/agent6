@@ -96,8 +96,8 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
 @pytest.mark.parametrize(
     ("route", "ready", "added"),
     [
-        ("session/review-run", ".card-findings .finding", []),
-        ("git/commit/{head}", ".gd-sha", ["Copy commit hash: {head}"]),
+        ("session/review-run", ".card-findings .finding", ["review-run"]),
+        ("git/commit/{head}", ".gd-sha", ["{head}"]),
         ("files/{head}/new.txt", ".src .sl", []),
     ],
 )
@@ -121,3 +121,22 @@ def test_copy_controls_add_only_the_stand_alone_tab_stops(
     for name in without:
         extra.remove(name)
     assert extra == [name.format(**revs) for name in added]
+
+
+def test_session_id_copies_beside_the_row_that_opens_it(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """The copy button leaves the Sessions page in place; a click on the row still opens it."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    row = page.locator(".item").filter(has_text="review-run")
+    row.get_by_role("button", name="Copy session id", exact=True).click()
+    assert clipboard(page) == "review-run"
+    expect(page).to_have_url(f"http://127.0.0.1:{port}/#/")
+    row.locator(".sub").first.click(position={"x": 2, "y": 2})
+    expect(page).to_have_url(f"http://127.0.0.1:{port}/#/session/review-run")
+    page.locator("header .crumb .copy-text").click()
+    assert clipboard(page) == "review-run"

@@ -145,7 +145,7 @@ def test_an_ordinary_parent_shows_its_children_and_the_receipt_links_them(
     expect(last).to_contain_text("never started")
     expect(last).to_contain_text("no model route")
     expect(last.get_by_role("link")).to_have_count(0)
-    expect(last.get_by_role("button")).to_have_count(0)
+    expect(last.locator("button:not(.copy-button, .copy-text)")).to_have_count(0)
     # The receipt names each child and links it through the session navigation.
     page.get_by_role("button", name="Receipt", exact=True).click()
     receipt = page.locator(".receipt")

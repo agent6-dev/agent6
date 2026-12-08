@@ -69,8 +69,10 @@ railToggle.onclick = railShow.onclick = cycleRail;
 railRoom.addEventListener('change', syncRail);
 syncRail();
 
-function setCrumb(t, statePill) {
-  crumb.replaceChildren(...(statePill ? [statePill] : []), el('span', null, t || ''));
+// A session's name copies its id: the one copy control in the top bar, so a Tab stop.
+function setCrumb(t, statePill, sessionId = '') {
+  const name = sessionId ? copyText('session id', sessionId, t, {stop: true}) : el('span', null, t || '');
+  crumb.replaceChildren(...(statePill ? [statePill] : []), name);
   const words = statePill ? statePill.textContent + ' · ' + t : t;
   document.title = words ? words + ' · agent6' : 'agent6';
 }

@@ -29,7 +29,7 @@ function childRow(sid, card, readOnly) {
   const recent = el('pre', 'plan');
   const conversation = el('div');
   conversation.append(el('strong', 'sub', 'Recent conversation'), recent);
-  const identity = el('span', 'sub', sid);
+  const identity = copyText('session id', sid); identity.classList.add('sub');
   const task = el('div');
   body.append(link, identity, task, conversation);
 
@@ -72,7 +72,7 @@ function childRow(sid, card, readOnly) {
     const place = c.number > 0 ? `${kind} ${c.number}` : kind;
     const title = `${place} · ${c.status_label} · ${firstLine(c.task, 60) || sid}`;
     if (headline.textContent !== title) headline.textContent = title;
-    const values = [['merge commit hash', c.merge?.sha]].filter(([, value]) => value);
+    const values = [['session id', sid], ['merge commit hash', c.merge?.sha]].filter(([, value]) => value);
     if (JSON.stringify(values) !== copies.dataset.values) {
       copies.dataset.values = JSON.stringify(values);
       copies.replaceChildren();

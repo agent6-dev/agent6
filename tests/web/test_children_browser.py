@@ -249,7 +249,7 @@ def test_read_and_message_a_child_in_place(
     captures.save(page, "children-rows")
     reviewer.locator("summary").click()
     sync_api.expect(reviewer.get_by_text("Recent conversation")).to_be_visible()
-    sync_api.expect(reviewer.get_by_role("button")).to_have_count(0)
+    sync_api.expect(reviewer.locator("button:not(.copy-button, .copy-text)")).to_have_count(0)
     reviewer.locator("summary").click()
     row.locator("summary").press("Space")
     sync_api.expect(row.get_by_text(PROMPT, exact=True)).to_be_visible()

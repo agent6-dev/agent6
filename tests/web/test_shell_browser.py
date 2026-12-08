@@ -137,14 +137,14 @@ def test_a_sessions_crumb_leads_with_its_state_as_a_status_pill(
     session = session_logs.write_run(tmp_path, "crumb-AAA111", [], live=True)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/crumb-AAA111")
-    state, name = page.locator("#crumb > .pill"), page.locator("#crumb > .pill + span")
+    state, name = page.locator("#crumb > .pill"), page.locator("#crumb > .pill + *")
     expect(state).to_have_text("running")
     expect(state).to_have_class("pill active")
     expect(name).to_have_text("crumb-AAA111")
     expect(page).to_have_title("running · crumb-AAA111 · agent6")
     # One round trip: the live page redraws the crumb, and two reads could straddle a redraw.
     first, second = page.locator("#crumb").evaluate(
-        "crumb => [...crumb.querySelectorAll(':scope > .pill, :scope > .pill + span')]"
+        "crumb => [...crumb.querySelectorAll(':scope > .pill, :scope > .pill + *')]"
         ".map(part => part.getBoundingClientRect().toJSON())"
     )
     assert first["y"] == second["y"] and first["x"] < second["x"]
@@ -955,7 +955,7 @@ def test_a_switcher_rows_buttons_sit_in_a_grid_not_a_list_box(
     expect(dialog.get_by_role("combobox")).to_have_attribute("aria-haspopup", "grid")
     rows = dialog.get_by_role("grid").get_by_role("row")
     expect(rows).to_have_count(2)
-    buttons = rows.nth(1).get_by_role("gridcell").nth(1).get_by_role("button")
+    buttons = rows.nth(1).get_by_role("gridcell").nth(1).locator("button:not(.copy-button)")
     expect(buttons).to_have_text(["Review", "Merge"])  # the Sessions row's words
     expect(dialog.get_by_role("listbox")).to_have_count(0)
     page.keyboard.type(">")

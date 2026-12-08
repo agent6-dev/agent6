@@ -367,7 +367,7 @@ def test_a_rows_buttons_name_the_row_they_act_on(
         ("Review me too", ["Review"]),
         ("Fan out", ["children: 1 · show"]),
     ):
-        buttons = page.locator(".item", has_text=task).get_by_role("button")
+        buttons = page.locator(".item", has_text=task).locator("button:not(.copy-button)")
         expect(buttons).to_have_text(names)
         for at in range(len(names)):
             expect(buttons.nth(at)).to_have_accessible_description(task)

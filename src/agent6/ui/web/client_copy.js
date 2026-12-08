@@ -7,12 +7,12 @@ async function writeCopy(text) {
   catch (e) { toast('Could not copy: ' + e.message, true); }
 }
 // Text that copies `value` on a click; a getter reads a value that changes without a repaint.
-// It stays out of the tab order unless `stop`: a keyboard user selects and copies the text.
+// Its name is the text it shows and its title says what a click copies. It stays out of the tab
+// order unless `stop`: a keyboard user selects and copies the text.
 function copyText(what, value, shown = value, {stop = false} = {}) {
   if (!globalThis.navigator?.clipboard) return el('span', null, shown);
   const b = el('button', 'copy-text', shown);
   b.type = 'button'; b.title = 'Copy ' + what;
-  b.setAttribute('aria-label', b.title + (shown ? ': ' + shown : ''));
   if (!stop) b.tabIndex = -1;
   b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); };
   b.onclick = e => {
@@ -25,7 +25,7 @@ function copyText(what, value, shown = value, {stop = false} = {}) {
 function copyButton(host, what, value, {stop = false} = {}) {
   if (!globalThis.navigator?.clipboard) return null;
   const b = copyText(what, value, '', {stop});
-  b.className = 'copy-button'; b.appendChild(icon('copy'));
+  b.className = 'copy-button'; b.setAttribute('aria-label', b.title); b.appendChild(icon('copy'));
   host.appendChild(b);
   return b;
 }

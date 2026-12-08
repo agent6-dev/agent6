@@ -27,7 +27,8 @@ async function renderRun(id, opts, gen) {
   const base = opts.base || ('/api/session/' + encodeURIComponent(id));
   // The top bar names the session first, so an error view stands under the name it is about.
   const crumbBase = opts.crumb || id;
-  setCrumb(crumbBase);
+  const copied = opts.readOnly ? '' : id; // a draft's crumb names the draft, not a session
+  setCrumb(crumbBase, null, copied);
   const snap = await getJSON(base); // throws -> route() shows the error
   if (gen !== undefined && gen !== routeGen) return; // superseded: don't paint or open a stream
   const readOnly = !!opts.readOnly;
@@ -35,7 +36,7 @@ async function renderRun(id, opts, gen) {
   // "paged" only acts on phones: one widget shows at a time there, picked by
   // the floating menu; the desktop drawer ignores it.
   const app = el('div', 'run-app paged');
-  const cards = { _id: id, _base: base, _readOnly: readOnly, _crumb: crumbBase };
+  const cards = { _id: id, _base: base, _readOnly: readOnly, _crumb: crumbBase, _copied: copied };
   const drawer = el('div', 'grid drawer');
   const mk = (key, title, cls, parent) => { const c = el('div', 'card card-' + key + ' ' + (cls||'')); c.dataset.w = key; const h = el('h2', null, title); c.appendChild(h); if (key === 'head') cards._head_title = h; const body = el('div', 'card-body'); c.appendChild(body); cards[key] = body; (parent || drawer).appendChild(c); return body; };
 
@@ -542,13 +543,14 @@ function paintRun(cards, s) {
   if (cards._head_title && s.mode) cards._head_title.textContent = s.mode[0].toUpperCase() + s.mode.slice(1);
   // A phone shows one widget at a time, so the state rides in the fixed header's crumb.
   if (cards._crumb && cardChanged(cards, 'crumb', [s.status_level, runState(s)])) {
-    setCrumb(cards._crumb, pill(s.status_level, runState(s)));
+    setCrumb(cards._crumb, pill(s.status_level, runState(s)), cards._copied);
   }
   const kv = el('div', 'kv');
-  const add = (k, v) => { kv.appendChild(el('div', 'k', k)); kv.appendChild(el('div', 'v', v)); };
+  const add = (k, v) => { kv.appendChild(el('div', 'k', k)); kv.appendChild(el('div', 'v')).append(v); };
   add('task', s.task_line || '(none)');
   kv.lastElementChild.classList.add('task');
-  add('id', s.session_id || cards._id || ''); // older logs carry no session_id in session.start
+  const id = s.session_id || cards._id || ''; // older logs carry no session_id in session.start
+  add('id', cards._copied ? copyText('session id', id) : id);
   add('status', runState(s));
   // The harness's end sentence (a stop, a failure, a guard); an end the model wrote
   // itself is the conversation's last line, beside this panel.

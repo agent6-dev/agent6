@@ -90,7 +90,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 
 ### Copying
 
-- A click on a commit hash copies the whole value, even where the page shows it cut, and **Copied** confirms it.
+- A click on a commit hash or a session id copies the whole value, even where the page shows it cut, and **Copied** confirms it.
 - Where a click already opens, selects or toggles something, a copy button beside the text copies the value.
 - A click that ends a text selection copies nothing.
 - Copy controls need HTTPS or localhost, as the browser's clipboard does: over plain HTTP on a LAN address none shows.
@@ -101,6 +101,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 ### Sessions page
 
 - every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#a-rows-merge-note)
+- a row's copy buttons copy its session id; a click elsewhere on the row opens the session
 - a run's row names its worktree and its branch while the branch exists; **Review** fills the composer with `/review <branch>`, and **Merge** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume <id> --merge <branch>` that merges the base into the run's work for the run to resolve
 - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
 - the composer starts a run, plan or ask under a chosen preset and model (the model box shows what the config resolves; a pick overrides it); **worktree** starts the run in a new git worktree (`run --worktree`); **advanced** holds the plan to run from (`run --from`) and a spend cap (`--max-usd`): a plain number such as `2.5`; while the cap holds anything else, Start waits and **advanced** stays open

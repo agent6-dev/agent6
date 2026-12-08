@@ -184,7 +184,7 @@ function reviewPanel(panel) {
     const who = el('div', 'sub', `Reviewer ${reviewer.reviewer_index + 1} (${reviewer.focus}): `);
     const link = el('a', null, reviewer.session_id);
     link.href = '#/session/' + encodeURIComponent(reviewer.session_id);
-    who.appendChild(link);
+    who.appendChild(link); copyButton(who, 'session id', reviewer.session_id);
     block.appendChild(who);
   }
   return block;
@@ -350,7 +350,7 @@ function drawReceipt(host, receipt) {
       .find(s => s.session_id === child.session_id);
     const label = child.source === 'panel' ? 'reviewer' : 'attempt';
     line.appendChild(el('span', null, `${child.group} ${label} ${child.number}${reviewer ? ` (${reviewer.focus})` : ''} `));
-    line.appendChild(link);
+    line.appendChild(link); copyButton(line, 'session id', child.session_id);
     host.appendChild(line);
   }
   for (const v of receipt.verifications) {

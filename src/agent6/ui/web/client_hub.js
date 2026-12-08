@@ -146,8 +146,10 @@ function paintSession(r, depth, regroup) {
     taskTitle(g, r.task_line || firstLine(r.task, 200) || '(no task)', '#/session/' + encodeURIComponent(r.session_id));
     const status = [statusOnly(r), r.merge_note].filter(Boolean).join(' · ');
     const cell = esc(r.id_cell || r.session_id), cut = cell.indexOf(' (', r.session_id.length);
-    let id = cell;
-    if (cut >= 0) { id = el('span'); id.append(el('span', 'f', cell.slice(0, cut)), cell.slice(cut)); }
+    // A click on the row opens the session, so the id copies from a button of its own.
+    const id = el('span'), name = id.appendChild(el('span', 'f', cut < 0 ? cell : cell.slice(0, cut)));
+    copyButton(name, 'session id', r.session_id);
+    if (cut >= 0) id.append(cell.slice(cut));
     g.appendChild(subLine([pill(r.status_level, status), esc(r.mode), id, esc(r.when), esc(r.usage)]));
     // A missing worktree already has its path in the id cell.
     const where = r.worktree && !cell.includes(r.worktree);
@@ -222,6 +224,7 @@ function sessionsCard() {
 function machinesCard() {
   return listCard('Instances', 'no machines yet (describe one below to create it)', m => [{ key: m.name, data: m, paint: () => itemRow((it, g) => {
     g.appendChild(titleLink('title name', m.name, '#/machine/' + encodeURIComponent(m.name)));
+    copyButton(g, 'machine instance name', m.name);
     const machine = m.machine && m.machine !== m.name && el('span', null, 'machine ' + m.machine);
     const at = m.current && el('span', null, 'at ' + m.current);
     g.appendChild(subLine([pill(m.status_level, m.status_label), machine, at, esc(m.when)]));
