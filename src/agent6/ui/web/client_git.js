@@ -795,7 +795,6 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     side.innerHTML = '';
     side.appendChild(sideHead('Working tree'));
     const pad = el('div', 'gd page-pad'); side.appendChild(pad);
-    pad.appendChild(el('div', 'gd-subject', 'Uncommitted changes'));
     const kv = el('div', 'kv gd-meta');
     kv.appendChild(el('span', 'k', 'base'));
     const base = el('span', 'v');

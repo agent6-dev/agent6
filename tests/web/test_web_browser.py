@@ -1243,15 +1243,22 @@ def test_back_from_a_compare_link_returns_to_the_graph(
 def test_the_worktree_pane_has_a_hash_that_survives_reload(
     open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int
 ) -> None:
-    """The working-tree row publishes `#/git/worktree`, and a reload reopens that pane."""
+    """The working-tree row publishes `#/git/worktree`, and a reload reopens that pane.
+
+    The pane named itself twice: `Working tree`, then `Uncommitted changes` under it.
+    """
+    from playwright.sync_api import expect
+
     page, errors = open_page(dirty_git_port)
     page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git")
     page.locator(".gc-wt").click()
-    page.wait_for_selector(".git-side .gd-subject")
+    head = page.locator(".git-side-head h3")
+    expect(head).to_have_text("Working tree")
     assert page.evaluate("location.hash") == "#/git/worktree"
     page.reload()
-    page.wait_for_selector(".git-side .gd-subject")
-    assert "Uncommitted changes" in page.locator(".git-side .gd-subject").inner_text()
+    expect(head).to_have_text("Working tree")
+    expect(page.locator(".git-side .git-commit")).to_be_visible()
+    assert page.locator(".git-side .gd-subject").count() == 0
     assert errors == [], errors
 
 
