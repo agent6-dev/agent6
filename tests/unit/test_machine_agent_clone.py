@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import sys
+from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 import pytest
@@ -36,7 +38,8 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 
 
 def _origin(tmp_path: pathlib.Path) -> pathlib.Path:
-    repo = tmp_path / "origin"
+    # Git receives this path while the machine-agent Popen fake is installed.
+    repo = tmp_path / "machine_agent"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "t@t")
@@ -50,9 +53,13 @@ def _origin(tmp_path: pathlib.Path) -> pathlib.Path:
 _REAL_POPEN = subprocess.Popen
 
 
+def _is_machine_agent(argv: Sequence[str]) -> bool:
+    return tuple(argv[:4]) == (sys.executable, "-P", "-m", "agent6.ui.cli.machine_agent")
+
+
 def _fake_popen(argv: list[str], **kw: Any) -> Any:
     """Fake only the machine-agent spawn; git's own Popen calls stay real."""
-    if not any("machine_agent" in a for a in argv):
+    if not _is_machine_agent(argv):
         return _REAL_POPEN(argv, **kw)
     return _FakeChild(argv, **kw)
 
@@ -602,7 +609,7 @@ def test_invalid_utf8_result_routes_failed_instead_of_escaping(
             return 0
 
     def bad_result(argv: list[str], **kwargs: Any) -> Any:
-        if any("machine_agent" in arg for arg in argv):
+        if _is_machine_agent(argv):
             return _BadResultChild(argv, **kwargs)
         return _REAL_POPEN(argv, **kwargs)
 
@@ -619,7 +626,7 @@ def test_spawn_failure_routes_failed_and_discards_the_unused_clone(
     origin = _origin(tmp_path)
 
     def fail_spawn(argv: list[str] | tuple[str, ...], **kwargs: Any) -> Any:
-        if any("machine_agent" in arg for arg in argv):
+        if _is_machine_agent(argv):
             raise OSError("process table full")
         return _REAL_POPEN(argv, **kwargs)
 
