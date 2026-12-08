@@ -179,7 +179,7 @@ class TranscriptFold:
         row = self._budget
         points = row.plan_observed_points or 0.0
         dollars = budget.format_usd(row.usd_total, partial=bool(row.usd_partial))
-        parts = [f"{points:g} plan point{'' if points == 1 else 's'} + {dollars}"]
+        parts = [f"{points:g}% of plan + {dollars}"]
         if self._first_ep is not None and self._last_ep is not None:
             parts.append(f"{max(0, round(self._last_ep - self._first_ep))} s")
         parts.append(f"{self._tools} tool call{'' if self._tools == 1 else 's'}")
