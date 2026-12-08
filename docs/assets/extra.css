@@ -92,7 +92,6 @@
 .md-typeset img[src*="screenshots/"] {
   border-radius: 0.5rem;
   border: 1px solid var(--a6-border);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 }
 
 .a6-grid {
@@ -100,12 +99,6 @@
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
   gap: 1rem;
   margin: 1.2rem 0;
-}
-
-.a6-grid video {
-  aspect-ratio: 16 / 9;
-  width: 100%;
-  object-fit: cover;
 }
 
 /* Chapter buttons above a video; assets/chapters.js builds the row. */
@@ -135,22 +128,6 @@
   border-color: var(--md-primary-fg-color);
   background-color: var(--a6-panel);
   color: var(--md-default-fg-color);
-}
-
-.a6-grid .a6-card {
-  border: 1px solid var(--a6-border);
-  border-radius: 0.5rem;
-  padding: 1rem 1.1rem;
-  background-color: var(--a6-surface);
-}
-.a6-grid .a6-card h3 {
-  margin: 0 0 0.4rem;
-  font-size: 0.95rem;
-}
-.a6-grid .a6-card p {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--md-default-fg-color--light);
 }
 
 /* The terminal demo video on the tour page. */

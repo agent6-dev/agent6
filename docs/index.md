@@ -92,10 +92,6 @@ To give a finished run more work, use `agent6 resume <id> --steer "next task"`.
 
 ## Features
 
-<div class="a6-grid" markdown>
-
-<div class="a6-card" markdown>
-
 ### Sandboxed commands
 
 Runs the model's commands in a Linux sandbox with the file and network access you set.
@@ -104,19 +100,11 @@ Under `partial`, commands can read the keys stored there if a granted path conta
 agent6 warns about that grant.
 [Security model](security.md)
 
-</div>
-
-<div class="a6-card" markdown>
-
 ### Verification and review
 
 The model can run a configured or inferred verification command; agent6 reports the result or marks the final tree unverified.
 Reviews the diff with a panel of models you configure and keeps each finding open until you resolve it.
 [Session findings](usage.md#session-findings)
-
-</div>
-
-<div class="a6-card" markdown>
 
 ### Resume and fork
 
@@ -124,28 +112,16 @@ Saves conversations, tool activity, and Git checkpoints so you can inspect, resu
 Pinned instructions survive compaction; repository memory carries facts across runs.
 [Session recovery](usage.md#when-a-run-goes-wrong)
 
-</div>
-
-<div class="a6-card" markdown>
-
 ### Terminal, browser, and editor
 
 The CLI, terminal UI, browser UI, and editor integration share the same engine and session records.
 The browser also shows the repository's commit graph, diffs, and files with blame.
 [Follow and steer a run](usage.md#follow-and-steer-a-run)
 
-</div>
-
-<div class="a6-card" markdown>
-
 ### Editable workflows
 
 Defines long-running workflows in editable TOML state machines, combining agent runs, tool calls, waits, and branches with offline tests, crash recovery, and replay from recorded results.
 [Agent state machines](state-machines.md)
-
-</div>
-
-<div class="a6-card" markdown>
 
 ### Parallel attempts
 
@@ -153,27 +129,15 @@ Runs attempts in isolated clones with `--parallel N` or a list of models, then r
 When agent6 controls git, it merges the winner into the parent's chain; merging that work into your checkout branch is a separate step.
 [Parallel runs](architecture.md#parallel-runs)
 
-</div>
-
-<div class="a6-card" markdown>
-
 ### Instructions, skills, and MCP
 
 Supports repository `AGENTS.md` instructions, SKILL.md packs, MCP servers, and background commands for development servers and watchers.
 [Skills](config.md#skills)
-
-</div>
-
-<div class="a6-card" markdown>
 
 ### Models and budgets
 
 The worker, planner, and reviewer can use different models and reasoning effort.
 Budgets limit spending, tokens for unpriced calls, and supported subscription usage.
 [Budgets](config.md#budget)
-
-</div>
-
-</div>
 
 No telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
