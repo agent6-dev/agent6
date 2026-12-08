@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -153,6 +154,38 @@ def test_effective_user_resolves_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
     assert user.uid == real_uid
     assert user.gid == real_gid
     assert user.name == "alice"
+
+
+_LONG = "9" * (sys.get_int_max_str_digits() + 1)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [_LONG, "\u00b2", "12345678901"],
+    ids=["past the int digit limit", "a digit int does not read", "past 10 digits"],
+)
+def test_a_sudo_uid_that_is_not_a_uid_reads_as_no_sudo(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """A `SUDO_UID` `isdigit` passed and `int` refused raised ValueError out of every command."""
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_UID", raw)
+    user = paths.effective_user()
+    assert (user.via_sudo, user.uid) == (False, os.getuid())
+
+
+@pytest.mark.parametrize(
+    "raw", [_LONG, "\u00b2"], ids=["past the int digit limit", "a digit int does not read"]
+)
+def test_a_sudo_gid_that_is_not_a_gid_reads_as_the_uid(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """A `SUDO_GID` `isdigit` passed and `int` refused raised ValueError out of every command."""
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_UID", str(os.getuid()))
+    monkeypatch.setenv("SUDO_GID", raw)
+    user = paths.effective_user()
+    assert (user.via_sudo, user.gid) == (True, os.getuid())
 
 
 def test_effective_user_non_root(monkeypatch: pytest.MonkeyPatch) -> None:

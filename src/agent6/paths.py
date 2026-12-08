@@ -17,11 +17,14 @@ import hashlib
 import os
 import pathlib
 import pwd
+import re
 from collections.abc import Iterable
 
 from agent6 import pack_manifest
 
 _ALLOW_ROOT_ENV = "AGENT6_ALLOW_ROOT"
+# A uid or gid is a 32-bit count: at most 10 ASCII digits.
+_ID = re.compile(r"[0-9]{1,10}")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -61,10 +64,10 @@ def effective_user() -> RealUser:
     """Return the operator agent6 acts as: under `sudo` the invoking user, else the process user."""
     euid = os.geteuid()
     sudo_uid = os.environ.get("SUDO_UID")
-    if euid == 0 and sudo_uid and sudo_uid.isdigit():
+    if euid == 0 and sudo_uid and _ID.fullmatch(sudo_uid):
         uid = int(sudo_uid)
         gid_raw = os.environ.get("SUDO_GID", "")
-        gid = int(gid_raw) if gid_raw.isdigit() else uid
+        gid = int(gid_raw) if _ID.fullmatch(gid_raw) else uid
         entry = _passwd_entry(uid)
         name = os.environ.get("SUDO_USER", "") or (entry.pw_name if entry else str(uid))
         home = (
