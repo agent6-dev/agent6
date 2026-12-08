@@ -216,6 +216,22 @@ def test_every_unusable_engine_is_named_when_none_works(workspace: pathlib.Path)
     assert "permission denied" in str(error.value) and "no podman socket" in str(error.value)
 
 
+def test_a_refusal_names_each_runtimes_answer_and_the_setting(workspace: pathlib.Path) -> None:
+    """Docker refused and Podman matched nothing: the error named Docker alone and no setting."""
+    docker = runtime(workspace)
+    docker.replies(_REFUSAL)
+    podman = runtime(workspace, "podman")
+    podman.replies({"stdout": ""})
+    with pytest.raises(container.ContainerRuntimeError) as error:
+        container.discover(workspace, container.ContainerOptions())
+    docker_line, podman_line, advice = str(error.value).splitlines()
+    assert str(docker.path) in docker_line and "permission denied" in docker_line
+    assert str(podman.path) in podman_line and "no running dev container" in podman_line
+    assert advice.endswith(
+        f'set container.runtime to the runtime to use: ["{docker.path}"] or ["{podman.path}"].'
+    )
+
+
 def test_an_explicit_engine_the_host_cannot_use_refuses(workspace: pathlib.Path) -> None:
     docker = runtime(workspace)
     docker.replies(_REFUSAL)

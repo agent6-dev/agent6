@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -503,6 +504,24 @@ def exposures(discovery: ContainerDiscovery) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def _unasked(answers: list[tuple[tuple[str, ...], ContainerRuntimeError | None]]) -> str:
+    """Return each runtime's answer and the setting that picks one."""
+    lines = [
+        str(exc).splitlines()[0]
+        if exc is not None
+        else f"container.runtime {runtime!r} ps: no running dev container"
+        for runtime, exc in answers
+    ]
+    choices = " or ".join(json.dumps(list(runtime)) for runtime, _ in answers)
+    return "\n".join(
+        [
+            *lines,
+            "Check the runtime daemon and socket access; for Docker, check the docker group. "
+            f"Or set container.runtime to the runtime to use: {choices}.",
+        ]
+    )
+
+
 def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDiscovery:
     """Select a container without starting it, executing metadata or opening repo definitions.
 
@@ -540,18 +559,21 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
     runtimes = _runtimes(options.runtime)
     roots = tuple(dict.fromkeys((host_root, host_root.resolve())))
     matches: list[tuple[tuple[str, ...], str]] = []
-    unusable: list[ContainerRuntimeError] = []
+    answers: list[tuple[tuple[str, ...], ContainerRuntimeError | None]] = []
     for each in runtimes:
         try:
             matches.extend(_matches((each,), roots))
         except ContainerRuntimeError as exc:
-            # An automatic choice passes over a runtime it cannot ask; an explicit one refuses.
-            if options.runtime:
+            # With another runtime to ask, an automatic choice passes over this one.
+            if len(runtimes) == 1:
                 raise
-            unusable.append(exc)
+            answers.append((each, exc))
+        else:
+            answers.append((each, None))
+    unusable = [exc for _, exc in answers if exc is not None]
     if unusable and not matches:
         # The container may run under a runtime that could not be asked.
-        raise ContainerRuntimeError("\n".join(str(exc) for exc in unusable))
+        raise ContainerRuntimeError(_unasked(answers))
     if not matches:
         stopped = _matches(runtimes, roots, stopped=True)
         definitions = (
