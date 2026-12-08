@@ -43,7 +43,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
 from agent6.vcs.git import read as git_read
-from agent6.viewmodel import format, listing, merges, tail, transcript, transcript_items
+from agent6.viewmodel import format, listing, merges, policy, tail, transcript, transcript_items
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state
 from agent6.viewmodel.session import view as state_view
@@ -864,6 +864,21 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.call_from_thread(
             self.push_screen, modals.TextModal(f"review of {self.session_dir.name}", text)
         )
+
+    def sync_composer(self, bar: composer.SteerInput, options: composer.ResumeOptions) -> None:
+        """Show the run's input mode, policy and resume controls on either screen."""
+        mode: composer.ComposerMode = "steer" if self.session_controllable() else "resume"
+        refusal = self.resume_refusal()
+        if not bar.policy:
+            bar.policy = policy.session_policy(self.session_dir).short()
+        bar.set_mode(
+            mode=mode,
+            context_used_percent=self.context_used_percent(),
+            continue_as=self.continue_as,
+            needs_new_work=self.finished_green(),
+            refusal=refusal,
+        )
+        options.show(mode == "resume" and not refusal)
 
     def context_used_percent(self) -> int | None:
         """Return the context-window fill in percent at the last completed model call."""

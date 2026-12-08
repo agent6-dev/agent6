@@ -539,17 +539,9 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         """Repaint the light parts: the header, the composer's labels and the stream pane."""
         tui = self._tui
         s = tui.state
-        mode: composer.ComposerMode = "steer" if tui.session_controllable() else "resume"
-        refusal = tui.resume_refusal()
-        self.query_one("#dash-input", composer.SteerInput).set_mode(
-            mode=mode,
-            context_used_percent=tui.context_used_percent(),
-            continue_as=tui.continue_as,
-            needs_new_work=tui.finished_green(),
-            refusal=refusal,
-        )
-        self.query_one("#dash-resume", composer.ResumeOptions).show(
-            mode == "resume" and not refusal
+        tui.sync_composer(
+            self.query_one("#dash-input", composer.SteerInput),
+            self.query_one("#dash-resume", composer.ResumeOptions),
         )
         self._render_approval()
         active = tui.model_call_in_flight()

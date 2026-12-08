@@ -712,3 +712,22 @@ def test_the_live_pane_says_awaiting_approval_under_an_open_prompt(tmp_path: pat
             assert "running" not in str(live.render())
 
     asyncio.run(scenario())
+
+
+def test_finished_run_composers_show_the_same_policy(tmp_path: pathlib.Path) -> None:
+    async def scenario() -> None:
+        app = _hosted(tmp_path / "run", _EVENTS)
+        (app.session_dir / "manifest.json").write_text(
+            '{"mode":"run","policy":{"run_commands":"ask"}}'
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            subtitle = app.screen.query_one("#conv-input", composer.SteerInput).border_subtitle
+            assert "run_commands ask" in str(subtitle)
+            await pilot.press("ctrl+d")
+            await pilot.pause()
+            assert (
+                app.screen.query_one("#dash-input", composer.SteerInput).border_subtitle == subtitle
+            )
+
+    asyncio.run(scenario())

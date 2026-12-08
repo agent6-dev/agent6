@@ -642,20 +642,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             bar = self.query_one("#conv-input", composer.SteerInput)
             if not bar.display:  # a same-value write still costs a relayout
                 bar.display = True
-            mode: composer.ComposerMode = "steer" if self._host_live() else "resume"
-            refusal = self._host.resume_refusal()
-            self.query_one("#conv-resume", composer.ResumeOptions).show(
-                mode == "resume" and not refusal
-            )
-            if not bar.policy:  # the manifest does not change mid-run
-                bar.policy = policy.session_policy(self._logs_path.parent).short()
-            bar.set_mode(
-                mode=mode,
-                context_used_percent=self._host.context_used_percent(),
-                continue_as=self._host.continue_as,
-                needs_new_work=self._host.finished_green(),
-                refusal=refusal,
-            )
+            self._host.sync_composer(bar, self.query_one("#conv-resume", composer.ResumeOptions))
 
     def refresh_liveness(self) -> None:
         """Relabel the composer for a liveness change with no event, covered or not."""
