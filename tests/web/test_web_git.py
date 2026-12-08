@@ -178,15 +178,11 @@ def test_a_graph_number_too_long_to_convert_is_refused(
     assert _refused(port, f"/api/git/graph?{name}={digits}") == f"{name} must be a whole number"
 
 
-@pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
-def test_a_commit_time_too_long_to_convert_reads_as_git_reads_it(
-    repo: tuple[pathlib.Path, dict[str, str]], port: int, url: str
-) -> None:
-    """A commit whose author time is past `int`'s digit limit made the graph and search a 500."""
-    path, _ = repo
-    digits = "9" * (sys.get_int_max_str_digits() + 1)
+def _far_commit(path: pathlib.Path, seconds: str) -> str:
+    """Return a commit `refs/heads/far` points at, authored at the raw time `seconds`."""
     tree = _git(path, "rev-parse", "HEAD^{tree}")
-    body = f"tree {tree}\nauthor a <a@b> {digits} +0000\ncommitter a <a@b> {digits} +0000\n\nfar\n"
+    ident = f"a <a@b> {seconds} +0000"
+    body = f"tree {tree}\nauthor {ident}\ncommitter {ident}\n\nfar\n"
     sha = subprocess.run(
         ["git", "-C", str(path), "hash-object", "-t", "commit", "-w", "--literally", "--stdin"],
         input=body,
@@ -195,8 +191,33 @@ def test_a_commit_time_too_long_to_convert_reads_as_git_reads_it(
         check=True,
     ).stdout.strip()
     _git(path, "update-ref", "refs/heads/far", sha)
+    return sha
+
+
+@pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
+def test_a_commit_time_too_long_to_convert_reads_as_git_reads_it(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, url: str
+) -> None:
+    """A commit whose author time is past `int`'s digit limit made the graph and search a 500."""
+    sha = _far_commit(repo[0], "9" * (sys.get_int_max_str_digits() + 1))
     (row,) = [c for c in _ok(port, url)["commits"] if c["sha"] == sha]
     assert (row["date"], row["when"]) == ("1970-01-01T00:00:00Z", format.format_when(0))
+
+
+@pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
+@pytest.mark.parametrize(
+    "seconds",
+    ["67767976233532800", "9223372036854775807"],
+    ids=["past year 2147483647", "past time_t"],
+)
+def test_a_commit_time_the_platform_cannot_show_leaves_when_empty(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, url: str, seconds: str
+) -> None:
+    """A commit time `time.localtime` refuses made the graph and search a 500."""
+    sha = _far_commit(repo[0], seconds)
+    printed = _git(repo[0], "log", "-1", "--format=%aI", sha)
+    (row,) = [c for c in _ok(port, url)["commits"] if c["sha"] == sha]
+    assert (row["date"], row["when"]) == (printed, "")
 
 
 def test_graph_pages_keep_the_original_tips_when_refs_move(

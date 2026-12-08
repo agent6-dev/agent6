@@ -266,7 +266,7 @@ def _log_row(c: git_history.LogCommit) -> dict[str, Any]:
         parents: The parent commit identifiers in order.
         author: The commit author's name.
         date: The author date from Git.
-        when: The rendered commit time.
+        when: The rendered commit time; empty for a time git holds and the platform cannot show.
         subject: The commit's first message line.
         is_merge: Whether the commit has more than one parent.
 
@@ -276,13 +276,17 @@ def _log_row(c: git_history.LogCommit) -> dict[str, Any]:
     Returns:
         The commit row.
     """
+    try:
+        when = format.format_when(c.epoch)
+    except (OverflowError, OSError):  # past the year 2147483647, or past `time_t`
+        when = ""
     return {
         "sha": c.sha,
         "short": c.sha[:7],
         "parents": list(c.parents),
         "author": c.author,
         "date": c.date,
-        "when": format.format_when(c.epoch),
+        "when": when,
         "subject": c.subject,
         "is_merge": len(c.parents) > 1,
     }
