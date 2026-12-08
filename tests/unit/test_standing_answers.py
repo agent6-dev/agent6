@@ -19,6 +19,7 @@ from agent6 import child_records, paths, portable
 from agent6.app import frontend
 from agent6.app.parallel import children, relay
 from agent6.app.parallel import wait as child_wait
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import ipc, journal
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
@@ -537,6 +538,8 @@ def test_a_child_the_run_answers_for_starts_under_the_runs_deny_all(tmp_path: pa
                 "review": {"when": "never"},
             }
         )
+        # A run's preflight sets its config's git policy: the parent reads the child's clone.
+        session_setup.apply_git_ops_policy(cfg)
         group = children.build_child_spawner(
             cfg,
             repo,

@@ -21,6 +21,7 @@ from agent6 import budget, child_records, directive, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import children
 from agent6.app.parallel import launch as child_launch
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -187,6 +188,8 @@ def dispatcher(
     meter: budget.BudgetTracker,
 ) -> parallel_dispatch.ParallelDispatcher:
     """Build the common dispatcher with the worker launch authority."""
+    # A run's preflight sets its config's git policy: the parent reads a child's recorded clone.
+    session_setup.apply_git_ops_policy(cfg)
     spawner = children.build_parent_spawner(
         cfg,
         repo,
