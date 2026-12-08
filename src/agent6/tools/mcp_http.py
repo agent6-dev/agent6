@@ -210,7 +210,7 @@ class HttpTransport:
                 )
                 if not 200 <= response.status_code < 300:
                     # A 3xx is no JSON-RPC answer either; the body's own words are kept, bounded.
-                    detail = b"".join(chunks).decode("utf-8", errors="replace").strip()
+                    detail = http_body.gather(chunks).decode("utf-8", errors="replace").strip()
                     if len(detail) > _MAX_ERROR_DETAIL_CHARS:
                         detail = detail[:_MAX_ERROR_DETAIL_CHARS] + " …[agent6: truncated]"
                     suffix = f": {detail}" if detail else ""
@@ -226,7 +226,7 @@ class HttpTransport:
                     for data in _sse_data(chunks):
                         yield _parse(data, name=self.name)
                     return
-                body = b"".join(chunks)
+                body = http_body.gather(chunks)
                 if body.strip():  # an accepted notification has no body
                     yield _parse(body, name=self.name)
         except http_body.BodyRefusedError as exc:
@@ -280,8 +280,9 @@ def _sse_data(chunks: Iterable[bytes]) -> Iterator[bytes]:
     Yields:
         Each event's data, without the `data:` field names.
     """
-    line: list[bytes] = []
-    data: list[bytes] = []
+    # One buffer each, not a list of pieces: a line or an event in tiny chunks costs its size.
+    line = bytearray()
+    data: bytearray | None = None
     after_cr = False
     first = True
     for chunk in chunks:
@@ -293,16 +294,19 @@ def _sse_data(chunks: Iterable[bytes]) -> Iterator[bytes]:
             piece = piece.removeprefix(b"\n")
         after_cr = piece.endswith(b"\r")
         head, *ends = _LINE_END.split(piece)
-        line.append(head)
+        line += head
         for rest in ends:
-            text = b"".join(line)
-            line = [rest]
+            text, line = bytes(line), bytearray(rest)
             if text:
                 field, _, value = text.partition(b":")
-                if field == b"data":
-                    data.append(value.removeprefix(b" "))
-            elif data:
-                event = b"\n".join(data)
-                data = []
+                if field != b"data":
+                    continue
+                value = value.removeprefix(b" ")
+                if data is None:
+                    data = bytearray(value)
+                else:
+                    data += b"\n" + value
+            elif data is not None:
+                event, data = bytes(data), None
                 if event.strip():
                     yield event
