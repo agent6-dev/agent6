@@ -375,6 +375,46 @@ def test_an_old_output_key_names_the_line_to_write(
     assert problem in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "problem"),
+    [
+        (
+            'on = { tick = "scan", signal = "scan" }',
+            'on = { tick = "scan", signal = "scan" }\ncapture = { stdout_json = "pending" }',
+            "states.poll: `capture` is not a state key; delete it: a `wait` state takes no output",
+        ),
+        (
+            'when = [\n  { if = "len(pending)',
+            'capture = "pending"\nwhen = [\n  { if = "len(pending)',
+            "states.have_items: `capture` is not a state key; delete it: a `branch` state takes"
+            " no output",
+        ),
+        (
+            'reason = "machine budget exhausted"',
+            'reason = "machine budget exhausted"\noutput_schema = "scan_result"',
+            "states.halt: `output_schema` is not a state key; delete it: a `terminal` state takes"
+            " no output",
+        ),
+        (
+            'output = "pending"',
+            'output = "pending"\ncapture = { stdout_json = "cursor" }',
+            'states.scan: `capture` is not a state key; delete it: `output = "pending"` names'
+            " the variable the state fills",
+        ),
+    ],
+    ids=["wait", "branch", "terminal", "beside-output"],
+)
+def test_an_old_output_key_where_no_output_belongs_says_to_delete_it(
+    tmp_path: pathlib.Path, before: str, after: str, problem: str
+) -> None:
+    """The refusal said to write `output` on a state that takes none, or that already has one."""
+    body = VALID_MACHINE.replace(before, after, 1)
+    assert body != VALID_MACHINE
+    with pytest.raises(schema.OldOutputKeysError) as excinfo:
+        semantics.load_machine(_write(tmp_path, body))
+    assert excinfo.value.problems == [problem]
+
+
 # , branches,,,,,,,,,,,,,,,,
 
 

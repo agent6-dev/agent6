@@ -77,7 +77,7 @@ _CONFIG_ONLY_AGENT_KEYS: dict[str, tuple[str, str]] = {
 
 
 def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
-    """Return one refusal per state naming `output_schema` or `capture`, with the line to write.
+    """Return one refusal per state naming `output_schema` or `capture`, with the edit to make.
 
     Args:
         raw: The parsed TOML.
@@ -95,7 +95,17 @@ def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
             continue
         keys = " and ".join(f"`{key}`" for key in old)
         verb = "are not state keys" if len(old) > 1 else "is not a state key"
+        them = "them" if len(old) > 1 else "it"
         lead = f"states.{name}: {keys} {verb}"
+        kind, output = state.get("kind"), state.get("output")
+        if kind in ("wait", "branch", "terminal"):
+            problems.append(f"{lead}; delete {them}: a `{kind}` state takes no output")
+            continue
+        if isinstance(output, str):
+            problems.append(
+                f'{lead}; delete {them}: `output = "{output}"` names the variable the state fills'
+            )
+            continue
         capture = state.get("capture")
         whole = (
             capture.get("finish_json") or capture.get("stdout_json")
