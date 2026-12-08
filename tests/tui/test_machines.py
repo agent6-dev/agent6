@@ -1481,6 +1481,7 @@ def test_an_answer_submitted_after_the_worker_died_writes_nothing(tmp_path: path
             await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
             await waits.focus_answers(screen, pilot)
             # The next poll would withdraw the dead machine's row; the answer lands first.
+            assert screen._poll_timer is not None
             screen._poll_timer.pause()
             (instance / "worker.pid").write_text("999999999", encoding="utf-8")  # dies
             await pilot.press("y")

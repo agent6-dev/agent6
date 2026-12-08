@@ -249,8 +249,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         # The exit condition is polled from a timer: exit() from a call_from_thread callback
         # does not take effect, from a timer callback it does.
         self.set_interval(0.2, self._tick)
-        self._thread = threading.Thread(target=self._reader_loop, daemon=True)
-        self._thread.start()
+        threading.Thread(target=self._reader_loop, daemon=True).start()
 
     def _seed_from_disk(self) -> None:
         """Fold the log already on disk, before the reader thread starts.

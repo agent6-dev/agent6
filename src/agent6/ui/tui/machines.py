@@ -23,6 +23,7 @@ try:
     from textual import app as textual_app
     from textual import binding as textual_binding
     from textual import containers, events, screen
+    from textual import timer as textual_timer
     from textual import widgets as textual_widgets
     from textual.notifications import SeverityLevel
 except ImportError as e:  # pragma: no cover - clear runtime message
@@ -164,6 +165,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         )
         self._end_notified = False
         self._steer_open = False
+        self._poll_timer: textual_timer.Timer | None = None  # the 0.5s poll, started on mount
 
     @override
     def compose(self) -> textual_app.ComposeResult:
