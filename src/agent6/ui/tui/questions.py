@@ -31,6 +31,10 @@ from agent6.viewmodel.machine import state as machine_state
 
 # How often the list rereads what each journal gained.
 _POLL_S = 2.0
+# Narrower than this, the status column is cut to _STATUS_CUT cells so the question shows.
+_NARROW_COLS = 120
+_STATUS_CUT = 20
+_COLUMNS = ("asked", "status", "session")
 
 
 class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
@@ -113,12 +117,14 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
-        """Set the columns, fill the list and start the poll."""
-        table = self.query_one("#questions", textual_widgets.DataTable)
-        table.add_columns("asked", "status", "session", "question")
+        """Fill the list and start the poll."""
         self.action_refresh()
-        table.focus()
+        self.query_one("#questions", textual_widgets.DataTable).focus()
         self.set_interval(_POLL_S, self.action_refresh)
+
+    def on_resize(self) -> None:
+        """Refill: the question column takes the width the other columns leave."""
+        self.action_refresh()
 
     def action_refresh(self) -> None:
         """Reread the open sets, close a dialog whose set closed, and refill the list.
@@ -131,24 +137,45 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         for answer_dir, dispatcher in self._dispatchers.items():
             still = {s.prompt.id for s in self._sets if s.answer_dir == answer_dir}
             dispatcher.close_gone(answer_dir, still)
-        table.clear()
         now = time.time()
-        for s in self._sets:
-            status = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
-            first = s.prompt.questions[0].question if s.prompt.questions else ""
-            more = len(s.prompt.questions) - 1
-            table.add_row(
-                s.age(now),
-                rich_text.Text(status, style=theme.status_style("waiting") if s.waits else ""),
-                rich_text.Text(s.asker),
-                rich_text.Text(first + (f" (+{more} more)" if more else "")),
-            )
+        rows = [self._cells(s, now) for s in self._sets]
+        widths = [
+            max([len(label)] + [r[i].cell_len for r in rows]) for i, label in enumerate(_COLUMNS)
+        ]
+        # A zero width is the mount-time fill before layout: laid out as wide.
+        if (self.size.width or _NARROW_COLS) < _NARROW_COLS:
+            widths[1] = min(widths[1], _STATUS_CUT)
+        table.clear(columns=True)
+        for label, width in zip(_COLUMNS, widths, strict=True):
+            table.add_column(label, width=width)
+        fixed = sum(width + 2 for width in widths)
+        table.add_column(
+            "question", width=max(24, table.scrollable_content_region.width - fixed - 2)
+        )
+        for cells in rows:
+            table.add_row(*cells)
         empty = not self._sets
         table.display = not empty
         self.query_one("#none-open").display = empty
         keys = [(s.answer_dir, s.prompt.id) for s in self._sets]
         if selected is not None and (selected.answer_dir, selected.prompt.id) in keys:
             table.move_cursor(row=keys.index((selected.answer_dir, selected.prompt.id)))
+
+    @staticmethod
+    def _cells(s: questions.OpenSet, now: float) -> tuple[rich_text.Text, ...]:
+        """Return a set's row: its age, status, asker and first question, cut with an ellipsis."""
+        status = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
+        first = s.prompt.questions[0].question if s.prompt.questions else ""
+        more = len(s.prompt.questions) - 1
+        cells = (
+            rich_text.Text(s.age(now)),
+            rich_text.Text(status, style=theme.status_style("waiting") if s.waits else ""),
+            rich_text.Text(s.asker),
+            rich_text.Text(first + (f" (+{more} more)" if more else "")),
+        )
+        for cell in cells:
+            cell.no_wrap, cell.overflow = True, "ellipsis"
+        return cells
 
     def _selected(self) -> questions.OpenSet | None:
         """Return the set under the cursor."""
