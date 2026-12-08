@@ -426,7 +426,7 @@ A spawn starts one command on the caller's own descriptors.
   `jail/src/fdpass.rs` receives them close-on-exec.
 - The supervisor drops any other message and closes its descriptors.
   It parses nothing of a message, writes nothing on stdout for it, and reaps the worker it forks.
-- The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` and `memory_limit_mb`.
+- The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` and `memory_limit_mib`.
   Each string is a byte string, one character per byte from U+0000 to U+00FF.
 - On the channel, `t` sends the command SIGTERM, and `c` or the channel's end kills it.
 - The worker answers with one end frame: `returncode`, `signal`, `timed_out` and `survivors`, or `error` and `survivors`.

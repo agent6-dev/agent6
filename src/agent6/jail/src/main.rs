@@ -8,7 +8,7 @@
 //!   - Landlock FS rules
 //!   - seccomp-bpf deny-list (default-allow, EPERM on the dangerous syscalls)
 //!   - PR_SET_NO_NEW_PRIVS
-//!   - RLIMIT_DATA memory cap on the child (policy `memory_limit_mb`)
+//!   - RLIMIT_DATA memory cap on the child (policy `memory_limit_mib`)
 //!
 //! Then forks + execs the child, captures stdout/stderr, prints one JSON result line.
 //!
@@ -118,8 +118,8 @@ struct Policy {
     /// before exec and inherited by every descendant. 0 disables, and is the
     /// default on both sides: the kernel already handles a memory bomb, and a
     /// cap costs real builds more than it buys.
-    #[serde(default = "default_memory_limit_mb")]
-    memory_limit_mb: u64,
+    #[serde(default = "default_memory_limit_mib")]
+    memory_limit_mib: u64,
     /// "once" (default): run `argv` and exit. "serve": after the same setup,
     /// read newline-delimited JSON requests from stdin and run each in THESE
     /// namespaces, so a run's commands share one netns, one PID namespace and
@@ -148,7 +148,7 @@ fn default_timeout() -> f64 {
     600.0
 }
 
-fn default_memory_limit_mb() -> u64 {
+fn default_memory_limit_mib() -> u64 {
     0
 }
 
@@ -437,7 +437,7 @@ fn run_unconfined(policy: &Policy, spawn: Option<OwnedFd>) -> ! {
     // "the launcher ran" implied "confinement was applied", so the warning
     // below is loud and the Python side surfaces it as `jail.degraded`.
     // The memory rlimit is not confinement and is not disabled here: a
-    // configured memory_limit_mb still applies per request on every transport.
+    // configured memory_limit_mib still applies per request on every transport.
     eprintln!(
         "[agent6-jail] WARNING: running UNCONFINED (isolation = \"none\"): no namespaces, \
          no Landlock, no seccomp. Commands run with this process's own access."
@@ -2128,7 +2128,7 @@ fn apply_seccomp() -> io::Result<()> {
 struct ChildSpec<'a> {
     argv: Vec<&'a OsStr>,
     env: Vec<(&'a OsStr, &'a OsStr)>,
-    memory_limit_mb: u64,
+    memory_limit_mib: u64,
     /// Wall-clock kill. <= 0 disables it: a command is bounded by the model or
     /// the operator stopping it, not by a number that cannot know whether a
     /// 20-minute build is stuck or working.
@@ -2155,7 +2155,7 @@ impl Policy {
                 .iter()
                 .map(|(k, v)| (OsStr::new(k), OsStr::new(v)))
                 .collect(),
-            memory_limit_mb: self.memory_limit_mb,
+            memory_limit_mib: self.memory_limit_mib,
             timeout_s: self.timeout_s,
             // A one-shot launcher exits with its command, so there would be
             // nobody left to poll a handed-back one.
@@ -2216,9 +2216,9 @@ fn build_command(spec: &ChildSpec<'_>, cwd: &Path) -> Command {
 }
 
 /// Capability drop + the optional RLIMIT_DATA cap, in the child before exec.
-fn apply_child_limits(cmd: &mut Command, memory_limit_mb: u64) {
-    let mem_bytes: libc::rlim_t = if memory_limit_mb > 0 {
-        (memory_limit_mb as libc::rlim_t).saturating_mul(1024 * 1024)
+fn apply_child_limits(cmd: &mut Command, memory_limit_mib: u64) {
+    let mem_bytes: libc::rlim_t = if memory_limit_mib > 0 {
+        (memory_limit_mib as libc::rlim_t).saturating_mul(1024 * 1024)
     } else {
         0
     };
@@ -2266,7 +2266,7 @@ fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
     }
     let mut cmd = build_command(spec, cwd);
-    apply_child_limits(&mut cmd, spec.memory_limit_mb);
+    apply_child_limits(&mut cmd, spec.memory_limit_mib);
     // Inherited, not piped: these three fds are the caller's pipe to the
     // server. fork/exec does not touch the fd table, so the JSON-RPC stream
     // survives the namespaces, the pivoted root, Landlock and seccomp.
@@ -2369,7 +2369,7 @@ fn run_child(
     let checkin = request_duration("checkin_s", spec.checkin_s)?;
 
     let mut cmd = build_command(spec, cwd);
-    apply_child_limits(&mut cmd, spec.memory_limit_mb);
+    apply_child_limits(&mut cmd, spec.memory_limit_mib);
     let captured = match streams {
         Streams::Captured(captured) => {
             cmd.stdin(Stdio::null());

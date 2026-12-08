@@ -15,7 +15,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::{default_memory_limit_mb, default_timeout, ChildSpec};
+use crate::{default_memory_limit_mib, default_timeout, ChildSpec};
 
 pub const PROTOCOL_VERSION: u32 = 5;
 pub const FRAME_LIMIT: usize = 1024 * 1024;
@@ -36,8 +36,8 @@ struct ChildRequest {
     env: Vec<(String, String)>,
     #[serde(default = "default_timeout")]
     timeout_s: f64,
-    #[serde(default = "default_memory_limit_mb")]
-    memory_limit_mb: u64,
+    #[serde(default = "default_memory_limit_mib")]
+    memory_limit_mib: u64,
     #[serde(default)]
     checkin_s: f64,
 }
@@ -51,7 +51,7 @@ impl ChildRequest {
                 .iter()
                 .map(|(k, v)| (OsStr::new(k), OsStr::new(v)))
                 .collect(),
-            memory_limit_mb: self.memory_limit_mb,
+            memory_limit_mib: self.memory_limit_mib,
             timeout_s: self.timeout_s,
             checkin_s: self.checkin_s,
         }

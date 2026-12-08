@@ -89,7 +89,7 @@ def _request(root: pathlib.Path, argv: list[bytes], **fields: object) -> dict[st
         "env": [],
         "cwd": str(root),
         "timeout_s": 30.0,
-        "memory_limit_mb": 0,
+        "memory_limit_mib": 0,
         **fields,
     }
 

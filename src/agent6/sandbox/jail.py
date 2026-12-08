@@ -345,7 +345,7 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
         "hide_paths": sorted({str(p) for p in paths.hidden_paths(policy.hide_paths)}),
         "timeout_s": policy.timeout_s,
         # The launcher's wire key keeps the old suffix.
-        "memory_limit_mb": max(0, policy.memory_limit_mib),
+        "memory_limit_mib": max(0, policy.memory_limit_mib),
     }
 
 

@@ -443,7 +443,7 @@ struct SpawnRequest {
     env: Vec<(Bytes, Bytes)>,
     cwd: Bytes,
     timeout_s: f64,
-    memory_limit_mb: u64,
+    memory_limit_mib: u64,
 }
 
 /// A byte string: a JSON string of one character per byte, U+0000 to U+00FF.
@@ -507,7 +507,7 @@ fn spawned(fds: [OwnedFd; 4], ruleset: &Option<RulesetCreated>, required: bool) 
         let spec = ChildSpec {
             argv: request.argv.iter().map(Bytes::os).collect(),
             env: request.env.iter().map(|(k, v)| (k.os(), v.os())).collect(),
-            memory_limit_mb: request.memory_limit_mb,
+            memory_limit_mib: request.memory_limit_mib,
             timeout_s: request.timeout_s,
             checkin_s: 0.0,
         };

@@ -365,7 +365,7 @@ class Spawner:
                 "env": [[_byte_string(k), _byte_string(v)] for k, v in env],
                 "cwd": _byte_string(cwd),
                 "timeout_s": self._timeout_s,
-                "memory_limit_mb": max(0, self._memory_limit_mib),
+                "memory_limit_mib": max(0, self._memory_limit_mib),
             }
         )
         try:

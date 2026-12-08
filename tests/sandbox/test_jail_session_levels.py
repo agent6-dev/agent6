@@ -19,7 +19,7 @@ from typing import cast
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_session
+from agent6.sandbox import jail, jail_jobs, jail_session, jail_spawn
 
 # `partial` and `none` need no namespaces; the `full` case is marked per-test.
 _NO_NAMESPACE_LEVELS: tuple[kinds.IsolationLevel, ...] = ("partial", "none")
@@ -544,3 +544,36 @@ def test_a_non_positive_timeout_never_kills(tmp_path: pathlib.Path) -> None:
         assert proc.stdin is not None
         proc.stdin.close()
         proc.wait(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), *_NO_NAMESPACE_LEVELS]
+)
+def test_the_memory_limit_reads_back_on_every_path(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A one-shot run, a session's run and a spawn each apply `memory_limit_mib` as RLIMIT_DATA."""
+
+    def policy(*argv: str) -> kinds.JailPolicy:
+        return kinds.JailPolicy(
+            cwd=tmp_path,
+            argv=argv,
+            isolation=isolation,
+            network="none",
+            timeout_s=30.0,
+            memory_limit_mib=64,
+        )
+
+    read_back = ("/bin/sh", "-c", "ulimit -d")
+    assert jail.run_in_jail(policy(*read_back)).stdout == "65536\n"
+    session = jail_session.JailSession.open(policy())
+    try:
+        assert session.run(read_back).stdout == "65536\n"
+    finally:
+        session.close()
+    spawner = jail_spawn.Spawner.open(policy())
+    try:
+        proc = spawner.spawn(read_back, env=(), cwd=tmp_path)
+        assert proc.communicate(timeout=30) == (b"65536\n", b"")
+    finally:
+        spawner.close()
