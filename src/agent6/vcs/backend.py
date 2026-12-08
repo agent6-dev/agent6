@@ -18,6 +18,21 @@ from agent6 import errors
 from agent6.vcs.git import policy as git_policy
 
 
+def lacks_helper(backend: str) -> errors.OperatorError:
+    """Return the refusal of a backend whose helper this installation lacks.
+
+    Args:
+        backend: The backend's package name under `agent6.vcs`.
+
+    Returns:
+        The error, naming the fix.
+    """
+    return errors.OperatorError(
+        f'git.backend = "{backend}" needs the agent6-{backend} helper, which this'
+        ' installation lacks; set git.backend = "git" to run git'
+    )
+
+
 def _twin(backend: str, module: str, name: str) -> Callable[..., Any]:
     """Return the function of a name in a backend's module.
 
@@ -30,21 +45,26 @@ def _twin(backend: str, module: str, name: str) -> Callable[..., Any]:
         The twin.
 
     Raises:
-        OperatorError: The backend's package is not installed.
+        OperatorError: The backend's package is not installed, or it has no twin of the name.
         ModuleNotFoundError: The twin's module imports a module that is missing.
     """
     package = f"agent6.vcs.{backend}"
     try:
         found = importlib.import_module(f"{package}.{module}")
     except ModuleNotFoundError as exc:
-        if exc.name not in (package, f"{package}.{module}"):
+        if exc.name == package:
+            error = lacks_helper(backend)
+            raise error from exc
+        if exc.name != f"{package}.{module}":
             raise
-        error = errors.OperatorError(
-            f'git.backend = "{backend}" needs the agent6-{backend} helper, which this'
-            ' installation lacks; set git.backend = "git" to run git'
+        found = None
+    twin = getattr(found, name, None)
+    if twin is None:
+        raise errors.OperatorError(
+            f'git.backend = "{backend}" runs no {module}.{name}: the agent6-{backend} helper'
+            ' offers no such operation yet; set git.backend = "git" to run git'
         )
-        raise error from exc
-    return getattr(found, name)
+    return twin
 
 
 def routed[**P, R](func: Callable[P, R]) -> Callable[P, R]:

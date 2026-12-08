@@ -16,6 +16,8 @@ import inspect
 import os
 import pathlib
 import re
+import sys
+import types
 from collections.abc import Callable
 from typing import Any
 
@@ -27,6 +29,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
 
 _SRC = pathlib.Path(agent6.__file__).resolve().parent
 _VCS = _SRC / "vcs"
@@ -294,3 +297,18 @@ def test_a_run_policy_replaces_the_deferred_default_unbuilt() -> None:
     git_policy.set_policy(run)
     assert git_policy.current_policy() == run
     assert built == []
+
+
+def test_a_backend_module_without_the_twin_refuses_and_names_the_function(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A twin module that lacks a routed name refuses the call, never an AttributeError."""
+    monkeypatch.setitem(sys.modules, "agent6.vcs.stub", types.ModuleType("agent6.vcs.stub"))
+    monkeypatch.setitem(
+        sys.modules, "agent6.vcs.stub.read", types.ModuleType("agent6.vcs.stub.read")
+    )
+    with (
+        git_policy.use(git_policy.GitPolicy(backend="stub")),  # pyrefly: ignore[bad-argument-type]
+        pytest.raises(errors.OperatorError, match=r"runs no read\.is_git_repo: the agent6-stub"),
+    ):
+        git_read.is_git_repo(pathlib.Path("/"))
