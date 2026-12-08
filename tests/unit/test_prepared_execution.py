@@ -122,7 +122,9 @@ def test_preparation_precedes_work_and_all_commands_share_it(
 
     def observe(*args: object, **kwargs: object) -> jail_session.JailSession:
         session = real_open(*args, **kwargs)  # pyrefly: ignore[bad-argument-type]
-        opened.append(session)
+        # agent6's own git, under a `.git` access record, opens a jail of its own to spawn in.
+        if "spawn_fd" not in kwargs:
+            opened.append(session)
         return session
 
     monkeypatch.setattr(jail_session.JailSession, "open", observe)
