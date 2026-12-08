@@ -514,29 +514,39 @@ class NamespaceProbe:
     failure: str | None = None
 
 
+# Every procfs has it, with no kernel option; a jail whose own /proc did not mount has none.
+_PROC_PROBE = ("/usr/bin/cat", "/proc/self/status")
+_NO_PROC = (
+    "the jail has no /proc of its own (cat /proc/self/status exited 1), as in a container that"
+    " masks /proc paths: Docker's `--security-opt systempaths=unconfined` or Podman's"
+    " `--security-opt 'unmask=/proc/*'` lets the jail mount it"
+)
+
+
 @functools.lru_cache(maxsize=1)
 def namespaces_work() -> NamespaceProbe:
     """Return whether the jail binary can run `full` `sandbox.isolation` on this host.
 
     The authoritative probe: `detect.probe_userns_supported` under-reports on an
     AppArmor-restricted host whose profile grants userns to the jail binary but not
-    to `/usr/bin/unshare`. Cached for the process lifetime.
+    to `/usr/bin/unshare`. The jail's own /proc is part of `full`: a run's jail session
+    reads it. Cached for the process lifetime.
 
     Returns:
-        Whether a trivial `full` policy ran, with its failure text when it did not.
+        Whether a `full` jail read /proc/self/status, with the failure text when it did not.
 
     Raises:
         JailBinaryError: The kernel cannot execute the binary; that says nothing about
             namespaces, so the callers refuse with it.
     """
-    if not pathlib.Path("/usr/bin/true").exists():
-        return NamespaceProbe(False, "/usr/bin/true is missing")
+    if not pathlib.Path(_PROC_PROBE[0]).exists():
+        return NamespaceProbe(False, f"{_PROC_PROBE[0]} is missing")
     probe_cwd = pathlib.Path(tempfile.gettempdir())
     try:
         res = run_in_jail(
             kinds.JailPolicy(
                 cwd=probe_cwd,
-                argv=("/usr/bin/true",),
+                argv=_PROC_PROBE,
                 isolation="full",
                 network="none",
                 timeout_s=10.0,
@@ -546,9 +556,12 @@ def namespaces_work() -> NamespaceProbe:
         raise
     except JailUnavailableError as exc:
         return NamespaceProbe(False, str(exc))
-    if res.returncode != 0:
-        return NamespaceProbe(False, res.stderr.strip() or f"exited {res.returncode}")
-    return NamespaceProbe(True)
+    if res.returncode == 0:
+        return NamespaceProbe(True)
+    # cat ran and could not open the file; an exec failure (127) or the deadline (124) is not that.
+    if res.returncode == 1:
+        return NamespaceProbe(False, _NO_PROC)
+    return NamespaceProbe(False, res.stderr.strip() or f"exited {res.returncode}")
 
 
 def require_jail_binary() -> pathlib.Path:

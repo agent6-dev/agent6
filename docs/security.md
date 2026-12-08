@@ -166,7 +166,7 @@ Under `full` `sandbox.isolation` a kernel without Landlock skips that layer, war
 
 **Resolution**
 
-Probed per host: one `full` jail launch, the Landlock ABI syscall, the seccomp filter's architecture (x86_64 and aarch64).
+Probed per host: one `full` jail launch that reads the jail's own `/proc`, the Landlock ABI syscall, the seccomp filter's architecture (x86_64 and aarch64).
 A failed trial launch makes `full` unavailable; the refusal and automatic downgrade reason quote its failure text.
 That failure does not necessarily mean user namespaces are blocked.
 
@@ -191,7 +191,7 @@ Inside a container the same probes decide the level.
 On an Ubuntu 26.04 host in `mcr.microsoft.com/devcontainers/base:ubuntu`, `sandbox.isolation = "auto"` resolves to:
 
 - `partial` under Docker 29.1.3, and `full` with both `--security-opt seccomp=unconfined` and `--security-opt apparmor=unconfined` (measured 2026-10-27)
-- `full` under rootless Podman 5.7.0, where a run and `agent6 mcp serve` need `--security-opt 'unmask=/proc/*'` to start (measured 2026-12-07, [known limitations](#known-limitations))
+- `partial` under rootless Podman 5.7.0, and `full` with `--security-opt 'unmask=/proc/*'` (measured 2026-12-07, [known limitations](#known-limitations))
 - `partial` under rootful Podman 5.7.0, and `full` with `--security-opt apparmor=unconfined` (measured 2026-10-27)
 
 On Ubuntu (`kernel.apparmor_restrict_unprivileged_userns = 1`), `full` under Docker or rootful Podman also needs `agent6 system apparmor install` on the host or that sysctl at 0; rootless Podman does not.
@@ -1282,10 +1282,8 @@ The structural defenses above confine a model that follows an injection.
 - A budget cap bounds the next call, not the bill: provider metering can report an overshoot after a call, and the budget a run's children share promises no exact upstream monetary cutoff.
 
 - seccomp is required; kernels that block it from unprivileged callers make the jail fail closed.
-- Under `full` `sandbox.isolation`, the jail cannot mount its own `/proc` in a container that masks `/proc` paths, as Docker and Podman do by default.
-  `agent6 check sandbox` then fails its `jail_proc` probe.
-  A run and `agent6 mcp serve` fail at start: their jail session reads `/proc/thread-self/children`.
-  A machine's `tool` state runs, with an empty `/proc` where `ps` fails.
+- In a container that masks `/proc` paths, as Docker and Podman do by default, the jail cannot mount its own `/proc`, so `full` `sandbox.isolation` is unavailable (measured 2026-12-07 with rootless Podman 5.7.0).
+  `auto` resolves to `partial`, and an explicit `full` refuses; both name the cause.
   Docker's `--security-opt systempaths=unconfined` or Podman's `--security-opt 'unmask=/proc/*'` lets the jail mount its own `/proc`.
   Under Podman's default seccomp profile, jailed commands also see the container's hostname.
 - In a devcontainer the XDG state base is ephemeral (lost on rebuild): mount a volume at the state dir or point `XDG_STATE_HOME` at one

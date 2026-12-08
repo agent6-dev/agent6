@@ -69,14 +69,14 @@ Install it as on a Linux host ([Installation](installation.md)).
 `uv tool install --python 3.13` fetches Python 3.13 when the image lacks it.
 Its config, sessions and provider key are the container's: a run there refuses until the variable its `api_key_env` names is set inside, for example with `podman exec -e NAME=value`.
 
-The level depends on what the container allows (measured with rootless Podman 5.7.0):
+The level depends on what the container allows (measured with rootless Podman 5.7.0 on 2026-12-07):
 
-- default options: `sandbox.isolation = "partial"` works.
-  `auto` resolves to `full`, where a run and `agent6 mcp serve` fail at start because the jail cannot mount its own `/proc` ([known limitations](security.md#known-limitations)).
-- `--security-opt 'unmask=/proc/*'`: `full` works.
+- default options: `auto` resolves to `partial`, because the jail cannot mount its own `/proc` ([known limitations](security.md#known-limitations)).
+  An explicit `sandbox.isolation = "full"` refuses.
+- `--security-opt 'unmask=/proc/*'`: `auto` resolves to `full`.
 
 For Docker and rootful Podman, see the [measured levels](security.md#effective-controls).
-`agent6 check sandbox` inside the container names the level and fails its `jail_proc` probe when the jail has no `/proc`.
+`agent6 check sandbox` inside the container names the level and what blocks `full`.
 
 An MCP client starts the server through the runtime's exec, in the workspace's path inside the container:
 

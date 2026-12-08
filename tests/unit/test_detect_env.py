@@ -14,6 +14,7 @@ import re
 
 import pytest
 
+from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
 from agent6.tools import policy
@@ -58,6 +59,86 @@ def test_trial_launch_failure_reaches_refusal_and_degrade_reason(
         with pytest.raises(detect.IsolationUnavailableError) as caught:
             detect.resolve_isolation("full", env)
         assert reason in str(caught.value)
+    finally:
+        jail.namespaces_work.cache_clear()
+
+
+def _fake_launch(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str = "", *, exec_failed: bool = False
+) -> list[kinds.JailPolicy]:
+    """Answer the probe's one launch with this outcome and record the policy it asked for."""
+    launched: list[kinds.JailPolicy] = []
+
+    def _run(policy: kinds.JailPolicy) -> kinds.CommandResult:
+        launched.append(policy)
+        return kinds.CommandResult(
+            argv=policy.argv,
+            returncode=returncode,
+            stdout="",
+            stderr=stderr,
+            duration_s=0.0,
+            exec_failed=exec_failed,
+        )
+
+    monkeypatch.setattr(jail, "run_in_jail", _run)
+    jail.namespaces_work.cache_clear()
+    return launched
+
+
+_NO_PROC_REFUSAL = (
+    "sandbox.isolation = 'full' is unavailable because the trial full jail launch failed:"
+    ' "the jail has no /proc of its own (cat /proc/self/status exited 1), as in a container that'
+    " masks /proc paths: Docker's `--security-opt systempaths=unconfined` or Podman's"
+    " `--security-opt 'unmask=/proc/*'` lets the jail mount it\". Set sandbox.isolation ="
+    " 'partial' (or 'auto') to run without namespaces while keeping Landlock + seccomp +"
+    " NO_NEW_PRIVS."
+)
+
+
+def test_the_full_probe_reads_the_jails_own_proc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The one launch that settles `full` ran `/usr/bin/true`, which passes with an empty /proc.
+
+    In a container that masks /proc paths `auto` resolved `full`, and a run then died at start.
+    """
+    launched = _fake_launch(monkeypatch, 0)
+    try:
+        assert jail.namespaces_work() == jail.NamespaceProbe(True)
+    finally:
+        jail.namespaces_work.cache_clear()
+    (policy,) = launched
+    assert policy.argv == ("/usr/bin/cat", "/proc/self/status")
+    assert (policy.isolation, policy.network) == ("full", "none")
+
+
+def test_a_full_jail_without_its_own_proc_resolves_partial_and_refuses_full(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A `full` jail that cannot read /proc/self/status is not a `full` that works."""
+    _fake_launch(monkeypatch, 1, "cat: /proc/self/status: No such file or directory")
+    monkeypatch.setattr(detect, "environment", lambda: _env(True))
+    monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
+    try:
+        env = detect.probed_environment()
+    finally:
+        jail.namespaces_work.cache_clear()
+    assert env.userns_supported is False
+    assert detect.resolve_isolation("auto", env) == "partial"
+    with pytest.raises(detect.IsolationUnavailableError) as caught:
+        detect.resolve_isolation("full", env)
+    assert str(caught.value) == _NO_PROC_REFUSAL
+    assert (detect.degrade_reason(env) or "") in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "exec_failed"), [(127, True), (2, False), (124, False)], ids=str
+)
+def test_a_probe_failure_that_is_not_proc_keeps_its_own_text(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, exec_failed: bool
+) -> None:
+    """Only cat's own exit 1 means /proc is unreadable; another failure reports what it said."""
+    _fake_launch(monkeypatch, returncode, "what the jail said", exec_failed=exec_failed)
+    try:
+        assert jail.namespaces_work() == jail.NamespaceProbe(False, "what the jail said")
     finally:
         jail.namespaces_work.cache_clear()
 

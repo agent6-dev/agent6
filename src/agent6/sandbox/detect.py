@@ -304,9 +304,10 @@ def probed_environment() -> Environment:
 
     The `unshare -U -r true` probe is wrong in both directions: an AppArmor profile can grant
     the launcher userns but not `unshare`, and Docker with a relaxed seccomp profile lets
-    `unshare` succeed while AppArmor denies the launcher's `mount`. One launch, cached for the
-    process, settles it. No launch happens where no level could use the launcher: no Linux
-    sandbox, no seccomp filter for this CPU, or `AGENT6_DISABLE_SANDBOX=1`.
+    `unshare` succeed while AppArmor denies the launcher's `mount`. One launch of a `full` jail
+    that reads its own /proc, cached for the process, settles it. No launch happens where no
+    level could use the launcher: no Linux sandbox, no seccomp filter for this CPU, or
+    `AGENT6_DISABLE_SANDBOX=1`.
 
     Returns:
         The environment, with `launcher_found` and `userns_supported` as the launcher found them.
