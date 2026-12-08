@@ -380,7 +380,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     path: pathlib.Path,
     reporter: app_reporter.Reporter,
     *,
-    invoked_as: pathlib.Path | None = None,
+    invoked_as: str | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
     exit_on_wait: bool = False,
     restart: bool = False,

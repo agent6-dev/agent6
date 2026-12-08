@@ -9,12 +9,12 @@ import pathlib
 
 from agent6.ui.cli import common, completers
 
-_MACHINE_FILE_HELP = "The .asm.toml machine file, or the name `agent6 machine` lists it under."
+_MACHINE_FILE_HELP = "A machine's name, or the path of its .asm.toml (a path holds a `/` or a `.`)."
 
 
 def _add_file(parser: argparse.ArgumentParser) -> None:
-    """Add the positional a file-taking machine verb reads: a path, or a listed name."""
-    arg = parser.add_argument("file", type=pathlib.Path, help=_MACHINE_FILE_HELP)
+    """Add the positional a file-taking machine verb reads: a machine's name, or a path."""
+    arg = parser.add_argument("file", help=_MACHINE_FILE_HELP)
     common.bind_completer(arg, completers._complete_machine_targets)
 
 

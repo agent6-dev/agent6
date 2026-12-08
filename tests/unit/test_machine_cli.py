@@ -2332,9 +2332,38 @@ def test_a_machine_verb_takes_the_name_the_listing_prints(
     assert entry.main(["machine", "check", "waiter-delayed"]) == 0
     assert "machines/nightly.asm.toml" in capsys.readouterr().out
     assert entry.main(["machine", "graph", "waiter-delayed"]) == 0
-    # An existing path wins over a name.
-    (tmp_path / "waiter-delayed").write_text("not a machine", encoding="utf-8")
-    assert entry.main(["machine", "check", "waiter-delayed"]) == 1
+    assert entry.main(["machine", "check", "machines/nightly.asm.toml"]) == 0
+
+
+@pytest.mark.parametrize("planted", ["folder", "file"])
+def test_a_path_named_like_a_machine_does_not_hide_it(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    planted: str,
+) -> None:
+    """A word with no `/` or `.` is a name: a folder or a file of that name hid the machine."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "nightly.asm.toml").write_text(WAITER_DELAYED, encoding="utf-8")
+    if planted == "folder":
+        (tmp_path / "waiter-delayed").mkdir()
+    else:
+        (tmp_path / "waiter-delayed").write_text("not a machine", encoding="utf-8")
+    assert entry.main(["machine", "check", "waiter-delayed"]) == 0
+    assert "nightly.asm.toml" in capsys.readouterr().out
+    # Spelled as a path, the planted entry is what the verb reads.
+    assert entry.main(["machine", "check", "./waiter-delayed"]) == 1
+
+
+def test_a_name_no_machine_declares_lists_the_names(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "nightly.asm.toml").write_text(WAITER_DELAYED, encoding="utf-8")
+    with pytest.raises(
+        errors.OperatorError, match=r"no machine is named 'nope' \(machines: waiter-delayed\)"
+    ):
+        entry.main(["machine", "run", "nope"])
 
 
 def test_a_name_two_files_declare_is_refused_with_both(

@@ -798,7 +798,7 @@ These [job states](architecture.md#jail-job-ownership) are separate from the wor
 | `agent6 machine replay <id>`              | deterministic journal replay, no world I/O |
 | `agent6 config show/get/set/unset/add/remove/fix --machine-file FILE` | reads and writes of the machine's own `[config]` overlay through the config surfaces; same refusals as hand-edits |
 
-`check`, `test`, `graph` and `run` take the file's path or the name `agent6 machine` lists it under; an existing path wins.
+`check`, `test`, `graph` and `run` take the name `agent6 machine` lists or the file's path; an argument with a `/` or a `.` is a path.
 Run instance commands from the repo where the instance was started.
 
 `machine run` prints cumulative dollars and input/output tokens when it ends, waits or stops, as `machine status` does.

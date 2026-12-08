@@ -1074,6 +1074,7 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
     """Return the exit code of a `agent6 machine` verb."""  # noqa: DOC501  # the last raise is unreachable
     from agent6.app import reporter as app_reporter
     from agent6.app.machine import create
+    from agent6.app.machine import listing as machine_listing
     from agent6.app.machine import run as machine_run
     from agent6.app.session import setup as session_setup
     from agent6.ui.cli import (
@@ -1084,19 +1085,21 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
 
     if args.machine_command == "list":
         return machine_cmds._cmd_machine_list()
-    if args.machine_command in ("check", "test", "graph"):
-        args.file = machine_cmds.machine_file(args.file)
+    cwd = pathlib.Path.cwd()
     if args.machine_command == "check":
-        return machine_check._cmd_machine_check(args.file, config_paths=args.config)
+        machine = machine_listing.machine_file(args.file, cwd)
+        return machine_check._cmd_machine_check(machine, config_paths=args.config)
     if args.machine_command == "test":
+        machine = machine_listing.machine_file(args.file, cwd)
         return machine_check._cmd_machine_test(
-            args.file, blackboard=args.blackboard, config_paths=args.config
+            machine, blackboard=args.blackboard, config_paths=args.config
         )
     if args.machine_command == "graph":
-        return machine_check._cmd_machine_graph(args.file, fmt=args.format)
+        machine = machine_listing.machine_file(args.file, cwd)
+        return machine_check._cmd_machine_graph(machine, fmt=args.format)
     if args.machine_command == "run":
         return machine_run.run_machine(
-            machine_cmds.machine_file(args.file),
+            machine_listing.machine_file(args.file, cwd),
             app_reporter.STDIO_REPORTER,
             invoked_as=args.file,
             config_paths=args.config,

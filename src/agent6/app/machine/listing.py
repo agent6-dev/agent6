@@ -3,7 +3,7 @@
 """Build the machines listing `agent6 machine` and the TUI machines page render.
 
 One row per machine: an instance joined with the authored `.asm.toml` that declares it, then
-the authored files no instance has run.
+the authored files no instance has run. A machine verb finds a name among the same files.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
+from agent6 import errors
 from agent6.app.machine import bundle
 from agent6.viewmodel.machine import state as machine_state
 
@@ -40,6 +41,42 @@ class MachineRow:
     current: str
     mtime: float
     start_actions: tuple[str, ...]
+
+
+def machine_file(arg: str, cwd: pathlib.Path) -> pathlib.Path:
+    """Return the machine file an argument names: a path, or a machine's name.
+
+    A machine name holds neither a `/` nor a `.`, so an argument with either is a path, which
+    the loader reads as typed. Any other argument is a name, looked up among the files
+    `agent6 machine` lists.
+
+    Args:
+        arg: The argument as typed.
+        cwd: The repository.
+
+    Returns:
+        The path, or the one file that declares the name.
+
+    Raises:
+        OperatorError: No listed file declares the name, or several do.
+    """
+    if "/" in arg or "." in arg:
+        return pathlib.Path(arg)
+    declared = [
+        (p, bundle.summarize_machine_file(p).name) for p in machine_state.machine_files(cwd)
+    ]
+    files = [p for p, name in declared if name == arg]
+    if len(files) > 1:
+        raise errors.OperatorError(
+            f"{arg}: {len(files)} machine files declare this name"
+            f" ({', '.join(str(f.relative_to(cwd)) for f in files)}); name the file."
+        )
+    if not files:
+        names = ", ".join(sorted({name for _, name in declared if name != "-"})) or "none"
+        raise errors.OperatorError(
+            f"no machine is named {arg!r} (machines: {names}); a file path holds a `/` or a `.`"
+        )
+    return files[0]
 
 
 def machine_summaries(state_dir: pathlib.Path) -> list[machine_state.MachineSummary]:
