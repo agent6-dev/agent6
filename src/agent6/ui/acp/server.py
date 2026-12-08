@@ -33,6 +33,8 @@ EOF_GRACE_S = 30.0
 
 # A handler's result when a worker thread replies later, so the read loop stays free for a cancel.
 DEFERRED = object()
+# A v1 request can carry a null id. None in a handler means a notification (no id).
+_NULL_ID = object()
 
 
 @dataclasses.dataclass
@@ -195,11 +197,17 @@ class ACPServer:
         req_id = message.get("id")
         if "method" not in message and "id" in message and self._deliver(req_id, message):
             return None
-        valid_id = isinstance(req_id, str | int) and not isinstance(req_id, bool)
+        if req_id is None and "id" in message:
+            req_id = _NULL_ID
+        valid_id = req_id is _NULL_ID or (
+            isinstance(req_id, str | int) and not isinstance(req_id, bool)
+        )
         with self._pending_lock:
             duplicate = valid_id and req_id in self._client_ids
         if duplicate:
-            self.reply(None, error=rpc.RpcError(rpc.INVALID_REQUEST, f"id {req_id!r} is in use"))
+            self.reply(
+                None, error=rpc.RpcError(rpc.INVALID_REQUEST, f"id {message['id']!r} is in use")
+            )
             return None
         if message.get("jsonrpc") != "2.0":
             self.reply(
@@ -207,7 +215,7 @@ class ACPServer:
                 error=rpc.RpcError(rpc.INVALID_REQUEST, "jsonrpc must be '2.0'"),
             )
             return None
-        if req_id is None and "id" in message and self.protocol_version >= 2:
+        if req_id is _NULL_ID and self.protocol_version >= 2:
             self.reply(None, error=rpc.RpcError(rpc.INVALID_REQUEST, "id must not be null"))
             return None
         if req_id is not None and not valid_id:
@@ -536,11 +544,12 @@ class ACPServer:
             raise rpc.RpcError(rpc.INTERNAL_ERROR, "this connection has no session runner wired")
         return self.sessions
 
-    def _initialize(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
+    def _initialize(self, params: dict[str, Any], req_id: object) -> dict[str, Any]:
         """Serve `initialize`: select the connection's version and exchange capabilities.
 
         Args:
             params: The client's `protocolVersion` and its capabilities.
+            req_id: The handshake's request id.
 
         Returns:
             The highest version served that is at most the one requested, and the agent's
@@ -548,7 +557,7 @@ class ACPServer:
 
         Raises:
             RpcError: The protocol version is not an integer from 0 to 65535, no version
-                served is that low, or the client negotiates v2 after another request.
+                served is that low, or the client negotiates v2 too late or under a null id.
         """
         requested = params.get("protocolVersion")
         if (
@@ -559,6 +568,8 @@ class ACPServer:
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS, "protocolVersion must be an integer from 0 to 65535"
             )
+        if req_id is _NULL_ID and requested >= 2:
+            raise rpc.RpcError(rpc.INVALID_REQUEST, "id must not be null")
         if self._used and (self.protocol_version >= 2 or requested >= 2):
             raise rpc.RpcError(
                 rpc.INVALID_REQUEST, "initialize must come before other requests to use v2"
@@ -598,13 +609,16 @@ class ACPServer:
 
     def notify_raw(self, body: dict[str, Any]) -> None:
         """Write one message, encoded lossily: a lone surrogate must not desync the stream."""
+        req_id = body.get("id")
+        if req_id is _NULL_ID:
+            body = {**body, "id": None}
         line = json.dumps(body, ensure_ascii=False, default=str) + "\n"
         gone = False
         with self._write_lock:
             if "method" not in body:
                 # The reply owns the writer, so a reused id cannot overtake it.
                 with self._pending_lock:
-                    self._client_ids.discard(body.get("id"))
+                    self._client_ids.discard(req_id)
             if self._gone:
                 gone = True
             else:

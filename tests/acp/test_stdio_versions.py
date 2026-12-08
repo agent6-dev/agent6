@@ -278,6 +278,25 @@ def test_a_stray_response_gets_no_reply(
     assert [frame["id"] for frame in frames] == [listed]
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_explicit_null_id_is_not_a_notification(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], version: int
+) -> None:
+    """The first handshake swallowed a null id before it knew which version to serve."""
+    _provider, connect = scripted
+    editor = connect(version)
+    editor._write({"id": None, "method": "initialize", "params": {"protocolVersion": version}})
+    fence = editor.send("session/list", {})
+    frames = editor.until(lambda f: f.get("id") == fence)
+    assert [f["id"] for f in frames] == [None, fence]
+    if version == 1:
+        assert frames[0]["result"]["protocolVersion"] == 1
+    else:
+        assert frames[0]["error"]["code"] == -32600
+        closed = editor.reply_to(editor.send("session/close", {"sessionId": "absent"}))
+        assert closed["error"]["code"] == -32602, "a refused handshake must not select v2"
+
+
 def test_only_the_outstanding_request_can_answer_its_id(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:
