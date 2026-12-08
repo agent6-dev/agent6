@@ -29,7 +29,7 @@ def test_retry_question_grades_the_default_finish_behavior() -> None:
 
     verify = harness_config.VerifyConfig()
     returns = 0 if verify.when == "never" else verify.retries
-    assert run.TASKS["docs-retries"].answer == str(returns)
+    assert run.TASKS["docs-retries"].matches(str(returns))
 
 
 def test_twelve_docs_questions_include_both_budget_defaults() -> None:
@@ -41,8 +41,8 @@ def test_twelve_docs_questions_include_both_budget_defaults() -> None:
         if name.startswith("docs-") and task.split == "eval"
     }
     assert len(docs) == 12
-    assert docs["docs-max-usd"] == "10"
-    assert docs["docs-fallback-tokens"] == "2000000"
+    assert docs["docs-max-usd"] == 10
+    assert docs["docs-fallback-tokens"] == 2_000_000
 
 
 def test_runtime_resolves_commands_only_in_system_directories(
@@ -291,6 +291,21 @@ def test_ask_scores_the_journal_answer_not_a_tool_result(
         )
         if r["rep"] == 1:
             assert docs and docs["ok"] == (arm == "control")
+
+
+@pytest.mark.parametrize(
+    ("task", "answer", "wrong"),
+    [
+        ("docs-keep-chars", "`80,000`", "80,00,0"),
+        ("docs-panel-fraction", "0.250", "0.25 or 0.1"),
+    ],
+)
+def test_numeric_ask_accepts_only_one_number_of_the_right_value(
+    scripted_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task: str, answer: str, wrong: str
+) -> None:
+    with launch_env.scripted_provider([answer, wrong]) as (url, _):
+        rows = _run(scripted_root, monkeypatch, url, "control", task, reps=2)
+    assert [row["passed"] for row in rows] == [True, False]
 
 
 def test_offline_install_runs_the_patched_wheel(

@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import decimal
 import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -29,11 +31,27 @@ ISOLATION = "full"
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Task:
-    """One registered prompt, with an exact answer for ask mode."""
+    """One registered prompt, with a text or numeric key for ask mode."""
 
     split: str
     prompt: str
-    answer: str | None = None
+    answer: str | int | decimal.Decimal | None = None
+
+    def matches(self, reply: str | None) -> bool:
+        """Compare the whole reply to the key, by value for a numeric key."""
+        if reply is None or self.answer is None:
+            return False
+        text = reply.strip().strip("`")
+        if isinstance(self.answer, str):
+            return text == self.answer
+        if not re.fullmatch(
+            r"[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text
+        ):
+            return False
+        try:
+            return decimal.Decimal(text.replace(",", "")) == self.answer
+        except decimal.InvalidOperation:
+            return False
 
 
 TASKS = {
@@ -48,47 +66,47 @@ TASKS = {
     "docs-budget-exit": Task(
         "eval",
         "In agent6, with which exit code does a run end when it hits a budget cap? Reply with just the number.",
-        "3",
+        3,
     ),
     "docs-fallback-tokens": Task(
         "eval",
         "In agent6, what is the default input-plus-output token cap for calls that have no price data? Reply with just the number.",
-        "2000000",
+        2_000_000,
     ),
     "docs-idle": Task(
         "eval",
         "In agent6, how many seconds is the default idle_compact_s for a provider with the anthropic backend? Reply with just the number.",
-        "240",
+        240,
     ),
     "docs-keep-chars": Task(
         "eval",
         "In agent6, what is the default value of the compaction setting keep_recent_chars? Reply with just the number.",
-        "80000",
+        80_000,
     ),
     "docs-max-usd": Task(
         "eval",
         "In agent6, what is the default cap on one run's metered spending, in US dollars? Reply with just the number.",
-        "10",
+        10,
     ),
     "docs-panel-fraction": Task(
         "eval",
         "In agent6, below which remaining-budget fraction is the review panel skipped by default? Reply with just the number.",
-        "0.25",
+        decimal.Decimal("0.25"),
     ),
     "docs-retries": Task(
         "eval",
         "With no config overrides, how many red finish certifications does the harness return to the model before accepting a red finish? Reply with just the number.",
-        "0",
+        0,
     ),
     "docs-reviewer-minutes": Task(
         "eval",
         "In agent6, after how many minutes is a reviewer that is still running stopped? Reply with just the number.",
-        "30",
+        30,
     ),
     "docs-reviewer-turns": Task(
         "eval",
         "In agent6, how many turns may one reviewer take by default? Reply with just the number.",
-        "20",
+        20,
     ),
     "docs-root-env": Task(
         "eval",
@@ -98,12 +116,12 @@ TASKS = {
     "docs-settled": Task(
         "eval",
         "In agent6 with default settings, after how many consecutive turns with no edit and an unchanged tree does a plain run end as settled once its checks are green? Reply with just the number.",
-        "12",
+        12,
     ),
     "docs-snapshots": Task(
         "eval",
         "In agent6, how many blackboard snapshots are kept per machine instance by default? Reply with just the number.",
-        "5",
+        5,
     ),
     "plan-cap": Task(
         "eval",
@@ -239,7 +257,7 @@ def sample(
         if editing:
             row.update(grading.grade(binary, config, repo, env, fixture / "grade.py"))
         else:
-            row["passed"] = (row["answer"] or "").strip().strip("`") == task.answer
+            row["passed"] = task.matches(row["answer"])
 
 
 def main(argv: Sequence[str] | None = None) -> int:

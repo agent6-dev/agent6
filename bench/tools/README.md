@@ -24,7 +24,8 @@ Ask for the command that runs a bundle's mock tests (`agent6 machine test`).
 The [coreagent bench](../coreagent/README.md) distinguishes a dollar budget from a ChatGPT plan cap.
 Ask for the per-run flag that limits plan usage (`--max-plan-points`).
 Ask in an empty repository and request only the answer.
-Match the answer after removing surrounding whitespace and inline code ticks.
+Remove surrounding whitespace and inline code ticks, then match text answers exactly.
+A numeric answer must be one number equal to the key: `80,000` matches `80000`, and `0.250` matches `0.25`.
 
 **Reporting.** Report the split, task names and observed n per arm verbatim.
 Include failed and capped runs, not just successful ones.
@@ -194,6 +195,7 @@ done
 
 - On the retry question, `control`, `no-docs` and `paged` scored 3/3, 1/3 and 3/3 against the original key of `2`.
   All three scored 0/3 against `0`.
+- Comparing numbers by value instead of exact text changed none of the 108 evaluation scores with the retry key held fixed.
 - Without the tool, 23 of the 29 wrong answers declined to give a value.
 - `no-docs` answered `budget.max_usd` and `budget.max_tokens_fallback` 3 of 3: every worker's budget line shows both caps.
 - `control` missed `compaction.keep_recent_chars` and `review.min_remaining_budget_fraction` 3 of 3, answering 0.1 for the latter's 0.25.
