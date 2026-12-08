@@ -23,9 +23,11 @@ from agent6.ui.cli import mcp_add as cli_mcp_add
 _JAIL_PYTHON = "/usr/bin/python3"
 
 
-def _server_argv(*, tools: bool = True, description: str = "Read a page.") -> list[str]:
+def _server_argv(
+    *, tools: bool = True, description: str = "Read a page.", name: str = "read_page"
+) -> list[str]:
     """A minimal stdio MCP server: handshake, then one tool (or none)."""
-    tool = {"name": "read_page", "description": description, "inputSchema": {"type": "object"}}
+    tool = {"name": name, "description": description, "inputSchema": {"type": "object"}}
     listed = json.dumps([tool]) if tools else "[]"
     script = (
         "import json,sys\n"
@@ -364,6 +366,25 @@ def test_the_listing_of_nothing_says_how_to_add_one(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
     assert cli_mcp_add.cmd_mcp_list() == 0
     assert "agent6 mcp add" in capsys.readouterr().out
+
+
+def test_a_server_whose_every_tool_is_unusable_is_refused_with_the_reasons(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The refusal names each skipped tool and why, so the operator can correct the server.
+
+    It said only "started but exposed no tools", which hid the reasons it held.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
+    argv = _server_argv(name="read page")
+    rc = cli_mcp_add.cmd_mcp_add(
+        "p", command=argv, url="", token_env="", pass_env=[], to_repo=False
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "tool 'read page' of MCP server 'p' is not offered to the model: its name has" in err
+    assert not (tmp_path.parent / f"{tmp_path.name}-cfg" / "agent6" / "config.toml").exists()
 
 
 def test_the_probe_leaves_no_server_running(

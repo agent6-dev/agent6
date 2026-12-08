@@ -302,7 +302,9 @@ def _prove(
         _report_no_answer(name, list(entry.command), isolation, failure)
         return 1
     if not tools:
-        common.error(f"{name} started but exposed no tools; nothing was written.")
+        for line in mcp_client.skip_notices(skipped):
+            print(f"  {line}", file=sys.stderr)
+        common.error(f"{name} started but exposed no usable tools; nothing was written.")
         return 1
     print(f"\n{name}: {mcp_client.tool_count(len(tools))}")
     for tool in tools:
