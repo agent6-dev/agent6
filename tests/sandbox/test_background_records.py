@@ -126,20 +126,21 @@ def test_job_supervisor_loss_marks_capture_incomplete_after_observed_exit(
 
 @pytest.mark.parametrize("isolation", ["partial", "full"])
 def test_dispatcher_adoption_does_not_grant_host_records(
-    monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
     """Confined commands can use the workspace but cannot read or overwrite adopted records."""
-    # Partial isolation grants the host /tmp, so host records live outside it and the checkout.
-    base = pathlib.Path("/var/tmp").resolve()
-    if base.is_relative_to("/tmp"):
-        pytest.skip("requires storage outside partial isolation's shared /tmp")
-    with tempfile.TemporaryDirectory(dir=base, prefix="agent6-capture-records-") as scratch:
-        tmp_path = pathlib.Path(scratch)
-        work = tmp_path / "work"
-        work.mkdir()
-        control = work / "control"
-        control.write_text("workspace")
-        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    work = tmp_path / "work"
+    work.mkdir()
+    control = work / "control"
+    control.write_text("workspace")
+    base = tmp_path
+    if isolation == "partial" and base.resolve().is_relative_to(pathlib.Path("/tmp").resolve()):
+        # Partial grants host /tmp but not host shared memory.
+        base = pathlib.Path("/dev/shm")
+        if not base.is_dir() or not os.access(base, os.W_OK):
+            pytest.skip("partial records need --basetemp outside /tmp or writable /dev/shm")
+    with tempfile.TemporaryDirectory(dir=base, prefix="agent6-capture-records-") as state:
+        monkeypatch.setenv("XDG_STATE_HOME", state)
         session_dir = layout.SessionLayout(paths.state_dir(work), "s1").session_dir
         cfg = config_model.Config.model_validate(
             {"sandbox": {"run_commands": "allow"}, "harness": {"command_checkin_s": 0.5}}

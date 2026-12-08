@@ -4,7 +4,6 @@ import contextlib
 import json
 import os
 import pathlib
-import tempfile
 import time
 
 import pytest
@@ -108,151 +107,142 @@ def test_registration_rollback_retains_private_job_until_persistence_succeeds(
 @pytest.mark.parametrize("detached", [False, True], ids=["handed_back", "detached"])
 @pytest.mark.parametrize("isolation", ["none", "partial", "full"])
 def test_dispatcher_close_retains_capture_until_copy_succeeds(
-    monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel, detached: bool
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolation: kinds.IsolationLevel,
+    detached: bool,
 ) -> None:
     """A failed close keeps the session and its capture; settlement is unknown until the retry."""
-    _assert_dispatcher_close_retries(monkeypatch, isolation, detached=detached)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    saved = layout.SessionLayout(paths.state_dir(work), "s1")
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {
+                "run_commands": "allow",
+                "network": "session" if isolation == "full" else "host",
+            },
+            "harness": {"command_checkin_s": 0.5},
+        }
+    )
+    tools = dispatch.ToolDispatcher(
+        root=work,
+        config=cfg,
+        isolation=isolation,
+        session_dir=saved.session_dir,
+        events=event_log.EventSink(saved.logs_path),
+        command_access=session_runtime.prepare_local_execution(cfg, work, isolation),
+    )
+    real_write = os.pwrite
+    writes = 0
 
+    def partial(fd: int, data: bytes, offset: int) -> int:
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            return real_write(fd, data[:2], offset)
+        raise OSError("copy full")
 
-def _assert_dispatcher_close_retries(
-    monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel, *, detached: bool
-) -> None:
-    # Partial isolation grants the host /tmp, so host records live outside it and the checkout.
-    base = pathlib.Path("/var/tmp").resolve()
-    if base.is_relative_to("/tmp"):
-        pytest.skip("requires storage outside partial isolation's shared /tmp")
-    with tempfile.TemporaryDirectory(dir=base, prefix="agent6-rollback-records-") as scratch:
-        root = pathlib.Path(scratch)
-        work = root / "work"
-        work.mkdir()
-        monkeypatch.setenv("XDG_STATE_HOME", str(root / "state"))
-        saved = layout.SessionLayout(paths.state_dir(work), "s1")
-        cfg = config_model.Config.model_validate(
+    try:
+        started = tools.dispatch(
+            "run_command",
             {
-                "sandbox": {
-                    "run_commands": "allow",
-                    "network": "session" if isolation == "full" else "host",
-                },
-                "harness": {"command_checkin_s": 0.5},
-            }
-        )
-        tools = dispatch.ToolDispatcher(
-            root=work,
-            config=cfg,
-            isolation=isolation,
-            session_dir=saved.session_dir,
-            events=event_log.EventSink(saved.logs_path),
-            command_access=session_runtime.prepare_local_execution(cfg, work, isolation),
-        )
-        real_write = os.pwrite
-        writes = 0
-
-        def partial(fd: int, data: bytes, offset: int) -> int:
-            nonlocal writes
-            writes += 1
-            if writes == 1:
-                return real_write(fd, data[:2], offset)
-            raise OSError("copy full")
-
-        try:
-            started = tools.dispatch(
-                "run_command",
-                {
-                    "argv": [
-                        "/bin/sh",
-                        "-c",
-                        "printf 'before\\n'; touch ready; "
-                        "while [ ! -f release ]; do sleep 0.01; done; "
-                        "printf 'after\\n'; touch emitted; sleep 30",
-                    ],
-                    "background": detached,
-                },
-            ).to_wire()
-            assert started["background_id"] == "bg1" and started["still_running"]
-            shells = tools._shells
-            access = tools._command_access
-            assert shells is not None and access is not None
-            shell = shells._get("bg1")
-            owner = shell.job._session
-            handle = shell.job._handle
-            assert not shell.job._owns_session
-            assert access.session is owner
-            temp, net = access.temp, access.network
-            if detached:
-                deadline = time.monotonic() + 5
-                while not (work / "ready").exists():
-                    assert time.monotonic() < deadline, "command never emitted its output"
-                    time.sleep(0.01)
-                tools.dispatch("read_background", {"id": "bg1", "wait_s": 0})
-            fd = shell.log_fd
-            assert os.pread(fd, 100, 0) == b"before\n"
-            holder = net._holder if net is not None else None
-            assert isolation != "full" or holder is not None
-            assert isolation == "full" or temp is not None
-            assert holder is None or holder.poll() is None
-            (work / "release").touch()
+                "argv": [
+                    "/bin/sh",
+                    "-c",
+                    "printf 'before\\n'; touch ready; "
+                    "while [ ! -f release ]; do sleep 0.01; done; "
+                    "printf 'after\\n'; touch emitted; sleep 30",
+                ],
+                "background": detached,
+            },
+        ).to_wire()
+        assert started["background_id"] == "bg1" and started["still_running"]
+        shells = tools._shells
+        access = tools._command_access
+        assert shells is not None and access is not None
+        shell = shells._get("bg1")
+        owner = shell.job._session
+        handle = shell.job._handle
+        assert not shell.job._owns_session
+        assert access.session is owner
+        temp, net = access.temp, access.network
+        if detached:
             deadline = time.monotonic() + 5
-            while not (work / "emitted").exists():
-                assert time.monotonic() < deadline, "command never emitted its late output"
+            while not (work / "ready").exists():
+                assert time.monotonic() < deadline, "command never emitted its output"
                 time.sleep(0.01)
+            tools.dispatch("read_background", {"id": "bg1", "wait_s": 0})
+        fd = shell.log_fd
+        assert os.pread(fd, 100, 0) == b"before\n"
+        holder = net._holder if net is not None else None
+        assert isolation != "full" or holder is not None
+        assert isolation == "full" or temp is not None
+        assert holder is None or holder.poll() is None
+        (work / "release").touch()
+        deadline = time.monotonic() + 5
+        while not (work / "emitted").exists():
+            assert time.monotonic() < deadline, "command never emitted its late output"
+            time.sleep(0.01)
 
-            # No read or settle after release: close must persist the late bytes.
-            with monkeypatch.context() as patch:
-                patch.setattr(os, "pwrite", partial)
-                for attempt in range(1, 3):
-                    with pytest.raises(background.BackgroundError, match="copy full") as raised:
-                        tools.close()
-                    assert owner._proc.poll() is None
-                    assert shells._get("bg1") is shell
-                    assert shell.log_fd == fd and os.pread(fd, 100, 0) == b"before\naf"
-                    assert not tools._closed
-                    assert access.session is owner
-                    assert access.temp is temp and access.network is net
-                    assert holder is None or holder.poll() is None
-                    assert temp is None or pathlib.Path(temp.name).is_dir()
-                    status = owner.status_background(handle)
-                    assert not status.running and status.returncode is not None
-                    assert not status.error
-                    assert owner.read_background(handle, offset=0, limit=100).data == (
-                        b"before\nafter\n"
-                    )
-                    rows = [json.loads(line) for line in saved.logs_path.read_text().splitlines()]
-                    jobs = [row for row in rows if row["type"] == "execution.jobs"]
-                    assert len(jobs) == attempt
-                    assert jobs[-1]["outcome"] == "unknown"
-                    assert str(raised.value) in jobs[-1]["reason"]
-                    degraded = [row for row in rows if row["type"] == "jail.degraded"]
-                    assert str(raised.value) in degraded[-1]["detail"]
+        # No read or settle after release: close must persist the late bytes.
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "pwrite", partial)
+            for attempt in range(1, 3):
+                with pytest.raises(background.BackgroundError, match="copy full") as raised:
+                    tools.close()
+                assert owner._proc.poll() is None
+                assert shells._get("bg1") is shell
+                assert shell.log_fd == fd and os.pread(fd, 100, 0) == b"before\naf"
+                assert not tools._closed
+                assert access.session is owner
+                assert access.temp is temp and access.network is net
+                assert holder is None or holder.poll() is None
+                assert temp is None or pathlib.Path(temp.name).is_dir()
+                status = owner.status_background(handle)
+                assert not status.running and status.returncode is not None
+                assert not status.error
+                assert owner.read_background(handle, offset=0, limit=100).data == (
+                    b"before\nafter\n"
+                )
+                rows = [json.loads(line) for line in saved.logs_path.read_text().splitlines()]
+                jobs = [row for row in rows if row["type"] == "execution.jobs"]
+                assert len(jobs) == attempt
+                assert jobs[-1]["outcome"] == "unknown"
+                assert str(raised.value) in jobs[-1]["reason"]
+                degraded = [row for row in rows if row["type"] == "jail.degraded"]
+                assert str(raised.value) in degraded[-1]["detail"]
 
-            tools.close()
-            assert tools._closed
-            assert owner._close_error == ""
-            assert owner._proc.poll() == 0
-            assert shell.log_fd == -1
-            with pytest.raises(OSError):
-                os.fstat(fd)
-            assert (shells.log_root / "bg1/out.log").read_bytes() == b"before\nafter\n"
-            result = json.loads((shell.dir / "result.json").read_text())
-            assert result["running"] is False and result["returncode"] is not None
-            assert not result["error"] and not result["capture_error"]
-            assert holder is None or holder.poll() is not None
-            assert temp is None or not pathlib.Path(temp.name).exists()
-            journal = saved.logs_path.read_bytes()
-            rows = [json.loads(line) for line in journal.splitlines()]
-            (target,) = [row for row in rows if row["type"] == "execution.target"]
-            jobs = [row for row in rows if row["type"] == "execution.jobs"]
-            assert [row["outcome"] for row in jobs] == [
-                "unknown",
-                "unknown",
-                "settled",
-            ]
-            assert jobs[-1]["reason"] == ""
-            environments = [row for row in rows if row["type"] == "execution.environment"]
-            assert [row["outcome"] for row in environments] == ["not_applicable"] * 3
-            for row in (*jobs, *environments):
-                assert row["execution_id"] == target["execution_id"] == tools.execution_id
-                assert row["target_id"] == target["target_id"] == tools.target_id
-            tools.close()
-            assert saved.logs_path.read_bytes() == journal
-        finally:
-            tools.close()
+        tools.close()
+        assert tools._closed
+        assert owner._close_error == ""
+        assert owner._proc.poll() == 0
+        assert shell.log_fd == -1
+        with pytest.raises(OSError):
+            os.fstat(fd)
+        assert (shells.log_root / "bg1/out.log").read_bytes() == b"before\nafter\n"
+        result = json.loads((shell.dir / "result.json").read_text())
+        assert result["running"] is False and result["returncode"] is not None
+        assert not result["error"] and not result["capture_error"]
+        assert holder is None or holder.poll() is not None
+        assert temp is None or not pathlib.Path(temp.name).exists()
+        journal = saved.logs_path.read_bytes()
+        rows = [json.loads(line) for line in journal.splitlines()]
+        (target,) = [row for row in rows if row["type"] == "execution.target"]
+        jobs = [row for row in rows if row["type"] == "execution.jobs"]
+        assert [row["outcome"] for row in jobs] == [
+            "unknown",
+            "unknown",
+            "settled",
+        ]
+        assert jobs[-1]["reason"] == ""
+        environments = [row for row in rows if row["type"] == "execution.environment"]
+        assert [row["outcome"] for row in environments] == ["not_applicable"] * 3
+        for row in (*jobs, *environments):
+            assert row["execution_id"] == target["execution_id"] == tools.execution_id
+            assert row["target_id"] == target["target_id"] == tools.target_id
+        tools.close()
+        assert saved.logs_path.read_bytes() == journal
+    finally:
+        tools.close()
