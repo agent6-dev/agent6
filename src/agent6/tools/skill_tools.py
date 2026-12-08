@@ -3,9 +3,9 @@
 """Skill content lookup (use_skill).
 
 A skill directory and its SKILL.md may be links (an operator's dotfiles tree); a file inside the
-directory may not. Every read resolves the path first, refuses one that lands under the
-workspace's hidden paths, and opens the resolved path through the component-walked descriptor
-the workspace tools use.
+directory may not. A file or folder inside it whose name starts with a dot is never served.
+Every read resolves the path first, refuses one that lands under the workspace's hidden paths,
+and opens the resolved path through the component-walked descriptor the workspace tools use.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def use_skill(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.SkillRe
 
     Raises:
         ToolError: The skill is unknown or disabled, the file is missing, escapes the skill
-            directory, lands under a hidden path, is not a regular file, cannot be read, or
-            exceeds 256 KiB.
+            directory, has a dot-prefixed component, lands under a hidden path, is not a
+            regular file, cannot be read, or exceeds 256 KiB.
     """
     args = schema.UseSkillInput.model_validate(raw)
     resolved = ctx.resolved_skills()
@@ -70,7 +70,14 @@ def use_skill(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.SkillRe
         if args.file is None:
             real = (skill.dir / name).resolve()
         else:
-            real = path_safety.contain(skill.dir.resolve(), args.file).abs_path
+            inside = path_safety.contain(skill.dir.resolve(), args.file)
+            # What sits beside a skill's content: its origin record, a `.git`, an `.env`.
+            if any(part.startswith(".") for part in inside.rel_path.parts):
+                raise tool_errors.ToolError(
+                    f"{name!r} is not served: use_skill reads no file or folder of a skill"
+                    ' whose name starts with "."'
+                )
+            real = inside.abs_path
     except path_safety.ContainmentError as exc:  # absolute or `..`
         raise tool_errors.ToolError(f"{name!r} escapes the skill directory") from exc
     if ctx.workspace.is_denied(real):

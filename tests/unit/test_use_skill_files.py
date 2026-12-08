@@ -60,6 +60,29 @@ def test_traversal_and_absolute_paths_are_refused(tmp_path: pathlib.Path) -> Non
             skill_tools.use_skill(ctx, {"name": "helper", "file": path})
 
 
+@pytest.mark.parametrize(
+    "path",
+    [".origin.toml", ".env", ".git/config", "notes/.draft.md", "./.env", "notes/./.git/HEAD"],
+)
+def test_a_hidden_file_or_folder_is_refused(tmp_path: pathlib.Path, path: str) -> None:
+    """A dot-prefixed entry holds what is not content: the install address, a `.git/config`."""
+    ctx, d = _skill_context(tmp_path)
+    for name in (".origin.toml", ".env", ".git/config", ".git/HEAD", "notes/.draft.md"):
+        (d / name).parent.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text("url = https://user:token@example.invalid/x\n", encoding="utf-8")
+    with pytest.raises(tool_errors.ToolError, match=r'starts with "\."'):
+        skill_tools.use_skill(ctx, {"name": "helper", "file": path})
+
+
+def test_a_dot_inside_a_name_is_served(tmp_path: pathlib.Path) -> None:
+    """Only a leading dot hides a name: `v1.2/notes.md` is an ordinary path."""
+    ctx, d = _skill_context(tmp_path)
+    (d / "v1.2").mkdir()
+    (d / "v1.2" / "notes.md").write_text("NOTES\n", encoding="utf-8")
+    out = skill_tools.use_skill(ctx, {"name": "helper", "file": "./v1.2/notes.md"})
+    assert out.content == "NOTES\n"
+
+
 def test_the_size_cap_holds(tmp_path: pathlib.Path) -> None:
     ctx, d = _skill_context(tmp_path)
     (d / "big.md").write_text("x" * 262_145, encoding="utf-8")
