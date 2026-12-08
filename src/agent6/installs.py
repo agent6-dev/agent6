@@ -12,10 +12,10 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import pathlib
+import re
 import shutil
 import subprocess
 import tomllib
-from urllib import parse
 
 from agent6 import errors, paths, portable
 from agent6.vcs.git import policy as git_policy
@@ -43,19 +43,25 @@ class Origin:
     sha256: str
 
 
+# The authority (RFC 3986) as text: `urlsplit` raises on a broken IPv6 host and drops a tab.
+_AUTHORITY = re.compile(r"\s*([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)")
+
+
 def without_credential(url: str) -> str:
     """Return a source without its URL's password, and an http(s) URL without its user too.
 
     A token is typed as either the user or the password of an http(s) URL. The record and
     every line that names a source use this form; only the fetch takes the URL as typed.
     """
-    netloc = parse.urlsplit(url).netloc if "://" in url else ""
-    userinfo, at, host = netloc.rpartition("@")
+    found = _AUTHORITY.match(url)
+    if found is None:
+        return url
+    userinfo, at, host = found[2].rpartition("@")
     if not at:
         return url
-    http = url.lower().startswith(("http://", "https://"))
-    user = "" if http else userinfo.partition(":")[0]
-    return url.replace(netloc, f"{user}@{host}" if user else host, 1)
+    user = "" if found[1].lower() in ("http", "https") else userinfo.partition(":")[0]
+    start, end = found.span(2)
+    return url[:start] + (f"{user}@{host}" if user else host) + url[end:]
 
 
 def write_origin(

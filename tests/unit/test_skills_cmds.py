@@ -567,6 +567,24 @@ def test_a_source_label_shows_no_credential(stored: str, label: str) -> None:
     assert installs.short_source(stored) == label
 
 
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("https://user:pw@[::1/x", "https://[::1/x"),
+        ("https://us\ter:pw@host/x", "https://host/x"),
+        (" https://token@host/x", " https://host/x"),
+        ("HTTPS://token@host/x", "HTTPS://host/x"),
+        ("ssh://git:pw@host:22/x", "ssh://git@host:22/x"),
+        ("/local/with://a:b@c", "/local/with://a:b@c"),
+    ],
+)
+def test_an_address_the_url_parser_refuses_still_loses_its_credential(
+    typed: str, shown: str
+) -> None:
+    """A broken IPv6 host raised, and a tab or a leading space kept the credential in the line."""
+    assert installs.without_credential(typed) == shown
+
+
 def test_the_already_installed_refusal_names_the_source_without_its_credential(
     env: pathlib.Path,
 ) -> None:
