@@ -239,6 +239,15 @@ def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
     return "  ".join(part for part in parts if part)
 
 
+def child_activity_body(event: dict[str, Any]) -> str:
+    """Return what happened to a child; a stop's cause stands in for the bare verb."""
+    child, detail = event.get("child", "?"), str(event.get("detail") or "")
+    activity = str(event.get("activity", "?"))
+    if activity == "stopped" and detail in child_records.STOP_WORDS.values():
+        return f"child {child} {detail}"
+    return f"child {child} {activity.replace('_', ' ')}" + (f": {detail}" if detail else "")
+
+
 def child_merge_body(event: dict[str, Any]) -> str:
     """Return the result of a requested child merge."""
     child = event.get("child", "?")
@@ -419,10 +428,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
         f"{e.get('trigger', 'finish_session')} refused: pending children: "
         + ", ".join(str(s) for s in (e.get("children") or ()))
     ),
-    "parallel.child_activity": lambda e: (
-        f"child {e.get('child', '?')} {str(e.get('activity', '?')).replace('_', ' ')}"
-        + (f": {e['detail']}" if e.get("detail") else "")
-    ),
+    "parallel.child_activity": child_activity_body,
     "parallel.child_merged": child_merge_body,
     "parallel.child_continued": lambda e: (
         f"child {e.get('child', '?')} continued ({e.get('sequence', '?')})"

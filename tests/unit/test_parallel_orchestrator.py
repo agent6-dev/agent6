@@ -45,7 +45,7 @@ from agent6.ui.cli import parallel as parallel_cmd
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import children as vm_children
-from agent6.viewmodel import listing
+from agent6.viewmodel import listing, transcript
 from tests import child_env
 
 
@@ -2724,6 +2724,53 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
         handle.result.result(timeout=15)
         assert [e["activity"] for e in heard if e["child"] == handle.session_id] == activities
     assert heard == [json.loads(line) for line in sink.path.read_text().splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("cause", "said"),
+    [
+        ("parent", "stopped by its parent"),
+        ("budget", "stopped at the run's budget"),
+        ("deadline", "ended at its deadline"),
+        ("", "stopped"),
+    ],
+)
+def test_a_stopped_childs_activity_line_says_its_cause_once(
+    origin: pathlib.Path,
+    runtime: app_children.ChildRuntime,
+    monkeypatch: pytest.MonkeyPatch,
+    cause: child_records.StoppedBy,
+    said: str,
+) -> None:
+    """The line read `child X stopped: stopped by its parent`, the verb twice."""
+    state = paths.state_dir(origin)
+    sink = event_log.EventSink(state / "sessions" / "runs" / "parent" / "logs.jsonl")
+
+    def spawn(
+        spec: child_records.ChildSpec, task: str, **_kwargs: object
+    ) -> child_records.ChildResult:
+        end = child_records.ChildEnd("stopped", stopped_by=cause)
+        return child_records.ChildResult(spec, spec.worktree, f"agent6/{spec.session_id}", end)
+
+    monkeypatch.setattr(app_children, "bridge_spawner", spawn)
+    spawner = app_children.build_parent_spawner(
+        _provider_cfg(),
+        origin,
+        state,
+        explicit_leaves=frozenset(),
+        mode="run",
+        session_id="parent",
+        runtime=runtime,
+        parent_events=sink,
+    )
+    assert spawner is not None
+    (handle,) = spawner([child_records.ChildTask(task="read", model=None)], "p1")
+    handle.result.result(timeout=15)
+    rows = [json.loads(line) for line in sink.path.read_text(encoding="utf-8").splitlines()]
+    activity = [row for row in rows if row["type"] == "parallel.child_activity"]
+    assert [item.body for item in transcript.fold_transcript(activity)] == [
+        f"child {handle.session_id} {said}"
+    ]
 
 
 def test_a_parent_stop_keeps_the_clone_before_the_result_returns(
