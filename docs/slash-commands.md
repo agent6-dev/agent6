@@ -35,20 +35,20 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/detach</code> | keep the run going in the background | controls the run | pause | - |
 | <code>/diff</code> | show the diff from the base commit to the run branch tip | opens a view | run -i | - |
 | <code>/exit</code> | stop the session and leave the prompt | controls the run | ask -i, next, pause, run -i | - |
-| <code>/findings [--all]</code> | List this run's open review findings | opens a view | acp | acp start |
-| <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | Resume an idle session to reproduce stored findings; leaves them open | starts a session | acp | acp start |
+| <code>/findings [--all]</code> | list this run's open review findings | opens a view | acp | acp start |
+| <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | resume an idle session to reproduce stored findings; leaves them open | starts a session | acp | acp start |
 | <code>/help</code> | list the commands at this prompt | opens a view | pause, run -i | - |
 | <code>/init</code> | run the setup wizard in the current directory | sets state | run -i | - |
 | <code>/mcp</code> | list the MCP servers and tools in this run | opens a view | run -i | - |
-| <code>/metric [off &#124; SPEC]</code> | Show, set, or turn off the run metric. | sets state | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
-| <code>/now &lt;text&gt;</code> | Interrupt the current call | controls the run | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
+| <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | sets state | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
+| <code>/now &lt;text&gt;</code> | interrupt the current call | controls the run | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
 | <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or models; repeat to queue more) | starts children | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
 | <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | sets state | acp, next, pause, resume, script, steer | - |
 | <code>/quit</code> | stop at this prompt | controls the run | ask -i, run -i | - |
-| <code>/receipt</code> | Inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
-| <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | Reopen a finding with a reason | sets state | acp | acp start |
+| <code>/receipt</code> | inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
+| <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | sets state | acp | acp start |
 | <code>/reset</code> | clear the prior questions and answers | sets state | ask -i | - |
-| <code>/resolve &lt;finding-id&gt; --as &lt;disposition&gt; --reason &lt;text&gt; [--duplicate-of &lt;id&gt;]</code> | Resolve a finding with the operator's disposition and reason | sets state | acp | acp start |
+| <code>/resolve &lt;finding-id&gt; --as &lt;disposition&gt; --reason &lt;text&gt; [--duplicate-of &lt;id&gt;]</code> | resolve a finding with the operator's disposition and reason | sets state | acp | acp start |
 | <code>/restate</code> | restate the conversation since your last message (local, no model call) | opens a view | pause, resume, steer | acp, acp start, child, next, plan/ask, script, start |
 | <code>/retire &lt;task id&gt;</code> | drop a task from the graph: /retire &lt;task id&gt;, the number the task tree shows | sets state | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
 | <code>/review [TARGET]</code> | review changes in this session: /review [TARGET] (a ref or A..B or A...B) | starts a session | acp, acp start, ask -i, child, next, pause, plan/ask, resume, script, start, steer | - |

@@ -586,7 +586,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/metric [off | SPEC]",
-        "Show, set, or turn off the run metric.",
+        "show, set, or turn off the run metric",
         "sets state",
         _LIVE,
         "agent6.ui.directive_actions._metric",
@@ -610,7 +610,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/now <text>",
-        "Interrupt the current call",
+        "interrupt the current call",
         "controls the run",
         _LIVE,
         "agent6.ui.directive_actions.submit_composer_line",
@@ -718,7 +718,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/receipt",
-        "Inspect recorded testing, review and reversal evidence",
+        "inspect recorded testing, review and reversal evidence",
         "opens a view",
         _at("acp"),
         "agent6.ui.acp.review._read_only_reply",
@@ -726,7 +726,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/findings [--all]",
-        "List this run's open review findings",
+        "list this run's open review findings",
         "opens a view",
         _at("acp"),
         "agent6.ui.acp.review._read_only_reply",
@@ -734,7 +734,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/fix <finding-id>... --resume | --all --resume",
-        "Resume an idle session to reproduce stored findings; leaves them open",
+        "resume an idle session to reproduce stored findings; leaves them open",
         "starts a session",
         _at("acp"),
         "agent6.ui.acp.review.handle_command",
@@ -742,7 +742,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/resolve <finding-id> --as <disposition> --reason <text> [--duplicate-of <id>]",
-        "Resolve a finding with the operator's disposition and reason",
+        "resolve a finding with the operator's disposition and reason",
         "sets state",
         _at("acp"),
         "agent6.ui.acp.review.handle_command",
@@ -750,7 +750,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/reopen <finding-id> --reason <text>",
-        "Reopen a finding with a reason",
+        "reopen a finding with a reason",
         "sets state",
         _at("acp"),
         "agent6.ui.acp.review.handle_command",

@@ -35,3 +35,8 @@ def test_skill_names_come_from_the_configured_skills() -> None:
     assert {"steer", "resume", "pause", "script", "acp"} <= skill.accepts
     assert "acp start" not in skill.accepts
     assert skill not in directive.commands_for("pause")
+
+
+def test_help_uses_lowercase_phrases() -> None:
+    for command in directive.COMMANDS:
+        assert command.help[0].islower() and not command.help.endswith("."), command.help

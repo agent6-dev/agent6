@@ -23,7 +23,7 @@ def test_each_composer_offers_its_registered_rows() -> None:
         rows = dict(composer.steer_suggestion_rows("/", mode=mode))
         for c in directive.commands_for(mode):
             assert rows.pop(c.name) == (
-                "Interrupt the current call: /now <text>, then Enter"
+                "interrupt the current call: /now <text>, then Enter"
                 if c.name == "/now"
                 else c.help
             )
@@ -167,4 +167,4 @@ def test_an_at_reference_lists_files_and_tab_accepts_one(
 
 def test_metric_suggestion_fits_on_one_line() -> None:
     ((_, help_text),) = composer.steer_suggestion_rows("/met", mode="steer")
-    assert help_text == "Show, set, or turn off the run metric."
+    assert help_text == "show, set, or turn off the run metric"

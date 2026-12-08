@@ -21,7 +21,7 @@ def test_the_served_page_offers_the_registered_commands_for_each_composer() -> N
         mode: [
             [
                 c.name,
-                "Interrupt the current call: Ctrl+Enter with plain text"
+                "interrupt the current call: Ctrl+Enter with plain text"
                 if c.name == "/now"
                 else c.help,
             ]

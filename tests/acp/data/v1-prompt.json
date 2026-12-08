@@ -82,32 +82,32 @@
      },
      {
       "name": "receipt",
-      "description": "Inspect recorded testing, review and reversal evidence"
+      "description": "inspect recorded testing, review and reversal evidence"
      },
      {
       "name": "findings",
-      "description": "List this run's open review findings",
+      "description": "list this run's open review findings",
       "input": {
        "hint": "[--all]"
       }
      },
      {
       "name": "fix",
-      "description": "Resume an idle session to reproduce stored findings; leaves them open",
+      "description": "resume an idle session to reproduce stored findings; leaves them open",
       "input": {
        "hint": "<finding-id>... --resume | --all --resume"
       }
      },
      {
       "name": "resolve",
-      "description": "Resolve a finding with the operator's disposition and reason",
+      "description": "resolve a finding with the operator's disposition and reason",
       "input": {
        "hint": "<finding-id> --as <disposition> --reason <text> [--duplicate-of <id>]"
       }
      },
      {
       "name": "reopen",
-      "description": "Reopen a finding with a reason",
+      "description": "reopen a finding with a reason",
       "input": {
        "hint": "<finding-id> --reason <text>"
       }
