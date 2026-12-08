@@ -1316,6 +1316,21 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("telemetry.headers",),
             {"telemetry": {"endpoint": "https://otel.example"}},
         ),
+        (
+            '[providers.p]\nbackend = "openai"\nauth_style = "none"\napi_key_env = "P_KEY"\n',
+            ("providers.p.api_key_env",),
+            {"providers": {"p": {"backend": "openai", "auth_style": "none"}}},
+        ),
+        (
+            '[providers.p]\nbackend = "openai"\nweb_search = true\nhttp_timeout_s = 30\n',
+            ("providers.p.web_search",),
+            {"providers": {"p": {"backend": "openai", "http_timeout_s": 30}}},
+        ),
+        (
+            '[providers.c]\nbackend = "chatgpt"\napi_key_env = "C_KEY"\nhttp_timeout_s = 30\n',
+            ("providers.c.api_key_env",),
+            {"providers": {"c": {"backend": "chatgpt", "http_timeout_s": 30}}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(
@@ -1355,6 +1370,36 @@ def test_fix_drops_a_sign_in_beside_a_fixed_token_with_its_server(
     assert _run(["config", "fix"]) == 0
     assert "Removed [mcp.servers.s] (whole table)" in capsys.readouterr().out
     assert _global_toml(iso) == {}
+
+
+_OAUTH = (
+    '[providers.p.oauth]\nissuer = "https://id.example"\nclient_id = "c"\n'
+    'token_endpoint = "https://id.example/t"\ndevice_authorization_endpoint = "https://id.example/d"\n'
+)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        '[providers.p]\nbackend = "anthropic"\ndeployment = "azure"\napi_key_env = "AZ_KEY"\n',
+        '[providers.p]\nbackend = "openai"\ndeployment = "vertex"\n'
+        'token_command = ["gcloud", "auth", "print-access-token"]\n',
+        '[providers.p]\nbackend = "openai"\n\n[providers.p.extra_headers.X-T]\n'
+        'template = "secret-ish"\ntargets = ["oauth"]\n',
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://corp.example/v1"\n\n' + _OAUTH,
+        '[providers.p]\nbackend = "anthropic"\n\n' + _OAUTH,
+    ],
+)
+def test_fix_leaves_an_entry_whose_dropped_key_would_repoint_a_credential(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], before: str
+) -> None:
+    """A dropped `deployment`, `oauth` table or header `targets` sent a key or header elsewhere."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "fix"]) == 2
+    assert "not an auto-removable entry" in capsys.readouterr().err
+    assert gcfg.read_bytes() == before.encode()
 
 
 def test_fix_masks_a_removed_value_config_show_masks(

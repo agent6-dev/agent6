@@ -331,6 +331,7 @@ class _ProviderBase(pydantic.BaseModel):
             return data
         fmt = data.get("backend")
         dep = data.get("deployment", "direct")
+        # At the entry: `deployment` picks endpoint and auth header; dropping it repoints the key.
         if fmt == "anthropic" and dep == "azure":
             raise ValueError("deployment 'azure' requires backend 'openai'")
         if fmt in ("chatgpt", "responses") and dep != "direct":
@@ -416,13 +417,16 @@ class _ProviderBase(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: `api_key_env` or `token_command` is set with `auth_style = "none"`.
+            pydantic.ValidationError: `api_key_env` or `token_command` is set with
+                `auth_style = "none"`, refused at the key that would never be used.
         """
         if self.auth_style == "none" and (self.api_key_env or self.token_command):
             named = "api_key_env" if self.api_key_env else "token_command"
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 f"auth_style = 'none' sends no auth header, so {named} would never"
-                " be used; drop one or the other"
+                " be used; drop one or the other",
+                named,
             )
         return self
 
@@ -454,9 +458,12 @@ class _ProviderBase(pydantic.BaseModel):
 
         Raises:
             ValueError: A template targets `oauth` or `exchange` without an `oauth` setting,
-                or `oauth` is set with `api_key_env`, `token_command` or an `auth_style`
+                or `oauth` is set with a `base_url` the grant cannot ride or an `auth_style`
                 other than `bearer`.
+            pydantic.ValidationError: `api_key_env` or `token_command` beside `oauth`, refused
+                at that key.
         """
+        # At the entry: dropping `oauth` or a header's targets would repoint a key or a header.
         if self.oauth is None:
             for name, value in self.extra_headers.items():
                 if isinstance(value, header_config.HeaderTemplate):
@@ -471,9 +478,11 @@ class _ProviderBase(pydantic.BaseModel):
             raise ValueError(f"with oauth set, the grant rides every request: {refusal}")
         if self.api_key_env or self.token_command:
             named = "api_key_env" if self.api_key_env else "token_command"
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 f"oauth signs in at its issuer and stores the grant, so {named} would never"
-                " be used; drop one or the other"
+                " be used; drop one or the other",
+                named,
             )
         if self.auth_style != "bearer":
             raise ValueError(
@@ -485,7 +494,7 @@ class _ProviderBase(pydantic.BaseModel):
     @pydantic.model_validator(mode="after")
     def _web_search_needs_a_hosting_endpoint(self) -> _ProviderBase:
         if self.web_search and (refusal := web_search_refusal(self)):
-            raise ValueError(refusal)
+            validation.refuse_at(self, refusal, "web_search")
         return self
 
 
@@ -712,25 +721,32 @@ class ChatGPTProviderEntry(_ProviderBase):
             The model unchanged.
 
         Raises:
-            ValueError: `api_key_env` or `token_command` is set, or `auth_style` is not `bearer`.
+            pydantic.ValidationError: An `oauth` table, `api_key_env`, `token_command`, or an
+                `auth_style` other than `bearer`, refused at that key.
         """
         if self.oauth is not None:
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 "backend 'chatgpt' signs in at its fixed issuer; a custom oauth table"
-                " belongs on an openai, anthropic or responses entry"
+                " belongs on an openai, anthropic or responses entry",
+                "oauth",
             )
         if self.api_key_env or self.token_command:
             named = "api_key_env" if self.api_key_env else "token_command"
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 f"backend 'chatgpt' authenticates with the OAuth tokens"
                 f" `agent6 connect <name>` stores, so {named} would never be used;"
-                " drop it"
+                " drop it",
+                named,
             )
         if self.auth_style != "bearer":
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 "backend 'chatgpt' always sends its OAuth token as"
                 f" `Authorization: Bearer`; auth_style {self.auth_style!r} is not honoured,"
-                " drop it"
+                " drop it",
+                "auth_style",
             )
         return self
 
@@ -777,7 +793,7 @@ class ClaudeCodeProviderEntry(pydantic.BaseModel):
     @pydantic.model_validator(mode="after")
     def _web_search_needs_a_hosting_endpoint(self) -> ClaudeCodeProviderEntry:
         if self.web_search and (refusal := web_search_refusal(self)):
-            raise ValueError(refusal)
+            validation.refuse_at(self, refusal, "web_search")
         return self
 
 
