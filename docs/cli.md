@@ -155,6 +155,7 @@ agent6 ps                     # live sessions of every repository on the machine
 ```
 
 A question's answers are a [draft](usage.md#drafts) until sent; answers given to `agent6 answer` are sent and replace the draft.
+With no session, `agent6 answer` lists every open question set of the repository ([drafts](usage.md#drafts)); on a terminal it asks which one to answer.
 
 ## Inspect and merge a session
 

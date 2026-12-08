@@ -200,7 +200,7 @@ What you pick or type for a question set is a draft until you send it, and the r
 
 - The draft is `<session dir>/questions/<id>.draft`: a JSON list with one entry per question, `""` for one not drafted yet.
 - Each surface except ACP opens a set with its draft and saves your changes to it:
-    - the web run and machine pages save after a short pause and when a field loses focus, then show `Draft saved` beside **Send**
+    - the web run, machine and Questions pages save after a short pause and when a field loses focus, then show `Draft saved` beside **Send**
     - the TUI dialog saves after a short pause; Esc keeps the draft and closes, and **Answer a question…** reopens it
     - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
     - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question
@@ -211,6 +211,13 @@ What you pick or type for a question set is a draft until you send it, and the r
     - a terminal dialog asks `Send empty answers? [y/N]`; no starts the set over
 - The draft goes once the set is answered on any surface or closes unanswered.
 - ACP keeps no draft: an editor answers at once.
+- One list holds every open set of the repository, those a run waits on first, then the rest, oldest first:
+    - the web **Questions** page answers each set in place, with its own **Send**, and its nav link counts the open sets
+    - the TUI **Questions** screen, in the hub's View menu, opens the selected set in the dialog with Enter
+    - `agent6 answer` with no session prints the list; on a terminal it asks which set, then puts its questions one by one
+- A running machine's set is named by its machine and agent state.
+- A child's waiting set that its live parent relays shows once, at the parent.
+- A set answered elsewhere leaves the list at the next refresh, and a form open on it says `already answered from another surface`.
 
 ### Answer files
 

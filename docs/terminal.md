@@ -25,6 +25,7 @@ Before `m` merges a run, the confirmation names up to four other ended, unmerged
 On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume <id> --merge <branch>`, which merges the base into the run's work for the run to resolve.
 The run composer accepts `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
 A session that starts waiting on an answer or ends is announced with a toast and a desktop notification (`notify-send`, when present).
+**View > Questions** lists every open question set of the repository; Enter answers the selected one ([drafts](usage.md#drafts)).
 
 ![The hub](screenshots/out/01-hub.png)
 
