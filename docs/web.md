@@ -229,6 +229,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
 - the UI renews every 10 seconds; a failed renewal is tried again while those 30 seconds run, and the server's refusal closes the preview
 - when the file changes on disk, the preview says so and offers **Load new file**, which opens the file again; it never reloads by itself, since a reload loses what was typed in the page
+- a closed preview says why and offers **Reopen**, which opens the file again as a fresh preview; nothing typed in the page comes back
 - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
 - the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
 - an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit

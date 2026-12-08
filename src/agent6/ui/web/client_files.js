@@ -124,14 +124,14 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     }
   };
   filesState.closePreview = close;
-  // Load new file opens the file again from the address, as a link does: nothing the page held
-  // comes back.
+  // Reopen and Load new file open the file again from the address, as a link does: nothing the
+  // page held comes back.
   const again = (label, cls, text) => {
     const said = el('p', cls, text + ' '), button = el('button', 'mini', label);
     button.onclick = () => { close(); route(); };
     said.appendChild(button); return said;
   };
-  const ended = e => { close(); host.replaceChildren(el('p', 'err gf-note', e.message + ' Choose Source, then Preview to reopen.')); };
+  const ended = e => { close(); host.replaceChildren(again('Reopen', 'err gf-note', e.message)); };
   const changed = again('Load new file', 'files-preview-note', 'The file changed on disk.');
   // A renewal the server did not answer, or answered with its own failure, is tried again at the
   // next beat; a refusal, or a lease run out since the last renewal, closes the preview.

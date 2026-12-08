@@ -285,7 +285,10 @@ def test_a_preview_closes_on_a_refusal_or_once_its_lease_runs_out(
     open_page: Callable[[int], tuple[Page, list[str]]],
     refused: bool,
 ) -> None:
-    """The server's refusal closes the preview at once; unanswered renewals stop at 30 seconds."""
+    """The server's refusal closes the preview at once; unanswered renewals stop at 30 seconds.
+
+    Either way the preview offers Reopen, which closing without an action did not.
+    """
     from playwright import sync_api
 
     repo, port = served
@@ -320,6 +323,8 @@ def test_a_preview_closes_on_a_refusal_or_once_its_lease_runs_out(
     sync_api.expect(page.locator(".files-preview .err")).to_contain_text(reason)
     sync_api.expect(iframe).to_have_count(0)
     assert len(renewals) == (1 if refused else 3)
+    page.locator(".files-preview").get_by_role("button", name="Reopen").click()
+    sync_api.expect(iframe.content_frame.locator("h1")).to_be_visible()
 
 
 def test_a_preview_says_when_its_file_changed_on_disk(
