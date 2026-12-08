@@ -407,6 +407,18 @@ def test_unignored_filters_gitignored_paths(tmp_path: pathlib.Path) -> None:
     assert ".gitignore" in keep
 
 
+def test_unignored_reads_a_file_name_as_a_name_never_as_pathspec_magic(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`check-ignore --stdin` read `:(glob)` as magic and failed, so no checkpoint committed."""
+    git_ops.init_repo(tmp_path)
+    (tmp_path / ".gitignore").write_text("*.log\n:!x\n", encoding="utf-8")
+    names = (":(glob)notes", ":!x", "-n", ":(glob)a.log", "kept.txt", "dropped.log")
+    for name in names:
+        (tmp_path / name).write_text("x\n", encoding="utf-8")
+    assert git_read.unignored(tmp_path, names) == (":(glob)notes", "-n", "kept.txt")
+
+
 def test_status_clean_repo(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     st = git_read.status(tmp_path)

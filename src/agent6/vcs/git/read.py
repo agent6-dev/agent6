@@ -761,9 +761,11 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
     if not candidates:
         return ()
     # check-ignore prints the ignored inputs and exits 1 when none match.
-    # The names go in on stdin, so one a model wrote never reaches the argv.
+    # The names go in on stdin, so one a model wrote never reaches the argv. check-ignore
+    # refuses `--literal-pathspecs`; a leading `./` keeps a name like `:(glob)x` a name.
     args = ("check-ignore", "-z", "--stdin")
-    argv, returncode, stdout, stderr = git_command.spawn(path, args, None, "\0".join(candidates))
+    names = "\0".join(f"./{c}" for c in candidates)
+    argv, returncode, stdout, stderr = git_command.spawn(path, args, None, names)
     if returncode not in (0, 1):
         error = git_command.failure(
             args,
@@ -773,7 +775,7 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
             argv=argv,
         )
         raise error
-    ignored = set(os.fsdecode(stdout).split("\0"))
+    ignored = {name.removeprefix("./") for name in os.fsdecode(stdout).split("\0")}
     return tuple(c for c in candidates if c not in ignored)
 
 
