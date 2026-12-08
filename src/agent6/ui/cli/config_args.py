@@ -162,8 +162,9 @@ def _add_config_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "fix",
         help=(
             "Remove settings that prevent the config from loading. By default, check the global"
-            " and repository config files and print each removal. A machine file limits changes"
-            " to its [config] section."
+            " and repository config files and print each removal. Leave [providers] unchanged"
+            " and report its errors for you to edit by hand. A machine file limits changes to"
+            " its [config] section."
         ),
     )
     _add_machine_file(
