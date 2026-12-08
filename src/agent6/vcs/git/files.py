@@ -11,6 +11,7 @@ import stat
 import tempfile
 
 from agent6 import errors, path_safety
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
@@ -89,6 +90,7 @@ def blob_at(path: pathlib.Path, rev: str, name: str, *, max_bytes: int) -> Blob 
     return read_blob(path, metadata.split()[2], max_bytes=max_bytes)
 
 
+@backend.routed
 def read_blob(path: pathlib.Path, sha: str, *, max_bytes: int) -> Blob:
     """Read a blob by object ID under a byte cap.
 
@@ -321,6 +323,39 @@ def blame_lines(
         return tuple(
             BlameLine(n, "", "not committed", "", name, n) for n in range(start_line, end_line + 1)
         )
+    return blame_rows(path, rev, name, data, start_line=start_line, end_line=end_line, hide=hide)
+
+
+@backend.routed
+def blame_rows(
+    path: pathlib.Path,
+    rev: str,
+    name: str,
+    data: bytes,
+    *,
+    start_line: int,
+    end_line: int,
+    hide: tuple[str, ...],
+) -> tuple[BlameLine, ...]:
+    """Return git's attribution of a line range from one porcelain read.
+
+    Args:
+        path: The repository.
+        rev: A resolved commit, or WORKTREE for the checked bytes over HEAD.
+        name: The checked repository path.
+        data: The bytes the regular-file reader returned, never reopened by blame.
+        start_line: The first line to attribute, counted from one.
+        end_line: The last line to attribute.
+        hide: `[sandbox].hide_paths`, refused for ignore-revs inputs.
+
+    Returns:
+        Attribution in displayed line order, each date at its author's offset.
+
+    Raises:
+        GitError: Git cannot attribute the file, or a `blame.ignoreRevsFile` is hidden or not
+            a repository-relative regular file.
+    """
+    working = rev == git_history.WORKTREE
     args = ("--contents", "-") if working else ()
     revs = () if working else (rev,)
     with tempfile.TemporaryDirectory(prefix="agent6-blame-") as tmp:
@@ -391,6 +426,7 @@ class TreeFile:
     target: str = ""
 
 
+@backend.routed
 def tree_files(path: pathlib.Path, rev: str) -> tuple[TreeFile, ...]:
     """Return every file of a commit or tree, in git's order.
 
@@ -422,6 +458,7 @@ def tree_files(path: pathlib.Path, rev: str) -> tuple[TreeFile, ...]:
     return tuple(rows)
 
 
+@backend.routed
 def ignored_paths(path: pathlib.Path) -> frozenset[pathlib.Path]:
     """Return ignored files and directories from one working-tree listing.
 
@@ -443,6 +480,7 @@ def ignored_paths(path: pathlib.Path) -> frozenset[pathlib.Path]:
     )
 
 
+@backend.routed
 def worktree_tree_files(path: pathlib.Path, *, ignored: bool = False) -> tuple[TreeFile, ...]:
     """Return working-tree files, excluding Git's ignored files unless requested.
 

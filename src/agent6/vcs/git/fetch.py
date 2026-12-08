@@ -23,6 +23,7 @@ import shutil
 import tempfile
 
 from agent6 import errors, kinds, paths, terminal
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import upload_pack
 
@@ -59,6 +60,7 @@ def redact(text: str) -> str:
     return _HTTP_USERINFO.sub(r"\1", text)
 
 
+@backend.routed
 def list_remotes(path: pathlib.Path) -> tuple[Remote, ...]:
     """Return the repository's remotes, each with the first URL its config names.
 
@@ -141,15 +143,10 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
     """
     remote = next((r for r in list_remotes(path) if r.name == name), None)
     tracking = f"refs/remotes/{name}/"
-    if (
-        remote is None
-        or not git_command.run(
-            pathlib.Path("/"), "check-ref-format", f"{tracking}x", check=False
-        ).ok
-    ):
+    if remote is None or not valid_ref_name(f"{tracking}x"):
         raise errors.GitError(f"no remote {name!r}")
     # A nested remote name shares tracking refs with branch names under its parent.
-    for other in _lines(path, "remote"):
+    for other in remote_names(path):
         if name.startswith(other + "/") or other.startswith(name + "/"):
             raise errors.GitError(
                 f"overlapping remote names {name!r} and {other!r}; rename one before fetching here"
@@ -184,20 +181,7 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
         if pull is None and ref != tracking + "HEAD" and not ref.startswith(tracking + "pr/")
     )
     if moved or stale:
-        git_command.run(
-            path,
-            "update-ref",
-            "--no-deref",
-            "-m",
-            f"agent6: fetch {name}",
-            "--stdin",
-            "-z",
-            stdin_text="".join(
-                f"update {ref}\0{sha}\0{before.get(ref, '0' * len(sha))}\0"
-                for ref, sha in moved.items()
-            )
-            + "".join(f"delete {ref}\0{before[ref]}\0" for ref in stale),
-        )
+        move_tracking_refs(path, name, before, moved, stale)
     if pull is not None:
         return f"fetched {name}/pr/{pull} at {after[f'{tracking}pr/{pull}'][:12]}"
     if not moved and not stale:
@@ -208,6 +192,72 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
     return f"fetched {name}: {', '.join(names[:3])}{more}"
 
 
+@backend.routed
+def valid_ref_name(ref: str) -> bool:
+    """Return whether git accepts a full ref name; no repository is read.
+
+    Args:
+        ref: The name, such as `refs/remotes/origin/x`.
+
+    Returns:
+        True when `git check-ref-format` accepts it.
+    """
+    return git_command.run(pathlib.Path("/"), "check-ref-format", ref, check=False).ok
+
+
+@backend.routed
+def remote_names(path: pathlib.Path) -> list[str]:
+    """Return the names of the repository's remotes, as `git remote` lists them.
+
+    Args:
+        path: The repository.
+
+    Returns:
+        The names.
+
+    Raises:
+        GitError: git could not list the remotes.
+    """
+    return _lines(path, "remote")
+
+
+@backend.routed
+def move_tracking_refs(
+    path: pathlib.Path,
+    name: str,
+    before: dict[str, str],
+    moved: dict[str, str],
+    stale: list[str],
+) -> None:
+    """Write a fetch's remote-tracking refs in one transaction, each checked against its old tip.
+
+    Args:
+        path: The repository.
+        name: The remote, for the reflog message.
+        before: The tracking refs and their tips before the fetch.
+        moved: The refs to set, each to its new tip.
+        stale: The refs to delete.
+
+    Raises:
+        GitError: A ref moved since `before` was read; no ref changed.
+    """
+    git_command.run(
+        path,
+        "update-ref",
+        "--no-deref",
+        "-m",
+        f"agent6: fetch {name}",
+        "--stdin",
+        "-z",
+        stdin_text="".join(
+            f"update {ref}\0{sha}\0{before.get(ref, '0' * len(sha))}\0"
+            for ref, sha in moved.items()
+        )
+        + "".join(f"delete {ref}\0{before[ref]}\0" for ref in stale),
+    )
+
+
+@backend.routed
 def scratch_fetch(
     path: pathlib.Path,
     url: str,
@@ -306,7 +356,7 @@ def scratch_fetch(
         if not fetched.ok:
             said = redact(fetched.stderr.strip()) or f"git fetch exited {fetched.returncode}"
             raise errors.GitError(f"fetch from {source} failed: {said}")
-        written = refs(scratch, env=env)
+        written = _ref_tips(scratch, env=env)
         try:
             _adopt_packs(scratch / "objects" / "pack", pathlib.Path(objects, "pack"))
         except OSError as exc:
@@ -347,8 +397,24 @@ def _copy_shallow(source: pathlib.Path, target: pathlib.Path, hashes: str) -> No
             copy.write(line.rstrip(b"\n") + b"\n")
 
 
-def refs(path: pathlib.Path, *patterns: str, env: dict[str, str] | None = None) -> dict[str, str]:
+@backend.routed
+def refs(path: pathlib.Path, *patterns: str) -> dict[str, str]:
     """Return each ref with its tip.
+
+    Args:
+        path: The repository.
+        *patterns: Ref names or namespaces, as `git for-each-ref` matches them; none lists all.
+
+    Returns:
+        The refs' full names and shas.
+    """
+    return _ref_tips(path, *patterns)
+
+
+def _ref_tips(
+    path: pathlib.Path, *patterns: str, env: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Return each ref of a repository with its tip.
 
     Args:
         path: The repository git runs in.

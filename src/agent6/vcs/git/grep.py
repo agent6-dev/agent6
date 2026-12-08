@@ -11,6 +11,7 @@ import subprocess
 import time
 
 from agent6 import errors
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
 
@@ -91,6 +92,7 @@ def _collect(proc: subprocess.Popen[bytes], prefix: bytes) -> tuple[list[Hit], b
     return hits, bool(err)
 
 
+@backend.routed
 def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[Hit], bool]:
     """Search nonbinary files without running a text converter.
 

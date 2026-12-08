@@ -5,10 +5,12 @@ from __future__ import annotations
 import pathlib
 
 from agent6 import errors
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
 
 
+@backend.routed
 def snapshot_commit(
     path: pathlib.Path,
     tree: str,

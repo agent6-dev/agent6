@@ -18,6 +18,7 @@ import tempfile
 from collections.abc import Sequence
 
 from agent6 import errors, path_safety
+from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
 
@@ -74,6 +75,7 @@ _REF_KINDS = (
 )
 
 
+@backend.routed
 def list_refs(path: pathlib.Path) -> tuple[RefRow, ...]:
     """Return every branch, remote-tracking ref, tag and agent6 chain ref, in git's order.
 
@@ -106,6 +108,7 @@ def list_refs(path: pathlib.Path) -> tuple[RefRow, ...]:
     return tuple(rows)
 
 
+@backend.routed
 def resolve_commit(path: pathlib.Path, rev: str) -> str:
     """Return the full sha of the commit a revision names, or "" when it names none.
 
@@ -130,6 +133,7 @@ def resolve_commit(path: pathlib.Path, rev: str) -> str:
     return res.stdout.strip() if res.ok else ""
 
 
+@backend.routed
 def ahead_behind(path: pathlib.Path, base: str, head: str) -> tuple[int, int]:
     """Count commits unique to the head and to the base.
 
@@ -184,6 +188,7 @@ def _parse_log(stdout: str) -> tuple[LogCommit, ...]:
     return tuple(rows)
 
 
+@backend.routed
 def log_commits(
     path: pathlib.Path, revs: Sequence[str], *, limit: int, skip: int = 0
 ) -> tuple[LogCommit, ...]:
@@ -214,6 +219,7 @@ def log_commits(
     return _parse_log(res.stdout) if res.ok else ()
 
 
+@backend.routed
 def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit, ...]:
     """Return the newest commits on any ref whose message contains the text.
 
@@ -268,6 +274,7 @@ class CommitInfo:
     body: str
 
 
+@backend.routed
 def commit_info(path: pathlib.Path, sha: str) -> CommitInfo:
     """Return a commit's header and message.
 
@@ -385,6 +392,7 @@ def _changed(
     return tuple(rows)
 
 
+@backend.routed
 def changed_files(path: pathlib.Path, base: str, head: str) -> tuple[ChangedFile, ...]:
     """Return the files that differ between two trees, renames detected.
 
@@ -448,6 +456,7 @@ def _added_counts(path: pathlib.Path, name: str) -> tuple[int | None, bool]:
     return lines + (1 if tail and tail != b"\n" else 0), False
 
 
+@backend.routed
 def worktree_files(path: pathlib.Path, base: str) -> tuple[ChangedFile, ...]:
     """Return the files the working tree changes against a tree, then its untracked files.
 
@@ -488,6 +497,7 @@ def worktree_files(path: pathlib.Path, base: str) -> tuple[ChangedFile, ...]:
     return tuple(rows)
 
 
+@backend.routed
 def worktree_entry(path: pathlib.Path, name: str, *, ignored: bool = False) -> str:
     """Return a working-tree file's Git state, or an empty string when Git lists no file.
 
@@ -537,6 +547,7 @@ def worktree_entry(path: pathlib.Path, name: str, *, ignored: bool = False) -> s
 _BINARY_DIFF_RE = re.compile(r"^Binary files .* differ$", re.MULTILINE)
 
 
+@backend.routed
 def file_patch(
     path: pathlib.Path,
     base: str,
@@ -571,6 +582,7 @@ def file_patch(
     return _patch(path, args, ok=(0,), max_bytes=max_bytes)
 
 
+@backend.routed
 def worktree_patch(
     path: pathlib.Path,
     base: str,
