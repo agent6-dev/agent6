@@ -1112,10 +1112,10 @@ _EXTRA_BODY = '[providers.p]\nbackend = "anthropic"\n\n[providers.p.extra_body]\
 @pytest.mark.parametrize(
     ("backend", "bad", "removed"),
     [
-        ("anthropic", "stream = false", "extra_body.stream = false"),
-        ("anthropic", "top_k = inf", "extra_body.top_k = inf"),
-        ("anthropic", "when = 2026-01-01", "extra_body.when = 2026-01-01"),
-        ("openai", "service_tier = 'flex'", 'extra_body.service_tier = "flex"'),
+        ("anthropic", "stream = false", "extra_body.stream"),
+        ("anthropic", "top_k = inf", "extra_body.top_k"),
+        ("anthropic", "when = 2026-01-01", "extra_body.when"),
+        ("openai", "service_tier = 'flex'", "extra_body.service_tier"),
     ],
 )
 def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
@@ -1127,10 +1127,23 @@ def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
     entry = f'[providers.p]\nbackend = "{backend}"\n\n[providers.p.extra_body]\n'
     gcfg.write_text(f"{entry}{bad}\ntemperature = 0.7\n", encoding="utf-8")
     assert _run(["config", "fix"]) == 0
-    assert f"Removed providers.p.{removed}" in capsys.readouterr().out
+    assert f'Removed providers.p.{removed} = "***"' in capsys.readouterr().out
     assert _global_toml(iso)["providers"] == {
         "p": {"backend": backend, "extra_body": {"temperature": 0.7}}
     }
+
+
+def test_fix_masks_a_removed_value_config_show_masks(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` printed a removed `extra_body` value that `config show` prints as `"***"`."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(f'{_EXTRA_BODY}stream = "s3cret"\n', encoding="utf-8")
+    assert _run(["config", "fix"]) == 0
+    out = capsys.readouterr().out
+    assert f'Removed providers.p.extra_body.stream = "***"  [global: {gcfg}]' in out
+    assert "s3cret" not in out
 
 
 @pytest.mark.parametrize(
@@ -1149,7 +1162,7 @@ def test_fix_prints_a_removed_date_or_time_as_its_toml_literal(
     gcfg.parent.mkdir(parents=True)
     gcfg.write_text(f"{table}bogus = {literal}\n", encoding="utf-8")
     assert _run(["config", "fix"]) == 0
-    shown = tomllib.loads(f"v = {literal}")["v"].isoformat()
+    shown = '"***"' if table == _EXTRA_BODY else tomllib.loads(f"v = {literal}")["v"].isoformat()
     assert f"Removed {leaf} = {shown}  [global: {gcfg}]" in capsys.readouterr().out
     assert "bogus" not in gcfg.read_text(encoding="utf-8")
 

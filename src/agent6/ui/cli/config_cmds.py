@@ -406,14 +406,8 @@ def _cmd_config_get(
             common.error(_config_key_error(key, eff))
             return 2
         value, source = found
-        parts = io.split_key(leaf)
-        if parts[0] == "presets":
-            parts = parts[2:]
-        schema = config_view.field_schema(type(eff.config), parts) or config_view.FieldSchema()
-        shown = config_view.format_value(
-            value, display_safe=schema.display_safe, mask_value=schema.mask_value
-        )
         held = layer_data.source_key(eff.config, leaf)
+        shown = config_view.format_leaf(leaf, value)
         print(f"{leaf} = {shown}  [{layer_data.source_text(leaf, held, source)}]")
     return 0
 
@@ -707,7 +701,7 @@ def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
         what = (
             f"[{entry.leaf}] (whole table)"
             if entry.is_table
-            else f"{entry.leaf} = {config_view.format_value(entry.value)}"
+            else f"{entry.leaf} = {config_view.format_leaf(entry.leaf, entry.value)}"
         )
         print(f"Removed {what}  [{entry.layer}: {entry.path}]")
     if diag.blocked:
@@ -717,7 +711,7 @@ def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
         return 2
     if stuck:
         names = "\n".join(
-            f"  {e.leaf} = {config_view.format_value(e.value)}  [{e.layer}: {e.path}]"
+            f"  {e.leaf} = {config_view.format_leaf(e.leaf, e.value)}  [{e.layer}: {e.path}]"
             for e in stuck
         )
         common.error(

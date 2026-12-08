@@ -448,6 +448,23 @@ def format_value(val: Any, *, display_safe: bool = False, mask_value: bool = Fal
     return io.format_toml_value(display_mapping(val, display_safe=display_safe), dates=True)
 
 
+def format_leaf(leaf: str, value: Any) -> str:
+    """Return a dotted leaf's value masked as its setting's display policy says.
+
+    Args:
+        leaf: The dotted leaf; a preset's leaf reads the setting it overrides.
+        value: The raw value.
+
+    Returns:
+        The value as `format_value` prints it.
+    """
+    parts = io.split_key(leaf)
+    if parts[0] == "presets":
+        parts = parts[2:]
+    schema = (field_schema(config_model.Config, parts) if parts else None) or FieldSchema()
+    return format_value(value, display_safe=schema.display_safe, mask_value=schema.mask_value)
+
+
 def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
     """Return mapping keys with masked values unless the model marks them display-safe.
 
