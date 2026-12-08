@@ -28,7 +28,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
-    { name = "ruff" },
     { name = "tach" },
     { name = "types-pyyaml" },
 ]
@@ -57,7 +56,6 @@ dev = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
-    { name = "ruff", specifier = ">=0.17.1,<1" },
     { name = "tach", specifier = ">=0.35.3" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261206" },
 ]

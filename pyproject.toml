@@ -14,7 +14,7 @@ dependencies = [
     "pydantic>=2.14.1,<3",
     "pyrefly>=1.5.2,<2",  # runtime: typechecks this tree and the scripts `machine create` generates
     "pyyaml>=6.0.4,<7",
-    "ruff>=0.17.1,<1",  # runtime, not dev: lints the scripts `machine create` generates
+    "ruff>=0.17.1,<1",  # runtime: lints this tree and the scripts `machine create` generates
     "textual==8.2.8",
     "tree-sitter-language-pack==1.25.2",
     "tree-sitter==0.26.1",
@@ -103,7 +103,6 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
     "pytest>=9.1.1",
-    "ruff>=0.17.1,<1",
     "tach>=0.35.3",
     "types-pyyaml>=6.0.12.20261206",
 ]
