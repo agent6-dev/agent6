@@ -183,7 +183,7 @@ class ToolCallDetailModal(screen.ModalScreen[None]):
     }
     #toolcall-box .tc-label { color: $accent; text-style: bold; margin-top: 1; }
     #toolcall-box TextArea {
-        height: auto; max-height: 24; border: round $primary; background: $surface;
+        height: auto; max-height: 24; border: none; background: $surface;
     }
     /* No caret: it would read as an editable field. */
     #toolcall-box TextArea .text-area--cursor { background: transparent; color: $foreground; }
@@ -247,7 +247,7 @@ class TextModal(screen.ModalScreen[None]):
         border: round $accent; padding: 1 2; background: $surface;
     }
     #text-box TextArea {
-        height: auto; max-height: 32; border: round $primary; background: $surface;
+        height: auto; max-height: 32; border: none; background: $surface;
     }
     /* No caret: it would read as an editable field. */
     #text-box TextArea .text-area--cursor { background: transparent; color: $foreground; }

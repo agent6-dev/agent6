@@ -2424,3 +2424,23 @@ def test_child_header_reads_the_parents_rationale(tmp_path: pathlib.Path) -> Non
             assert "covers the edge case" in top
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "modal",
+    [
+        modals.TextModal("Detail", "Text"),
+        modals.ToolCallDetailModal("read_file", True, "path", "ok"),
+    ],
+)
+def test_read_only_views_have_one_frame(modal: textual_screen.ModalScreen[None]) -> None:
+    """The dialog frame encloses the text without a frame around each read-only field."""
+
+    async def scenario() -> None:
+        app = _ModalHost(modal)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            rows = app.screen._compositor.render_strips()
+            assert sum(row.text.count("╭") for row in rows) == 1
+
+    asyncio.run(scenario())
