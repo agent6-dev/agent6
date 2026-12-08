@@ -50,7 +50,7 @@ def save(name: str, sign_in: mcp_sign_in.SignIn) -> None:
 
 def sign_in_interactively(
     name: str, srv: sandbox_config.MCPServerEntry, flow: str
-) -> mcp_sign_in.SignIn | None:
+) -> mcp_sign_in.SignIn | int:
     """Run the sign-in the server asks for and return it, unsaved.
 
     Args:
@@ -59,7 +59,7 @@ def sign_in_interactively(
         flow: `auto`, `browser` or `paste`.
 
     Returns:
-        The sign-in; None when the server asks for none.
+        The sign-in; else the HTTP status of the server's answer, which asked for none.
 
     Raises:
         RefusedError: The operator declined, or a step failed; nothing is stored.
@@ -76,7 +76,7 @@ def sign_in_interactively(
 
 def _sign_in(
     name: str, srv: sandbox_config.MCPServerEntry, flow: str, guard: oauth_guard.Guard
-) -> mcp_sign_in.SignIn | None:
+) -> mcp_sign_in.SignIn | int:
     """Discover, ask, register, authorize and exchange, in the MCP authorization page's order.
 
     Args:
@@ -86,15 +86,16 @@ def _sign_in(
         guard: The guard for this server's sign-in.
 
     Returns:
-        The sign-in; None when the server asks for none.
+        The sign-in; else the HTTP status of the server's answer, which asked for none.
 
     Raises:
         RefusedError: The operator declined, or no code came back.
     """
-    refused = _first_answer(name, srv.url, guard)
-    if refused is None:
-        return None
-    challenge = challenge_header.parse_challenge(refused.headers.get("www-authenticate", ""))
+    answer = _first_answer(name, srv.url, guard)
+    if answer.status_code != 401:
+        return answer.status_code
+    print(f"MCP server {name} at {srv.url} asks for a sign-in.")
+    challenge = challenge_header.parse_challenge(answer.headers.get("www-authenticate", ""))
     resource = oauth_discovery.find_resource(srv.url, challenge, guard)
     stored = stored_sign_in(name, srv)
     wanted = stored.scope_wanted if stored is not None else ""
@@ -160,8 +161,8 @@ def _sign_in(
     )
 
 
-def _first_answer(name: str, url: str, guard: oauth_guard.Guard) -> httpx2.Response | None:
-    """Send the server one `initialize` without a token and return its 401.
+def _first_answer(name: str, url: str, guard: oauth_guard.Guard) -> httpx2.Response:
+    """Send the server one `initialize` without a token and return its answer.
 
     Args:
         name: The server's name.
@@ -169,7 +170,7 @@ def _first_answer(name: str, url: str, guard: oauth_guard.Guard) -> httpx2.Respo
         guard: The guard, for its sender and `http_trust_env`.
 
     Returns:
-        The 401; None when the server asks for no sign-in. Either is said.
+        The answer; any status but 401 asks for no sign-in.
 
     Raises:
         RefusedError: The server could not be reached.
@@ -196,13 +197,6 @@ def _first_answer(name: str, url: str, guard: oauth_guard.Guard) -> httpx2.Respo
         )
     except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         raise RefusedError(shown(f"could not reach MCP server {name!r}: {exc}")) from exc
-    if answer.status_code != 401:
-        print(
-            f"MCP server {name} at {url} answered HTTP {answer.status_code} without asking for"
-            " a sign-in."
-        )
-        return None
-    print(f"MCP server {name} at {url} asks for a sign-in.")
     return answer
 
 

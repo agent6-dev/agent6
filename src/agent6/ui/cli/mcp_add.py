@@ -324,12 +324,14 @@ def _prove(
     sign_in = None
     if spec.http is not None and spec.http.credential is not None:
         try:
-            sign_in = mcp_sign_in_flow.sign_in_interactively(name, entry, "auto")
+            result = mcp_sign_in_flow.sign_in_interactively(name, entry, "auto")
         except mcp_sign_in_flow.RefusedError as exc:
             common.error(f"{exc}")
             print("       nothing was written to config.", file=sys.stderr)
             return 1, None
-        spec = spec if sign_in is None else connect_mcp.holding(spec, sign_in)
+        if not isinstance(result, int):
+            sign_in = result
+            spec = connect_mcp.holding(spec, sign_in)
     print(f"[agent6] {_describe(spec)} ...", file=sys.stderr)
     tools, skipped, failure = _probe(spec)
     if failure:

@@ -99,16 +99,18 @@ def test_add_with_a_hand_registered_client_writes_the_key_and_registers_nothing(
     assert "POST /register" not in fakes.paths("auth")
 
 
-def test_add_of_a_server_that_asks_for_no_sign_in_stores_none(
+def test_add_of_a_server_that_asks_for_no_sign_in_stores_none_and_says_nothing_of_one(
     fakes: env.Fakes,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """`mcp add` reports no sign-in state nobody asked about; `connect mcp.<name>` does."""
     fakes.status = 200
     code, out, _err = _add(fakes, capsys, monkeypatch, answers=[])
     assert code == 0
-    assert f"MCP server s at {fakes.url} answered HTTP 200 without asking for a sign-in." in out
+    assert out.startswith("\ns: 1 tool\n")
+    assert "sign-in" not in out
     assert _entry(tmp_path) == {"url": fakes.url, "oauth_client_id": ""}
     assert env.stored() is None
     assert fakes.count("auth") == 0

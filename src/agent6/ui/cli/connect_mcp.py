@@ -157,16 +157,17 @@ def connect(
         return 2
     cfg, srv = found
     try:
-        sign_in = mcp_sign_in_flow.sign_in_interactively(name, srv, flow)
-        if sign_in is not None:
-            mcp_sign_in_flow.save(name, sign_in)
+        result = mcp_sign_in_flow.sign_in_interactively(name, srv, flow)
+        if isinstance(result, int):
+            said = f"answered HTTP {result} without asking for a sign-in."
+            print(f"MCP server {name} at {srv.url} {said}")
+            print("Nothing is stored.")
+            return 0
+        mcp_sign_in_flow.save(name, result)
     except mcp_sign_in_flow.RefusedError as exc:
         common.error(str(exc))
         return 1
-    if sign_in is None:
-        print("Nothing is stored.")
-        return 0
-    print(signed_in_line(name, sign_in))
+    print(signed_in_line(name, result))
     return _list_tools(cfg, name, srv) if verify else 0
 
 
