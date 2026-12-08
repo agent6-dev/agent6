@@ -16,8 +16,7 @@ import pathlib
 import subprocess
 import sys
 import threading
-import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, cast, override
 
 import pytest
@@ -437,13 +436,21 @@ class _Resp:
 
 
 class _FakeProvider:
-    def __init__(self, texts: list[str]) -> None:
-        self._texts = list(texts)
+    def __init__(
+        self, replies: Sequence[str | Exception], *, after: threading.Event | None = None
+    ) -> None:
+        self._replies = list(replies)
+        self._after = after
         self.calls = 0
 
     def call(self, **_kw: Any) -> Any:
         self.calls += 1
-        return _Resp(self._texts.pop(0))
+        if self._after is not None:
+            assert self._after.wait(5), "the judging status did not animate"
+        reply = self._replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return _Resp(reply)
 
 
 def _stub_reviewers(
@@ -926,39 +933,23 @@ _VERDICT = '{"order": ["run-BBBB22", "run-AAAA11"], "summary": "b is cleaner"}'
 # The one spinner-frame owner every surface shares (imported at top).
 _SPINNER_GLYPHS = format.SPINNER_FRAMES
 
-# The run stream's heartbeat tick (`console_render._HEARTBEAT_TICK_S`).
-_HEARTBEAT_TICK_S = 0.5
-
 
 class _FakeTTYOut(io.StringIO):
-    """A tty-like stdout stand-in: isatty() True so the judging status animates."""
+    """The judge sees when the terminal has shown two frames."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.animated = threading.Event()
 
     @override
     def isatty(self) -> bool:
         return True
 
-
-class _SlowFakeProvider:
-    """A fake provider whose `.call()` sleeps first, and can raise instead of responding.
-
-    The sleep gives a real terminal's spinner time to tick; the raise exercises the
-    judge-failure cleanup path.
-    """
-
-    def __init__(
-        self, *, sleep_s: float, text: str = "", raise_exc: Exception | None = None
-    ) -> None:
-        self._sleep_s = sleep_s
-        self._text = text
-        self._raise = raise_exc
-        self.calls = 0
-
-    def call(self, **_kw: Any) -> Any:
-        self.calls += 1
-        time.sleep(self._sleep_s)
-        if self._raise is not None:
-            raise self._raise
-        return _Resp(self._text)
+    @override
+    def flush(self) -> None:
+        super().flush()
+        if self.getvalue().count("judging...") >= 2:
+            self.animated.set()
 
 
 def test_rank_plain_judging_line_on_non_tty(
@@ -979,7 +970,7 @@ def test_rank_animates_the_judging_status_on_a_tty(
     """A real terminal spins the run stream's glyphs and cadence, then clears the line."""
     fake = _FakeTTYOut()
     monkeypatch.setattr(sys, "stdout", fake)
-    provider = _SlowFakeProvider(sleep_s=_HEARTBEAT_TICK_S * 2.4, text=_VERDICT)
+    provider = _FakeProvider([_VERDICT], after=fake.animated)
     _stub_reviewers(monkeypatch, _stub_builder(provider))
 
     _rank(_reviewer_cfg(), _two_candidates(), tmp_path)
@@ -997,9 +988,7 @@ def test_rank_clears_the_judging_status_even_when_the_judge_call_fails(
 ) -> None:
     fake = _FakeTTYOut()
     monkeypatch.setattr(sys, "stdout", fake)
-    provider = _SlowFakeProvider(
-        sleep_s=_HEARTBEAT_TICK_S * 1.2, raise_exc=provider_types.ProviderError("down")
-    )
+    provider = _FakeProvider([provider_types.ProviderError("down")], after=fake.animated)
     _stub_reviewers(monkeypatch, _stub_builder(provider))
 
     outcome = _rank(_reviewer_cfg(), _two_candidates(), tmp_path)
@@ -1057,10 +1046,7 @@ def _reviewer_judges(
         resolved = cfg.models.resolve(role)
         assert resolved is not None
         reviewers.append(f"{role}={resolved.model}")
-        reply = replies[resolved.model]
-        if isinstance(reply, Exception):
-            return cast(provider_calls.Provider, _SlowFakeProvider(sleep_s=0, raise_exc=reply))
-        return cast(provider_calls.Provider, _FakeProvider([reply]))
+        return cast(provider_calls.Provider, _FakeProvider([replies[resolved.model]]))
 
     _stub_reviewers(monkeypatch, build)
     return reviewers
