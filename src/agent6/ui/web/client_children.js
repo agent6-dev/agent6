@@ -21,7 +21,7 @@ function childRow(sid, card, readOnly) {
   const summary = row.appendChild(el('summary', 'chevron'));
   const headline = summary.appendChild(el('strong'));
   // The row's click toggles it, so each value it names copies from a button of its own.
-  const copies = summary.appendChild(el('span'));
+  const copies = summary.appendChild(el('span', 'child-copies'));
   const facts = summary.appendChild(el('span', 'child-facts muted sub'));
   const body = row.appendChild(el('div', 'child-body'));
   const link = el('a', null, sid);

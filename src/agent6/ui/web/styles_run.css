@@ -45,6 +45,8 @@
 .child-row > summary > strong { margin-inline-start: 0.25rem; }
 .child-row { margin-top: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
 .child-facts { display: block; white-space: pre-line; }
+/* The copy buttons sit in the summary's top corner, clear of the text a click on the row toggles. */
+.child-copies { float: inline-end; }
 .child-body { display: grid; gap: 0.5rem; padding-block: 0.5rem; }
 .child-body > * { min-width: 0; }
 .child-prompt { font: inherit; }

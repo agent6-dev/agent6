@@ -598,6 +598,7 @@ button.active, button[aria-pressed=true] {
 button:where(.copy-text) {
   all: unset; cursor: copy; user-select: text; overflow-wrap: inherit; white-space: inherit;
 }
+button:where(.copy-text)[hidden] { display: none; }
 button.copy-text:hover { background: none; border-color: transparent; text-decoration: underline dotted; }
 button.copy-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.copy-button {
