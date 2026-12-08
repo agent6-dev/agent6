@@ -160,7 +160,8 @@ A session is one conversation in one directory.
 - under v1 a busy session refuses a prompt rather than queueing it; under v2 the prompt [steers the run](#a-prompt-during-a-run)
 - one connection runs one prompt at a time across its sessions, and a prompt on another session queues and says for which session it waits
 - `session/list` (`cwd` optional, absolute) names the repository's resumable runs, newest first: agent6's run id as `sessionId`, the task as `title`, the last activity as `updatedAt`; one page, no cursor.
-  A run `agent6 resume` would refuse (a child, a run whose worktree is gone, a run with no checkpoint) is left out.
+  A run with no resumable state (a child, a run whose worktree is gone, a run with no checkpoint) is left out.
+  A run with a live worker can be listed, but `session/resume` cannot open it yet.
   Without `cwd` it covers every repository the connection has a session open in.
 - `session/resume` opens a conversation on a recorded run by that id, so an editor reopens its thread after a restart.
   `session/resume` refuses a plan, an ask, a run whose worker is alive, or a run `agent6 resume` would refuse.
@@ -225,7 +226,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - a prompt whose key names a message the conversation holds answers that `messageId` and adds nothing, after a restart too
 - a retry that arrives before the first request is answered shares its answer
 - a prompt that answered an error left no message, so its key can be sent again
-- the key of a command agent6 answered itself is known until the connection ends
+- the key of a command agent6 answered itself is known only while the session stays open on that connection
 
 ### Updates
 
