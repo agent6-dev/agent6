@@ -13,6 +13,7 @@ A sign-in dials directly and uses no proxy from the environment, also for a serv
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import time
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -174,7 +175,7 @@ class Guard:
         """Send one request to a remote-named address, at the address checked.
 
         The host resolves once, every address it resolves to must be public, and the request
-        dials the first. Under the loopback exception, this machine is dialled by name.
+        dials the first. Under the loopback exception, every address must be this machine's.
 
         Args:
             method: The HTTP method.
@@ -197,10 +198,11 @@ class Guard:
             parsed = httpx2.URL(url)
         except httpx2.InvalidURL as exc:
             raise provider_types.ProviderError(f"address {url!r} cannot be sent: {exc}") from exc
-        address = None
-        if not self._excepted(parse.urlsplit(url)):
-            host = parsed.raw_host.decode("ascii")
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        host = parsed.raw_host.decode("ascii")
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if self._excepted(parse.urlsplit(url)):
+            address = self._loopback_address(url, host, port)
+        else:
             try:
                 address = net_safety.resolve_public(host, port, self.resolve)[0]
             except net_safety.AddressRefusedError as exc:
@@ -213,6 +215,25 @@ class Guard:
         return self.sender(
             method, parsed, address=address, headers=headers, content=content, timeout_s=timeout_s
         )
+
+    def _loopback_address(self, url: str, host: str, port: int) -> str:
+        """Return the first address this machine's host resolves to, once every one is loopback.
+
+        Raises:
+            ProviderError: The host does not resolve, or resolves off this machine.
+        """
+        try:
+            answers = self.resolve(host, port)
+        except (OSError, UnicodeError) as exc:
+            raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
+        for answer in answers:
+            if not ipaddress.ip_address(answer).is_loopback:
+                raise provider_types.ProviderError(
+                    f"refused {url}: {host} resolves to {answer}, which is not this machine"
+                )
+        if not answers:
+            raise provider_types.ProviderError(f"refused {url}: {host} resolves to nothing")
+        return answers[0]
 
     def post_form(
         self,

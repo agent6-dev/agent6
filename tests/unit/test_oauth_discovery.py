@@ -12,6 +12,7 @@ import base64
 import dataclasses
 import gzip
 import json
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -51,13 +52,18 @@ class _Fake:
 
     @property
     def base(self) -> str:
-        return f"http://127.0.0.1:{self.httpd.server_port}"
+        host = str(self.httpd.server_address[0])
+        return f"http://{f'[{host}]' if ':' in host else host}:{self.httpd.server_port}"
 
     def paths(self) -> list[str]:
         return [seen.path for seen in self.seen]
 
 
-def _start() -> _Fake:
+class _ServerV6(server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def _start(host: str = "127.0.0.1") -> _Fake:
     routes: dict[tuple[str, str], Any] = {}
     seen: list[_Seen] = []
 
@@ -93,9 +99,19 @@ def _start() -> _Fake:
         def log_message(self, format: str, *args: Any) -> None:
             return  # a test server must not print to stderr
 
-    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    kind = _ServerV6 if ":" in host else server.ThreadingHTTPServer
+    httpd = kind((host, 0), _Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return _Fake(httpd, routes, seen)
+
+
+def _has_ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
 
 
 @pytest.fixture
@@ -578,6 +594,14 @@ def test_a_sign_in_service_is_dialled_at_the_address_checked() -> None:
     assert recorder.sent == [("GET", "https://auth.example.com:8443/x", _PUBLIC)]
 
 
+def test_a_name_with_a_public_ipv6_address_is_dialled_there() -> None:
+    """`send` gets the IPv6 address to dial; the URL keeps the host for `Host` and TLS."""
+    recorder = _Recorder(_OK)
+    guard = oauth_guard.Guard(resolve=_resolver("2606:2800:220:1::1"), sender=recorder)
+    guard.request("GET", "https://auth.example.com:8443/x")
+    assert recorder.sent == [("GET", "https://auth.example.com:8443/x", "2606:2800:220:1::1")]
+
+
 def test_a_name_that_does_not_resolve_is_unreachable_not_private() -> None:
     def fails(host: str, port: int) -> list[str]:
         raise OSError("Name or service not known")
@@ -621,8 +645,31 @@ def test_under_the_loopback_exception_another_host_is_still_checked() -> None:
     guard = oauth_guard.Guard(loopback=True, resolve=_resolver("10.0.0.5"), sender=recorder)
     with pytest.raises(provider_types.ProviderError, match=r"10\.0\.0\.5"):
         guard.request("GET", "https://auth.example.com/x")
+    assert recorder.sent == []
+
+
+@pytest.mark.parametrize("answer", ["127.0.0.1", "::1"])
+def test_under_the_loopback_exception_this_machine_is_dialled_at_a_checked_address(
+    answer: str,
+) -> None:
+    """`localhost` resolves once, and the request goes to the loopback address it gave."""
+    recorder = _Recorder(_OK)
+    guard = oauth_guard.Guard(loopback=True, resolve=_resolver(answer), sender=recorder)
     guard.request("GET", "http://localhost:9000/x")
-    assert recorder.sent == [("GET", "http://localhost:9000/x", None)]
+    assert recorder.sent == [("GET", "http://localhost:9000/x", answer)]
+
+
+def test_under_the_loopback_exception_a_localhost_elsewhere_is_refused() -> None:
+    """A `localhost` that resolves off this machine is refused, naming where it resolved."""
+    recorder = _Recorder(_OK)
+    guard = oauth_guard.Guard(
+        loopback=True, resolve=_resolver("127.0.0.1", "10.0.0.5"), sender=recorder
+    )
+    with pytest.raises(
+        provider_types.ProviderError, match=r"localhost resolves to 10\.0\.0\.5, which is not"
+    ):
+        guard.request("GET", "http://localhost:9000/x")
+    assert recorder.sent == []
 
 
 def test_metadata_on_another_origin_is_never_dialled() -> None:
@@ -685,6 +732,23 @@ def test_send_dials_the_address_and_keeps_the_host() -> None:
     resp = oauth_guard.send("GET", url, address="127.0.0.1", headers={})
     assert resp.json() == {"ok": True}
     assert fake.seen[0].headers["host"] == f"sign-in.invalid:{fake.httpd.server_port}"
+    fake.httpd.shutdown()
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="this machine has no ::1")
+def test_send_dials_an_ipv6_address_and_keeps_the_host() -> None:
+    """An IPv6 address is dialled as one, directly and through the loopback exception."""
+    fake = _start("::1")
+    fake.routes[("GET", "/x")] = (200, {"ok": True}, {})
+    port = fake.httpd.server_port
+    url = httpx2.URL(f"http://sign-in.invalid:{port}/x")
+    assert oauth_guard.send("GET", url, address="::1", headers={}).json() == {"ok": True}
+    guard = oauth_guard.Guard(loopback=True, resolve=_resolver("::1"))
+    assert guard.request("GET", f"http://localhost:{port}/x").json() == {"ok": True}
+    assert [seen.headers["host"] for seen in fake.seen] == [
+        f"sign-in.invalid:{port}",
+        f"localhost:{port}",
+    ]
     fake.httpd.shutdown()
 
 
