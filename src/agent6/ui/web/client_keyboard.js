@@ -96,6 +96,7 @@ function openSwitcher() {
       const acts = el('div', 'row');
       // Enter opens the highlighted row, so its id copies from a button of its own.
       copyButton(acts, 'session id', r.session_id);
+      if (r.branch) copyButton(acts, 'branch name', r.branch);
       if (!r.branch || LIVE_WORDS.includes(r.status)) return acts.childElementCount ? acts : null;
       const review = el('button', 'mini', 'Review');
       review.onclick = () => { close(); toNewWork({ task: '/review ' + r.branch }); };

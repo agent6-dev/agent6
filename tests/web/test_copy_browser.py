@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.web import session_logs, test_review_evidence, test_web_browser
+from tests.web import (
+    session_logs,
+    test_children_browser,
+    test_review_evidence,
+    test_web_browser,
+)
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -22,6 +27,7 @@ pytestmark = pytest.mark.browser
 browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 evidence = test_review_evidence.evidence
+family = test_children_browser.family
 
 
 @pytest.fixture
@@ -97,7 +103,7 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
     ("route", "ready", "added"),
     [
         ("session/review-run", ".card-findings .finding", ["review-run"]),
-        ("git/commit/{head}", ".gd-sha", ["{head}"]),
+        ("git/commit/{head}", ".gd-sha", ["Copy ref name", "{head}"]),
         ("files/{head}/new.txt", ".src .sl", []),
     ],
 )
@@ -163,3 +169,78 @@ def test_finding_and_panel_ids_copy_and_resolve_still_opens_the_form(
     assert whole and clipboard(page) == whole
     card.get_by_role("button", name="Resolve", exact=True).click()
     expect(card.get_by_label("Disposition")).to_be_visible()
+
+
+def test_a_graph_rows_ref_copies_its_full_name_and_the_row_still_opens_the_commit(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """The graph row keeps its click; the button beside it and the commit's badge copy the ref."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/git")
+    entry = page.locator(".gc-entry").filter(has=page.locator(f'[data-sha="{revs["head"]}"]'))
+    name = entry.locator(".gc-subj .gref").first.text_content() or ""
+    entry.get_by_role("button", name="Copy ref name", exact=True).click()
+    full = clipboard(page)
+    assert name and full.startswith("refs/") and full.endswith("/" + name), (name, full)
+    expect(page).to_have_url(f"http://127.0.0.1:{port}/#/git")
+    entry.locator(".gc-row").click()
+    expect(page.locator(".gd-sha")).to_have_text(revs["head"])
+    page.locator(".gd-subject .gref").get_by_role("button", name=name, exact=True).click()
+    assert clipboard(page) == full
+
+
+# Each list and the rows in it whose content runs past its width, with the copy buttons it holds.
+_WIDE_ROWS = """([list, row]) => {
+  const lists = [...document.querySelectorAll(list)].filter(l => l.checkVisibility());
+  return {
+    copies: lists.reduce((n, l) => n + l.querySelectorAll('.copy-button').length, 0),
+    wide: lists.flatMap(l => [l, ...l.querySelectorAll(row)])
+      .filter(e => e.scrollWidth > e.clientWidth)
+      .map(e => e.className + ' ' + e.scrollWidth + '>' + e.clientWidth),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_graph_and_session_rows_fit_their_lists_with_copy_buttons(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], width: int
+) -> None:
+    """At 1280 pixels the graph's copy buttons ran past the row's end and the list scrolled."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.set_viewport_size({"width": width, "height": 900})
+    pages = [("git", ".git-graph", ".gc-entry"), ("", ".list", ".item")]
+    if width > 780:  # a phone's commit panel covers the graph
+        pages.append((f"git/commit/{revs['head']}", ".git-graph", ".gc-entry"))
+    for route, rows, row in pages:
+        page.goto(f"http://127.0.0.1:{port}/#/{route}")
+        expect(page.locator(f"{rows} {row} .copy-button").first).to_be_visible()
+        fit = page.evaluate(_WIDE_ROWS, [rows, row])
+        assert fit["copies"] and not fit["wide"], (route, fit)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_children_rows_fit_their_card_with_copy_buttons(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    family: tuple[int, pathlib.Path],
+    width: int,
+) -> None:
+    """A children row's copy buttons stay inside the card at a desktop's and a phone's width."""
+    from playwright.sync_api import expect
+
+    port, _ = family
+    page, _ = open_page(port)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"http://127.0.0.1:{port}/#/session/{test_children_browser.PARENT}")
+    if width == 390:
+        page.get_by_role("button", name="Widgets").click()
+        page.get_by_role("button", name="Children", exact=True).click()
+    page.locator(".drawer .card-children > summary").click()
+    expect(page.locator(".child-row .copy-button").first).to_be_visible()
+    fit = page.evaluate(_WIDE_ROWS, [".card-children", ".child-row"])
+    assert fit["copies"] >= 4 and not fit["wide"], fit

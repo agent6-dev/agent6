@@ -72,7 +72,8 @@ function childRow(sid, card, readOnly) {
     const place = c.number > 0 ? `${kind} ${c.number}` : kind;
     const title = `${place} · ${c.status_label} · ${firstLine(c.task, 60) || sid}`;
     if (headline.textContent !== title) headline.textContent = title;
-    const values = [['session id', sid], ['merge commit hash', c.merge?.sha]].filter(([, value]) => value);
+    const values = [['session id', sid], ['merge commit hash', c.merge?.sha], ['ref name', c.end?.ref]]
+      .filter(([, value]) => value);
     if (JSON.stringify(values) !== copies.dataset.values) {
       copies.dataset.values = JSON.stringify(values);
       copies.replaceChildren();

@@ -123,7 +123,7 @@ def test_arrow_keys_move_between_graph_rows_and_tab_stops_at_one(
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
     rows = page.locator(".gc-row")
     rows.first.wait_for()
-    expect(page.locator(".git-graph [tabindex='0']")).to_have_count(1)
+    expect(page.locator(".git-graph .gc-row[tabindex='0']")).to_have_count(1)
     rows.first.focus()
     page.keyboard.press("ArrowDown")
     expect(rows.nth(1)).to_be_focused()
@@ -131,7 +131,7 @@ def test_arrow_keys_move_between_graph_rows_and_tab_stops_at_one(
     expect(rows.last).to_be_focused()
     page.keyboard.press("Home")
     expect(rows.first).to_be_focused()
-    expect(page.locator(".git-graph [tabindex='0']")).to_have_count(1)
+    expect(page.locator(".git-graph .gc-row[tabindex='0']")).to_have_count(1)
     # HEAD is the merge, where main, origin/main and v2 point.
     name = rows.first.get_attribute("aria-label") or ""
     assert name.startswith("main, origin/main, v2, merge feature, "), name

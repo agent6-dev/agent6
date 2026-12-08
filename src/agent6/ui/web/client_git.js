@@ -106,7 +106,11 @@ function shortLabel(c) { return c.short + ' ' + c.subject; }
 // Arrow keys move the focus between a list's rows (↑ ↓, Home, End, Page Up and Down), and Tab
 // stops at one row. `stop(row)` makes `row` that one; the focused row becomes it too.
 function rovingRows(list, selector) {
-  const stop = (row) => { for (const r of list.querySelectorAll(selector)) r.tabIndex = r === row ? 0 : -1; };
+  // A row's copy buttons sit beside its control, and are Tab stops only with it.
+  const stop = (row) => {
+    for (const r of list.querySelectorAll(selector)) r.tabIndex = r === row ? 0 : -1;
+    for (const b of list.querySelectorAll('.copy-button')) b.tabIndex = row && b.parentElement.contains(row) ? 0 : -1;
+  };
   list.addEventListener('focusin', (e) => { if (e.target.matches(selector)) stop(e.target); });
   list.addEventListener('keydown', (e) => {
     if (!e.target.matches(selector) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -484,6 +488,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // -- the graph -------------------------------------------------------------------
   // A commit's refs as its row and its panel badge them; a detached HEAD's commit reads HEAD.
   const commitRefs = (c) => orderedRefs((c.sha === head.sha && !head.branch ? [{ name: 'HEAD', kind: 'head', head: true }] : []).concat(c.refs));
+  // The full name of a ref a commit carries; none for a detached HEAD.
+  const fullRef = (r) => refs.find(ref => ref.name === r.name && ref.kind === r.kind)?.full;
   // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range,
   // and `opened` its commit as the panel read it.
   let commits = [], tips = null, hasMore = false, selected = null, anchor = null, opened = null, loadError = '';
@@ -594,7 +600,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(el('span', 'gc-when muted mono', c.when));
       actionable(row, (e) => e.shiftKey ? pickRange(c.sha, c) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
       markCompared(row, c.sha, counted);
-      graph.appendChild(row);
+      // The row is a button, so its copy buttons sit beside it in one entry.
+      const entry = graph.appendChild(el('div', 'gc-entry'));
+      entry.appendChild(row);
+      if (named.length && fullRef(named[0])) copyButton(entry, 'ref name', fullRef(named[0]));
     });
     if (loadError) graph.appendChild(el('div', 'empty err', 'error: ' + loadError)).setAttribute('role', 'alert');
     else if (!commits.length) graph.appendChild(el('div', 'empty', refs.length && !selectedRefs().length ? 'no refs selected' : 'no commits yet'));
@@ -841,7 +850,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     wait.remove();
     const pad = el('div', 'gd page-pad'); side.appendChild(pad);
     const title = el('div', 'gd-subject');
-    for (const r of commitRefs(c)) title.appendChild(refBadge(r));
+    for (const r of commitRefs(c)) {
+      const badge = title.appendChild(refBadge(r));
+      if (fullRef(r)) badge.replaceChildren(copyText('ref name', fullRef(r), r.name));
+    }
     title.appendChild(el('span', null, c.subject));
     pad.appendChild(title);
     const kv = el('div', 'kv gd-meta');

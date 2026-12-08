@@ -153,7 +153,9 @@ function paintSession(r, depth, regroup) {
     g.appendChild(subLine([pill(r.status_level, status), esc(r.mode), id, esc(r.when), esc(r.usage)]));
     // A missing worktree already has its path in the id cell.
     const where = r.worktree && !cell.includes(r.worktree);
-    if (where || r.branch) g.appendChild(subLine([where && el('span', null, 'worktree ' + r.worktree), r.branch && el('span', null, 'branch ' + r.branch)]));
+    const branch = r.branch && el('span', null, 'branch ' + r.branch);
+    if (branch) copyButton(branch, 'branch name', r.branch);
+    if (where || branch) g.appendChild(subLine([where && el('span', null, 'worktree ' + r.worktree), branch]));
     const live = LIVE_WORDS.includes(r.status);
     const title = g.querySelector('a.title');
     if (r.branch && !live) {
