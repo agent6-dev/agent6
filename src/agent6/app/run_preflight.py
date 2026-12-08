@@ -503,7 +503,7 @@ def claim_checkout(
         isolation: The isolation selected on the repository; None for a worktree run.
         held: The teardown record, which takes the worktree and the lock.
         frontend: The surface that confirms an unconfined autorun.
-        reporter: Receives the refusal and the worktree's note.
+        reporter: Receives the refusal, the worktree's note and the parking note.
 
     Returns:
         The start in its checkout, and the isolation its commands run under.
@@ -515,6 +515,14 @@ def claim_checkout(
         start = add_worktree(start, held, reporter=reporter)
         isolation = isolation_in_worktree(start, frontend=frontend, reporter=reporter)
     assert isolation is not None  # selected before the git preflight, or on the worktree
+    session_prepare.note_parking(
+        start.cfg,
+        isolation,
+        frontend,
+        tui_enabled=start.tui_enabled,
+        away=os.environ.get("AGENT6_DETACHED_AWAY", ""),
+        reporter=reporter,
+    )
     # One writer per session dir, taken before any shared state is touched.
     held.worker_lock_fd = session_prepare.take_single_writer(start.layout, reporter=reporter)
     if start.worktree:

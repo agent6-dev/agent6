@@ -62,6 +62,25 @@ def resolve_network(
     return "host" if config.sandbox.network == "host" else "session"
 
 
+def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
+    """Return why the model does not get `fetch`: commands have the network, or no host can pass.
+
+    Args:
+        config: The run's config.
+        isolation: The resolved isolation level.
+
+    Returns:
+        The reason, or None when the model gets `fetch`.
+    """
+    # `fetch` is redundant when a jailed command already has the network.
+    if resolve_network(config, isolation) == "host":
+        return "not available (a jailed command has the network)"
+    sandbox = config.sandbox
+    if not sandbox.hosts and sandbox.unlisted_hosts == "deny":
+        return 'not available (sandbox.hosts is empty and sandbox.unlisted_hosts is "deny")'
+    return None
+
+
 def effective_controls(
     config: config_model.Config, isolation: kinds.IsolationLevel
 ) -> tuple[kinds.EffectiveControl, ...]:

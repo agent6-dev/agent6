@@ -277,10 +277,9 @@ def headless_check(
     interactive: bool,
     mode: kinds.LoopMode,
     away: str,
-    parking_away: str | None = None,
     reporter: app_reporter.Reporter,
 ) -> bool:
-    """Refuse a session nobody could answer, and note one that will park instead.
+    """Refuse a session nobody could answer.
 
     Args:
         cfg: The run's config.
@@ -289,8 +288,7 @@ def headless_check(
         interactive: Whether an operator is at the terminal.
         mode: The session mode.
         away: The away answer the refusal reads: the env, or on a resume the recorded one.
-        parking_away: The away answer the parking note reads; None reads `away`.
-        reporter: Receives the refusal or the note.
+        reporter: Receives the refusal.
 
     Returns:
         Whether the TUI owns the terminal.
@@ -309,15 +307,37 @@ def headless_check(
     if refusal is not None:
         reporter.refuse(refusal)
         raise preflight.SessionRefusedError(2)
+    return tui_enabled
+
+
+def note_parking(
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    frontend: app_frontend.SessionFrontend,
+    *,
+    tui_enabled: bool,
+    away: str,
+    reporter: app_reporter.Reporter,
+) -> None:
+    """Note a session that will park at an approval nobody can answer.
+
+    Args:
+        cfg: The run's config.
+        isolation: The resolved isolation level, which decides whether the run has `fetch`.
+        frontend: The surface, which says whether it can ask.
+        tui_enabled: Whether the TUI owns the terminal.
+        away: The away answer: the env, or on a resume the recorded one.
+        reporter: Receives the note.
+    """
     parking = preflight.headless_parking_note(
         cfg,
+        isolation=isolation,
         tui_enabled=tui_enabled,
-        away=away if parking_away is None else parking_away,
+        away=away,
         can_ask=frontend.capabilities.can_ask,
     )
     if parking is not None:
         reporter.note(parking)
-    return tui_enabled
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

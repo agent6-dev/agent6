@@ -100,6 +100,7 @@ def test_both_lifecycles_share_the_preparation_steps() -> None:
         "hold_workspace_and_select_isolation",
         "take_single_writer",
         "headless_check",
+        "note_parking",
         "operator_channels",
         "workspace_notices",
         "undo_forker",

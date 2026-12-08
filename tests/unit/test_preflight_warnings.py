@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from agent6 import kinds
 from agent6.app import preflight as app_preflight
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
@@ -188,17 +189,23 @@ def test_the_preflight_notices_go_through_the_injected_reporter() -> None:
 _ASKING_MCP: dict[str, object] = {"enabled": True, "servers": {"docs": {"command": ["docs-mcp"]}}}
 
 
-def _note(sandbox: dict[str, object], mcp: dict[str, object] | None = None) -> str | None:
+def _note(
+    sandbox: dict[str, object],
+    mcp: dict[str, object] | None = None,
+    isolation: kinds.IsolationLevel = "full",
+) -> str | None:
     data: dict[str, object] = {"sandbox": {"run_commands": "allow", **sandbox}}
     if mcp is not None:
         data["mcp"] = mcp
     cfg = config_model.Config.model_validate(data)
-    return app_preflight.headless_parking_note(cfg, tui_enabled=False, away="", can_ask=False)
+    return app_preflight.headless_parking_note(
+        cfg, isolation=isolation, tui_enabled=False, away="", can_ask=False
+    )
 
 
 def test_the_parking_note_says_a_fetch_never_parks_under_unlisted_hosts_deny() -> None:
     """Under `sandbox.unlisted_hosts = "deny"` a fetch never asks, but the note said it parks."""
-    note = _note({"unlisted_hosts": "deny"}, _ASKING_MCP)
+    note = _note({"unlisted_hosts": "deny", "hosts": ["pypi.org"]}, _ASKING_MCP)
     assert note is not None
     assert "an MCP call parks the run" in note
     assert 'sandbox.unlisted_hosts = "deny" refuses a fetch outside sandbox.hosts' in note
@@ -226,6 +233,30 @@ def test_the_parking_note_names_no_mcp_call_when_no_server_asks(
     assert _note({"unlisted_hosts": "deny"}, mcp) is None, "nothing asks, so nothing parks"
 
 
+@pytest.mark.parametrize(
+    ("sandbox", "isolation"),
+    [
+        ({"network": "host"}, "full"),
+        ({}, "partial"),
+        ({}, "none"),
+        ({"hosts": [], "unlisted_hosts": "deny"}, "full"),
+    ],
+    ids=["host-network", "partial", "none", "no-host-passes"],
+)
+def test_the_parking_note_names_no_fetch_when_the_run_has_none(
+    sandbox: dict[str, object], isolation: kinds.IsolationLevel
+) -> None:
+    """A run without `fetch` (host networking, no full isolation) was told a fetch parks it."""
+    assert _note(sandbox, isolation=isolation) is None, "nothing asks, so nothing parks"
+    note = _note(sandbox, _ASKING_MCP, isolation=isolation)
+    assert note is not None and "fetch" not in note
+    assert note.endswith(
+        "an MCP call parks the run at its approval until `agent6 attach` answers it."
+        " AGENT6_DETACHED_AWAY=deny auto-denies."
+        " AGENT6_DETACHED_AWAY=approve grants the command and MCP scopes."
+    )
+
+
 def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> None:
     """A headless run with settled commands is told what still parks.
 
@@ -237,26 +268,36 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
     allowed = config_model.Config.model_validate(
         {"sandbox": {"run_commands": "allow"}, "mcp": _ASKING_MCP}
     )
-    note = app_preflight.headless_parking_note(allowed, tui_enabled=False, away="", can_ask=False)
+    note = app_preflight.headless_parking_note(
+        allowed, isolation="full", tui_enabled=False, away="", can_ask=False
+    )
     assert note is not None
     assert "an MCP call parks the run" in note and "AGENT6_DETACHED_AWAY=deny" in note
     assert "=approve grants the command and MCP scopes" in note
     assert "fetch approval still waits for an answer" in note
     assert 'sandbox.unlisted_hosts = "ask" parks a fetch outside sandbox.hosts' in note
     assert (
-        app_preflight.headless_parking_note(_ask_cfg(), tui_enabled=False, away="", can_ask=False)
+        app_preflight.headless_parking_note(
+            _ask_cfg(), isolation="full", tui_enabled=False, away="", can_ask=False
+        )
         is None
     )
     assert (
-        app_preflight.headless_parking_note(allowed, tui_enabled=False, away="deny", can_ask=False)
+        app_preflight.headless_parking_note(
+            allowed, isolation="full", tui_enabled=False, away="deny", can_ask=False
+        )
         is None
     )
     assert (
-        app_preflight.headless_parking_note(allowed, tui_enabled=False, away="", can_ask=True)
+        app_preflight.headless_parking_note(
+            allowed, isolation="full", tui_enabled=False, away="", can_ask=True
+        )
         is None
     )
     assert (
-        app_preflight.headless_parking_note(allowed, tui_enabled=True, away="", can_ask=False)
+        app_preflight.headless_parking_note(
+            allowed, isolation="full", tui_enabled=True, away="", can_ask=False
+        )
         is None
     )
 

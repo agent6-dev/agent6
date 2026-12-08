@@ -299,7 +299,14 @@ def resume_start(
         mode=target.mode,
         # The raw env first, so a typo refuses here as on run; else the recorded choice.
         away=os.environ.get("AGENT6_DETACHED_AWAY", "") or ipc.effective_away(layout.session_dir),
-        parking_away=ipc.effective_away(layout.session_dir),
+        reporter=reporter,
+    )
+    session_prepare.note_parking(
+        cfg,
+        isolation,
+        frontend,
+        tui_enabled=tui_enabled,
+        away=ipc.effective_away(layout.session_dir),
         reporter=reporter,
     )
     return ResumeStart(

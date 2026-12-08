@@ -394,20 +394,12 @@ class ToolDispatcher:
             return why
         if why := self._policy_refusal(name):
             return why
-        if name == schema.FetchInput.TOOL_NAME and (why := self._fetch_refusal()):
+        if name == schema.FetchInput.TOOL_NAME and (
+            why := target_policy.fetch_refusal(self._config, self.isolation)
+        ):
             return why
         if name in _SYMBOL_TOOL_ARMS.get(os.environ.get("AGENT6_SYMBOL_TOOLS", ""), frozenset()):
             return "not available (AGENT6_SYMBOL_TOOLS)"
-        return None
-
-    def _fetch_refusal(self) -> str | None:
-        """Return why `fetch` is withheld: commands have the network, or no host can pass."""
-        # `fetch` is redundant when a jailed command already has the network.
-        if target_policy.resolve_network(self._config, self.isolation) == "host":
-            return "not available (a jailed command has the network)"
-        sandbox = self._config.sandbox
-        if not sandbox.hosts and sandbox.unlisted_hosts == "deny":
-            return 'not available (sandbox.hosts is empty and sandbox.unlisted_hosts is "deny")'
         return None
 
     def available_tool_names(self) -> tuple[str, ...]:
