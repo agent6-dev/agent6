@@ -189,14 +189,13 @@ def _state_line(state: schema.StateSpec) -> str:
     return state.kind
 
 
-def capabilities(spec: schema.MachineSpec) -> list[str]:
-    """Return what a machine can do: its states, budget, commands, variables and sandbox keys.
+def _print_capabilities(spec: schema.MachineSpec) -> None:
+    """Print what a machine can do: its states, budget, commands, variables and sandbox keys.
+
+    Install and update print it for each machine they put in place.
 
     Args:
         spec: The machine.
-
-    Returns:
-        A header line, then one line per state and per thing it asks for or sets.
     """
     cap = spec.budget.max_usd
     spend = f" or {budget.format_usd(cap)} of spend" if cap is not None else "; no spend cap"
@@ -213,7 +212,8 @@ def capabilities(spec: schema.MachineSpec) -> list[str]:
             rows.extend(("", line) for line in _sandbox_sets(state.config))
     rows.extend(("[config]", line) for line in _sandbox_sets(spec.config))
     width = max(len(name) for name, _ in rows)
-    return [header, *(f"  {name:<{width}}  {text}" for name, text in rows)]
+    print(common.sgr(header, "1"))
+    print("\n".join(f"  {name:<{width}}  {text}" for name, text in rows))
 
 
 def _install(
@@ -299,9 +299,7 @@ def cmd_install(source: str, *, force: bool) -> int:
             specs = _install(files, url=source, kind="git", source_sha=sha, force=force)
         url = source
     for spec in sorted(specs, key=lambda s: s.machine):
-        lines = capabilities(spec)
-        print(common.sgr(lines[0], "1"))
-        print("\n".join(lines[1:]))
+        _print_capabilities(spec)
     names = ", ".join(sorted(s.machine for s in specs))
     print(f"Installed {common.sgr(names, '1')} from {installs.short_source(url)}")
     print(common.sgr("Run one in any repository with `agent6 machine run <name>`.", "2"))
@@ -346,6 +344,8 @@ def _declaring(files: list[pathlib.Path], name: str) -> pathlib.Path | None:
 def _update_one(folder: pathlib.Path) -> tuple[str, str]:
     """Install one machine again from its recorded origin when the origin changed it.
 
+    A replaced machine prints what it can do.
+
     Args:
         folder: The installed machine's folder.
 
@@ -367,12 +367,13 @@ def _update_one(folder: pathlib.Path) -> tuple[str, str]:
             return "skipped", "(gone from origin)"
         staging = _stage(source)
         try:
-            _checked(staging, source)
+            spec = _checked(staging, source)
             if bundle_digest(staging) == origin.sha256:
                 return "unchanged", ""
             _publish(staging, folder.name, url=origin.url, kind=origin.kind, source_sha=sha)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+    _print_capabilities(spec)
     return "updated", ""
 
 

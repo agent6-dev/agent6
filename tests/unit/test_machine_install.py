@@ -207,7 +207,11 @@ def test_a_forced_install_survives_a_copy_fault(
 def test_update_reads_updated_unchanged_and_skipped(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A script-only change reads `updated`; an edited copy is skipped until `--force`."""
+    """A script-only change reads `updated`; an edited copy is skipped until `--force`.
+
+    A replaced machine prints what it can do before its row, as install does; the rest print
+    none.
+    """
     src = tmp_path / "src"
     for name in ("aa", "bb", "cc"):
         _bundle(src / name, name)
@@ -221,6 +225,11 @@ def test_update_reads_updated_unchanged_and_skipped(
     assert "  bb  unchanged" in out
     assert "  cc  skipped  (edited since install; `agent6 machine install --force" in out
     assert "1 updated, 1 unchanged, 1 skipped" in out
+    lines = out.splitlines()
+    block = lines.index("aa: 2 states; stops after 5 transitions or $2.00 of spend")
+    assert "            asks for SAY_TOKEN" in lines[block:]
+    assert block < lines.index("  aa  updated")
+    assert not any(line.startswith(("bb: ", "cc: ")) for line in lines)
     assert (_home("aa") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("v2")\n'
     assert (_home("cc") / "scripts" / "say.py").read_text(encoding="utf-8") == 'print("mine")\n'
     assert machine_install.cmd_install(str(src / "cc"), force=True) == 0
