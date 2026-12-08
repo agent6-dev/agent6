@@ -502,7 +502,7 @@ def _stub_reviewers(
                         ),
                     )
                 except provider_types.ProviderError as exc:
-                    error = f"no result ({exc})"
+                    error = str(exc)
                 usd, partial = meter.estimate_usd()
                 ended: concurrent.futures.Future[child_records.ChildResult] = (
                     concurrent.futures.Future()
@@ -514,8 +514,9 @@ def _stub_reviewers(
                         ),
                         session_dir=session_dir,
                         branch="",
-                        ok=not error,
-                        error=error,
+                        end=child_records.ChildEnd("failed", error=error)
+                        if error
+                        else child_records.ChildEnd("finished"),
                         usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=partial, tokens=0),
                     )
                 )

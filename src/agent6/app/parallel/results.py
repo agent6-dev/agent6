@@ -138,7 +138,7 @@ def carry_back(
 
 
 def import_child(
-    res: child_records.ChildResult,
+    res: child_records.Launched,
     origin: pathlib.Path,
     lock: threading.Lock | None,
     cfg: config_model.Config,
@@ -148,7 +148,7 @@ def import_child(
     """Import a finished child's work in the origin; its record is there from its first event.
 
     Args:
-        res: The child's result.
+        res: The launched child.
         origin: The repository.
         lock: Serializes the import across a group, when one is shared.
         cfg: The origin's effective config.

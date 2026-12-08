@@ -12,7 +12,6 @@ import dataclasses
 from typing import TYPE_CHECKING
 
 from agent6 import child_records
-from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch
 
@@ -177,7 +176,7 @@ def execute(
         failed = dispatcher.failed_launch(
             record, exc, submitted={c.session_id for c in submitted}, reviewers=results
         )
-        outcomes = tuple(parallel_merge.merge_of(c) if c.merge else None for c in failed.children)
+        outcomes = tuple(c.returned if c.merge is not None else None for c in failed.children)
         return child_records.DispatchResult(
             failed.identity, True, outcomes, failed.message, base=failed.base
         )

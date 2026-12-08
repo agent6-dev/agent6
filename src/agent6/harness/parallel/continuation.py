@@ -45,8 +45,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     record, child = found
     if record.state != "complete":
         raise tool_errors.ToolError("the task's other attempts have not ended; nothing continued")
-    merge = child.merge
-    if merge is None:
+    if child.merge is None:
         raise tool_errors.ToolError(f"child {session_id} has no recorded result")
     if already_merged(dispatcher, record, child):
         raise tool_errors.ToolError(
@@ -70,6 +69,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     resumed = child_tasks.followup(dispatcher, record, child).model_copy(
         update={
             "continuation": continuation,
+            "end": None,
             "merge": None,
             "merge_request": None,
             "reported": False,
@@ -101,7 +101,10 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
         limits=child_records.ChildLimits(),
         allowance=dispatcher.budget.available() if dispatcher.budget is not None else None,
         continuation=child_records.ChildContinuation(
-            child.number, instruction, fresh=merge.status != "stopped", commits=merge.commits
+            child.number,
+            instruction,
+            fresh=not child.stopped_unmerged,
+            commits=child.end.commits if child.end is not None else 0,
         ),
     )
     started: list[child_records.StartedChild] = []
@@ -142,5 +145,6 @@ def already_merged(
         return False
     if merge.status == "merged":
         return True
-    tip = git_read.chain_tip(chain.root, merge.branch) if merge.branch else None
+    ref = child.end.ref if child.end is not None else ""
+    tip = git_read.chain_tip(chain.root, ref) if ref else None
     return bool(tip and tip != record.base and git_read.is_ancestor(chain.root, tip, chain.ref))

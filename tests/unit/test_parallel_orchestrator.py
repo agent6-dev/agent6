@@ -35,6 +35,7 @@ from agent6.app.parallel import results as parallel_results
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.context import memory
+from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, process
@@ -202,7 +203,9 @@ class _FakeSpawner:
         self.prior_link_was_symlink: dict[int, bool] = {}
         self.tasks: list[str] = []
 
-    def __call__(self, spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
+    def __call__(
+        self, spec: child_records.ChildSpec, task: str
+    ) -> child_records.Launched | child_records.ChildResult:
         self.tasks.append(task)
         branch = f"agent6/{spec.session_id}"
         if spec.number > 1:  # observe the previous child's live symlink
@@ -211,7 +214,7 @@ class _FakeSpawner:
             self.prior_link_was_symlink[spec.number] = prior.is_symlink()
         if spec.number in self.fail:
             return child_records.ChildResult(
-                spec=spec, session_dir=spec.worktree, branch=branch, ok=False, error="boom"
+                spec, spec.worktree, branch, child_records.ChildEnd("never_started", error="boom")
             )
         child_repo.clone_worktree(self.origin, spec.worktree)
         if spec.number in self.branch_at_base:
@@ -238,9 +241,7 @@ class _FakeSpawner:
         )
         if spec.number in self.pid_children:
             (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
-        return child_records.ChildResult(
-            spec=spec, session_dir=session_dir, branch=branch, ok=True, error=""
-        )
+        return child_records.Launched(spec=spec, session_dir=session_dir, branch=branch)
 
 
 @pytest.fixture
@@ -458,7 +459,10 @@ def test_parent_dispatch_wait_honors_a_stop_request(
         assert isinstance(stopped, bool)
         observed.append(stopped)
         return child_records.ChildResult(
-            spec, spec.worktree, f"agent6/{spec.session_id}", False, "stopped"
+            spec,
+            spec.worktree,
+            f"agent6/{spec.session_id}",
+            child_records.ChildEnd("failed", stopped_by="parent"),
         )
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
@@ -502,7 +506,7 @@ def test_a_watch_that_raises_fails_its_own_child_and_close_ends_the_rest(
             # the dispatcher propagates the other child's failure.
             seen["child1_released_by_stop"] = hard_stop.wait(timeout=8.0)
             return child_records.ChildResult(
-                spec=spec, session_dir=tmp_path / "l1", branch="b1", ok=True, error=""
+                spec, tmp_path / "l1", "b1", child_records.ChildEnd("finished")
             )
         raise RuntimeError("child thread blew up")
 
@@ -528,7 +532,7 @@ def test_a_watch_that_raises_fails_its_own_child_and_close_ends_the_rest(
     assert time.monotonic() - start < 4.0  # not after child 1's own sweet time
     assert not one.result.done()
     dispatch.close()
-    assert one.result.result(timeout=4.0).ok
+    assert one.result.result(timeout=4.0).end.has_result
     assert seen.get("child1_released_by_stop") is True  # the teardown released it
 
 
@@ -709,7 +713,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
     ) -> child_records.ChildResult:
         captured.append(kw)
         return child_records.ChildResult(
-            spec=spec, session_dir=spec.worktree, branch="agent6/x", ok=False, error="stub"
+            spec, spec.worktree, "agent6/x", child_records.ChildEnd("never_started", error="stub")
         )
 
     monkeypatch.setattr(app_children, "bridge_spawner", fake_bridge)
@@ -856,7 +860,7 @@ def test_child_setup_output_survives_import_and_a_failed_one_reaches_the_operato
         runtime=dataclasses.replace(runtime, spawn=spawn),
         group="setup-fan",
     )
-    assert [res.ok for res in results] == [exit_code == 0] * 2
+    assert [res.end.has_result for res in results] == [exit_code == 0] * 2
     assert bool(calls) is (exit_code == 0)
     for child in children:
         imported = state / "sessions" / "runs" / child.session_id
@@ -916,7 +920,7 @@ def test_a_children_memory_files_are_carried_into_the_origin_at_import(
         group="fan",
         spawner=spawner,
     )
-    assert result.ok
+    assert result.end.has_result
     assert "The flaky test is test_clock." in memory.show(origin_state, "child-fact")
     assert "child-fact" in memory.index_text(origin_state)
     assert (
@@ -1016,7 +1020,7 @@ def test_imported_children_remove_their_emptied_worktree_levels(
         "t", children, cfg=cfg, origin=origin, runtime=runtime, group="fan", spawner=spawner
     )
 
-    assert all(res.ok for res in results)
+    assert all(res.end.has_result for res in results)
     assert not (per_repo / "fan").exists()
     assert not per_repo.exists()
     assert per_repo.parent.is_dir()
@@ -1092,8 +1096,8 @@ def test_a_child_with_no_commit_does_not_claim_a_branch_was_imported(
     (result,) = _run_children(
         "task", [spec], cfg=cfg, origin=origin, runtime=runtime, group="no-commit", spawner=spawner
     )
-    assert not result.ok
-    shown = result.error
+    assert not result.end.has_result
+    shown = parallel_merge.end_notice(result)
     assert not git_read.branch_exists(origin, f"agent6/{spec.session_id}")
     assert (state / "sessions" / "runs" / spec.session_id / "logs.jsonl").exists()
     assert "no result (failed · setup command failed)" in shown
@@ -1190,7 +1194,7 @@ def test_await_waits_for_worker_pid_to_clear(
         "t", children, cfg=cfg, origin=origin, runtime=runtime, group="fan", spawner=spawner
     )
 
-    assert result.ok
+    assert result.end.has_result
     assert polls["n"] >= 2  # the gate really held through the live-pid poll
     assert git_read.branch_exists(origin, "agent6/fan-l1")
     imported = origin_state / "sessions" / "runs" / "fan-l1"
@@ -1221,7 +1225,7 @@ def test_cleanup_preserves_unimported_child(
         "t", children, cfg=cfg, origin=origin, runtime=runtime, group="fan", spawner=spawner
     )
 
-    assert [res.ok for res in results] == [False, True]  # child 2 still imported
+    assert [res.end.has_result for res in results] == [False, True]  # child 2 still imported
     # Child 1 kept: its clone with its branch, and its record.
     assert children[0].worktree.is_dir()
     assert git_read.branch_exists(children[0].worktree, "agent6/fan-l1")
@@ -1232,7 +1236,7 @@ def test_cleanup_preserves_unimported_child(
     # A clone's jail home goes with the clone and stays with a kept one.
     assert homes[0].is_dir() and not homes[1].exists()
     # The refusal names the kept clone so the operator can act on it.
-    assert str(children[0].worktree) in results[0].error
+    assert str(children[0].worktree) in results[0].end.error
 
 
 # ---------------------------------------------------------------------------
@@ -1288,7 +1292,7 @@ def test_run_child_to_completion_imports_and_stamps(
         poll_interval_s=0.01,
     )
 
-    assert res.ok
+    assert res.end.has_result
     assert seen["record_during_life"] is True  # a hub could see + answer the child
     assert git_read.branch_exists(origin, "agent6/co-p1-l1")
     # The child's memory came back before its state dir went (the parent
@@ -1307,8 +1311,8 @@ def test_run_child_to_completion_records_what_the_import_retained(
 ) -> None:
     """The result names the imported ref, its tip and whether it holds commits past the base.
 
-    A child that committed nothing (no branch, or a branch still at the base) is a success with
-    `has_commits` False, so the parent records `no_changes` and merges nothing.
+    A child that committed nothing (no branch, or a branch still at the base) finishes with
+    no commit, so the parent records `no_changes` and merges nothing.
     """
     origin_state = paths.state_dir(origin)
     base = git_read.status(origin).head_sha
@@ -1335,18 +1339,18 @@ def test_run_child_to_completion_records_what_the_import_retained(
         spawner=spawner,
         poll_interval_s=0.01,
     )
-    assert res.ok
+    assert res.end.has_result
     branch = "agent6/co-p1-l1"
     if shape == "committed":
         tip = git_read.branch_tip_sha(origin, branch)
         assert tip and tip != base
-        assert (res.imported_ref, res.imported_tip, res.has_commits) == (branch, tip, True)
+        assert (res.end.ref, res.imported_tip, res.end.commits) == (branch, tip, 1)
     elif shape == "record_only":
         assert not git_read.branch_exists(origin, branch)
-        assert (res.imported_ref, res.imported_tip, res.has_commits) == ("", "", False)
+        assert (res.end.ref, res.imported_tip, res.end.commits) == ("", "", 0)
     else:
         assert git_read.branch_tip_sha(origin, branch) == base
-        assert (res.imported_ref, res.imported_tip, res.has_commits) == (branch, base, False)
+        assert (res.end.ref, res.imported_tip, res.end.commits) == (branch, base, 0)
 
 
 def test_run_child_to_completion_failed_spawn_imports_nothing(
@@ -1375,7 +1379,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
         spawner=spawner,
     )
 
-    assert not res.ok and res.error == "boom"
+    assert (res.end.state, res.end.error) == ("never_started", "boom")
     assert not git_read.branch_exists(origin, "agent6/co-p1-l1")
 
 
@@ -1414,11 +1418,11 @@ def test_a_failed_child_never_merges_into_the_parent(
         poll_interval_s=0.01,
     )
 
-    assert res.ok is False
-    assert "failed" in res.error and "provider error" in res.error
+    assert res.end.state == "failed"
+    assert "failed" in res.end.error and "provider error" in res.end.error
     # The work is not lost: the branch was imported before the verdict.
-    assert "agent6/co-pf-l1 holds 1 commit" in res.error
-    assert (res.commits, res.has_commits) == (1, True)
+    assert "agent6/co-pf-l1 holds 1 commit" in parallel_merge.end_notice(res)
+    assert (res.end.ref, res.end.commits) == ("agent6/co-pf-l1", 1)
     assert git_read.branch_exists(origin, "agent6/co-pf-l1")
 
 
@@ -1455,8 +1459,9 @@ def test_a_crashed_child_never_merges_into_the_parent(
         poll_interval_s=0.01,
     )
 
-    assert res.ok is False
-    assert "stale" in res.error and "agent6/co-ps-l1" in res.error
+    assert res.end.state == "failed"
+    shown = parallel_merge.end_notice(res)
+    assert "stale" in shown and "agent6/co-ps-l1" in shown
     assert git_read.branch_exists(origin, "agent6/co-ps-l1")
 
 
@@ -1476,7 +1481,7 @@ def test_build_child_spawner_over_cap_refused(
     ) -> child_records.ChildResult:
         called.append(spec.session_id)
         return child_records.ChildResult(
-            spec=spec, session_dir=spec.worktree, branch="b", ok=True, error=""
+            spec, spec.worktree, "b", child_records.ChildEnd("finished")
         )
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
@@ -1550,7 +1555,7 @@ def test_run_child_to_completion_imports_under_the_group_lock(
         import_lock=lock,
         poll_interval_s=0.01,
     )
-    assert res.ok, res.error
+    assert res.end.has_result, res.end.error
     assert held == [True]
 
 
@@ -1587,7 +1592,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         spawner=spawner,
         poll_interval_s=0.01,
     )
-    assert res.ok
+    assert res.end.has_result
     assert not spec.worktree.exists()  # the clone is gone
     assert not (per_repo / "co" / "grp").exists()  # the emptied group dir is rmdir'd
     assert not (per_repo / "co").exists()  # the parent's dir above it
@@ -1617,7 +1622,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         spawner=spawner2,
         poll_interval_s=0.01,
     )
-    assert not res2.ok
+    assert not res2.end.has_result
     assert spec2.worktree.exists()  # unimported child retains its workspace
     assert (origin_state / "sessions" / "runs" / "co-p8-l1").is_dir()  # and its record
 
@@ -1644,11 +1649,7 @@ def test_build_child_spawner_builds_specs_and_preserves_order(
     ) -> child_records.ChildResult:
         seen.append((spec.number, spec.session_id, task, str(kw["group"]), str(spec.worktree)))
         return child_records.ChildResult(
-            spec=spec,
-            session_dir=spec.worktree,
-            branch=f"agent6/{spec.session_id}",
-            ok=True,
-            error="",
+            spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("finished")
         )
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
@@ -1710,11 +1711,7 @@ def test_build_child_spawner_keeps_child_order_when_children_finish_out_of_order
         if spec.number == 2:
             child_two_done.set()
         return child_records.ChildResult(
-            spec=spec,
-            session_dir=spec.worktree,
-            branch=f"agent6/{spec.session_id}",
-            ok=True,
-            error="",
+            spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("finished")
         )
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
@@ -1748,7 +1745,7 @@ def test_build_child_spawner_forwards_auto_approve(
     ) -> child_records.ChildResult:
         seen.append(kw["auto_approve"])
         return child_records.ChildResult(
-            spec=spec, session_dir=spec.worktree, branch="agent6/x", ok=True, error=""
+            spec, spec.worktree, "agent6/x", child_records.ChildEnd("finished")
         )
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
@@ -1839,9 +1836,7 @@ def test_await_child_returns_when_should_stop_fires(
         worktree=tmp_path / "w",
         settings=None,
     )
-    res = child_records.ChildResult(
-        spec=spec, session_dir=session_dir, branch="agent6/x", ok=True, error=""
-    )
+    res = child_records.Launched(spec=spec, session_dir=session_dir, branch="agent6/x")
     calls = {"n": 0}
 
     def stop_after_two() -> bool:
@@ -1873,10 +1868,8 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         settings=None,
     )
 
-    def fake_spawner(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
-        return child_records.ChildResult(
-            spec=spec, session_dir=child_dir, branch="agent6/x", ok=True, error=""
-        )
+    def fake_spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
+        return child_records.Launched(spec=spec, session_dir=child_dir, branch="agent6/x")
 
     hard_stop = threading.Event()
     hard_stop.set()
@@ -1895,8 +1888,8 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         should_stop=hard_stop.is_set,
         hard_stop=hard_stop,
     )
-    assert res.ok is False
-    assert "interrupted" in res.error
+    assert res.end.state == "failed"
+    assert "interrupted" in res.end.error
     assert ipc.stop_request_is_now(child_dir) is True  # the child was asked to stop at once
     assert child_dir.is_dir()  # nothing was moved/imported
 
@@ -1988,7 +1981,7 @@ def test_an_unattended_group_does_not_park_its_children_on_a_question(
             group_id="fan", parent="co",
             runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         )  # fmt: skip
-        assert result.ok, result.error
+        assert isinstance(result, child_records.Launched), result
         assert _launch_of(captured[-1]).away == away
 
 
@@ -2156,7 +2149,7 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
         parent="notes",
         runtime=dataclasses.replace(runtime, spawn=child),
     )
-    assert result.ok, result.error
+    assert isinstance(result, child_records.Launched), result
     completed = app_children.finish_import(
         result,
         parallel_results.import_child(result, origin, None, cfg),
@@ -2165,7 +2158,7 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
         group="notes",
         reporter=reporter.STDIO_REPORTER,
     )
-    assert completed.ok, completed.error
+    assert completed.end.has_result, completed.end.error
     assert note in "".join(capsys.readouterr())
     imported = paths.state_dir(origin) / "sessions" / "runs" / spec.session_id
     record = sessions_manifest.read_manifest(imported)
@@ -2253,7 +2246,9 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
 
     failed_runtime = dataclasses.replace(runtime, spawn=fail_spawn)
 
-    def spawn_child(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
+    def spawn_child(
+        spec: child_records.ChildSpec, task: str
+    ) -> child_records.Launched | child_records.ChildResult:
         return app_children.bridge_spawner(
             spec,
             task,
@@ -2276,7 +2271,8 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
         group="failed11",
         spawner=spawn_child,
     )
-    assert not result.ok and "child refused before creating a session" in result.error
+    assert result.end.state == "never_started"
+    assert "child refused before creating a session" in result.end.error
     capsys.readouterr()
     child = children[0].worktree
     assert child.is_dir()
@@ -2450,13 +2446,13 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         group="p1",
         parent="co",
         runtime=runtime,
-        spawner=lambda spec, task: child_records.ChildResult(spec, child_dir, "agent6/x", True, ""),
+        spawner=lambda spec, task: child_records.Launched(spec, child_dir, "agent6/x"),
         poll_interval_s=0.01,
         should_stop=lambda: True,
         stop_is_now=lambda: bool(asked),  # the second stop arrives after the first was written
     )
     assert asked == [False, True]
-    assert res.ok is False and "interrupted" in res.error
+    assert res.end.state == "failed" and "interrupted" in res.end.error
     assert ipc.stop_request_is_now(child_dir)
 
 
@@ -2653,9 +2649,8 @@ def test_the_spawner_returns_while_its_children_run_and_stops_one_by_its_handle(
         deadline = time.monotonic() + 8.0
         while not should_stop() and time.monotonic() < deadline:
             time.sleep(0.01)
-        return child_records.ChildResult(
-            spec, spec.worktree, f"agent6/{spec.session_id}", bool(should_stop()), ""
-        )
+        end = child_records.ChildEnd("stopped" if should_stop() else "failed")
+        return child_records.ChildResult(spec, spec.worktree, f"agent6/{spec.session_id}", end)
 
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
     dispatch = app_children.build_child_spawner(
@@ -2676,10 +2671,11 @@ def test_the_spawner_returns_while_its_children_run_and_stops_one_by_its_handle(
     assert (one.session_id, two.session_id) == ("parent-p1-l1", "parent-p1-l2")
     assert not one.result.done() and not two.result.done()
     two.stop()
-    assert two.result.result(timeout=4.0).ok
+    assert two.result.result(timeout=4.0).end.has_result
     assert not one.result.done()
     dispatch.close()
-    assert one.result.result(timeout=4.0).ok and not one.result.result().stopped_by
+    ended = one.result.result(timeout=4.0).end
+    assert ended.has_result and not ended.stopped_by
 
 
 def test_parent_sink_observes_confirmed_starts_and_individual_ends(
@@ -2699,7 +2695,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
 
     def spawn(
         spec: child_records.ChildSpec, task: str, **_kwargs: object
-    ) -> child_records.ChildResult:
+    ) -> child_records.Launched | child_records.ChildResult:
         res = fake(spec, task)
         if spec.number == 3:
             with (res.session_dir / "logs.jsonl").open("a", encoding="utf-8") as log:
@@ -2747,8 +2743,7 @@ def test_a_parent_stop_keeps_the_clone_before_the_result_returns(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert result.ok
-    assert result.stopped_by == "stopped by its parent"
+    assert (result.end.state, result.end.stopped_by) == ("stopped", "parent")
     assert spec.worktree.is_dir()
     assert git_read.branch_exists(origin, result.branch)
 
@@ -2779,8 +2774,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert not result.ok
-    assert result.stopped_by == "stopped by its parent"
+    assert (result.end.state, result.end.stopped_by) == ("failed", "parent")
     assert not spec.worktree.exists()
     assert git_read.branch_exists(origin, result.branch)
 
@@ -2802,7 +2796,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
     base = git_read.chain_tip(origin, "HEAD")
     assert base
 
-    def spawn(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
+    def spawn(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
         child_repo.clone_worktree(origin, spec.worktree)
         _write_fake_run(runs / sid, task, parent="parent", status="finished", cost=0, base_sha=base)
         saved = sessions_manifest.read_manifest(runs / sid)
@@ -2816,9 +2810,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
             + "\n"
         )
         process.write_worker_pid(runs / sid, os.getpid())
-        return child_records.ChildResult(
-            spec=spec, session_dir=runs / sid, branch="work", ok=True, error=""
-        )
+        return child_records.Launched(spec=spec, session_dir=runs / sid, branch="work")
 
     def watch(
         _dir: pathlib.Path,

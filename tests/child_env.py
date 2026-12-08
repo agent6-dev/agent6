@@ -69,12 +69,12 @@ class Completed:
 
     Attributes:
         started: What the dispatch started, or its refusal.
-        children: Each child's recorded merge, in the order written.
+        children: Each child the merge step handled, in dispatch order.
         message: The completion notices, one per task.
     """
 
     started: child_records.Started
-    children: list[child_records.ChildMerge]
+    children: list[child_dispatch.ChildRecord]
     message: str
 
 
@@ -91,13 +91,10 @@ def completed(
     dispatcher.wait()
     dispatcher.settle(conversation, turn)
     assert dispatcher.session_dir is not None
-    records = [
-        child_dispatch.read_record(child_dispatch.record_path(dispatcher.session_dir, group))
-        for group in started.groups
-    ]
+    records = [dispatcher.record(group) for group in started.groups]
     return Completed(
         started,
-        [merge for group in started.groups for merge in dispatcher.merges(group)],
+        [child for record in records for child in record.children if child.merge is not None],
         "\n".join(record.message for record in records),
     )
 

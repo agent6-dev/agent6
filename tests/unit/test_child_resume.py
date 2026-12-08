@@ -151,7 +151,8 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     assert (cold["reason"], cold["action"]) == ("idle", "truncate")
     assert "original work" in json.dumps(continued[-1])
     assert (repo / "continued.txt").exists() is (control == "agent6")
-    assert "continued" in background._git(repo, "show", f"{child.merge.branch}:continued.txt")
+    assert child.end is not None
+    assert "continued" in background._git(repo, "show", f"{child.end.ref}:continued.txt")
     assert "parallel.child_continued" in (parent / "logs.jsonl").read_text()
     assert entry.cli_main(["--config", str(config), "resume", child.session_id]) == 2
     output = capsys.readouterr()
@@ -349,7 +350,8 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
         continuation="finish",
         runtime=app_children.ChildRuntime(spawn=unexpected_spawn),
     )
-    assert not result.ok and "clone" in result.error
+    assert isinstance(result, child_records.ChildResult)
+    assert result.end.state == "never_started" and "clone" in result.end.error
     assert private.read_bytes() == before
 
 
@@ -377,8 +379,8 @@ def test_a_continuation_that_never_starts_removes_only_a_fresh_clone(
         continuation="finish",
         workspace=child_resume.Workspace(receipt, "a clone", fresh=fresh),
     )
-    assert not result.ok and not result.started
-    assert "before reporting its start" in result.error
+    assert result.end.state == "never_started"
+    assert "before reporting its start" in result.end.error
     assert retained_child.worktree.exists() is not fresh
 
 
@@ -488,7 +490,7 @@ def test_continuation_readiness_distinguishes_executions(
         continuation="finish",
         runtime=app_children.ChildRuntime(spawn=spawn),
     )
-    assert result.ok is (phase in {"live", "finished"})
+    assert isinstance(result, child_records.Launched) is (phase in {"live", "finished"})
 
 
 @pytest.mark.parametrize("owner", ["ours", "other", "changed"])
@@ -548,6 +550,6 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         runtime=app_children.ChildRuntime(spawn=spawn),
         watch=child_watch.ChildWatch(prompts, parent),
     )
-    assert not result.ok and result.error == "exited before start"
+    assert (result.end.state, result.end.error) == ("never_started", "exited before start")
     assert ipc.answer_written(directory, "approval-1") is (owner == "ours")
     assert asked == ([] if owner == "other" else ["[attempt 1 root-p1-l1] Current setup?"])

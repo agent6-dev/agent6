@@ -182,16 +182,14 @@ def test_model_git_task_is_marked_from_its_retained_ref_and_verify(
     """A retained ref supplies the work; with no parent model, the verify result marks it."""
     parent = _run(tmp_path, monkeypatch, "model")
     (record,) = child_dispatch.read_records(parent)
-    merge = record.children[0].merge
-    assert (
-        merge and children_cli._git(pathlib.Path.cwd(), "show", f"{merge.branch}:answer") == "done"
-    )
+    end = record.children[0].end
+    assert end and children_cli._git(pathlib.Path.cwd(), "show", f"{end.ref}:answer") == "done"
     node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
-    assert node.status == "passed" and merge.branch in node.notes and not node.commit_sha
+    assert node.status == "passed" and end.ref in node.notes and not node.commit_sha
     assert "retained, verify passed" in node.notes
     assert entry.cli_main(["sessions", "show", parent.name]) == 0
     out = capsys.readouterr().out
-    assert "no_child_result" not in out and f"retained on {merge.branch}" in out
+    assert "no_child_result" not in out and f"retained on {end.ref}" in out
     assert "open task" not in out
     assert not (pathlib.Path.cwd() / "answer").exists()
     assert entry.cli_main(["sessions", "show", parent.name, "--json"]) == 0
@@ -200,7 +198,7 @@ def test_model_git_task_is_marked_from_its_retained_ref_and_verify(
     assert shown["verification"] == "unverified" and shown["child_verification"] is None
     assert entry.cli_main(["sessions", "show", record.children[0].session_id]) == 0
     child = capsys.readouterr().out
-    assert merge.branch in child and " · unmerged" not in child
+    assert end.ref in child and " · unmerged" not in child
 
 
 def test_a_mark_with_no_gate_and_no_change_says_so_in_plain_words(
@@ -228,10 +226,11 @@ def test_model_git_task_fails_when_its_kept_ref_lacks_the_verified_work(
     (child,) = record.children
     node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
     assert child.merge is not None and child.merge.status == "retained"
-    kept = children_cli._git(pathlib.Path.cwd(), "ls-tree", "--name-only", child.merge.branch)
+    assert child.end is not None
+    kept = children_cli._git(pathlib.Path.cwd(), "ls-tree", "--name-only", child.end.ref)
     assert kept == "README.md"
     assert node.status == "failed"
-    held = f"retained, verify passed; {child.merge.branch} does not hold the verified work"
+    held = f"retained, verify passed; {child.end.ref} does not hold the verified work"
     assert held in node.notes
 
 
@@ -293,7 +292,9 @@ def test_show_distinguishes_a_parent_chain_merge_from_a_checkout_merge(
     # A commit on the imported branch is not part of the earlier parent merge.
     repo = pathlib.Path.cwd()
     git = children_cli._git
-    git(repo, "switch", merge.branch)
+    ended = record.children[0].end
+    assert ended is not None
+    git(repo, "switch", ended.ref)
     git(repo, "commit", "--allow-empty", "-qm", "Extend answer")
     git(repo, "switch", "main")
     assert entry.cli_main(["attach", child, "--json"]) == 0
@@ -313,11 +314,11 @@ def test_show_keeps_the_parent_chain_and_checkout_destinations_for_one_child(
     child = record.children[0].session_id
     repo = pathlib.Path.cwd()
     parent_tip = children_cli._git(repo, "rev-parse", f"refs/agent6/{parent.name}/head")
-    first = record.children[0].merge
+    first = record.children[0].end
     assert first
     git = children_cli._git
     checkout = tmp_path / "child-branch"
-    git(repo, "worktree", "add", str(checkout), first.branch)
+    git(repo, "worktree", "add", str(checkout), first.ref)
     (checkout / "answer").write_text("extended\n")
     git(checkout, "commit", "-qam", "Extend answer")
     assert entry.cli_main(["sessions", "merge", child, "--into", "main", "--method", "squash"]) == 0

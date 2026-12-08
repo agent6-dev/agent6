@@ -34,8 +34,10 @@ def covering_pass(
         for record in records
         if record.state == "complete" and record.source != "panel"
         for child in record.children
-        if child.merge is not None
-        and child.merge.status not in ("failed", "conflict", "stopped")
+        if child.end is not None
+        and child.end.state == "finished"
+        and child.merge is not None
+        and child.merge.status not in ("failed", "conflict")
         and layout.is_safe_session_id(child.session_id)
     ]
     # If several children tested identical content, cite the one whose work merged first.

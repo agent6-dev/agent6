@@ -423,10 +423,17 @@ def read_snapshot(
     try:
         child_dispatch.read_records(layout.session_dir)
     except child_dispatch.DispatchRecordError as exc:
-        reporter.error(
-            f"{session_id} cannot be resumed: a dispatch record is unreadable."
-            f" Start a new run.\n{exc}"
-        )
+        writer = target.manifest.agent6_version
+        if exc.field and writer:
+            reporter.error(
+                f"{session_id} cannot be resumed: its dispatch record was written by agent6"
+                f" {writer} in a shape this agent6 does not read ({exc.field}). Start a new run."
+            )
+        else:
+            reporter.error(
+                f"{session_id} cannot be resumed: a dispatch record is unreadable."
+                f" Start a new run.\n{exc}"
+            )
         raise preflight.SessionRefusedError(1) from exc
     return snapshot
 

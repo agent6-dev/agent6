@@ -555,7 +555,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         settings=None,
     )
 
-    def spawn(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
+    def spawn(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
         child_repo.clone_worktree(repo, spec.worktree)
         output, errors = io.StringIO(), io.StringIO()
         with (
@@ -582,7 +582,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
                 output.getvalue() + errors.getvalue()
             )
         session_dir = state / "sessions" / "runs" / spec.session_id
-        return child_records.ChildResult(spec, session_dir, f"agent6/{spec.session_id}", True, "")
+        return child_records.Launched(spec, session_dir, f"agent6/{spec.session_id}")
 
     result = app_children.run_child_to_completion(
         child,
@@ -597,7 +597,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         spawner=spawn,
         poll_interval_s=0.01,
     )
-    assert not result.ok and "budget exhausted" in result.error
+    assert result.end.state == "failed" and "budget exhausted" in result.end.error
     assert not child.worktree.exists()
     capsys.readouterr()
     assert cli_entry.cli_main(["sessions", "show", "capped-fan-l1"]) == 0

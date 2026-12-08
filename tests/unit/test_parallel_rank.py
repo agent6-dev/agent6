@@ -350,9 +350,10 @@ class _Run:
         self.judges: dict[str, concurrent.futures.Future[child_records.ChildResult]] = {}
         self.stopped: list[str] = []
         self.gates: dict[int, kinds.Verification | None] = {}
-        self.stopped_by: dict[int, str] = {}
+        self.stopped_by: dict[int, child_records.StoppedBy] = {}
         self.usage: dict[int, budget.UsageSettlement | None] = {}
         self.tips: dict[int, str] = {}
+        self.commits: dict[int, int] = {}
 
     def __call__(
         self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -378,18 +379,18 @@ class _Run:
             spec=child_records.ChildSpec(number, sid, pathlib.Path("/nowhere"), None),
             session_dir=sessions_layout.bucket_dir(self.state_dir, "runs") / sid,
             branch=branch,
-            ok=True,
-            error="",
-            imported_ref=branch,
+            end=child_records.ChildEnd(
+                "stopped" if number in self.stopped_by else "finished",
+                stopped_by=self.stopped_by.get(number, ""),
+                ref=branch,
+                commits=self.commits.get(number, 1),
+            ),
             imported_tip=self.tips.get(number) or _git(self.repo, "rev-parse", branch),
-            has_commits=True,
-            commits=1,
             verification=self.gates.get(number, "passed"),
             usage=self.usage.get(
                 number, budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
             ),
             report=f"child {number} finished",
-            stopped_by=self.stopped_by.get(number, ""),
         )
 
     def judge_ends(self, sid: str, text: str, *, asked_for_tools: bool = False) -> None:
@@ -412,8 +413,9 @@ class _Run:
                 spec=child_records.ChildSpec(1, sid, session_dir, None, mode="reviewer"),
                 session_dir=session_dir,
                 branch="",
-                ok=not asked_for_tools,
-                error="no result (max turns)" if asked_for_tools else "",
+                end=child_records.ChildEnd("failed", error="max turns")
+                if asked_for_tools
+                else child_records.ChildEnd("finished"),
                 usage=budget.UsageSettlement(usd=0.1, usd_partial=False, tokens=0),
             )
         )
@@ -426,8 +428,7 @@ class _Run:
                     spec=child_records.ChildSpec(1, sid, pathlib.Path("/nowhere"), None),
                     session_dir=pathlib.Path("/nowhere"),
                     branch="",
-                    ok=False,
-                    error="no result (stopped)",
+                    end=child_records.ChildEnd("failed", stopped_by="parent", error="stopped"),
                     usage=budget.UsageSettlement(usd=0.05, usd_partial=False, tokens=0),
                 )
             )
@@ -571,10 +572,16 @@ def test_attempts_are_ranked_by_a_reviewer_in_the_background_and_merge_after_it_
     run.judge_ends(JUDGE, json.dumps({"order": [TWO, THREE, ONE], "summary": "two is tidier"}))
     assert dispatcher.settle(conversation, 4)
 
-    assert [(j.session_id, j.status, j.detail) for j in dispatcher.merges("root-p1")] == [
-        (ONE, "ranked", "3 of 3"),
-        (TWO, "merged", ""),
-        (THREE, "ranked", "2 of 3"),
+    record = dispatcher.record("root-p1")
+    assert [(c.session_id, c.merge and c.merge.status) for c in record.children] == [
+        (ONE, "retained"),
+        (TWO, "merged"),
+        (THREE, "retained"),
+    ]
+    assert [record.place(sid) for sid in (ONE, TWO, THREE)] == [
+        "rank 3 of 3",
+        "rank 1 of 3",
+        "rank 2 of 3",
     ]
     assert (repo / "a.txt").read_text(encoding="utf-8") == "child 2\n"
     records = _records(run)
@@ -646,7 +653,7 @@ def test_without_a_judge_or_with_one_candidate_the_mechanical_order_ranks_at_onc
     )
 
     alone = _Run(repo, tmp_path / "other")
-    alone.stopped_by = {2: "stopped by its parent", 3: "stopped"}
+    alone.stopped_by = {2: "parent", 3: ""}
     judged = _dispatcher(repo, alone, [], judges=(_judge(),))
     judged.chain = run_chain.RunChain(
         repo, ref="refs/agent6/other", fallback_parent=_git(repo, "rev-parse", "main")
@@ -656,6 +663,24 @@ def test_without_a_judge_or_with_one_candidate_the_mechanical_order_ranks_at_onc
     assert [group for group, _children in alone.calls] == ["p1"], "one candidate needs no judge"
     ranking = _records(alone)["root-p1"].ranking
     assert ranking is not None and (ranking.order, ranking.fallback) == ((ONE,), "one candidate")
+
+
+def test_an_outranked_attempt_with_no_commits_reads_as_an_end_with_its_place(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """The notice printed the place as the way it ended: `3 of 3 with no changes to merge`."""
+    run = _Run(repo, tmp_path / "state")
+    run.commits = {3: 0}
+    dispatcher = _dispatcher(repo, run, [])
+    conversation = _start(dispatcher)
+    assert dispatcher.settle(conversation, 2)
+    record = _records(run)["root-p1"]
+    assert record.ranking is not None and record.ranking.order == (ONE, TWO, THREE)
+    (third,) = [c for c in record.children if c.session_id == THREE]
+    assert third.merge == child_records.ChildMerge("no_changes")
+    wire = json.dumps(conversation.to_wire())
+    assert f"{THREE}: finished with no changes to merge (rank 3 of 3)." in wire
+    assert "3 of 3 with no changes" not in wire
 
 
 def test_an_unknown_or_lower_bound_cost_follows_the_known_costs_and_the_judge_reads_it(
@@ -750,19 +775,39 @@ def test_a_task_with_one_child_merges_without_a_ranking(
 
 def test_a_ranked_child_reads_as_its_place_in_the_task_graph_note() -> None:
     """The DAG note says where the child placed, not that it failed."""
-    merge = child_records.ChildMerge(ONE, f"agent6/{ONE}", "ranked", "", "3 of 3")
-    assert parallel_merge.child_note(merge) == (
-        f"{ONE} finished; ranked 3 of 3; not merged; agent6/{ONE} holds its work"
+    child = child_records.ReturnedChild(
+        ONE,
+        child_records.ChildEnd("finished", ref=f"agent6/{ONE}", commits=1),
+        child_records.ChildMerge("retained"),
+    )
+    assert parallel_merge.child_note(child, "rank 3 of 3") == (
+        f"{ONE} finished; rank 3 of 3; retained on agent6/{ONE} (1 commit)"
     )
 
 
 def test_the_rank_summary_states_a_failed_childs_reason_once() -> None:
     """A failed child's line read `no result: no result (...)`."""
-    reason = "no result (failed · crashed); no branch (the run made no commit)"
-    text = parallel_merge.rank_summary(
-        [child_records.ChildMerge(ONE, f"agent6/{ONE}", "failed", "", reason)]
+    record = child_dispatch.DispatchRecord(
+        identity="root-p1",
+        source="model",
+        owner="e",
+        turn=1,
+        base="a" * 40,
+        children=(
+            child_dispatch.ChildRecord(
+                session_id=ONE,
+                number=1,
+                task="t",
+                end=child_records.ChildEnd("failed", error="failed · crashed"),
+                merge=child_records.ChildMerge("no_changes"),
+            ),
+        ),
     )
-    assert text.splitlines() == ["0 of 1 child(ren) ranked:", f"  {ONE}: {reason}"]
+    text = parallel_merge.rank_summary(record)
+    assert text.splitlines() == [
+        "0 of 1 child(ren) ranked:",
+        f"  {ONE}: no result (failed · crashed); no branch (the run made no commit)",
+    ]
 
 
 # ---- the app's side: the ranking's record outside the dispatch record ----------------------------
@@ -816,10 +861,12 @@ def test_the_apps_recorder_stamps_journals_and_prints_a_ranking_the_harness_made
 
     record = _records(run)["root-p1"]
     merge = record.child(TWO).merge
-    assert merge is not None
-    assert (merge.status, merge.detail) == (
-        ("conflict", "merge conflict in a.txt") if top_gate == "passed" else ("ranked", "1 of 2")
+    assert merge == (
+        child_records.ChildMerge("conflict", conflicts=("a.txt",))
+        if top_gate == "passed"
+        else child_records.ChildMerge("retained")
     )
+    assert record.outranked(TWO) is (top_gate != "passed")
     assert dispatcher.chain.tip() == parent_tip
     assert (repo / "a.txt").read_text(encoding="utf-8") == "parent\n"
 

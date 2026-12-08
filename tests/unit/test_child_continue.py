@@ -63,7 +63,8 @@ def test_a_parent_continues_its_stopped_child(tmp_path: pathlib.Path, control: s
     assert child_task is not None
     assert child_task.number == 1
     assert child_task.instruction == "finish the test"
-    future.set_result(dataclasses.replace(previous, stopped_by="", report="test complete"))
+    finished = dataclasses.replace(previous.end, state="finished", stopped_by="")
+    future.set_result(dataclasses.replace(previous, end=finished, report="test complete"))
     dispatcher.settle(conversation, 3)
     assert not child_work.unmerged(dispatcher)
     assert not (repo / "child.txt").exists()
@@ -151,7 +152,9 @@ def test_a_second_attempt_keeps_its_number_on_continuation(
     assert child_work.unmerged(dispatcher) == ((second, "starting"),)
     record = child_dispatch.read_records(tmp_path / "parent")[0]
     assert record.child(first) == before
-    future.set_result(dataclasses.replace(children.results[second].result(), stopped_by=""))
+    ended = children.results[second].result()
+    finished = dataclasses.replace(ended.end, state="finished", stopped_by="")
+    future.set_result(dataclasses.replace(ended, end=finished))
     dispatcher.settle(conversation, 3)
     assert not child_work.unmerged(dispatcher)
     assert not (repo / f"{second}.txt").exists()
@@ -221,10 +224,12 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
                 spec=ended.spec,
                 session_dir=ended.session_dir,
                 branch=ended.branch,
-                ok=False,
-                error="stopped by its parent before reporting its start; its process stopped",
+                end=child_records.ChildEnd(
+                    "never_started",
+                    stopped_by="parent",
+                    error="stopped by its parent before reporting its start; its process stopped",
+                ),
                 pid=4242,
-                started=False,
             )
         )
         if boundary == "turn":

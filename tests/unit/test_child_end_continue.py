@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.app.parallel import launch as child_launch
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -230,9 +230,7 @@ def test_parent_resumes_then_steers_its_ended_child(
         sid = parent.name + "-p1-l1"
         (original,) = child_dispatch.read_records(parent)
         if ending == "ranked":
-            (sid,) = [
-                c.session_id for c in original.children if c.merge and c.merge.status == "ranked"
-            ]
+            (sid,) = [c.session_id for c in original.children if original.outranked(c.session_id)]
         selected = sid
         record = runs / sid
         ref = f"refs/agent6/{sid}/head" if control == "model" else f"agent6/{sid}"
@@ -250,9 +248,15 @@ def test_parent_resumes_then_steers_its_ended_child(
                 }[ending]
             ]
         if ending == "budget":
-            merge = original.child(sid).merge
-            assert merge is not None and merge.status == "failed"
-            assert merge.detail == f"no result (failed · budget exhausted); {ref} holds 1 commit"
+            child = original.child(sid)
+            assert child.merge == child_records.ChildMerge("retained")
+            assert child.end is not None
+            assert (child.end.state, child.end.error, child.end.ref, child.end.commits) == (
+                "failed",
+                "failed · budget exhausted",
+                ref,
+                1,
+            )
         unmeasured_dirt = control == "model" and ending == "killed"
         assert bool(list(clones.rglob("child-*"))) is unmeasured_dirt
         if ending == "provider error":

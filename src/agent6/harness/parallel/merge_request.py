@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pathlib
 from typing import TYPE_CHECKING
 
 from agent6 import child_records, errors
@@ -10,7 +9,6 @@ from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch, journal
 from agent6.tools import tool_errors
-from agent6.vcs.git import read as git_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_conversation
@@ -23,10 +21,10 @@ def pending(child: child_dispatch.ChildRecord) -> bool:
 
 
 def available(child: child_dispatch.ChildRecord, *, model_git: bool) -> bool:
-    """Return whether this result is stopped work or a continuation awaiting a merge."""
-    return child.merge is not None and (
-        child.merge.status == "stopped"
-        or (not model_git and child.merge.status == "retained" and child.continuation is not None)
+    """Return whether this child's retained work is stopped work or a continuation's."""
+    retained = child.merge is not None and child.merge.status == "retained"
+    return retained and (
+        child.stopped_unmerged or (not model_git and child.continuation is not None)
     )
 
 
@@ -54,7 +52,12 @@ def request(dispatcher: parallel_dispatch.ParallelDispatcher, child_id: str) -> 
                     f"child {child_id} has no returned work awaiting a merge"
                 )
             if child.continuation is None and any(
-                c.merge and c.merge.status in ("merged", "no_changes") for c in record.children
+                c.end is not None
+                and c.end.state == "finished"
+                and c.merge is not None
+                and c.merge.status in ("merged", "no_changes")
+                and not record.outranked(c.session_id)
+                for c in record.children
             ):
                 raise tool_errors.ToolError(
                     "another attempt returned the result for this dispatch; nothing merged"
@@ -112,35 +115,29 @@ def settle(
             assert asked is not None
             outcome = asked.result
             if outcome is None:
-                before = dispatcher.chain.tip() or ""
-                result = merge(dispatcher, record, child, turn)
-                outcome = child_dispatch.MergeRecord(
-                    branch=result.branch,
-                    status=result.status,
-                    sha=result.sha,
-                    detail=result.detail,
-                    commits=result.commits,
-                    target_before=before,
-                    target_after=dispatcher.chain.tip() or "",
-                )
+                outcome = merge(dispatcher, child, turn)
                 asked = asked.model_copy(update={"result": outcome})
                 child = child.model_copy(update={"merge_request": asked})
-                if result.status in ("merged", "no_changes"):
+                if outcome.status == "merged":
+                    # The end stays: a stopped child that merged still reads stopped.
                     child = child.model_copy(update={"merge": outcome})
                 record = record.with_child(child)
                 dispatcher.write(record)
-            result = parallel_merge.merge_of(child.model_copy(update={"merge": outcome}))
+            result = child_records.ReturnedChild(child.session_id, child.end, outcome)
+            ref = child.end.ref if child.end is not None else ""
             task_id = None if child.detached else record.node_id
             detail = (
                 parallel_merge.merge_words(result)
-                if result.status in ("merged", "no_changes")
-                else f"{result.branch} not merged: {result.detail}"
+                if outcome.status == "merged"
+                else f"{ref} not merged: {outcome.conflict_words}"
+                if outcome.status == "conflict"
+                else f"{ref} not merged: {outcome.error}"
             )
             parallel_merge.record_work(
                 dispatcher.curator,
                 task_id,
                 f"Requested merge of {child.session_id}: {detail}",
-                sha=result.sha,
+                sha=outcome.sha,
                 log=dispatcher.log,
             )
             dispatcher.emit_graph_snapshot()
@@ -149,14 +146,13 @@ def settle(
                     group=record.identity,
                     child=child.session_id,
                     status=outcome.status,
-                    ref=outcome.branch,
+                    ref=ref,
                     sha=outcome.sha,
-                    detail=outcome.detail,
+                    conflicts=outcome.conflicts,
+                    error=outcome.error,
                 )
             )
-            conversation.notice(
-                parallel_merge.summary_text(record.identity, [result], task_id=task_id)
-            )
+            conversation.notice(parallel_merge.summary_text(record, [result], task_id=task_id))
             record = record.with_child(
                 child.model_copy(
                     update={"merge_request": asked.model_copy(update={"delivered": True})}
@@ -169,7 +165,6 @@ def settle(
 
 def merge(
     dispatcher: parallel_dispatch.ParallelDispatcher,
-    record: child_dispatch.DispatchRecord,
     child: child_dispatch.ChildRecord,
     turn: int,
 ) -> child_records.ChildMerge:
@@ -177,36 +172,19 @@ def merge(
 
     Args:
         dispatcher: The parent whose chain receives the work.
-        record: The child's task record.
-        child: The child with a pending request.
+        child: The child with a pending request; its end names the ref.
         turn: The turn the merge follows.
 
     Returns:
         The merge result; a refusal changes neither the chain nor the worktree.
     """
-    assert child.merge is not None
-    ref = child.merge.branch
-    refusal = ""
+    ref = child.end.ref if child.end is not None else ""
     if not dispatcher.chain.ref:
-        refusal = "git.control is model; merge the ref with git"
-    elif not dispatcher.ensure_clean(turn, "merging a child"):
-        refusal = "the working tree holds uncommitted work; commit it before retrying"
-    if refusal:
-        return child_records.ChildMerge(child.session_id, ref, "failed", "", refusal)
-    tip = git_read.chain_tip(dispatcher.chain.root, ref) if child.merge.commits else ""
-    if child.merge.commits and not tip:
         return child_records.ChildMerge(
-            child.session_id, ref, "failed", "", "the work ref is missing"
+            "failed", error="git.control is model; merge the ref with git"
         )
-    res = child_records.ChildResult(
-        spec=child_records.ChildSpec(child.number, child.session_id, pathlib.Path(), None),
-        session_dir=pathlib.Path(),
-        branch=ref,
-        ok=True,
-        error="",
-        imported_ref=ref,
-        imported_tip=tip or "",
-        has_commits=bool(tip and tip != record.base),
-        commits=child.merge.commits,
-    )
-    return dispatcher.merge_child(child, res)
+    if not dispatcher.ensure_clean(turn, "merging a child"):
+        return child_records.ChildMerge(
+            "failed", error="the working tree holds uncommitted work; commit it before retrying"
+        )
+    return dispatcher.merge_child(ref)

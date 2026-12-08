@@ -180,6 +180,7 @@ def run_panel(
         outcome = dispatched.children[i] if i < len(dispatched.children) else None
         sid = outcome.session_id if outcome is not None else ""
         error = dispatched.message if outcome is None else None
+        end = outcome.end if outcome is not None else None
         artifact = None
         if sid and executor.session_dir is not None:
             try:
@@ -190,15 +191,15 @@ def run_panel(
             except completion.CompletionError as exc:
                 error = str(exc)
         # Only the turn limit can leave usable evidence after an execution failure.
-        if outcome is not None and outcome.status == "failed":
+        if end is not None and not end.has_result:
             ceiling = artifact is not None and artifact.stop_reason == "max_turns"
-            if not ceiling or "deadline" in outcome.detail:
+            if not ceiling or end.stopped_by == "deadline":
                 diagnostic = (
                     "; ".join(artifact.diagnostics)
                     if artifact is not None and artifact.stop_reason == "provider_error"
                     else ""
                 )
-                error = error or diagnostic or outcome.detail or "reviewer execution failed"
+                error = error or diagnostic or end.words
         if artifact is None:
             error = error or "missing completion artifact"
         verdicts.append(

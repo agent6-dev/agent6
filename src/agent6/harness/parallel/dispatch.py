@@ -58,6 +58,47 @@ def segment_children(
     ]
 
 
+def ended(
+    record: child_dispatch.DispatchRecord, by_id: dict[str, child_records.ChildResult]
+) -> child_dispatch.DispatchRecord:
+    """Return the record with each returned child's end and report, recorded once per execution.
+
+    Args:
+        record: The dispatch's record.
+        by_id: The results that came back, by session id.
+
+    Returns:
+        The record; a child whose end is recorded keeps it.
+    """
+    for child in record.children:
+        res = by_id.get(child.session_id)
+        if child.end is None and res is not None:
+            record = record.with_child(
+                child.model_copy(update={"end": res.end, "report": res.report})
+            )
+    return record
+
+
+def never_started(
+    record: child_dispatch.DispatchRecord, ids: Collection[str], error: str = ""
+) -> child_dispatch.DispatchRecord:
+    """Return the record with these children's ends recorded as never started.
+
+    Args:
+        record: The dispatch's record.
+        ids: The children whose workers never reported a start.
+        error: Why they never started, "" when unknown.
+
+    Returns:
+        The record; a child whose end is recorded keeps it.
+    """
+    end = child_records.ChildEnd("never_started", error=error)
+    for child in record.children:
+        if child.session_id in ids and child.end is None:
+            record = record.with_child(child.model_copy(update={"end": end}))
+    return record
+
+
 @dataclasses.dataclass(slots=True)
 class OpenDispatch:
     """A work dispatch this execution started whose task is pending.
@@ -384,15 +425,15 @@ class ParallelDispatcher:
         message = f"[parallel] group {identity} dispatch failed: {exc}. Nothing was merged."
         by_id = {res.spec.session_id: res for res in reviewers}
         unstarted = {child.session_id for child in record.children} - submitted
-        record = self.charged(record, by_id, unstarted=unstarted)
+        record = self.charged(never_started(ended(record, by_id), unstarted, str(exc)), by_id)
         self.emit_budget(record.turn)
-        merges: list[child_records.ChildMerge] = []
+        # A reviewer's work is its record: nothing of it merges.
         for child in record.children:
-            if res := by_id.get(child.session_id):
-                returned = parallel_merge.reviewer_record(child, res, self.chain.tip() or "")
-                record = record.with_child(returned)
-                merges.append(parallel_merge.merge_of(returned))
-        return self.record_return(record, message, merges)
+            if child.session_id in by_id:
+                no_merge = child_records.ChildMerge("no_changes")
+                record = record.with_child(child.model_copy(update={"merge": no_merge}))
+        returned = [c.returned for c in record.children if c.session_id in by_id]
+        return self.record_return(record, message, returned)
 
     def unended(self) -> list[concurrent.futures.Future[child_records.ChildResult]]:
         """Return the result of every child and judge this execution started that still runs."""
@@ -434,7 +475,7 @@ class ParallelDispatcher:
             if self.restored(task, results):
                 (res,) = results
                 conversation.notice(
-                    f"[parallel] child {res.spec.session_id} could not continue: {res.error}."
+                    f"[parallel] child {res.spec.session_id} could not continue: {res.end.error}."
                     " Its earlier result stands."
                 )
                 del self.open[identity]
@@ -466,7 +507,7 @@ class ParallelDispatcher:
         Returns:
             Whether the completed record stands again, as after a refused launch.
         """
-        if task.completed is None or not results or results[0].started:
+        if task.completed is None or not results or results[0].end.state != "never_started":
             return False
         self.write(task.completed)
         if task.completed.node_id:
@@ -487,7 +528,8 @@ class ParallelDispatcher:
             results: The results of its children that have ended.
 
         Returns:
-            The record with those children marked reported; the same object when none was new.
+            The record with those children's ends recorded and marked reported; the same
+            object when none was new.
         """
         told = record
         for res in results:
@@ -495,8 +537,9 @@ class ParallelDispatcher:
             if child.reported:
                 continue
             conversation.notice(parallel_merge.end_notice(res))
+            told = ended(told, {res.spec.session_id: res})
             told = told.with_child(
-                child.model_copy(update={"reported": True, "report": res.report})
+                told.child(child.session_id).model_copy(update={"reported": True})
             )
         if told is not record:
             self.write(told)
@@ -519,23 +562,42 @@ class ParallelDispatcher:
         except Exception as exc:
             # The watch is a bug's victim, not the child: its process died with its thread.
             return child_records.ChildResult(
-                spec=child_records.ChildSpec(
+                child_records.ChildSpec(
                     record.child(child.session_id).number, child.session_id, pathlib.Path(), None
                 ),
-                session_dir=pathlib.Path(),
-                branch=git_read.run_branch_for(child.session_id),
-                ok=False,
-                error=f"its watch failed: {exc}",
+                pathlib.Path(),
+                git_read.run_branch_for(child.session_id),
+                child_records.ChildEnd("failed", error=f"its watch failed: {exc}"),
             )
 
-    def merges(self, group: str) -> list[child_records.ChildMerge]:
-        """Return the merges a dispatch has recorded, in child order; none before it completed."""
+    def record(self, group: str) -> child_dispatch.DispatchRecord:
+        """Return a dispatch's record as last written.
+
+        Raises:
+            DispatchRecordError: There is no session dir, or the record cannot be read.
+        """
         if self.session_dir is None:
-            return []
-        record = child_dispatch.read_record(child_dispatch.record_path(self.session_dir, group))
-        return [
-            parallel_merge.merge_of(child) for child in record.children if child.merge is not None
-        ]
+            raise child_dispatch.DispatchRecordError("no session dir holds the dispatch records")
+        return child_dispatch.read_record(child_dispatch.record_path(self.session_dir, group))
+
+    def returned_result(self, record: child_dispatch.DispatchRecord) -> bool:
+        """Return whether a child's work stands for the dispatch's task.
+
+        Args:
+            record: A completed dispatch.
+
+        Returns:
+            Whether a child finished, its work merged, changed nothing or was retained, and,
+            under agent6-owned git, no other attempt outranked it.
+        """
+        return any(
+            child.end is not None
+            and child.end.state == "finished"
+            and child.merge is not None
+            and child.merge.status in ("merged", "no_changes", "retained")
+            and not (self.chain.ref and record.outranked(child.session_id))
+            for child in record.children
+        )
 
     def close(self, turn: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """End the execution's children: stop each still running, wait, charge what it used.
@@ -565,7 +627,7 @@ class ParallelDispatcher:
             results = [self.result_of(task.record, child) for child in task.children]
             if self.restored(task, results):
                 continue
-            if task.record.node_id and all(res.stopped_by or not res.ok for res in results):
+            if task.record.node_id and all(res.end.state != "finished" for res in results):
                 # No work can merge. Release the listed task even if the parent never resumes.
                 self.complete(task.record, results, turn=turn)
             else:
@@ -606,11 +668,11 @@ class ParallelDispatcher:
         record = self.settled(record, by_id, turn=turn)
         clean = (
             record.merge_policy == "record_only"
-            or all(res.stopped_by or not res.ok for res in results)
+            or all(res.end.state != "finished" for res in results)
             or self.ensure_clean(turn, "merging children")
         )
         record = self.merged(record, by_id, clean=clean)
-        merges = [parallel_merge.merge_of(child) for child in record.children]
+        returned = [child.returned for child in record.children]
         if record.node_id is None:
             # Persist the id before recording its work so a resume reuses the node.
             record = self.noded(record)
@@ -619,54 +681,49 @@ class ParallelDispatcher:
         parallel_merge.record_work(
             self.curator,
             task_id,
-            "; ".join(parallel_merge.child_note(child) for child in merges),
-            sha=next((child.sha for child in merges if child.status == "merged"), ""),
+            "; ".join(parallel_merge.child_note(c, record.place(c.session_id)) for c in returned),
+            sha=next(
+                (
+                    c.merge.sha
+                    for c in returned
+                    if c.merge is not None and c.merge.status == "merged"
+                ),
+                "",
+            ),
             log=self.log,
         )
-        message = parallel_merge.summary_text(
-            record.identity, merges, record.ranking, task_id=task_id
-        )
-        self.record_return(record, message, merges)
+        message = parallel_merge.summary_text(record, returned, task_id=task_id)
+        self.record_return(record, message, returned)
         return child_records.DispatchResult(
-            record.identity, True, tuple(merges), message, base=record.base
+            record.identity, True, tuple(returned), message, base=record.base
         )
 
     def record_return(
         self,
         record: child_dispatch.DispatchRecord,
         message: str,
-        merges: Sequence[child_records.ChildMerge] = (),
+        children: Sequence[child_records.ReturnedChild] = (),
     ) -> child_dispatch.DispatchRecord:
         """Journal the returned results and close the dispatch.
 
         Args:
             record: The dispatch to close.
             message: The notice for the parent.
-            merges: The child outcomes, empty when the launch yielded no results.
+            children: The children's ends and merges, empty when the launch yielded no results.
 
         Returns:
             The completed record.
         """
-        payload = [
-            {
-                "session_id": j.session_id,
-                "branch": j.branch,
-                "status": j.status,
-                "sha": j.sha,
-                "detail": j.detail,
-                "commits": j.commits,
-                "context": dataclasses.asdict(j.context),
-            }
-            for j in merges
-        ]
+        payload = [dataclasses.asdict(child) for child in children]
         self.emit(
             journal.ParallelReturned(group=record.identity, children=payload, source=record.source)
         )
         failures = [
             p
-            for p, j in zip(payload, merges, strict=True)
-            # A stopped child is no failed merge: nothing of it was meant to merge.
-            if j.status not in ("merged", "no_changes", "ranked", "stopped", "retained")
+            for p, child in zip(payload, children, strict=True)
+            # A stopped child is no failure: nothing of it was meant to merge.
+            if (child.end is not None and not child.end.has_result)
+            or (child.merge is not None and child.merge.status in ("conflict", "failed"))
         ]
         if failures:
             self.emit(journal.ParallelFailed(group=record.identity, children=failures))
@@ -691,11 +748,12 @@ class ParallelDispatcher:
             turn: The turn the charge is journaled at; None for the turn of the dispatch.
 
         Returns:
-            The record with updated charges. A completed dispatch stays complete.
+            The record with each returned child's end and updated charges. A completed dispatch
+            stays complete.
         """
         if record.state != "complete":
             record = record.advanced("settling")
-        record = self.charged(record, by_id)
+        record = self.charged(ended(record, by_id), by_id)
         self.emit_budget(record.turn if turn is None else turn)
         self.write(record)
         return record
@@ -704,24 +762,22 @@ class ParallelDispatcher:
         self,
         record: child_dispatch.DispatchRecord,
         by_id: dict[str, child_records.ChildResult],
-        *,
-        unstarted: Collection[str] = (),
     ) -> child_dispatch.DispatchRecord:
         """Charge known usage without advancing the dispatch or changing its outcome.
 
         Args:
-            record: The dispatch to account for.
+            record: The dispatch to account for, each ended child's end recorded.
             by_id: The results that came back.
-            unstarted: Children known not to have started.
 
         Returns:
-            The record with each known charge marked settled.
+            The record with each known charge marked settled; a child that never started
+            used nothing.
         """
         for child in record.children:
             if child.settled:
                 continue
             res = by_id.get(child.session_id)
-            if child.session_id in unstarted or (res is not None and not res.started):
+            if child.end is not None and child.end.state == "never_started":
                 usage = agent6_budget.UsageSettlement(
                     usd=0, usd_partial=False, tokens=0, model_tokens=token_usage.ZERO
                 )
@@ -749,10 +805,12 @@ class ParallelDispatcher:
         *,
         clean: bool = True,
     ) -> child_dispatch.DispatchRecord:
-        """Merge the remaining children in order and record each outcome.
+        """Record each remaining child's end, then merge it or retain its work, in order.
 
-        A ranked dispatch merges only its winner, if any.
-        A stopped child never merges: its record names the branch that holds its commits.
+        Under agent6-owned git, agent6 merges the work of a finished child that was not
+        outranked and not continued. A child whose end names no ref, or under agent6-owned
+        git a ref with no commit beyond its base, records `no_changes`; every other child is
+        `retained`. A child with no end never started.
 
         Args:
             record: The dispatch's record.
@@ -760,121 +818,61 @@ class ParallelDispatcher:
             clean: Whether the tree holds only committed work; a merge needs it.
 
         Returns:
-            The record in the `merging` state with every child's merge recorded.
+            The record in the `merging` state with every child's end and merge recorded.
         """
         record = record.advanced("merging")
         self.write(record)
-        order = record.ranking.order if record.ranking is not None else ()
-        winner = record.ranking.winner if record.ranking is not None else ""
+        record = ended(record, by_id)
+        unstarted = {c.session_id for c in record.children if c.end is None and c.merge is None}
+        record = never_started(record, unstarted)
         for child in record.children:
-            if child.merge is not None:
+            if child.merge is not None or child.end is None:
                 continue
-            before = self.chain.tip() or ""
-            res = by_id.get(child.session_id)
-            if record.merge_policy == "record_only":
-                record = record.with_child(parallel_merge.reviewer_record(child, res, before))
-                self.write(record)
-                continue
-            if res is not None and res.ok and res.stopped_by:
-                merge = parallel_merge.stopped_merge(res)
-            elif child.continuation is not None and self.chain.ref and res is not None and res.ok:
-                merge = child_records.ChildMerge(
-                    child.session_id,
-                    res.imported_ref,
-                    "retained" if res.has_commits else "no_changes",
-                    "",
-                    "",
-                    commits=res.commits,
-                )
+            end = child.end
+            held = end.ref and (end.commits or not self.chain.ref)
+            if record.merge_policy == "record_only" or not held:
+                merge = child_records.ChildMerge("no_changes")
             elif (
-                res is not None
-                and res.ok
-                # Model-owned git records the imported ref, not its merge status.
-                and (
-                    not self.chain.ref or (child.session_id in order and child.session_id != winner)
-                )
+                end.state != "finished"
+                or not self.chain.ref
+                or child.continuation is not None
+                or record.outranked(child.session_id)
             ):
-                # Its branch stays imported: the operator can still merge it by hand.
-                place = (
-                    f"{order.index(child.session_id) + 1} of {len(order)}"
-                    if child.session_id in order
-                    else ""
-                )
+                # Its ref stays imported: the operator can still merge it by hand.
+                merge = child_records.ChildMerge("retained")
+            elif not clean:
+                # Its ref stays imported: nothing merges over work no commit holds.
                 merge = child_records.ChildMerge(
-                    child.session_id,
-                    res.imported_ref or (res.branch if self.chain.ref else ""),
-                    "ranked"
-                    if self.chain.ref
-                    else "retained"
-                    if res.imported_ref
-                    else "no_changes",
-                    "",
-                    place,
-                    commits=res.commits,
-                )
-            elif not clean and res is not None and res.ok and res.has_commits:
-                # Its branch stays imported: nothing merges over work no commit holds.
-                merge = child_records.ChildMerge(
-                    child.session_id,
-                    res.imported_ref or res.branch,
                     "failed",
-                    "",
-                    "the working tree holds uncommitted work that could not be committed"
+                    error="the working tree holds uncommitted work that could not be committed"
                     " (git.commit_per_turn is off)",
                 )
             else:
-                merge = self.merge_child(child, res)
-            record = record.with_child(
-                child.model_copy(
-                    update={
-                        "merge": child_dispatch.MergeRecord(
-                            branch=merge.branch,
-                            status=merge.status,
-                            sha=merge.sha,
-                            detail=merge.detail,
-                            commits=merge.commits,
-                            context=merge.context,
-                            target_before=before,
-                            target_after=self.chain.tip() or "",
-                        ),
-                        "report": res.report if res is not None else "",
-                    }
-                )
-            )
+                merge = self.merge_child(end.ref)
+            record = record.with_child(child.model_copy(update={"merge": merge}))
             self.write(record)
         return record
 
-    def merge_child(
-        self, child: child_dispatch.ChildRecord, res: child_records.ChildResult | None
-    ) -> child_records.ChildMerge:
-        """Merge one child, or recognise a merge already on the chain.
+    def merge_child(self, work: str) -> child_records.ChildMerge:
+        """Merge the ref that holds a child's work, or recognise a merge already on the chain.
 
         Args:
-            child: The child's record.
-            res: Its result, None when it never started.
+            work: The ref.
 
         Returns:
-            The merge.
+            The merge; `failed` when the ref is gone.
         """
-        if res is None:
-            branch = git_read.run_branch_for(child.session_id)
-            return child_records.ChildMerge(child.session_id, branch, "failed", "", "never started")
-        ref = self.chain.ref or ""
-        if (
-            res.ok
-            and res.has_commits
-            and res.imported_tip
-            and ref
-            and git_read.is_ancestor(self.chain.root, res.imported_tip, ref)
-        ):
+        root, ref = self.chain.root, self.chain.ref or ""
+        tip = git_read.chain_tip(root, work)
+        if not tip:
+            return child_records.ChildMerge("failed", error="the work ref is missing")
+        if ref and git_read.is_ancestor(root, tip, ref):
             # Merged before the record advanced: recorded now, never merged twice.
-            sha = git_read.merge_commit_for(self.chain.root, ref, res.imported_tip)
-            return child_records.ChildMerge(
-                res.spec.session_id, res.branch, "merged", sha or (self.chain.tip() or ""), ""
-            )
-        return parallel_merge.merge_child_result(
-            self.chain.root,
-            res,
+            sha = git_read.merge_commit_for(root, ref, tip)
+            return child_records.ChildMerge("merged", sha=sha or (self.chain.tip() or ""))
+        return parallel_merge.merge_ref(
+            root,
+            work,
             ref=ref,
             fallback_parent=self.chain.fallback_parent,
             identity=self.chain.identity,

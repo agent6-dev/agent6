@@ -29,7 +29,7 @@ StoppedBy = Literal["", "parent", "deadline", "budget"]
 # What the parent did with one child's work.
 MergeStatus = Literal["merged", "no_changes", "conflict", "failed", "retained"]
 # The words every surface uses for what stopped a child.
-STOP_WORDS: dict[StoppedBy, str] = {
+STOP_WORDS: dict[str, str] = {
     "": "stopped",
     "parent": "stopped by its parent",
     "deadline": "ended at its deadline",
@@ -217,6 +217,11 @@ class ChildEnd:
     context: ChildContext = ChildContext()
 
     @property
+    def has_result(self) -> bool:
+        """Whether it left a result: it finished, or it was stopped after one."""
+        return self.state in ("finished", "stopped")
+
+    @property
     def words(self) -> str:
         """Return how it ended, as every surface says it."""
         stop = STOP_WORDS[self.stopped_by] if self.stopped_by else ""
@@ -251,6 +256,12 @@ class ChildMerge:
     conflicts: tuple[str, ...] = ()
     error: str = ""
 
+    @property
+    def conflict_words(self) -> str:
+        """Return a conflict's words, naming its files when git named them."""
+        files = ", ".join(self.conflicts)
+        return f"merge conflict in {files}" if files else "merge conflict"
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReturnedChild:
@@ -281,6 +292,8 @@ class ChildResult:
         usage: What the child used, read from its imported record; None when it is unknown.
         report: What the child said at its end, its finish summary; "" when it ended another
             way.
+        pid: The child process when the parent ended it without an import, or the spawn
+            started one that never reported; 0 otherwise.
     """
 
     spec: ChildSpec
@@ -291,6 +304,7 @@ class ChildResult:
     verification: kinds.Verification | None = None
     usage: budget.UsageSettlement | None = None
     report: str = ""
+    pid: int = 0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

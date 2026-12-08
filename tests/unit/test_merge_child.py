@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent6 import directive
+from agent6 import child_records, directive
 from agent6.harness import loop_conversation, loop_state, toolset
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
@@ -65,7 +65,7 @@ def test_a_requested_merge_survives_resume(tmp_path: pathlib.Path, conflict: boo
     (sid,) = dispatcher.dispatch(
         conversation, 1, state, [directive.Segment(task="work", spec="")]
     ).children
-    children.end(sid, path="README.md", text="child\n", stopped_by="stopped")
+    children.end(sid, path="README.md", text="child\n", stopped_by="")
     dispatcher.settle(conversation, 2)
     harness.dispatcher.dispatch("merge_child", {"id": sid})
     if conflict:
@@ -75,14 +75,20 @@ def test_a_requested_merge_survives_resume(tmp_path: pathlib.Path, conflict: boo
     resumed = background._harness(repo, tmp_path / "parent", None, children, max_turns=10)
     parallel_recovery.reconcile(resumed.parallel, state, conversation, turn=3)
     record = child_dispatch.read_records(tmp_path / "parent")[0]
-    merge = record.child(sid).merge
-    assert merge is not None
+    end, merge = record.child(sid).end, record.child(sid).merge
+    assert end is not None and merge is not None
+    # A stopped child reads stopped whether or not its merge on request went through.
+    assert end.state == "stopped"
     if conflict:
         assert resumed.parallel.chain.tip() == before
         assert (repo / "README.md").read_text() == "parent\n"
         assert "README.md" in str(conversation.to_wire())
         assert f"agent6/{sid}" in str(conversation.to_wire())
-        assert merge.status == "stopped"
+        assert merge.status == "retained"
+        request = record.child(sid).merge_request
+        assert request is not None and request.result == child_records.ChildMerge(
+            "conflict", conflicts=("README.md",)
+        )
     else:
         assert (repo / "README.md").read_text() == "child\n"
         assert merge.status == "merged"

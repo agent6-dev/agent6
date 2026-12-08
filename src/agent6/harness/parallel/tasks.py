@@ -86,10 +86,10 @@ def followup(
 def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     """Mark a completed dispatch's task, for a run with no model to mark it.
 
-    The task passes when its first-ranked attempt, or its only one, kept its work and its
-    verify result is `passed` or `not_applicable`; otherwise it fails. A retained ref passes
-    only when it holds the tree the attempt's gate passed. The note and the run's log say
-    agent6 marked it.
+    The task passes when its first-ranked attempt, or its only one, finished, kept its work,
+    and its verify result is `passed` or `not_applicable`; otherwise it fails. A retained ref
+    passes only when it holds the tree the attempt's gate passed. The note and the run's log
+    say agent6 marked it.
 
     Args:
         dispatcher: The run that dispatched the task.
@@ -110,15 +110,20 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
     status: models.NodeStatus = "failed"
     why = "no attempt ranked first"
     if first is not None:
+        end = first.end
+        finished = end is not None and end.state == "finished"
         merge = first.merge.status if first.merge is not None else "failed"
-        branch = first.merge.branch if first.merge is not None else ""
+        ref = end.ref if end is not None else ""
         word, certified = _verification(session_dir.parent, first.session_id)
         done = "changed nothing" if merge == "no_changes" else merge
+        if not finished:
+            done = end.words if end is not None else "recorded no end"
         gate = "no gate ran" if word == "not_applicable" else f"verify {word or 'unknown'}"
         why = f"{first.session_id} {done}, {gate}"
-        if merge == "retained" and word == "passed" and not _holds(dispatcher, branch, certified):
-            why += f"; {branch} does not hold the verified work"
-        elif merge in _KEPT and word in _PASSING:
+        checked = merge == "retained" and word == "passed"
+        if finished and checked and not _holds(dispatcher, ref, certified):
+            why += f"; {ref} does not hold the verified work"
+        elif finished and merge in _KEPT and word in _PASSING:
             status = "passed"
     note = f"marked {status} by agent6, as no parent model reviewed it: {why}"
     try:

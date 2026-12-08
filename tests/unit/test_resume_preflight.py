@@ -1550,13 +1550,17 @@ def test_the_resume_reads_the_journals_questions(tmp_path: pathlib.Path) -> None
     assert [(a.id, a.answers) for a in carried.late_answers] == [("question-1", ("late one",))]
 
 
+@pytest.mark.parametrize("writer", ["", "0.0.46"])
 def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writer: str,
 ) -> None:
     """An unreadable dispatch record refuses the resume before a model call.
 
     Recovery noted the record and went on; the next turn boundary raised on the same record
-    after one paid call.
+    after one paid call. A record of another shape names the agent6 that wrote it.
     """
     from unittest import mock
 
@@ -1583,6 +1587,7 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
                 "base_sha": base,
                 "base_branch": "main",
                 "run_branch": f"agent6/{sid}",
+                **({"agent6_version": writer} if writer else {}),
             }
         ),
         encoding="utf-8",
@@ -1621,6 +1626,12 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
 
     assert rc == 1
     err = capsys.readouterr().err
-    assert f"{sid} cannot be resumed: a dispatch record is unreadable. Start a new run." in err
-    assert str(record) in err
+    if writer:
+        assert err.strip() == (
+            f"ERROR: {sid} cannot be resumed: its dispatch record was written by agent6 0.0.46"
+            " in a shape this agent6 does not read (join_policy). Start a new run."
+        )
+    else:
+        assert f"{sid} cannot be resumed: a dispatch record is unreadable. Start a new run." in err
+        assert str(record) in err
     ran.assert_not_called()

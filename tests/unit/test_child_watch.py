@@ -306,14 +306,12 @@ def test_nothing_open_asks_nothing(tmp_path: pathlib.Path) -> None:
 def test_the_wait_calls_the_watch_on_every_poll(tmp_path: pathlib.Path) -> None:
     """The loop that waits on a child is where its parent watches it; a True ends the wait."""
     child = _child(tmp_path, _prompt())
-    res = child_records.ChildResult(
+    res = child_records.Launched(
         spec=child_records.ChildSpec(
             number=1, session_id="child", worktree=tmp_path, settings=None
         ),
         session_dir=child,
         branch="",
-        ok=True,
-        error="",
     )
     seen: list[str] = []
 

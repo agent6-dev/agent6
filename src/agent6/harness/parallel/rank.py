@@ -151,7 +151,7 @@ def candidates(
                 diff=diff,
                 verification=res.verification,
                 cost=child_records.Cost.of(res.usage),
-                ref=res.imported_ref,
+                ref=res.end.ref,
                 tip=res.imported_tip,
                 summary=res.report,
                 diff_error=error,
@@ -416,8 +416,8 @@ def replies(
     out: list[JudgeReply] = []
     for child in record.children:
         failed = ""
-        if child.merge is not None and child.merge.status == "failed":
-            failed = child.merge.detail or "its run failed"
+        if child.end is not None and not child.end.has_result:
+            failed = child.end.words
         out.append(
             read_reply(
                 child.model or "worker",
@@ -548,7 +548,7 @@ def rank(
         [
             res
             for child in record.children
-            if (res := by_id.get(child.session_id)) is not None and res.ok and not res.stopped_by
+            if (res := by_id.get(child.session_id)) is not None and res.end.state == "finished"
         ],
         base=record.base,
         task=record.children[0].task if record.children else "",

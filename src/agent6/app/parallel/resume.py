@@ -247,7 +247,10 @@ def recoverable(
     root = worktrees.child_worktree_root(cfg, origin, group) / f"child-{child.number}"
     spec = child_records.ChildSpec(child.number, child.session_id, root, None)
     continuation = child_records.ChildContinuation(
-        child.number, "", child.merge.status != "stopped", child.merge.commits
+        child.number,
+        "",
+        not child.stopped_unmerged,
+        child.end.commits if child.end is not None else 0,
     )
     try:
         inspect(

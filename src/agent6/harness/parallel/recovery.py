@@ -44,15 +44,18 @@ def reopened(
     children: list[child_records.StartedChild] = []
     for child in record.children:
         ended: concurrent.futures.Future[child_records.ChildResult] = concurrent.futures.Future()
+        end = (
+            child_records.ChildEnd("never_started")
+            if child.session_id in unstarted
+            else child_records.ChildEnd("failed", error="no child result")
+        )
         ended.set_result(
             by_id.get(child.session_id)
             or child_records.ChildResult(
-                spec=child_records.ChildSpec(child.number, child.session_id, pathlib.Path(), None),
-                session_dir=pathlib.Path(),
-                branch=git_read.run_branch_for(child.session_id),
-                ok=False,
-                error="never started" if child.session_id in unstarted else "no child result",
-                started=child.session_id not in unstarted,
+                child_records.ChildSpec(child.number, child.session_id, pathlib.Path(), None),
+                pathlib.Path(),
+                git_read.run_branch_for(child.session_id),
+                end,
             )
         )
         children.append(child_records.StartedChild(child.session_id, ended))
@@ -183,18 +186,18 @@ class _CreditHistory:
 def _unstarted(
     record: child_dispatch.DispatchRecord, results: Sequence[child_records.ChildResult]
 ) -> set[str]:
-    """Return missing children with no evidence of launch or an explicit non-start outcome."""
+    """Return missing children that never started: by their recorded end, or with no end yet."""
     returned = {res.spec.session_id for res in results}
-    missing: set[str] = set()
-    for child in record.children:
-        if child.session_id in returned or child.continuation is not None:
-            continue
-        if child.merge is None:
-            if record.state != "complete" and not child.reported:
-                missing.add(child.session_id)
-        elif child.merge.status == "failed" and child.merge.detail == "never started":
-            missing.add(child.session_id)
-    return missing
+    return {
+        child.session_id
+        for child in record.children
+        if child.session_id not in returned
+        and child.continuation is None
+        and (
+            (child.end is not None and child.end.state == "never_started")
+            or (child.end is None and record.state != "complete")
+        )
+    }
 
 
 def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery path
@@ -291,7 +294,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                 f"[parallel] group {record.identity}: dispatch interrupted before launch;"
                 " nothing ran."
             )
-            record = dispatcher.charged(record, {}, unstarted=unstarted)
+            record = dispatcher.charged(parallel_dispatch.never_started(record, unstarted), {})
             dispatcher.emit_budget(record.turn)
             dispatcher.record_return(record, message)
             dispatcher.deliver(
@@ -300,7 +303,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
             )
             continue
         if record.state == "complete" or record.source == "panel":
-            record = dispatcher.charged(record, {}, unstarted=unstarted)
+            record = dispatcher.charged(parallel_dispatch.never_started(record, unstarted), {})
         if record.state == "complete":
             dispatcher.settled(record, {r.spec.session_id: r for r in results})
             completed = child_records.DispatchResult(
@@ -318,7 +321,8 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
             dispatcher.deliver(conversation, completed)
     dispatcher.settle(conversation, turn)
     available = [
-        f"  - {child.session_id}: {parallel_merge.merge_words(parallel_merge.merge_of(child))}"
+        f"  - {child.session_id}: "
+        + parallel_merge.merge_words(child.returned, record.place(child.session_id))
         for record in child_dispatch.read_records(dispatcher.session_dir)
         if record.source != "panel"
         and record.state == "complete"

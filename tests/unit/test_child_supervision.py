@@ -111,12 +111,10 @@ def test_a_launch_round_trips_its_limits(tmp_path: pathlib.Path) -> None:
 def test_await_child_ends_at_the_deadline(tmp_path: pathlib.Path) -> None:
     """The await returns False once the clock passes the deadline, a stop's shape."""
     d = _live_forever(tmp_path, "deadline-l1")
-    res = child_records.ChildResult(
+    res = child_records.Launched(
         spec=child_records.ChildSpec(1, "deadline-l1", tmp_path / "w", None),
         session_dir=d,
         branch="agent6/x",
-        ok=True,
-        error="",
     )
     ticks = iter([0.0, 1.0, 2.0, 10.0, 11.0])
     assert (
@@ -242,7 +240,7 @@ def test_a_child_that_ended_during_the_last_poll_can_import(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     d = _live_forever(tmp_path, "late-l1")
-    res = child_records.ChildResult(_spec(tmp_path, d.name), d, "agent6/late-l1", True, "")
+    res = child_records.Launched(_spec(tmp_path, d.name), d, "agent6/late-l1")
     now = 0.0
 
     def late_wakeup(_interval: float) -> None:
@@ -270,8 +268,8 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
     deaf = _child(_DEAF, tmp_path)
     spec = _spec(tmp_path, "late-l1")
 
-    def spawner(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
-        return child_records.ChildResult(spec, d, "agent6/x", True, "", pid=deaf.pid)
+    def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
+        return child_records.Launched(spec, d, "agent6/x", pid=deaf.pid)
 
     res = app_children.run_child_to_completion(
         spec,
@@ -287,9 +285,9 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
         poll_interval_s=0.01,
         limits=child_records.ChildLimits(deadline_at=time.time() - 1.0),
     )
-    assert not res.ok
-    assert "deadline" in res.error and "killed" in res.error
-    assert "not imported" in res.error
+    assert res.end.state == "failed"
+    assert "deadline" in res.end.error and "killed" in res.end.error
+    assert "not imported" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
@@ -310,8 +308,8 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
     spec = _spec(tmp_path, "spent-l1")
     polled: list[tuple[pathlib.Path, str]] = []
 
-    def spawner(spec: child_records.ChildSpec, task: str) -> child_records.ChildResult:
-        return child_records.ChildResult(spec, d, "agent6/x", True, "", pid=deaf.pid)
+    def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
+        return child_records.Launched(spec, d, "agent6/x", pid=deaf.pid)
 
     def watch(
         child_dir: pathlib.Path,
@@ -337,8 +335,9 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
         watch=watch,
     )
     assert polled == [(d, "attempt 1 spent-l1")]
-    assert not res.ok
-    assert res.error.startswith("stopped at the run's budget; child") and "killed" in res.error
+    assert res.end.state == "failed"
+    assert res.end.error.startswith("stopped at the run's budget; child")
+    assert "killed" in res.end.error
     assert ipc.stop_request_is_now(d)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
@@ -396,7 +395,7 @@ def test_a_child_can_be_stopped_before_its_start_report(
     finally:
         group.close()
     reason = {"deadline": "deadline", "budget": "budget"}.get(end, "stopped by its parent")
-    assert not res.ok and reason in res.error
+    assert res.end.state == "never_started" and reason in res.end.error
     assert res.pid > 0 and not process.pid_alive(res.pid) and _reaped(res.pid)
     assert not res.session_dir.exists() and res.spec.worktree.is_dir()
 
@@ -451,7 +450,8 @@ time.sleep(60)
         assert opened.wait(5)
         child.stop()
         result = child.result.result(timeout=5)
-        assert not result.ok and "stopped by its parent" in result.error
+        assert result.end.state == "never_started"
+        assert "stopped by its parent" in result.end.error
         assert not process.pid_alive(result.pid) and _reaped(result.pid)
         assert not ipc.answer_written(directory, "approval-1")
     finally:

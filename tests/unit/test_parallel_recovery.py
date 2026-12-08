@@ -130,8 +130,6 @@ def _child_result(
     *,
     branch: str = "",
     tip: str = "",
-    ok: bool = True,
-    error: str = "",
     usd: float = 0.0,
 ) -> child_records.ChildResult:
     child = int(spec_id.rsplit("-l", 1)[1])
@@ -139,12 +137,9 @@ def _child_result(
         spec=child_records.ChildSpec(child, spec_id, workdir, None),
         session_dir=workdir,
         branch=branch or f"agent6/{spec_id}",
-        ok=ok,
-        error=error,
-        imported_ref=branch if tip else "",
+        end=child_records.ChildEnd("finished", ref=branch if tip else "", commits=int(bool(tip))),
         imported_tip=tip,
-        has_commits=bool(tip),
-        usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=False, tokens=0) if ok else None,
+        usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
     )
 
 
@@ -802,7 +797,8 @@ def test_a_crash_after_one_child_started_recovers_it_once(tmp_path: pathlib.Path
     assert record.state == "complete"
     l1, l2 = record.children
     assert l1.merge is not None and l1.merge.status == "merged" and l1.settled
-    assert l2.merge is not None and l2.merge.status == "failed" and l2.settled
+    assert l2.end == child_records.ChildEnd("never_started") and l2.settled
+    assert l2.merge == child_records.ChildMerge("no_changes")
     assert l2.usage == child_dispatch.UsageRecord(usd=0.0, model_tokens=token_usage.ZERO)
     assert budget2.estimate_usd()[0] == pytest.approx(1.5)
     assert budget2.available().usd == pytest.approx(8.5)
@@ -915,13 +911,22 @@ def test_recovering_unknown_usage_does_not_return_a_completed_group_again(
     assert meter.estimate_usd()[0] == 0.5
     (child / "logs.jsonl").unlink()
     charged, refused = wire.manifest_header(parent)["children"]
-    assert (charged["status_label"], charged["outcome"], charged["spend_usd"]) == (
+    # Recovery recorded the end of the child that ran; no merge step ran for the group.
+    assert (charged["status_label"], charged["end"]["state"], charged["spend_usd"]) == (
         "unreported",
-        "",
+        "finished",
         0.5,
     )
-    assert not charged["launched"] and charged["error"] == failed.message
-    assert refused["status"] == "failed" and refused["error"] == failed.message
+    assert not charged["launched"] and charged["merge"] is None and charged["error"] == ""
+    assert (refused["status"], refused["error"]) == ("never started", "launch refused")
+    assert refused["end"] == {
+        "state": "never_started",
+        "stopped_by": "",
+        "error": "launch refused",
+        "ref": "",
+        "commits": 0,
+        "context": {"tokens": None, "last_run_at": None},
+    }
 
 
 def test_completed_record_needs_evidence_of_nonstart_to_charge_zero(
@@ -944,9 +949,16 @@ def test_completed_record_needs_evidence_of_nonstart_to_charge_zero(
                 session_id=f"parent-p1-l{i}",
                 number=i,
                 task="audit",
-                merge=child_dispatch.MergeRecord(status="failed", detail=detail),
+                end=end,
+                merge=child_records.ChildMerge("no_changes"),
             )
-            for i, detail in enumerate(("never started", "its watch failed"), 1)
+            for i, end in enumerate(
+                (
+                    child_records.ChildEnd("never_started"),
+                    child_records.ChildEnd("failed", error="its watch failed"),
+                ),
+                1,
+            )
         ),
     )
     child_dispatch.write_record(parent, record, now=1)
@@ -1074,11 +1086,11 @@ def test_a_fresh_dispatch_records_every_boundary(tmp_path: pathlib.Path) -> None
         assert record.owner and record.source == "operator" and record.base == base
         (entry,) = record.children
         assert entry.merge is not None and entry.merge.status == "merged" and entry.reported
-        assert entry.merge.target_before and entry.merge.target_after == entry.merge.sha
         assert entry.usage == child_dispatch.UsageRecord(usd=0.5) and entry.settled
     # The second task merged onto the first's merge: in the order written.
     assert first.children[0].merge is not None and second.children[0].merge is not None
-    assert second.children[0].merge.target_before == first.children[0].merge.target_after
+    first_sha, second_sha = first.children[0].merge.sha, second.children[0].merge.sha
+    assert _git(repo, "rev-parse", f"{second_sha}^1") == first_sha
     assert budget.estimate_usd()[0] == pytest.approx(1.0)
     assert budget.available().usd == pytest.approx(9.0)
     stored = json.loads(child_dispatch.record_path(session_dir, "run-abc-p1").read_text())

@@ -59,10 +59,10 @@ def standing(
             if not scan.finished and scan.review.in_review(scan.execution_id):
                 return "in review"
         return "running"
-    res = dispatcher.result_of(task.record, started)
-    if res.ok and res.stopped_by:
-        return parallel_merge.merge_words(parallel_merge.stopped_merge(res))
-    return "being ranked" if task.judging is not None and res.ok else "ended, task pending"
+    end = dispatcher.result_of(task.record, started).end
+    if end.state == "stopped":
+        return parallel_merge.stopped_words(end)
+    return "being ranked" if task.judging is not None and end.has_result else "ended, task pending"
 
 
 def unmerged(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[tuple[str, str], ...]:
@@ -119,11 +119,8 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
         for child in record.children if record.source != "panel" else ():
             sid = child.session_id
             state = open_now.get(sid, "ended, task pending")
-            if child.merge is not None:
-                state = parallel_merge.merge_words(parallel_merge.merge_of(child))
-            elif sid not in open_now and record.state == "complete":
-                # A completed dispatch records a merge for every child that ran.
-                state = "never started"
+            if child.merge is not None or (child.end is not None and sid not in open_now):
+                state = parallel_merge.merge_words(child.returned, record.place(sid))
             title = next((ln.strip() for ln in child.task.splitlines() if ln.strip()), "")
             # A wait has something to wait for: the child itself, or the judges ranking it.
             running = state in ("starting", "running", "in review", "stopping", "being ranked")
@@ -131,9 +128,7 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
             if child_merge.pending(child):
                 state = "merge requested"
             commits = (
-                child_dispatch.read_commit_count(
-                    dispatcher.session_dir.with_name(sid), child.merge, version=record.version
-                )
+                child_dispatch.read_commit_count(dispatcher.session_dir.with_name(sid), child)
                 if sessions_layout.is_safe_session_id(sid)
                 else None
             )

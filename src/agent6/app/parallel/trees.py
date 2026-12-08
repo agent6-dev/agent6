@@ -63,7 +63,7 @@ def awaits_steer(record: pathlib.Path, group: str) -> bool:
         return False
     dispatch = child_dispatch.read_record(path)
     return any(
-        c.session_id == record.name and (c.merge is None or c.merge.status == "stopped")
+        c.session_id == record.name and (c.merge is None or c.stopped_unmerged)
         for c in dispatch.children
     )
 

@@ -165,8 +165,7 @@ def run_panel(
                     child_records.ChildSpec(index, sid, repo, request.settings, mode="reviewer"),
                     child,
                     "",
-                    True,
-                    "",
+                    child_records.ChildEnd("finished"),
                     usage=budget.UsageSettlement(usd=0, usd_partial=False, tokens=0),
                 )
 

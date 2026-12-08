@@ -15,11 +15,17 @@ from agent6 import child_records, directive, errors
 from agent6.app.parallel import children
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
+from agent6.sessions import child_dispatch
 from agent6.vcs.git import ops as git_ops
 
 
 def _res(
-    *, ok: bool, error: str = "", branch: str = "agent6/child-1", has_commits: bool = True
+    state: child_records.EndState = "finished",
+    *,
+    error: str = "",
+    ref: str = "agent6/child-1",
+    commits: int = 1,
+    stopped_by: child_records.StoppedBy = "",
 ) -> child_records.ChildResult:
     spec = child_records.ChildSpec(
         number=1,
@@ -30,11 +36,25 @@ def _res(
     return child_records.ChildResult(
         spec=spec,
         session_dir=pathlib.Path("/nowhere"),
-        branch=branch,
-        ok=ok,
-        error=error,
-        imported_ref=branch if has_commits else "",
-        has_commits=has_commits,
+        branch="agent6/child-1",
+        end=child_records.ChildEnd(
+            state, stopped_by=stopped_by, error=error, ref=ref, commits=commits
+        ),
+    )
+
+
+def _dispatch(*children: str, ranked: tuple[str, ...] = ()) -> child_dispatch.DispatchRecord:
+    return child_dispatch.DispatchRecord(
+        identity="p1",
+        source="model",
+        owner="e",
+        turn=1,
+        base="a" * 40,
+        children=tuple(
+            child_dispatch.ChildRecord(session_id=sid, number=n, task="t")
+            for n, sid in enumerate(children, 1)
+        ),
+        ranking=child_dispatch.RankRecord(order=ranked, winner=ranked[0]) if ranked else None,
     )
 
 
@@ -50,95 +70,57 @@ def test_segment_children_expands_counts_and_models() -> None:
         parallel_dispatch.segment_children(directive.Segment(task="t", spec="0"), limit=4)
 
 
-def test_merge_child_result_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """merge_child_result never raises.
-
-    A failed child, a conflicted merge and a GitError each become a non-"merged" ChildMerge instead
-    of aborting the run.
-    """
+def test_merge_ref_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A conflicted merge and a GitError each become a merge that is not `merged`."""
     kw: dict[str, Any] = {
         "ref": "refs/agent6/run",
         "fallback_parent": None,
         "identity": None,
         "also_branch": None,
     }
-    assert parallel_merge.merge_child_result(
-        pathlib.Path("/r"), _res(ok=False, error="died"), **kw
-    ) == child_records.ChildMerge("child-1", "agent6/child-1", "failed", "", "died")
+    merges: list[str] = []
 
-    def _conflict(*_a: Any, **_k: Any) -> str | None:
+    def _conflict(_root: pathlib.Path, work: str, *_a: Any, **_k: Any) -> str | None:
+        merges.append(work)
         return None
 
     monkeypatch.setattr(git_ops, "chain_merge", _conflict)
-    assert (
-        parallel_merge.merge_child_result(pathlib.Path("/r"), _res(ok=True), **kw).status
-        == "conflict"
-    )
+    work = "refs/agent6/child-1"
+    assert parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw).status == "conflict"
+    assert merges == [work]
 
     def _boom(*_a: Any, **_k: Any) -> str | None:
         raise errors.GitError("fetch failed")
 
     monkeypatch.setattr(git_ops, "chain_merge", _boom)
-    j = parallel_merge.merge_child_result(pathlib.Path("/r"), _res(ok=True), **kw)
-    assert (j.status, j.detail) == ("failed", "fetch failed")
+    merge = parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw)
+    assert (merge.status, merge.error) == ("failed", "fetch failed")
 
     def _clean(*_a: Any, **_k: Any) -> str | None:
         return "a" * 40
 
     monkeypatch.setattr(git_ops, "chain_merge", _clean)
-    j = parallel_merge.merge_child_result(pathlib.Path("/r"), _res(ok=True), **kw)
-    assert (j.status, j.sha) == ("merged", "a" * 40)
-
-
-def test_a_child_without_commits_reports_no_changes_without_merging(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A child with a result and no commit beyond its base reports `no_changes`.
-
-    Nothing is merged: no `chain_merge` call, no sha.
-    """
-    merges: list[str] = []
-
-    def track_merge(_root: pathlib.Path, branch: str, *_a: Any, **_k: Any) -> str | None:
-        merges.append(branch)
-        return "b" * 40
-
-    monkeypatch.setattr(git_ops, "chain_merge", track_merge)
-    kw: dict[str, Any] = {
-        "ref": "refs/agent6/run",
-        "fallback_parent": None,
-        "identity": None,
-        "also_branch": None,
-    }
-    j = parallel_merge.merge_child_result(
-        pathlib.Path("/r"), _res(ok=True, has_commits=False), **kw
+    assert parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw) == child_records.ChildMerge(
+        "merged", sha="a" * 40
     )
-    assert j == child_records.ChildMerge("child-1", "agent6/child-1", "no_changes", "", "")
-    assert merges == []
-    # A child with commits merges the imported ref, not the branch name it was given.
-    res = child_records.ChildResult(
-        spec=_res(ok=True).spec,
-        session_dir=pathlib.Path("/nowhere"),
-        branch="agent6/child-1",
-        ok=True,
-        error="",
-        imported_ref="refs/agent6/child-1",
-        imported_tip="c" * 40,
-        has_commits=True,
-    )
-    assert parallel_merge.merge_child_result(pathlib.Path("/r"), res, **kw).status == "merged"
-    assert merges == ["refs/agent6/child-1"]
 
 
-def _merge(status: Any, session_id: str = "child-1", sha: str = "") -> child_records.ChildMerge:
-    return child_records.ChildMerge(
-        session_id, f"agent6/{session_id}", status, sha, "boom" if status == "failed" else ""
+def _merge(
+    status: child_records.MergeStatus, session_id: str = "child-1", sha: str = ""
+) -> child_records.ReturnedChild:
+    merged = status in ("merged", "conflict", "failed")
+    return child_records.ReturnedChild(
+        session_id,
+        child_records.ChildEnd(
+            "finished", ref=f"agent6/{session_id}" if merged else "", commits=int(merged)
+        ),
+        child_records.ChildMerge(status, sha=sha, error="boom" if status == "failed" else ""),
     )
 
 
 def test_summary_text_names_every_outcome() -> None:
     text = parallel_merge.summary_text(
-        "p1",
+        _dispatch(),
         [
             _merge("merged", "a", sha="abc123def4567"),
             _merge("conflict", "b"),
@@ -148,7 +130,7 @@ def test_summary_text_names_every_outcome() -> None:
     )
     assert "group p1 complete (4 child(ren))" in text
     assert "a (agent6/a): merged into parent chain at abc123def456" in text
-    assert "d (agent6/d): finished with no changes to merge." in text
+    assert "d: finished with no changes to merge." in text
     assert "CONFLICT" in text and "git merge agent6/b" in text
     assert "FAILED -- boom; nothing merged." in text
     assert text.endswith("Review what merged and continue.")
@@ -156,10 +138,12 @@ def test_summary_text_names_every_outcome() -> None:
 
 def test_retained_notice_names_the_ref_without_claiming_a_merge() -> None:
     """The recorded ref says where the work is, not what the model must do next."""
-    retained = child_records.ChildMerge(
-        "one", "refs/agent6/one/head", "retained", "", "", commits=1
+    retained = child_records.ReturnedChild(
+        "one",
+        child_records.ChildEnd("finished", ref="refs/agent6/one/head", commits=1),
+        child_records.ChildMerge("retained"),
     )
-    notice = parallel_merge.summary_text("p1", [retained])
+    notice = parallel_merge.summary_text(_dispatch(), [retained])
     assert notice.splitlines()[1:] == [
         "  - one: retained on refs/agent6/one/head (1 commit); merge unknown.",
         "Agent6 made no merge.",
@@ -175,11 +159,12 @@ def test_child_note_wordings() -> None:
         parallel_merge.child_note(_merge("conflict"))
         == "child-1 finished; merge conflict; agent6/child-1 holds its work"
     )
-    assert (
-        parallel_merge.child_note(_merge("failed"))
-        == "child-1 ended; agent6/child-1 not merged: boom"
-    )
+    assert parallel_merge.child_note(_merge("failed")) == "child-1 finished; not merged: boom"
     assert parallel_merge.child_note(_merge("no_changes")) == "child-1 finished with no changes"
+    assert (
+        parallel_merge.child_note(_merge("no_changes"), "rank 2 of 3")
+        == "child-1 finished with no changes (rank 2 of 3)"
+    )
 
 
 def test_segment_children_carry_the_operator_pins_out_of_band() -> None:
@@ -214,33 +199,31 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
     something out, and went through the child's transcript for the answer.
     """
     said = "The suite passes as it is.\n3 tests, exit 0."
-    ended = dataclasses.replace(_res(ok=True, has_commits=False), report=said)
+    ended = dataclasses.replace(_res(ref="", commits=0), report=said)
     assert parallel_merge.end_notice(ended).splitlines() == [
         "[parallel] child child-1 finished.",
         "summary: The suite passes as it is.",
         "  3 tests, exit 0.",
     ]
-    stopped = dataclasses.replace(
-        _res(ok=True), stopped_by="stopped at the run's budget", commits=2
-    )
+    stopped = _res("stopped", stopped_by="budget", commits=2)
     assert parallel_merge.end_notice(stopped) == (
         "[parallel] child child-1 stopped at the run's budget, not merged;"
         " agent6/child-1 holds 2 commit(s); conversation at last call: unknown; last ran: unknown."
     )
-    assert parallel_merge.end_notice(_res(ok=False, error="no result (failed)")) == (
+    assert parallel_merge.end_notice(_res("failed", error="failed", ref="")) == (
         "[parallel] child child-1 ended without a result: no result (failed)"
     )
     text = parallel_merge.summary_text(
-        "p1",
+        _dispatch(),
         [
-            dataclasses.replace(_merge("no_changes", "a"), report=said),
+            _merge("no_changes", "a"),
             _merge("merged", "b", sha="abc123def4567"),
-            dataclasses.replace(_merge("failed", "c"), report="  "),
+            _merge("failed", "c"),
         ],
     )
     assert text.splitlines() == [
         "[parallel] group p1 complete (3 child(ren)):",
-        "  - a (agent6/a): finished with no changes to merge.",
+        "  - a: finished with no changes to merge.",
         "  - b (agent6/b): merged into parent chain at abc123def456",
         "  - c (agent6/c): FAILED -- boom; nothing merged.",
         "Review what merged and continue.",
@@ -262,19 +245,26 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
 
     The parent mistook a stop for a request to merge the child's commits.
     """
-    idle = dataclasses.replace(_merge("stopped", "a"), detail="stopped at the run's budget")
-    busy = dataclasses.replace(_merge("stopped", "b"), detail="stopped by its parent", commits=3)
-    text = parallel_merge.summary_text("p1", [idle, busy])
+    idle = child_records.ReturnedChild(
+        "a",
+        child_records.ChildEnd("stopped", stopped_by="budget"),
+        child_records.ChildMerge("no_changes"),
+    )
+    busy = child_records.ReturnedChild(
+        "b",
+        child_records.ChildEnd("stopped", stopped_by="parent", ref="agent6/b", commits=3),
+        child_records.ChildMerge("retained"),
+    )
+    text = parallel_merge.summary_text(_dispatch(), [idle, busy])
     assert text.splitlines() == [
         "[parallel] group p1 complete (2 child(ren)):",
-        "  - a (agent6/a): stopped at the run's budget, not merged; the branch holds 0 commit(s);"
-        " conversation at last call: unknown; last ran: unknown.",
-        "  - b (agent6/b): stopped by its parent, not merged; the branch holds 3 commit(s);"
+        "  - a: stopped at the run's budget with no changes to merge.",
+        "  - b: stopped by its parent, not merged; agent6/b holds 3 commit(s);"
         " conversation at last call: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]
     merged = _merge("merged", "c", sha="abc123def4567")
-    assert parallel_merge.summary_text("p1", [busy, merged]).splitlines()[-1] == (
+    assert parallel_merge.summary_text(_dispatch(), [busy, merged]).splitlines()[-1] == (
         "Review what merged and continue."
     )
     assert parallel_merge.merge_words(busy) == (
@@ -289,13 +279,14 @@ def test_summary_hands_a_conflicted_child_to_the_operator() -> None:
     Git is agent6's in a run and `.git` is read-only in the jail, so the line names the operator and
     tells the model to continue rather than run `git merge` itself.
     """
-    text = parallel_merge.summary_text("g", [_merge("conflict")])
+    text = parallel_merge.summary_text(_dispatch(), [_merge("conflict")])
     assert "(`git merge agent6/child-1` for the operator)" in text
     assert "nothing merged" in text and "continue without it" in text
     assert "resolve" not in text
-    named = dataclasses.replace(_merge("conflict"), detail="merge conflict in a.py, b.py")
+    conflict = child_records.ChildMerge("conflict", conflicts=("a.py", "b.py"))
+    named = dataclasses.replace(_merge("conflict"), merge=conflict)
     assert "CONFLICT -- merge conflict in a.py, b.py; nothing merged." in (
-        parallel_merge.summary_text("g", [named])
+        parallel_merge.summary_text(_dispatch(), [named])
     )
 
 
@@ -320,7 +311,7 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     done = tmp_path / "done"
     _ended_child(done, reason="finish_session", verification="not_applicable")
     res = children.recorded_result(spec, "", done, child_records.Imported(done), origin=tmp_path)
-    assert res.ok and res.report == "The suite passes: 3 tests, exit 0."
+    assert res.end.state == "finished" and res.report == "The suite passes: 3 tests, exit 0."
 
     # A stopped child keeps its result and reports why it stopped.
     halted = tmp_path / "halted"
@@ -331,13 +322,12 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
         halted,
         child_records.Imported(halted),
         origin=tmp_path,
-        stopped_by="stopped at the run's budget",
+        stopped_by="budget",
     )
-    assert res.ok and res.stopped_by == "stopped at the run's budget"
-    merge = parallel_merge.stopped_merge(res)
-    assert (merge.status, merge.detail, merge.commits) == (
+    assert (res.end.state, res.end.stopped_by, res.end.ref, res.end.commits) == (
         "stopped",
-        "stopped at the run's budget",
+        "budget",
+        "",
         0,
     )
 
@@ -345,19 +335,18 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     res = children.recorded_result(
         spec, "", halted, child_records.Imported(halted), origin=tmp_path
     )
-    assert res.ok and res.stopped_by == "stopped"
+    assert (res.end.state, res.end.stopped_by) == ("stopped", "")
     assert parallel_merge.end_notice(res).splitlines()[0] == (
-        "[parallel] child done stopped, not merged; 0 commit(s); ref unknown;"
+        "[parallel] child done stopped, not merged; no commit imported;"
         " conversation at last call: unknown; last ran: unknown."
     )
-    merge = parallel_merge.stopped_merge(res)
-    assert parallel_merge.summary_text("g", [merge]).splitlines()[1:] == [
-        "  - done (): stopped, not merged; the branch holds 0 commit(s);"
-        " conversation at last call: unknown; last ran: unknown.",
+    returned = child_records.ReturnedChild("done", res.end, child_records.ChildMerge("no_changes"))
+    assert parallel_merge.summary_text(_dispatch(), [returned]).splitlines()[1:] == [
+        "  - done: stopped with no changes to merge.",
         "Every child stopped: nothing merged.",
     ]
 
     cut = tmp_path / "cut"
     _ended_child(cut, reason="max_turns", verification="unverified")
     res = children.recorded_result(spec, "", cut, child_records.Imported(cut), origin=tmp_path)
-    assert not res.ok and res.report == ""
+    assert res.end.state == "failed" and res.report == ""

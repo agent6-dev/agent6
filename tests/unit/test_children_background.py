@@ -101,7 +101,7 @@ class _Children:
         path: str = "",
         text: str = "",
         report: str = "",
-        stopped_by: str = "",
+        stopped_by: child_records.StoppedBy | None = None,
     ) -> None:
         """End a child: with a commit of `path` on its branch, or with no change."""
         branch = f"agent6/{sid}"
@@ -120,24 +120,22 @@ class _Children:
                 spec=child_records.ChildSpec(number, sid, self.repo.parent / sid, None),
                 session_dir=self.repo.parent / sid,
                 branch=branch,
-                ok=True,
-                error="",
-                imported_ref=branch if tip else "",
+                end=child_records.ChildEnd(
+                    "finished" if stopped_by is None else "stopped",
+                    stopped_by=stopped_by or "",
+                    ref=branch if tip else "",
+                    commits=1 if tip else 0,
+                ),
                 imported_tip=tip,
-                has_commits=bool(tip),
-                commits=1 if tip else 0,
                 usage=agent6_budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0),
                 report=report,
-                stopped_by=stopped_by,
             )
         )
 
     def stop(self, sid: str, *, path: str | None = None) -> None:
         """Stand in for the watch: a stopped child ends with what it had committed."""
         self.stopped.append(sid)
-        self.end(
-            sid, path=f"{sid}.txt" if path is None else path, stopped_by="stopped by its parent"
-        )
+        self.end(sid, path=f"{sid}.txt" if path is None else path, stopped_by="parent")
 
 
 def _calls(*uses: tuple[str, dict[str, Any]]) -> provider_types.ProviderResponse:
@@ -289,7 +287,7 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
     assert first is not None and second is not None
     assert (first.status, second.status) == ("merged", "merged")
     # The first task merged onto the tip the second left: it merged a boundary later.
-    assert first.target_before == second.target_after == second.sha
+    assert _git(repo, "rev-parse", f"{first.sha}^1") == second.sha
     assert [row["group"] for row in _events(tmp_path / "run", "parallel.returned")] == [
         "run-p2",
         "run-p1",
@@ -314,11 +312,12 @@ def test_tasks_that_end_before_one_boundary_merge_in_the_order_written(
 
     assert dispatcher.settle(conversation, 2)
 
-    assert dispatcher.merges(started.groups[0]) == []
-    (second,) = dispatcher.merges(started.groups[1])
-    (third,) = dispatcher.merges(started.groups[2])
+    assert _merged(dispatcher, started.groups[0]) == []
+    (second,) = [c.merge for c in _merged(dispatcher, started.groups[1])]
+    (third,) = [c.merge for c in _merged(dispatcher, started.groups[2])]
+    assert second is not None and third is not None
     assert (second.status, third.status) == ("merged", "conflict")
-    assert third.detail == "merge conflict in x.txt"
+    assert third.conflicts == ("x.txt",)
     assert (repo / "x.txt").read_text(encoding="utf-8") == "second\n"
     assert list(dispatcher.open) == ["root-p1"]
 
@@ -385,7 +384,7 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
     )
     assert (
         "[parallel] group run-p1 complete (1 child(ren)):\\n"
-        f"  - {child} (agent6/{child}): stopped by its parent, not merged; the branch holds"
+        f"  - {child}: stopped by its parent, not merged; agent6/{child} holds"
         " 1 commit(s); conversation at last call: unknown; last ran: unknown."
         "\\nEvery child stopped: nothing merged." in resumed.seen[0]
     )
@@ -393,16 +392,22 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
     assert _git(repo, "rev-parse", "--verify", f"agent6/{child}")
     (record,) = child_dispatch.read_records(tmp_path / "run")
     assert (record.state, record.delivered, record.children[0].reported) == ("complete", True, True)
-    merge = record.children[0].merge
-    assert merge is not None
-    assert (merge.status, merge.detail, merge.commits, merge.branch, merge.sha) == (
+    end, merge = record.children[0].end, record.children[0].merge
+    assert end is not None and merge is not None
+    assert (end.state, end.stopped_by, end.commits, end.ref, merge) == (
         "stopped",
-        "stopped by its parent",
+        "parent",
         1,
         f"agent6/{child}",
-        "",
+        child_records.ChildMerge("retained"),
     )
-    assert merge.target_before == merge.target_after
+
+
+def _merged(
+    dispatcher: parallel_dispatch.ParallelDispatcher, group: str
+) -> list[child_dispatch.ChildRecord]:
+    """Return the children of a dispatch the merge step has handled."""
+    return [c for c in dispatcher.record(group).children if c.merge is not None]
 
 
 def _dispatcher(
@@ -528,9 +533,10 @@ def test_a_tree_that_cannot_be_committed_merges_nothing_and_keeps_the_branch(
 
     assert dispatcher.settle(conversation, 2)
 
-    (merge,) = dispatcher.merges(started.groups[0])
-    assert (merge.status, merge.branch) == ("failed", "agent6/root-p1-l1")
-    assert "uncommitted work that could not be committed" in merge.detail
+    (child,) = _merged(dispatcher, started.groups[0])
+    assert child.merge is not None and child.end is not None
+    assert (child.merge.status, child.end.ref) == ("failed", "agent6/root-p1-l1")
+    assert "uncommitted work that could not be committed" in child.merge.error
     assert not (repo / "a.txt").exists()
     assert _git(repo, "rev-parse", "--verify", "agent6/root-p1-l1")
 
@@ -549,8 +555,8 @@ def test_a_parents_uncommitted_work_is_committed_before_a_child_merges(
 
     assert dispatcher.settle(loop_conversation.Conversation(), 2)
 
-    (merge,) = dispatcher.merges(started.groups[0])
-    assert merge.status == "merged"
+    (child,) = _merged(dispatcher, started.groups[0])
+    assert child.merge is not None and child.merge.status == "merged"
     subjects = _git(repo, "log", "--format=%s", "refs/agent6/root").splitlines()
     assert subjects[:2] == [
         "merge agent6/root-p1-l1",
@@ -571,13 +577,16 @@ def test_attempts_are_told_as_each_ends_and_merge_once_all_have(tmp_path: pathli
 
     assert dispatcher.settle(conversation, 2)
     assert not dispatcher.settle(conversation, 3), "an end is told once"
-    assert dispatcher.merges(started.groups[0]) == []
+    assert _merged(dispatcher, started.groups[0]) == []
     children.end("root-p1-l1", path="x.txt", text="first\n")
     assert dispatcher.settle(conversation, 4)
 
-    assert [(j.session_id, j.status) for j in dispatcher.merges(started.groups[0])] == [
-        ("root-p1-l1", "merged"),
-        ("root-p1-l2", "ranked"),
+    assert [(c.session_id, c.merge) for c in _merged(dispatcher, started.groups[0])] == [
+        (
+            "root-p1-l1",
+            child_records.ChildMerge("merged", sha=_git(repo, "rev-parse", "refs/agent6/root")),
+        ),
+        ("root-p1-l2", child_records.ChildMerge("retained")),
     ]
     assert (repo / "x.txt").read_text(encoding="utf-8") == "first\n"
     said = json.dumps(conversation.to_wire())
@@ -601,11 +610,19 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
 
     assert dispatcher.settle(conversation, 2)
 
-    merges = dispatcher.merges(started.groups[0])
-    assert [(j.session_id, j.status, j.detail) for j in merges] == [
-        ("root-p1-l1", "stopped", "stopped by its parent"),
-        ("root-p1-l2", "merged", ""),
-        ("root-p1-l3", "ranked", "2 of 2"),
+    merges = _merged(dispatcher, started.groups[0])
+    assert [
+        (
+            c.session_id,
+            c.end and c.end.state,
+            c.end and c.end.stopped_by,
+            c.merge and c.merge.status,
+        )
+        for c in merges
+    ] == [
+        ("root-p1-l1", "stopped", "parent", "retained"),
+        ("root-p1-l2", "finished", "", "merged"),
+        ("root-p1-l3", "finished", "", "retained"),
     ]
     assert (repo / "x.txt").read_text(encoding="utf-8") == "second\n"
     assert not (repo / "root-p1-l1.txt").exists()
@@ -632,25 +649,24 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
 
     assert dispatcher.settle(conversation, 2)
 
-    assert [(j.status, j.commits) for j in dispatcher.merges(started.groups[0])] == [
-        ("stopped", 1),
-        ("stopped", 0),
-    ]
+    assert [
+        (c.end and c.end.state, c.end and c.end.commits, c.merge and c.merge.status)
+        for c in _merged(dispatcher, started.groups[0])
+    ] == [("stopped", 1, "retained"), ("stopped", 0, "no_changes")]
     (record,) = child_dispatch.read_records(repo.parent / "root")
     assert record.ranking is not None and record.ranking.order == ()
     assert record.message == (
         "[parallel] group root-p1 complete (2 child(ren)):\n"
-        "  - root-p1-l1 (agent6/root-p1-l1): stopped by its parent, not merged; the branch"
+        "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
         " holds 1 commit(s); conversation at last call: unknown; last ran: unknown.\n"
-        "  - root-p1-l2 (agent6/root-p1-l2): stopped by its parent, not merged; the branch"
-        " holds 0 commit(s); conversation at last call: unknown; last ran: unknown.\n"
+        "  - root-p1-l2: stopped by its parent with no changes to merge.\n"
         "Every child stopped: nothing merged."
     )
     assert _git(repo, "rev-parse", "HEAD") == before and dispatcher.open == {}
     said = json.dumps(conversation.to_wire())
     assert (
-        "[parallel] child root-p1-l2 stopped by its parent, not merged; agent6/root-p1-l2 holds"
-        " 0 commit(s); conversation at last call: unknown; last ran: unknown." in said
+        "[parallel] child root-p1-l2 stopped by its parent, not merged; no commit imported;"
+        " conversation at last call: unknown; last ran: unknown." in said
     )
 
 
@@ -680,8 +696,8 @@ def test_a_resume_merges_the_task_of_a_child_that_ended_by_itself(tmp_path: path
     parallel_recovery.reconcile(resumed, state, conversation, turn=3)
 
     first, second = child_dispatch.read_records(repo.parent / "root")
-    assert first.children[0].merge is not None and second.children[0].merge is not None
-    assert (first.children[0].merge.status, second.children[0].merge.status) == (
+    assert first.children[0].merge is not None and second.children[0].end is not None
+    assert (first.children[0].merge.status, second.children[0].end.state) == (
         "merged",
         "stopped",
     )
@@ -792,7 +808,8 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
     (failed,) = [list[Any](), *(_events(tmp_path / "run", "parallel.failed"))][-1:]
     assert failed == [], "a stopped child is no failed merge"
     rows = _events(tmp_path / "run", "parallel.returned")
-    assert rows[0]["children"][0]["status"] == "stopped" and rows[0]["children"][0]["commits"] == 1
+    assert rows[0]["children"][0]["end"]["state"] == "stopped"
+    assert rows[0]["children"][0]["end"]["commits"] == 1
 
 
 def test_a_stopped_child_does_not_hold_the_end(tmp_path: pathlib.Path) -> None:
@@ -1077,7 +1094,7 @@ def test_a_listed_task_is_held_before_launch_and_free_after_a_refusal(
     node = graph.nodes()["0002"]
     assert (seen, node.status, node.held_by) == ([("run-p1-l1",)], "pending", ())
     # The refused child read `ended, task pending`, and its record stayed unsettled.
-    assert [line.state for line in work.roster()] == ["never started"]
+    assert [line.state for line in work.roster()] == ["never started: no clone"]
     (refused,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert refused.settled and refused.usage == child_dispatch.UsageRecord(
         usd=0.0, model_tokens=token_usage.ZERO

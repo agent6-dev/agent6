@@ -178,8 +178,7 @@ class _Running:
                 spec=child_records.ChildSpec(1, sid, state_dir, None),
                 session_dir=state_dir,
                 branch=f"agent6/{sid}",
-                ok=True,
-                error="",
+                end=child_records.ChildEnd("finished"),
             )
         )
 

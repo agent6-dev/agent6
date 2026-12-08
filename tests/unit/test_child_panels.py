@@ -104,7 +104,8 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             at=child_env.git(clone, "rev-parse", "HEAD"),
         )
         assert result.dispatched and len(result.children) == 1, result.message
-        assert result.children[0] is not None and result.children[0].status == "no_changes"
+        returned = result.children[0]
+        assert returned is not None and returned.merge == child_records.ChildMerge("no_changes")
         record = child_dispatch.read_records(worker_dir)[0]
         assert record.source == "panel" and record.merge_policy == "record_only"
         assert record.version == child_dispatch.RECORD_VERSION
@@ -132,9 +133,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
         assert "Children: in=3 out=9" in parent.format_summary()
         spec = child_records.ChildSpec(1, worker_dir.name, clone, None)
         imported = parallel_results.import_child(
-            child_records.ChildResult(
-                spec, worker_dir, git_read.run_branch_for(worker_dir.name), True, ""
-            ),
+            child_records.Launched(spec, worker_dir, git_read.run_branch_for(worker_dir.name)),
             repo,
             None,
             cfg,
@@ -209,7 +208,9 @@ def test_a_partial_panel_keeps_the_reviewers_that_returned(
     rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
     (returned,) = [row for row in rows if row["type"] == "parallel.returned"]
     sid = "parent-rexample-b1-l1" if failure == "launch" else "parent-rexample-l2"
-    assert [(c["session_id"], c["status"]) for c in returned["children"]] == [(sid, "no_changes")]
+    assert [(c["session_id"], c["merge"]["status"]) for c in returned["children"]] == [
+        (sid, "no_changes")
+    ]
     (record,) = child_dispatch.read_records(parent)
     done, missing = record.children if failure == "launch" else record.children[::-1]
     assert record.state == "complete" and done.settled
@@ -494,12 +495,10 @@ def test_import_retains_descendant_records_receipts_and_target_objects(
         children=(child_dispatch.ChildRecord(session_id=leaf.name, number=1, task="review"),),
     )
     child_dispatch.write_record(worker, record, now=time.time())
-    res = child_records.ChildResult(
+    res = child_records.Launched(
         child_records.ChildSpec(1, worker.name, clone, None),
         worker,
         git_read.run_branch_for(worker.name),
-        True,
-        "",
     )
     imported = parallel_results.import_child(res, repo, None, child_env.config())
     shutil.rmtree(clone)

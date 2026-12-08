@@ -134,7 +134,7 @@ def rank(
             res.session_dir,
             ids,
             max_turns=cfg.review.max_turns,
-            failed="" if res.ok else res.error or "its run failed",
+            failed="" if res.end.has_result else res.end.words,
         )
         if reply.order is None:
             reporter.err(f"judge {judge.selector} failed ({reply.said})")

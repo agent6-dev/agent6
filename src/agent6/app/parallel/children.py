@@ -195,7 +195,7 @@ def bridge_spawner(
     workspace: child_resume.Workspace | None = None,
     runtime: ChildRuntime,
     stop_reason: Callable[[child_watch.ChildStartup], str] = lambda _: "",
-) -> child_records.ChildResult:
+) -> child_records.Launched | child_records.ChildResult:
     """Clone the origin and start the child bootstrap detached in the clone.
 
     The task, pins, caps and lineage travel in the child's launch file under the origin's
@@ -228,8 +228,8 @@ def bridge_spawner(
         stop_reason: Why to end the child before its start report, empty to keep waiting.
 
     Returns:
-        The child's result once its session dir is located, the run still going;
-        `ok=False` when the clone or spawn failed, with the child's pid when one started.
+        The launched child once its session dir is located, the run still going; the result
+        of a child that never started when the clone or spawn failed.
     """
     branch = git_read.run_branch_for(spec.session_id)
     private = child_launch.launch_dir(paths.state_dir(origin), group_id)
@@ -251,9 +251,7 @@ def bridge_spawner(
                 git_ops.checkout_detached(spec.worktree, at)
             clone = child_launch.CloneReceipt.capture(spec.worktree)
     except (child_launch.LaunchError, child_repo.ChildRepoError, errors.GitError) as exc:
-        return child_records.ChildResult(
-            spec=spec, session_dir=spec.worktree, branch=branch, ok=False, error=str(exc)
-        )
+        return _never_started(spec, spec.worktree, branch, str(exc))
     # The child's own manifest records its lineage, so a parent death orphans nothing; the
     # gate's origin was resolved in the origin, where the repo signals are.
     try:
@@ -288,9 +286,7 @@ def bridge_spawner(
             ),
         )
     except (child_launch.LaunchError, OSError) as exc:
-        return child_records.ChildResult(
-            spec=spec, session_dir=spec.worktree, branch=branch, ok=False, error=str(exc)
-        )
+        return _never_started(spec, spec.worktree, branch, str(exc))
     # The clone's state dir is empty; the origin's memory and rulings are seeded into it.
     memory.seed_store(paths.state_dir(origin), clone.state)
     # The child's record lives in the origin's state from its first event.
@@ -328,17 +324,20 @@ def bridge_spawner(
         env={**os.environ, **markers},
     )
     if session_dir is None:
-        return child_records.ChildResult(
-            spec=spec,
-            session_dir=child_dir,
-            branch=branch,
-            ok=False,
-            error=err,
-            pid=pid,
-        )
-    return child_records.ChildResult(
-        spec=spec, session_dir=session_dir, branch=branch, ok=True, error="", pid=pid
-    )
+        return _never_started(spec, child_dir, branch, err, pid)
+    return child_records.Launched(spec, session_dir, branch, pid)
+
+
+def _never_started(
+    spec: child_records.ChildSpec,
+    session_dir: pathlib.Path,
+    branch: str,
+    error: str,
+    pid: int = 0,
+) -> child_records.ChildResult:
+    """Return the result of a child whose worker never reported its start."""
+    end = child_records.ChildEnd("never_started", error=error)
+    return child_records.ChildResult(spec, session_dir, branch, end, pid=pid)
 
 
 def run_child_to_completion(
@@ -378,9 +377,9 @@ def run_child_to_completion(
 
     The parent runs each of a group's children on its own thread, so each is
     self-contained. A child that failed to start, was still running at teardown or its
-    deadline, refused its import, or ended without a result comes back `ok=False`; an
-    imported branch is safe in the origin either way, and a clone that was not imported
-    keeps its work. The child's process is owned to its end: one that does not stop when
+    deadline, refused its import, or ended without a result comes back with an end that
+    says so; an imported branch is safe in the origin either way, and a clone that was not
+    imported keeps its work. The child's process is owned to its end: one that does not stop when
     asked is killed and reaped, never left running.
 
     Args:
@@ -429,13 +428,13 @@ def run_child_to_completion(
     deadline_at = limits.deadline_at if limits is not None else None
     label = f"{spec.number_label} {spec.session_id}"
 
-    startup_stop = ""
+    startup_stop: child_records.StoppedBy = ""
 
-    def parent_stop_reason() -> str:
+    def parent_stop_reason() -> child_records.StoppedBy:
         if deadline_at is not None and clock() >= deadline_at:
-            return "ended at its deadline"
+            return "deadline"
         if (hard_stop is not None and hard_stop.is_set()) or (should_stop and should_stop()):
-            return "stopped by its parent"
+            return "parent"
         return ""
 
     def interrupted() -> bool:
@@ -447,8 +446,8 @@ def run_child_to_completion(
         if not startup_stop and watch is not None:
             directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
             if watch(directory, label, startup, interrupted):
-                startup_stop = "stopped at the run's budget"
-        return startup_stop
+                startup_stop = "budget"
+        return child_records.STOP_WORDS[startup_stop] if startup_stop else ""
 
     if spawner is None:
         spawner = functools.partial(
@@ -474,11 +473,13 @@ def run_child_to_completion(
             stop_reason=stop_before_start,
         )
     res = spawner(spec, task)
-    if not res.ok:
+    if isinstance(res, child_records.ChildResult):
         if workspace is not None and workspace.fresh:
             # No worker started in the clone made for this continuation.
             shutil.rmtree(spec.worktree, ignore_errors=True)
-        return dataclasses.replace(res, started=False)
+        return dataclasses.replace(
+            res, end=dataclasses.replace(res.end, stopped_by=startup_stop or res.end.stopped_by)
+        )
     if parent_events is not None:
         parent_events.emit(
             journal.ParallelChildActivity(
@@ -520,30 +521,25 @@ def run_child_to_completion(
         ):
             # Not reading its requests: ended by signal. The clone keeps its branch.
             how = child_wait.stop_child(res.pid)
-            return child_records.ChildResult(
-                spec=spec,
-                session_dir=res.session_dir,
-                branch=res.branch,
-                ok=False,
-                error=(_stopped_by(overdue=overdue, over_budget=over_budget) or "interrupted")
+            by = _stopped_by(overdue=overdue, over_budget=over_budget)
+            error = (
+                (child_records.STOP_WORDS[by] if by else "interrupted")
                 + "; child "
                 + ("was asked to stop and" if asked else "could not be asked to stop and")
                 + f" did not end within the grace; its process {how}; not imported"
-                " (its clone keeps its work)",
-                pid=res.pid,
+                " (its clone keeps its work)"
             )
+            end = child_records.ChildEnd("failed", error=error)
+            return child_records.ChildResult(spec, res.session_dir, res.branch, end, pid=res.pid)
     try:
         imported = parallel_results.import_child(
             res, origin, import_lock, cfg, continuing=bool(continuation)
         )
     except child_repo.ChildRepoError as exc:
         # The clone holds the only copy of the child's work: say where it is.
+        error = f"{exc}; its work is kept in {res.spec.worktree}"
         return child_records.ChildResult(
-            spec=res.spec,
-            session_dir=res.session_dir,
-            branch=res.branch,
-            ok=False,
-            error=f"{exc}; its work is kept in {res.spec.worktree}",
+            res.spec, res.session_dir, res.branch, child_records.ChildEnd("failed", error=error)
         )
     return finish_import(
         res,
@@ -554,26 +550,26 @@ def run_child_to_completion(
         reporter=reporter,
         stopped_by=startup_stop
         or _stopped_by(overdue=overdue, over_budget=over_budget)
-        or ("stopped by its parent" if should_stop is not None and should_stop() else ""),
+        or ("parent" if should_stop is not None and should_stop() else ""),
     )
 
 
-def _stopped_by(*, overdue: bool, over_budget: bool) -> str:
+def _stopped_by(*, overdue: bool, over_budget: bool) -> child_records.StoppedBy:
     """Return what ended a child the parent stopped, "" for a stop the operator asked."""
     if overdue:
-        return "ended at its deadline"
-    return "stopped at the run's budget" if over_budget else ""
+        return "deadline"
+    return "budget" if over_budget else ""
 
 
 def finish_import(
-    res: child_records.ChildResult,
+    res: child_records.Launched,
     imported: child_records.Imported,
     *,
     cfg: config_model.Config,
     origin: pathlib.Path,
     group: str,
     reporter: app_reporter.Reporter,
-    stopped_by: str = "",
+    stopped_by: child_records.StoppedBy = "",
 ) -> child_records.ChildResult:
     """Finish an imported child: carry its memory back, clean its clone, read its outcome.
 
@@ -603,7 +599,7 @@ def finish_import(
         res.spec, res.branch, dest, imported, origin=origin, stopped_by=stopped_by
     )
     # A child recorded `stopped` keeps its clone and private launch for its continuation.
-    if result.ok and result.stopped_by:
+    if result.end.state == "stopped":
         return result
     # Each child removes its own dirs only; the group dir goes with whichever empties it last.
     worktrees.cleanup(
@@ -629,9 +625,9 @@ def recorded_result(
     imported: child_records.Imported,
     *,
     origin: pathlib.Path,
-    stopped_by: str = "",
+    stopped_by: child_records.StoppedBy = "",
 ) -> child_records.ChildResult:
-    """Return a child's result from its imported record: its outcome, its work, its usage.
+    """Return a child's result from its imported record: its end, its work, its usage.
 
     Args:
         spec: The child.
@@ -642,7 +638,8 @@ def recorded_result(
         stopped_by: What ended the child when the parent stopped it, "" otherwise.
 
     Returns:
-        `ok` only for a deliberate end; the usage is read either way.
+        The result; its end is `finished` or `stopped` only for a deliberate end, and its
+        usage is read either way.
     """
     summary = listing.summarize_session_dir(dest)
     usage = child_usage(dest)
@@ -655,35 +652,32 @@ def recorded_result(
         last_run_at=recorded.last_event_at,
     )
     ok = session_status.produced_result(summary.status)
-    commits = child_commits(origin, dest, imported)
-    noun = "commit" if commits == 1 else "commits"
-    held = (
-        f"{imported.ref} holds {commits} {noun}"
-        if imported.ref
-        else "no branch (the run made no commit)"
+    # A stop counts as a result, and one that never merges by itself: the child's own
+    # record says it was one, whoever asked.
+    state: child_records.EndState = (
+        "failed"
+        if not ok
+        else "stopped"
+        if stopped_by or summary.status == "stopped"
+        else "finished"
+    )
+    end = child_records.ChildEnd(
+        state,
+        stopped_by=stopped_by,
+        error="" if ok else format.status_label(summary.status, summary.detail),
+        ref=imported.ref,
+        commits=child_commits(origin, dest, imported),
+        context=context,
     )
     return child_records.ChildResult(
-        spec=spec,
-        session_dir=dest,
-        branch=branch,
-        ok=ok,
-        error=""
-        if ok
-        else (
-            (f"{stopped_by}: " if stopped_by else "")
-            + f"no result ({format.status_label(summary.status, summary.detail)}); {held}"
-        ),
-        imported_ref=imported.ref,
+        spec,
+        dest,
+        branch,
+        end,
         imported_tip=imported.tip,
-        has_commits=child_has_commits(dest, imported),
-        commits=commits,
         verification=summary.verification,
         usage=usage,
         report=recorded.finish_summary if ok else "",
-        context=context,
-        # A stop counts as a result, and one that never merges by itself: the child's own
-        # record says it was one, whoever asked.
-        stopped_by=stopped_by or ("stopped" if summary.status == "stopped" else ""),
     )
 
 
@@ -799,11 +793,11 @@ def recover_children(
             outcome = stop.stop_session(child_dir, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
         if (spec.worktree / ".git").exists():
-            res = child_records.ChildResult(spec, child_dir, branch, True, "")
+            res = child_records.Launched(spec, child_dir, branch)
             try:
                 imported = parallel_results.import_child(res, origin, None, cfg, continuing=True)
             except child_repo.ChildRepoError as exc:
-                results.append(dataclasses.replace(res, ok=False, error=str(exc)))
+                results.append(_failed(spec, child_dir, branch, str(exc)))
                 continue
             results.append(
                 finish_import(
@@ -819,7 +813,7 @@ def recover_children(
         try:
             manifest = sessions_manifest.read_manifest(child_dir)
         except sessions_manifest.ManifestError as exc:
-            results.append(child_records.ChildResult(spec, child_dir, branch, False, str(exc)))
+            results.append(_failed(spec, child_dir, branch, str(exc)))
             continue
         ref = git_read.chain_ref_for(session_id) if manifest.git_control == "model" else branch
         tip = git_read.chain_tip(origin, ref) or ""
@@ -827,6 +821,15 @@ def recover_children(
         imported = child_records.Imported(child_dir, ref, tip)
         results.append(recorded_result(spec, branch, child_dir, imported, origin=origin))
     return results
+
+
+def _failed(
+    spec: child_records.ChildSpec, session_dir: pathlib.Path, branch: str, error: str
+) -> child_records.ChildResult:
+    """Return the result of a child whose record could not be read back."""
+    return child_records.ChildResult(
+        spec, session_dir, branch, child_records.ChildEnd("failed", error=error)
+    )
 
 
 def build_child_recoverer(
@@ -858,26 +861,6 @@ def build_child_recoverer(
         )
 
     return recover
-
-
-def child_has_commits(session_dir: pathlib.Path, imported: child_records.Imported) -> bool:
-    """Return whether the imported tip holds a commit beyond the child's recorded base.
-
-    Args:
-        session_dir: The imported child's session dir, whose manifest records its base.
-        imported: What the import retained.
-
-    Returns:
-        False for a record-only import or a tip at the base; True otherwise, and when the
-        base is unrecorded, so an unknown child is merged rather than dropped.
-    """
-    if not imported.tip:
-        return False
-    try:
-        base = sessions_manifest.read_manifest(session_dir).base_sha
-    except sessions_manifest.ManifestError:
-        return True
-    return imported.tip != base
 
 
 def child_commits(
@@ -979,7 +962,7 @@ def build_rank_recorder(
             briefs,
             outcome,
             rows=rows,
-            committed={res.spec.session_id: res.has_commits for res in results},
+            committed={res.spec.session_id: res.end.commits > 0 for res in results},
             model_refs=model_refs,
             merge_parents={ranking.winner: parent_dir.name} if ranking.winner else None,
             reporter=reporter,
@@ -1046,20 +1029,26 @@ def _watch_child(
                 )
             raise
         if parent_events is not None:
-            parent_events.emit(
-                journal.ParallelChildActivity(
-                    child=session_id,
-                    activity="failed"
-                    if not ended.ok
-                    else "stopped"
-                    if ended.stopped_by
-                    else "finished",
-                    detail=ended.error or ended.stopped_by or ended.report,
-                )
-            )
+            parent_events.emit(_end_activity(session_id, ended))
         result.set_result(ended)
     except BaseException as exc:
         result.set_exception(exc)
+
+
+def _end_activity(
+    session_id: str, ended: child_records.ChildResult
+) -> journal.ParallelChildActivity:
+    """Return the activity row that tells a parent's journal how its child ended."""
+    end = ended.end
+    if end.state == "finished":
+        return journal.ParallelChildActivity(
+            child=session_id, activity="finished", detail=ended.report
+        )
+    if end.state == "stopped":
+        # A direct stop says no more than the activity.
+        stop = child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else ""
+        return journal.ParallelChildActivity(child=session_id, activity="stopped", detail=stop)
+    return journal.ParallelChildActivity(child=session_id, activity="failed", detail=end.words)
 
 
 def _specs_with_siblings(

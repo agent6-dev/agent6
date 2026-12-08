@@ -87,7 +87,7 @@ def test_detached_child_loads_snapshot_and_records_notes(
             parent="detached",
             runtime=parallel.child_runtime(),
         )
-        assert result.ok, result.error
+        assert isinstance(result, child_records.Launched), result
         deadline = time.monotonic() + 30
         assert child_wait.await_child(
             result, poll_interval_s=0.05, should_stop=lambda: time.monotonic() >= deadline

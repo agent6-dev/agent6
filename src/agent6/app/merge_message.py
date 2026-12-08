@@ -196,7 +196,7 @@ def model_squash_message(
     return msg or None
 
 
-_CHILD_RETURNS = frozenset({"parallel.child_merged", "parallel.merged", "parallel.returned"})
+_CHILD_RETURNS = frozenset({"parallel.child_merged", "parallel.returned"})
 
 
 def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
@@ -223,16 +223,19 @@ def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str
         state = session_state.apply_event(state, event)
         kind = event.get("type")
         if kind in _CHILD_RETURNS:
+            # A requested merge reports its status at the top level; a return, per child.
             children = (
-                ({"session_id": event.get("child"), "status": event.get("status")},)
+                ({"session_id": event.get("child"), "merge": {"status": event.get("status")}},)
                 if kind == "parallel.child_merged"
                 else event.get("children") or ()
             )
             for child in children:
                 sid = child.get("session_id") if isinstance(child, dict) else None
+                merge = child.get("merge") if isinstance(child, dict) else None
                 if (
                     isinstance(sid, str)
-                    and child.get("status") == "merged"
+                    and isinstance(merge, dict)
+                    and merge.get("status") == "merged"
                     and sid not in taken
                     and sessions_layout.is_safe_session_id(sid)
                 ):

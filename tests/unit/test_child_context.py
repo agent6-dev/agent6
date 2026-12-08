@@ -34,10 +34,9 @@ def test_stopped_context_survives_completion_and_resume(
     state = loop_state.LoopState(original_task="work", tool_calls=0)
     (sid,) = dispatcher.dispatch(conversation, 1, state, [directive.Segment("work", "")]).children
     children.stop(sid)
-    result = dataclasses.replace(
-        children.results[sid].result(),
-        context=child_records.ChildContext(tokens=1234, last_run_at=1000),
-    )
+    ended = children.results[sid].result()
+    context = child_records.ChildContext(tokens=1234, last_run_at=1000)
+    result = dataclasses.replace(ended, end=dataclasses.replace(ended.end, context=context))
     future: concurrent.futures.Future[child_records.ChildResult] = concurrent.futures.Future()
     future.set_result(result)
     dispatcher.open[next(iter(dispatcher.open))].children[:] = [
@@ -49,9 +48,9 @@ def test_stopped_context_survives_completion_and_resume(
     assert expected in json.dumps(conversation.to_wire())
     assert expected in child_work.roster(dispatcher)[0].state
     (record,) = child_dispatch.read_records(tmp_path / "parent")
-    merge = record.child(sid).merge
-    assert merge is not None
-    assert merge.context == result.context
+    end = record.child(sid).end
+    assert end is not None
+    assert end.context == context
     assert not (repo / f"{sid}.txt").exists()
     monkeypatch.setattr(parallel_merge.time, "time", lambda: 1600)
     resumed = loop_conversation.Conversation()
@@ -66,7 +65,11 @@ def test_stopped_context_survives_completion_and_resume(
 def test_missing_context_is_not_reported_as_zero() -> None:
     """Old or incomplete child records retain their ref and name unknown measurements."""
     words = parallel_merge.merge_words(
-        child_records.ChildMerge("child", "agent6/child", "stopped", "", "stopped")
+        child_records.ReturnedChild(
+            "child",
+            child_records.ChildEnd("stopped", ref="agent6/child"),
+            child_records.ChildMerge("retained"),
+        )
     )
     assert "agent6/child holds 0 commit(s)" in words
     assert "conversation at last call: unknown; last ran: unknown" in words

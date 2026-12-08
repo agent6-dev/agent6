@@ -201,31 +201,38 @@ def ranked_opening(
         )
         if asked is not None or len(conversation) > size:
             return asked
-    groups = [harness.parallel.merges(group) for group in started.groups]
+    records = [harness.parallel.record(group) for group in started.groups]
     # No model takes a turn to mark the tasks: agent6 marks each from its outcome.
     for group in started.groups:
         child_tasks.mark(harness.parallel, group)
-    missing = len(groups) != len(harness.opening)
-    summaries = [parallel_merge.rank_summary(group) for group in groups if group]
+    missing = len(records) != len(harness.opening)
+    summaries = [
+        parallel_merge.rank_summary(record)
+        for record in records
+        if any(child.merge is not None for child in record.children)
+    ]
     if missing:
         summaries.insert(0, started.message)
     summary = "\n".join(summaries) or started.message
     # This is the run's exit condition. Each group must have returned a result.
-    statuses = [{merge.status for merge in group} for group in groups]
-    failed = [
-        status for status in statuses if status.isdisjoint({"merged", "no_changes", "retained"})
-    ]
+    failed = [record for record in records if not harness.parallel.returned_result(record)]
     if missing or failed:
         spent = harness.budget is not None and harness.budget.is_exhausted()
         reason: loop_snapshot.SessionEndReason = (
             "no_child_passed"
-            if any("ranked" in group for group in failed)
+            if any(
+                child.end is not None
+                and child.end.state == "finished"
+                and record.outranked(child.session_id)
+                for record in failed
+                for child in record.children
+            )
             else "budget_exhausted"
             if spent
             else "no_child_result"
         )
         return harness.finish(state, loop_snapshot.End(reason, summary, roots=False), turn=turn)
-    if any("merged" in group for group in statuses):
+    if any(c.merge and c.merge.status == "merged" for r in records for c in r.children):
         try:
             harness.gate.after_rank_merge(state)
         except tool_errors.OperatorCommandUnexecutableError as exc:

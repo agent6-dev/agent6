@@ -1684,9 +1684,9 @@ def test_the_merged_child_supplies_a_parallel_runs_squash_body(tmp_path: pathlib
 
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="par")
     returned = [
-        {"session_id": "par-p1-l1", "status": "ranked"},
-        {"session_id": "par-p1-l2", "status": "merged"},
-        {"session_id": "../escape", "status": "merged"},
+        {"session_id": "par-p1-l1", "merge": {"status": "retained"}},
+        {"session_id": "par-p1-l2", "merge": {"status": "merged"}},
+        {"session_id": "../escape", "merge": {"status": "merged"}},
     ]
     _journal(
         layout.session_dir,
@@ -1731,7 +1731,10 @@ def test_a_child_cycle_collects_each_sessions_statement_once(tmp_path: pathlib.P
     for session, child in (("parent", "child"), ("child", "parent")):
         _journal(
             layout.session_dir.with_name(session),
-            {"type": "parallel.returned", "children": [{"session_id": child, "status": "merged"}]},
+            {
+                "type": "parallel.returned",
+                "children": [{"session_id": child, "merge": {"status": "merged"}}],
+            },
             {"type": "session.stop", "reason": "silent_finish", "summary": f"Work from {session}."},
         )
     assert merge_message.finish_summaries(layout) == ("Work from child.", "Work from parent.")

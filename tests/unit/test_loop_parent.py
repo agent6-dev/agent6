@@ -246,8 +246,7 @@ class _FakeGroupSpawner:
                         spec=spec,
                         session_dir=spec.worktree,
                         branch=branch,
-                        ok=False,
-                        error="child boom",
+                        end=child_records.ChildEnd("failed", error="child boom"),
                     )
                 )
                 continue
@@ -259,8 +258,7 @@ class _FakeGroupSpawner:
                         spec=spec,
                         session_dir=spec.worktree,
                         branch=branch,
-                        ok=True,
-                        error="",
+                        end=child_records.ChildEnd("finished"),
                         report=f"child {i} found nothing to change",
                     )
                 )
@@ -288,11 +286,8 @@ class _FakeGroupSpawner:
                     spec=spec,
                     session_dir=spec.worktree,
                     branch=branch,
-                    ok=True,
-                    error="",
-                    imported_ref=branch,
+                    end=child_records.ChildEnd("finished", ref=branch, commits=1),
                     imported_tip=_git(self.repo, "rev-parse", branch).strip(),
-                    has_commits=True,
                     verification=self.verdict,
                     usage=agent6_budget.UsageSettlement(
                         usd=self.costs[number], usd_partial=False, tokens=0
@@ -451,6 +446,11 @@ def test_parallel_lookalike_steer_flows_through_as_plain_steer(tmp_path: pathlib
     assert not any(t.startswith("[parallel]") for t in texts)
 
 
+def _merged(row: dict[str, Any]) -> list[str]:
+    """Return each child's merge status in a `parallel.returned` row."""
+    return [ln["merge"]["status"] for ln in row["children"]]
+
+
 def _merges(provider: mock.MagicMock) -> list[str]:
     """Return the merge notices the last model call read, in the order they arrived."""
     return [t for t in _user_texts(_final_messages(provider)) if t.startswith("[parallel] group")]
@@ -498,7 +498,7 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
         {"group": "run-abc-p2", "children": 1, "tasks": ["task two"], "source": "operator"},
     ]
     merged = events.of("parallel.returned")
-    assert [(row["group"], [ln["status"] for ln in row["children"]]) for row in merged] == [
+    assert [(row["group"], _merged(row)) for row in merged] == [
         ("run-abc-p1", ["merged"]),
         ("run-abc-p2", ["merged"]),
     ]
@@ -512,8 +512,8 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     ]
     ends = [t for t in texts if t.startswith("[parallel] child")]
     assert ends == [
-        "[parallel] child run-abc-p1-l1 finished.",
-        "[parallel] child run-abc-p2-l1 finished.",
+        "[parallel] child run-abc-p1-l1 finished. agent6/run-abc-p1-l1 holds 1 commit.",
+        "[parallel] child run-abc-p2-l1 finished. agent6/run-abc-p2-l1 holds 1 commit.",
     ]
     merges = _merges(provider)
     assert [t.splitlines()[0] for t in merges] == [
@@ -557,12 +557,12 @@ def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
     assert steering[0].status in ("pending", "in_progress") and steering[0].commit_sha
     note = steering[0].notes
     assert f"{parent_id}-p1-l1 finished; merged into parent chain at" in note
-    assert f"{parent_id}-p1-l2 finished; ranked 2 of 2; not merged" in note
+    assert f"{parent_id}-p1-l2 finished; rank 2 of 2; retained on agent6/" in note
     # The event names the winner and the attempt that kept its branch.
     (merged,) = events.of("parallel.returned")
-    assert [(ln["session_id"], ln["status"]) for ln in merged["children"]] == [
+    assert [(ln["session_id"], ln["merge"]["status"]) for ln in merged["children"]] == [
         (f"{parent_id}-p1-l1", "merged"),
-        (f"{parent_id}-p1-l2", "ranked"),
+        (f"{parent_id}-p1-l2", "retained"),
     ]
 
 
@@ -595,13 +595,13 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
     assert len(steering) == 1  # one node for the task, not three
     (merged,) = events.of("parallel.returned")
-    assert [ln["status"] for ln in merged["children"]] == ["ranked", "merged", "ranked"]
+    assert _merged(merged) == ["retained", "merged", "retained"]
     files = _git(repo, "ls-tree", "--name-only", "refs/agent6/parent").split()
     assert files == ["README.md", "child2.txt"]
     (record,) = child_dispatch.read_records(tmp_path / parent_id)
     assert (record.merge_policy, record.spec, len(record.children)) == ("rank", "3", 3)
     (merge,) = _merges(provider)
-    assert "run-cnt-p1-l1 (agent6/run-cnt-p1-l1): ranked 3 of 3; not merged" in merge
+    assert "run-cnt-p1-l1: rank 3 of 3; retained on agent6/run-cnt-p1-l1 (1 commit)." in merge
     (started,) = [t for t in _user_texts(_final_messages(provider)) if "started" in t]
     assert started.startswith("[parallel] started 3 attempts at one task: run-cnt-p1-l1, ")
 
@@ -664,11 +664,8 @@ def test_a_conflict_merges_nothing_and_names_the_files_and_the_branch(
     assert (repo / "child1.txt").read_text(encoding="utf-8") == "child 1\n"
     assert (repo / "conflict.txt").read_text(encoding="utf-8") == "main version"
     merged = events.of("parallel.returned")
-    assert [[ln["status"] for ln in row["children"]] for row in merged] == [
-        ["merged"],
-        ["conflict"],
-    ]
-    assert merged[1]["children"][0]["detail"] == "merge conflict in conflict.txt"
+    assert [_merged(row) for row in merged] == [["merged"], ["conflict"]]
+    assert merged[1]["children"][0]["merge"]["conflicts"] == ["conflict.txt"]
     (failed,) = events.of("parallel.failed")
     assert [ln["session_id"] for ln in failed["children"]] == [f"{parent_id}-p2-l1"]
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
@@ -713,10 +710,7 @@ def test_tasks_whose_children_change_nothing_stay_open_without_merging(
     assert _git(repo, "log", "--merges", "--oneline", "--all") == ""  # no ref gained a merge
     assert _git(repo, "status", "--porcelain") == ""
     merged = events.of("parallel.returned")
-    assert [[ln["status"] for ln in row["children"]] for row in merged] == [
-        ["no_changes"],
-        ["no_changes"],
-    ]
+    assert [_merged(row) for row in merged] == [["no_changes"], ["no_changes"]]
     assert not events.of("parallel.failed")
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
     assert len(steering) == 2 and all(n.status in ("pending", "in_progress") for n in steering)
@@ -760,10 +754,12 @@ def test_three_tasks_each_record_their_own_outcome(tmp_path: pathlib.Path) -> No
     wf.run("start")
 
     merged = events.of("parallel.returned")
-    assert [ln["status"] for row in merged for ln in row["children"]] == [
-        "merged",
-        "no_changes",
-        "failed",
+    assert [
+        (ln["end"]["state"], ln["merge"]["status"]) for r in merged for ln in r["children"]
+    ] == [
+        ("finished", "merged"),
+        ("finished", "no_changes"),
+        ("failed", "no_changes"),
     ]
     (failed,) = events.of("parallel.failed")
     assert [ln["session_id"] for ln in failed["children"]] == [f"{parent_id}-p3-l1"]
@@ -861,8 +857,13 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
 
     assert result.reason == "max_turns"  # did not crash
     merged = events.of("parallel.returned")
-    assert [ln["status"] for row in merged for ln in row["children"]] == ["failed", "merged"]
-    assert merged[0]["children"][0]["detail"] == "child boom"
+    assert [
+        (ln["end"]["state"], ln["merge"]["status"]) for r in merged for ln in r["children"]
+    ] == [
+        ("failed", "no_changes"),
+        ("finished", "merged"),
+    ]
+    assert merged[0]["children"][0]["end"]["error"] == "child boom"
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
     assert len(steering) == 2 and all(n.status in ("pending", "in_progress") for n in steering)
     assert "child boom" in steering[0].notes
@@ -871,8 +872,11 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
     )
     assert any(item.kind == "marker" and "child boom" in item.body for item in transcript)
     texts = _user_texts(_final_messages(provider))
-    assert "[parallel] child run-fl-p1-l1 ended without a result: child boom" in texts
-    assert "FAILED -- child boom" in _merges(provider)[0]
+    assert (
+        "[parallel] child run-fl-p1-l1 ended without a result: no result (child boom);"
+        " no branch (the run made no commit)" in texts
+    )
+    assert "FAILED -- no result (child boom); nothing merged." in _merges(provider)[0]
 
 
 def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
@@ -1166,15 +1170,15 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
     files = _git(repo, "ls-tree", "--name-only", "refs/agent6/parent").split()
     assert files == ["README.md", "child2.txt"]
     (merged,) = events.of("parallel.returned")
-    assert [child["status"] for child in merged["children"]] == ["ranked", "merged", "ranked"]
+    assert _merged(merged) == ["retained", "merged", "retained"]
     (stop,) = events.of("session.stop")
     assert stop["reason"] == "children_ranked"
     assert stop["summary"].splitlines() == [
         "3 of 3 child(ren) ranked:",
-        "  session-p1-l1: 2 of 3; agent6/session-p1-l1 holds its work",
+        "  session-p1-l1: rank 2 of 3; retained on agent6/session-p1-l1 (1 commit)",
         "  session-p1-l2: first; merged into parent chain at "
         + _git(repo, "rev-parse", "refs/agent6/parent")[:12],
-        "  session-p1-l3: 3 of 3; agent6/session-p1-l3 holds its work",
+        "  session-p1-l3: rank 3 of 3; retained on agent6/session-p1-l3 (1 commit)",
     ]
 
 
@@ -1334,4 +1338,4 @@ def test_an_opening_whose_ranking_crowns_no_child_ends_no_child_passed(
     assert (result.reason, result.completed) == ("no_child_passed", False)
     assert git_read.chain_tip(repo, "refs/agent6/parent") is None
     (merged,) = events.of("parallel.returned")
-    assert [child["status"] for child in merged["children"]] == ["ranked", "ranked", "ranked"]
+    assert _merged(merged) == ["retained", "retained", "retained"]

@@ -40,12 +40,8 @@ def test_stop_ancestor_interrupts_a_panel_in_the_shared_executor(
         cfg = child_env.config(url)
         _path, launch = child_env.launch_worker(repo, clone, cfg, monkeypatch)
         worker = child_env.create_record(repo, launch.session_id, parent="parent")
-        result = child_records.ChildResult(
-            child_records.ChildSpec(1, worker.name, clone, None),
-            worker,
-            "",
-            False,
-            "stopped",
+        result = child_records.Launched(
+            child_records.ChildSpec(1, worker.name, clone, None), worker, ""
         )
         ancestor = budget.BudgetTracker(max_usd=5, max_tokens_fallback=1000, max_plan_points=20)
         leaf: pathlib.Path | None = None

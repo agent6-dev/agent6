@@ -30,7 +30,7 @@ POLL_INTERVAL_S = 2.0
 STOP_GRACE_S = 30.0
 
 
-def observe_commits(res: child_records.ChildResult) -> None:
+def observe_commits(res: child_records.Launched) -> None:
     """Measure the work child's own commit line before import or clone cleanup."""
     if res.spec.mode != "run":
         return
@@ -72,7 +72,7 @@ def child_terminal(
 
 
 def await_child(
-    res: child_records.ChildResult,
+    res: child_records.Launched,
     *,
     poll_interval_s: float = POLL_INTERVAL_S,
     should_stop: Callable[[], bool] | None = None,
@@ -159,7 +159,7 @@ def _reap(pid: int) -> None:
 
 
 def drain_child(
-    res: child_records.ChildResult, *, poll_interval_s: float, hard_stop: threading.Event | None
+    res: child_records.Launched, *, poll_interval_s: float, hard_stop: threading.Event | None
 ) -> bool:
     """Wait a bounded grace after a stop for the child to end, so its work still imports.
 

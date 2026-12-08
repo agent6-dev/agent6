@@ -73,8 +73,7 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
                 child_records.ChildSpec(i, f"parent-{group}-l{i}", repo, child.settings),
                 directory,
                 "",
-                False,
-                "scripted failure",
+                child_records.ChildEnd("failed", error="scripted failure"),
                 usage=spent,
             )
             for i, child in enumerate(children, 1)
@@ -93,7 +92,8 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
     assert result.dispatched and len(result.children) == 5
     assert observed == [(2, 10), (2, 8), (1, 6)]
     assert meter.estimate_usd()[0] == 5 and meter.snapshot().usd_running_children == 0
-    assert [j.detail for j in result.children if j is not None] == ["scripted failure"] * 5
+    ends = [j.end for j in result.children if j is not None]
+    assert ends == [child_records.ChildEnd("failed", error="scripted failure")] * 5
     # A later batch waits for the earlier ones: its window starts where theirs ends.
     window = parallel_panel.PANEL_BATCH_DEADLINE_S
     assert deadlines == [1000 + window] * 2 + [1000 + 2 * window] * 2 + [1000 + 3 * window]
@@ -189,12 +189,15 @@ def test_failed_artifacts_keep_the_actual_diagnostic(
                 child_records.ChildSpec(1, sid, repo, children[0].settings),
                 reviewer_dir,
                 "",
-                False,
-                "child deadline exceeded"
-                if failure == "deadline"
-                else "child exited 1"
-                if failure == "exit"
-                else "no result",
+                child_records.ChildEnd(
+                    "failed",
+                    stopped_by="deadline" if failure == "deadline" else "",
+                    error="child deadline exceeded"
+                    if failure == "deadline"
+                    else "child exited 1"
+                    if failure == "exit"
+                    else "no result",
+                ),
                 usage=budget.UsageSettlement(usd=0, usd_partial=False, tokens=0),
             )
         ]
@@ -283,7 +286,8 @@ def test_worker_child_schedules_its_panel_without_certifying_parent(
             loop_state.LoopState(original_task="parent", tool_calls=0),
             [directive.Segment(task="Change README and finish", spec="1")],
         )
-    assert result.children[0].status == "merged", result.message
+    merge = result.children[0].merge
+    assert merge is not None and merge.status == "merged", result.message
     worker = directory.parent / result.children[0].session_id
     panels = receipt.read_receipt(worker, repo).review.panels
     assert len(panels) == 1 and panels[0].completion == "complete"

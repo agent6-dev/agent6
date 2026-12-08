@@ -243,6 +243,18 @@ class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
             )
         )
 
+    def outranked(self, session_id: str) -> bool:
+        """Return whether the ranking placed this child below another, or crowned none."""
+        ranking = self.ranking
+        return ranking is not None and session_id in ranking.order and session_id != ranking.winner
+
+    def place(self, session_id: str) -> str:
+        """Return the child's place in the ranking (`rank 2 of 3`); "" when it was not ranked."""
+        if self.ranking is None or session_id not in self.ranking.order:
+            return ""
+        order = self.ranking.order
+        return f"rank {order.index(session_id) + 1} of {len(order)}"
+
     def child(self, session_id: str) -> ChildRecord:
         """Return the child with this session id.
 

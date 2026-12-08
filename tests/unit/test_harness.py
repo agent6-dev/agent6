@@ -7854,8 +7854,7 @@ def test_parallel_group_counter_reaches_disk_before_the_group_runs(tmp_path: pat
                 ),
                 session_dir=tmp_path,
                 branch="b",
-                ok=False,
-                error="child failed",
+                end=child_records.ChildEnd("failed", error="child failed"),
             )
             for i in range(1, len(children) + 1)
         ]
@@ -7898,8 +7897,7 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
                 ),
                 session_dir=tmp_path,
                 branch="b",
-                ok=False,
-                error="child failed",
+                end=child_records.ChildEnd("failed", error="child failed"),
             )
         ]
 
@@ -7927,10 +7925,12 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
     assert dispatched and dispatched[0]["source"] == "model"
     assert wf.parallel.settle(conversation, 3)
     said = json.dumps(conversation.to_wire())
-    assert "[parallel] child run-p1-l1 ended without a result: child failed" in said
+    assert "[parallel] child run-p1-l1 ended without a result: no result (child failed)" in said
     assert "[parallel] group run-p1 complete (1 child(ren))" in said
-    assert "FAILED -- child failed" in said
-    assert [j.status for j in wf.parallel.merges("run-p1")] == ["failed"]
+    assert "FAILED -- no result (child failed); nothing merged." in said
+    (child,) = wf.parallel.record("run-p1").children
+    assert child.end is not None and child.merge is not None
+    assert (child.end.state, child.merge.status) == ("failed", "no_changes")
     assert not wf.parallel.settle(conversation, 4), "a completed task is told once"
     before = len(conversation.messages)
     # A refusal before any child names itself and dispatches nothing.

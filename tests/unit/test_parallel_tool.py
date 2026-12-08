@@ -446,11 +446,8 @@ def _child_result(sid: str, workdir: pathlib.Path, *, branch: str, tip: str, usd
         spec=child_records.ChildSpec(child, sid, workdir, None),
         session_dir=workdir,
         branch=branch,
-        ok=True,
-        error="",
-        imported_ref=branch,
+        end=child_records.ChildEnd("finished", ref=branch, commits=1),
         imported_tip=tip,
-        has_commits=True,
         usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
     )
 
@@ -527,7 +524,7 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     wire = json.dumps(messages)
     assert wire.count("[parallel] child run-abc-p1-l") == 2
     assert "run-abc-p1-l1 (agent6/run-abc-p1-l1): merged into parent chain at" in wire
-    assert "run-abc-p1-l2 (agent6/run-abc-p1-l2): ranked 2 of 2; not merged" in wire
+    assert "run-abc-p1-l2: rank 2 of 2; retained on agent6/run-abc-p1-l2 (1 commit)." in wire
     assert [child.model for child in seen] == ["reviewer", "default"]
     # A child the model starts runs under its parent's config: no cap of its own.
     assert [child.limits for child in seen] == [None, None]
