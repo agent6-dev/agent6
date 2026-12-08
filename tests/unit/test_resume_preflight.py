@@ -1615,7 +1615,12 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
     )
     record = child_dispatch.record_path(session_dir, f"{sid}-p1")
     record.parent.mkdir()
-    record.write_text(json.dumps({"version": 1, "join_policy": "merge"}), encoding="utf-8")
+    # One failing field: pydantic orders several by its own version.
+    stale = {"identity": f"{sid}-p1", "source": "model", "owner": "x1", "turn": 1, "base": base}
+    record.write_text(
+        json.dumps({"version": 1, **stale, "children": [], "join_policy": "merge"}),
+        encoding="utf-8",
+    )
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
     monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)
     monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)
