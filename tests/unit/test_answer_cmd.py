@@ -111,7 +111,7 @@ def test_a_short_answer_list_is_refused_rather_than_misaligned(
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 2
 
     err = capsys.readouterr().err
-    assert "2 question(s); 1 answer(s) given" in err
+    assert "2 questions; 1 answer given" in err
     assert not (layout.session_dir / "questions" / "question-1.answer").exists()
 
 
@@ -164,8 +164,7 @@ def test_a_listing_on_an_ended_run_says_a_resume_delivers_the_answer(
 
     head = capsys.readouterr().out.splitlines()[0]
     assert head == (
-        "curious-fox-AAAA11 question-1 (the run has ended; a resume reads the answer):"
-        " 1 question(s)"
+        "curious-fox-AAAA11 question-1 (the run has ended; a resume reads the answer): 1 question"
     )
 
 
@@ -183,7 +182,7 @@ def test_a_listing_shows_a_sets_draft_under_its_questions(
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
 
     assert capsys.readouterr().out.splitlines()[:5] == [
-        "curious-fox-AAAA11 question-1 (waiting; draft saved): 2 question(s)",
+        "curious-fox-AAAA11 question-1 (waiting; draft saved): 2 questions",
         "  1. Which port?",
         "     options: 8080, 9090",
         "     draft: 9090",
@@ -585,11 +584,11 @@ def test_answer_with_no_session_lists_every_open_set(
     assert cli_answer_cmd._cmd_answer_open(None) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "1) curious-fox-AAAA11 question-1 (waiting): 1 question(s)",
+        "1) curious-fox-AAAA11 question-1 (waiting): 1 question",
         "  1. Which port?",
         "  answer with: agent6 answer curious-fox-AAAA11 --question question-1 TEXT",
         "2) steady-owl-BBBB22 question-1"
-        " (the run has ended; a resume reads the answer; draft saved): 1 question(s)",
+        " (the run has ended; a resume reads the answer; draft saved): 1 question",
         "  1. Keep the cache?",
         "     options: yes, no",
         "     draft: no",

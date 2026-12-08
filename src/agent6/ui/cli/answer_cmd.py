@@ -30,7 +30,7 @@ def _print_set(
         session_id: The run, for the command that answers it; "" prints none.
     """
     draft = ipc.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
-    print(f"{head}: {len(prompt.questions)} question(s)")
+    print(f"{head}: {common.plural(len(prompt.questions), 'question')}")
     for i, q in enumerate(prompt.questions, start=1):
         print(f"  {i}. {q.question}")
         if q.options:
@@ -264,8 +264,8 @@ def _write_given(
         if not answers:
             return 0
         print(
-            f"\nERROR: {prompt.id} has {len(prompt.questions)} question(s);"
-            f" {len(answers)} answer(s) given.",
+            f"\nERROR: {prompt.id} has {common.plural(len(prompt.questions), 'question')};"
+            f" {common.plural(len(answers), 'answer')} given.",
             file=sys.stderr,
         )
         return 2
