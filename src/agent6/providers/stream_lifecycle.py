@@ -236,13 +236,15 @@ def record_billed_usage(
     cost_usd: float | None = None,
     plan_usage: agent6_budget.PlanUsage | None = None,
     web_searches: int = 0,
+    answered: bool = False,
 ) -> None:
     """Record what a call that did not complete already cost.
 
     A stream that dies after the provider reported usage has been billed, and every
     retry is billed again; counting only completed calls would hide that spend from
-    `max_usd`. Nothing is recorded when the provider reported nothing; a reported
-    plan window or a hosted search counts as a report even without token counts.
+    `max_usd`. A cut stream that reported nothing records nothing; an answered call
+    that reported nothing counts as a call of unknown cost. A reported plan window or
+    a hosted search counts as a report even without token counts.
 
     Args:
         budget: The run's tracker; None records nothing.
@@ -255,6 +257,7 @@ def record_billed_usage(
         cost_usd: The gateway-reported cost, including zero; None means unreported.
         plan_usage: The plan window the response reported.
         web_searches: The hosted web searches the stream ran before it ended.
+        answered: The provider finished its answer, so it billed the call.
     """
     if budget is None:
         return
@@ -264,6 +267,8 @@ def record_billed_usage(
         and not web_searches
         and not (input_tokens or output_tokens or cache_read_tokens or cache_write_tokens)
     ):
+        if answered:
+            budget.record_unreported(route)
         return
     budget.record(
         route=route,

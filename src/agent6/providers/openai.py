@@ -67,7 +67,7 @@ def _require_metered_usage(usage: object, *, source: str) -> None:
         source: The name that leads the error.
 
     Raises:
-        ProviderError: No positive input usage (retryable: a usage-less reply is a
+        UnreportedUsageError: No positive input usage (retryable: a usage-less reply is a
             gateway integrity failure, and a permanent class would let one mangled
             stream end a budgeted run).
     """
@@ -79,7 +79,7 @@ def _require_metered_usage(usage: object, *, source: str) -> None:
             prompt = 0
         if prompt > 0:
             return
-    raise provider_types.ProviderError(
+    raise provider_types.UnreportedUsageError(
         f"{source} reported no usage input tokens (usage.prompt_tokens missing or 0); "
         "budgeted runs require provider usage accounting"
     )
@@ -583,13 +583,20 @@ class OpenAIProvider:
                     if args_piece:
                         tool_arg_buf.setdefault(idx, []).append(args_piece)
 
-        def _record_billed() -> provider_types.ProviderUsage | None:
+        def _record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the turn cost so far, through the one owner of the usage mapping.
+
+            Args:
+                answered: The stream finished its answer.
 
             Returns:
                 The parsed usage; None when the stream reported none.
             """
+            route = kinds.ModelRoute(self.provider_name, self.model)
             if not usage:
+                stream_lifecycle.record_billed_usage(
+                    self.budget, route, input_tokens=0, output_tokens=0, answered=answered
+                )
                 return None
             billed = openai_parse.parse_response(
                 {"choices": [], "usage": usage},
@@ -598,13 +605,14 @@ class OpenAIProvider:
             )
             stream_lifecycle.record_billed_usage(
                 self.budget,
-                kinds.ModelRoute(self.provider_name, self.model),
+                route,
                 serving=call.transcript.serving,
                 input_tokens=billed.input_tokens,
                 output_tokens=billed.output_tokens,
                 cache_read_tokens=billed.cache_read_tokens,
                 cache_write_tokens=billed.cache_write_tokens,
                 cost_usd=billed.cost_usd,
+                answered=answered,
             )
             call.transcript.usage = billed.usage
             return billed.usage
@@ -677,7 +685,7 @@ class OpenAIProvider:
                 )
             except provider_types.ProviderError as exc:
                 with contextlib.suppress(provider_types.ProviderError):
-                    exc.usage = _record_billed()
+                    exc.usage = _record_billed(answered=True)
                 raise
             parsed = dataclasses.replace(parsed, serving=call.transcript.serving)
             transport.meter_completion(

@@ -392,7 +392,9 @@ def test_streaming_with_budget_requires_usage_trailer() -> None:
     assert exc_info.value.status_code is None
     assert "usage accounting" in str(exc_info.value)
     assert provider.budget is not None
-    assert provider.budget.snapshot().per_model == {}
+    (usage,) = provider.budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert provider.budget.estimate_usd() == (0.0, True)
 
 
 def test_streaming_cut_before_the_usage_trailer_is_retryable() -> None:

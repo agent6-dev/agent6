@@ -663,6 +663,10 @@ def test_budgeted_call_requires_usage(signed_in: oauth.OAuthCredential) -> None:
         pytest.raises(provider_types.ProviderError, match="usage"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
+    assert provider.budget is not None
+    (usage,) = provider.budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert provider.budget.estimate_usd() == (0.0, True)
 
 
 def test_malformed_usage_count_is_a_provider_error(
@@ -1511,8 +1515,8 @@ def test_a_completed_round_the_guard_refuses_still_books_its_plan_window(
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     snap = budget.snapshot()
-    assert kinds.ModelRoute("chatgpt", "gpt-5-codex") in snap.per_model, (
-        "the refused round is on the ledger"
+    assert snap.per_model[kinds.ModelRoute("chatgpt", "gpt-5-codex")].calls == 1, (
+        "the refused round is on the ledger once"
     )
     assert snap.plan_latest is not None and snap.plan_latest.used_percent == 37.0
 

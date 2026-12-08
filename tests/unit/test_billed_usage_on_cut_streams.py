@@ -399,7 +399,9 @@ def test_anthropic_records_a_completed_stream_its_meter_guard_refuses(
             messages=[{"role": "user", "content": "hi"}],
             text_delta_callback=lambda _s: None,
         )
-    assert budget.snapshot().output_total == 800
+    snap = budget.snapshot()
+    assert snap.output_total == 800
+    assert snap.per_model[kinds.ModelRoute("testprovider", "claude-sonnet-4-5")].calls == 1
     assert budget.estimate_usd()[0] == pytest.approx(800 * 15.0 / 1e6)
 
 
@@ -442,7 +444,46 @@ def test_openai_records_a_completed_stream_its_meter_guard_refuses(
             messages=[{"role": "user", "content": "hi"}],
             text_delta_callback=lambda _s: None,
         )
-    assert budget.snapshot().output_total == 900
+    snap = budget.snapshot()
+    assert snap.output_total == 900
+    assert snap.per_model[kinds.ModelRoute("testprovider", "gpt-4o")].calls == 1
+
+
+def test_an_openai_stream_with_all_zero_usage_counts_one_call_of_unknown_cost() -> None:
+    """A gateway with usage tracking off reports zeros; the refused answer still counts once.
+
+    Its usage booked nothing and counted no call, so the session's spend read `$0`.
+    """
+    lines = [
+        "data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": "hello"}}]}),
+        "",
+        "data: " + json.dumps({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+        "",
+        "data: "
+        + json.dumps({"choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0}}),
+        "",
+        "data: [DONE]",
+        "",
+    ]
+    budget = agent6_budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
+    provider = openai.OpenAIProvider(
+        api_key="k", model="gpt-4o", budget=budget, provider_name="testprovider"
+    )
+    with (
+        mock.patch(
+            "agent6.providers.stream_lifecycle.http_stream",
+            return_value=FakeStreamResponse(status_code=200, lines=lines),
+        ),
+        pytest.raises(provider_types.ProviderError, match="no usage input tokens"),
+    ):
+        provider.call(
+            system="s",
+            messages=[{"role": "user", "content": "hi"}],
+            text_delta_callback=lambda _s: None,
+        )
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_anthropic_meters_a_completed_stream_once(

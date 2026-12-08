@@ -628,7 +628,9 @@ def test_streaming_with_budget_requires_usage_tokens(
         )
     # Missing accounting is a transient stream-integrity failure, not a 422 about the request body.
     assert exc_info.value.status_code is None
-    assert budget.snapshot().per_model == {}
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_foreign_opaque_blocks_never_reach_the_wire() -> None:

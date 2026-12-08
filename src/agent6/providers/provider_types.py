@@ -177,6 +177,10 @@ class ProviderError(Exception):
         self.usage = usage
 
 
+class UnreportedUsageError(ProviderError):
+    """A budgeted call's answer came back without a usage reading, so its cost is unknown."""
+
+
 # What reading a reply of the wrong shape raises; `int(inf)` is the OverflowError.
 WIRE_SHAPE_ERRORS = (AttributeError, KeyError, TypeError, ValueError, IndexError, OverflowError)
 

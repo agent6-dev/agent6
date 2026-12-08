@@ -624,9 +624,10 @@ class AnthropicProvider:
             The parsed response.
 
         Raises:
-            ProviderError: A stream error frame, a malformed event, a stream cut
-                before `message_stop`, or missing usage on a budgeted run; what the
-                cut turn already cost is recorded first.
+            ProviderError: A stream error frame, a malformed event or a stream cut
+                before `message_stop`; what the cut turn already cost is recorded first.
+            UnreportedUsageError: Missing usage on a budgeted run, counted as a call of
+                unknown cost.
         """
         body = dict(body)
         # Vertex selects streaming by the URL and rejects a `stream` body field.
@@ -932,8 +933,11 @@ class AnthropicProvider:
                         status_code=status,
                     )
 
-        def _record_billed() -> provider_types.ProviderUsage | None:
+        def _record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the turn cost so far.
+
+            Args:
+                answered: The stream finished its answer.
 
             Returns:
                 The observed usage; None when the stream reported none.
@@ -958,6 +962,7 @@ class AnthropicProvider:
                 cache_read_tokens=counts.get(read, 0),
                 cache_write_tokens=counts.get(write, 0),
                 web_searches=anthropic_parse.billed_searches(search_usage, content_blocks),
+                answered=answered,
             )
             if not saw_usage:
                 return None
@@ -1008,7 +1013,7 @@ class AnthropicProvider:
             if self.budget is not None:
                 try:
                     if not (saw_input_usage and saw_output_usage):
-                        raise provider_types.ProviderError(
+                        raise provider_types.UnreportedUsageError(
                             "Anthropic stream omitted usage.input_tokens/output_tokens; "
                             "budgeted runs require provider usage accounting"
                         )
@@ -1016,7 +1021,7 @@ class AnthropicProvider:
                         synthesised.get("usage"), source="Anthropic stream"
                     )
                 except provider_types.ProviderError as exc:
-                    exc.usage = _record_billed()
+                    exc.usage = _record_billed(answered=True)
                     raise
             try:
                 parsed = anthropic_parse.parse_response(synthesised)

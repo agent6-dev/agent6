@@ -313,7 +313,9 @@ def test_openai_budgeted_response_requires_usage_tokens() -> None:
     # made ONE mangled stream kill a budgeted run.
     assert ei.value.status_code is None
     assert "usage accounting" in str(ei.value)
-    assert budget.snapshot().per_model == {}
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_anthropic_budgeted_response_requires_usage_tokens() -> None:
@@ -341,7 +343,9 @@ def test_anthropic_budgeted_response_requires_usage_tokens() -> None:
     # made ONE mangled stream kill a budgeted run.
     assert ei.value.status_code is None
     assert "usage accounting" in str(ei.value)
-    assert budget.snapshot().per_model == {}
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_openai_budgeted_response_rejects_zero_token_usage() -> None:
@@ -368,7 +372,9 @@ def test_openai_budgeted_response_rejects_zero_token_usage() -> None:
     # made ONE mangled stream kill a budgeted run.
     assert ei.value.status_code is None
     assert "usage accounting" in str(ei.value)
-    assert budget.snapshot().per_model == {}
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_anthropic_budgeted_response_rejects_zero_token_usage() -> None:
@@ -396,7 +402,9 @@ def test_anthropic_budgeted_response_rejects_zero_token_usage() -> None:
     # made ONE mangled stream kill a budgeted run.
     assert ei.value.status_code is None
     assert "usage accounting" in str(ei.value)
-    assert budget.snapshot().per_model == {}
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens, usage.output_tokens) == (1, 0, 0)
+    assert budget.estimate_usd() == (0.0, True)
 
 
 def test_anthropic_budgeted_response_accepts_fully_cached_turn() -> None:

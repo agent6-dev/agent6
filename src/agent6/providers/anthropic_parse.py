@@ -207,7 +207,7 @@ def require_metered_usage(usage: object, *, source: str) -> None:
         source: The name that leads the error.
 
     Raises:
-        ProviderError: No positive input usage (retryable: a usage-less reply is a
+        UnreportedUsageError: No positive input usage (retryable: a usage-less reply is a
             gateway integrity failure, not a request defect).
     """
     if isinstance(usage, Mapping):
@@ -219,7 +219,7 @@ def require_metered_usage(usage: object, *, source: str) -> None:
         )
         if total_input > 0:
             return
-    raise provider_types.ProviderError(
+    raise provider_types.UnreportedUsageError(
         f"{source} reported no usage input tokens (usage.input_tokens missing or 0); "
         "budgeted runs require provider usage accounting"
     )

@@ -403,9 +403,10 @@ class ChatGPTProvider:
             The parsed response.
 
         Raises:
-            ProviderError: A failed response, a stream cut before its terminal
-                event, or missing usage on a budgeted run; what the cut turn
-                already cost is recorded first.
+            ProviderError: A failed response or a stream cut before its terminal event;
+                what the cut turn already cost is recorded first.
+            UnreportedUsageError: Missing usage on a budgeted run, counted as a call of
+                unknown cost.
         """
         stream_headers = dict(headers)
         stream_headers["accept"] = "text/event-stream"
@@ -447,13 +448,16 @@ class ChatGPTProvider:
                 thinking_delta_callback=thinking_delta_callback,
             )
 
-        def _record_billed() -> provider_types.ProviderUsage | None:
+        def _record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the turn cost so far, and the plan window it moved.
+
+            Args:
+                answered: The stream finished its answer.
 
             Returns:
                 The parsed usage; None when only a plan window or nothing was reported.
             """
-            if not state.usage and plan_usage is None:
+            if not state.usage and plan_usage is None and not answered:
                 return None
             billed = responses_codec.parse_output_items(
                 [], usage=state.usage, stop_reason="", label="ChatGPT", route=self._route
@@ -468,6 +472,7 @@ class ChatGPTProvider:
                 cache_write_tokens=0,
                 plan_usage=plan_usage,
                 web_searches=len(responses_codec.web_searches(state.items)),
+                answered=answered,
             )
             call.transcript.usage = billed.usage if state.usage else None
             return call.transcript.usage
@@ -489,11 +494,10 @@ class ChatGPTProvider:
                 raise
             if self.budget is not None:
                 if int(state.usage.get("input_tokens") or 0) <= 0:
-                    billed_usage = _record_billed()
-                    raise provider_types.ProviderError(
+                    raise provider_types.UnreportedUsageError(
                         "ChatGPT stream reported no usage input tokens;"
                         " budgeted runs require provider usage accounting",
-                        usage=billed_usage,
+                        usage=_record_billed(answered=True),
                     )
                 self.budget.record(
                     route=kinds.ModelRoute(self.provider_name, self.model),

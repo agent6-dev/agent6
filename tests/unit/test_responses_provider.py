@@ -219,6 +219,8 @@ def test_a_budgeted_call_without_usage_is_refused_and_a_priced_one_is_booked() -
         pytest.raises(provider_types.ProviderError, match=r"usage\.input_tokens"),
     ):
         _provider(budget=budget).call(system="s", messages=[{"role": "user", "content": "go"}])
+    (usage,) = budget.snapshot().per_model.values()
+    assert (usage.calls, usage.input_tokens) == (1, 0), "the refused answer counts at no price"
 
     def metered(*_a: Any, **kw: Any) -> httpx2.Response:
         return _json_response({"status": "completed", "output": [_message("x")], "usage": _USAGE})
@@ -227,6 +229,8 @@ def test_a_budgeted_call_without_usage_is_refused_and_a_priced_one_is_booked() -
         _provider(budget=budget).call(system="s", messages=[{"role": "user", "content": "go"}])
     snap = budget.snapshot()
     assert (snap.input_total, snap.cache_read_total, snap.output_total) == (35, 7, 9)
+    (usage,) = snap.per_model.values()
+    assert usage.calls == 2
 
 
 def test_a_temperature_refusal_drops_it_for_the_run() -> None:

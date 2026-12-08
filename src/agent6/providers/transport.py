@@ -694,6 +694,12 @@ class ProviderCall:
                         dataclasses.replace(billed, serving=transcript.serving),
                     )
                     exc.usage = billed.usage
+            if (
+                self.budget is not None
+                and isinstance(exc, provider_types.UnreportedUsageError)
+                and exc.usage is None
+            ):
+                self.budget.record_unreported(self.route)
             self._refuse_tier(exc, transcript.serving)
             raise
         parsed = dataclasses.replace(parsed, serving=transcript.serving)

@@ -39,7 +39,7 @@ def _require_usage(usage: object) -> None:
         usage: The response's `usage` value.
 
     Raises:
-        ProviderError: No positive `input_tokens` (retryable: a usage-less reply is a
+        UnreportedUsageError: No positive `input_tokens` (retryable: a usage-less reply is a
             gateway integrity failure, and a permanent class would end a budgeted run).
     """
     total = usage.get("input_tokens") if isinstance(usage, Mapping) else None
@@ -48,7 +48,7 @@ def _require_usage(usage: object) -> None:
     except (TypeError, ValueError, OverflowError):
         metered = False
     if not metered:
-        raise provider_types.ProviderError(
+        raise provider_types.UnreportedUsageError(
             f"{_LABEL} response carried no usage.input_tokens; budgeted runs require provider"
             " usage accounting"
         )
@@ -337,8 +337,11 @@ class ResponsesProvider:
                 thinking_delta_callback=thinking_delta_callback,
             )
 
-        def record_billed() -> provider_types.ProviderUsage | None:
+        def record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the cut turn already cost.
+
+            Args:
+                answered: The stream finished its answer.
 
             Returns:
                 The parsed usage; None when the stream reported none.
@@ -356,6 +359,7 @@ class ResponsesProvider:
                 cache_read_tokens=billed.cache_read_tokens,
                 cost_usd=cost,
                 web_searches=len(responses_codec.web_searches(state.items)),
+                answered=answered,
             )
             if not state.usage:
                 return None
@@ -374,7 +378,9 @@ class ResponsesProvider:
                 if self.budget is not None:
                     _require_usage(state.usage)
             except BaseException as exc:
-                billed_usage = record_billed()
+                billed_usage = record_billed(
+                    answered=isinstance(exc, provider_types.UnreportedUsageError)
+                )
                 if isinstance(exc, provider_types.ProviderError):
                     exc.usage = billed_usage
                 raise

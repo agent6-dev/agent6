@@ -575,6 +575,18 @@ class BudgetTracker:
                 self._check_fallback_locked()
             self._check_ceilings(route.provider, plan_usage)
 
+    def record_unreported(self, route: kinds.ModelRoute) -> None:
+        """Count an answer that came back without a usage reading.
+
+        The provider billed it at a cost nobody knows, so the route's spend reads as a lower
+        bound, or as unknown when nothing else on it was priced.
+
+        Args:
+            route: The requested provider and model.
+        """
+        with self._lock:
+            self._per_model.setdefault(route, ModelUsage()).calls += 1
+
     def _call_quote(self, route: kinds.ModelRoute, serving: kinds.Serving) -> pricing.Quote | None:
         """Return the served tier's quote, or None for an unconfirmed non-standard request."""
         if serving.requested_tier not in (None, "default") and serving.tier is None:
