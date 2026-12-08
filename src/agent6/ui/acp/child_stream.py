@@ -10,7 +10,7 @@ from typing import Any
 
 from agent6 import child_records
 from agent6.app import reporter
-from agent6.app.parallel import children
+from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
 from agent6.sessions import event_log
 from agent6.ui import spawn
@@ -27,7 +27,7 @@ def parent_spawner(
     max_usd: float | None,
     auto_approve: bool,
     parent_events: event_log.EventSink,
-    watch: children.PollChild,
+    watch: relay.ChildWatch,
     *,
     say: Callable[[str], None],
 ) -> children.GroupSpawner | None:

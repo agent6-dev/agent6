@@ -8,19 +8,24 @@ import json
 import os
 import pathlib
 import re
+import subprocess
+import sys
 import threading
 from typing import Any
 
 import pytest
 
-from agent6 import portable
+from agent6 import child_records, paths, portable
 from agent6.app import frontend
-from agent6.app.parallel import relay
+from agent6.app.parallel import children, relay
+from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.sessions import ipc, journal
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
-from tests.unit import test_host_gate
+from agent6.ui.cli import parallel as cli_parallel
+from tests import launch_env
+from tests.unit import test_children_background, test_host_gate
 from tests.unit.test_mcp_client import _fake_server_argv
 
 _DENY_ALL_TEXT = 'not approved: the operator answered "deny all" for commands this session'
@@ -489,3 +494,66 @@ def test_two_spellings_of_a_child_dir_share_one_store(
     (tmp_path / "link").symlink_to(child)
     ipc.share_standing_answers(tmp_path / shared, run)
     assert ipc.standing_dir(tmp_path / looked_up) == run
+
+
+def test_a_share_lives_in_this_process_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session that once ran as a child, started on its own, read its old run's allow."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    run, child = tmp_path / "run", tmp_path / "child"
+    run.mkdir()
+    child.mkdir()
+    ipc.set_session_allow(run, ipc.COMMAND_SCOPE)
+    ipc.share_standing_answers(child, run)
+    assert ipc.standing_answer(child, ipc.COMMAND_SCOPE) == "session"
+    script = (
+        "import pathlib, sys; from agent6.sessions import ipc; d = pathlib.Path(sys.argv[1]);"
+        " print(ipc.standing_dir(d)); print(repr(ipc.standing_answer(d, 'command')))"
+    )
+    fresh = subprocess.run(
+        [sys.executable, "-c", script, str(child)], capture_output=True, text=True, check=True
+    )
+    assert fresh.stdout.splitlines() == [str(child), "''"]
+    assert list(child.iterdir()) == []
+
+
+def test_a_child_the_run_answers_for_starts_under_the_runs_deny_all(tmp_path: pathlib.Path) -> None:
+    """A child started with its own empty answers was offered the commands its run denied."""
+    repo = tmp_path / "repo"
+    test_children_background._init_repo(repo)
+    state = paths.state_dir(repo)
+    parent = child_wait.child_dir(state, "co", mode="run")
+    parent.mkdir(parents=True)
+    ipc.set_session_deny(parent, ipc.COMMAND_SCOPE)
+    with launch_env.scripted_provider() as (url, calls):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none"},
+                "harness": {"verify": {"command": []}},
+                "review": {"when": "never"},
+            }
+        )
+        group = children.build_child_spawner(
+            cfg,
+            repo,
+            state,
+            explicit_leaves=frozenset(),
+            parent_session_id=parent.name,
+            runtime=cli_parallel.child_runtime(),
+            watch=relay.ChildWatch(
+                operator_prompts.OperatorPrompts(session_dir=parent, approver=_never), parent
+            ),
+        )
+        try:
+            (child,) = group([child_records.ChildTask(task="t", model=None)], "p1")
+            result = child.result.result(timeout=120)
+        finally:
+            group.close()
+    assert calls, result.end
+    offered = {tool["function"]["name"] for tool in calls[0]["tools"]}
+    assert "read_file" in offered
+    assert "run_command" not in offered

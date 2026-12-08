@@ -115,7 +115,7 @@ class ChildWatch:
         emit: Callable[[journal.Event], None] | None = None,
     ) -> None:
         self._prompts = prompts
-        self._parent_dir = parent_dir
+        self.parent_dir = parent_dir
         self._budget = budget
         self._emit = emit
         self._thread = _WatchThread()
@@ -241,7 +241,7 @@ class ChildWatch:
             answers=prompt.answers,
             interrupted=cancelled,
         ).approved
-        standing = ipc.standing_answer(self._parent_dir, scope) if scope else ""
+        standing = ipc.standing_answer(self.parent_dir, scope) if scope else ""
         if standing and (standing == "session") == approved:
             return standing
         return "yes" if approved else "no"

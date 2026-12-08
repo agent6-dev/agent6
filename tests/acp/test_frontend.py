@@ -17,6 +17,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app import frontend
+from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log, ipc, journal
@@ -328,7 +329,7 @@ def test_a_child_cannot_dispatch_work_through_acp(
         None,
         False,
         event_log.EventSink(tmp_path / "logs.jsonl"),
-        lambda _child, _label, _status, _interrupted: False,
+        relay.ChildWatch(operator_prompts.OperatorPrompts(), tmp_path),
     )
     assert spawner is None
 

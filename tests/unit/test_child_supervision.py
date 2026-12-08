@@ -100,6 +100,7 @@ def test_a_launch_round_trips_its_limits(tmp_path: pathlib.Path) -> None:
         record_state=tmp_path / "state",
         session_id="fan-l1",
         task="t",
+        standing_dir=None,
         config=tmp_path / "launch" / "child-1-config.toml",
         parent="co",
         group="fan",
@@ -399,15 +400,19 @@ def test_a_child_can_be_stopped_before_its_start_report(
     )
     waiting, spent = threading.Event(), threading.Event()
 
-    def watch(
-        _directory: pathlib.Path,
-        _label: str,
-        status: str | child_watch.ChildStartup,
-        _interrupted: Callable[[], bool],
-    ) -> bool:
-        assert isinstance(status, child_watch.ChildStartup)
-        waiting.set()
-        return spent.is_set()
+    class _Watch(child_watch.ChildWatch):
+        """The run's watch, which notes each poll and reads the budget as `spent`."""
+
+        def __call__(
+            self,
+            child_dir: pathlib.Path,
+            label: str,
+            status: str | child_watch.ChildStartup,
+            interrupted: Callable[[], bool] = operator_prompts.never_interrupted,
+        ) -> bool:
+            assert isinstance(status, child_watch.ChildStartup)
+            waiting.set()
+            return spent.is_set()
 
     group = app_children.build_child_spawner(
         cfg,
@@ -416,7 +421,7 @@ def test_a_child_can_be_stopped_before_its_start_report(
         explicit_leaves=frozenset(),
         parent_session_id="co",
         runtime=parallel.child_runtime(),
-        watch=watch,
+        watch=_Watch(operator_prompts.OperatorPrompts(), tmp_path / "co"),
     )
     limits = child_records.ChildLimits(deadline_at=time.time() if end == "deadline" else None)
     (child,) = group([child_records.ChildTask(task="t", model=None, limits=limits)], "p1")
@@ -601,6 +606,7 @@ def test_a_real_child_ends_by_its_deadline(
                 record_state=paths.state_dir(clone),
                 session_id="deadline-l1",
                 task="keep running",
+                standing_dir=None,
                 config=config.path,
                 notes=config.notes,
                 parent="deadline",

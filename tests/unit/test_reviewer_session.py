@@ -403,6 +403,7 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
                 record_state=paths.state_dir(clone),
                 session_id="leaf-l1",
                 task="review",
+                standing_dir=None,
                 config=config.path,
                 notes=config.notes,
                 parent="leaf",

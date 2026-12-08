@@ -2527,6 +2527,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `allowance` (`BudgetAllowance | None`): What the parent had left when the child started, which sets every cap; None for the config's caps.
 - `auto_approve` (`bool`): Whether the parent ran with `--auto-approve`.
 - `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
+- `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
 - `notes` (`tuple[str, ...]`): The snapshot's serialization loss notes, recorded in the child's manifest.
 - `parent` (`str`): The session every listing nests the child under.

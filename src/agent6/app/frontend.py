@@ -16,7 +16,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from agent6 import budget, kinds, portable
-from agent6.app.parallel import children
+from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
 from agent6.sessions import event_log, ipc, layout
@@ -198,7 +198,7 @@ class SessionFrontend:
             float | None,
             bool,
             event_log.EventSink,
-            children.PollChild,
+            relay.ChildWatch,
         ],
         children.GroupSpawner | None,
     ]

@@ -167,6 +167,7 @@ def launch_worker(
         record_state=paths.state_dir(repo),
         session_id=sid,
         task="worker",
+        standing_dir=None,
         config=config.path,
         parent="parent",
         group="parent-p1",

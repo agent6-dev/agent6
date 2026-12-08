@@ -428,8 +428,11 @@ def _door(child: pathlib.Path) -> proxy.Policy:
     return host_gate.door(config_model.Config().sandbox, host_gate.Noted(), child)
 
 
-def test_allow_host_on_the_run_opens_a_childs_door_for_its_rerun(tmp_path: pathlib.Path) -> None:
-    """A child's door reads the child's own answers: a sibling is refused once, then not asked."""
+def test_allow_host_on_the_run_opens_its_childrens_doors(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sibling's door read its own answers, so the run's allow refused its first connection."""
+    monkeypatch.setattr(ipc, "_shared_standing", {})
     parent_dir = tmp_path / "parent"
     parent_dir.mkdir()
     operator = _Operator("session")
@@ -437,13 +440,13 @@ def test_allow_host_on_the_run_opens_a_childs_door_for_its_rerun(tmp_path: pathl
         operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir), parent_dir
     )
     first, first_gate = _child(tmp_path, "first", watch)
+    second, _second_gate = _child(tmp_path, "second", watch)
+    for child in (first, second):
+        ipc.share_standing_answers(child, parent_dir)
     assert not _door(first).allowed("pypi.org")
     assert _command_ask("pypi.org", first, first_gate).allowed
     assert _door(first).allowed("pypi.org"), "the child's rerun is let through"
-    second, second_gate = _child(tmp_path, "second", watch)
-    assert not _door(second).allowed("pypi.org"), "the run's answer is not the child's door's"
-    assert _command_ask("pypi.org", second, second_gate).allowed
-    assert _door(second).allowed("pypi.org")
+    assert _door(second).allowed("pypi.org"), "the sibling's first connection is let through"
     (asked,) = operator.asked
     assert asked.prompt == "[child first] Allow host: pypi.org, wanted inside this run's sandbox"
     assert (asked.scope, asked.answers) == ("host.pypi.org", host_gate.COMMAND_ANSWERS)

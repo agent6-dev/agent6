@@ -105,6 +105,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         auto_approve: Whether the parent ran with `--auto-approve`.
         away: The child's away mode: `wait` parks a question for `agent6 attach`, `deny`
             answers it empty.
+        standing_dir: The dir that holds the standing answers of the run that answers this
+            child's prompts; None for a child nobody answers.
         config: The child's config snapshot, beside this file; the child's sole `--config`.
         notes: The snapshot's serialization loss notes, recorded in the child's manifest.
         parent: The session every listing nests the child under.
@@ -129,6 +131,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     allowance: budget.BudgetAllowance | None = None
     auto_approve: bool = False
     away: ipc.AwayMode = "wait"
+    standing_dir: pathlib.Path | None
     config: pathlib.Path
     notes: tuple[str, ...] = ()
     parent: str = pydantic.Field(min_length=1)

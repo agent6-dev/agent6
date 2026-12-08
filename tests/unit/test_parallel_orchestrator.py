@@ -40,6 +40,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, process
 from agent6.sessions import manifest as sessions_manifest
+from agent6.tools import operator_prompts
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.vcs.git import ops as git_ops
@@ -2006,9 +2007,6 @@ def test_a_run_never_dispatches_a_child_under_approve(
             spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("failed")
         )
 
-    def watch(*_args: object) -> bool:
-        return False
-
     monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
     origin_state = tmp_path / "ostate"
     origin_state.mkdir()
@@ -2020,7 +2018,7 @@ def test_a_run_never_dispatches_a_child_under_approve(
         parent_session_id="parent",
         runtime=runtime,
         child_away="approve",
-        watch=watch,
+        watch=child_watch.ChildWatch(operator_prompts.OperatorPrompts(), origin_state / "parent"),
     )
     try:
         child_env.results_of(dispatch([child_records.ChildTask(task="a", model=None)], "p1"))

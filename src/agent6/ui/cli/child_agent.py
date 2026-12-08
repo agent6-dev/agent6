@@ -137,9 +137,12 @@ def main() -> int:
         common.error(f"{exc}")
         return 2
     cfg = child_launch.apply_limits(effective.config, launch.limits)
+    bucket = sessions_layout.bucket_dir(launch.record_state, kinds.session_bucket(mode))
+    session_dir = bucket / launch.session_id
     if launch.limits is not None and launch.limits.deadline_at is not None:
-        bucket = sessions_layout.bucket_dir(launch.record_state, kinds.session_bucket(mode))
-        arm_deadline(bucket / launch.session_id, launch.limits.deadline_at)
+        arm_deadline(session_dir, launch.limits.deadline_at)
+    if launch.standing_dir is not None:
+        ipc.share_standing_answers(session_dir, launch.standing_dir)
     if launch.continuation:
         return resume.resume_task(
             (launch.config,),

@@ -89,6 +89,7 @@ def _launch_files(
         pins=PINS,
         sibling_notice=SIBLINGS,
         away="deny",
+        standing_dir=None,
         config=config.path,
         notes=config.notes,
         parent="hostile",

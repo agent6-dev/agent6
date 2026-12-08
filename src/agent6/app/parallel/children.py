@@ -184,6 +184,7 @@ def bridge_spawner(
     max_usd: float | None,
     auto_approve: bool = False,
     child_away: ipc.AwayMode = "wait",
+    standing_dir: pathlib.Path | None = None,
     at: str | None = None,
     group_id: str,
     parent: str,
@@ -214,6 +215,8 @@ def bridge_spawner(
         auto_approve: The group's own `--auto-approve`, forwarded.
         child_away: The child's away-mode: "wait" parks a question for `agent6 attach`,
             "deny" answers it empty.
+        standing_dir: The dir that holds the standing answers of the run that answers the
+            child's prompts; None for a child nobody answers.
         at: A commit to detach the clone at; the parent's chain tip.
         group_id: The group the child belongs to.
         parent: The session every listing nests the child under.
@@ -272,6 +275,7 @@ def bridge_spawner(
                 max_usd=max_usd,
                 auto_approve=auto_approve,
                 away=child_away,
+                standing_dir=standing_dir,
                 config=config.path,
                 notes=config.notes,
                 parent=parent,
@@ -355,6 +359,7 @@ def run_child_to_completion(
     max_usd: float | None = None,
     auto_approve: bool = False,
     child_away: ipc.AwayMode = "wait",
+    standing_dir: pathlib.Path | None = None,
     gate_source: sessions_manifest.GateSource = "",
     spawner: child_records.ChildSpawner | None = None,
     at: str | None = None,
@@ -396,6 +401,8 @@ def run_child_to_completion(
         max_usd: The child's spend cap.
         auto_approve: The parent's own `--auto-approve`, forwarded.
         child_away: The child's away-mode.
+        standing_dir: The dir that holds the standing answers of the run that answers the
+            child's prompts; None for a child nobody answers.
         gate_source: Where the gate in the config came from, "" when it has none.
         spawner: Clones and spawns the child; the bridge spawner by default.
         at: A commit to detach the clone at.
@@ -459,6 +466,7 @@ def run_child_to_completion(
             max_usd=max_usd,
             auto_approve=auto_approve,
             child_away=child_away,
+            standing_dir=standing_dir,
             at=at,
             explicit_leaves=explicit_leaves,
             group_id=group,
@@ -1140,7 +1148,7 @@ def build_child_spawner(
     auto_approve: bool = False,
     child_away: ipc.AwayMode = "wait",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
-    watch: PollChild | None = None,
+    watch: child_watch.ChildWatch | None = None,
     parent_events: event_log.EventSink | None = None,
 ) -> GroupSpawner:
     """Build the group dispatcher the loop calls at a `/parallel` boundary.
@@ -1163,13 +1171,17 @@ def build_child_spawner(
         reporter: Receives the notes.
         parent_events: The parent execution's sink for child activity.
         watch: The parent's side of each child's wait (`run_child_to_completion`); with it
-            every child waits for the parent's operator to answer its prompts.
+            every child waits for the parent's operator to answer its prompts and shares the
+            parent's standing answers.
 
     Returns:
         The dispatcher.
     """
+    # A run that relays a child's prompts shares its standing answers with it.
+    shared_standing: pathlib.Path | None = None
     if watch is not None:
         child_away = "wait"
+        shared_standing = ipc.standing_dir(watch.parent_dir)
     # One fetch into the repository at a time, across every group this execution starts.
     import_lock = threading.Lock()
     hard_stop = threading.Event()
@@ -1291,6 +1303,7 @@ def build_child_spawner(
                     max_usd=max_usd,
                     auto_approve=auto_approve,
                     child_away=child_away,
+                    standing_dir=shared_standing,
                     import_lock=import_lock,
                     reporter=reporter,
                     should_stop=should_stop,
@@ -1349,7 +1362,7 @@ def build_parent_spawner(
     auto_approve: bool = False,
     child_away: ipc.AwayMode = "wait",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
-    watch: PollChild | None = None,
+    watch: child_watch.ChildWatch | None = None,
     parent_events: event_log.EventSink | None = None,
 ) -> GroupSpawner | None:
     """Build the `/parallel` dispatcher for a run's loop, or None when dispatch is unavailable.

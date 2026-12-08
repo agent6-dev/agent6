@@ -174,6 +174,7 @@ def mark_child(
             record_state=record_state or paths.state_dir(where / f"child-{number}"),
             session_id=f"{group}-l{number}",
             task="task",
+            standing_dir=None,
             config=config if config is not None else where / f"child-{number}-config.toml",
             notes=notes,
             parent=parent,
