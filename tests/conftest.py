@@ -32,16 +32,30 @@ from tests.jail_env import require_userns_jail
 _GRAMMAR_CACHE = str(pathlib.Path(tree_sitter_language_pack.cache_dir()).absolute())
 
 _XDG_HOMES = ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")
+# `git bisect run`, `git rebase --exec` and hooks export these; a test's git would act on that repo.
+_GIT_REDIRECTS = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
 _SESSION_HOMES = pytest.StashKey[pathlib.Path]()
 _SESSION_GRAMMAR_CACHE = pytest.StashKey[str]()
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Run the whole session on throwaway XDG homes, under the per-test ones.
+    """Run the whole session on throwaway XDG homes, under the per-test ones, and no caller repo.
 
     A thread that outlives its test runs after the per-test environment is restored; it
-    lands here, never in the operator's config or state.
+    lands here, never in the operator's config or state. The git variables that point at
+    another repository go before any fixture runs git.
     """
+    for name in _GIT_REDIRECTS:
+        os.environ.pop(name, None)
     config.stash[_SESSION_GRAMMAR_CACHE] = getattr(config, "workerinput", {}).get(
         "grammar_cache", _GRAMMAR_CACHE
     )
