@@ -326,6 +326,39 @@ def test_shift_click_during_a_refresh_compares_with_the_rows_own_commit(
     assert not errors
 
 
+def test_shift_click_compares_with_an_opened_commit_outside_the_graph(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """A commit opened by its link outside the loaded rows could not anchor a Shift+click.
+
+    The row opened in its place. git's commit counts now say which end is the ancestor, and
+    of two unrelated commits the older by author date is still the base.
+    """
+    from playwright import sync_api
+
+    root = _git(tmp_path, "rev-list", "--max-parents=0", "HEAD")
+    chained = _git(tmp_path, "rev-parse", "refs/agent6/run-2/head")
+    tree = _git(tmp_path, "rev-parse", "HEAD^{tree}")
+    newer = _git(tmp_path, "commit-tree", tree, "-p", root, "-m", "newer side commit")
+    _git(tmp_path, "update-ref", "refs/agent6/run-3/head", newer)
+    feature = _git(tmp_path, "rev-parse", "feature")
+    page, errors = open_page(git_port)
+    result = page.locator(".gcmp-result")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/commit/{chained}")
+    sync_api.expect(page.locator(".gd-subject")).to_contain_text("chain-only commit")
+    page.locator(".gc-row", has_text="root commit").click(modifiers=["Shift"])
+    sync_api.expect(result).to_contain_text("2 commits")
+    assert page.url.endswith(f"#/git/compare/{root}..{chained}")
+    head = page.locator(".gc-row", has_text="chain-only commit").locator(".gc-end")
+    sync_api.expect(head).to_have_text("head")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/commit/{newer}")
+    sync_api.expect(page.locator(".gd-subject")).to_contain_text("newer side commit")
+    page.locator(".gc-row", has_text="feature: rename").click(modifiers=["Shift"])
+    sync_api.expect(result).to_contain_text("1 ahead, 1 behind")
+    assert page.url.endswith(f"#/git/compare/{feature}..{newer}")
+    assert not errors
+
+
 def test_reopening_a_review_comparison_keeps_the_tree_identities(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:

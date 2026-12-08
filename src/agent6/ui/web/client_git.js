@@ -484,8 +484,9 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // -- the graph -------------------------------------------------------------------
   // A commit's refs as its row and its panel badge them; a detached HEAD's commit reads HEAD.
   const commitRefs = (c) => orderedRefs((c.sha === head.sha && !head.branch ? [{ name: 'HEAD', kind: 'head', head: true }] : []).concat(c.refs));
-  // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range.
-  let commits = [], tips = null, hasMore = false, selected = null, anchor = null, loadError = '';
+  // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range,
+  // and `opened` its commit as the panel read it.
+  let commits = [], tips = null, hasMore = false, selected = null, anchor = null, opened = null, loadError = '';
   let compared = null, compareTips = [], graphPage = null; // see showCompared
   // A compare that opens scrolls its head row into view at the next paint: { sha, top }, where
   // `top` is the graph's scroll offset when the compare started, to tell a reader's scroll.
@@ -832,7 +833,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     try { c = await getJSON('/api/git/commit/' + encodeURIComponent(sha)); }
     catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(el('div', 'err page-pad gd-status', e.message)); } return; }
     if (selected !== sha || !wait.isConnected || gen !== routeGen) return;
-    selected = anchor = c.sha;
+    selected = anchor = c.sha; opened = c;
     setViewHash('#/git/commit/' + encodeURIComponent(c.sha) + suffix, true);
     markRow(c.sha)?.scrollIntoView({ block: 'nearest' });
     wait.remove();
@@ -958,26 +959,30 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   showBtn.onclick = () => { const refocus = keepFocus(); openSide(); refocus(); };
 
   // Shift+click or Shift+Enter on a row compares it with the anchor, which stays for the next
-  // pick. On the anchor itself, or with no anchor in the graph, the row opens. `row` is the
-  // clicked row's own commit: a refresh empties `commits` before the new rows replace the old.
-  const pickRange = (sha, row) => {
+  // pick. On the anchor itself, or before the opened commit has loaded, the row opens. `row` is
+  // the clicked row's own commit: a refresh empties `commits` before the new rows replace the old.
+  const pickRange = async (sha, row) => {
     const bySha = new Map(commits.map(c => [c.sha, c]));
     if (row) bySha.set(sha, row);
-    const shown = (s) => s === GIT_WORKTREE ? wt.files.length > 0 : bySha.has(s);
-    if (!anchor || anchor === sha || !shown(anchor)) return sha === GIT_WORKTREE ? showWorktree() : showCommit(sha);
-    const pick = (s) => s === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: s, label: shortLabel(bySha.get(s)) };
-    const [base, tip] = rangeEnds(anchor, sha, bySha);
+    const known = (s) => bySha.get(s) || (opened?.sha === s ? { ...opened, date: opened.author.date } : null);
+    if (!anchor || anchor === sha || (anchor !== GIT_WORKTREE && !known(anchor))) return sha === GIT_WORKTREE ? showWorktree() : showCommit(sha);
+    const pick = (s) => s === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: s, label: shortLabel(known(s)) };
+    let ends;
+    try { ends = await rangeEnds(anchor, sha, bySha, known); } catch (e) { return toast(e.message, true); }
     query = new URLSearchParams();
-    gitState.compare = { base: pick(base), head: pick(tip) };
+    gitState.compare = { base: pick(ends[0]), head: pick(ends[1]) };
     return showCompare();
   };
-  // Two rows as [base, head]: the working tree is the head, an ancestor is the base, and of two
-  // unrelated commits the older by author date is.
-  const rangeEnds = (a, b, bySha) => {
+  // Two ends as [base, head]: the working tree is the head, an ancestor is the base, and of two
+  // unrelated commits the older by author date is. The loaded rows tell ancestry between two of
+  // them; for an end outside them, git's commit counts tell it.
+  const rangeEnds = async (a, b, bySha, known) => {
     if (a === GIT_WORKTREE || b === GIT_WORKTREE) return a === GIT_WORKTREE ? [b, a] : [a, b];
-    if (reachable(a, bySha).has(b)) return [b, a];
-    if (reachable(b, bySha).has(a)) return [a, b];
-    return Date.parse(bySha.get(a).date) <= Date.parse(bySha.get(b).date) ? [a, b] : [b, a];
+    const range = bySha.has(a) && bySha.has(b) ? null
+      : (await getJSON('/api/git/compare?base=' + encodeURIComponent(a) + '&head=' + encodeURIComponent(b))).commit_range;
+    if (range ? !range.ahead : reachable(a, bySha).has(b)) return [b, a];
+    if (range ? !range.behind : reachable(b, bySha).has(a)) return [a, b];
+    return Date.parse(known(a).date) <= Date.parse(known(b).date) ? [a, b] : [b, a];
   };
   // A Shift+click selects no text, and the row takes the focus as a plain click's does.
   graph.addEventListener('mousedown', (e) => {
