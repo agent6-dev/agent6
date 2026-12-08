@@ -633,7 +633,7 @@ function paintRun(cards, s) {
       if (tc.path) copyButton(head, 'path', tc.path);
       if (tc.command_line) copyButton(head, 'command line', tc.command_line);
       const extra = String(tc.args_preview || '').split('\n').length - 1 + String(tc.result_summary || '').split('\n').length - 1;
-      if (extra > 0) head.appendChild(el('span', 'more-note', `+${extra} more line${extra === 1 ? '' : 's'}`));
+      if (extra > 0) head.appendChild(el('span', 'more-note', `+${plural(extra, 'more line')}`));
       summary.appendChild(head);
       const a = el('div', 'args');
       a.textContent = firstLine(tc.args_preview, 90) + (tc.result_summary ? '  → ' + firstLine(tc.result_summary, 90) : '');

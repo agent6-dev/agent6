@@ -762,7 +762,7 @@ def test_machine_prompt_answers_must_match_the_open_prompt(tmp_path: pathlib.Pat
     )
     assert actions.machine_answer(tmp_path, "open-prompts", "question-2", ["localhost"]) == (
         False,
-        "that prompt has 2 question(s)",
+        "that prompt has 2 questions",
     )
     assert not list(state.glob("**/*.answer"))
 

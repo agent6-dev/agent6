@@ -177,7 +177,7 @@ function gitDiffViewer(body) {
     }, note => {
       handToNewWork({ task: ((window.pendingNewWork || {}).task || '') + note + '\n' });
       const n = (window.pendingNewWork.task.match(/^> /gm) || []).length;
-      toast(n + (n === 1 ? ' line quoted' : ' lines quoted') + ' for the new-work composer on Sessions');
+      toast(plural(n, 'line') + ' quoted for the new-work composer on Sessions');
     });
     if (blame) await blameDiff(blame, box, patch, ctx, f, d, mode, current, sideText);
     if (ctx.query?.get('path') === f.path && /^\d+$/.test(ctx.query.get('line') || '')) {

@@ -789,7 +789,7 @@ def test_a_draft_is_refused_where_an_answer_is(
         conn.close()
     route = "/api/session/draft-run2/draft"
     status, body = _post(port, route, {"id": "q1", "draft": ["a", "b"]})
-    assert (status, body["error"]) == (422, "that prompt has 1 question(s)")
+    assert (status, body["error"]) == (422, "that prompt has 1 question")
     status, body = _post(port, route, {"id": "q9", "draft": ["a"]})
     assert (status, body["error"]) == (422, "that question is no longer open")
     assert _post(port, route, {"id": "q1", "draft": "x"})[0] == 400
@@ -2000,7 +2000,7 @@ def test_a_machine_question_keeps_its_draft_in_its_agent_state(
     assert (status, json.loads(raw)) == (200, {"draft": ["half"]})
     assert json.loads(_get(port, f"{route}?id=question-1")[1]) == {"draft": ["half"]}
     status, body = _post(port, route, {"id": "question-1", "draft": ["a", "b"]})
-    assert (status, body["error"]) == (422, "that prompt has 1 question(s)")
+    assert (status, body["error"]) == (422, "that prompt has 1 question")
     assert _post(port, route, {"id": "q1", "draft": ["x"], "state": "../../x"})[0] == 422
     status, body = _post(
         port, "/api/machine/drafty/answer", {"id": "question-1", "answers": ["go"]}
@@ -2507,8 +2507,7 @@ def test_snapshot_refuses_the_old_step_query(
     status, raw, _ = _get(port, f"/api/{kind}/history?{query}")
     assert status == 422
     error = json.loads(raw)["error"]
-    assert "unknown query parameter" in error and "step" in error
-    assert "commit" in error
+    assert error == "1 unknown query parameter: 'step'; expected 'commit'"
 
 
 def test_a_malformed_body_is_the_clients_error(server: tuple[web_server.WebServer, int]) -> None:

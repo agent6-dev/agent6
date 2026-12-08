@@ -28,7 +28,6 @@ function treeFiles(node) {
   out.push(...node.files);
   return out;
 }
-const fileCount = (n) => n === 1 ? '1 file' : n + ' files';
 
 // Render a tree: a folder row (a caret, the name, what `folderNote(node)` says of its
 // contents) that folds and unfolds its children on a click, and `fileRow(entry)` for each

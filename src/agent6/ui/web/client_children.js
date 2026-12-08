@@ -10,7 +10,7 @@ function childFacts(c) {
   return [
     [c.holds_task && `holds task ${c.holds_task}`, model, c.current_tool, c.turn != null && `turn ${c.turn}`, c.tokens != null && `${c.tokens.toLocaleString()} tokens`,
      usage, c.elapsed_s != null && `${c.elapsed_s}s elapsed`],
-    [c.commits != null && `${c.commits} commit${c.commits === 1 ? '' : 's'} beyond start`, c.end?.ref, c.error],
+    [c.commits != null && `${plural(c.commits, 'commit')} beyond start`, c.end?.ref, c.error],
     [c.verdict_order.length && `verdict: ${c.verdict_order.join(', ')}`, c.verdict_summary],
   ].map(line => line.filter(Boolean).join(' · ')).filter(Boolean).join('\n');
 }

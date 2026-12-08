@@ -15,7 +15,7 @@ function fileContentSearch(revision) {
       const d = await getJSON('/api/git/grep?' + new URLSearchParams({rev, q}));
       if (!dialog.open) return;
       const n = d.hits.length;
-      note.textContent = d.truncated ? `${n} shown. Results are cut.` : n === 0 ? 'No matches.' : n === 1 ? '1 match' : `${n} matches`;
+      note.textContent = d.truncated ? `${n} shown. Results are cut.` : n === 0 ? 'No matches.' : plural(n, 'match', 'matches');
       const list = el('ul'); dialog.appendChild(list);
       for (const hit of d.hits) {
         const item = list.appendChild(el('li')), label = `${hit.path}:${hit.line}`;

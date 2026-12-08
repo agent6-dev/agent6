@@ -224,7 +224,7 @@ const FILES_VIEW_KEY = 'a6-files-view';
 function fileList(files, truncated, open, actions) {
   const root = el('div', 'gfiles');
   const head = el('div', 'row gf-head'); root.appendChild(head);
-  head.appendChild(el('div', 'muted gf-count', fileCount(files.length) + ' changed'));
+  head.appendChild(el('div', 'muted gf-count', plural(files.length, 'file') + ' changed'));
   const view = el('span', 'gview'); head.appendChild(view);
   if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: more files changed than are shown'));
   const body = el('div'); root.appendChild(body);
@@ -261,7 +261,7 @@ function fileList(files, truncated, open, actions) {
     const under = treeFiles(d);
     let add = 0, del = 0;
     for (const f of under) if (!f.binary) { add += f.additions; del += f.deletions; }
-    return fileCount(under.length) + ' · +' + add + ' −' + del;
+    return plural(under.length, 'file') + ' · +' + add + ' −' + del;
   };
   const paint = () => {
     body.innerHTML = '';
@@ -583,9 +583,9 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       const row = el('div', 'gc-row gc-wt');
       row.dataset.sha = GIT_WORKTREE;
       row.appendChild(gitColumnsSvg(lays.shift(), cols, 'wt', false));
-      const n = wt.files.length + (wt.truncated ? '+' : '');
+      const n = wt.truncated ? wt.files.length + '+' : wt.files.length;
       const subj = el('div', 'gc-subj');
-      subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n + (wt.files.length === 1 && !wt.truncated ? ' uncommitted file' : ' uncommitted files')));
+      subj.appendChild(el('span', 'gc-text', 'Working tree · ' + plural(n, 'uncommitted file')));
       row.appendChild(subj);
       actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n + ' uncommitted files');
       markCompared(row, GIT_WORKTREE, counted);
@@ -632,7 +632,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     if (focused) graph.querySelector('.gc-row[data-sha="' + focused + '"]')?.focus({ preventScroll: true });
     if (unscrolled) graph.querySelector('.gc-row[data-sha="' + reveal.sha + '"]')?.scrollIntoView({ block: 'nearest' });
     reveal = null;
-    const count = commits.length + (hasMore ? '+' : '') + (commits.length === 1 && !hasMore ? ' commit' : ' commits');
+    const count = plural(hasMore ? commits.length + '+' : commits.length, 'commit');
     counts.textContent = [loadError ? '' : count, selectedRefs().length + ' of ' + refs.length + ' refs', compareNote(counted)].filter(Boolean).join(' · ');
   };
   // While a page loads, the graph reads busy and, past a moment, dims. A first page that fails
@@ -814,7 +814,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     // edits after a confirm, commit what is staged. Nothing here touches an untracked file.
     const staged = wt.files.filter(f => f.staged);
     const commitBox = el('div', 'row git-commit');
-    msg.placeholder = staged.length ? 'commit message for ' + fileCount(staged.length) + ' staged…' : 'commit message…';
+    msg.placeholder = staged.length ? 'commit message for ' + plural(staged.length, 'file') + ' staged…' : 'commit message…';
     // Commit staged waits for staged files and a message.
     const commitBtn = el('button', 'primary', 'Commit staged');
     if (!staged.length) commitBtn.title = 'Nothing staged';
@@ -945,7 +945,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         if (d.commit_range) {
           const {ahead, behind} = d.commit_range;
           const count = behind ? (ahead ? ahead + ' ahead, ' : '') + behind + ' behind'
-            : ahead + (ahead === 1 ? ' commit' : ' commits');
+            : plural(ahead, 'commit');
           sum.appendChild(el('div', null, count + (d.worktree_dirty ? ' and uncommitted changes' : '')));
         }
         result.appendChild(sum);

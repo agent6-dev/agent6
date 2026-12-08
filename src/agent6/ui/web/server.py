@@ -27,7 +27,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import __version__, errors, json_input, kinds, pack
+from agent6 import __version__, errors, grammar, json_input, kinds, pack
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
@@ -1672,9 +1672,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         unknown = sorted(query.keys() - {"commit"})
         if unknown:
             names = ", ".join(repr(name) for name in unknown)
-            self._send_json(
-                {"error": f"unknown query parameter(s): {names}; expected 'commit'"}, status=422
-            )
+            count = grammar.plural(len(unknown), "unknown query parameter")
+            self._send_json({"error": f"{count}: {names}; expected 'commit'"}, status=422)
             return
         commit = (query.get("commit") or [""])[0]
         try:

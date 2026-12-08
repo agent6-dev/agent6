@@ -1,4 +1,6 @@
 "use strict";
+function plural(n, singular, plural = null) { return `${n} ${n === 1 ? singular : plural || singular + 's'}`; }
+
 const view = document.getElementById('view');
 const crumb = document.getElementById('crumb');
 

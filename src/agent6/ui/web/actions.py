@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Sequence
 from typing import Any
 
-from agent6 import errors
+from agent6 import errors, grammar
 from agent6 import paths as agent6_paths
 from agent6.app import fork, merge_plan, stop, undo
 from agent6.app import reporter as app_reporter
@@ -260,7 +260,7 @@ def _pending_set(
         return "that question is no longer open"
     if count != len(prompt.questions):
         # The asking side raises on a mismatch after consuming the file, losing the text.
-        return f"that prompt has {len(prompt.questions)} question(s)"
+        return f"that prompt has {grammar.plural(len(prompt.questions), 'question')}"
     return prompt
 
 
@@ -602,7 +602,7 @@ def machine_answer(
     if prompt is None:
         return False, "that question is no longer open"
     if len(answers) != len(prompt.questions):
-        return False, f"that prompt has {len(prompt.questions)} question(s)"
+        return False, f"that prompt has {grammar.plural(len(prompt.questions), 'question')}"
     if not ipc.write_question_answers(target, question_id, answers):
         return False, ipc.ANSWERED_ELSEWHERE
     return True, "answered"

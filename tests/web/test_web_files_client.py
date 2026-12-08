@@ -122,6 +122,8 @@ let getJSON = async url => {
   return new Promise((resolve, reject) => pending.push({url, resolve, reject}));
 };
 """
+# The fixture supplies the shell DOM; its count formatter is the page's own.
+_DOM += page.client_script("client_shell.js").split("const view =", 1)[0]
 
 
 def _run(scenario: str) -> None:
