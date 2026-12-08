@@ -149,9 +149,6 @@ improvement matters.
 MD
 
 # --- agent6.toml -------------------------------------------------------------
-# verify_command runs the upstream submission_tests.py. Returncode is 0 only
-# when ALL speed tiers pass (which is effectively unreachable), so agent6
-# will always retry. That's intended — we want it to spend the full budget.
 cat > "$WORKDIR/agent6.toml" <<EOF
 [agent6]
 config_version = 1

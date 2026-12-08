@@ -4,8 +4,8 @@ A $5-budget head-to-head between agent6 and claude-code on Anthropic's
 open-source [original_performance_takehome](https://github.com/anthropics/original_performance_takehome).
 Both agents are given the same task description (`TASK.md` is generated
 inline by each runner and is byte-for-byte identical), the same upstream
-commit, the same model (`claude-sonnet-4-5`), and the same total budget
-cap. Whoever achieves the lowest `CYCLES:` count from
+commit, the same model (`claude-sonnet-4-5`), and an equal maximum
+budget. Whoever achieves the lowest `CYCLES:` count from
 `python tests/submission_tests.py` wins.
 
 ## The task
@@ -76,22 +76,22 @@ dollar cap (default $5, `AGENT6_PERF_MAX_USD`). `max_tokens_fallback`
 bounds any call the meter cannot price. Whichever cap fires first ends
 the run via the `BudgetExceeded` exit-3 path.
 
-## Why both agents will spend the full budget
+## Why both agents get an equal maximum budget
 
-- claude-code is open-ended by design: it iterates until the budget cap.
-- agent6's `harness.verify.command` is `python tests/submission_tests.py`. That
-  exits 0 only when ALL speed tiers (including the < 1363 tier) pass,
-  which is effectively unreachable, so agent6's per-step retry loop
-  keeps spending tokens on optimization attempts until the budget cap
-  fires. This is intentional: the comparison is "given $5, how good a
-  cycle count can you get".
+- claude-code is open-ended by design: it iterates until it stops or
+  reaches the budget cap.
+- agent6's `harness.verify.command` is
+  `pytest tests/submission_tests.py::CorrectnessTests`, which checks
+  correctness only; `TASK.md` asks both agents to keep optimizing until
+  the cap. The comparison is "given at most $5, how good a cycle count
+  can you get".
 
 ## Recent results (guidance only: small N, high variance)
 
 Baseline is 147734 cycles; lower is better. "Speedup" is
 baseline ÷ final cycles. All runs are valid (anti-cheat checks passed).
 
-**agent6 + claude-sonnet-4-5 vs claude-code** (~$5 budget):
+**agent6 + claude-sonnet-4-5 vs claude-code** (an equal maximum budget, ~$5):
 
 | runner / model            | runs | best  | worst | cost/run    |
 |---------------------------|------|-------|-------|-------------|
@@ -103,8 +103,8 @@ cycles (7.4×–26.1×). The spread is the worker's stochastic search
 path, not a code change, so the result is a range, not a single number.
 agent6's best run (26.1×) edged out claude-code's single run (25.3×).
 
-**agent6 + open-weights models via OpenRouter** (single run, equal
-$5 budget each via `AGENT6_PERF_MAX_USD=5`):
+**agent6 + open-weights models via OpenRouter** (single run, an equal
+maximum budget of $5 each via `AGENT6_PERF_MAX_USD=5`):
 
 | model (OpenRouter slug)              | final  | speedup | spent | notes                              |
 |--------------------------------------|--------|---------|-------|------------------------------------|
