@@ -140,8 +140,8 @@ def test_a_narrow_approval_shows_how_to_answer(tmp_path: pathlib.Path) -> None:
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(80, 24)) as pilot:
             await _open_approval(app, pilot, tmp_path)
-            drawn = " ".join(line.text.strip() for line in app.screen._compositor.render_strips())
-            assert composer.ApprovalKeys.APPROVAL_ROW_HINT in drawn
+            hint = app._conv.query_one(".answer-hint", widgets.Static)
+            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
 
     asyncio.run(scenario())
 
@@ -448,6 +448,39 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
             await waits.focus_answers(app._conv, pilot)
             await pilot.press("u")
             assert await waits.answer_written(run, pilot) == "deny-unlisted"
+
+    asyncio.run(scenario())
+
+
+def test_a_hosts_ask_at_80_columns_keeps_its_hint_on_one_line(tmp_path: pathlib.Path) -> None:
+    """Five answers left the hint a strip seven columns wide and seven rows tall beside them."""
+    run = tmp_path / "live-run-NNNNNN"
+    _live_run(run)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "Allow fetch: pypi.org /simple/",
+                    "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
+                    "scope": "host.pypi.org",
+                },
+            )
+            app._conv._poll()
+            assert await _row_shown(app, pilot)
+            row = app._conv.query_one(composer.ApprovalRow)
+            hint = row.query_one(".answer-hint", widgets.Static)
+            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
+            assert hint.region.height == 1
+            answers = row.query(composer._AnswerLabel)
+            assert {label.region.y for label in answers} == {hint.region.y - 1}
+            assert answers.last().region.right <= row.region.right
 
     asyncio.run(scenario())
 
