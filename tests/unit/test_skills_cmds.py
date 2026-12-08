@@ -485,6 +485,49 @@ def test_origin_toml_round_trips_an_awkward_source(env: pathlib.Path, url: str) 
     assert origin is not None and origin.url == url
 
 
+def _git_skill_repo(root: pathlib.Path, name: str) -> pathlib.Path:
+    """Make a git repository whose root is the skill, with a remote that holds a password."""
+    _write_skill_file(root / "SKILL.md", name)
+    (root / "scripts").mkdir()
+    (root / "scripts" / "x.py").write_text("print('x')\n", encoding="utf-8")
+    for argv in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.email", "t@t"],
+        ["git", "config", "user.name", "t"],
+        ["git", "remote", "add", "origin", "https://user:s3cret@example.invalid/x.git"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "seed"],
+    ):
+        subprocess.run(argv, cwd=root, check=True)
+    (root / "scripts" / ".git").write_text("gitdir: ../.git/modules/scripts\n", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("source", ["path", "file-url"])
+def test_an_install_leaves_git_out(env: pathlib.Path, source: str) -> None:
+    """A repository whose root is the skill installs without its `.git`, at any depth.
+
+    Copied whole, `.git/config` put the remote's address, password included, in the skill.
+    """
+    repo = _git_skill_repo(env / "rootskill", "rooted")
+    url = str(repo) if source == "path" else f"file://{repo}"
+    assert cli_skills_cmds._cmd_skills_install(url, force=False) == 0
+    installed = _installed(env, "rooted")
+    assert (installed / "scripts" / "x.py").is_file()
+    assert not list(installed.rglob(".git"))
+
+
+def test_an_update_drops_an_installed_git(env: pathlib.Path) -> None:
+    """`skills update` replaces an install that holds a `.git` with one that holds none."""
+    repo = _git_skill_repo(env / "rootskill", "rooted")
+    assert cli_skills_cmds._cmd_skills_install(str(repo), force=False) == 0
+    stale = _installed(env, "rooted") / ".git"
+    stale.mkdir(exist_ok=True)
+    (stale / "config").write_text("url = https://user:s3cret@example.invalid/x.git\n")
+    assert cli_skills_cmds._cmd_skills_update("rooted") == 0
+    assert not stale.exists()
+
+
 def test_repo_skill_state_honors_the_custom_state_base(
     env: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

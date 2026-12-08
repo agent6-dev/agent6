@@ -164,6 +164,7 @@ def _install_skill_dir(
     `symlinks=True`: the skill comes from an untrusted source, and copying a link's content
     would turn `reference.md -> secrets.toml` into a real file `use_skill` serves; preserved,
     the link stays subject to `use_skill`'s containment check.
+    A `.git` at any depth stays behind: its config holds the remote's address as it was typed.
 
     Args:
         src: The directory to copy.
@@ -184,7 +185,7 @@ def _install_skill_dir(
     staging = target.parent / f".staging-{name}"
     shutil.rmtree(staging, ignore_errors=True)
     try:
-        shutil.copytree(src, staging, symlinks=True)
+        shutil.copytree(src, staging, symlinks=True, ignore=shutil.ignore_patterns(".git"))
         (staging / installs.ORIGIN_FILE).unlink(missing_ok=True)  # never inherit a copied origin
         _write_origin(staging, url=url, kind=kind, source_sha=source_sha)
         paths.chown_to_real_user(staging)
