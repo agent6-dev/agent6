@@ -516,10 +516,10 @@ def test_start_and_reviewer_keep_the_roster_and_full_verdict() -> None:
     assert guard.read_failure and "findings" in guard.read_failure
 
 
-class _LooseReviewStart(journal.ReviewStart):
-    """The `review.start` record with its seats untyped."""
-
-    reviewers: Sequence[Any] = pydantic.Field(description="The resolved reviewer configurations.")
+# The `review.start` record with its seats untyped.
+_LooseReviewStart = pydantic.create_model(
+    "ReviewStart", __base__=journal.ReviewStart, reviewers=(Sequence[Any], ...)
+)
 
 
 def test_a_start_whose_seats_carry_scope_reads_the_same_on_every_surface(
@@ -531,7 +531,7 @@ def test_a_start_whose_seats_carry_scope_reads_the_same_on_every_surface(
     each shows what it showed with the untyped one, the refusal reason included.
     """
     seat = {"reviewer_index": 0, "model_route": "p/m", "focus": "security", "scope": "diff"}
-    start = {
+    start: dict[str, Any] = {
         "ts": "2026-11-01T00:00:01+00:00",
         "type": "review.start",
         "panel_id": "p1",
