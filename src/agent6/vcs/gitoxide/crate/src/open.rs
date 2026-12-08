@@ -84,7 +84,8 @@ pub fn open_here(path: &Path, options: &OpenOptions) -> Result<gix::Repository> 
     Ok(repo)
 }
 
-/// Open the repository whose checkout holds `path`.
+/// Open the repository whose checkout holds `path`; refused when gix cannot open it (a `.git`
+/// that names no repository, a config it cannot read), as git's refusal reads on master.
 pub fn open(path: &Path, options: &OpenOptions) -> Result<Ctx> {
     if !path.is_dir() {
         return Err(Error::refused(format!("agent6 runs no git in {}: the directory does not exist", path.display())));
@@ -92,7 +93,7 @@ pub fn open(path: &Path, options: &OpenOptions) -> Result<Ctx> {
     let checkout = checkout_of(path)
         .ok_or_else(|| Error::new(Kind::NotARepository, format!("Not a git repository: {}", path.display())))?;
     let mut repo = open_here(&checkout, options).map_err(|e| {
-        Error::new(e.kind, format!("agent6 runs no git in {}: gix could not open its repository ({})", checkout.display(), e.message))
+        Error::refused(format!("agent6 runs no git in {}: gix could not open its repository ({})", checkout.display(), e.message))
     })?;
     repo.object_cache_size_if_unset(4 << 20);
     Ok(Ctx { repo, checkout, options: options.clone() })

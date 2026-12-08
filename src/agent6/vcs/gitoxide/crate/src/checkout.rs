@@ -242,7 +242,8 @@ pub fn lacking(repo: &gix::Repository, options: &OpenOptions, root: &Path, index
 
 /// Open a file for reading without following a link at its last component.
 pub fn open_no_follow(path: &Path) -> Result<std::fs::File> {
-    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).or_fail()
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path);
+    file.map_err(|e| Error::failed(format!("cannot open {}: {e}", path.display())))
 }
 
 pub fn hash_blob(repo: &gix::Repository, data: &[u8]) -> Result<ObjectId> {

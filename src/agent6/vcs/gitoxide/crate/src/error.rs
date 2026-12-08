@@ -38,16 +38,15 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Convert any gix error: a denial anywhere in its source chain reads as a refusal naming the
-/// denied file.
+/// Convert any gix or I/O error to a failure: its message, then each cause the message does
+/// not already hold. A kind other than `failed` is set where the failure is known.
 pub fn from_any(e: impl std::error::Error) -> Error {
-    let message = one_line(&e);
-    let mut source: Option<&dyn std::error::Error> = Some(&e);
+    let mut message = one_line(&e);
+    let mut source = e.source();
     while let Some(cause) = source {
         let text = one_line(cause);
-        if text.contains("Permission denied") || text.contains("os error 13") {
-            let detail = if text == message { message } else { format!("{message}: {text}") };
-            return Error::refused(format!("a file of this repository lies outside it: {detail}"));
+        if !message.contains(&text) {
+            message = format!("{message}: {text}");
         }
         source = cause.source();
     }

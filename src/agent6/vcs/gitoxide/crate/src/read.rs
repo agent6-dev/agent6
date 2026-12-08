@@ -12,10 +12,7 @@ use crate::error::{Error, OrFail, Result};
 pub fn resolve_commit(repo: &gix::Repository, spec: &BStr) -> Result<ObjectId> {
     let id = repo.rev_parse_single(spec).map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
     let object = id.object().or_fail()?;
-    let commit = object.peel_to_commit().map_err(|e| match crate::error::from_any(e) {
-        refused if refused.kind == crate::error::Kind::Refused => refused,
-        other => Error::no_answer(format!("{spec}: {}", other.message)),
-    })?;
+    let commit = object.peel_to_commit().map_err(|e| Error::no_answer(format!("{spec}: {e}")))?;
     Ok(commit.id)
 }
 

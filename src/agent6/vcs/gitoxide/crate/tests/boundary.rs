@@ -64,6 +64,32 @@ fn a_directory_in_no_checkout_is_not_a_repository() {
     assert_eq!(answer["error"]["operation"], json!(0));
 }
 
+/// An unreadable file inside the checkout fails as git fails, with the reason; only a
+/// repository the helper cannot open is refused.
+#[test]
+fn an_unreadable_file_fails_and_a_broken_pointer_is_refused() {
+    let s = Scratch::new("kinds");
+    let dir = s.path().join("repo");
+    std::fs::create_dir(&dir).unwrap();
+    repo_with(&dir, &[("a.txt", "a\n")]);
+    write_files(&dir, &[("a.txt", "changed\n")]);
+    let file = dir.join("a.txt");
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+    let answer = reply(&request(Some(&dir), json!([{"op": "add_to_index"}])));
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    assert_eq!(answer["error"]["kind"], json!("failed"), "{answer}");
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("a.txt: Permission denied"), "{message}");
+    assert!(!message.contains("outside"), "{message}");
+
+    let linked = s.path().join("linked");
+    std::fs::create_dir(&linked).unwrap();
+    std::fs::write(linked.join(".git"), format!("gitdir: {}\n", s.path().join("gone").display())).unwrap();
+    let answer = reply(&request(Some(&linked), json!([{"op": "head"}])));
+    assert_eq!(answer["error"]["kind"], json!("refused"), "{answer}");
+    assert_eq!(answer["error"]["operation"], json!(0));
+}
+
 /// The repository's own config names drivers and hooks that would leave a marker file.
 #[test]
 fn no_driver_or_hook_of_the_repository_runs() {
