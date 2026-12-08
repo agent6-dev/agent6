@@ -24,6 +24,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import tool_paths
 from agent6.sessions import lock
 from agent6.tools import dispatch
+from agent6.vcs.git import policy as git_policy
 from tests.browser_env import require_browser
 from tests.collector_env import require_collector
 from tests.jail_env import require_userns_jail
@@ -155,6 +156,17 @@ def _hermetic_git(
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{role}_NAME", "t")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_git_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test under the default git policy, with nothing deferred.
+
+    `main` defers its config's `git.backend` and a run sets the whole policy; in one process
+    the next test would otherwise run its git under them, built from the last test's directory.
+    """
+    monkeypatch.setattr(git_policy, "_process", {"policy": git_policy.GitPolicy()})
+    monkeypatch.setattr(git_policy, "_deferred", {})
 
 
 @pytest.fixture

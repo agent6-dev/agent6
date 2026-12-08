@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 
 from agent6 import errors, path_safety
@@ -45,7 +46,10 @@ def dirty_paths(
             # Each repository needs its own driver overrides, so the runner keeps git's status
             # out of nested repositories and this loop visits each one. The operator's hook and
             # driver opt-ins name the project's repository: a nested one runs under neither.
-            with git_policy.use(git_policy.GitPolicy()):
+            nested = dataclasses.replace(
+                git_policy.current_policy(), honor_repo_hooks=False, honor_repo_drivers=False
+            )
+            with git_policy.use(nested):
                 changed = git_command.run(
                     directory,
                     "status",

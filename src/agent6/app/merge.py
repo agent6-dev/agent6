@@ -21,6 +21,7 @@ from typing import Literal
 from agent6 import budget as agent6_budget
 from agent6 import errors, pack, paths
 from agent6.app import merge_message, stamps
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.graph import models as graph_models
 from agent6.graph import storage
@@ -468,11 +469,7 @@ def execute_merge(
     try:
         with contextlib.ExitStack() as cleanup:
             # This merge's git runs under its own config, whatever process it is called in.
-            cleanup.enter_context(
-                git_policy.use(
-                    git_policy.GitPolicy(cfg.git.run_repo_hooks, cfg.git.run_repo_drivers)
-                )
-            )
+            cleanup.enter_context(git_policy.use(session_setup.git_ops_policy(cfg)))
             if worker_lock_fd is None:
                 fd = lock.acquire_single_writer(layout.session_dir)
                 cleanup.callback(lock.release_single_writer, fd)

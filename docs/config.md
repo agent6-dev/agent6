@@ -451,6 +451,7 @@ Filling this table alone changes nothing.
 | `auto_prune` | `false` | run branch deleted after auto-merge only when `git branch -d` allows it (`git.merge_method = "merge"` or `"ff_only"`); squash-merged branch: `-D` command printed, never force-deleted; requires `git.auto_merge = true`; no action without a run branch |
 | `run_repo_hooks` | `false` | repo's `.git/hooks/*` during agent6 git operations; `git.run_repo_hooks = false`: hooks skipped to prevent repo-controlled code running on the host; `core.fsmonitor` and `diff.external` always neutralized |
 | `run_repo_drivers` | `false` | repo's filter and merge drivers (`filter.<name>.clean/smudge/process`, `merge.<name>.driver`) during agent6 git operations; `git.run_repo_drivers = false`: each driver neutralized by name to prevent repo-controlled `.git/config` code running on the host at every commit; `git.run_repo_drivers = true` required for Git LFS installed in the repository (`git lfs install --local`); a global `git lfs install` works without it |
+| `backend` | `"git"` | the program agent6's own git operations run; `git.backend = "gitoxide"` is experimental, starts no git, and refuses every git operation until the agent6-gitoxide helper is installed; the model's own `git` in the jail is unchanged<ul><li><code>git</code>: Run the installed git program</li><li><code>gitoxide</code>: Run the agent6-gitoxide helper (experimental)</li></ul> |
 
 `agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
 

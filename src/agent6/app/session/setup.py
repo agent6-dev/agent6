@@ -213,8 +213,20 @@ class SandboxOverrides:
         )
 
 
+def git_ops_policy(cfg: config_model.Config) -> git_policy.GitPolicy:
+    """Return the policy agent6's own git operations run under in a run or a merge.
+
+    Args:
+        cfg: The resolved config.
+
+    Returns:
+        `[git]`'s hook, driver and backend keys.
+    """
+    return git_policy.GitPolicy(cfg.git.run_repo_hooks, cfg.git.run_repo_drivers, cfg.git.backend)
+
+
 def apply_git_ops_policy(cfg: config_model.Config) -> None:
-    """Set how agent6's own git ops treat repo-controlled host code.
+    """Set how agent6's own git ops run and treat repo-controlled host code.
 
     One call per entry point, so git_ops itself stays config-free. Repo hooks and content
     drivers are repo-controlled host code, off by default. The provider keys stay out of git's
@@ -223,7 +235,24 @@ def apply_git_ops_policy(cfg: config_model.Config) -> None:
     Args:
         cfg: The resolved config.
     """
-    git_policy.set_policy(git_policy.GitPolicy(cfg.git.run_repo_hooks, cfg.git.run_repo_drivers))
+    git_policy.set_policy(git_ops_policy(cfg))
+
+
+def defer_git_backend(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
+    """Give a command that sets no git policy the `git.backend` of its config.
+
+    The config loads on the command's first git operation, so a command that runs none never
+    reads it. Repo hooks and drivers stay off, as for every command that is not a run or a merge.
+
+    Args:
+        cwd: The directory the command runs in.
+        config_paths: The `--config FILE` layers.
+    """
+    git_policy.defer_policy(
+        lambda: git_policy.GitPolicy(
+            backend=layer.load_effective(cwd, config_paths).config.git.backend
+        )
+    )
 
 
 def session_config(

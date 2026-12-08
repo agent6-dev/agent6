@@ -14,7 +14,9 @@ import re
 import shlex
 import shutil
 import subprocess
-from collections.abc import Generator, Sequence
+import threading
+from collections.abc import Callable, Generator, Sequence
+from typing import Literal
 
 from agent6 import child_env, errors
 
@@ -126,7 +128,9 @@ _GIT_HARDENING: tuple[str, ...] = (
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GitPolicy:
-    """Which repo-controlled host code agent6's own git operations may run; neither by default.
+    """How agent6's own git operations run: the backend, and the repo-controlled host code.
+
+    By default they run git and neither hooks nor drivers.
 
     Attributes:
         honor_repo_hooks: `git.run_repo_hooks`: fire the repository's `.git/hooks/*`. A hook is
@@ -134,14 +138,20 @@ class GitPolicy:
         honor_repo_drivers: `git.run_repo_drivers`: honor the content drivers in the
             repository's `.git/config`: what Git LFS installed in the repository needs, and an
             RCE vector for a poisoned clone.
+        backend: `git.backend`: the program agent6's own git operations run.
     """
 
     honor_repo_hooks: bool = False
     honor_repo_drivers: bool = False
+    backend: Literal["git", "gitoxide"] = "git"
 
 
 # The process's policy, set once at startup from `[git]`. Mutated, never rebound.
 _process: dict[str, GitPolicy] = {"policy": GitPolicy()}
+# The policy a command that sets none reads from its config, built on the first read.
+_deferred: dict[str, Callable[[], GitPolicy]] = {}
+# Orders a deferred build against `set_policy`, so a run's policy is never overwritten.
+_lock = threading.Lock()
 # One request of a long-lived process (the web server) under the config that request loaded.
 _request: contextvars.ContextVar[GitPolicy | None] = contextvars.ContextVar(
     "agent6_git_policy", default=None
@@ -149,13 +159,35 @@ _request: contextvars.ContextVar[GitPolicy | None] = contextvars.ContextVar(
 
 
 def set_policy(policy: GitPolicy) -> None:
-    """Set the policy every git operation of this process runs under."""
-    _process["policy"] = policy
+    """Set the policy every git operation of this process runs under, a deferred one dropped."""
+    with _lock:
+        _deferred.clear()
+        _process["policy"] = policy
+
+
+def defer_policy(build: Callable[[], GitPolicy]) -> None:
+    """Build the process's policy on its first read, unless `set_policy` sets one first.
+
+    A build that raises raises again at the next read: no read falls back to the default.
+
+    Args:
+        build: Returns the policy; it starts no git.
+    """
+    with _lock:
+        _deferred["policy"] = build
 
 
 def current_policy() -> GitPolicy:
     """Return the policy in force: the request's inside `use`, else the process's."""
-    return _request.get() or _process["policy"]
+    request = _request.get()
+    if request is not None:
+        return request
+    if _deferred:
+        with _lock:
+            if build := _deferred.get("policy"):
+                _process["policy"] = build()
+                _deferred.clear()
+    return _process["policy"]
 
 
 @contextlib.contextmanager

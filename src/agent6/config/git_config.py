@@ -338,6 +338,21 @@ class GitConfig(pydantic.BaseModel):
             "`git lfs install` works without it"
         ),
     )
+    # gitoxide is an experimental second backend; git stays the default.
+    backend: Literal["git", "gitoxide"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {
+                "git": "Run the installed git program",
+                "gitoxide": "Run the agent6-gitoxide helper (experimental)",
+            }
+        },
+        default="git",
+        description=(
+            'the program agent6\'s own git operations run; `git.backend = "gitoxide"` is '
+            "experimental, starts no git, and refuses every git operation until the "
+            "agent6-gitoxide helper is installed; the model's own `git` in the jail is unchanged"
+        ),
+    )
     commit: GitCommitConfig = pydantic.Field(default_factory=GitCommitConfig)
     worktree: GitWorktreeConfig = pydantic.Field(default_factory=GitWorktreeConfig)
 
