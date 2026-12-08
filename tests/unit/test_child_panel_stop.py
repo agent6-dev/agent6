@@ -34,7 +34,7 @@ def test_stop_ancestor_interrupts_a_panel_in_the_shared_executor(
 
     def block_reply(_body: dict[str, Any]) -> None:
         entered.set()
-        release.wait(60)
+        release.wait()
 
     with launch_env.scripted_provider(before_reply=block_reply) as (url, calls):
         cfg = child_env.config(url)
@@ -69,7 +69,8 @@ def test_stop_ancestor_interrupts_a_panel_in_the_shared_executor(
             ) as supervisor,
         ):
             try:
-                assert entered.wait(30), log.read_text()
+                while not entered.wait(0.1):
+                    assert supervisor.poll() is None, log.read_text()
                 record = child_dispatch.read_records(worker)[0]
                 assert record.state == "running" and len(calls) == 1
                 leaf = (
