@@ -41,7 +41,7 @@ function questionCard(set) {
   head.appendChild(el('span', 'qset-status'));
   paintQuestionHead(card, set);
   const base = set.machine ? '/api/machine/' + encodeURIComponent(set.machine) : '/api/session/' + encodeURIComponent(set.session);
-  card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}, ''));
+  card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}, set.note));
   // Capture, since an option's fill dispatches an input event that does not bubble.
   card.addEventListener('input', () => { card.dataset.typed = ''; }, { capture: true, once: true });
   return card;

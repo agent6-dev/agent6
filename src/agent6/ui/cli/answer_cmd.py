@@ -19,7 +19,11 @@ from agent6.viewmodel.session import state as session_state
 
 
 def _print_set(
-    head: str, answer_dir: pathlib.Path, prompt: state_types.QuestionPrompt, session_id: str
+    head: str,
+    answer_dir: pathlib.Path,
+    prompt: state_types.QuestionPrompt,
+    session_id: str,
+    note: str = "",
 ) -> None:
     """Print a set under its head line: each question, its options and draft, and its command.
 
@@ -28,9 +32,12 @@ def _print_set(
         answer_dir: The dir holding the set's draft.
         prompt: The set.
         session_id: The run, for the command that answers it; "" prints none.
+        note: A line under the head, such as when an ended run reads the answer.
     """
     draft = ipc.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
     print(f"{head}: {common.plural(len(prompt.questions), 'question')}")
+    if note:
+        print(f"  {note}")
     for i, q in enumerate(prompt.questions, start=1):
         print(f"  {i}. {q.question}")
         if q.options:
@@ -49,15 +56,17 @@ def _print_pending(
     session_id = layout.session_id
     for prompt in prompts:
         draft = ipc.read_question_draft(layout.session_dir, prompt.id, len(prompt.questions))
+        note = ""
         if ipc.question_answers_written(layout.session_dir, prompt.id):
             kind = "answer saved"
         elif listing.session_is_live(layout.session_dir):
             kind = prompt.kind()
         else:
-            kind = questions.ENDED
+            kind, note = questions.ENDED, questions.ENDED_NOTE
         if draft is not None:
             kind += f"; {ipc.DRAFT_SAVED}"
-        _print_set(f"{session_id} {prompt.id} ({kind})", layout.session_dir, prompt, session_id)
+        head = f"{session_id} {prompt.id} ({kind})"
+        _print_set(head, layout.session_dir, prompt, session_id, note)
 
 
 def _cmd_answer_open(question_id: str | None) -> int:
@@ -81,9 +90,8 @@ def _cmd_answer_open(question_id: str | None) -> int:
         kind = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
         age = s.age(now)
         when = f", asked {age} ago" if age else ""
-        _print_set(
-            f"{n}) {s.asker} {s.prompt.id} ({kind}{when})", s.answer_dir, s.prompt, s.session_id
-        )
+        head = f"{n}) {s.asker} {s.prompt.id} ({kind}{when})"
+        _print_set(head, s.answer_dir, s.prompt, s.session_id, s.note)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return 0
     return _answer_picked(sets)

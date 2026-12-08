@@ -96,11 +96,7 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
             assert _rows(app) == [
                 ["waiting", "waiting-run-AAAAAA", "Which DB?"],
                 ["queued; draft saved", "queued-run-BBBBBB", "Keep the cache?"],
-                [
-                    "the run has ended; a resume reads the answer",
-                    "ended-run-CCCCCC",
-                    "Which port? (+1 more)",
-                ],
+                ["ended", "ended-run-CCCCCC", "Which port? (+1 more)"],
             ]
             # The table's own unshown Enter binding masked the screen's Answer in the footer.
             footer = screen.query_one(widgets.Footer)
@@ -141,6 +137,32 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
             )
 
     asyncio.run(scenario())
+
+
+def test_the_status_column_shows_whole_words_at_80_columns(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ended run's status read `the run has ended; …` at 80 columns; it is one word."""
+    monkeypatch.chdir(tmp_path)
+    _three_sets(tmp_path)
+
+    async def scenario() -> dict[str, str]:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await pilot.pause()
+            drawn = [strip.text for strip in app.screen._compositor.render_strips()]
+        heads: dict[str, str] = {}
+        for run in ("waiting-run-AAAAAA", "queued-run-BBBBBB", "ended-run-CCCCCC"):
+            line = next(line for line in drawn if run in line)
+            heads[run] = " ".join(line[: line.index(run)].strip("│ ").split()[1:])
+        return heads
+
+    assert asyncio.run(scenario()) == {
+        "waiting-run-AAAAAA": "waiting",
+        "queued-run-BBBBBB": "queued; draft saved",
+        "ended-run-CCCCCC": "ended",
+    }
 
 
 def test_a_set_answered_elsewhere_closes_its_open_dialog(

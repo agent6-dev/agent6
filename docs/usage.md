@@ -185,7 +185,7 @@ It refuses while another live run drives the checkout.
 
 ## Answer a parked prompt
 
-- A question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, answer saved).
+- A question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, ended, answer saved).
 - `agent6 answer <id>` lists pending questions and the live approval with their prompts and options.
 - `agent6 answer <id> OPTION` answers the approval with `yes`, `no`, `session`, `session-deny` or `deny-unlisted` (the last three only when offered).
   An approval takes priority unless `--question QID` is given.

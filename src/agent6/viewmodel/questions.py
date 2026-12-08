@@ -27,8 +27,10 @@ from agent6.viewmodel.session import status as session_status
 from agent6.viewmodel.session import view as session_view
 
 NONE_OPEN = "No question is open."
-# The status of a set whose run has ended: the answer waits on disk for the resume.
-ENDED = "the run has ended; a resume reads the answer"
+# The status of a set whose run has ended, beside `waiting` and `queued`.
+ENDED = "ended"
+# The line where an ended run's set is answered: the answer waits on disk for the resume.
+ENDED_NOTE = "the run has ended; a resume reads the answer"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -68,8 +70,13 @@ class OpenSet:
         return self.session_id
 
     def status(self) -> str:
-        """Return the word every surface shows: waiting, queued, or what reads the answer."""
+        """Return the word every surface shows: the prompt's own word, or `ended`."""
         return self.prompt.kind() if self.live else ENDED
+
+    @property
+    def note(self) -> str:
+        """Return the line where the set is answered: `ENDED_NOTE` for an ended run, else ""."""
+        return "" if self.live else ENDED_NOTE
 
     def age(self, now: float) -> str:
         """Return how long ago the set was asked (`12m`), "" when the journal has no time."""

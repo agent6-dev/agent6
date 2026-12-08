@@ -17,6 +17,7 @@ from textual import app, binding, containers, events, screen, widgets
 from textual import timer as textual_timer
 
 from agent6.ui.tui import forms
+from agent6.viewmodel import questions
 from agent6.viewmodel.session import records as state_types
 
 # The arrows move focus like Tab; a focused Input consumes left and right for its cursor.
@@ -506,7 +507,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 head.append(
                     " (queued: the run went on; it reads the answer at its next turn)"
                     if self.live
-                    else " (answer saved on Send; the resume delivers it)"
+                    else f" ({questions.ENDED_NOTE})"
                 )
             head.append(". Answer, then Send (ctrl+s):" if multi else ":")
             yield widgets.Static(head)

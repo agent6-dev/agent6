@@ -85,7 +85,7 @@ def test_question_header_and_saved_notice_name_when_the_answer_is_read(
             modal = app.screen
             assert isinstance(modal, modals.QuestionModal)
             header = str(modal.query(widgets.Static).first().render())
-            when = "its next turn" if alive else "the resume delivers it"
+            when = "its next turn" if alive else "the run has ended; a resume reads the answer"
             assert when in header
             if not alive:
                 assert "the run went on" not in header

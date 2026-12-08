@@ -79,10 +79,10 @@ def test_sets_a_run_waits_on_come_first_then_the_rest_oldest_first(tmp_path: pat
 
     sets = questions.open_sets(tmp_path, questions.Folds())
 
-    assert [(s.asker, s.status(), s.waits, s.drafted) for s in sets] == [
-        ("waiter", "waiting", True, False),
-        ("ended", questions.ENDED, False, False),
-        ("queuer", "queued", False, True),
+    assert [(s.asker, s.status(), s.note, s.waits, s.drafted) for s in sets] == [
+        ("waiter", "waiting", "", True, False),
+        ("ended", "ended", questions.ENDED_NOTE, False, False),
+        ("queuer", "queued", "", False, True),
     ]
     first = sets[0]
     assert (first.title, first.live, first.answer_dir.name) == ("task of waiter", True, "waiter")

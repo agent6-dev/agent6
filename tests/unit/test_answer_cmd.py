@@ -162,10 +162,10 @@ def test_a_listing_on_an_ended_run_says_a_resume_delivers_the_answer(
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
 
-    head = capsys.readouterr().out.splitlines()[0]
-    assert head == (
-        "curious-fox-AAAA11 question-1 (the run has ended; a resume reads the answer): 1 question"
-    )
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "curious-fox-AAAA11 question-1 (ended): 1 question",
+        "  the run has ended; a resume reads the answer",
+    ]
 
 
 def test_a_listing_shows_a_sets_draft_under_its_questions(
@@ -587,8 +587,8 @@ def test_answer_with_no_session_lists_every_open_set(
         "1) curious-fox-AAAA11 question-1 (waiting): 1 question",
         "  1. Which port?",
         "  answer with: agent6 answer curious-fox-AAAA11 --question question-1 TEXT",
-        "2) steady-owl-BBBB22 question-1"
-        " (the run has ended; a resume reads the answer; draft saved): 1 question",
+        "2) steady-owl-BBBB22 question-1 (ended; draft saved): 1 question",
+        "  the run has ended; a resume reads the answer",
         "  1. Keep the cache?",
         "     options: yes, no",
         "     draft: no",
