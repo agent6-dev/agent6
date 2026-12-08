@@ -123,4 +123,4 @@ def test_machine_check_names_every_declared_variable(
 ) -> None:
     assert machine_check._cmd_machine_check(_write(tmp_path, MACHINE)) == 0
     out = capsys.readouterr().out
-    assert "[states.fetch] receives the environment variable(s) X_TOKEN, X_REGION" in out
+    assert "[states.fetch] receives the 2 environment variables X_TOKEN, X_REGION" in out

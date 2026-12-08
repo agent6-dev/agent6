@@ -348,8 +348,10 @@ def test_mcp_lists_a_running_server_that_exposes_no_tools(
     repl.repl_list_mcp(mcp_client.MCPManager(networks={"empty-server": "full"}))
 
     out = capsys.readouterr()
-    assert "1 server(s)" in out.out
-    assert "empty-server: 0 tool(s)" in out.out
+    assert out.out.splitlines() == [
+        "[agent6] /mcp: 0 tools across 1 server",
+        "  empty-server: 0 tools",
+    ]
     assert not out.err
 
 

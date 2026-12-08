@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 
-from agent6 import errors, portable, terminal
+from agent6 import errors, grammar, portable, terminal
 from agent6 import paths as agent6_paths
 from agent6.app import fork_worktrees, merge_plan, resume_record
 from agent6.sessions import id, lineage, process
@@ -375,7 +375,7 @@ def _cmd_commits(*, session_id: str) -> int:
         return 0
     for row in rows:
         print(f"{row.sha[:12]}  {row.subject}")
-    print(f"\n[agent6] {len(rows)} commit(s) on {head_ref}", file=sys.stderr)
+    print(f"\n[agent6] {grammar.plural(len(rows), 'commit')} on {head_ref}", file=sys.stderr)
     return 0
 
 

@@ -497,10 +497,11 @@ def test_runs_commits_lists_per_step(
         ],
     )
     rc = entry.main(["sessions", "commits", "run-COMM11"])
-    out = capsys.readouterr().out
+    output = capsys.readouterr()
     assert rc == 0
-    assert "agent6 turn 1: add a" in out
-    assert "agent6 turn 2: add b" in out
+    assert "agent6 turn 1: add a" in output.out
+    assert "agent6 turn 2: add b" in output.out
+    assert "2 commits on " in output.err
 
 
 def test_runs_merge_zero_commit_branch_is_a_stated_noop(
