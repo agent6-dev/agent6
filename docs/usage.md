@@ -24,7 +24,7 @@ The key lands in `~/.config/agent6/secrets.toml` (mode `0600`), shared across ev
 On a terminal it ends by offering the default model when none is set, so `agent6 model default` is the second command only off a terminal or when you skip the pick.
 `agent6 connect --status [NAME]` lists the configured providers' local credential state and a free live check, with the account and access-token expiry for bound sign-ins.
 A ChatGPT sign-in adds the account's plan reading: the binding window's used percent and when it resets.
-It refreshes and spends nothing and exits 0 even for a refusal.
+It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal.
 
 ```text
 name        backend      authentication   state                                live                  plan

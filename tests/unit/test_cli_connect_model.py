@@ -987,11 +987,13 @@ def test_connect_status_lists_local_credentials_without_secrets(
     )
     monkeypatch.setenv("CST_API_KEY", "sk-env-secret")
     monkeypatch.delenv("CST_UNSET_KEY", raising=False)
-    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    # The sign-in's own clock is the real one, so the grant is issued now.
+    start = time.time()
+    monkeypatch.setattr(time, "time", lambda: start)
     grant = oauth.stored_grant_for(
         oauth_protocol.TokenGrant(_grant_jwt(), "refresh-secret", 42 * 60),
         provider_config.ChatGPTProviderEntry(backend="chatgpt"),
-        now=1000.0,
+        now=start,
     )
     secret_store.save_oauth_grant("chatgpt", grant)
     secret_store.save_secret("old_format", "", extra={"oauth_access_token": "old-format-secret"})
@@ -1091,7 +1093,7 @@ def test_connect_status_lists_local_credentials_without_secrets(
     [
         ("rebound", "rebound"),
         ("contradiction", "account mismatch"),
-        ("expired", "ok acct-7 expired"),
+        ("expired", "ok acct-7 refreshes on use"),
         ("unrefreshable", "expired acct-7"),
     ],
 )
@@ -1125,7 +1127,12 @@ def test_connect_status_names_bound_grant_causes(
 
     def request(method: str, url: str, **kwargs: object) -> httpx2.Response:
         requests.append(url)
-        assert state == "expired" and method == "GET"
+        assert state == "expired"
+        if method == "POST":
+            renewed = {"access_token": _grant_jwt(), "refresh_token": "refresh-secret-2"}
+            return httpx2.Response(
+                200, json={**renewed, "expires_in": 3600}, request=httpx2.Request(method, url)
+            )
         return httpx2.Response(401, request=httpx2.Request(method, url))
 
     monkeypatch.setattr(transport, "http_request", request)
@@ -1134,7 +1141,7 @@ def test_connect_status_names_bound_grant_causes(
     assert expected in " ".join(output.out.split())
     live = f"skipped: {expected}" if state != "expired" else "refused: HTTP 401"
     assert output.out.splitlines()[1].endswith(live)
-    assert len(requests) == (1 if state == "expired" else 0)
+    assert len(requests) == (2 if state == "expired" else 0)
     assert _grant_jwt() not in output.out + output.err
     assert "refresh-secret" not in output.out + output.err
 

@@ -21,13 +21,6 @@ from agent6.viewmodel import format
 _LIVE_TIMEOUT_S = 7.0
 
 
-def _token_life(remaining: float) -> str:
-    """Return the remaining life in the largest two units, or expired."""
-    if remaining <= 0:
-        return "expired"
-    return f"expires in {format.duration_words(remaining)}"
-
-
 def credential_status(
     name: str, entry: provider_config.ProviderEntry, secrets: dict[str, Any]
 ) -> tuple[str, str]:
@@ -49,8 +42,10 @@ def credential_status(
         state = "expired" if expired and not grant.refresh_token else "ok"
         if grant.account_id:
             state += f" {grant.account_id}"
-        if remaining is not None and (not expired or grant.refresh_token):
-            state += f" {_token_life(remaining)}"
+        if expired and grant.refresh_token:
+            state += " refreshes on use"
+        elif remaining is not None and not expired:
+            state += f" expires in {format.duration_words(remaining)}"
         return source, state
     if entry.token_command:
         return "token command", "ok"
@@ -64,7 +59,7 @@ def credential_status(
 def _live_status(
     name: str, entry: provider_config.ProviderEntry, secrets: dict[str, Any], state: str
 ) -> str:
-    """Return a free check's result without refreshing, exchanging or spending."""
+    """Return a free check's result; a stale sign-in is renewed first, as a run renews it."""
     if state.split(" ", 1)[0] != "ok":
         return f"skipped: {state}"
     try:
@@ -78,6 +73,9 @@ def _live_status(
             or entry.oauth
             or entry.auth_style == "none"
         ):
+            if isinstance(entry, provider_config.ChatGPTProviderEntry) or entry.oauth:
+                # The run's own renewal, under the lock beside secrets.toml.
+                oauth.OAuthCredential(name, entry).token()
             cache._fetch(name, entry, None, _LIVE_TIMEOUT_S, refresh=False)
             live = "verified"
         else:

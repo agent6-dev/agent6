@@ -98,14 +98,14 @@ def test_status_probes_keys_and_command_tokens(
 
 @pytest.mark.parametrize("kind", ["chatgpt", "issuer", "exchange"])
 @pytest.mark.parametrize("response", [200, 401])
-def test_status_lists_with_bound_bearer_without_refresh_or_exchange(
+def test_status_renews_an_expired_sign_in_before_the_live_check(
     status_config: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     kind: str,
     response: int,
 ) -> None:
-    """Even an expired bearer is sent as stored, with no refresh, exchange or cache fallback."""
+    """An expired access token read "expired" and "refused: HTTP 401" while a run renewed it."""
     backend = "chatgpt" if kind == "chatgpt" else "openai"
     config = f'[providers.work]\nbackend = "{backend}"\n'
     if kind != "chatgpt":
@@ -135,19 +135,29 @@ def test_status_lists_with_bound_bearer_without_refresh_or_exchange(
         exchange_expires_at=4600 if kind == "exchange" else None,
     )
     secret_store.save_oauth_grant("work", grant)
-    before = paths.secrets_path().read_bytes()
     monkeypatch.setattr(time, "time", lambda: 5000.0)
-    requests: list[str] = []
+    fresh = "fresh-exchanged" if kind == "exchange" else "fresh-access"
+    token_url = oauth.profile_for(entry).token_endpoint
+    requests: list[tuple[str, str]] = []
 
     def request(
-        method: str, url: str, *, headers: dict[str, str], timeout: float
+        method: str, url: str, *, headers: dict[str, str], timeout: float, **_: object
     ) -> httpx2.Response:
-        requests.append(url)
+        requests.append((method, url))
+        sent = httpx2.Request(method, url)
+        if url == token_url:
+            renewed = {"access_token": "fresh-access", "refresh_token": "fresh-refresh"}
+            return httpx2.Response(200, json={**renewed, "expires_in": 3600}, request=sent)
+        if url.endswith("/exchange"):
+            assert headers["authorization"] == "Bearer fresh-access"
+            return httpx2.Response(
+                200, json={"access_token": fresh, "expires_in": 3600}, request=sent
+            )
         assert method == "GET" and timeout == 7.0
-        token = "exchanged-secret" if kind == "exchange" else "access-secret"
-        assert headers["authorization"] == f"Bearer {token}"
         if kind == "chatgpt":
             assert headers["chatgpt-account-id"] == "account-7"
+        # The backend refuses the expired bearer, as it did before the renewal.
+        status = response if headers["authorization"] == f"Bearer {fresh}" else 401
         body: dict[str, object] = {"data": [], "models": []}
         if url.endswith("/usage"):
             # The free usage read: the account's windows; the email in the body is never kept.
@@ -157,7 +167,7 @@ def test_status_lists_with_bound_bearer_without_refresh_or_exchange(
                     "primary_window": {"used_percent": 73.0, "reset_after_seconds": 7800}
                 },
             }
-        return httpx2.Response(response, json=body, request=httpx2.Request(method, url))
+        return httpx2.Response(status, json=body, request=sent)
 
     monkeypatch.setattr(transport, "http_request", request)
     assert cli_entry.main(["connect", "--status", "work"]) == 0
@@ -167,17 +177,24 @@ def test_status_lists_with_bound_bearer_without_refresh_or_exchange(
     if kind == "chatgpt" and response == 200:
         # The plan column follows a verified sign-in: the window's percent and its reset.
         expected += " 73% · resets in 2 h 10 min"
-    assert row.endswith(f"ok account-7 expired {expected}")
+    assert row.endswith(f"ok account-7 refreshes on use {expected}")
     assert "operator@example" not in output.out
     endpoint = (
         "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0"
         if kind == "chatgpt"
         else "https://models.example/v1/models"
     )
-    usage = ["https://chatgpt.com/backend-api/codex/usage"] if kind == "chatgpt" else []
-    assert requests == [endpoint, *(usage if response == 200 else [])]
-    assert paths.secrets_path().read_bytes() == before
-    for secret in ("access-secret", "refresh-secret", "exchanged-secret"):
+    exchange = [("POST", "https://login.example/exchange")] if kind == "exchange" else []
+    usage = [("GET", "https://chatgpt.com/backend-api/codex/usage")] if kind == "chatgpt" else []
+    assert requests == [
+        ("POST", token_url),
+        *exchange,
+        ("GET", endpoint),
+        *(usage if response == 200 else []),
+    ]
+    stored = secret_store.load_oauth_grant("work")
+    assert stored is not None and stored.refresh_token == "fresh-refresh"
+    for secret in ("access-secret", "refresh-secret", "exchanged-secret", "fresh-"):
         assert secret not in output.out + output.err
 
 
@@ -250,13 +267,13 @@ def test_status_skips_without_credentials_or_listing(
         (14367 * 60, "expires in 9 d 23 h"),
         (192 * 60, "expires in 3 h 12 min"),
         (42 * 60, "expires in 42 min"),
-        (0, "expired"),
+        (0, "refreshes on use"),
     ],
 )
 def test_status_token_life_uses_the_largest_two_units(
     monkeypatch: pytest.MonkeyPatch, remaining: int, expected: str
 ) -> None:
-    """A token's life uses days and hours, hours and minutes, minutes, or expired."""
+    """A token's life uses days and hours, hours and minutes, or minutes; a spent one renews."""
     entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
     grant = oauth.stored_grant_for(
         oauth_protocol.TokenGrant("access-secret", "refresh-secret", remaining), entry, now=1000
