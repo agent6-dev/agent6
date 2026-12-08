@@ -225,7 +225,7 @@ class ConfigDiagnosis:
     Attributes:
         removable: The invalid leaves that map to a file and can be dropped.
         blocked: A message for what fix cannot drop, or None; all empty means valid.
-        held: The invalid leaves inside a provider entry: reported, never dropped.
+        held: The invalid leaves in `[providers]`: reported, never dropped.
     """
 
     removable: tuple[InvalidEntry, ...]
@@ -312,8 +312,8 @@ def _diagnose_errors(
         only_layer: When set, an error in any other layer is reported, not dropped.
 
     Returns:
-        The diagnosis; an error from a default or a preset is blocked, and one inside a
-        provider entry is held.
+        The diagnosis; an error from a default or a preset is blocked, and one in
+        `[providers]` is held.
     """
     removable: list[InvalidEntry] = []
     held: list[InvalidEntry] = []
@@ -335,7 +335,7 @@ def _diagnose_errors(
             continue
         file_key = io.render_key(("config", *io.split_key(key))) if layer.name == "machine" else key
         value = io.read_toml_leaf(io.read_toml_file(layer.path), file_key)
-        (held if layer_data.in_provider_entry(key) else removable).append(
+        (held if layer_data.in_providers(key) else removable).append(
             InvalidEntry(
                 leaf=key,
                 value=value,

@@ -400,20 +400,19 @@ def source_text(leaf: str, key: str, layer: str) -> str:
     return f"{key} ({layer})" if key != leaf and layer != "default" else layer
 
 
-def in_provider_entry(leaf: str) -> bool:
-    """Return whether a dotted leaf lies in a provider entry, where `config fix` drops nothing.
+def in_providers(leaf: str) -> bool:
+    """Return whether a dotted leaf lies in `[providers]`, where `config fix` drops nothing.
 
-    The entry names a credential and where to send it: what a drop leaves can send the
+    An entry names a credential and where to send it: what a drop leaves can send the
     credential to the default endpoint.
 
     Args:
         leaf: The dotted leaf, within a layer or a preset's body.
 
     Returns:
-        True for `providers.<name>` and every key under it.
+        True for `providers` and every key under it.
     """
-    parts = io.split_key(leaf)
-    return len(parts) > 1 and parts[0] == "providers"
+    return io.split_key(leaf)[:1] == ["providers"]
 
 
 def leaf_fix_hint(
@@ -444,7 +443,7 @@ def leaf_fix_hint(
         if layer.name == "flag":
             fix = f"edit {layer.path}"
         elif error_type == "extra_forbidden":
-            fix = f"edit {layer.path}" if in_provider_entry(leaf) else "agent6 config fix"
+            fix = f"edit {layer.path}" if in_providers(leaf) else "agent6 config fix"
         elif layer.name == "repo":
             fix = f"agent6 config set --repo {leaf} <value>"
         else:

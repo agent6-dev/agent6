@@ -1403,6 +1403,22 @@ def test_fix_drops_nothing_inside_a_provider_entry(
     assert gcfg.read_bytes() == before.encode()
 
 
+def test_fix_drops_nothing_at_the_providers_table(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` dropped a value at `providers` itself, where a table would lose every entry."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    before = "providers = 5\n"
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "fix"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "  - providers: " in captured.err
+    assert f"  [global: {gcfg}]" in captured.err
+    assert gcfg.read_bytes() == before.encode()
+
+
 @pytest.mark.parametrize(
     "literal",
     ["2026-01-01", "07:32:00", "2026-01-01T07:32:00", "2026-01-01T07:32:00Z"],
