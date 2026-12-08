@@ -221,6 +221,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - closing the preview ends the grant
 - a working-tree HTML form can submit answers with `<form method="post">` and no `action`
 - **Save form answers?** shows the sibling file, byte count and whether Save creates or replaces it
+- it lists the field names the submit writes, then the saved names Save removes because the submit lacks them; each list shows at most 20 names, cut at 60 characters
 - Save writes `<page name>.answers.json` instead of editing the HTML, and the tree lists it; Cancel writes nothing
 - after a submit, the page keeps what was typed and ticked, whether you then save or cancel
 - one field value becomes a string; repeated names become lists in submission order
@@ -343,7 +344,7 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
     - `POST /preview/<key>/<page>` accepts URL-encoded fields from the opened working-tree HTML frame, up to 1 MiB and 1024 fields, and answers `204 No Content`, so the frame keeps its page
     - this submission holds one proposal in memory and writes nothing
     - signed-in `POST /api/files/preview/answers` takes `{key}` and returns `{pending}` once per proposal; the UI asks each second while a working-tree HTML preview is open and no dialog is
-    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file
+    - `pending` is null or the Edit route's `{path, text, digest}` for the sibling answers file, plus `dropped`: the names the saved file holds and the submission lacks
     - confirmation sends the displayed proposal to `/api/files/text`; a disk change refuses the save
     - markdown runs only its nonce-authorized owned script and escapes raw HTML
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list

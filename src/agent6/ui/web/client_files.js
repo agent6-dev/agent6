@@ -15,6 +15,18 @@ function plainFileClick(e) { return e.button === 0 && !e.ctrlKey && !e.metaKey &
 
 function closeFilePreview() { filesState.closePreview?.(); }
 
+// Field names come from the page, which may be hostile: the list shows them as text, at most 20,
+// each cut at 60 characters.
+function fieldNames(names) {
+  const list = el('ul', 'files-dialog-list');
+  for (const name of names.slice(0, 20)) {
+    const chars = [...name];
+    list.appendChild(el('li', null, chars.length > 60 ? chars.slice(0, 59).join('') + '…' : name));
+  }
+  if (names.length > 20) list.appendChild(el('li', 'muted', `and ${names.length - 20} more`));
+  return list;
+}
+
 async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = '', filesPrefix = '', afterSave} = {}) {
   closeFilePreview();
   if (!window.isSecureContext) {
@@ -56,9 +68,14 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     if (proposal) {
       const verb = proposal.digest === null ? 'Create' : 'Replace';
       dialog.appendChild(el('p', null, `${verb} ${proposal.path} (${new Blob([proposal.text]).size} bytes) in the working tree.`));
+      if (form) {
+        const sent = Object.keys(JSON.parse(proposal.text));
+        if (sent.length) dialog.append(el('p', null, 'Writes these fields:'), fieldNames(sent));
+        if (proposal.dropped.length) dialog.append(el('p', null, 'Removes these saved fields, which this form does not send:'), fieldNames(proposal.dropped));
+      }
     } else {
       dialog.appendChild(el('p', null, 'This page can send anything it can read to these servers. Loading a file sends its full address and your IP address.'));
-      const addresses = el('ul', 'files-remote-addresses');
+      const addresses = el('ul', 'files-dialog-list');
       for (const address of [...opened.images, ...opened.media].sort()) addresses.appendChild(el('li', null, address));
       dialog.appendChild(addresses);
     }
@@ -69,7 +86,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     accept.onclick = async () => {
       accept.disabled = true; error.textContent = '';
       try {
-        if (proposal) await postJSON('/api/files/text', proposal);
+        if (proposal) await postJSON('/api/files/text', {path: proposal.path, text: proposal.text, digest: proposal.digest});
         else await postJSON('/api/files/preview/remote', {key});
         if (closed) return;
         dialog.close();

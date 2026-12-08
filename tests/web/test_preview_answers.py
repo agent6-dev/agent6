@@ -5,6 +5,8 @@ import json
 import pathlib
 from http import client
 
+import pytest
+
 from tests.unit import test_git_history
 from tests.web import test_files_edit, test_files_preview
 
@@ -60,6 +62,7 @@ def test_form_submits_one_proposal_and_cannot_choose_its_destination(
     proposal = result["pending"]
     assert proposal["path"] == "forms/choose.v2.answers.json"
     assert proposal["digest"] is None
+    assert proposal["dropped"] == []
     assert json.loads(proposal["text"]) == {
         "pick": ["red", "green"],
         "blank": "",
@@ -67,13 +70,32 @@ def test_form_submits_one_proposal_and_cannot_choose_its_destination(
     }
     assert test_files_preview.api(port, "/answers", key=key) == (200, {"pending": None})
     answers.write_text("external change")
-    assert test_files_edit.request(port, "POST", body=proposal)[0] == 409
+    edit = {name: proposal[name] for name in ("path", "text", "digest")}
+    assert test_files_edit.request(port, "POST", body=edit)[0] == 409
     assert answers.read_text() == "external change"
     assert submit(port, url, "pick=last") == 204
     assert test_files_preview.api(port, "/close", key=key)[0] == 200
     assert test_files_preview.api(port, "/answers", key=key)[0] == 403
     assert submit(port, url, "x=one") == 403
     assert not (folder / "other.txt").exists()
+
+
+@pytest.mark.parametrize(
+    ("saved", "dropped"),
+    [('{"a": "1", "b": "2", "z": "3"}', ["a", "z"]), ("[1]", []), ("not json", [])],
+)
+def test_a_proposal_names_the_saved_fields_it_drops(
+    served: tuple[pathlib.Path, int], saved: str, dropped: list[str]
+) -> None:
+    """A second form's Save removed the first form's saved answers without saying so."""
+    repo, port = served
+    (repo / "two.html").write_text("<form method=post></form>")
+    (repo / "two.answers.json").write_text(saved)
+    _, page = test_files_preview.api(port, rev="WORKTREE", path="two.html")
+    assert submit(port, page["url"], "b=4&c=5") == 204
+    status, result = test_files_preview.api(port, "/answers", key=page["key"])
+    assert status == 200
+    assert result["pending"]["dropped"] == dropped
 
 
 def test_form_refuses_markdown_and_history(served: tuple[pathlib.Path, int]) -> None:

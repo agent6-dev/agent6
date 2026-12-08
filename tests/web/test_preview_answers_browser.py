@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import pathlib
 from collections.abc import Callable
@@ -115,3 +116,28 @@ def test_a_send_keeps_what_was_typed_through_cancel_and_save(
         sync_api.expect(tick).to_be_checked()
         sync_api.expect(note).to_have_value("typed")
     assert json.loads((repo / "kept.answers.json").read_text()) == {"t": "1", "note": "typed"}
+
+
+def test_the_save_dialog_lists_the_fields_written_and_removed(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A second form's Save removed the first form's saved answers unseen; names show as text."""
+    from playwright import sync_api
+
+    repo, port = served
+    hostile = "<b>" + "x" * 70 + "</b>"
+    names = [hostile, *(f"f{n}" for n in range(24))]
+    fields = "".join(f'<input type="hidden" name="{html.escape(n)}" value="1">' for n in names)
+    (repo / "two.html").write_text(f'<form method="post">{fields}<button>Send</button></form>')
+    (repo / "two.answers.json").write_text(json.dumps({"kept": "1", "f0": "0"}))
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/two.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.locator(".files-preview iframe").content_frame.get_by_role("button", name="Send").click()
+    dialog = page.get_by_role("dialog", name="Save form answers?")
+    written, removed = dialog.locator("ul").nth(0), dialog.locator("ul").nth(1)
+    sync_api.expect(written.locator("li")).to_have_count(21)
+    sync_api.expect(written.locator("li").first).to_have_text(hostile[:59] + "…")
+    sync_api.expect(written.locator("li").last).to_have_text("and 5 more")
+    sync_api.expect(removed.locator("li")).to_have_text(["kept"])
+    sync_api.expect(dialog.locator("b")).to_have_count(0)

@@ -332,7 +332,8 @@ class Store:
             key: The preview's key.
 
         Attributes:
-            pending: A sibling path, the JSON text and its current disk digest, or null.
+            pending: A sibling path, the JSON text, its current disk digest and `dropped`, or null.
+            dropped: The field names the saved answers file holds and this submission lacks.
 
         Returns:
             The proposal, or a null `pending` when no form was submitted.
@@ -343,8 +344,25 @@ class Store:
                 return {"pending": None}
             self._pages[key] = dataclasses.replace(page, pending=None)
         path = pathlib.PurePosixPath(page.path).with_suffix(".answers.json").as_posix()
-        digest = files_edit.read(self.repo, path)["digest"]
-        return {"pending": {"path": path, "text": page.pending, "digest": digest}}
+        saved = files_edit.read(self.repo, path)
+        dropped = _dropped(saved["text"], json.loads(page.pending))
+        return {
+            "pending": {
+                "path": path,
+                "text": page.pending,
+                "digest": saved["digest"],
+                "dropped": dropped,
+            }
+        }
+
+
+def _dropped(saved: str | None, answers: dict[str, Any]) -> list[str]:
+    """Return the names a saved JSON object holds that the answers lack, in the file's order."""
+    try:
+        held = json.loads(saved) if saved is not None else {}
+    except (ValueError, RecursionError):  # not JSON, or nested past the parser's depth
+        return []
+    return [name for name in held if name not in answers] if isinstance(held, dict) else []
 
 
 READ_ERRORS = (PreviewError, git_model.GitRequestError, errors.GitError)
