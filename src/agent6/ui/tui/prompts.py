@@ -8,13 +8,13 @@ surface takes a prompt through. A queued question is announced once and opened
 on request, so no modal stacks over a run that went on; so is a waiting one whose
 modal Esc closed. A modal opens with the set's draft and saves it as the operator
 types. A question another front-end answered closes its modal, which writes nothing.
-Shared by the run views and the machine watch view.
+Shared by the run views, the machine watch view and the Questions screen.
 """
 
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from textual import app as textual_app
@@ -22,6 +22,14 @@ from textual import app as textual_app
 from agent6.sessions import ipc
 from agent6.ui.tui import modals
 from agent6.viewmodel.session import records as state_types
+
+# What an answer given after its run stopped reading tells the operator: a resume re-asks.
+SESSION_ANSWER_LOST = (
+    "the session is not live; the answer reached nothing (a resume re-asks the prompt)"
+)
+MACHINE_ANSWER_LOST = (
+    "machine is not running; the answer reached nothing (poke it to wake a waiting machine)"
+)
 
 
 class PromptDispatcher:
@@ -99,16 +107,44 @@ class PromptDispatcher:
             Whether a modal opened; False when no question is pending.
         """
         live = self._answerable()
-        for qp in state.questions:
-            if qp.answered or f"{session_dir}|{qp.id}" in self._open:
-                continue
-            if ipc.question_answers_written(session_dir, qp.id):
-                continue  # answered here already; the run reads the file at its next turn
-            # A waiting question opened here is claimed, so the dispatch never stacks a second.
-            self.claim(session_dir, qp.id)
-            self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
-            return True
-        return False
+        return any(
+            self.open_set(session_dir, qp, live=live) for qp in state.questions if not qp.answered
+        )
+
+    def open_set(
+        self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, live: bool
+    ) -> bool:
+        """Push one set's modal, unless it is open already or answered here.
+
+        Args:
+            session_dir: The session the answer is written to.
+            qp: The set.
+            live: Whether the run reads an answer now.
+
+        Returns:
+            Whether the modal opened.
+        """
+        if f"{session_dir}|{qp.id}" in self._open:
+            return False
+        if ipc.question_answers_written(session_dir, qp.id):
+            return False  # answered here already; the run reads the file at its next turn
+        # A waiting question opened here is claimed, so the dispatch never stacks a second.
+        self.claim(session_dir, qp.id)
+        self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
+        return True
+
+    def close_gone(self, session_dir: pathlib.Path, still_open: Collection[str]) -> None:
+        """Close the session's modals whose set is no longer open: another surface answered it.
+
+        Args:
+            session_dir: The session.
+            still_open: The ids of its sets still open.
+        """
+        prefix = f"{session_dir}|"
+        for key in [k for k in self._open if k.startswith(prefix)]:
+            if key.removeprefix(prefix) not in still_open:
+                closed = self._open.pop(key)
+                closed.close_answered_elsewhere(on_top=self._app.screen is closed)
 
     def _push(
         self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool, live: bool

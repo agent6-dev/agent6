@@ -19,7 +19,16 @@ from rich import text
 from textual import app as textual_app
 
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import config_page, conversation, dashboard, home, machines, menubar, review
+from agent6.ui.tui import (
+    config_page,
+    conversation,
+    dashboard,
+    home,
+    machines,
+    menubar,
+    questions,
+    review,
+)
 
 
 def _resolve(host: object, action: str) -> Callable[..., object] | None:
@@ -58,6 +67,22 @@ def test_config_menu_items_all_resolve(tmp_path: pathlib.Path) -> None:
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, config_page.ConfigScreen)
+            _assert_all_items_resolve(screen, screen.MENUS)
+
+    asyncio.run(scenario())
+
+
+def test_questions_menu_items_all_resolve(tmp_path: pathlib.Path) -> None:
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(questions.QuestionsScreen(tmp_path))
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, questions.QuestionsScreen)
             _assert_all_items_resolve(screen, screen.MENUS)
 
     asyncio.run(scenario())
@@ -270,6 +295,7 @@ _DIALOG_FIRST = {
     review.FindingsScreen: ("fix", "fix_all", "resolve", "reopen"),
     machines.MachineWatchScreen: ("steer", "poke", "answer_question", "stop"),
     machines.MachinesScreen: ("run", "resume", "restart", "create"),
+    questions.QuestionsScreen: ("answer_question",),
 }
 
 

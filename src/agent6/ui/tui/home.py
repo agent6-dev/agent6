@@ -41,6 +41,7 @@ from agent6.ui.tui import (
     menubar,
     modals,
     new_work,
+    questions,
     review,
     screen_chrome,
     theme,
@@ -150,6 +151,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             "View",
             (
                 menubar.MenuItem("Open files", "open_files"),
+                menubar.MenuItem("Questions", "open_questions"),
                 menubar.MenuItem("View logs", "view_logs"),
                 menubar.MenuItem(keymap.FINDINGS, "view_findings"),
                 menubar.MenuItem("Fold/expand children", "toggle_children"),
@@ -685,6 +687,10 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self.app.push_screen(
             machines.MachinesScreen(self.agent6_dir, self.repo_cwd, self.config_paths)
         )
+
+    def action_open_questions(self) -> None:
+        """Push the Questions screen."""
+        self.app.push_screen(questions.QuestionsScreen(self.repo_cwd))
 
 
 class Agent6HomeApp(theme.PlainNotify, theme.MuxPointerShapes, app.App[pathlib.Path | None]):

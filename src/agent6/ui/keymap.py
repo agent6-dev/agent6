@@ -309,4 +309,12 @@ SCREEN_KEYS: dict[str, dict[str, str]] = {
         "help": "question_mark",
         "command_palette": "ctrl+p",
     },
+    "questions": {
+        "close": "escape,q",
+        "quit": "ctrl+q",
+        "answer_question": "enter",
+        "refresh": "r",
+        "help": "question_mark",
+        "command_palette": "ctrl+p",
+    },
 }

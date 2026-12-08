@@ -19,6 +19,7 @@ from agent6.sessions import process
 from agent6.ui import notify, spawn
 from agent6.ui.tui import composer, modals
 from agent6.ui.tui import machines as machmod
+from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 from tests.tui import waits
@@ -1636,7 +1637,7 @@ def test_an_answer_submitted_after_the_worker_died_writes_nothing(tmp_path: path
             await pilot.pause()
             assert not (state / "approvals").exists()
             notes = [(n.message, n.severity) for n in app._notifications]
-            assert (machmod._ANSWER_LOST, "warning") in notes
+            assert (tui_prompts.MACHINE_ANSWER_LOST, "warning") in notes
 
     asyncio.run(scenario())
 

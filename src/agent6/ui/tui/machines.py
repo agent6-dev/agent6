@@ -90,12 +90,6 @@ def _discrete_log_line(evt: dict[str, object], *, in_flight: bool = False) -> ri
     return None
 
 
-# An answer submitted after the machine stopped: the per-state answer file has no reader.
-_ANSWER_LOST = (
-    "machine is not running; the answer reached nothing (poke it to wake a waiting machine)"
-)
-
-
 class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.Screen[None]):
     """The live view of a machine: its states, each transition, the agent state's reasoning.
 
@@ -137,7 +131,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         *composer.APPROVAL_KEY_BINDINGS,  # an open approval answers from any non-text focus
     ]
     APPROVAL_DOCK_BEFORE: ClassVar = "Footer"
-    APPROVAL_LOST: ClassVar = _ANSWER_LOST
+    APPROVAL_LOST: ClassVar = tui_prompts.MACHINE_ANSWER_LOST
     APPROVAL_ROW_HINT: ClassVar = "(or click)"  # no composer here: the keys always answer
     CSS = (
         theme.PALETTE_CSS
@@ -162,7 +156,10 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The newest state log, folded incrementally, one fold per poll.
         self._execution_fold = machine_logs.NewestExecutionFold()
         self._prompts = tui_prompts.PromptDispatcher(
-            self.app, answerable=self._answerable, lost=_ANSWER_LOST, menu="Machine"
+            self.app,
+            answerable=self._answerable,
+            lost=tui_prompts.MACHINE_ANSWER_LOST,
+            menu="Machine",
         )
         self._end_notified = False
         self._steer_open = False

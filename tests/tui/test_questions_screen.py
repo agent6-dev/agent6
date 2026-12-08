@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""The Questions screen lists every open set and answers one in the question dialog."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import pathlib
+from typing import Any
+
+import pytest
+from textual import app as textual_app
+from textual import widgets
+
+from agent6 import paths
+from agent6.sessions import ipc, process
+from agent6.ui.tui import modals
+from agent6.ui.tui import questions as questions_screen
+from tests.tui import waits
+
+
+class _Host(textual_app.App[None]):
+    def __init__(self, repo: pathlib.Path) -> None:
+        super().__init__()
+        self._repo = repo
+        self.notices: list[str] = []
+
+    def on_mount(self) -> None:
+        self.push_screen(questions_screen.QuestionsScreen(self._repo))
+
+    def notify(self, message: Any, **kwargs: Any) -> None:  # pyrefly: ignore[missing-override-decorator]
+        self.notices.append(str(message))
+        super().notify(message, **kwargs)
+
+
+def _run(repo: pathlib.Path, session_id: str, ask: dict[str, Any], *, live: bool) -> pathlib.Path:
+    """Write a run asking one set; `live` records this process as its worker."""
+    session_dir = paths.state_dir(repo) / "sessions" / "runs" / session_id
+    session_dir.mkdir(parents=True)
+    rows = [
+        {"type": "session.start", "session_id": session_id, "mode": "run", "user_task": "t"},
+        {"type": "question.prompt", "id": "question-1", **ask},
+    ]
+    (session_dir / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    if live:
+        process.write_worker_pid(session_dir, os.getpid())
+    return session_dir
+
+
+def _three_sets(repo: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Write a waiting set, a queued set with a draft and an ended run's set."""
+    waiting = _run(
+        repo,
+        "waiting-run-AAAAAA",
+        {"ts": 300.0, "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}]},
+        live=True,
+    )
+    queued = _run(
+        repo,
+        "queued-run-BBBBBB",
+        {"ts": 100.0, "wait": False, "questions": [{"question": "Keep the cache?"}]},
+        live=True,
+    )
+    ended = _run(
+        repo,
+        "ended-run-CCCCCC",
+        {"ts": 200.0, "questions": [{"question": "Which port?"}, {"question": "Why?"}]},
+        live=False,
+    )
+    ipc.write_question_draft(queued, "question-1", ["yes, for now"])
+    return waiting, queued, ended
+
+
+def _rows(app: _Host) -> list[list[str]]:
+    table = app.screen.query_one("#questions", widgets.DataTable)
+    return [[str(cell) for cell in table.get_row_at(i)][1:] for i in range(table.row_count)]
+
+
+@pytest.mark.parametrize("size", [(120, 40), (80, 24)])
+def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int]
+) -> None:
+    """The waiting set leads; Enter opens a set with its draft, Esc keeps it, Send answers it."""
+    monkeypatch.chdir(tmp_path)
+    _waiting, queued, _ended = _three_sets(tmp_path)
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=size) as pilot:
+            screen = await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            table = screen.query_one("#questions", widgets.DataTable)
+            assert table.border_title == "Questions"
+            assert _rows(app) == [
+                ["waiting", "waiting-run-AAAAAA", "Which DB?"],
+                ["queued; draft saved", "queued-run-BBBBBB", "Keep the cache?"],
+                [
+                    "the run has ended; a resume reads the answer",
+                    "ended-run-CCCCCC",
+                    "Which port? (+1 more)",
+                ],
+            ]
+            table.move_cursor(row=1)
+            await pilot.press("enter")
+            await waits.wait_for(
+                pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
+            )
+            field = app.screen.query_one("#ans-0", widgets.Input)
+            assert field.value == "yes, for now"
+            await pilot.press("escape")
+            await waits.wait_for(pilot, lambda: app.screen is screen, "Esc back to the list")
+            assert app.notices[-1] == (
+                "question-1 left unanswered; draft saved\nQuestions menu: Answer a question"
+            )
+            assert not ipc.question_answers_written(queued, "question-1")
+
+            await pilot.press("enter")
+            await waits.wait_for(
+                pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog again"
+            )
+            await pilot.press("ctrl+s")
+            await waits.wait_for(pilot, lambda: app.screen is screen, "Send back to the list")
+            assert ipc.peek_question_answers(queued, "question-1") == ("yes, for now",)
+            screen.action_refresh()
+            assert [row[1] for row in _rows(app)] == ["waiting-run-AAAAAA", "ended-run-CCCCCC"]
+
+            await pilot.press("escape")
+            await waits.wait_for(
+                pilot,
+                lambda: not isinstance(app.screen, questions_screen.QuestionsScreen),
+                "Esc to leave the list",
+            )
+
+    asyncio.run(scenario())
+
+
+def test_a_set_answered_elsewhere_closes_its_open_dialog(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next refresh closes the dialog and says the set was answered from another surface."""
+    monkeypatch.chdir(tmp_path)
+    waiting, _queued, _ended = _three_sets(tmp_path)
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await pilot.press("enter")
+            await waits.wait_for(
+                pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
+            )
+            assert ipc.write_question_answers(waiting, "question-1", ["pg"])
+            screen.action_refresh()
+            await waits.wait_for(pilot, lambda: app.screen is screen, "the dialog to close")
+            await waits.wait_for(
+                pilot,
+                lambda: ipc.ANSWERED_ELSEWHERE in app.notices,
+                "the answered-elsewhere notice",
+            )
+            assert ipc.peek_question_answers(waiting, "question-1") == ("pg",)
+
+    asyncio.run(scenario())
+
+
+def test_no_open_set_shows_one_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With nothing open, the screen says so in place of an empty table."""
+    monkeypatch.chdir(tmp_path)
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen = await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            line = screen.query_one("#none-open", widgets.Static)
+            assert line.display and str(line.render()) == "No question is open."
+            assert not screen.query_one("#questions", widgets.DataTable).display
+
+    asyncio.run(scenario())

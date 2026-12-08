@@ -48,9 +48,6 @@ from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state
 from agent6.viewmodel.session import view as state_view
 
-# An answer submitted after the worker died: the next resume re-asks the prompt.
-_ANSWER_LOST = "the session is not live; the answer reached nothing (a resume re-asks the prompt)"
-
 # Events that recompute dir_status at once, not on the ~1s heartbeat: the chip and both
 # composer bars route off it, so serving the previous state for a heartbeat lies.
 _STATUS_NOW_EVENTS = journal.SESSION_START_EVENTS | {
@@ -122,7 +119,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._transcript = transcript.TranscriptFold()
         self.verification_item: transcript_items.TranscriptItem | None = None
         self._prompts = prompts.PromptDispatcher(
-            self, answerable=self.session_controllable, lost=_ANSWER_LOST, menu="Run"
+            self, answerable=self.session_controllable, lost=prompts.SESSION_ANSWER_LOST, menu="Run"
         )
         self._seen_steer = 0
         self._dirty = False  # a structural event arrived; _tick coalesces the repaint
