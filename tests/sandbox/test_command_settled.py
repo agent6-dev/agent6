@@ -42,8 +42,8 @@ def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatch
 @pytest.mark.parametrize(
     ("action", "neutral"),
     [
-        ("completed", False),
-        ("failed", False),
+        ("completed", True),
+        ("failed", True),
         ("roster", False),
         ("stopped", False),
         ("exited_during_read", False),
@@ -55,7 +55,7 @@ def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatch
 def test_settled_accounting_follows_the_actual_command_result(
     tmp_path: pathlib.Path, action: str, neutral: bool
 ) -> None:
-    """A real live sibling does not shelter unrelated commands or ended reads from the guard."""
+    """A command holds the streak; a read of the roster or of an ended job counts."""
     d = _dispatcher(tmp_path, checkin=0.1 if action == "handback" else 30.0)
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path / "repo"),
@@ -117,9 +117,10 @@ class _Scripted:
             name, raw = "finish_session", {"summary": "done"}
         elif self.poll:
             name, raw = "read_background", {"id": "bg1", "wait_s": 0}
+        elif self.calls % 2:
+            name, raw = "read_file", {"path": "seed.txt"}
         else:
-            argv = ["git", "status", "--porcelain"] if self.calls % 2 else ["git", "diff"]
-            name, raw = "run_command", {"argv": argv}
+            name, raw = "run_command", {"argv": ["git", "diff"]}
         tools = ({"type": "tool_use", "id": str(self.calls), "name": name, "input": raw},)
         return provider_types.ProviderResponse(
             text="",
@@ -141,10 +142,10 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 
 @pytest.mark.parametrize(
     ("poll", "turns", "reason"),
-    [(False, 5, "settled"), (True, 8, "finish_session")],
-    ids=["unrelated-commands", "selected-live-polls"],
+    [(False, 7, "settled"), (True, 8, "finish_session")],
+    ids=["reads-between-commands", "selected-live-polls"],
 )
-def test_cli_settles_only_unrelated_commands_beside_a_live_job(
+def test_cli_settles_on_command_free_turns_only(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -152,7 +153,7 @@ def test_cli_settles_only_unrelated_commands_beside_a_live_job(
     turns: int,
     reason: str,
 ) -> None:
-    """A live job cannot shelter Git commands, but selected zero-wait polls stay neutral."""
+    """Commands and selected zero-wait polls hold the streak; the reads between commands count."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -202,8 +203,10 @@ def test_cli_settles_only_unrelated_commands_beside_a_live_job(
         ]
         assert all(event["summary"].startswith("[bg1] running:") for event in tool_results[2:-1])
     else:
-        assert [event["name"] for event in tool_results[2:]] == ["run_command"] * 3
-        assert all(event["summary"].startswith("exit=0 ") for event in tool_results[2:])
+        assert [event["name"] for event in tool_results[2:]] == ["read_file", "run_command"] * 2 + [
+            "read_file"
+        ]
+        assert tool_results[3]["summary"].startswith("exit=0 ")
         assert "the worker settled; the verify never passed" in out
     assert (repo / "new.txt").read_text() == "work\n"
     assert _git(repo, "rev-parse", "HEAD") == base

@@ -59,7 +59,7 @@ def test_idle_turns_draw_one_nudge_then_a_soft_declared_stop() -> None:
     stops = [a for a in answers if isinstance(a, advice.Stop)]
     assert [a.text for a in nudge_answers] == [
         "[harness settled] The last three turns changed nothing; finish_session ends the run,"
-        " and at 12 unchanged turns the run ends on its own."
+        " and at 12 unchanged turns without a command the run ends on its own."
     ]
     assert nudge_answers[0].event == journal.NudgeVerifySettled(
         turn=nudges.VERIFY_SETTLED_NUDGE_AFTER + 1, idle=3
@@ -209,10 +209,10 @@ def test_the_settled_nudge_names_the_configured_threshold(
     ("returncode", "handle", "operator_stop"),
     [(0, "", False), (1, "", False), (-15, "", True), (None, "bg1", False)],
 )
-def test_only_the_returned_command_handle_holds_the_settled_streak(
+def test_a_turn_that_ran_a_command_holds_the_settled_streak(
     tmp_path: pathlib.Path, returncode: int | None, handle: str, operator_stop: bool
 ) -> None:
-    """A live sibling cannot make a completed or operator-stopped foreground call neutral."""
+    """A finished, failed, stopped or background command holds the streak; no stop comes."""
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path),
         config=config_model.Config.model_validate({"harness": {"settled_stop_after": 3}}),
@@ -241,8 +241,8 @@ def test_only_the_returned_command_handle_holds_the_settled_streak(
         turn = _turn(number)
         tool_effects.note(wf, state, turn, "run_command", outcome, {})
         decisions.append(guards.verify_settled(turn, state, ctx))
-    assert state.settled.idle == (0 if handle else 3)
-    assert isinstance(decisions[-1], advice.Stop) is (not handle)
+    assert state.settled.idle == 0
+    assert decisions == [None] * 3
 
 
 @pytest.mark.parametrize("selected_state", [None, "running", "exited", "stopped"])
@@ -517,6 +517,35 @@ def test_a_commit_the_model_makes_under_its_own_git_control_is_progress() -> Non
     # The HEAD move at turn 6 restarts the streak, so no stop comes within fourteen turns.
     assert not [a for a in answers if isinstance(a, advice.Stop)]
     assert state.settled.idle == 8
+
+
+def test_command_turns_hold_the_streak_and_command_free_turns_still_count(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A command does not restart the streak: the command-free idle turns around it add up."""
+    wf = loop.Harness(
+        chain=run_chain.RunChain(tmp_path),
+        config=config_model.Config.model_validate({"harness": {"settled_stop_after": 3}}),
+        provider=mock.MagicMock(),
+        dispatcher=mock.MagicMock(
+            last_verification=None, execution_id="execution", verify_withheld=False
+        ),
+        logger=lambda _line: None,
+    )
+    state = _green_state()
+    state.settled = guards.SettledGuard(tree="tree")
+    ctx = dataclasses.replace(
+        wf._turn_context(state, turn=1, execution_start=1), tree_sha=lambda: "tree"
+    )
+    ran = results.ExecResult(returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False)
+    decisions: list[advice.Nudge | advice.Stop | None] = []
+    for number in range(1, 6):
+        turn = _turn(number)
+        if number % 2 == 0:
+            tool_effects.note(wf, state, turn, "run_command", ran, {})
+        decisions.append(guards.verify_settled(turn, state, ctx))
+    assert state.settled.idle == 3
+    assert decisions[:-1] == [None] * 4 and isinstance(decisions[-1], advice.Stop)
 
 
 def test_a_turn_waiting_on_a_live_background_command_holds_the_streak() -> None:

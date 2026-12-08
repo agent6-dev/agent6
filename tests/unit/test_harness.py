@@ -2606,8 +2606,8 @@ def test_drive_loop_verify_settled_nudges_then_stops(tmp_path: pathlib.Path) -> 
                 self.saw_nudge = True
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # -> verify passes
-            # then spin on read-only commands forever (no edit, no commit)
-            return _tool_resp("run_command", {"cmd": f"ls {self.calls}"}, tool_id=f"c{self.calls}")
+            # then spin on reads forever (no edit, no commit, no command)
+            return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
 
     class DispatcherStub(_StubDispatcher):
         def dispatch(
@@ -2681,7 +2681,7 @@ def test_drive_loop_settle_after_unreverified_edits_is_not_passed(tmp_path: path
                     {"path": "a.py", "edits": [{"kind": "create", "new_string": "x = 2\n"}]},
                     tool_id="e1",
                 )
-            return _tool_resp("run_command", {"cmd": f"ls {self.calls}"}, tool_id=f"c{self.calls}")
+            return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
 
     class DispatcherStub(_StubDispatcher):
         def dispatch(
@@ -2942,7 +2942,7 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
             self.calls += 1
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # verify passes
-            return _tool_resp("run_command", {"cmd": f"ls {self.calls}"}, tool_id=f"c{self.calls}")
+            return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
 
     class DispatcherStub(_StubDispatcher):
         def dispatch(
@@ -5648,8 +5648,8 @@ def test_drive_loop_gateless_settles_after_commit(tmp_path: pathlib.Path) -> Non
             if self.calls == 1:
                 # an edit -> gateless auto-commit -> seeds gateless_ever_edited
                 return _tool_resp("apply_edit", {"path": "x", "edits": []}, tool_id="e1")
-            # then spin on read-only commands (no edit, no commit)
-            return _tool_resp("run_command", {"cmd": f"ls {self.calls}"}, tool_id=f"c{self.calls}")
+            # then spin on reads (no edit, no commit, no command)
+            return _tool_resp("read_file", {"path": f"f{self.calls}.txt"}, tool_id=f"c{self.calls}")
 
     class DispatcherStub(_StubDispatcher):
         def dispatch(

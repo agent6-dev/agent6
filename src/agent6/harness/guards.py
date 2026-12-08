@@ -149,8 +149,7 @@ class SettledGuard:
             re-measures on its first turn.
         head: The last HEAD seen; a commit the model makes under its own git control
             moves it without touching the tree.
-        idle: Consecutive turns with no edit, no commit, no memory write, no task list
-            change, an unchanged tree and an unchanged HEAD.
+        idle: Turns since the last progress that ran no command, no verify and no wait.
         nudged: The one settled nudge went out.
         gateless_ever_edited: An editing step did not end with a green verify. Persisted.
     """
@@ -169,8 +168,8 @@ class SettledGuard:
             head: The HEAD sha after the turn.
             progress: An edit, a commit, a memory write, a task list change, a tree change
                 or a HEAD move happened.
-            neutral: A verify ran, or the worker waited on a command of its own still
-                running.
+            neutral: A command or a verify ran, or the worker waited on work of its own
+                still running.
         """
         self.tree = tree
         self.head = head
@@ -259,8 +258,8 @@ def verify_settled(
     """Nudge once, then stop, a plain run that settled after a good state.
 
     The stop is an ending the end gates judge and a standing task may absorb.
-    A finish call this turn disarms both. A verify run and a wait on a command
-    the worker started are neutral. A metric run's end belongs to its plateau
+    A finish call this turn disarms both. A turn that ran a command or a verify, or waited
+    on a command the worker started, is neutral. A metric run's end belongs to its plateau
     and ceiling rules, and its read-only turns are work.
 
     Args:
@@ -286,7 +285,10 @@ def verify_settled(
         or turn.dag_mutated
         or tree != guard.tree
         or head != guard.head,
-        neutral=turn.verify_just_passed or turn.verify_just_failed or turn.waited_on_background,
+        neutral=turn.verify_just_passed
+        or turn.verify_just_failed
+        or turn.ran_command
+        or turn.waited_on_background,
     )
     if turn.finish is not None:
         return None

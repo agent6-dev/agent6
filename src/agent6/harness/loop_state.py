@@ -192,8 +192,10 @@ class TurnState:
         edited: An edit landed this turn.
         wrote_memory: A write to the memory store landed this turn.
         committed: A checkpoint committed this turn.
-        waited_on_background: A command started or selected by a read this turn was still
-            running when that call returned.
+        ran_command: A `run_command` call returned a command result this turn, in the
+            foreground or the background, whatever its exit.
+        waited_on_background: A read this turn selected a command still running, or the turn
+            started parallel children.
         dag_mutated: A DAG tool ran this turn.
         metric_sampled: The worker ran the metric itself this turn.
         metric_feedback: The metric notice for the model, if any.
@@ -222,6 +224,7 @@ class TurnState:
     edited: bool = False
     wrote_memory: bool = False
     committed: bool = False
+    ran_command: bool = False
     waited_on_background: bool = False
     dag_mutated: bool = False
     metric_sampled: bool = False
