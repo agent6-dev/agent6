@@ -757,9 +757,8 @@ def _run_delete_cli(
     repo_cwd: pathlib.Path, session_id: str, config_paths: tuple[pathlib.Path, ...] = ()
 ) -> tuple[bool, str]:
     """Return whether `agent6 sessions remove` succeeded on the session, and its output."""
-    ok, msg = spawn.run_cli_capture(
-        [*spawn.agent6_argv(config_paths), "sessions", "remove", "--", session_id], repo_cwd
-    )
+    argv = [*spawn.agent6_argv(config_paths), "sessions", "remove", "--yes", "--", session_id]
+    ok, msg = spawn.run_cli_capture(argv, repo_cwd)
     return ok, msg or ("removed" if ok else "could not remove")
 
 

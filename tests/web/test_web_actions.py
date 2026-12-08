@@ -250,9 +250,9 @@ def test_removal_actions_delete_records_through_the_cli(tmp_path: pathlib.Path, 
     assert not session.exists()
 
 
-def _imported_trees(package: pathlib.Path) -> list[ast.Module]:
-    """Return the syntax trees of the package's modules and every agent6 module they import."""
-    src = pathlib.Path(agent6.__file__).parent.parent
+def _imported_trees(*packages: pathlib.Path) -> list[ast.Module]:
+    """Return the syntax trees of the packages' modules and every agent6 module they import."""
+    src = pathlib.Path(agent6.__file__).resolve().parent.parent
 
     def file_of(name: str) -> pathlib.Path | None:
         base = src.joinpath(*name.split("."))
@@ -260,7 +260,7 @@ def _imported_trees(package: pathlib.Path) -> list[ast.Module]:
         return next((path for path in files if path.is_file()), None)
 
     trees: dict[pathlib.Path, ast.Module] = {}
-    todo = sorted(package.glob("*.py"))
+    todo = sorted(path.resolve() for package in packages for path in package.glob("*.py"))
     while todo:
         path = todo.pop()
         if path in trees:
@@ -288,9 +288,8 @@ def _agent6_commands(tree: ast.Module) -> list[list[str]]:
     return commands
 
 
-def _command_options(words: list[str]) -> set[str]:
+def _command_options(found: argparse.ArgumentParser, words: list[str]) -> set[str]:
     """Return the option strings of the subcommand the leading words name."""
-    found = parser.build_parser()
     for word in words:
         subs = [a for a in found._actions if isinstance(a, argparse._SubParsersAction)]
         if not subs or word not in subs[0].choices:
@@ -299,14 +298,15 @@ def _command_options(words: list[str]) -> set[str]:
     return set(found._option_string_actions)
 
 
-def test_no_page_action_starts_a_command_that_can_ask_on_the_terminal() -> None:
-    """A page action's command could ask on the terminal `agent6 web` ran in, and wait there.
+def test_no_front_end_action_starts_a_command_that_can_ask_on_the_terminal() -> None:
+    """A web or TUI action's command could ask on the terminal the front-end ran in, and wait.
 
-    Each module the web package imports, directly or through others, that starts the agent6
-    binary runs it in a new session, which has no controlling terminal, with stdin from
+    Each module the web or TUI package imports, directly or through others, that starts the
+    agent6 binary runs it in a new session, which has no controlling terminal, with stdin from
     /dev/null. Every `agent6` command those modules build passes `--yes` where it takes it.
     """
-    trees = _imported_trees(pathlib.Path(actions.__file__).parent)
+    web = pathlib.Path(actions.__file__).parent
+    trees = _imported_trees(web, web.parent / "tui")
     starts = [
         node
         for tree in trees
@@ -321,7 +321,8 @@ def test_no_page_action_starts_a_command_that_can_ask_on_the_terminal() -> None:
         assert given.get("start_new_session") == "True", ast.unparse(call)
         assert given.get("stdin") == "subprocess.DEVNULL", ast.unparse(call)
     commands = [words for tree in trees for words in _agent6_commands(tree)]
-    asking = [words for words in commands if "--yes" in _command_options(words)]
+    root = parser.build_parser()
+    asking = [words for words in commands if "--yes" in _command_options(root, words)]
     assert asking, commands  # one takes --yes, so the check below bites
     for words in asking:
         assert "--yes" in words, words
