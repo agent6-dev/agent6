@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A session's commands reach a used skill's folder: the files `use_skill` serves, read-only."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import shutil
+import tempfile
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from agent6 import kinds
+from agent6.app.session import runtime as session_runtime
+from agent6.config import harness_config
+from agent6.config import model as config_model
+from agent6.sessions import event_log, layout
+from agent6.tools import operator_prompts
+
+# The `partial` case needs no namespaces: Landlock and seccomp bind without them.
+_FULL = pytest.param("full", marks=pytest.mark.needs_namespaces)
+
+
+@pytest.fixture
+def scratch() -> Iterator[pathlib.Path]:
+    """A directory no isolation level grants: partial grants the host's /tmp wholesale."""
+    base = pathlib.Path("/var/tmp")
+    if not (base.is_dir() and os.access(base, os.W_OK)):
+        pytest.skip("/var/tmp is not writable here")
+    made = pathlib.Path(tempfile.mkdtemp(prefix="agent6-jail-skills-", dir=base)).resolve()
+    try:
+        yield made
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+
+
+def _demo_skill(base: pathlib.Path) -> pathlib.Path:
+    """Write a skill with a script, a reference, hidden entries and files beside its folder."""
+    folder = base / "skills" / "demo"
+    (folder / "scripts").mkdir(parents=True)
+    (folder / "refs").mkdir()
+    (folder / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Use when testing.\n---\n\nRun scripts/x.py.\n",
+        encoding="utf-8",
+    )
+    (folder / "scripts" / "x.py").write_text("print('skill script ran')\n", encoding="utf-8")
+    tool = folder / "scripts" / "tool.sh"
+    tool.write_text("#!/bin/sh\necho tool ran\n", encoding="utf-8")
+    tool.chmod(0o755)
+    (folder / "refs" / "a.md").write_text("reference\n", encoding="utf-8")
+    (folder / "refs" / ".env").write_text("TOKEN=hidden-env\n", encoding="utf-8")
+    (folder / ".origin.toml").write_text('url = "hidden-origin"\n', encoding="utf-8")
+    (base / "skills" / "beside.txt").write_text("beside-the-skill\n", encoding="utf-8")
+    (base / "secrets.toml").write_text("beside-the-skills\n", encoding="utf-8")
+    return folder
+
+
+def _session_tools(
+    root: pathlib.Path,
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    mode: kinds.LoopMode = "run",
+) -> session_runtime.SessionTools:
+    """Build a session's tools the way a run does, its command session included."""
+    session_layout = layout.SessionLayout(root.parent / "state", "skills")
+    session_layout.session_dir.mkdir(parents=True)
+    approve = operator_prompts.ApprovalAnswer("yes", "frontend")
+    return session_runtime.build_session_tools(
+        cfg,
+        cwd=root,
+        state_dir=session_layout.state_dir,
+        layout=session_layout,
+        isolation=isolation,
+        mode=mode,
+        events=event_log.EventSink(session_layout.logs_path),
+        prompts=operator_prompts.OperatorPrompts(approver=lambda _request: approve),
+        loop_log=lambda _line: None,
+        mcp_manager=None,
+        rm_role=harness_config.RoleModel(provider="test", model="test"),
+    )
+
+
+def _config(folder: pathlib.Path, isolation: kinds.IsolationLevel) -> config_model.Config:
+    return config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": isolation, "run_commands": "allow"},
+            "skills": {"extra_dirs": [str(folder.parent)]},
+        }
+    )
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_used_skill_s_scripts_run_and_nothing_else_of_it_opens(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A skill's script could not run: the jail held no path to the skill's folder.
+
+    The folder is reached as `use_skill` serves it: read and execute, no write, no dot entry,
+    and nothing that sits beside it.
+    """
+    folder = _demo_skill(scratch)
+    repo = scratch / "repo"
+    repo.mkdir()
+    dispatcher = _session_tools(repo, _config(folder, isolation), isolation).dispatcher
+
+    def run(*argv: str) -> dict[str, Any]:
+        return dispatcher.dispatch("run_command", {"argv": list(argv)}).to_wire()
+
+    try:
+        used = dispatcher.dispatch("use_skill", {"name": "demo"}).to_wire()
+        script = run("python3", f"{folder}/scripts/x.py")
+        tool = run(f"{folder}/scripts/tool.sh")
+        reference = run("cat", f"{folder}/refs/a.md")
+        kept_out = [
+            run("cat", str(path))
+            for path in (
+                folder / ".origin.toml",
+                folder / "refs" / ".env",
+                folder.parent / "beside.txt",
+                scratch / "secrets.toml",
+            )
+        ]
+        writes = {
+            name: run("sh", "-c", f"echo changed >> {folder}/{name}")
+            for name in ("SKILL.md", "scripts/x.py", "scripts/new.py", "new.md")
+        }
+    finally:
+        dispatcher.close()
+    assert script["returncode"] == 0 and script["stdout"] == "skill script ran\n", script
+    assert tool["returncode"] == 0 and tool["stdout"] == "tool ran\n", tool
+    assert reference["returncode"] == 0 and reference["stdout"] == "reference\n", reference
+    assert used["dir"] == str(folder)
+    for result in kept_out:
+        assert result["returncode"] != 0, result
+        assert "hidden-" not in str(result["stdout"]) and "beside-" not in str(result["stdout"])
+    for name in ("SKILL.md", "scripts/x.py", "scripts/new.py"):
+        assert writes[name]["returncode"] != 0, writes[name]
+    # `full` takes a new file at the folder's top into the jail's own root, never the host's.
+    assert not (folder / "new.md").exists() and not (folder / "scripts" / "new.py").exists()
+    assert "changed" not in (folder / "SKILL.md").read_text(encoding="utf-8")
+    assert "changed" not in (folder / "scripts" / "x.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_session_without_use_skill_gets_no_grant(
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """An ask session's model cannot read a skill, so its commands cannot either."""
+    folder = _demo_skill(scratch)
+    repo = scratch / "repo"
+    repo.mkdir()
+    dispatcher = _session_tools(repo, _config(folder, isolation), isolation, "ask").dispatcher
+    try:
+        read = dispatcher.dispatch("run_command", {"argv": ["cat", f"{folder}/SKILL.md"]})
+    finally:
+        dispatcher.close()
+    wire = read.to_wire()
+    assert wire["returncode"] != 0 and "Run scripts" not in str(wire["stdout"]), wire

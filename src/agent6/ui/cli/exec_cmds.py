@@ -30,6 +30,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.sessions import lock
 from agent6.tools import policy as tools_policy
+from agent6.tools import skill_folders, skill_tools
 from agent6.ui.cli import common
 
 # The relay wakes this often to notice the command ended while a child of it holds the pty.
@@ -122,7 +123,8 @@ def exec_policy(
     """Build the policy of the operator's command: a run command's, with no time limit.
 
     Unsandboxed, its environment is the one `run_in_jail` gives a command at that level: this
-    process's minus the provider keys, under the policy's own values.
+    process's minus the provider keys, under the policy's own values. The skill folders are
+    granted as a run's commands get them.
 
     Args:
         cwd: The workspace.
@@ -145,6 +147,10 @@ def exec_policy(
     if (hidden := confine.check_workspace_outside_hidden_paths(cfg, cwd)) is not None:
         raise jail.JailUnavailableError(hidden)
     env_base = child_env.without_provider_keys(dict(os.environ)) if isolation == "none" else None
+    grants = tools_policy.resolve_grants(cfg, cwd)
+    skills = skill_folders.resolve(
+        cfg, cwd, isolation, grants, skill_tools.served_skills(cfg, "run")
+    )
     with tools_policy.command_temp(isolation) or contextlib.nullcontext() as temp:
         yield tools_policy.jail_policy(
             cwd,
@@ -156,6 +162,8 @@ def exec_policy(
             env_base=env_base,
             temp_dir=pathlib.Path(temp) if temp is not None else None,
             worktree_git_dir=worktree_git_dir,
+            grants=grants,
+            extra_ro_paths=skills.grants,
         )
 
 

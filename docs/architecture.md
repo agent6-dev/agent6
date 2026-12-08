@@ -359,6 +359,7 @@ The graph is a side store: it never picks the next tool.
 - The model sees the rulings as a `<decisions>` block and never opens or writes the file.
 - Skills resolve at run start from `<data-dir>/skills/` plus `[skills].extra_dirs` (`context/skills.py`), in run mode only.
 - `always` skills inject their full text, and the rest get an index line and load through `use_skill`.
+- A session that offers `use_skill` grants its jailed commands the files the tool serves of each listed skill, read-only (`tools/skill_folders.py`).
 
 ## Tool dispatch
 

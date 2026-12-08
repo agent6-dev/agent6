@@ -1,0 +1,242 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""The jail grants of a skill's folder cover the files `use_skill` serves, and no other."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import pathlib
+
+import pytest
+
+from agent6 import kinds
+from agent6.app.session import runtime as session_runtime
+from agent6.config import model as config_model
+from agent6.context import skills
+from agent6.tools import dispatch, skill_folders, skill_tools, tool_errors
+from agent6.tools import policy as tools_policy
+
+
+def _skill(base: pathlib.Path, name: str = "demo") -> skills.Skill:
+    folder = base / name
+    (folder / "scripts").mkdir(parents=True)
+    text = f"---\nname: {name}\ndescription: Use when testing {name}.\n---\n\nBODY\n"
+    (folder / "SKILL.md").write_text(text, encoding="utf-8")
+    (folder / "scripts" / "x.py").write_text("print('x')\n", encoding="utf-8")
+    return skills.Skill(name=name, description="d", dir=folder, text=text)
+
+
+def _reach(
+    skill: skills.Skill,
+    root: pathlib.Path,
+    *,
+    hide: tuple[pathlib.Path, ...] = (),
+    isolation: kinds.IsolationLevel = "full",
+    shared_writes: tuple[pathlib.Path, ...] = (),
+) -> skill_folders.Reach:
+    config = config_model.Config.model_validate({"sandbox": {"hide_paths": [str(p) for p in hide]}})
+    grants = tools_policy.resolve_grants(config, root, shared_writes=shared_writes)
+    reach = skill_folders.resolve(
+        config, root, isolation, grants, (skill,), shared_writes=shared_writes
+    )
+    return reach.of(skill)
+
+
+@pytest.fixture
+def root(tmp_path: pathlib.Path) -> pathlib.Path:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    return workspace
+
+
+def test_a_folder_with_nothing_withheld_is_one_grant(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    skill = _skill(tmp_path / "skills")
+    (skill.dir / "scripts" / "lib -> x").symlink_to("x.py")  # a link withholds nothing
+    reach = _reach(skill, root)
+    assert reach == skill_folders.Reach(dir=skill.dir, grants=(skill.dir,))
+
+
+def test_a_hidden_entry_splits_its_directory_into_the_entries_beside_it(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """A grant on the folder itself would hand commands `.origin.toml` and a nested `.env`."""
+    skill = _skill(tmp_path / "skills")
+    folder = skill.dir
+    (folder / ".origin.toml").write_text('url = "https://example.invalid/x"\n', encoding="utf-8")
+    (folder / "refs").mkdir()
+    (folder / "refs" / "a.md").write_text("A\n", encoding="utf-8")
+    (folder / "refs" / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+    (folder / "refs" / "deep").mkdir()
+    (folder / "refs" / "deep" / "b.md").write_text("B\n", encoding="utf-8")
+    (folder / "link.md").symlink_to(folder / "SKILL.md")
+    os.mkfifo(folder / "pipe")
+    reach = _reach(skill, root)
+    assert reach.dir == folder
+    assert reach.grants == (
+        folder / "SKILL.md",
+        folder / "refs" / "a.md",
+        folder / "refs" / "deep",
+        folder / "scripts",
+    )
+
+
+def test_a_path_hidden_from_the_run_is_left_out_even_before_it_exists(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    skill = _skill(tmp_path / "skills")
+    (skill.dir / "private").mkdir()
+    (skill.dir / "private" / "key").write_text("K\n", encoding="utf-8")
+    hide = (skill.dir / "private", skill.dir / "scripts" / "later")
+    reach = _reach(skill, root, hide=hide)
+    assert reach.grants == (skill.dir / "SKILL.md", skill.dir / "scripts" / "x.py")
+
+
+def test_a_folder_under_a_hidden_path_gets_no_grant(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    skill = _skill(tmp_path / "vault" / "skills")
+    reach = _reach(skill, root, hide=(tmp_path / "vault",))
+    assert reach.dir is None and reach.grants == ()
+    assert "hidden from this run" in reach.note
+
+
+def test_a_folder_inside_the_workspace_is_reached_through_it(root: pathlib.Path) -> None:
+    skill = _skill(root / "skills")
+    assert _reach(skill, root) == skill_folders.Reach(dir=skill.dir)
+
+
+def test_a_folder_behind_a_link_commands_can_repoint_gets_no_grant(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """A grant resolved through a link in the workspace binds whatever a command points it at."""
+    real = _skill(tmp_path / "elsewhere")
+    (root / "skills").symlink_to(tmp_path / "elsewhere")
+    spelled = dataclasses.replace(real, dir=root / "skills" / "demo")
+    reach = _reach(spelled, root)
+    assert reach.dir is None and reach.grants == ()
+    assert f"its path passes through {root}, which commands write" in reach.note
+
+
+def test_a_folder_in_a_region_another_state_writes_is_not_reached(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """Another state's commands can re-point it, and this state's commands do not hold it."""
+    skill = _skill(tmp_path / "shared" / "skills")
+    reach = _reach(skill, root, shared_writes=(tmp_path / "shared",))
+    assert reach.dir is None and reach.grants == ()
+    assert f"its path passes through {tmp_path / 'shared'}" in reach.note
+
+
+def test_a_folder_past_a_bound_gets_no_grant(
+    tmp_path: pathlib.Path, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = _skill(tmp_path / "skills")
+    (skill.dir / ".origin.toml").write_text("", encoding="utf-8")
+    for index in range(5):
+        (skill.dir / f"file-{index}.md").write_text("x\n", encoding="utf-8")
+    assert len(_reach(skill, root).grants) == 7
+    monkeypatch.setattr(skill_folders, "MAX_GRANTS", 6)
+    over = _reach(skill, root)
+    assert over.dir is None and over.grants == ()
+    assert "split it into 7 grants, more than 6" in over.note
+    monkeypatch.setattr(skill_folders, "MAX_GRANTS", 64)
+    monkeypatch.setattr(skill_folders, "MAX_ENTRIES", 8)
+    over = _reach(skill, root)
+    assert over.dir is None and over.grants == ()
+    assert "it holds more than 8 files and folders" in over.note
+
+
+def test_no_jail_reaches_the_folder_whole(tmp_path: pathlib.Path, root: pathlib.Path) -> None:
+    skill = _skill(tmp_path / "skills")
+    (skill.dir / ".origin.toml").write_text("", encoding="utf-8")
+    assert _reach(skill, root, isolation="none") == skill_folders.Reach(dir=skill.dir)
+
+
+def test_a_mode_without_use_skill_serves_no_skill(tmp_path: pathlib.Path) -> None:
+    _skill(tmp_path / "skills")
+    config = config_model.Config.model_validate(
+        {"skills": {"extra_dirs": [str(tmp_path / "skills")]}}
+    )
+    assert [s.name for s in skill_tools.served_skills(config, "run")] == ["demo"]
+    assert [s.name for s in skill_tools.served_skills(config, "reviewer")] == ["demo"]
+    for mode in ("plan", "ask", "machine", "read_only"):
+        assert skill_tools.served_skills(config, mode) == ()
+
+
+def test_the_grants_cover_exactly_what_use_skill_serves(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """Every file of the folder is under a grant if and only if `use_skill` serves it."""
+    skill = _skill(tmp_path / "skills")
+    folder = skill.dir
+    for rel in (
+        ".origin.toml",
+        ".git/config",
+        "refs/a.md",
+        "refs/.env",
+        "refs/deep/b.md",
+        "refs/deep/.cache/c.md",
+        "assets/logo.svg",
+        "assets/fonts/a.ttf",
+        "v1.2/notes.md",
+    ):
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_text("content\n", encoding="utf-8")
+    (folder / "refs" / "link.md").symlink_to(folder / "SKILL.md")
+    (folder / "linked").symlink_to(folder / "assets", target_is_directory=True)
+    config = config_model.Config.model_validate({"skills": {"extra_dirs": [str(folder.parent)]}})
+    ctx = dispatch.ToolDispatcher(root=root, config=config).tool_context()
+    grants = _reach(skill, root).grants
+    assert not [g for g in grants if g.is_symlink()]
+    checked = 0
+    for directory, _names, files in os.walk(folder):
+        for name in files:
+            path = pathlib.Path(directory) / name
+            if path.is_symlink():
+                continue
+            try:
+                skill_tools.use_skill(ctx, {"name": "demo", "file": str(path.relative_to(folder))})
+                served = True
+            except tool_errors.ToolError:
+                served = False
+            granted = any(path == g or g in path.parents for g in grants)
+            assert granted == served, path
+            checked += 1
+    assert checked == 11
+
+
+def test_use_skill_names_the_folder_commands_reach(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """The model learns the folder's path from the result, or why commands lack it."""
+    skill = _skill(tmp_path / "skills")
+    config = config_model.Config.model_validate(
+        {"skills": {"extra_dirs": [str(tmp_path / "skills")]}}
+    )
+    access = session_runtime.prepare_local_execution(config, root, "none", mode="run")
+    try:
+        ctx = dispatch.ToolDispatcher(
+            root=root, config=config, isolation="none", command_access=access
+        ).tool_context()
+        wire = skill_tools.use_skill(ctx, {"name": "demo"}).to_wire()
+        assert list(wire) == ["skill", "file", "dir", "content"]
+        assert wire["dir"] == str(skill.dir)
+        boxed = dataclasses.replace(ctx, skill_reach=skill_folders.in_container((skill,)))
+        wire = skill_tools.use_skill(boxed, {"name": "demo"}).to_wire()
+        assert "dir" not in wire
+        assert wire["note"].startswith("commands run in a container, and agent6 adds no mount")
+        assert str(skill.dir) in wire["note"]
+        late = dataclasses.replace(ctx, skill_reach=skill_folders.SessionReach())
+        wire = skill_tools.use_skill(late, {"name": "demo"}).to_wire()
+        assert "dir" not in wire and "was not listed when the commands were set up" in wire["note"]
+    finally:
+        access.close()
+    bare = dispatch.ToolDispatcher(root=root, config=config).tool_context()
+    assert list(skill_tools.use_skill(bare, {"name": "demo"}).to_wire()) == [
+        "skill",
+        "file",
+        "content",
+    ]

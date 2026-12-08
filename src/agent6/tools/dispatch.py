@@ -46,6 +46,7 @@ from agent6.tools import (
     results,
     schema,
     sessions,
+    skill_folders,
     skill_tools,
     target_policy,
     tool_errors,
@@ -109,6 +110,7 @@ class ToolContext:
     built_index: index.SymbolIndex | None
     symbol_index: Callable[[], index.SymbolIndex]
     resolved_skills: Callable[[], skills.ResolvedSkills]
+    skill_reach: skill_folders.SessionReach | None
     curator: graph_curator.GraphCurator | None
     run_root_node_id: str | None
     children: child_tools.Children | None
@@ -550,6 +552,7 @@ class ToolDispatcher:
         Returns:
             The handler's context. Index and skill lookups stay lazy.
         """
+        access = self._command_access
         return ToolContext(
             workspace=self._ws,
             config=self._config,
@@ -557,6 +560,7 @@ class ToolDispatcher:
             built_index=self._index,
             symbol_index=self.symbol_index,
             resolved_skills=self.resolved_skills,
+            skill_reach=access.skill_reach if access is not None else None,
             curator=self._curator,
             run_root_node_id=self._run_root_node_id,
             children=self.children,

@@ -477,6 +477,7 @@ def run_one(
         name=f"machine-{req.transcript_dir.parent.name}",
         extra_protect_paths=protect,
         shared_writes=req.shared_writes,
+        mode="machine" if read_only else "run",
     )
     try:
         dispatcher = dispatch.ToolDispatcher(

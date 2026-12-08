@@ -734,15 +734,30 @@ class ListTasksResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SkillResult(ToolResult):
-    """use_skill's content: one file of one skill."""
+    """use_skill's content: one file of one skill.
+
+    Attributes:
+        skill: The skill's name.
+        file: The file's path inside the skill's folder.
+        content: The file's text.
+        dir: The skill's folder as the session's commands see it; empty when they cannot reach it.
+        note: Why commands cannot reach the folder; empty when they can.
+    """
 
     skill: str
     file: str
     content: str
+    dir: str = ""
+    note: str = ""
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
-        return {"skill": self.skill, "file": self.file, "content": self.content}
+        wire = {"skill": self.skill, "file": self.file}
+        if self.dir:
+            wire["dir"] = self.dir
+        if self.note:
+            wire["note"] = self.note
+        return {**wire, "content": self.content}
 
     @override
     def summary(self) -> str:

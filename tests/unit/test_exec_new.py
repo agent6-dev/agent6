@@ -37,6 +37,23 @@ def test_exec_policy_command_temp(tmp_path: pathlib.Path, isolation: kinds.Isola
     assert not temp.exists()
 
 
+def test_exec_grants_the_skill_files_a_run_s_commands_reach(tmp_path: pathlib.Path) -> None:
+    """`exec` built a jail without the skill folders its run's commands hold."""
+    folder = tmp_path / "skills" / "demo"
+    (folder / "scripts").mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Use when testing.\n---\n", encoding="utf-8"
+    )
+    (folder / "scripts" / "x.py").write_text("print('x')\n", encoding="utf-8")
+    (folder / ".origin.toml").write_text("", encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cfg = config_model.Config.model_validate({"skills": {"extra_dirs": [str(folder.parent)]}})
+    with exec_cmds.exec_policy(repo, cfg, "full", ("true",)) as policy:
+        granted = [path for path in policy.extra_ro_paths if path.is_relative_to(folder)]
+    assert granted == [folder / "SKILL.md", folder / "scripts"]
+
+
 @pytest.fixture
 def dispatched(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Record what the dispatcher hands `exec_new` and `exec_in_session`."""

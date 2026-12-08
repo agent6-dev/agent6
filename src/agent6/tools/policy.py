@@ -306,9 +306,7 @@ def resolve_grants(
     write_grants = [
         pathlib.Path(p).expanduser() for _key, writes, entries in groups if writes for p in entries
     ]
-    surviving = tuple(
-        w.resolve() for w in write_grants if _dropped_by(w, True, fixed, root) is None
-    )
+    surviving = tuple(w.resolve() for w in write_grants if dropped_by(w, True, fixed, root) is None)
     own = (*fixed, *surviving)
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
     regions = (*own, *shared)
@@ -317,14 +315,14 @@ def resolve_grants(
     for key, writes, listed in groups:
         for grant in listed:
             path = pathlib.Path(grant).expanduser()
-            if (drop := _dropped_by(path, writes, regions, root, shared=shared)) is not None:
+            if (drop := dropped_by(path, writes, regions, root, shared=shared)) is not None:
                 dropped.append(dataclasses.replace(drop, key=key))
             else:
                 kept[writes].append((path, path.resolve()))
     return Grants(read=tuple(kept[False]), write=tuple(kept[True]), dropped=tuple(dropped))
 
 
-def _dropped_by(
+def dropped_by(
     path: pathlib.Path,
     writes: bool,
     regions: tuple[pathlib.Path, ...],

@@ -39,7 +39,15 @@ from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import container, detect, jail, jail_session
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import command_tools, dispatch, mcp_client, operator_prompts, target_policy
+from agent6.tools import (
+    command_tools,
+    dispatch,
+    mcp_client,
+    operator_prompts,
+    skill_folders,
+    skill_tools,
+    target_policy,
+)
 from agent6.tools import policy as tools_policy
 from agent6.viewmodel.session import status as session_status
 
@@ -348,11 +356,13 @@ def prepare_local_execution(
     worktree_git_dir: pathlib.Path | None = None,
     extra_protect_paths: tuple[pathlib.Path, ...] = (),
     shared_writes: tuple[pathlib.Path, ...] = (),
+    mode: kinds.SessionMode | None = None,
 ) -> command_tools.JailAccess:
     """Resolve local permissions and prepare a session before any workspace command.
 
     The returned access owns its temporary directory and any network it creates.
     Preparation failure releases both and propagates, never choosing another transport.
+    The jail takes its grants once, here, so every skill `use_skill` serves is granted now.
 
     Args:
         cfg: The resolved config.
@@ -363,11 +373,15 @@ def prepare_local_execution(
         worktree_git_dir: The recorded repository git directory.
         extra_protect_paths: Additional read-only command paths.
         shared_writes: Other machine states' writable regions for grant resolution.
+        mode: The session's mode, which decides whether it offers `use_skill`; None grants
+            no skill.
 
     Returns:
         The policy, prepared session and owned resources.
     """
     grants = tools_policy.resolve_grants(cfg, root, shared_writes=shared_writes)
+    served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
+    reach = skill_folders.resolve(cfg, root, isolation, grants, served, shared_writes=shared_writes)
     temp = tools_policy.command_temp(isolation, name)
     own_net = False
     try:
@@ -380,6 +394,7 @@ def prepare_local_execution(
             temp_dir=pathlib.Path(temp.name) if temp is not None else None,
             worktree_git_dir=worktree_git_dir,
             extra_protect_paths=extra_protect_paths,
+            extra_ro_paths=reach.grants,
         )
         if policy.network == "session" and session_net is None:
             session_net = jail.SessionNetwork.open()
@@ -400,6 +415,7 @@ def prepare_local_execution(
         temp=temp,
         network=session_net,
         owns_network=own_net,
+        skill_reach=reach,
     )
 
 
@@ -518,11 +534,13 @@ def prepare_container_execution(
     controls: tuple[kinds.EffectiveControl, ...] = (),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     emit: Callable[[journal.Event], None] | None = None,
+    mode: kinds.SessionMode | None = None,
 ) -> command_tools.JailAccess:
     """Acquire the container, check the checkout and the hidden paths, and prepare the transport.
 
     `sandbox.isolation = "container"` selects this path. A failure after the acquisition
     releases the lease, which stops a container this run started.
+    agent6 adds no mount to the container, so no skill's folder is granted there.
 
     Args:
         cfg: The resolved config.
@@ -537,6 +555,7 @@ def prepare_container_execution(
         reporter: Receives the ownership line and what the container exposes.
         emit: Journals the start command as it begins and the lease the run holds; None
             journals nothing.
+        mode: The session's mode, which decides whether it offers `use_skill`.
 
     Returns:
         The prepared access, whose lifecycle hook releases the lease at close.
@@ -578,6 +597,12 @@ def prepare_container_execution(
         reporter.warn(f"container: {line}")
     for line in container.exposures(acquired.discovery):
         reporter.warn(f"the container exposes a {line}")
+    served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
+    if served:
+        reporter.note(
+            "container: agent6 adds no mount to it, so commands reach a skill's folder only"
+            " if the container mounts it"
+        )
     settle = functools.partial(
         environment_lease.release,
         state_dir,
@@ -622,6 +647,7 @@ def prepare_container_execution(
         grants=tools_policy.resolve_grants(cfg, checkout or root),
         lifecycle=settle,
         environment_state=lambda: environment_lease.presence(root, options)[1],
+        skill_reach=skill_folders.in_container(served),
     )
 
 
@@ -678,6 +704,7 @@ def build_session_tools(
         name=layout.session_id,
         session_net=session_net,
         worktree_git_dir=worktree_git_dir,
+        mode=mode,
     )
     stamps.track_execution_targets(layout.session_dir, events, note=loop_log)
     try:

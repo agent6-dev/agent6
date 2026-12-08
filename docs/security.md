@@ -1170,7 +1170,17 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - a file or folder inside the skill whose name starts with a dot is refused: the install record (`.origin.toml`), a `.git`, an `.env`
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it
     - a skill whose `SKILL.md` resolves under one of those paths is not loaded for a run at all: its name, description and text stay out of the prompt's skill index, the `always` injection and `/name`, and the run logs a warning naming it; `agent6 skills list` still shows it
-    - skill dirs are not mounted into the jail
+- Jailed commands reach a listed skill's folder as `use_skill` serves it: they read and execute its files and cannot write them
+    - a session that offers `use_skill` (a run, a reviewer, a machine's `run` state) grants the files when its jail starts, for every enabled skill: the jail takes no grant later
+    - a folder is granted whole when nothing in it is withheld, else entry by entry around what is withheld: a name that starts with a dot, a path under `sandbox.hide_paths` or an agent6 private directory, a link, anything that is neither a file nor a folder
+    - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder stays out of reach
+    - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
+    - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included
+    - a folder reached through a link in such a region, or inside a region another machine state writes, gets no grant: a command could change what the grant names
+    - a folder holding more than 4,096 files and folders, or split by its withheld entries into more than 64 grants, gets no grant
+    - `sandbox.isolation = "container"`: agent6 adds no mount to the container, so commands reach a skill's folder only if the container mounts it; the run says so at its start
+    - `sandbox.isolation = "none"`: nothing confines a command, which reads and writes the whole folder
+    - `agent6 exec` gets the grants a run's commands get
 - Repo-local `.claude/skills/` are not discovered; only the installed dir and `[skills].extra_dirs` are scanned
 
 ## Prompt-injection tests

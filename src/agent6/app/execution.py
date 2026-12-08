@@ -327,6 +327,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 controls=target_policy.container_controls(cfg),
                 reporter=reporter,
                 emit=events.emit,
+                mode=mode,
             )
         else:
             access = session_runtime.prepare_local_execution(
@@ -336,6 +337,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 name=layout.session_id,
                 session_net=session_net,
                 worktree_git_dir=inputs.worktree_git_dir,
+                mode=mode,
             )
         cfg = inputs.gate(cfg, budget, access.session.executable_available)
         if inputs.mirror_into is not None:

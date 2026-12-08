@@ -20,6 +20,7 @@ from agent6.tools import (
     result_format,
     results,
     schema,
+    skill_folders,
     tool_errors,
     waits,
 )
@@ -45,6 +46,10 @@ class JailAccess:
     lifecycle: Callable[[], kinds.EnvironmentOutcome] | None = None
     # Says what the environment looks like now, for a command that could not reach it.
     environment_state: Callable[[], str] | None = None
+    # How the session's commands reach the folder of each skill `use_skill` serves.
+    skill_reach: skill_folders.SessionReach = dataclasses.field(
+        default_factory=skill_folders.SessionReach
+    )
 
     def close(self) -> str:
         """Close the session before releasing its local storage and owned network.

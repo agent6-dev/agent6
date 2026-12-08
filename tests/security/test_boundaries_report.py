@@ -492,6 +492,48 @@ def test_partial_metadata_row_requires_its_explicit_grant(
     ]
 
 
+def test_a_skill_grant_is_a_row_of_the_command_table(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report showed no row for a path the jail grants for a skill, nor why a skill got none."""
+    monkeypatch.setattr(tool_paths, "operator_tool_mounts", lambda: ())
+    workspace, elsewhere = tmp_path / "ws", tmp_path / "elsewhere"
+    for folder in (tmp_path / "skills" / "demo", elsewhere / "linked", workspace / "own" / "local"):
+        (folder / "scripts").mkdir(parents=True)
+        front = f"---\nname: {folder.name}\ndescription: Use when testing.\n---\n"
+        (folder / "SKILL.md").write_text(front, encoding="utf-8")
+        (folder / ".origin.toml").write_text("", encoding="utf-8")
+    (workspace / "link").symlink_to(elsewhere, target_is_directory=True)
+    demo, linked = tmp_path / "skills" / "demo", elsewhere / "linked"
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": "full"},
+            "skills": {
+                "extra_dirs": [str(demo.parent), str(workspace / "link"), str(workspace / "own")]
+            },
+        }
+    )
+    grants = tools_policy.resolve_grants(cfg, workspace)
+    ws = tools_policy.workspace_for(cfg, workspace, grants=grants)
+
+    rows = sandbox_paths.command_rows(cfg, ws, grants, "full", None, 5)
+
+    assert [row for row in rows if row.tag == "skill"] == [
+        sandbox_paths.Row("ro", demo / "SKILL.md", "skill demo", "skill"),
+        sandbox_paths.Row("ro", demo / "scripts", "skill demo", "skill"),
+    ]
+    assert [row for row in rows if row.path == linked] == [
+        sandbox_paths.Row(
+            "--",
+            linked,
+            "skill linked: commands cannot reach this skill's folder: its path passes through"
+            f" {workspace}, which commands write, so it gets no grant of its own",
+        )
+    ]
+    # A skill inside the workspace is the workspace's: no row of its own.
+    assert not [row for row in rows if row.path.is_relative_to(workspace / "own")]
+
+
 def test_boundaries_report_says_withheld_rather_than_unapproved(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

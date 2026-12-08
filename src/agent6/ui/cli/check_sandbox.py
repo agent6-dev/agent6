@@ -511,9 +511,13 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
     print()
-    check_render.line("  ", "sys: system paths, including granted device nodes")
-    check_render.line("  ", "net: files supporting host name resolution and TLS verification")
-    check_render.line("  ", "tool: operator tools and their runtime dependencies")
+    for legend in (
+        "sys: system paths, including granted device nodes",
+        "net: files supporting host name resolution and TLS verification",
+        "tool: operator tools and their runtime dependencies",
+        "skill: the files of a listed skill that use_skill serves",
+    ):
+        check_render.line("  ", legend)
     print()
     check_render.line(
         f"  {common.sgr('in-process file tools', '1')} ", f"({_FILE_TOOLS}; no approval):"

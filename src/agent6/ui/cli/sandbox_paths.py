@@ -15,7 +15,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import policy as tools_policy
-from agent6.tools import target_policy
+from agent6.tools import skill_folders, skill_tools, target_policy
 
 # Mirrors the launcher's system binds and WriteFile device rules, pinned in tests/security.
 FULL_SYSTEM_BINDS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives")
@@ -113,6 +113,24 @@ def _tool_rows(mounts: tuple[tool_paths.ToolMount, ...] | None = None) -> list[R
         if mount.root_refusal:
             notes.append(f"install root not widened: {mount.root_refusal}")
         rows.append(Row("ro", mount.path, "; ".join(notes), "tool"))
+    return rows
+
+
+def _skill_rows(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    grants: tools_policy.Grants,
+    selected: kinds.IsolationLevel,
+) -> list[Row]:
+    """Return a row per path the jail grants for a run's skills, and per skill it leaves out."""
+    listed = skill_tools.served_skills(cfg, "run")
+    reach = skill_folders.resolve(cfg, root, selected, grants, listed)
+    rows: list[Row] = []
+    for skill in listed:
+        found = reach.of(skill)
+        rows += [Row("ro", path, f"skill {skill.name}", "skill") for path in found.grants]
+        if found.dir is None:
+            rows.append(Row("--", skill.dir.resolve(), f"skill {skill.name}: {found.note}"))
     return rows
 
 
@@ -292,6 +310,7 @@ def command_rows(
     mounts = tool_paths.operator_tool_mounts()
     rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(mounts)]
     rows += [r for r in configured if r.mode != "rw"]
+    rows += _skill_rows(cfg, ws.root, grants, selected)
     if net == "host":
         rows += [Row("ro", p, tag="net") for p in tools_policy.host_network_reads()]
     if git_grant is not None:

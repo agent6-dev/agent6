@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""What a session's commands reach of a skill's folder: the files `use_skill` serves.
+
+The jail takes its mounts and Landlock rules once, when the session opens, so every listed
+skill is granted then. A grant names the skill's folder or a path inside it, never a parent
+of it, and is read-only at every level.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import pathlib
+from collections.abc import Mapping, Sequence
+
+from agent6 import kinds, path_safety, paths
+from agent6.config import model as config_model
+from agent6.context import skills
+from agent6.tools import policy
+
+# A skill past either bound gets no grant: the walk and each bind cost the session its start.
+MAX_ENTRIES = 4096
+MAX_GRANTS = 64
+
+_NO_REACH = "commands cannot reach this skill's folder: "
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Reach:
+    """How a session's commands reach one skill's folder.
+
+    Attributes:
+        dir: The folder as commands see it; None when they cannot reach it.
+        grants: The read-only paths the jail adds for it.
+        note: Why commands cannot reach the folder; empty when they can.
+    """
+
+    dir: pathlib.Path | None = None
+    grants: tuple[pathlib.Path, ...] = ()
+    note: str = ""
+
+
+# The jail takes its grants once, so a skill listed after that has none.
+_UNLISTED = Reach(
+    note="this session granted its commands nothing of this skill's folder: the skill was not"
+    " listed when the commands were set up"
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SessionReach:
+    """How one session's commands reach the folders of the skills `use_skill` serves.
+
+    Attributes:
+        listed: The reach of each skill listed when the commands were set up, by name.
+        confined: False where nothing confines a command, which then reaches any folder.
+    """
+
+    listed: Mapping[str, Reach] = dataclasses.field(default_factory=dict)
+    confined: bool = True
+
+    @property
+    def grants(self) -> tuple[pathlib.Path, ...]:
+        """Return every read-only path the jail adds for the skills, in skill order."""
+        return tuple(path for reach in self.listed.values() for path in reach.grants)
+
+    def of(self, skill: skills.Skill) -> Reach:
+        """Return one skill's reach, listed or not."""
+        if not self.confined:
+            return Reach(dir=skill.dir.resolve())
+        return self.listed.get(skill.name, _UNLISTED)
+
+
+def _cover(
+    directory: pathlib.Path, denied: Sequence[pathlib.Path], left: list[int]
+) -> tuple[bool, list[pathlib.Path]]:
+    """Return whether a directory holds only what `use_skill` serves, and its grants when not.
+
+    Withheld: a name that starts with a dot, a path hidden from the run, an entry that is
+    neither a regular file nor a directory. A link is never a grant, since a mount of one
+    lands on its target; inside a granted directory it resolves in the jail's own view.
+
+    Args:
+        directory: A directory of the skill's folder, reached through no link.
+        denied: The resolved trees hidden from the run that lie inside the skill's folder.
+        left: The entries the walk may still scan, in one cell; it stops once negative.
+
+    Returns:
+        True when the directory stands for itself; else False, with the files and the whole
+        directories under it that hold nothing withheld.
+    """
+    whole = not any(path_safety.path_within(tree, directory) for tree in denied)
+    grants: list[pathlib.Path] = []
+    with os.scandir(directory) as entries:
+        for entry in sorted(entries, key=lambda e: e.name):
+            left[0] -= 1
+            if left[0] < 0:
+                break
+            path = directory / entry.name
+            if entry.name.startswith(".") or any(
+                path_safety.path_within(path, tree) for tree in denied
+            ):
+                whole = False
+            elif entry.is_symlink():
+                continue
+            elif entry.is_dir(follow_symlinks=False):
+                inner_whole, inner = _cover(path, denied, left)
+                whole = whole and inner_whole
+                grants += [path] if inner_whole else inner
+            elif entry.is_file(follow_symlinks=False):
+                grants.append(path)
+            else:
+                whole = False
+    return whole, grants
+
+
+def _granted(folder: pathlib.Path, denied: Sequence[pathlib.Path]) -> Reach:
+    """Return the grants that cover a folder no command writes, or why it gets none."""
+    left = [MAX_ENTRIES]
+    inside = [tree for tree in denied if path_safety.path_within(tree, folder)]
+    try:
+        whole, inner = _cover(folder, inside, left)
+    except OSError as exc:
+        return Reach(note=f"{_NO_REACH}it cannot be listed ({exc})")
+    if left[0] < 0:
+        return Reach(note=f"{_NO_REACH}it holds more than {MAX_ENTRIES} files and folders")
+    grants = (folder,) if whole else tuple(inner)
+    if len(grants) > MAX_GRANTS:
+        return Reach(
+            note=f"{_NO_REACH}the entries it withholds split it into {len(grants)} grants,"
+            f" more than {MAX_GRANTS}"
+        )
+    return Reach(dir=folder, grants=grants)
+
+
+def _reach(
+    spelled: pathlib.Path,
+    denied: Sequence[pathlib.Path],
+    regions: tuple[pathlib.Path, ...],
+    shared: tuple[pathlib.Path, ...],
+    root: pathlib.Path,
+) -> Reach:
+    """Return one skill's reach under a jail.
+
+    Args:
+        spelled: The skill's folder as discovery found it.
+        denied: The resolved trees hidden from the run.
+        regions: The resolved writable regions, the workspace first.
+        shared: The regions among them that other states write, not this session.
+        root: The workspace root.
+
+    Returns:
+        The folder and its grants, or the reason commands cannot reach it.
+    """
+    folder = spelled.resolve()
+    if any(path_safety.path_within(folder, tree) for tree in denied):
+        return Reach(note=_NO_REACH + "it is under a path hidden from this run")
+    # A grant on a way commands can re-point follows the link they plant, as a config grant would.
+    drop = policy.dropped_by(spelled, False, regions, root, shared=shared)
+    if drop is None:
+        return _granted(folder, denied)
+    if not (drop.via_link or drop.shared) and path_safety.path_within(folder, drop.region):
+        # Part of a region the session's commands hold, under that region's own rule.
+        return Reach(dir=folder)
+    return Reach(
+        note=f"{_NO_REACH}its path passes through {drop.region}, which commands write, so it"
+        " gets no grant of its own"
+    )
+
+
+def resolve(
+    config: config_model.Config,
+    root: pathlib.Path,
+    isolation: kinds.IsolationLevel,
+    grants: policy.Grants,
+    listed: Sequence[skills.Skill],
+    *,
+    shared_writes: Sequence[pathlib.Path] = (),
+) -> SessionReach:
+    """Return how a local session's commands reach each listed skill's folder.
+
+    Under `full` and `partial` the grants cover the files `use_skill` serves and nothing
+    else of the folder. A folder inside a region the commands write (the workspace, a write
+    grant, `/tmp` outside `full`) gets no grant: it is that region's, under that region's rule.
+    Under `none` nothing confines a command, so the folder is reached whole and no grant is made.
+
+    Args:
+        config: The run's config, for `sandbox.hide_paths`.
+        root: The workspace root.
+        isolation: The resolved isolation level.
+        grants: The run's resolved path grants.
+        listed: The skills `use_skill` serves in this session.
+        shared_writes: The write regions the machine's other states hold.
+
+    Returns:
+        The session's reach, with the grants its jail adds.
+    """
+    if isolation == "none":
+        return SessionReach(confined=False)
+    denied = tuple(
+        p.resolve() for p in paths.hidden_paths(pathlib.Path(p) for p in config.sandbox.hide_paths)
+    )
+    own = (
+        root.resolve(),
+        *(() if isolation == "full" else (policy.HOST_TMP,)),
+        *(real for _path, real in grants.write),
+    )
+    shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
+    return SessionReach(
+        {skill.name: _reach(skill.dir, denied, (*own, *shared), shared, root) for skill in listed}
+    )
+
+
+def in_container(listed: Sequence[skills.Skill]) -> SessionReach:
+    """Return the reach of each listed skill where commands run in the operator's container.
+
+    Args:
+        listed: The skills `use_skill` serves in this session.
+
+    Returns:
+        The session's reach: no folder for any skill, and the reason.
+    """
+    return SessionReach(
+        {
+            skill.name: Reach(
+                note="commands run in a container, and agent6 adds no mount to one: this skill's"
+                f" folder ({skill.dir.resolve()} on the host) is there only if the container"
+                " mounts it"
+            )
+            for skill in listed
+        }
+    )

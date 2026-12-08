@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import path_safety, paths
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.tools import results, schema, tool_errors
+from agent6.tools import results, schema, skill_folders, tool_errors
 
 if TYPE_CHECKING:
     from agent6.tools import dispatch
@@ -39,6 +39,22 @@ def configured_skills(cfg: config_model.Config) -> skills.ResolvedSkills:
         paths.data_dir() / "skills",
         hidden=paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths),
     )
+
+
+def served_skills(cfg: config_model.Config, mode: str) -> tuple[skills.Skill, ...]:
+    """Return the skills `use_skill` serves in a session of this mode.
+
+    Args:
+        cfg: The effective config.
+        mode: The session mode.
+
+    Returns:
+        The enabled and always-on skills; none in a mode without the tool.
+    """
+    if schema.UseSkillInput.TOOL_NAME not in schema.mode_tools(mode).names:
+        return ()
+    resolved = configured_skills(cfg)
+    return (*resolved.enabled, *resolved.always)
 
 
 def use_skill(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.SkillResult:
@@ -106,6 +122,12 @@ def use_skill(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.SkillRe
         raise tool_errors.ToolError(f"cannot read {name!r}: {exc}") from exc
     if len(data) > 262_144:
         raise tool_errors.ToolError(f"{name!r} exceeds the 256 KiB cap")
+    # No command session, no folder to name: a bare dispatcher runs no command.
+    reach = skill_folders.Reach() if ctx.skill_reach is None else ctx.skill_reach.of(skill)
     return results.SkillResult(
-        skill=skill.name, file=name, content=data.decode("utf-8", errors="replace")
+        skill=skill.name,
+        file=name,
+        content=data.decode("utf-8", errors="replace"),
+        dir=str(reach.dir or ""),
+        note=reach.note,
     )

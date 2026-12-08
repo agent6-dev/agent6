@@ -581,7 +581,10 @@ class UseSkillInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Load an installed skill's full instructions by name (from the <skills>"
         " index). `file` reads one of that skill's own supplementary files"
-        " instead, by its path inside the skill's directory."
+        " instead, by its path inside the skill's directory; a name that starts"
+        " with a dot is not served. `dir` in the result is that directory as"
+        " commands see it: a relative path in the skill starts there. Without"
+        " `dir`, `note` says why commands cannot reach it."
     )
 
     name: str = pydantic.Field(min_length=1, max_length=100)

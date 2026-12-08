@@ -460,6 +460,7 @@ Discovery skips a skill that breaks this rule with a warning.
 - `agent6 skills install <url>` takes a SKILL.md URL, a git repo (every `skills/*/SKILL.md`) or a local path; `extra_dirs` points at an existing collection (`~/.claude/skills`, …) instead of copying
 - a password typed into the URL, and the user of an http(s) URL, serve that fetch and are not stored: `skills update` of such a source reads git's credential helper, or `skills install --force` takes the URL again
 - installed means enabled: an index in the system prompt, on-demand content via `use_skill`, a `/<name>` pause-menu command, and `run --skill <name>`
+- a skill's scripts run as jailed commands: `use_skill` names the skill's folder as commands see it, and they read and execute its files without writing them ([security.md](security.md#skills))
 - the index lists each skill's whole description, up to the format's 1,024 characters; a longer one is cut there, and the run and `agent6 skills list` warn
 - repo-local skill dirs are not discovered (repo content is not config); the trust model is in [security.md](security.md)
 
