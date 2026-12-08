@@ -316,6 +316,11 @@ def _shown(text: str) -> str:
     return terminal.escape_unprintable(text[:STDERR_KEPT].strip())
 
 
+def helper_path() -> pathlib.Path | None:
+    """Return this installation's helper program, or None when it has none."""
+    return HELPER if HELPER.is_file() else None
+
+
 def _start() -> subprocess.Popen[bytes]:
     """Start the helper.
 
@@ -326,12 +331,13 @@ def _start() -> subprocess.Popen[bytes]:
         OperatorError: This installation has no helper.
         GitError: The helper would not start.
     """
-    if not HELPER.is_file():
+    program = helper_path()
+    if program is None:
         error = backend.lacks_helper("gitoxide")
         raise error
     try:
         return subprocess.Popen(
-            [str(HELPER)],
+            [str(program)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

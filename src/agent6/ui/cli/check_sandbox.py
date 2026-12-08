@@ -26,6 +26,7 @@ from agent6.ui import notify, spawn
 from agent6.ui.cli import check_render, common, connect_oauth, history_cmds, sandbox_paths
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 _FILE_TOOLS = (
     "read_file, list_dir, outline, find_definition, find_references, apply_edit, apply_patch"
@@ -191,10 +192,12 @@ def _header(
         check_render.line("  ", skipped, warning=True)
 
 
-def _host_programs(runtime: str | None = None) -> None:
+def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None:
     """Print the paths used to start programs, including the selected container prefix."""
     programs: list[tuple[str, str | pathlib.Path | None, str]] = [
-        ("git", git_policy.git_path(), ""),
+        ("agent6-gitoxide", gitoxide_helper.helper_path(), 'git.backend = "gitoxide"')
+        if cfg.git.backend == "gitoxide"
+        else ("git", git_policy.git_path(), ""),
         ("agent6-jail", jail.locate_jail_binary(), "sandbox launcher"),
         ("agent6", spawn.agent6_path(), "child sessions"),
         ("ruff", scriptcheck.resolve_tool("ruff"), "machine script checks"),
@@ -504,7 +507,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         detail = "every explicit setting works inside a container"
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="PASS", detail=detail))
     out += _folder_rows(cfg, ws.root, skill_folders.container_regions(ws.root, writable))
-    _host_programs(runtime)
+    _host_programs(cfg, runtime)
     check_render.line(f"  {common.sgr('effective controls', '1')} ", "(as a run resolves them):")
     for control in target_policy.container_controls(cfg):
         reason = f"; {control.reason}" if control.reason else ""
@@ -542,7 +545,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         selected = detect.resolve_isolation(cfg.sandbox.isolation, env)
     except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
         check_render.result("FAIL", "isolation selection", str(exc))
-        _host_programs()
+        _host_programs(cfg)
         return [kinds.DoctorCheck(name="sandbox.isolation", status="FAIL", detail=str(exc))]
     if cfg.sandbox.isolation == "container":
         return _container_section(cfg)
@@ -576,7 +579,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
     writes = tools_policy.write_grants(cfg, ws.root, grants)
     out += _folder_rows(cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes))
-    _host_programs()
+    _host_programs(cfg)
     for legend in (
         "sys: system paths, including granted device nodes",
         "net: files supporting host name resolution and TLS verification",

@@ -202,6 +202,7 @@ depends_on = [
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
+  "agent6.vcs.gitoxide.helper",
   "agent6.viewmodel",
   "agent6.viewmodel.receipt",
 ]

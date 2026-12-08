@@ -27,6 +27,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 from agent6.ui.cli import check_cmds, check_render, check_sandbox, sandbox_paths
+from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 _ENV = detect.Environment(
     in_container=False,
@@ -209,6 +210,23 @@ def test_host_programs_show_the_git_the_command_started(
     used = fake.with_suffix(".used").read_text().strip()
     assert used == str(fake)
     assert re.search(rf"^    git +{re.escape(used)}(?:  \(|$)", capsys.readouterr().out, re.M)
+
+
+def test_host_programs_name_the_helper_under_the_gitoxide_backend(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Under `git.backend = "gitoxide"` agent6 starts no git: the row is the helper's."""
+    monkeypatch.chdir(tmp_path)
+    _force_profile(monkeypatch, "none")
+    cfg = config_model.Config.model_validate({"git": {"backend": "gitoxide"}})
+    built = tmp_path / "agent6-gitoxide"
+    built.write_text("")
+    for helper, shown in ((built, str(built)), (tmp_path / "absent", "not found")):
+        monkeypatch.setattr(gitoxide_helper, "HELPER", helper)
+        check_sandbox.check_sandbox_section(cfg)
+        rows = [line.split(maxsplit=1) for line in capsys.readouterr().out.splitlines()]
+        assert ["agent6-gitoxide", f'{shown}  (git.backend = "gitoxide")'] in rows
+        assert "git" not in [row[0] for row in rows if row]
 
 
 def test_host_programs_report_missing_executables(
