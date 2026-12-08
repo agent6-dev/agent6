@@ -1289,16 +1289,24 @@ def test_a_write_whose_first_read_git_refuses_answers_422(
     tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Discard, Create and Switch read git before the write's guard: its refusal answered 500."""
+    """Discard, Create and Switch read git before the write's guard: its refusal answered 500.
+
+    The dispatcher answers every write's git failure, so a handler that reads git before its
+    guard is covered without a wrapper of its own: Stage's path check stands in for one.
+    """
     path, _shas = repo
 
     def unreadable(*_args: object) -> str:
         raise errors.GitError("git rev-parse failed: x", safe_message="git rev-parse failed")
 
-    with monkeypatch.context() as patch:
-        patch.setattr(git_model.git_history, "resolve_commit", unreadable)
-        status, answer = _post(port, "/api/git/branch", {"name": "topic", "start_point": "main"})
-    assert (status, answer["error"]) == (422, "git rev-parse failed")
+    for module, name, verb, body in (
+        (git_model.git_history, "resolve_commit", "branch", {"name": "topic", "start_point": "x"}),
+        (git_model, "_check_path", "stage", {"paths": ["b.txt"]}),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, unreadable)
+            status, answer = _post(port, f"/api/git/{verb}", body)
+        assert (status, answer) == (422, {"ok": False, "error": "git rev-parse failed"})
     (path / "b.txt").write_text("changed\n", encoding="utf-8")
     with (path / ".git" / "config").open("a", encoding="utf-8") as config:
         config.write("[broken\n")

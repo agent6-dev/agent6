@@ -959,6 +959,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except git_model.GitRequestError as exc:
             self._send_json({"ok": False, "error": str(exc)}, status=422)
             return
+        except errors.GitError as exc:
+            # A read before the write's guard; the write's own failure is a GitRequestError.
+            self._send_json({"ok": False, "error": exc.safe_message}, status=422)
+            return
         self._send_json({"ok": True, **payload})
 
     def _route_config_post(self, path: str) -> None:

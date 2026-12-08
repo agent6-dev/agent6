@@ -339,12 +339,16 @@ def test_a_discard_git_would_turn_into_a_delete_is_refused(tmp_path: pathlib.Pat
 
 
 def test_a_discard_whose_status_read_fails_is_refused(tmp_path: pathlib.Path) -> None:
-    """A same-size edit failed the discard's status read, which escaped as HTTP 500."""
+    """A same-size edit failed the discard's status read, which escaped as HTTP 500.
+
+    The read's error is the page's refusal, its safe reason the 422's text.
+    """
     root = _rigged(tmp_path / "r")
-    with pytest.raises(git_model.GitRequestError) as caught:
+    with pytest.raises(errors.GitError) as caught:
         git_model.discard(root, "f.txt")
-    assert str(caught.value).startswith("git status failed (exit 128); its diagnostic is withheld")
-    assert "filter 'x' is marked required" in str(caught.value)
+    said = caught.value.safe_message
+    assert said.startswith("git status failed (exit 128); its diagnostic is withheld")
+    assert "filter 'x' is marked required" in said
     assert (root / "f.txt").read_text(encoding="utf-8") == "b\n"
 
 
