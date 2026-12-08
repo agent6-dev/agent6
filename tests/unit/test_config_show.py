@@ -739,3 +739,24 @@ def test_an_entry_prints_its_own_default(tmp_path: pathlib.Path) -> None:
     assert "    value:   true\n    default: false\n" in detail
     data = json.loads(config_view.render_show(eff, as_json=True))
     assert data["providers.v.server_compaction"]["default"] is False
+
+
+def test_an_entry_prints_its_own_default_for_a_key_it_leaves_out(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Vertex entry without `server_compaction` printed `default: true`; its own is false."""
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    gpath.write_text(
+        '[providers.v]\nbackend = "anthropic"\ndeployment = "vertex"\n'
+        'base_url = "https://vertex.example/v1"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    key = "providers.v.server_compaction"
+
+    assert cli_entry.main(["config", "show", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[key]["default"] is False
+    assert model.config_payload(tmp_path)[key]["default_display"] == "false"
+    view = config_view.build_config_view(layer.load_effective(tmp_path))
+    assert next(s for s in view.settings if s.key == key).default is False

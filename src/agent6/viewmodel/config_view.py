@@ -398,13 +398,15 @@ def build_config_view(
             eff_val = worked.value
             if (by := replaced.get(leaf)) is not None:
                 eff_val = by.value
+            # A leaf no layer sets holds its default, which an entry may fill from its siblings.
+            default = value if source == "default" else entry_defaults.get(leaf, schema.default)
             settings.append(
                 ConfigSetting(
                     key=leaf,
                     section=section,
                     value=value,
                     effective_value=eff_val,
-                    default=entry_defaults.get(leaf, schema.default),
+                    default=default,
                     source=source,
                     source_key=holder,
                     source_label=layer_data.source_text(leaf, holder, label),
