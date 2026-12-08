@@ -255,28 +255,49 @@ class Config(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: An unknown provider, invalid judge selector or oversized judge roster.
+            ValueError: A reviewer route naming an unknown provider.
+            pydantic.ValidationError: A role's route naming an unknown provider, refused at its
+                `model`; an invalid judge selector or oversized judge roster, refused at
+                `harness.parallel.judges`.
         """
-        routes = {f"models.{role}.model": rm for role, rm in self.models.configured().items()}
-        routes.update(
-            (f"review.reviewers.{index}.model", route)
-            for index, entry in enumerate(self.review.reviewers)
-            if (route := entry.resolve(None)) is not None
-        )
-        for key, rm in routes.items():
-            if self.providers and rm.provider not in self.providers:
-                known = ", ".join(sorted(self.providers)) or "(none)"
-                raise ValueError(
-                    f"{key} = {f'{rm.provider}/{rm.model}'!r} but"
-                    f" [providers.{rm.provider}] is not configured."
-                    f" Known providers: {known}."
+        known = ", ".join(sorted(self.providers)) or "(none)"
+
+        def unknown(key: str, rm: harness_config.RoleModel) -> str:
+            return (
+                f"{key} = {f'{rm.provider}/{rm.model}'!r} but"
+                f" [providers.{rm.provider}] is not configured."
+                f" Known providers: {known}."
+            )
+
+        configured = self.models.configured().items() if self.providers else ()
+        validation.refuse_at_keys(
+            type(self).__name__,
+            [
+                (
+                    ("models", role, "model"),
+                    f"{rm.provider}/{rm.model}",
+                    unknown(f"models.{role}.model", rm),
                 )
+                for role, rm in configured
+                if rm.provider not in self.providers
+            ],
+        )
+        for index, entry in enumerate(self.review.reviewers):
+            rm = entry.resolve(None)
+            if self.providers and rm is not None and rm.provider not in self.providers:
+                # At the root: the reviewers array is one entry in the file, so dropping
+                # one route would drop every reviewer.
+                raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
                 if selector not in kinds.MODEL_ROLES:
                     self.model_route(selector)
         except validation.ConfigError as exc:
-            raise ValueError(f"harness.parallel.judges: {exc}") from exc
+            judges = ("harness", "parallel", "judges")
+            why = f"harness.parallel.judges: {exc}"
+            validation.refuse_at_keys(
+                type(self).__name__, [(judges, self.harness.parallel.judges, why)]
+            )
         return self
 
     @pydantic.model_validator(mode="after")
@@ -287,13 +308,15 @@ class Config(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: Both are set.
+            pydantic.ValidationError: Both are set, refused at `git.control`.
         """
         if self.git.control == "model" and self.sandbox.protect_git == "on":
-            raise ValueError(
+            why = (
                 'git.control = "model" needs the model to write .git;'
                 ' set sandbox.protect_git = "auto" or "off" (or keep control = "agent6").'
             )
+            control = (("git", "control"), self.git.control, why)
+            validation.refuse_at_keys(type(self).__name__, [control])
         return self
 
     @property
@@ -326,21 +349,25 @@ class Config(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: An MCP server's or the machine's `pass_env` names a provider key.
+            pydantic.ValidationError: An MCP server's or the machine's `pass_env` names a
+                provider key, refused at that `pass_env`.
         """
         keys = self.provider_key_env_names()
-        lists = [
-            (f"[mcp.servers.{name}].pass_env", srv.pass_env, "an MCP server")
+        lists: list[tuple[tuple[str, ...], tuple[str, ...], str]] = [
+            (("mcp", "servers", name, "pass_env"), srv.pass_env, "an MCP server")
             for name, srv in self.mcp.servers.items()
         ]
-        lists.append(("[machine].pass_env", self.machine.pass_env, "a machine's tool"))
-        for where, names, who in lists:
-            leaked = sorted(keys.intersection(names))
-            if leaked:
-                raise ValueError(
+        lists.append((("machine", "pass_env"), self.machine.pass_env, "a machine's tool"))
+        refusals: list[validation.Refusal] = []
+        for path, names, who in lists:
+            where = f"[{'.'.join(path[:-1])}].pass_env"
+            if leaked := sorted(keys.intersection(names)):
+                why = (
                     f"{where} names provider API key env var(s) {', '.join(leaked)};"
                     f" agent6 never passes a provider key to {who}."
                 )
+                refusals.append((path, names, why))
+        validation.refuse_at_keys(type(self).__name__, refusals)
         return self
 
     @pydantic.model_validator(mode="after")

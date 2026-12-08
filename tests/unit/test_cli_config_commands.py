@@ -1331,6 +1331,31 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("providers.c.api_key_env",),
             {"providers": {"c": {"backend": "chatgpt", "http_timeout_s": 30}}},
         ),
+        (
+            '[git]\ncontrol = "model"\nauto_merge = true\n\n[sandbox]\nprotect_git = "on"\n',
+            ("git.control",),
+            {"git": {"auto_merge": True}, "sandbox": {"protect_git": "on"}},
+        ),
+        (
+            '[providers.p]\nbackend = "openai"\napi_key_env = "P_KEY"\n\n'
+            + _MCP.replace("enabled", 'pass_env = ["P_KEY"]\nenabled'),
+            ("mcp.servers.s.pass_env",),
+            {
+                "providers": {"p": {"backend": "openai", "api_key_env": "P_KEY"}},
+                "mcp": {"servers": {"s": {"command": ["x"], "enabled": False}}},
+            },
+        ),
+        (
+            '[providers.p]\nbackend = "openai"\n\n[models.worker]\nmodel = "nope/m"\n'
+            'effort = "high"\n',
+            ("models.worker.model",),
+            {"providers": {"p": {"backend": "openai"}}, "models": {"worker": {"effort": "high"}}},
+        ),
+        (
+            '[harness.parallel]\njudges = ["nope/m"]\nmax_children = 4\n',
+            ("harness.parallel.judges",),
+            {"harness": {"parallel": {"max_children": 4}}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(
