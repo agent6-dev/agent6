@@ -17,7 +17,7 @@ from typing import Any
 
 from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail, proxy, tool_paths
 from agent6.tools import result_format, target_policy
 
 # `full`'s default HOME: the launcher creates it inside the run's private /tmp tmpfs.
@@ -25,15 +25,22 @@ JAIL_TMP_HOME = pathlib.Path("/tmp/agent6-home")  # noqa: S108 - resolved inside
 # Commands write the host's /tmp at every level but `full`, so a link there can be re-pointed.
 HOST_TMP = pathlib.Path("/tmp").resolve()  # noqa: S108
 
+# What a TLS client reads to verify a server.
+_CA_STORE = ("/etc/ssl", "/etc/pki", "/etc/ca-certificates")
 # What a resolver and a TLS client read: the resolver settings and the CA store.
-_HOST_NETWORK_FILES = (
-    "/etc/resolv.conf",
-    "/etc/hosts",
-    "/etc/nsswitch.conf",
-    "/etc/ssl",
-    "/etc/pki",
-    "/etc/ca-certificates",
-)
+_HOST_NETWORK_FILES = ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", *_CA_STORE)
+_PROXY_URL = f"http://127.0.0.1:{proxy.LISTEN_PORT}"
+# A `listed` command's way out. Loopback stays direct, for a dev server another command started.
+LISTED_ENV = {
+    "HTTPS_PROXY": _PROXY_URL,
+    "HTTP_PROXY": _PROXY_URL,
+    "https_proxy": _PROXY_URL,
+    "http_proxy": _PROXY_URL,
+    "NO_PROXY": "127.0.0.1,localhost,::1",
+    "no_proxy": "127.0.0.1,localhost,::1",
+    # Without it Node ignores the proxy variables and looks names up itself.
+    "NODE_USE_ENV_PROXY": "1",
+}
 
 
 def host_network_reads() -> tuple[pathlib.Path, ...]:
@@ -44,8 +51,18 @@ def host_network_reads() -> tuple[pathlib.Path, ...]:
         symlink (a resolver file often points into `/run`): `full` binds the name the resolver
         opens, and Landlock needs the real file.
     """
+    return _existing(_HOST_NETWORK_FILES)
+
+
+def ca_store_reads() -> tuple[pathlib.Path, ...]:
+    """Return the CA store a `listed` command verifies a server with, as `host_network_reads`."""
+    return _existing(_CA_STORE)
+
+
+def _existing(names: tuple[str, ...]) -> tuple[pathlib.Path, ...]:
+    """Return the names that exist on this host, each followed by its target when a symlink."""
     out: dict[pathlib.Path, None] = {}
-    for name in _HOST_NETWORK_FILES:
+    for name in names:
         path = pathlib.Path(name)
         if path.exists():
             out[path] = None
@@ -578,6 +595,7 @@ def jail_policy(
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     # The jail is offline, so `uv run` must use the venv the operator already synced.
     env.setdefault("UV_NO_SYNC", "1")
+    env.update(LISTED_ENV if network == "listed" else {})
     # A controlled PATH plus the operator's tool dirs as RO+exec mounts; else `uv run` dies 127.
     tool_path, tool_mounts = tool_paths.operator_tool_paths()
     env["PATH"] = tool_path
@@ -602,8 +620,9 @@ def jail_policy(
             *(path for path, _real in grants.read),
             *extra_ro_paths,
             *((git_dir,) if git_dir is not None else ()),
-            # The host network needs these to resolve names and verify TLS; no other network does.
+            # The host network needs these to resolve names and verify TLS; `listed` the CA store.
             *(host_network_reads() if network == "host" and isolation != "none" else ()),
+            *(ca_store_reads() if network == "listed" else ()),
         ),
         extra_rw_paths=(
             *(path for path, _real in grants.write),

@@ -143,7 +143,7 @@ def test_the_door_answers_its_own_network_and_nothing_else(tmp_path: pathlib.Pat
     assert inside == "HTTP/1.1 403 agent6: other.test is not in sandbox.hosts"
     assert (door.looked_up, door.dialled) == ([], [])
     assert door.refused == [
-        proxy.Refusal("other.test", "other.test is not in sandbox.hosts", unlisted=True)
+        proxy.Refusal("other.test", 443, "other.test is not in sandbox.hosts", unlisted=True)
     ]
     assert elsewhere.startswith("REFUSED"), elsewhere
     assert on_host.startswith("REFUSED"), on_host

@@ -154,9 +154,13 @@ def _header(
     net_line = {
         "session": "the run's own network, no route off this machine;"
         " reach it with agent6 exec or agent6 forward",
+        "listed": "the run's own network; its one way out is https to sandbox.hosts through"
+        " agent6's proxy; reach it with agent6 exec or agent6 forward",
         "host": "this machine's network, unconfined",
         "none": "no network at all",
     }.get(net, net)
+    if net == "session" and cfg.sandbox.hosts:
+        net_line += "; commands do not reach sandbox.hosts (sandbox.network = 'listed' lets them)"
     check_render.line(
         f"  network:   {common.sgr(net, '1')} ",
         f"(sandbox.network = {cfg.sandbox.network}): {net_line}",
@@ -281,6 +285,8 @@ def _probe(
             gives = (
                 "the host's network (sandbox.network)"
                 if net == "host"
+                else "their own network, whose one way out is agent6's proxy"
+                if net == "listed"
                 else "their own network, with no route off this machine"
             )
             reports.append(

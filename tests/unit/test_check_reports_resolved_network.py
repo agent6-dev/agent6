@@ -20,6 +20,8 @@ from agent6.tools import target_policy
         ("auto", "full", "session"),  # the default: the run's own network
         ("session", "full", "session"),
         ("host", "full", "host"),  # asked for the host's, and gets it
+        ("listed", "full", "listed"),
+        ("listed", "partial", "host"),  # preflight refuses this; the policy never lies
         ("auto", "partial", "host"),  # no namespaces to give: degraded
         ("session", "partial", "host"),  # preflight refuses this; the policy never lies
         ("auto", "none", "host"),

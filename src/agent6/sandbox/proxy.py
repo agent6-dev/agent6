@@ -62,11 +62,13 @@ class Refusal:
 
     Attributes:
         host: The CONNECT host, a plain DNS name.
+        port: The CONNECT port.
         reason: Why, as the client reads it.
         unlisted: The list refused it, so the operator could allow it.
     """
 
     host: str
+    port: int
     reason: str
     unlisted: bool = False
 
@@ -268,7 +270,7 @@ def _tunnel(conn: socket.socket, host: str, port: int, rest: bytes, policy: Poli
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
         name, hello = _tls_name(conn, rest)
         if name is None or name.lower().rstrip(".") != host:
-            policy.refused(Refusal(host, f"the TLS name {name!r} is not {host}"))
+            policy.refused(Refusal(host, port, f"the TLS name {name!r} is not {host}"))
             return
         upstream.sendall(hello)
         _pump(conn, upstream)
@@ -292,7 +294,7 @@ def serve(conn: socket.socket, policy: Policy) -> None:
     try:
         _tunnel(conn, host, port, rest, policy)
     except _RefusedError as exc:
-        policy.refused(Refusal(host, exc.reason, unlisted=exc.unlisted))
+        policy.refused(Refusal(host, port, exc.reason, unlisted=exc.unlisted))
         _refuse(conn, exc)
     except OSError:
         return

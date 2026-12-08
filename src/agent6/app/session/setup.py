@@ -35,7 +35,7 @@ from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, provider_types
 from agent6.sandbox import detect, jail
 from agent6.sessions import event_log, journal, manifest
-from agent6.tools import mcp_client, mcp_http, policy
+from agent6.tools import host_gate, mcp_client, mcp_http, policy, target_policy
 from agent6.vcs.git import policy as git_policy
 
 
@@ -486,6 +486,27 @@ def wants_session_network(cfg: config_model.Config, isolation: kinds.IsolationLe
     return any(srv.effective_network == "session" for srv in cfg.mcp.enabled_servers.values())
 
 
+def open_session_network(
+    cfg: config_model.Config, isolation: kinds.IsolationLevel, noted: host_gate.Noted
+) -> jail.SessionNetwork:
+    """Open the run's session network; under `listed`, with the listed-hosts proxy as its door.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+        noted: Where the door's refusals go.
+
+    Returns:
+        The network.
+
+    Raises:
+        JailUnavailableError: The network or its door could not be made.
+    """
+    if target_policy.resolve_network(cfg, isolation) != "listed":
+        return jail.SessionNetwork.open()
+    return jail.SessionNetwork.open(door=host_gate.door(cfg.sandbox, noted))
+
+
 def mcp_server_grants(
     cfg: config_model.Config, root: pathlib.Path, srv: sandbox_config.MCPServerEntry, name: str = ""
 ) -> policy.Grants:
@@ -534,6 +555,9 @@ def mcp_server_policy(
     # auto and none both mean a network of its own; preflight owns the warn-or-refuse difference.
     configured = srv.effective_network
     network: kinds.NetworkMode = "none" if configured == "auto" else configured
+    # A server on the run's network finds the door there, as a command does.
+    if network == "session" and target_policy.resolve_network(cfg, isolation) == "listed":
+        network = "listed"
     return policy.jail_policy(
         root,
         cfg,

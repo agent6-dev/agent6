@@ -526,6 +526,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 - `auto` *(default)*: the run's own network where the host can give one, the host's with a warning where it cannot.
 - `session`: the run's own, enforced; refuses where the host cannot give one.
   Its members reach each other and nothing off the box.
+- `listed`: the run's own, plus https to the hosts in `sandbox.hosts` through agent6's proxy ([The listed-hosts proxy](#the-listed-hosts-proxy)); refuses where the host cannot give a run its own network.
 - `host`: the machine's network, with the host's resolver settings and CA store readable ([Threat model](#threat-model)).
 
 A run's commands share one launcher, so there is no per-command `sandbox.network = "none"`.
@@ -540,10 +541,10 @@ The socket is close-on-exec in the holder and in the agent process, so no comman
 
 Under `full` `sandbox.isolation`, the only level with namespaces:
 
-| jailed command | `auto` *(def)* | `session` | `host` |
-|---|---|---|---|
-| `run_command` | the run's session network | same | host network |
-| a machine `tool` state | its own, alone | its own, alone | host network |
+| jailed command | `auto` *(def)* | `session` | `listed` | `host` |
+|---|---|---|---|---|
+| `run_command` | the run's session network | same | the run's session network and its proxy | host network |
+| a machine `tool` state | its own, alone | its own, alone | its own, alone | host network |
 
 The column is the value the command's config resolves to: your `sandbox.network`, narrowed by the machine's `[config]` or set by the state's own `config`.
 
@@ -561,10 +562,34 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - `auto`: a network of its own where the host can give one, degrading to the host's with a warning.
 - `mcp.servers.<name>.sandbox.network = "none"`: refuses instead of degrading.
 - `session`: joins the run's network, so a browser server reaches the dev server a background command started.
+  Under `sandbox.network = "listed"` it finds the proxy there, with the same variables a command gets.
 - `host`: the machine's network.
 - A server is spawned on stdio or dialled at an operator-set `url`, outbound either way.
 
-**Ingress.** The loop opens no accept-side socket.
+#### The listed-hosts proxy
+
+Under `sandbox.network = "listed"` the run's network has one way out: a proxy agent6 serves on a thread of the agent process, on the socket the holder made listening on `127.0.0.1:3128` inside that network.
+
+- It serves one request, `CONNECT <host>:443`, and refuses plain http, another port and a host that is not a plain DNS name, with the reason.
+- Four checks run in order before a byte reaches the far side (`sandbox/proxy.py`):
+    1. the host is on `sandbox.hosts`, matched as `fetch` matches it, before anything is looked up;
+    2. every address the name resolves to is public;
+    3. the connection goes to the first checked address, by number;
+    4. the TLS server name the client sends equals the `CONNECT` host, read through OpenSSL; then bytes are copied both ways, never decrypted.
+- A host not on `sandbox.hosts` is refused, whatever `sandbox.unlisted_hosts` says.
+- A client sends the request head within 8 KiB and 10 s, and the TLS hello within 64 KiB and 10 s; a dial gives up after 10 s; 64 connections are served at once.
+- A command finds `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` set to `http://127.0.0.1:3128`, `NO_PROXY` and `no_proxy` set to `127.0.0.1,localhost,::1`, `NODE_USE_ENV_PROXY=1`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) read-only.
+  No resolver file is bound.
+- The proxy's connections leave from the agent process, to public addresses of listed hosts on port 443 only.
+- A machine `tool` state, and an MCP server on `auto` or `none`, has a network of its own with no proxy.
+
+Limits:
+
+- A listed host gets whatever a command sends it, so a host that stores uploads (a code forge, a package index, a storage bucket) can carry data out; agent6 does not read inside TLS, so on a CDN that serves many sites from one address a command can ask for another site inside the encrypted session.
+- Only https on port 443 goes through; the run's network has no route and no DNS, so a tool that ignores the proxy variables, or speaks UDP, QUIC, ssh or plain http, fails and leaks nothing.
+- A name is looked up only after the list or the operator allows it, so a wildcard entry (`.example.com`, `*`) lets a command show any name under it to that domain's name servers.
+
+**Ingress.** The loop opens no accept-side socket on this machine's network; under `sandbox.network = "listed"` it accepts on the proxy's socket, which only the run's own network reaches.
 `agent6 web` opens one, and only when started.
 
 - It binds loopback (`127.0.0.1`) by default and speaks plain HTTP (for remote access run it behind `tailscale serve`; see [the web UI](web.md)).
@@ -744,7 +769,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
   `git status` and `git log` can read, but status cannot save refreshed stat data in the index, so later calls may repeat filesystem checks; commits cannot create their locks.
 - `protect_git = "on"` requires `full` `sandbox.isolation` to bind-remount `.git` as read-only; unless `git.control = "model"`, `auto` (the default) binds under `full` and keeps the edit tools' refusal at every level
     - a mount nested under `.git` stays visible and read-only
-    - a rewrite fails; `push` has no egress unless `sandbox.network = "host"`
+    - a rewrite fails; `push` has no egress unless `sandbox.network = "host"`, or `"listed"` with the forge on `sandbox.hosts`
     - a grant that contains the workspace does not lift it ([Sandbox](#2-sandbox))
 - Under `partial` `sandbox.isolation`, `protect_git = "auto"` degrades with a warning and `"on"` refuses to run
     - a jailed command there can plant a `filter.<n>.clean` plus a `.gitattributes`; agent6's own auto-commit (a temp-index `git add -A` on the host) blanks every driver the repo defines unless `git.run_repo_drivers` is set

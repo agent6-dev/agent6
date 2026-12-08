@@ -26,11 +26,12 @@ from typing import Any
 
 from agent6 import child_env, kinds, pack, paths
 from agent6.app import confine
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.sessions import lock
+from agent6.tools import host_gate, skill_folders, skill_tools
 from agent6.tools import policy as tools_policy
-from agent6.tools import skill_folders, skill_tools
 from agent6.ui.cli import common
 
 # The relay wakes this often to notice the command ended while a child of it holds the pty.
@@ -274,7 +275,9 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
             policy = stack.enter_context(exec_policy(cwd, cfg, isolation, argv))
             # The network a run opens for its commands, for this one command.
             session_net = (
-                jail.SessionNetwork.open() if policy.network in ("session", "listed") else None
+                session_setup.open_session_network(cfg, isolation, host_gate.Noted())
+                if policy.network in ("session", "listed")
+                else None
             )
         except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
             common.refuse(f"{exc}")

@@ -133,7 +133,11 @@ def effective_controls(
     row(
         "network",
         resolve_network(config, isolation),
-        "run-private network" if full and sb.network != "host" else "host network",
+        "host network"
+        if not full or sb.network == "host"
+        else "run-private network, https to listed hosts through the proxy"
+        if sb.network == "listed"
+        else "run-private network",
         "agent6" if full else "unsupported",
         f"{'listed' if sb.network == 'listed' else 'session'} networking requires full isolation"
         if not full and sb.network != "host"
@@ -158,7 +162,9 @@ def effective_controls(
     row(
         "hosts",
         sb.hosts,
-        "listed hosts bypass fetch approval"
+        "listed hosts bypass fetch approval; jailed commands reach them over https"
+        if fetch_offered and sb.network == "listed"
+        else "listed hosts bypass fetch approval"
         if fetch_offered
         else "fetch withheld on host networking",
     )

@@ -63,7 +63,8 @@ class SandboxConfig(pydantic.BaseModel):
         default="auto",
         description=(
             "Jailed-command network; session and listed networking refuse unenforceable "
-            "isolation; "
+            "isolation; under listed, agent6's proxy is a command's one way out: https on port "
+            "443 to `sandbox.hosts`, every other host refused; "
             "commands share one launcher and can reach each other, with no per-command "
             "network isolation; machine-state overrides in its `config` table cannot widen "
             "this setting."
@@ -91,7 +92,9 @@ class SandboxConfig(pydantic.BaseModel):
     hosts: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "hosts readable by `fetch` without approval; other hosts: `sandbox.unlisted_hosts`; "
+            "hosts readable by `fetch` without approval, and reachable by jailed commands "
+            'under `sandbox.network = "listed"`; other hosts: `sandbox.unlisted_hosts` for '
+            "`fetch`; "
             '`sandbox.hosts = ["*"]`: any host; leading dot: subdomains allowed '
             "(`.readthedocs.io`); entries: host names of letters, digits, hyphens and dots, "
             "case and a trailing dot ignored, "

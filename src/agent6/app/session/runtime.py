@@ -42,6 +42,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import (
     command_tools,
     dispatch,
+    host_gate,
     mcp_client,
     operator_prompts,
     skill_folders,
@@ -397,7 +398,7 @@ def prepare_local_execution(
             extra_ro_paths=reach.grants,
         )
         if policy.network in ("session", "listed") and session_net is None:
-            session_net = jail.SessionNetwork.open()
+            session_net = session_setup.open_session_network(cfg, isolation, host_gate.Noted())
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
         record_git_exposure(root, controls)

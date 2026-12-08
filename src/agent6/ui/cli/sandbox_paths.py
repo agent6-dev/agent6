@@ -313,6 +313,8 @@ def command_rows(
     rows += _skill_rows(cfg, ws.root, grants, selected)
     if net == "host":
         rows += [Row("ro", p, tag="net") for p in tools_policy.host_network_reads()]
+    if net == "listed":
+        rows += [Row("ro", p, tag="net") for p in tools_policy.ca_store_reads()]
     if git_grant is not None:
         rows.append(Row("ro", git_grant))
     # The launcher binds read grants before write grants, then the workspace and its protections.

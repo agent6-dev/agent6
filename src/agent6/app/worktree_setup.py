@@ -329,8 +329,14 @@ def _no_route_line(cfg: config_model.Config, isolation: kinds.IsolationLevel) ->
     Returns:
         The line, "" when commands share the host's network.
     """
-    if target_policy.resolve_network(cfg, isolation) == "host":
+    network = target_policy.resolve_network(cfg, isolation)
+    if network == "host":
         return ""
+    if network == "listed":
+        return (
+            "\n  the command reached other machines only over https, and only sandbox.hosts"
+            " (sandbox.network = 'listed'). See docs/security.md."
+        )
     return (
         "\n  the command ran with no route off this machine (sandbox.network), so it has to"
         " work offline. See docs/security.md."

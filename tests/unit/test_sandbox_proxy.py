@@ -221,7 +221,7 @@ def test_an_unlisted_host_is_refused_and_never_looked_up_or_dialled(served: _Pro
     assert answer.endswith(b"\r\n\r\nagent6: unlisted.test is not in sandbox.hosts\n")
     assert (served.looked_up, served.dialled) == ([], [])
     assert served.refusals == [
-        proxy.Refusal("unlisted.test", "unlisted.test is not in sandbox.hosts", unlisted=True)
+        proxy.Refusal("unlisted.test", 443, "unlisted.test is not in sandbox.hosts", unlisted=True)
     ]
 
 
@@ -275,7 +275,7 @@ def test_a_listed_name_with_an_address_that_is_not_public_is_never_dialled(
     reason = f"{host} resolves to {address}, which is not a public address"
     assert _head(client).startswith(f"HTTP/1.1 403 agent6: {reason}\r\n".encode())
     assert served.dialled == []
-    assert served.refusals == [proxy.Refusal(host, reason)]
+    assert served.refusals == [proxy.Refusal(host, 443, reason)]
 
 
 def test_a_name_that_does_not_resolve_is_refused(served: _Proxy) -> None:

@@ -45,7 +45,14 @@ from agent6.sandbox import jail
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.tools import command_tools, dispatch, operator_prompts, schema, target_policy
+from agent6.tools import (
+    command_tools,
+    dispatch,
+    host_gate,
+    operator_prompts,
+    schema,
+    target_policy,
+)
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
@@ -288,6 +295,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     session: session_runtime.SessionProviders | None = None
     access: command_tools.JailAccess | None = None
     session_net: jail.SessionNetwork | None = None
+    noted = host_gate.Noted()
     mirror: run_chain.MirrorTarget | None = None
     hidden = git_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
     try:
@@ -310,7 +318,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         )
         budget = session.budget
         if session_setup.wants_session_network(cfg, inputs.isolation):
-            session_net = jail.SessionNetwork.open()
+            session_net = session_setup.open_session_network(cfg, inputs.isolation, noted)
             process.write_session_netns_pid(layout.session_dir, session_net.holder_pid)
         if cfg.sandbox.isolation == "container":
             mounted = session_runtime.mounted_root(cfg, cwd, inputs.worktree_git_dir)

@@ -15,7 +15,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, tool_paths
-from agent6.tools import mcp_client, verify_infer
+from agent6.tools import host_gate, mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common
 from agent6.vcs.git import policy as git_policy
 
@@ -176,7 +176,11 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         # A server set to `session` joins the run's network, so one is opened for it.
         try:
             session_net = (
-                stack.enter_context(contextlib.closing(jail.SessionNetwork.open()))
+                stack.enter_context(
+                    contextlib.closing(
+                        session_setup.open_session_network(cfg, isolation, host_gate.Noted())
+                    )
+                )
                 if isolation == "full"
                 and any(srv.effective_network == "session" for srv in probed.values())
                 else None
