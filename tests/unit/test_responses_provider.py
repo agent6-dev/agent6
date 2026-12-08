@@ -591,3 +591,19 @@ def test_a_title_past_the_head_of_a_page_is_not_searched_for() -> None:
     ):
         _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
     assert str(exc.value).endswith("(status 200): OK (HTML page not shown)")
+
+
+def test_raw_reasoning_counts_once_toward_the_context_estimate() -> None:
+    """Raw reasoning counted twice, in `thinking` and in the stored replay item."""
+    from agent6.harness import loop_conversation
+    from agent6.harness.compaction import window
+
+    raw = "r" * 10_000
+    item = {"type": "reasoning", "id": "rs_1", "summary": [], "content": [{"text": raw}]}
+    parsed = responses_codec.parse_output_items(
+        [item], usage={}, stop_reason="end_turn", label="Responses", route="r"
+    )
+    message = loop_conversation.AssistantMessage(
+        raw_content=tuple(parsed.raw["content"]), tool_uses=()
+    )
+    assert len(raw) <= window.message_chars(message) < len(raw) + 200

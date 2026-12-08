@@ -133,21 +133,16 @@ def test_a_replayed_reasoning_item_matches_the_schema() -> None:
         "content": [{"type": "reasoning_text", "text": "The user wants a.txt."}],
         "encrypted_content": None,
     }
+    parsed = responses_codec.parse_output_items(
+        [reasoning], usage={}, stop_reason="end_turn", label="Responses", route=route
+    )
     body = _sent_body(
         [
             {"role": "user", "content": "Read a.txt."},
             {
                 "role": "assistant",
                 "content": [
-                    {
-                        "type": "thinking",
-                        "thinking": "The user wants a.txt.",
-                        responses_codec.REPLAY_KEY: {
-                            "wire": "responses",
-                            "route": route,
-                            "item": reasoning,
-                        },
-                    },
+                    *parsed.raw["content"],
                     {"type": "tool_use", "id": "c1", "name": "read_file", "input": {"path": "a"}},
                 ],
             },

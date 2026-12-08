@@ -116,19 +116,22 @@ def responses_input(messages: list[dict[str, Any]], *, route: str) -> list[dict[
     return items
 
 
-def replay_item(block: dict[str, Any], route: str) -> dict[str, Any] | None:
-    """Return the reasoning item a thinking block replays on this route, else None.
+def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
+    """Return a reasoning output item in the form a later request sends it back.
 
-    The item goes back without its raw `content`: Open Responses takes a reasoning input
-    item's `content` only as null or absent.
+    The raw `content` goes: Open Responses takes a reasoning input item's `content` only
+    as null or absent, and the thinking block holds that text.
     """
+    return {key: value for key, value in item.items() if key != "content"}
+
+
+def replay_item(block: dict[str, Any], route: str) -> dict[str, Any] | None:
+    """Return the reasoning item a thinking block replays on this route, else None."""
     replay = block.get(REPLAY_KEY)
     if not isinstance(replay, dict) or replay.get("route") != route:
         return None
     item = replay.get("item")
-    if not isinstance(item, dict) or item.get("type") != "reasoning":
-        return None
-    return {key: value for key, value in item.items() if key != "content"}
+    return item if isinstance(item, dict) and item.get("type") == "reasoning" else None
 
 
 def _content_items(
@@ -403,7 +406,11 @@ def parse_output_items(
                     "type": "thinking",
                     "thinking": _parts_text(item.get("summary"))
                     or _parts_text(item.get("content")),
-                    REPLAY_KEY: {"wire": "responses", "route": route, "item": item},
+                    REPLAY_KEY: {
+                        "wire": "responses",
+                        "route": route,
+                        "item": reasoning_input(item),
+                    },
                 }
             )
         elif itype == "function_call":
