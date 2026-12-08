@@ -348,7 +348,8 @@ def test_only_requests_pending_during_a_line_drop_name_it_on_timeout() -> None:
                 continue
             print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
         """)
-    srv = tools_mcp_client._MCPServer("s", (sys.executable, "-c", script), 5, 1)
+    # Under three test workers on a busy host, the drop came after a 1 s timeout.
+    srv = tools_mcp_client._MCPServer("s", (sys.executable, "-c", script), 5, 3)
     srv.start()
     try:
 
@@ -363,7 +364,7 @@ def test_only_requests_pending_during_a_line_drop_name_it_on_timeout() -> None:
                 assert call.result().endswith(
                     "; the server sent a line over 8 MiB, which agent6 dropped"
                 )
-        assert timeout().endswith("timed out after 1.0s on tools/call")
+        assert timeout().endswith("timed out after 3.0s on tools/call")
     finally:
         srv.close()
 
