@@ -152,7 +152,7 @@ class TrackerUsage:
         cache_write_tokens: Cache-write tokens; None when the row lacked it.
         usd_observed_credits: The account balance declines inside the USD cap reading.
         usd: The USD cap reading.
-        usd_partial: Some model had no price, so `usd` is a lower bound.
+        usd_partial: Some call had no price, so `usd` is a lower bound.
         unmetered_tokens: Input and output tokens of calls the meter could not price.
         usd_running_children: Running children's USD outside the credit series. It counts
             against the cap and moves into `usd` at settlement.
@@ -189,7 +189,7 @@ class SessionUsage:
     Attributes:
         usd: The USD cap readings banked across executions.
         usd_observed_credits: The account balance declines inside those readings.
-        usd_partial: Some execution's model had no price, so `usd` is a lower bound.
+        usd_partial: Some execution's call had no price, so `usd` is a lower bound.
         plan_observed_points: The plan movement observed across every execution, in points.
         unmetered_tokens: Fallback tokens across every execution, including settled descendants.
         settled_children: Child sessions whose spend is durably included in the journal.

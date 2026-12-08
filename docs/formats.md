@@ -3792,7 +3792,7 @@ Source: `viewmodel.session.records.SessionUsage`.
 
 - `usd_observed_credits` (`float`): The account balance declines inside those readings.
 - `usd` (`float`): The USD cap readings banked across executions.
-- `usd_partial` (`bool`): Some execution's model had no price, so `usd` is a lower bound.
+- `usd_partial` (`bool`): Some execution's call had no price, so `usd` is a lower bound.
 - `plan_observed_points` (`float`): The plan movement observed across every execution, in points.
 - `unmetered_tokens` (`int`): Fallback tokens across every execution, including settled descendants.
 - `settled_children` (`tuple[str, ...]`): Child sessions whose spend is durably included in the journal.
@@ -3809,7 +3809,7 @@ Source: `viewmodel.session.records.TrackerUsage`.
 - `cache_write_tokens` (`int | None`): Cache-write tokens; None when the row lacked it.
 - `usd_observed_credits` (`float`): The account balance declines inside the USD cap reading.
 - `usd` (`float`): The USD cap reading.
-- `usd_partial` (`bool`): Some model had no price, so `usd` is a lower bound.
+- `usd_partial` (`bool`): Some call had no price, so `usd` is a lower bound.
 - `unmetered_tokens` (`int`): Input and output tokens of calls the meter could not price.
 - `usd_running_children` (`float`): Running children's USD outside the credit series. It counts against the cap and moves into `usd` at settlement.
 - `tokens_running_children` (`int`): Their unpriced tokens so far, outside `unmetered_tokens`.
