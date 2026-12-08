@@ -51,7 +51,9 @@ class Element {
     this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null;
   }
   setAttribute(k, v) { this[k] = v; }
+  getAttribute(k) { return Object.hasOwn(this, k) ? this[k] : null; }
   hasAttribute(k) { return Object.hasOwn(this, k); }
+  contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
   removeAttribute(k) { delete this[k]; }
   addEventListener(name, fn) { this['on' + name] = fn; }
   removeEventListener(name) { this['on' + name] = null; }
@@ -100,7 +102,8 @@ const view = el('main');
 const setCrumb = () => {};
 const crumb = el('h1');
 const esc = x => x;
-const actionable = (node, fn) => node.onclick = fn;
+// The page's actionable hands its callback the click, here one without Shift.
+const actionable = (node, fn) => node.onclick = (e = {}) => fn(e);
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 let postJSON = async () => ({key:'key', url:'/preview/key/README.md',
   rev:'old', kind:'markdown', images:[]});
