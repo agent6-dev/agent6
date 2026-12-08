@@ -181,6 +181,18 @@ def test_a_session_with_no_conversation_says_so(tmp_path: pathlib.Path) -> None:
     assert "no readable journal" in sessions.conversation(layout, max_chars=100)
 
 
+def test_a_long_task_in_the_roster_marks_its_cut(tmp_path: pathlib.Path) -> None:
+    """The roster line cuts a task at 120 characters and marks the cut."""
+    from agent6.config import model as config_model
+    from agent6.tools import dispatch
+
+    task = "word " * 40
+    _session(tmp_path, "asks", "quiet-fox-AAAAAA", "ask", task, ["use ffmpeg"])
+    d = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), state_dir=tmp_path)
+    (line,) = d.dispatch("read_session", {}).to_wire()["sessions"]
+    assert line.endswith(": " + " ".join(task.split())[:119] + "…")
+
+
 @pytest.mark.parametrize("escape", ["../../etc", "..", "/etc/passwd", "a/../../b"])
 def test_no_path_from_the_model_reaches_the_filesystem(tmp_path: pathlib.Path, escape: str) -> None:
     """The model names a session by id, never a path.

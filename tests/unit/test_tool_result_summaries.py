@@ -293,9 +293,14 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
     (
         "add_task_title_clipped",
         results_mod.AddTaskResult(id="01A", parent_id=None, title=_LONG_TITLE, status="pending"),
-        f"pending: {_LONG_TITLE[:60]}",
+        f"pending: {_LONG_TITLE[:59]}…",
     ),
     ("update_task", results_mod.UpdateTaskResult(id="01A", status="done", title="t"), "done: t"),
+    (
+        "update_task_title_clipped",
+        results_mod.UpdateTaskResult(id="01A", status="done", title=_LONG_TITLE),
+        f"done: {_LONG_TITLE[:59]}…",
+    ),
     ("list_tasks", results_mod.ListTasksResult(tasks=(_TASK, _TASK), count=2), "2 tasks"),
     # operator knowledge
     (

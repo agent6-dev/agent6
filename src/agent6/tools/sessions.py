@@ -73,7 +73,7 @@ class SessionBrief:
     Attributes:
         id: The session id.
         mode: The session's mode.
-        task: The first 120 characters of the task.
+        task: The task on one line, cut at 120 characters with `…` marking the cut.
         started: The start timestamp.
         bucket: The bucket the session lives in; re-resolving it per brief makes a query O(N^2).
     """
@@ -170,7 +170,7 @@ def session_briefs(state_dir: pathlib.Path) -> list[SessionBrief]:
                 SessionBrief(
                     id=layout.session_id,
                     mode=m.mode or "?",
-                    task=" ".join(m.user_task.split())[:120],
+                    task=terminal.line_preview(" ".join(m.user_task.split()), limit=120),
                     started=m.start_ts,
                     bucket=layout.subdir,
                 ),

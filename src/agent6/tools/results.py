@@ -16,7 +16,7 @@ import dataclasses
 import shlex
 from typing import TYPE_CHECKING, Any, override
 
-from agent6 import evidence, kinds
+from agent6 import evidence, kinds, terminal
 from agent6.tools import operator_prompts
 
 if TYPE_CHECKING:
@@ -676,7 +676,7 @@ class AddTaskResult(ToolResult):
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return f"{self.status}: {self.title[:60]}"
+        return f"{self.status}: {terminal.line_preview(self.title, limit=60)}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -712,7 +712,7 @@ class UpdateTaskResult(ToolResult):
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return f"{self.status}: {self.title[:60]}"
+        return f"{self.status}: {terminal.line_preview(self.title, limit=60)}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
