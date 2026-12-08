@@ -67,6 +67,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 - A Rust toolchain to build from source (the PyPI wheels bundle `agent6-jail`)
 
 - On other architectures and on macOS, `sandbox.isolation = "auto"` resolves to `none`: commands run as ordinary subprocesses behind a startup warning, and an explicit `full` or `partial` refuses.
+- On macOS, `sandbox.isolation = "container"` runs commands in a Linux dev container ([static launcher](#static-launcher-for-commands-inside-a-dev-container)).
 - On Windows, use WSL.
 - Unprivileged user namespaces are on by default on Debian
 - On Ubuntu, AppArmor blocks them (`kernel.apparmor_restrict_unprivileged_userns = 1`): set it to 0, or `agent6 system apparmor install` (`agent6 system apparmor remove` removes the profile, not the sysctl setting)
@@ -87,8 +88,10 @@ uv run agent6 --help
 
 ## Static launcher for commands inside a dev container
 
-Container transfer requires a static Linux launcher matching the host and target architecture, x86-64 or aarch64.
-Published Linux wheels bundle their architecture's static-musl binary.
+Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.
+Preparation asks the container for `uname -m`, then takes `AGENT6_JAIL_BIN`, else the bundled `agent6-jail-<arch>`, else the bundled host launcher `agent6-jail`.
+Published Linux wheels bundle their architecture's static-musl binary as `agent6-jail`.
+The macOS wheel bundles both, as `agent6-jail-x86_64` and `agent6-jail-aarch64`.
 A native editable build may be dynamically linked and is valid for local execution, but container preparation refuses it.
 To build the transferable binary from source on Linux:
 

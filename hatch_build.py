@@ -7,7 +7,7 @@ Runs whenever hatchling builds a wheel — including the editable wheel that
 `uv sync` produces — so a contributor only needs `uv sync` to get a working
 dev environment, with no separate `cargo build` step. The compiled binary
 is copied into the package tree (`src/agent6/sandbox/_bin/`) so the wheel
-contains it, and `_locate_jail_binary` finds it relative to the installed
+contains it, and `jail.locate_jail_binary` finds it relative to the installed
 package at runtime.
 
 Because the embedded binary is platform-specific, a wheel built by this
@@ -24,7 +24,11 @@ Rust (libc/nix/landlock/seccompiler — no C deps), so it links into a fully
 STATIC musl binary with no glibc dependency at all, which runs on every
 Linux. CI sets this; local `uv sync` leaves it unset and builds host-native
 (fine for a dev's own machine). The binary is Linux-only (Landlock + seccomp
-+ namespaces are Linux kernel features), so no macOS/Windows wheels.
++ namespaces are Linux kernel features). The macOS wheel holds no Mac code:
+CI builds it on Linux with both static launchers as `agent6-jail-x86_64` and
+`agent6-jail-aarch64`, which `container` isolation sends into a Linux
+container. Without `_bin/agent6-jail` the hook leaves that wheel pure, and CI
+retags it for macOS.
 
 The hook is deliberately tolerant:
 
@@ -49,7 +53,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 _BIN_NAME = "agent6-jail"
 # Destination inside the package tree. Must match the lookup in
-# src/agent6/sandbox/jail.py::_locate_jail_binary.
+# src/agent6/sandbox/jail.py::locate_jail_binary.
 _BUNDLE_REL = Path("src") / "agent6" / "sandbox" / "_bin" / _BIN_NAME
 
 

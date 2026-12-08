@@ -1051,7 +1051,7 @@ A stop reaches a foreground command within a few polls; a backgrounded command a
 Output past the retained cap comes back cut with the session alive.
 A container replaced under a lease is attached, never owned.
 
-**Installation trusts the selected binary and target utilities.** The selected `AGENT6_JAIL_BIN`, bundled launcher or PATH launcher must be a native x86-64 or aarch64 static Linux ELF without an interpreter or shared-library dependencies.
+**Installation trusts the selected binary and target utilities.** The selected `AGENT6_JAIL_BIN` or bundled launcher must be a static Linux ELF for the container's `uname -m`, x86-64 or aarch64, without an interpreter or shared-library dependencies.
 No runtime download, build, cross-architecture fallback or host execution fallback occurs.
 The fixed `/bin/sh` bootstrap requires `uname`, `mktemp`, `head -c` and `chmod`; absent utilities refuse by name.
 Only the byte count and architecture are bootstrap arguments, never model argv or interpolated operator paths.
@@ -1071,9 +1071,10 @@ The host creates and opens the probe under a host-owned staging directory with 0
 Inherited setgid is allowed because it grants no group access.
 The host never changes the staging directory's permissions or deletes its existing entries, even if that directory was substituted before opening.
 Retained no-follow descriptors anchor nonce reads, writes and cleanup; symlinks and non-regular nonce files refuse.
-The host checks the target nonce with `O_PATH | O_NOFOLLOW` before any I/O open, so substituted devices cannot run open handlers on the host.
+On Linux, the host checks the target nonce with `O_PATH | O_NOFOLLOW` before any I/O open, so substituted devices cannot run open handlers on the host.
 It then reopens the verified regular inode through `/proc/self/fd`, not the mutable pathname.
-Directory traversal needs search permission, not read permission on ancestors.
+On macOS, which has no `O_PATH`, the host checks the nonce's path, then opens it nonblocking and requires the same regular file: a device node that the container swaps in between the two can be opened once.
+The host resolves the workspace path once, then walks it without following symlinks; the walk needs search permission on ancestors with `O_PATH`, and read permission too without it.
 Probe files contain no secrets and are readable across differing UIDs.
 Read-only or mismatched mappings refuse before commands; successful proof is not protection against later remounts or tampering.
 The target's inherited HOME and PATH remain target values, and TMPDIR is short and target-local.
