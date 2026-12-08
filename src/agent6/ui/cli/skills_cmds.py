@@ -24,7 +24,7 @@ import tomllib
 
 import httpx2
 
-from agent6 import errors, paths, portable
+from agent6 import errors, name_rule, paths, portable
 from agent6.config import io, layer, validation, write
 from agent6.context import skills as agent6_skills
 from agent6.context.skills import Skill, resolve_states  # re-export
@@ -162,7 +162,7 @@ def _skill_name_from_text(text: str, source: str) -> str:
             f"{source}: SKILL.md lacks required frontmatter name/description"
         )
     # The name becomes a path component and, under --force, an rmtree target: discovery's gate.
-    if not agent6_skills.is_valid_skill_name(name):
+    if not name_rule.is_valid(name):
         raise errors.OperatorError(
             f"{source}: invalid skill name {name!r} ({agent6_skills.SKILL_NAME_RULE})"
         )
@@ -585,7 +585,7 @@ def _cmd_skills_update(name: str) -> int:
     Raises:
         OperatorError: The name is unsafe or not installed, or a refetch refused.
     """
-    if name and not agent6_skills.is_valid_skill_name(name):
+    if name and not name_rule.is_valid(name):
         raise errors.OperatorError(f"invalid skill name {name!r} ({agent6_skills.SKILL_NAME_RULE})")
     base = _installed_dir()
     if name and not (base / name).is_dir():
@@ -825,7 +825,7 @@ def _cmd_skills_remove(name: str, config_paths: tuple[pathlib.Path, ...] = ()) -
     Raises:
         OperatorError: The name is unsafe, managed elsewhere, or not installed.
     """
-    if not agent6_skills.is_valid_skill_name(name):
+    if not name_rule.is_valid(name):
         raise errors.OperatorError(f"invalid skill name {name!r} ({agent6_skills.SKILL_NAME_RULE})")
     target = _installed_dir() / name
     if not target.is_dir():

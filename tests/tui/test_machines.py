@@ -49,7 +49,7 @@ reason = "routed"
 """
 
 WAITER = """
-machine = "waiter_demo"
+machine = "waiter-demo"
 version = 1
 initial = "poll"
 
@@ -93,7 +93,7 @@ def test_machine_files_cwd_and_subdir(tmp_path: pathlib.Path) -> None:
 
 def test_machine_detail_text_parses_a_valid_machine(tmp_path: pathlib.Path) -> None:
     text = machmod.machine_detail_text(_write(tmp_path / "m.asm.toml"))
-    assert "machine: waiter_demo" in text
+    assert "machine: waiter-demo" in text
     assert "initial: poll" in text
     # Named for what it ran: this view checks semantics, not the script bundle.
     assert "semantics: OK" in text
@@ -566,17 +566,17 @@ def test_stopped_machine_offers_resume_and_confirms_restart(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _write(tmp_path / "renamed.asm.toml")
-    instance = tmp_path / ".agent6" / "machines" / "waiter_demo"
+    instance = tmp_path / ".agent6" / "machines" / "waiter-demo"
     instance.mkdir(parents=True)
     _write(instance / "machine.asm.toml")
     (instance / "journal.jsonl").write_text(
-        '{"type":"machine.begin","machine":"waiter_demo","version":1,"ts":"t"}\n'
+        '{"type":"machine.begin","machine":"waiter-demo","version":1,"ts":"t"}\n'
     )
     captured: list[list[str]] = []
 
     def record(argv: list[str], *_a: object, **_k: object) -> str:
         captured.append(argv)
-        return "REFUSING: cannot restart. Keep it (`git merge agent6/machine-waiter_demo`)."
+        return "REFUSING: cannot restart. Keep it (`git merge agent6/machine-waiter-demo`)."
 
     monkeypatch.setattr(spawn, "spawn_and_confirm", record)
 
@@ -625,20 +625,20 @@ def test_the_list_shows_a_machine_started_while_another_screen_was_open(
             screen = app.screen
             assert isinstance(screen, machmod.MachinesScreen)
             table = screen.query_one("#machines", widgets.DataTable)
-            table.move_cursor(row=[row.name for row in screen._machines].index("waiter_demo"))
+            table.move_cursor(row=[row.name for row in screen._machines].index("waiter-demo"))
             await pilot.pause()
             assert screen.check_action("run", ()) is True
-            instance = tmp_path / ".agent6" / "machines" / "waiter_demo"
+            instance = tmp_path / ".agent6" / "machines" / "waiter-demo"
             instance.mkdir(parents=True)
             _write(instance / "machine.asm.toml")
             (instance / "journal.jsonl").write_text(
-                '{"type":"machine.begin","machine":"waiter_demo","version":1,"ts":"t"}\n'
+                '{"type":"machine.begin","machine":"waiter-demo","version":1,"ts":"t"}\n'
             )
             await pilot.press("v", "escape")
             await pilot.pause()
             assert app.screen is screen
             selected = screen._selected_row()
-            assert selected is not None and selected.name == "waiter_demo"
+            assert selected is not None and selected.name == "waiter-demo"
             assert [a for a in ("run", "resume", "restart") if screen.check_action(a, ())] == [
                 "resume",
                 "restart",
@@ -1159,7 +1159,7 @@ def test_watch_screen_stop_on_a_parked_machine_says_why(
     monkeypatch.chdir(tmp_path)  # pyrefly: ignore[missing-attribute]
     f = _write(tmp_path / "waiter.asm.toml")
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0  # parks, worker gone
-    instance = paths.state_dir(tmp_path) / "machines" / "waiter_demo"
+    instance = paths.state_dir(tmp_path) / "machines" / "waiter-demo"
     spec = semantics.load_machine(f)
 
     class _WatchHost(textual_app.App[None]):

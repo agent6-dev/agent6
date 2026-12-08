@@ -161,7 +161,7 @@ A machine is a single TOML file, suffix `.asm.toml` ("agent6 state machine").
 ### Top-level shape
 
 ```toml
-machine = "item-classifier"                # stable id; names the instance dir
+machine = "item-classifier"                # stable id, 1 to 64 of a-z, 0-9 and single hyphens; names the instance dir
 version = 1                                # schema version
 initial = "poll"                           # name of the entry state
 

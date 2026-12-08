@@ -17,7 +17,7 @@ plain TOML. Author one complete machine per task.
 
 ## File skeleton
 
-    machine = "kebab-or-snake-name"   # ^[a-z][a-z0-9_-]*$
+    machine = "kebab-case-name"       # 1-64 of a-z, 0-9, single hyphens
     version = 1                       # always 1
     initial = "<state name>"          # the entry state
 

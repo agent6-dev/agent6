@@ -17,28 +17,11 @@ import re
 import stat
 from collections.abc import Mapping, Sequence
 
-# The agentskills.io name rule, as discovery's warning and the skills verbs' refusals print it.
-SKILL_NAME_RULE = (
-    "a skill name must be 1 to 64 characters of lowercase ASCII letters, digits and hyphens, "
-    "with no leading, trailing or doubled hyphen, and equal its skill directory name"
-)
-_NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+from agent6 import name_rule
+
+# The name rule, as discovery's warning and the skills verbs' refusals print it.
+SKILL_NAME_RULE = f"a skill name must be {name_rule.RULE}, and equal its skill directory name"
 _KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
-
-
-def is_valid_skill_name(name: str) -> bool:
-    """Return whether the name meets the skill name syntax and length rule.
-
-    Discovery and install both gate on this: an unvalidated name from untrusted frontmatter
-    could escape the skills dir. Discovery also checks that the name equals its directory name.
-
-    Args:
-        name: A SKILL.md frontmatter name, or a `skills remove` or `skills update` argument.
-
-    Returns:
-        True when the name is valid.
-    """
-    return 1 <= len(name) <= 64 and _NAME_RE.fullmatch(name) is not None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -153,7 +136,7 @@ def _load_skill(
     description = fields.get("description", "")
     if not name or not description:
         return None, [f"{path}: missing required frontmatter name/description", *warnings]
-    if not is_valid_skill_name(name) or name != skill_dir.name:
+    if not name_rule.is_valid(name) or name != skill_dir.name:
         return None, [f"{path}: invalid skill name {name!r}: {SKILL_NAME_RULE}"]
     prefixed = [f"{path}: {w}" for w in warnings]
     return Skill(name=name, description=description, dir=skill_dir, text=text), prefixed

@@ -19,7 +19,7 @@ from agent6.sessions import process
 from agent6.ui.cli import entry, ps_cmd
 
 WAITER = """
-machine = "waiter_demo"
+machine = "waiter-demo"
 version = 1
 initial = "poll"
 
@@ -62,12 +62,12 @@ def test_ps_reads_a_live_machine_through_the_shared_status_word(
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
     assert not (paths.state_dir(tmp_path) / "sessions").exists()
-    instance = paths.state_dir(tmp_path) / "machines" / "waiter_demo"
+    instance = paths.state_dir(tmp_path) / "machines" / "waiter-demo"
     # this process: alive by the pid rule
     process.write_worker_pid(instance, os.getpid())
     assert ps_cmd.cmd_ps() == 0
     out = capsys.readouterr().out
-    row = next(line for line in out.splitlines() if "waiter_demo" in line)
+    row = next(line for line in out.splitlines() if "waiter-demo" in line)
     assert "machine" in row and "waiting" in row and str(os.getpid()) in row, row
     assert "running" not in row
     assert "agent6 machine status <id>" in out

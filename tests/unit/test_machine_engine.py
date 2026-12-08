@@ -98,7 +98,7 @@ reason = "signalled"
 
 # A mutable wait interval can become invalid at runtime; the engine fails cleanly.
 WAITER_DYNAMIC_ZERO = """
-machine = "waiter_dynamic_zero"
+machine = "waiter-dynamic-zero"
 version = 1
 initial = "poll"
 
@@ -127,7 +127,7 @@ reason = "signalled"
 
 # A waiting machine with a non-zero poll interval (for --exit-on-wait).
 WAITER_DELAYED = """
-machine = "waiter_delayed"
+machine = "waiter-delayed"
 version = 1
 initial = "poll"
 
@@ -199,7 +199,7 @@ def _one_state(
 
 # A terminal's `notify` template that references an absent optional field raises at render.
 NOTIFY_FAIL = """
-machine = "notify_fail"
+machine = "notify-fail"
 version = 1
 initial = "route"
 
@@ -1885,7 +1885,7 @@ def test_live_world_sleep_wakes_on_a_stop_request(tmp_path: pathlib.Path) -> Non
 
 # Two waits in a row: the second must not inherit the first's wake instant.
 WAITER_CHAIN = """
-machine = "waiter_chain"
+machine = "waiter-chain"
 version = 1
 initial = "first"
 
@@ -1938,7 +1938,7 @@ def test_a_wait_never_inherits_the_previous_waits_record(tmp_path: pathlib.Path)
 
 
 LOOP_WAIT = """
-machine = "loop_wait"
+machine = "loop-wait"
 version = 1
 initial = "poll"
 

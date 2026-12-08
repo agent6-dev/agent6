@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal, cast
 
 import pydantic
 
+from agent6 import name_rule
 from agent6.config import validation
 
 __all__ = [
@@ -43,6 +44,7 @@ _StrTuple = Annotated[tuple[str, ...], pydantic.Field(strict=False)]
 _NonEmptyStrTuple = Annotated[tuple[str, ...], pydantic.Field(strict=False, min_length=1)]
 
 IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+MACHINE_NAME_RULE = f"a machine name must be {name_rule.RULE}"
 _LIST_RE = re.compile(r"^list\[([a-z0-9_]+)\]$")
 
 _SCALARS = ("str", "int", "float", "bool")
@@ -553,7 +555,7 @@ class MachineSpec(pydantic.BaseModel):
 
     model_config = _MODEL_CONFIG
 
-    machine: str = pydantic.Field(pattern=r"^[a-z][a-z0-9_-]*$")
+    machine: str
     version: Literal[1]
     initial: str = pydantic.Field(min_length=1)
     budget: BudgetSpec
@@ -561,6 +563,24 @@ class MachineSpec(pydantic.BaseModel):
     schemas: dict[str, dict[str, _FieldSpecT]] = pydantic.Field(default_factory=dict)
     states: dict[str, StateSpec]
     config: dict[str, Any] = pydantic.Field(default_factory=dict)
+
+    @pydantic.field_validator("machine")
+    @classmethod
+    def _machine_name(cls, name: str) -> str:
+        """Return the name, which names the instance folder and an installed machine's folder.
+
+        Args:
+            name: The `machine` key.
+
+        Returns:
+            The name unchanged.
+
+        Raises:
+            ValueError: The name breaks the rule.
+        """
+        if not name_rule.is_valid(name):
+            raise ValueError(MACHINE_NAME_RULE)
+        return name
 
     @pydantic.model_validator(mode="after")
     def _forbid_protected_overlay_tables(self) -> MachineSpec:

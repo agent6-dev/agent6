@@ -148,6 +148,20 @@ def test_obsolete_seconds_fields_are_refused(
     assert any(field in problem and "extra_forbidden" in problem for problem in problems), problems
 
 
+@pytest.mark.parametrize("name", ["snake_name", "Upper", "tail-", "two--parts", "a.b", "x" * 65])
+def test_a_machine_name_follows_the_skill_name_rule(tmp_path: pathlib.Path, name: str) -> None:
+    """A machine name becomes a folder name, as a skill name does, and one rule judges both."""
+    body = VALID_MACHINE.replace('machine = "item-classifier"', f'machine = "{name}"', 1)
+    problems = _problems(tmp_path, body)
+    assert any(p.startswith("machine:") and schema.MACHINE_NAME_RULE in p for p in problems)
+
+
+@pytest.mark.parametrize("name", ["a", "2nd-pass", "x" * 64])
+def test_a_machine_name_the_rule_allows_loads(tmp_path: pathlib.Path, name: str) -> None:
+    body = VALID_MACHINE.replace('machine = "item-classifier"', f'machine = "{name}"', 1)
+    assert semantics.load_machine(_write(tmp_path, body)).machine == name
+
+
 def test_bad_toml(tmp_path: pathlib.Path) -> None:
     problems = _problems(tmp_path, "machine = ")
     assert any("not valid TOML" in p for p in problems)

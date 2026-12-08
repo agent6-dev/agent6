@@ -31,7 +31,7 @@ def _git_init(path: pathlib.Path) -> None:
 
 
 WAITER_DELAYED = """
-machine = "waiter_delayed"
+machine = "waiter-delayed"
 version = 1
 initial = "poll"
 
@@ -75,7 +75,7 @@ def test_run_exit_on_wait_yields_waiting(
     out = capsys.readouterr().out
     assert "WAITING" in out
     # The wait was armed and persisted.
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     pending = machine_journal.MachineJournal(root).read_pending_wait()
     assert pending is not None
     assert pending.state == "poll"
@@ -96,8 +96,8 @@ def test_a_foreground_wait_says_where_it_parked(
 
     captured = capsys.readouterr()
     assert "waiting in 'poll': wakes at " in captured.err
-    assert "agent6 machine poke waiter_delayed" in captured.err
-    assert "OK: waiter_delayed ended in 'done'" in captured.out
+    assert "agent6 machine poke waiter-delayed" in captured.err
+    assert "OK: waiter-delayed ended in 'done'" in captured.out
 
 
 def test_a_polling_run_prints_the_poke_hint_once(
@@ -128,7 +128,7 @@ def test_the_waiting_line_names_its_state_once(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     out = capsys.readouterr().out
-    assert "WAITING: waiter_delayed paused in 'poll'" in out
+    assert "WAITING: waiter-delayed paused in 'poll'" in out
     assert out.count("'poll'") == 1
     assert "until " in out
 
@@ -160,12 +160,12 @@ def test_status_reports_waiting_state_and_spend(
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
     # `--exit-on-wait` exits the process; in-process the pid is this pytest, so clear it.
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     process.clear_worker_pid(root)
-    code = entry.main(["machine", "status", "waiter_delayed"])
+    code = entry.main(["machine", "status", "waiter-delayed"])
     assert code == 0
     out = capsys.readouterr().out
-    assert "waiter_delayed" in out
+    assert "waiter-delayed" in out
     # A parked instance reads "waiting", not the engine's raw "incomplete".
     assert "status: waiting" in out
     assert "spend: $0 (in=0 tok, out=0 tok)" in out
@@ -179,19 +179,19 @@ def test_status_of_a_parked_instance_with_no_worker_names_the_resume_command(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     assert not process.worker_is_alive(root)
 
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
 
     out = capsys.readouterr().out
     assert "wakes it now" not in out
     assert "parked in 'poll' with no worker running (due at " in out
-    assert "resume with `agent6 machine run waiter_delayed`" in out
-    assert "a poke wakes it on that run: agent6 machine poke waiter_delayed" in out
+    assert "resume with `agent6 machine run waiter-delayed`" in out
+    assert "a poke wakes it on that run: agent6 machine poke waiter-delayed" in out
     # The command as printed resumes the instance: `machine run` takes the name.
-    assert entry.main(["machine", "run", "waiter_delayed", "--exit-on-wait"]) == 0
-    assert "WAITING: waiter_delayed paused in 'poll'" in capsys.readouterr().out
+    assert entry.main(["machine", "run", "waiter-delayed", "--exit-on-wait"]) == 0
+    assert "WAITING: waiter-delayed paused in 'poll'" in capsys.readouterr().out
 
 
 def test_status_after_an_operator_stop_names_the_resume_command(
@@ -200,7 +200,7 @@ def test_status_after_an_operator_stop_names_the_resume_command(
     """A run stopped inside its wait leaves no worker: status says so, with the resume command."""
     monkeypatch.chdir(tmp_path)
     f = _write_machine(tmp_path)
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
 
     def stop_once_parked() -> None:
         deadline = time.monotonic() + 30
@@ -218,15 +218,15 @@ def test_status_after_an_operator_stop_names_the_resume_command(
     finally:
         stopper.join()
     stopped = capsys.readouterr().out
-    assert "STOPPED: waiter_delayed parked in 'poll'" in stopped
-    assert "resume with `agent6 machine run waiter_delayed`." in stopped
+    assert "STOPPED: waiter-delayed parked in 'poll'" in stopped
+    assert "resume with `agent6 machine run waiter-delayed`." in stopped
 
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
 
     out = capsys.readouterr().out
     assert "wakes it now" not in out
     assert "parked in 'poll' with no worker running (due at " in out
-    assert "resume with `agent6 machine run waiter_delayed`" in out
+    assert "resume with `agent6 machine run waiter-delayed`" in out
 
 
 def test_attach_to_a_parked_instance_with_no_worker_names_the_resume_command(
@@ -238,13 +238,13 @@ def test_attach_to_a_parked_instance_with_no_worker_names_the_resume_command(
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
 
-    assert entry.main(["attach", "waiter_delayed"]) == 0
+    assert entry.main(["attach", "waiter-delayed"]) == 0
 
     out = capsys.readouterr().out
     assert "poke to resume" not in out
     assert (
         "WAITING in 'poll' with no worker running: resume with"
-        " `agent6 machine run waiter_delayed`" in out
+        " `agent6 machine run waiter-delayed`" in out
     )
 
 
@@ -256,16 +256,16 @@ def test_status_hints_poke_for_a_live_foreground_wait(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     assert machine_journal.MachineJournal(root).read_pending_wait() is not None
     # The run cleared its own pid on exit; re-stamp a live worker (this pytest).
     process.write_worker_pid(root, os.getpid())
-    code = entry.main(["machine", "status", "waiter_delayed"])
+    code = entry.main(["machine", "status", "waiter-delayed"])
     assert code == 0
     out = capsys.readouterr().out
     assert "status: waiting" in out
     assert "waiting in 'poll': wakes at " in out
-    assert "a poke wakes it now: agent6 machine poke waiter_delayed" in out
+    assert "a poke wakes it now: agent6 machine poke waiter-delayed" in out
 
 
 def test_status_names_a_poke_only_for_an_armed_wait(
@@ -276,11 +276,11 @@ def test_status_names_a_poke_only_for_an_armed_wait(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     machine_journal.MachineJournal(root).clear_pending_wait()
     process.write_worker_pid(root, os.getpid())
 
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
 
     out = capsys.readouterr().out
     assert "machine poke" not in out
@@ -295,18 +295,18 @@ def test_status_shows_a_pending_poke_until_it_is_acked(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     process.clear_worker_pid(root)
-    assert entry.main(["machine", "poke", "waiter_delayed", "--message", "go"]) == 0
+    assert entry.main(["machine", "poke", "waiter-delayed", "--message", "go"]) == 0
     capsys.readouterr()
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     assert "poke pending: 'go'" in capsys.readouterr().out
     journal = machine_journal.MachineJournal(root)
     assert journal.take_signal() == (True, "go")  # claimed, the step not yet durable
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     assert "poke pending: 'go'" in capsys.readouterr().out
     journal.ack_signal()
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     assert "poke pending" not in capsys.readouterr().out
 
 
@@ -318,11 +318,11 @@ def test_status_of_an_alive_but_parked_instance_reads_waiting(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     # a LIVE worker alongside the persisted wait
     process.write_worker_pid(root, os.getpid())
 
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     out = capsys.readouterr().out
     assert "status: waiting" in out  # parked wins over alive
     assert "status: running" not in out
@@ -336,11 +336,11 @@ def test_status_tolerates_a_corrupt_pending_wait(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()  # drop run output
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     process.clear_worker_pid(root)
     machine_journal.MachineJournal(root).wait_path.write_text("{ not valid json", encoding="utf-8")
 
-    code = entry.main(["machine", "status", "waiter_delayed"])
+    code = entry.main(["machine", "status", "waiter-delayed"])
     assert code == 0  # not aborted
     out = capsys.readouterr().out
     assert "pending wait: unreadable" in out  # truthful, not silently swallowed
@@ -438,7 +438,7 @@ def test_a_missing_instance_names_available_instances_and_the_run_command(
     assert str(tmp_path) in err
     assert str(paths.state_dir(tmp_path)) not in err
     if existing:
-        assert "Existing instances: 'waiter_delayed'" in err
+        assert "Existing instances: 'waiter-delayed'" in err
     else:
         assert "No instances exist yet" in err
     assert "`agent6 machine` lists them" in err
@@ -470,15 +470,15 @@ def test_status_asm_file_path_hints_the_instance_id(
 ) -> None:
     # `machine run` takes a file; the other verbs take the instance id and suggest it for a file.
     monkeypatch.chdir(tmp_path)
-    f = _write_machine(tmp_path)  # machine = "waiter_delayed"
+    f = _write_machine(tmp_path)  # machine = "waiter-delayed"
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    process.clear_worker_pid(paths.state_dir(tmp_path) / "machines" / "waiter_delayed")
+    process.clear_worker_pid(paths.state_dir(tmp_path) / "machines" / "waiter-delayed")
     code = entry.main(["machine", "status", "waiter.asm.toml"])
     assert code == 2
     err = capsys.readouterr().err
     assert "no machine instance" in err
-    assert "waiter_delayed" in err  # the did-you-mean names the real instance id
+    assert "waiter-delayed" in err  # the did-you-mean names the real instance id
 
 
 def test_status_on_an_invalid_machine_file_names_it_as_a_file(
@@ -791,7 +791,7 @@ def test_first_run_records_the_bundle_and_drift_refuses_continuation(
 
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     assert "WAITING" in capsys.readouterr().out
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     recorded = root / "scripts" / "do.py"
     assert recorded.read_text(encoding="utf-8") == "print('hi')\n"
 
@@ -872,9 +872,9 @@ def test_the_fresh_start_remedy_is_a_command_outside_machines(
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
     state_dir = paths.state_dir(tmp_path)
-    root = state_dir / "machines" / "waiter_delayed"
+    root = state_dir / "machines" / "waiter-delayed"
     # Moving inside machines/ still produces an instance row, even with an invalid id.
-    ghost = root.with_name("waiter_delayed.archived-1")
+    ghost = root.with_name("waiter-delayed.archived-1")
     root.rename(ghost)
     assert machine_state.machine_instance_dirs(state_dir) == [ghost]
     ghost.rename(root)
@@ -889,7 +889,7 @@ def test_the_fresh_start_remedy_is_a_command_outside_machines(
     source, target = map(pathlib.Path, argv[-2:])
     assert source == root
     assert target.parent == root.parent.parent
-    assert target.name.startswith("waiter_delayed.archived-")
+    assert target.name.startswith("waiter-delayed.archived-")
     subprocess.run(argv, check=True)
     assert not root.exists()
     assert (target / "machine.asm.toml").is_file()
@@ -920,10 +920,10 @@ def test_restart_archives_an_ended_run_and_starts_fresh(
     monkeypatch.chdir(tmp_path)
     f = _committed_waiter(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
-    assert entry.main(["machine", "poke", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "poke", "waiter-delayed"]) == 0
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     state_dir = paths.state_dir(tmp_path)
-    root = state_dir / "machines" / "waiter_delayed"
+    root = state_dir / "machines" / "waiter-delayed"
     old = machine_journal.MachineJournal(root).read()
     assert isinstance(old[-1], machine_journal.MachineEnd) and old[-1].state == "woken"
     capsys.readouterr()
@@ -933,7 +933,7 @@ def test_restart_archives_an_ended_run_and_starts_fresh(
     captured = capsys.readouterr()
     assert "WAITING" in captured.out  # the fresh run parks at its first wait
     ended = datetime.datetime.fromisoformat(old[-1].ts)
-    archive = state_dir / f"waiter_delayed.archived-{ended:%Y%m%dT%H%M%S%fZ}"
+    archive = state_dir / f"waiter-delayed.archived-{ended:%Y%m%dT%H%M%S%fZ}"
     assert str(archive) in captured.err
     assert machine_journal.MachineJournal(archive).read() == old
     replay = machine_engine.drive(
@@ -961,7 +961,7 @@ def test_restart_archives_a_stopped_wait_and_starts_fresh(
     f = _committed_waiter(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     state_dir = paths.state_dir(tmp_path)
-    root = state_dir / "machines" / "waiter_delayed"
+    root = state_dir / "machines" / "waiter-delayed"
     begun = machine_journal.MachineJournal(root).read()
     armed = machine_journal.MachineJournal(root).read_pending_wait()
     capsys.readouterr()
@@ -972,17 +972,17 @@ def test_restart_archives_a_stopped_wait_and_starts_fresh(
     with machine_journal.machine_lock(root):
         assert entry.main(["machine", "run", str(f), "--restart", "--exit-on-wait"]) == 1
     err = capsys.readouterr().err
-    assert "waiter_delayed is already running" in err
+    assert "waiter-delayed is already running" in err
     # The refusal named the lock file and no next step.
-    assert "`agent6 machine stop waiter_delayed`" in err
-    assert not list(state_dir.glob("waiter_delayed.archived-*"))
+    assert "`agent6 machine stop waiter-delayed`" in err
+    assert not list(state_dir.glob("waiter-delayed.archived-*"))
 
     before = datetime.datetime.now(datetime.UTC)
     assert entry.main(["machine", "run", str(f), "--restart", "--exit-on-wait"]) == 0
 
     captured = capsys.readouterr()
     assert "WAITING" in captured.out
-    (archive,) = state_dir.glob("waiter_delayed.archived-*")
+    (archive,) = state_dir.glob("waiter-delayed.archived-*")
     stamp = archive.name.split("archived-")[1]
     assert (
         before.strftime("%Y%m%dT%H%M%S%fZ")
@@ -1005,7 +1005,7 @@ def test_restart_checks_the_previous_branch_even_without_a_run_state(
     args = ["machine", "run", str(f), "--exit-on-wait"]
     assert entry.main(args) == 0
     state_dir = paths.state_dir(tmp_path)
-    root = state_dir / "machines" / "waiter_delayed"
+    root = state_dir / "machines" / "waiter-delayed"
     old = machine_journal.MachineJournal(root).read()
     work = subprocess.run(
         ["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work"],
@@ -1013,12 +1013,12 @@ def test_restart_checks_the_previous_branch_even_without_a_run_state(
         capture_output=True,
         text=True,
     ).stdout.strip()
-    branch = "agent6/machine-waiter_delayed"
+    branch = "agent6/machine-waiter-delayed"
     subprocess.run(["git", "update-ref", f"refs/heads/{branch}", work], check=True)
     assert entry.main([*args, "--restart"]) == 2
     assert f"git merge {branch}" in capsys.readouterr().err
     assert machine_journal.MachineJournal(root).read() == old
-    assert not list(state_dir.glob("waiter_delayed.archived-*"))
+    assert not list(state_dir.glob("waiter-delayed.archived-*"))
 
 
 def test_poke_drops_signal_for_waiting_machine(
@@ -1028,11 +1028,11 @@ def test_poke_drops_signal_for_waiting_machine(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    code = entry.main(["machine", "poke", "waiter_delayed"])
+    code = entry.main(["machine", "poke", "waiter-delayed"])
     assert code == 0
     assert "poked" in capsys.readouterr().out
     # The signal is now pending for the next take_signal().
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     assert machine_journal.MachineJournal(root).take_signal() == (True, None)
 
 
@@ -1043,13 +1043,13 @@ def test_poke_carries_data_payload(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    assert entry.main(["machine", "poke", "waiter_delayed", "--data", '{"cmd": "go"}']) == 0
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", '{"cmd": "go"}']) == 0
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     j = machine_journal.MachineJournal(root)
     assert j.take_signal() == (True, {"cmd": "go"})
     j.ack_signal()
     # --message wraps a plain string.
-    assert entry.main(["machine", "poke", "waiter_delayed", "--message", "hello"]) == 0
+    assert entry.main(["machine", "poke", "waiter-delayed", "--message", "hello"]) == 0
     assert j.take_signal() == (True, "hello")
 
 
@@ -1060,7 +1060,7 @@ def test_poke_rejects_invalid_json_data(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    assert entry.main(["machine", "poke", "waiter_delayed", "--data", "{not json}"]) == 2
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", "{not json}"]) == 2
     assert "not valid JSON" in capsys.readouterr().err
 
 
@@ -1203,7 +1203,7 @@ AGENT_RUN_MACHINE = AGENT_MACHINE_HARD.replace(
 
 
 WAIT_THEN_RUN = (
-    WAITER_DELAYED.replace('machine = "waiter_delayed"', 'machine = "wait-then-run"')
+    WAITER_DELAYED.replace('machine = "waiter-delayed"', 'machine = "wait-then-run"')
     .replace('on = { tick = "done", signal = "woken" }', 'on = { tick = "work", signal = "work" }')
     .replace(
         "[states.done]",
@@ -2098,8 +2098,8 @@ def test_machine_stop_marks_a_running_worker_and_notes_a_dead_one(
     w = _write_machine(tmp_path)  # waiter: parks WAITING, journal not ended
     assert entry.main(["machine", "run", str(w), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    wroot = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
-    assert entry.main(["machine", "stop", "waiter_delayed"]) == 0  # parked, worker dead
+    wroot = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
+    assert entry.main(["machine", "stop", "waiter-delayed"]) == 0  # parked, worker dead
     err = capsys.readouterr().err
     assert err.startswith("[agent6] ") and "not running" in err
     assert not (wroot / "stop").exists()
@@ -2108,7 +2108,7 @@ def test_machine_stop_marks_a_running_worker_and_notes_a_dead_one(
         return True
 
     monkeypatch.setattr(process, "worker_is_alive", _alive)  # the verb gate's owner
-    assert entry.main(["machine", "stop", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "stop", "waiter-delayed"]) == 0
     assert "stop requested" in capsys.readouterr().out
     assert (wroot / "stop").is_file()
 
@@ -2241,7 +2241,7 @@ def test_list_joins_instances_with_their_files_and_names_the_rest(
     tiny = next(line for line in lines if "tiny.asm.toml" in line)
     assert tiny.split()[2:] == ["ok", "done", "tiny", "valid", "tiny.asm.toml"]  # [2:]: the when
     waiter = next(line for line in lines if "waiter.asm.toml" in line)
-    assert waiter.split() == ["-", "-", "-", "waiter_delayed", "valid", "waiter.asm.toml"]
+    assert waiter.split() == ["-", "-", "-", "waiter-delayed", "valid", "waiter.asm.toml"]
     broken = next(line for line in lines if "broken.asm.toml" in line)
     assert broken.split() == ["-", "-", "-", "-", "invalid", "broken.asm.toml"]
     # Two unparsable files (both named "-") keep two rows.
@@ -2275,7 +2275,7 @@ def test_status_and_list_name_a_parked_approval(
     f = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     machine_journal.MachineJournal(root).clear_pending_wait()
     process.write_worker_pid(root, os.getpid())
     execution = root / "states" / "0001-attempt"
@@ -2286,11 +2286,11 @@ def test_status_and_list_name_a_parked_approval(
         encoding="utf-8",
     )
     process.write_worker_pid(execution, os.getpid())
-    assert entry.main(["machine", "status", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "status", "waiter-delayed"]) == 0
     out = capsys.readouterr().out
     assert "status: waiting · on an answer in 0001-attempt (answer it in the TUI" in out
     assert entry.main(["machine", "list"]) == 0
-    row = next(line for line in capsys.readouterr().out.splitlines() if "waiter_delayed" in line)
+    row = next(line for line in capsys.readouterr().out.splitlines() if "waiter-delayed" in line)
     assert "waiting" in row and "0001-attempt" in row
 
 
@@ -2304,21 +2304,21 @@ def test_machine_stop_refuses_an_instance_whose_journal_it_cannot_read(
     w = _write_machine(tmp_path)
     assert entry.main(["machine", "run", str(w), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     journal = root / "journal.jsonl"
     # Corrupt at the head with a valid tail: a tail-only guard let it through to the fold.
     journal.write_text("{not json\n" + journal.read_text(encoding="utf-8"), encoding="utf-8")
     for alive in (False, True):
         if alive:
             process.write_worker_pid(root, os.getpid())
-        assert entry.main(["machine", "stop", "waiter_delayed"]) == 2
+        assert entry.main(["machine", "stop", "waiter-delayed"]) == 2
         err = capsys.readouterr().err
-        assert err.startswith("REFUSING: machine 'waiter_delayed':") and "journal" in err
+        assert err.startswith("REFUSING: machine 'waiter-delayed':") and "journal" in err
         assert not (root / "stop").exists()
     # Poke reads the whole journal too: a tail-only read wrote a signal into a dead instance.
-    assert entry.main(["machine", "poke", "waiter_delayed"]) == 2
+    assert entry.main(["machine", "poke", "waiter-delayed"]) == 2
     err = capsys.readouterr().err
-    assert err.startswith("REFUSING: machine 'waiter_delayed':") and "journal" in err
+    assert err.startswith("REFUSING: machine 'waiter-delayed':") and "journal" in err
     assert not any(p.name.startswith("signal") for p in root.iterdir())
 
 
@@ -2329,12 +2329,12 @@ def test_a_machine_verb_takes_the_name_the_listing_prints(
     monkeypatch.chdir(tmp_path)
     (tmp_path / "machines").mkdir()
     (tmp_path / "machines" / "nightly.asm.toml").write_text(WAITER_DELAYED, encoding="utf-8")
-    assert entry.main(["machine", "check", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "check", "waiter-delayed"]) == 0
     assert "machines/nightly.asm.toml" in capsys.readouterr().out
-    assert entry.main(["machine", "graph", "waiter_delayed"]) == 0
+    assert entry.main(["machine", "graph", "waiter-delayed"]) == 0
     # An existing path wins over a name.
-    (tmp_path / "waiter_delayed").write_text("not a machine", encoding="utf-8")
-    assert entry.main(["machine", "check", "waiter_delayed"]) == 1
+    (tmp_path / "waiter-delayed").write_text("not a machine", encoding="utf-8")
+    assert entry.main(["machine", "check", "waiter-delayed"]) == 1
 
 
 def test_a_name_two_files_declare_is_refused_with_both(
@@ -2344,11 +2344,11 @@ def test_a_name_two_files_declare_is_refused_with_both(
     for name in ("a.asm.toml", "b.asm.toml"):
         (tmp_path / name).write_text(WAITER_DELAYED, encoding="utf-8")
     with pytest.raises(errors.OperatorError, match=r"a\.asm\.toml, b\.asm\.toml\); name the file"):
-        entry.main(["machine", "check", "waiter_delayed"])
+        entry.main(["machine", "check", "waiter-delayed"])
 
 
 FAILING_TOOL = """
-machine = "failing_tool"
+machine = "failing-tool"
 version = 1
 initial = "check"
 
@@ -2398,7 +2398,7 @@ def test_a_failed_tool_step_says_why_in_the_run_and_in_status(
     said: list[str] = []
     assert run.run_machine(mfile, app_reporter.Reporter(out=said.append, err=said.append)) == 1
     assert "[agent6] state 'check': exit 3: python3: can't open file 'scripts/x.py'" in said
-    assert entry.main(["machine", "status", "failing_tool"]) == 0
+    assert entry.main(["machine", "status", "failing-tool"]) == 0
     assert (
         "[0] check --nonzero--> broken -- exit 3: python3: can't open file 'scripts/x.py'"
         in capsys.readouterr().out
