@@ -23,6 +23,7 @@ _ASSETS = resources.files(__package__)
 _CLIENT_FILES = (
     "client_shell.js",
     "client_auth.js",
+    "client_icons.js",
     "client_controls.js",
     "client_copy.js",
     "client_dialogs.js",

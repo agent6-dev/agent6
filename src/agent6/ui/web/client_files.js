@@ -58,7 +58,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
   host.replaceChildren(note);
   let key = null, closed = false, timer, asking, opened, previewDialog;
   const viewState = (scroll = false) => frame.contentWindow?.postMessage({type: 'preview-state', ...(scroll ? {anchor: anchor || ''} : {}),
-    theme: ['light', 'dark'].find(name => document.documentElement.classList.contains(name)) || ''}, '*');
+    theme: ['light', 'dark'].find(name => document.documentElement.classList.contains(name)) || '', copy: !!navigator.clipboard}, '*');
   const theme = new MutationObserver(() => viewState());
   const message = event => {
     if (closed || opened?.kind !== 'markdown' || event.source !== frame.contentWindow) return;
@@ -69,6 +69,11 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         if (event.data.newTab) window.open(target, '_blank', 'noopener,noreferrer');
         else if (location.hash === target) route(); else location.hash = target;
       } else if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    // A code block's copy: only while a click in the preview is the user's latest action.
+    if (event.data?.type === 'preview-copy') {
+      if (navigator.clipboard && navigator.userActivation.isActive && typeof event.data.text === 'string') writeCopy(event.data.text);
       return;
     }
     if (event.data?.type === 'preview-save') {
@@ -612,6 +617,8 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     }
     box.appendChild(sourceBox);
     const source = renderLines(splitLines(t.text), t.spans, null);
+    // A cut file has no copy button: it would copy part of the file.
+    if (!t.truncated) { sourceBox.classList.add('copy-block'); copyButton(sourceBox, 'file contents', t.text, {stop: true}); }
     sourceBox.appendChild(source);
     if (line) {
       const row = source.querySelector(`[data-line="${line}"]`);

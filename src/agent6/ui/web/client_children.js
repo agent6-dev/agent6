@@ -30,7 +30,7 @@ function childRow(sid, card, readOnly) {
   const conversation = el('div');
   conversation.append(el('strong', 'sub', 'Recent conversation'), recent);
   const identity = copyText('session id', sid); identity.classList.add('sub');
-  const task = el('div');
+  const task = el('div', 'copy-block');
   body.append(link, identity, task, conversation);
 
   const controls = el('div');
@@ -60,6 +60,7 @@ function childRow(sid, card, readOnly) {
     if (child?.task !== c.task) {
       const preview = c.task.slice(0, 120).split('\n', 3).join('\n');
       task.replaceChildren(el('strong', 'sub', 'Prompt'));
+      copyButton(task, 'prompt', c.task, {stop: true});
       if (preview === c.task) task.append(el('pre', 'child-prompt', c.task));
       else {
         const full = el('details');

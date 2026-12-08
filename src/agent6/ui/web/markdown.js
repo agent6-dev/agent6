@@ -2,8 +2,16 @@
 // This script receives only view state from its parent, never code or markup.
 window.addEventListener('message', event => {
   if (event.source !== parent || event.data?.type !== 'preview-state') return;
-  const {theme, anchor} = event.data;
+  const {theme, anchor, copy} = event.data;
   document.documentElement.className = theme === 'light' || theme === 'dark' ? theme : '';
+  // The frame has no clipboard: a code block's button sends its text to the parent, which copies it.
+  if (copy && !document.querySelector('.copy-button')) {
+    for (const code of document.querySelectorAll('pre:not(.md-raw) > code')) {
+      code.parentElement.classList.add('copy-block');
+      copyButton(code.parentElement, 'code block', () => code.textContent, {stop: true,
+        write: text => parent.postMessage({type: 'preview-copy', text}, '*')});
+    }
+  }
   if (typeof anchor === 'string') {
     const heading = document.getElementById(anchor);
     if (heading) heading.scrollIntoView(); else window.scrollTo(0, 0);

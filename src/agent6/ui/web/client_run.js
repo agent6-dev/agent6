@@ -662,7 +662,9 @@ function paintRun(cards, s) {
     cards.plan.innerHTML = '';
     const planCard = cards.plan.parentElement;
     if (s.plan_md) {
-      const pre = el('pre', 'plan'); pre.textContent = s.plan_md; cards.plan.appendChild(pre);
+      const block = cards.plan.appendChild(el('div', 'copy-block'));
+      copyButton(block, 'plan', s.plan_md, {stop: true});
+      block.appendChild(el('pre', 'plan', s.plan_md));
       planCard.style.display = '';
     } else {
       planCard.style.display = 'none';

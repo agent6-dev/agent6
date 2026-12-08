@@ -679,6 +679,8 @@ Limits:
   It never fills a `password` field, so a saved secret never returns in served HTML.
   A page or file the fill cannot use is served unchanged, with a reason that quotes no value.
 - The UI accepts markdown messages only from the frame it created (`event.source`).
+  The owned code-block button sends `{type: "preview-copy", text}`; the UI writes the text to the clipboard only while the click is the page's current user activation.
+  No preview frame has clipboard permission.
   The owned checkbox script proposes `{type: "preview-save", name, text}` from the rendered snapshot.
   The UI accepts only the displayed working-tree file's own name.
   Every write requires confirmation and uses the Edit route with the displayed digest.

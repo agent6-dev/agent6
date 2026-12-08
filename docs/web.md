@@ -92,6 +92,8 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 
 - A click on a commit hash, an id, a ref name, a path or a command copies the whole value, even where the page shows it cut, and **Copied** confirms it.
 - Where a click already opens, selects or toggles something, a copy button beside the text copies the value.
+- A copy button in a code block's corner copies the whole block: a plan, a child's prompt, a file's source, a Markdown code block, the receipt and each complete check output.
+  A file or an output shown cut has none.
 - A click that ends a text selection copies nothing.
 - Copy controls need HTTPS or localhost, as the browser's clipboard does: over plain HTTP on a LAN address none shows.
 - Copyable text stays out of the Tab order: select it and copy it as usual.

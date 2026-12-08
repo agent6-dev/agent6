@@ -8,23 +8,24 @@ async function writeCopy(text) {
 }
 // Text that copies `value` on a click; a getter reads a value that changes without a repaint.
 // Its name is the text it shows and its title says what a click copies. It stays out of the tab
-// order unless `stop`: a keyboard user selects and copies the text.
-function copyText(what, value, shown = value, {stop = false} = {}) {
-  if (!globalThis.navigator?.clipboard) return el('span', null, shown);
-  const b = el('button', 'copy-text', shown);
-  b.type = 'button'; b.title = 'Copy ' + what;
+// order unless `stop`: a keyboard user selects and copies the text. `write` stands in for the
+// clipboard in a document that has none: the Markdown preview, which also has no `el`.
+function copyText(what, value, shown = value, {stop = false, write = globalThis.navigator?.clipboard && writeCopy} = {}) {
+  if (!write) return el('span', null, shown);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'copy-text'; b.textContent = shown; b.title = 'Copy ' + what;
   if (!stop) b.tabIndex = -1;
   b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); };
   b.onclick = e => {
     e.preventDefault(); e.stopPropagation();
-    if (getSelection().isCollapsed) writeCopy(typeof value === 'function' ? value() : value);
+    if (getSelection().isCollapsed) write(typeof value === 'function' ? value() : value);
   };
   return b;
 }
 // A small button beside a control whose own click opens, selects or toggles something.
-function copyButton(host, what, value, {stop = false} = {}) {
-  if (!globalThis.navigator?.clipboard) return null;
-  const b = copyText(what, value, '', {stop});
+function copyButton(host, what, value, {stop = false, write = globalThis.navigator?.clipboard && writeCopy} = {}) {
+  if (!write) return null;
+  const b = copyText(what, value, '', {stop, write});
   b.className = 'copy-button'; b.setAttribute('aria-label', b.title); b.appendChild(icon('copy'));
   host.appendChild(b);
   return b;

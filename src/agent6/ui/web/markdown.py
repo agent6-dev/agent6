@@ -224,7 +224,11 @@ def document(rendered: Rendered, nonce: str, *, remote_allowed: bool) -> bytes:
         assets.joinpath("styles.css").read_text()
         + assets.joinpath("styles_markdown.css").read_text()
     )
-    script = assets.joinpath("markdown.js").read_text()
+    # Its own script leads, so its "use strict" applies; the copy helpers draw code blocks' buttons.
+    script = "\n".join(
+        assets.joinpath(name).read_text()
+        for name in ("markdown.js", "client_icons.js", "client_copy.js")
+    )
     blocked = ""
     if (rendered.images or rendered.media) and not remote_allowed:
         addresses = "".join(

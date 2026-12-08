@@ -344,6 +344,7 @@ function drawReceipt(host, receipt) {
   host.innerHTML = '';
   // One block per line, so a wrapped line (a long hash) hangs under its own start.
   const text = el('pre', 'receipt-text');
+  host.classList.add('copy-block'); copyButton(host, 'receipt', receipt.text, {stop: true});
   // A revert command, a line the payload also names, copies on a click.
   const commands = new Set(receipt.revert_commands);
   for (const line of receipt.text.split('\n')) {
@@ -369,7 +370,10 @@ function drawReceipt(host, receipt) {
       // The check's id at the twelve characters the panel lines use, then its stream.
       const summary = output.appendChild(el('summary', 'chevron', (v.verify_id ? v.verify_id.slice(0, 12) : 'unrecorded id') + ' ' + stream));
       if (v.verify_id) copyButton(summary, 'verification id', v.verify_id);
-      output.appendChild(el('pre', null, v[stream + '_tail']));
+      // A cut stream has no copy button: it would copy part of the output.
+      const block = output.appendChild(el('div', 'copy-block'));
+      if (v[stream + '_truncated'] === false) copyButton(block, stream, v[stream + '_tail'], {stop: true});
+      block.appendChild(el('pre', null, v[stream + '_tail']));
     }
   }
   const ask = el('button', 'mini', 'Ask a run to revert'); host.appendChild(ask);

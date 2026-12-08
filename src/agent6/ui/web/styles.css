@@ -608,3 +608,9 @@ button.copy-button {
 }
 button.copy-button:hover { color: var(--text); }
 button.copy-button > .ic { width: 0.875rem; height: 0.875rem; }
+/* A code block's copy button sits in its top corner, over the text. */
+.copy-block { position: relative; }
+.copy-block > button.copy-button {
+  position: absolute; top: 0.25rem; inset-inline-end: 0.25rem; z-index: 1; margin: 0;
+  background: var(--surface); border-color: var(--border);
+}

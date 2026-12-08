@@ -7,12 +7,15 @@ Marked `browser`: Playwright's Chromium runs them, and they skip where it is not
 
 from __future__ import annotations
 
+import json
 import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from agent6 import paths
+from agent6.sessions import event_log, journal, layout
 from tests.web import (
     session_logs,
     test_children_browser,
@@ -104,7 +107,7 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
     [
         ("session/review-run", ".card-findings .finding", ["review-run"]),
         ("git/commit/{head}", ".gd-sha", ["Copy ref name", "{head}", "Copy path"]),
-        ("files/{head}/new.txt", ".src .sl", []),
+        ("files/{head}/new.txt", ".src .sl", ["Copy file contents"]),
     ],
 )
 def test_copy_controls_add_only_the_stand_alone_tab_stops(
@@ -340,3 +343,120 @@ def test_a_receipts_revert_command_copies_on_a_click(
     text.get_by_role("button", name=command, exact=True).click()
     assert clipboard(page) == command
     assert text.locator(".copy-text").count() == 1
+
+
+def test_a_markdown_code_block_copies_its_code_and_source_copies_the_file(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """A fence's button copies its code through the parent; the Source view copies the file."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    code = '  print("<one>")\n  print(2)\n'
+    source = f"Read this:\n\n```python\n{code}```\n\n<pre><code>raw</code></pre>\n"
+    (tmp_path / "guide.md").write_text(source)
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/guide.md")
+    preview = page.frame_locator('iframe[title="Preview of guide.md"]')
+    copy = preview.get_by_role("button", name="Copy code block", exact=True)
+    expect(copy).to_have_count(1)
+    copy.click()
+    expect(page.locator(".toast")).to_have_text("Copied")
+    assert clipboard(page) == code
+    page.get_by_role("button", name="Source", exact=True).click()
+    expect(page.locator(".src .sl")).to_have_count(source.count("\n"))
+    page.get_by_role("button", name="Copy file contents", exact=True).click()
+    assert clipboard(page) == source
+
+
+def test_a_plan_copies_whole_from_its_card(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The plan card copies the whole plan.md and still shows it."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    plan = "# Plan: read CSV\n\n1. Parse the header.\n2. Keep quoted commas.\n"
+    session = paths.state_dir(tmp_path) / "sessions" / "plans" / "planned"
+    session.mkdir(parents=True)
+    start = {"type": "session.start", "mode": "plan", "user_task": "Plan CSV reading"}
+    (session / "logs.jsonl").write_text(json.dumps(start) + "\n")
+    (session / "manifest.json").write_text(json.dumps({"session_id": "planned", "mode": "plan"}))
+    (session / "plan.md").write_text(plan)
+    page.goto(f"http://127.0.0.1:{port}/#/session/planned")
+    expect(page.locator("pre.plan")).to_have_text(plan)
+    page.get_by_role("button", name="Copy plan", exact=True).click()
+    assert clipboard(page) == plan
+
+
+def test_a_childs_prompt_copies_whole_and_its_row_still_toggles(
+    copy_page: Page, family: tuple[int, pathlib.Path]
+) -> None:
+    """The prompt's button copies the whole task; the row's summary still opens and closes it."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = family
+    page.goto(f"http://127.0.0.1:{port}/#/session/{test_children_browser.PARENT}")
+    card = page.locator(".drawer .card-children")
+    card.locator(":scope > summary").click()
+    row = card.locator(".child-row").filter(
+        has=page.get_by_role("link", name=test_children_browser.CHILD, include_hidden=True)
+    )
+    row.locator(":scope > summary").click()
+    expect(row).to_have_attribute("open", "")
+    row.get_by_role("button", name="Copy prompt", exact=True).click()
+    assert clipboard(page) == test_children_browser.PROMPT
+    row.locator(":scope > summary").click()
+    expect(row).not_to_have_attribute("open", "")
+
+
+def test_the_receipt_and_a_whole_check_output_copy_and_a_cut_one_has_no_button(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The receipt copies whole; an output fold still opens, and only a whole output copies."""
+    from playwright.sync_api import Route, expect
+
+    saved = layout.SessionLayout(paths.state_dir(tmp_path), "review-run")
+    sink = event_log.EventSink(saved.logs_path)
+    for out, cut in (("whole output\n", False), ("cut output\n", True)):
+        sink.emit(
+            journal.VerifyEnd(
+                command=["pytest"],
+                exit_code=0,
+                stdout_tail=out,
+                stderr_tail="",
+                stdout_truncated=cut,
+                stderr_truncated=False,
+                scoped=False,
+                selected_paths=[],
+                outcome="passed",
+                duration_s=0.2,
+                timeout_s=60.0,
+                baseline=False,
+                reason="",
+            )
+        )
+    page = copy_page
+    port, _ = evidence
+    seen: list[str] = []
+
+    def keep(route: Route) -> None:
+        response = route.fetch()
+        seen.append(response.json()["text"])
+        route.fulfill(response=response)
+
+    page.route("**/review-run/receipt", keep)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    page.get_by_role("button", name="Receipt", exact=True).click()
+    page.get_by_role("button", name="Copy receipt", exact=True).click()
+    assert clipboard(page) == seen[-1]
+    folds = page.locator(".receipt details")
+    expect(folds).to_have_count(2)
+    for fold in (folds.nth(0), folds.nth(1)):
+        fold.locator("summary").click()
+        expect(fold).to_have_attribute("open", "")
+    folds.nth(0).get_by_role("button", name="Copy stdout", exact=True).click()
+    assert clipboard(page) == "whole output\n"
+    expect(folds.nth(1).get_by_role("button", name="Copy stdout")).to_have_count(0)
