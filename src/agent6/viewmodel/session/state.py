@@ -508,7 +508,21 @@ def pending_questions(session_dir: pathlib.Path) -> tuple[state_types.QuestionPr
     from agent6.viewmodel import tail  # noqa: PLC0415  # cycle at import time
 
     state = fold_session(tail.tail_events(session_dir / layout.LOGS_NAME, follow=False))
-    alive = process.worker_is_alive(session_dir)
+    return open_questions(state, process.worker_is_alive(session_dir))
+
+
+def open_questions(
+    state: state_types.SessionState, alive: bool
+) -> tuple[state_types.QuestionPrompt, ...]:
+    """Return a fold's unanswered `ask_user` prompts, oldest first, as `pending_questions` does.
+
+    Args:
+        state: The session's fold.
+        alive: Whether its worker lives; agent6's own question dies with it.
+
+    Returns:
+        The pending prompts; empty when none is open.
+    """
     return tuple(q for q in state.questions if not q.answered and (alive or not q.from_harness))
 
 

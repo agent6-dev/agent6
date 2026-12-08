@@ -54,12 +54,28 @@ def session_dirs(
     Returns:
         The session dirs, husks skipped.
     """
+    dirs = listed_dirs(state_dir, buckets)
+    dirs.sort(key=session_mtime, reverse=True)
+    return dirs
+
+
+def listed_dirs(
+    state_dir: pathlib.Path, buckets: Iterable[str] = layout.HUB_BUCKETS
+) -> list[pathlib.Path]:
+    """Return every session dir a listing shows, in no order: the sort reads each journal's tail.
+
+    Args:
+        state_dir: The repo's state dir.
+        buckets: The bucket names under `sessions/` to walk; the hub's by default.
+
+    Returns:
+        The session dirs, husks skipped.
+    """
     dirs: list[pathlib.Path] = []
     for name in buckets:
         bucket = layout.bucket_dir(state_dir, name)
         if bucket.is_dir():
             dirs.extend(p for p in bucket.iterdir() if p.is_dir() and not is_session_husk(p))
-    dirs.sort(key=session_mtime, reverse=True)
     return dirs
 
 
