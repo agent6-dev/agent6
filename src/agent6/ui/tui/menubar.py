@@ -535,7 +535,7 @@ class MenuBar(containers.Horizontal):
         """Repaint the app title as text, never markup: the sub-title carries a typed task."""
         app = self.app
         parts = [p for p in (app.title, app.sub_title) if p]
-        self.query_one(".app-title", widgets.Static).update(text.Text(" — ".join(parts)))
+        self.query_one(".app-title", widgets.Static).update(text.Text(" · ".join(parts)))
 
     def open(self, mnemonic: str) -> None:
         """Open a menu by mnemonic; opening the one already open toggles it shut."""

@@ -113,6 +113,8 @@ def test_the_dashboard_title_word_is_the_sessions_mode(tmp_path: pathlib.Path) -
         async with app.run_test(size=(140, 40)) as pilot:
             await _open_dash(app, pilot)
             assert app.run_title().startswith("plan · lay it out")
+            title = app.screen.query_one(".app-title", widgets.Static)
+            assert str(title.render()) == f"agent6 · {app.run_title()}"
 
     asyncio.run(scenario())
 
