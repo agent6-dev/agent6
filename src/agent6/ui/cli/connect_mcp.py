@@ -221,15 +221,13 @@ def _server(
 
 
 def signed_in_line(name: str, sign_in: mcp_sign_in.SignIn) -> str:
-    """Return the line that reports a sign-in and how long it lasts."""
+    """Return the line that reports a sign-in and how long it lasts, in the state rows' words."""
     if sign_in.expires_at is None:
         return "Signed in. The token states no expiry."
-    minutes = max(0, round((sign_in.expires_at - sign_in.issued_at) / 60))
+    life = format.duration_words(sign_in.expires_at - sign_in.issued_at)
     if sign_in.refresh_token:
-        return f"Signed in. The token lasts {minutes} minutes; agent6 refreshes it."
-    return (
-        f"Signed in. The token lasts {minutes} minutes; then run agent6 connect mcp.{name} again."
-    )
+        return f"Signed in. The token lasts {life}; agent6 refreshes it."
+    return f"Signed in. The token lasts {life}; then run agent6 connect mcp.{name} again."
 
 
 def holding(

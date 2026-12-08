@@ -51,7 +51,7 @@ def test_add_signs_in_lists_the_tools_then_writes_the_entry_and_the_sign_in(
     assert f"MCP server s at {fakes.url} asks for a sign-in." in out
     assert "\ns: 1 tool\n" in out
     assert out.index("s: 1 tool") < out.index("written to the global config.")
-    assert out.rstrip().endswith("Signed in. The token lasts 60 minutes; agent6 refreshes it.")
+    assert out.rstrip().endswith("Signed in. The token lasts 1 h 0 min; agent6 refreshes it.")
     assert _entry(tmp_path) == {"url": fakes.url, "oauth_client_id": ""}
     stored = env.stored()
     assert stored is not None and stored.access_token == "at-1"

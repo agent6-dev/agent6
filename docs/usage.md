@@ -86,7 +86,7 @@ Scopes asked: issues:read issues:write
 Continue? [y/N] y
 Open this URL to sign in at https://auth.example.com:
 ...
-Signed in. The token lasts 60 minutes; agent6 refreshes it.
+Signed in. The token lasts 1 h 0 min; agent6 refreshes it.
 tracker: 23 tools.
 ```
 

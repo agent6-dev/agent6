@@ -18,7 +18,7 @@ import pytest
 from agent6 import paths
 from agent6.config import mcp_sign_in, provider_config
 from agent6.providers import oauth_discovery, oauth_guard, oauth_mcp
-from agent6.ui.cli import completers, connect_oauth
+from agent6.ui.cli import completers, connect_mcp, connect_oauth
 from tests import mcp_sign_in_env as env
 
 
@@ -135,8 +135,45 @@ def test_a_paste_sign_in_stores_the_grant_and_lists_the_tools(
     )
     exchange = next(f for f in fakes.forms if f["path"] == "/token")
     assert (exchange["resource"], exchange["client_id"]) == (fakes.url, "dyn-1")
-    assert out.endswith("Signed in. The token lasts 60 minutes; agent6 refreshes it.\ns: 1 tool.\n")
+    assert out.endswith("Signed in. The token lasts 1 h 0 min; agent6 refreshes it.\ns: 1 tool.\n")
     assert env.CODE not in out and "at-1" not in out and "rt-1" not in out
+
+
+@pytest.mark.parametrize(
+    ("life", "refresh_token", "line"),
+    [
+        (3600.0, "rt", "Signed in. The token lasts 1 h 0 min; agent6 refreshes it."),
+        (30 * 86400.0, "rt", "Signed in. The token lasts 30 d 0 h; agent6 refreshes it."),
+        (
+            30 * 86400.0,
+            "",
+            "Signed in. The token lasts 30 d 0 h; then run agent6 connect mcp.s again.",
+        ),
+        (None, "rt", "Signed in. The token states no expiry."),
+    ],
+)
+def test_the_signed_in_line_words_the_token_life_as_the_state_rows_do(
+    life: float | None, refresh_token: str, line: str
+) -> None:
+    """A token that lasts 30 days read `lasts 43200 minutes`."""
+    sign_in = mcp_sign_in.SignIn(
+        binding="b",
+        issuer="https://auth.example.com",
+        token_endpoint="https://auth.example.com/token",
+        revocation_endpoint="",
+        iss_supported=True,
+        resource="https://mcp.example.com/mcp",
+        client_id="c",
+        client_secret="",
+        client_auth="none",
+        access_token="at",
+        refresh_token=refresh_token,
+        issued_at=1000.0,
+        expires_at=None if life is None else 1000.0 + life,
+        scope="",
+        scope_wanted="",
+    )
+    assert connect_mcp.signed_in_line("s", sign_in) == line
 
 
 def test_a_browser_sign_in_takes_the_redirect_on_the_real_listener(
