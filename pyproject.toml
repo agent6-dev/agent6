@@ -230,8 +230,14 @@ banned-from = [
 
 [tool.pyrefly]
 project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "src", "tests"]
-# Fixture repositories that the bench tasks and the screenshots copy, not tooling.
-project-excludes = ["bench/*/tasks", "bench/machines/*/seed", "docs/screenshots/seed"]
+# Fixture repositories the bench tasks and the screenshots copy, and bench output git ignores: not tooling.
+project-excludes = [
+    "bench/*/tasks",
+    "bench/machines/*/seed",
+    "bench/machines/_create-bench/*/**",
+    "bench/review/results",
+    "docs/screenshots/seed",
+]
 python-version = "3.13"
 # `src` comes first, so its modules are `agent6.*`; the tree root resolves `tests.*` and `bench.*`.
 # `bench` and `docs/screenshots` resolve the sibling imports of the scripts run from them.
