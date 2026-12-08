@@ -32,6 +32,19 @@ def test_retry_question_grades_the_default_finish_behavior() -> None:
     assert run.TASKS["docs-retries"].answer == str(returns)
 
 
+def test_twelve_docs_questions_include_both_budget_defaults() -> None:
+    from bench.tools import run
+
+    docs = {
+        name: task.answer
+        for name, task in run.TASKS.items()
+        if name.startswith("docs-") and task.split == "eval"
+    }
+    assert len(docs) == 12
+    assert docs["docs-max-usd"] == "10"
+    assert docs["docs-fallback-tokens"] == "2000000"
+
+
 def test_runtime_resolves_commands_only_in_system_directories(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -225,6 +238,20 @@ def test_run_set_counts_failed_edits_and_grades_the_final_tree(
     assert (row["patch_calls"], row["patch_failures"]) == (1, 1)
     assert (row["edit_calls"], row["edit_failures"]) == (1, 0)
     assert (row["turns"], row["input_tokens"], row["output_tokens"]) == (4, 4, 4)
+
+
+def test_docs_ask_uses_the_registered_turn_and_budget_limits(
+    scripted_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent6.config import layer
+
+    with launch_env.scripted_provider(["240"]) as (url, _):
+        (row,) = _run(scripted_root, monkeypatch, url, "control", "docs-idle")
+    assert row["passed"]
+    trial = scripted_root / "out/docs-idle-1"
+    cfg = layer.load_effective(trial / "repo", (trial / "run.toml",)).config
+    assert (cfg.harness.max_turns, cfg.harness.settled_stop_after) == (8, -1)
+    assert (cfg.budget.max_usd, cfg.budget.max_tokens_fallback) == (10, 2_000_000)
 
 
 @pytest.mark.parametrize("arm", ["control", "no-docs"])

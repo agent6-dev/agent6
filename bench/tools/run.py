@@ -50,6 +50,11 @@ TASKS = {
         "In agent6, with which exit code does a run end when it hits a budget cap? Reply with just the number.",
         "3",
     ),
+    "docs-fallback-tokens": Task(
+        "eval",
+        "In agent6, what is the default input-plus-output token cap for calls that have no price data? Reply with just the number.",
+        "2000000",
+    ),
     "docs-idle": Task(
         "eval",
         "In agent6, how many seconds is the default idle_compact_s for a provider with the anthropic backend? Reply with just the number.",
@@ -59,6 +64,11 @@ TASKS = {
         "eval",
         "In agent6, what is the default value of the compaction setting keep_recent_chars? Reply with just the number.",
         "80000",
+    ),
+    "docs-max-usd": Task(
+        "eval",
+        "In agent6, what is the default cap on one run's metered spending, in US dollars? Reply with just the number.",
+        "10",
     ),
     "docs-panel-fraction": Task(
         "eval",
@@ -192,17 +202,20 @@ def sample(
     repo.mkdir(parents=True)
     if editing:
         shutil.copytree(fixture / "repo", repo, dirs_exist_ok=True)
+    limits = "max_usd = 1.0\nmax_tokens_fallback = 100000\n"
+    if name.startswith("docs-"):
+        limits = (
+            "max_usd = 10.0\nmax_tokens_fallback = 2000000\n"
+            "[harness]\nmax_turns = 8\nsettled_stop_after = -1\n"
+        )
+    elif editing:
+        limits += '[harness]\nverify.command = ["bash", "verify.sh"]\nparallel.tool = true\n'
     config = trial / "run.toml"
     config.write_text(
         f"[models.default]\nmodel = {json.dumps(args.model)}\neffort = {json.dumps(args.effort)}\n"
-        f"[budget]\nmax_plan_points = {args.max_plan_points}\nmax_usd = 1.0\nmax_tokens_fallback = 100000\n"
+        f"[budget]\nmax_plan_points = {args.max_plan_points}\n{limits}"
         f'[sandbox]\nisolation = "{ISOLATION}"\nrun_commands = "{"allow" if editing else "deny"}"\n'
-        f"hide_paths = {json.dumps([str(args.profile), str(source.parent)])}\n"
-        + (
-            '[harness]\nverify.command = ["bash", "verify.sh"]\nparallel.tool = true\n'
-            if editing
-            else ""
-        ),
+        f"hide_paths = {json.dumps([str(args.profile), str(source.parent)])}\n",
         encoding="utf-8",
     )
     with environment(trial, args.profile) as env:

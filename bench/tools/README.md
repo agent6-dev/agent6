@@ -6,7 +6,7 @@ Each comparison uses the same committed tree, route (`chatgpt/gpt-6.2-sol`, or `
 | Comparison with `control` | Development | Evaluation | Question |
 |---|---|---|---|
 | `no-patch` | `textkit` | `bugs`, `eventflow` | Does offering `apply_patch` change failed edit calls, turns, tokens or passes? |
-| `no-docs` | `machine-test` | `plan-cap`, the ten `docs-*` tasks | Does offering `agent6_docs` in `ask` change correct answers, turns or tokens? |
+| `no-docs` | `machine-test` | `plan-cap`, the twelve `docs-*` tasks | Does offering `agent6_docs` in `ask` change correct answers, turns or tokens? |
 | `short` | `textkit` | `bugs`, `eventflow` | Does shortening the definitions of `apply_edit`, `ask_user` and `parallel` together change the editing results? |
 
 **Fixed split.** Use development for the single-run smoke and any tuning.
@@ -75,8 +75,9 @@ The build finds `git` and `uv` on the caller's `PATH`.
 Trial processes on the host use `PATH=/usr/bin:/bin` and invoke the arm by absolute path.
 Commands inside the jail use [agent6's jail PATH](../../docs/security.md#2-sandbox).
 The plan cap measures observed account movement in percentage points and does not stop an in-flight call.
-The $1 cap counts priced spend and observed account credit declines.
-Tokens count toward the 100,000-token fallback when a call has no plan reading, reported cost or known price.
+The metered cap counts priced spend and observed account credit declines.
+Tokens count toward the fallback when a call has no plan reading, reported cost or known price.
+The caps are $10 and 2,000,000 fallback tokens for `docs-*`, $1 and 100,000 tokens for the other tasks.
 Editing arms allow jailed commands and offer `parallel` so all three definitions reach the model.
 Ask withholds commands; a headless approval request is denied.
 
@@ -170,7 +171,20 @@ One numeric question cannot distinguish recall from a correct guess.
 Twelve evaluation questions each have one short answer in the docs: nine defaults, the budget-stop exit code, the root opt-in variable and the reviewer time limit.
 Each was asked with `agent6 ask` on `chatgpt/gpt-6.1-terra` at `medium`, three times per arm, in fresh empty repositories with `harness.max_turns = 8`.
 The `no-docs` arm is the patch above.
-The ten questions the budget line does not answer are the `docs-*` tasks in [`run.py`](run.py).
+The twelve `docs-*` tasks in [`run.py`](run.py) use the measured turn cap and `harness.settled_stop_after = -1`.
+To repeat the question set, use the launcher and profile from [Run sets](#run-sets):
+
+```sh
+for arm in control no-docs; do
+    python3.13 -m bench.tools.run --launcher "$launcher" --profile "$base/signin/agent6" \
+        --arm "$arm" --out "$base/docs-$arm" --model chatgpt/gpt-6.1-terra --effort medium \
+        --max-plan-points 1 --reps 3 --tasks docs-retries docs-settled docs-keep-chars \
+        docs-idle docs-reviewer-turns docs-max-usd docs-fallback-tokens docs-budget-exit \
+        docs-root-env docs-snapshots docs-reviewer-minutes docs-panel-fraction
+done
+```
+
+`control` uses the checked-out implementation of `agent6_docs`: on a tree with paging it tests `paged`, not the earlier unpaged tool.
 
 | Arm | n | Right | Questions right 3 of 3 | Input tokens per ask, median |
 | --- | ---: | ---: | ---: | ---: |
