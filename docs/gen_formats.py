@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import collections
 import dataclasses
 import importlib
 import inspect
@@ -21,7 +22,6 @@ from agent6.viewmodel.session import view as state_view
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _SRC = _ROOT / "src/agent6"
 _OUT = _ROOT / "docs/formats.md"
-_BLOB = "https://github.com/agent6-dev/agent6/blob/master/"
 
 
 def module_path(module: str) -> pathlib.Path:
@@ -337,10 +337,9 @@ class Producer:
         node = _node(self.path, self.symbol)
         meaning = (ast.get_docstring(node) or "").split("\n\n")[0].replace("\n", " ")
         fields = dictionary_fields(self.path, self.symbol, self.variable, self.branch)
-        source = self.path.relative_to(_ROOT)
         return (
-            f"### {self.surface}\n\n**Support: public.** {meaning}\n\n"
-            f"Source: [`{self.module}.{self.symbol}`]({_BLOB}{source}).\n\n" + _table(fields)
+            f"### {self.surface}\n\n{meaning}\n\n"
+            f"Source: `{self.module}.{self.symbol}`.\n\n" + _table(fields)
         )
 
 
@@ -514,29 +513,78 @@ def _private_models() -> set[type[Any]]:
     return set(_walk(_roots(PRIVATE_MODELS))) - set(_walk(public))
 
 
-def _model_section(cls: type[Any], support: str) -> str:
-    source = module_path(cls.__module__).relative_to(_ROOT)
+def _model_section(cls: type[Any], private: bool) -> str:
     meaning = (inspect.getdoc(cls) or "").split("\n\n")[0].replace("\n", " ")
+    if private:
+        meaning = f"**Support: durable but private.** {meaning}"
     surface = cls.__name__
     if cls.__module__ == "agent6.ui.cli.ps_cmd" and surface == "_Row":
         surface = "`agent6 ps` JSON row"
     return (
-        f"### {surface}\n\n**Support: {support}.** {meaning}\n\n"
-        f"Source: [`{cls.__module__}.{cls.__name__}`]({_BLOB}{source}).\n\n"
+        f"### {surface}\n\n{meaning}\n\n"
+        f"Source: `{cls.__module__.removeprefix('agent6.')}.{cls.__name__}`.\n\n"
         + _table(model_fields(cls))
     )
 
 
+def _shared(records: Iterable[list[Field]]) -> dict[str, Field]:
+    """Return, by name, the field two or more records describe the same way.
+
+    A name with several such meanings keeps its most common one.
+
+    Args:
+        records: Each record's fields.
+
+    Returns:
+        The shared fields by name, their kinds without `optional`.
+    """
+    counts = collections.Counter(
+        Field(f.name, f.kind.removesuffix(", optional"), f.meaning)
+        for fields in records
+        for f in fields
+    )
+    shared: dict[str, Field] = {}
+    for field, count in counts.most_common():
+        if count > 1:
+            shared.setdefault(field.name, field)
+    return dict(sorted(shared.items()))
+
+
 def _journal() -> str:
+    events = [
+        (event_type, record, _record_fields(record, ""))
+        for event_type, record in sorted(journal.EVENT_TYPES.items())
+    ]
+    shared = _shared(fields for _, _, fields in events)
     parts = [
         Producer(
             "sessions.event_log", "EventSink.emit", "`logs.jsonl` event envelope", "payload"
         ).render()
     ]
-    for event_type, record in sorted(journal.EVENT_TYPES.items()):
-        fields = _record_fields(record, "")
+    if shared:
+        parts.append(
+            "### Shared fields\n\nTwo or more events describe each field below the same way.\n"
+            "An event lists the ones it carries on its `Shared fields:` line, where `(optional)` "
+            "marks a field that may be absent or null.\n\n" + _table(shared.values())
+        )
+    for event_type, record, fields in events:
         meaning = (inspect.getdoc(record) or "").split("\n\n")[0].replace("\n", " ")
-        parts.append(f"### {event_type}\n\n**Support: public.** {meaning}\n\n{_table(fields)}")
+        common = [
+            f
+            for f in fields
+            if shared.get(f.name) == Field(f.name, f.kind.removesuffix(", optional"), f.meaning)
+        ]
+        own = [f for f in fields if f not in common]
+        section = f"### {event_type}\n\n{meaning}"
+        if common:
+            names = (
+                f"`{f.name}`" + (" (optional)" if f.kind.endswith(", optional") else "")
+                for f in common
+            )
+            section += f"\n\nShared fields: {', '.join(names)}."
+        if own:
+            section += f"\n\n{_table(own)}"
+        parts.append(section)
     return "\n\n".join(parts)
 
 
@@ -602,6 +650,7 @@ Pinned by tests/unit/test_formats_doc.py. -->
 Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
 Field names come from the serializers, dataclasses and models.
 Meanings come from their docstrings and descriptions.
+A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
 Nested dictionary keys use dots and array items use `[]`.
@@ -619,6 +668,8 @@ Formats are not stable until 1.0.
 
 ## Journal
 
+**Support: public.**
+
 `logs.jsonl` contains one JSON object per line.
 A torn last line is dropped the next time the journal opens for appending.
 The envelope below surrounds each event's payload.
@@ -632,6 +683,11 @@ It defaults empty on historical records, whose unanchored trees may be unavailab
 The ref also retains the base tree and is removed with its session, not by chain pruning.
 
 """
+
+
+def _sources(producers: tuple[Producer, ...]) -> str:
+    names = dict.fromkeys(f"`{p.module}.{p.symbol}`" for p in producers)
+    return f"Sources: {', '.join(names)}."
 
 
 def build_markdown() -> str:
@@ -683,8 +739,7 @@ def build_markdown() -> str:
         "Nothing is deleted automatically and nothing is compressed.\n\n"
         + _table(model_fields(retention.Pruned))
         + "\n\n### Attempt record\n\n"
-        + f"Source: [`providers.provider_types.TranscriptAttempt.write`]"
-        f"({_BLOB}src/agent6/providers/provider_types.py).\n\n"
+        + "Source: `providers.provider_types.TranscriptAttempt.write`.\n\n"
         + _table(
             dictionary_fields(
                 module_path("providers.provider_types"), "TranscriptAttempt.write", "payload"
@@ -694,7 +749,7 @@ def build_markdown() -> str:
                 for field in model_fields(provider_types.ProviderUsage)
             )
         ),
-        "## CLI JSON",
+        "## CLI JSON\n\n**Support: public.**",
     ]
     sections.append(
         "`sessions list --json` emits `summary_row` objects with `row_json` additions.\n"
@@ -716,7 +771,7 @@ def build_markdown() -> str:
         "The journal's `budget.update` event carries the cumulative totals above.\n"
         "The run-end block also prints session-wide worker cache use from `CacheUsage`, "
         "shared with the receipt; see [Session receipts](usage.md#session-receipts).\n\n"
-        f"Source: [`budget.BudgetTracker.format_summary`]({_BLOB}src/agent6/budget.py).\n\n"
+        "Source: `budget.BudgetTracker.format_summary`.\n\n"
         + _table(
             Field(name, "text", meaning)
             for name, meaning in descriptions(ast.get_docstring(summary) or "").items()
@@ -731,11 +786,7 @@ def build_markdown() -> str:
     )
     session_cls = importlib.import_module("agent6.viewmodel.session.records").SessionState
     sections.append(_table(composed_fields(session_cls, SESSION[:1] + SESSION[2:])))
-    sections.append(
-        "Sources: "
-        + ", ".join(f"[`{p.symbol}`]({_BLOB}{p.path.relative_to(_ROOT)})" for p in SESSION)
-        + "."
-    )
+    sections.append(_sources(SESSION))
     sections.append(SESSION[1].render())
     sections.append(BUDGET.render())
     sections.append("## Machine snapshots\n\n**Support: public.**")
@@ -745,12 +796,8 @@ def build_markdown() -> str:
     )
     machine_cls = importlib.import_module("agent6.viewmodel.machine.state").MachineState
     sections.append(_table(composed_fields(machine_cls, MACHINE)))
-    sections.append(
-        "Sources: "
-        + ", ".join(f"[`{p.symbol}`]({_BLOB}{p.path.relative_to(_ROOT)})" for p in MACHINE)
-        + "."
-    )
-    sections.append("## Web API")
+    sections.append(_sources(MACHINE))
+    sections.append("## Web API\n\n**Support: public.**")
     sections.append(
         "[Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.\n"
         "The response builders below name keys read directly from their dictionary literals "
@@ -762,7 +809,7 @@ def build_markdown() -> str:
     write = importlib.import_module("agent6.config.write")
     reviewer = importlib.import_module("agent6.config.harness_config").ReviewerConfig
     sections.append(
-        "### Reviewer choices\n\n**Support: public.** "
+        "### Reviewer choices\n\n"
         "`/api/config/reviewer_choices` returns the enum choices from "
         "`config.write.reviewer_choices`, keyed by reviewer field.\n\n"
         + _table(
@@ -770,7 +817,7 @@ def build_markdown() -> str:
             for name in write.reviewer_choices()
         )
     )
-    sections.append("## Typed records")
+    sections.append("## Typed records\n\n**Support: public**, unless a record says otherwise.")
     sections.append(
         "`SessionManifest` is the private, durable `manifest.json` record.\n"
         "`HarnessStamp.gate` separates the pinned command and source from execution availability.\n"
@@ -781,7 +828,7 @@ def build_markdown() -> str:
     )
     private = _private_models()
     sections.extend(
-        _model_section(cls, "durable but private" if cls in private else "public")
+        _model_section(cls, cls in private)
         for cls in _models()
         if cls.__name__ not in {"SessionState", "MachineState", "TaskLabel", "LogLine"}
     )

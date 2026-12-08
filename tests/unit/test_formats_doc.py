@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
-import inspect
 import pathlib
-import re
 import sys
 import types
 
@@ -42,30 +40,57 @@ def test_formats_page_is_not_stale() -> None:
         ),
         ("`/api/meta` payload", "ui.web.server._Handler._route"),
         ("`/api/git/diff` payload", "ui.web.git_model.diff_payload"),
-        ("`agent6 ps` JSON row", "agent6.ui.cli.ps_cmd._Row"),
+        ("`agent6 ps` JSON row", "ui.cli.ps_cmd._Row"),
         ("Token + cost summary", "budget.BudgetTracker.format_summary"),
     ),
 )
 def test_surface_headings_keep_the_producer_on_the_source_line(heading: str, producer: str) -> None:
-    """Readers find a surface heading without losing its producer's source link."""
+    """Readers find a surface heading with its producer's dotted path under `src/agent6/`."""
     page = _generator().build_markdown()
     marker = f"### {heading}\n\n"
     assert marker in page
     section = page.split(marker, 1)[1].split("\n##", 1)[0]
-    assert (
-        f"Source: [`{producer}`](https://github.com/agent6-dev/agent6/blob/master/src/" in section
-    )
+    assert f"Source: `{producer}`.\n" in section
 
 
 def test_manifest_records_read_durable_but_private() -> None:
     """`manifest.json` and the records only it nests are not labelled public."""
     page = _generator().build_markdown()
+    assert "## Typed records\n\n**Support: public**, unless a record says otherwise." in page
+    private = "\n\n**Support: durable but private.** "
+    assert f"### SessionManifest{private}" in page
+    assert f"### GateStamp{private}" in page
+    assert "### MergeStamp\n\nThe record" in page
 
-    def support(heading: str) -> str:
-        return page.split(f"\n### {heading}\n\n**Support: ", 1)[1].split(".**", 1)[0]
 
-    assert support("SessionManifest") == support("GateStamp") == "durable but private"
-    assert support("MergeStamp") == "public"
+def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two events describing a field the same way name it; its meaning is written once."""
+    from typing import ClassVar
+
+    import pydantic
+
+    from agent6.sessions import journal
+
+    class First(journal.Event):
+        """The first event."""
+
+        TYPE: ClassVar[str] = "first.event"
+        tally: int = pydantic.Field(description="A tally both events keep.")
+        note: str = pydantic.Field(description="The first event's own note.")
+
+    class Second(journal.Event):
+        """The second event."""
+
+        TYPE: ClassVar[str] = "second.event"
+        tally: int | None = pydantic.Field(default=None, description="A tally both events keep.")
+
+    monkeypatch.setattr(journal, "EVENT_TYPES", {"first.event": First, "second.event": Second})
+    page = _generator()._journal()
+    assert page.count("A tally both events keep.") == 1
+    assert "| `tally` | `int` | A tally both events keep. |" in page
+    assert "### first.event\n\nThe first event.\n\nShared fields: `tally`.\n\n" in page
+    assert "### second.event\n\nThe second event.\n\nShared fields: `tally` (optional)." in page
+    assert "| `note` | `str` | The first event's own note. |" in page
 
 
 def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> None:
@@ -88,20 +113,6 @@ def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> 
     section = page.split("## Provider transcripts\n", 1)[1].split("\n## ", 1)[0]
     assert "**Support: durable but private.**" in section
     assert all(f"| `{key}` |" in section for key in json.loads(path.read_text()))
-
-
-def test_source_links_name_the_tree_not_the_import_location(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """CI tests the installed wheel: every source link still names `src/agent6/`."""
-
-    def elsewhere(obj: object) -> str:
-        return "/elsewhere/site-packages/agent6/x.py"
-
-    monkeypatch.setattr(inspect, "getfile", elsewhere)
-    page = _generator().build_markdown()
-    links = re.findall(r"\(https://github\.com/agent6-dev/agent6/blob/master/([^)]*)\)", page)
-    assert links and all(link.startswith("src/agent6/") for link in links)
 
 
 def test_type_text_spells_a_private_module_by_its_public_name() -> None:

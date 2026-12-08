@@ -8,6 +8,7 @@ Pinned by tests/unit/test_formats_doc.py. -->
 Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
 Field names come from the serializers, dataclasses and models.
 Meanings come from their docstrings and descriptions.
+A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
 Nested dictionary keys use dots and array items use `[]`.
@@ -25,6 +26,8 @@ Formats are not stable until 1.0.
 
 ## Journal
 
+**Support: public.**
+
 `logs.jsonl` contains one JSON object per line.
 A torn last line is dropped the next time the journal opens for appending.
 The envelope below surrounds each event's payload.
@@ -41,9 +44,9 @@ The ref also retains the base tree and is removed with its session, not by chain
 
 ### `logs.jsonl` event envelope
 
-**Support: public.** Append one record under its envelope (`ENVELOPE_KEYS`), then notify the listeners.
+Append one record under its envelope (`ENVELOPE_KEYS`), then notify the listeners.
 
-Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/event_log.py).
+Source: `sessions.event_log.EventSink.emit`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -51,61 +54,141 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 | `type` | `JSON` | The record's `TYPE`. |
 | `event_id` | `JSON` | A UUID hex identifier on durable events; absent on streaming deltas. |
 
-### approval.answer
+### Shared fields
 
-**Support: public.** The operator answered an approval request.
+Two or more events describe each field below the same way.
+An event lists the ones it carries on its `Shared fields:` line, where `(optional)` marks a field that may be absent or null.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
+| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
+| `attachment` | `object` | Attachment metadata without its binary content. |
+| `attempt` | `int` | Retry attempt number. |
+| `btw_id` | `str` | Side-question identifier. |
+| `budget_remaining` | `float` | Remaining budget fraction; null without a finite cap. |
+| `bytes` | `int` | UTF-8 text length in bytes. |
+| `call_id` | `int` | The tool call correlated with this event. |
+| `calls` | `list` | The affected tool call identities. |
+| `chars` | `int` | Text length in characters. |
+| `command` | `list` | Command argv. |
+| `cost_usd` | `float` | Provider-reported USD cost; zero means free, absent means unreported. |
+| `count` | `int` | Number of affected entries or notices. |
+| `duration_s` | `float` | Command duration in seconds. |
+| `error` | `str` | The failure diagnostic. |
+| `execution_id` | `str` | Execution identifier. |
+| `exit_code` | `int` | Command exit code; null if no exit was observed. |
+| `fallback_reason` | `str` | Why the helper wrote the summary instead. |
+| `finding_id` | `str` | Finding identifier. |
+| `findings` | `list` | Grounded findings or panel observations. |
+| `focus` | `str` | The requested summary or review focus. |
+| `group` | `str` | Parallel dispatch group identifier. |
 | `id` | `str` | Approval prompt identifier. |
-| `approved` | `bool` | Whether the operator approved the request. |
+| `images[].byte_size` | `int` | The size of the stored image in bytes. |
+| `images[].media_type` | `Literal['image/gif', 'image/jpeg', 'image/png', 'image/webp']` | The image's media type. |
+| `images[].sha256` | `str` | The SHA-256 of the stored bytes, in hex. |
+| `kind` | `str` | The request or authentication operation kind. |
+| `level` | `int` | The warning's escalation level. |
+| `messages` | `int` | Number of conversation messages. |
+| `mode` | `str` | The execution mode. |
+| `model` | `str` | Model identifier. |
+| `model_call_id` | `str` | Identifier pairing the model call with its result. |
+| `name` | `str` | Tool or skill name. |
+| `nudges_used` | `int` | Number of notices issued for this condition. |
+| `ok` | `bool` | Whether the operation succeeded. |
+| `outcome` | `str` | The operation's outcome. |
+| `output_tokens` | `int` | Output token count. |
+| `panel_id` | `str` | Review panel identifier. |
+| `path` | `str` | The plan's file path. |
+| `paths` | `list` | Affected repository-relative paths. |
+| `provider` | `str` | Configured provider name. |
+| `provider_tool_call_id` | `str` | The provider's tool-use id for the block; null for a harness-run tool. |
+| `question` | `str` | The question presented to the operator. |
+| `reason` | `str` | The reason for the outcome. |
+| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
+| `requested_service_tier` | `str` | Processing tier sent on the wire, when requested. |
+| `reviewer_index` | `int` | Zero-based reviewer index. |
+| `scoped` | `bool` | Whether verification ran only the selected nearby tests. |
+| `score` | `float` | Parsed metric score; null when unavailable. |
+| `selected_paths` | `list` | Paths selected for scoped verification. |
+| `served_model` | `str` | Model that served this attempt, when reported. |
+| `served_service_tier` | `str` | Processing tier the endpoint reported. |
+| `session_id` | `str` | Session identifier. |
+| `sha` | `str` | The commit identifier, possibly abbreviated. |
 | `source` | `str` | Where the request or result came from. |
+| `stderr_tail` | `str` | Capped standard-error tail. |
+| `stdout_tail` | `str` | Capped standard-output tail. |
+| `stop_reason` | `str` | The provider's response stop reason. |
+| `streak` | `int` | Number of consecutive matching turns or calls. |
+| `summary` | `str` | The result or outcome in words. |
+| `target` | `object` | The immutable review target, or provider request class. |
+| `target_id` | `str` | Recorded execution-target reference. |
+| `task_id` | `str` | Task identifier. |
+| `text` | `str` | The event's text. |
+| `timeout_s` | `float` | Verification wall-clock limit in seconds. |
+| `title` | `str` | Task or standing-goal text. |
+| `tool` | `str` | The repeated tool's name. |
+| `tree_before` | `str` | Content identifier observed before verification. |
+| `trigger` | `str` | The action that triggered the gate or panel. |
+| `turn` | `int` | The execution's turn number. |
+| `turns` | `int` | Number of execution turns, or turns spent on one task. |
+| `user_task` | `str` | The displayed task text. |
+| `verify_id` | `str` | Verification attempt identifier. |
+| `version` | `int` | Review-state version after the action. |
+| `writer` | `Literal['worker', 'helper', 'endpoint']` | The summary writer. |
+
+### approval.answer
+
+The operator answered an approval request.
+
+Shared fields: `id`, `source`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `approved` | `bool` | Whether the operator approved the request. |
 
 ### approval.prompt
 
-**Support: public.** A command is waiting for the operator's approval.
+A command is waiting for the operator's approval.
+
+Shared fields: `id`, `call_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `id` | `str` | Approval prompt identifier. |
 | `prompt` | `str` | The words presented to the operator. |
 | `standing` | `bool` | Whether approval can cover later calls in this scope. |
 | `scope` | `str, optional` | What a standing answer covers: command or mcp.<server>; null for none. |
-| `call_id` | `int, optional` | The tool call correlated with this event. |
 
 ### btw.answered
 
-**Support: public.** A side question received an answer.
+A side question received an answer.
+
+Shared fields: `btw_id`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `btw_id` | `str` | Side-question identifier. |
 | `block` | `str` | The rendered question and answer block. |
 
 ### btw.opened
 
-**Support: public.** The operator opened a side question.
+The operator opened a side question.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `btw_id` | `str` | Side-question identifier. |
-| `question` | `str` | The question presented to the operator. |
+Shared fields: `btw_id`, `question`.
 
 ### budget.turn
 
-**Support: public.** A turn's usage heartbeat before its model call.
+A turn's usage heartbeat before its model call.
+
+Shared fields: `turn`, `output_tokens`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `input_tokens` | `int` | Input tokens consumed so far. |
-| `output_tokens` | `int` | Output token count. |
 | `cache_read_tokens` | `int` | Cached input tokens consumed so far. |
 | `cost_usd` | `float` | USD cap reading before this turn's call. |
 
 ### budget.update
 
-**Support: public.** The tracker's accounting since this process began, its caps and the account's reading.
+The tracker's accounting since this process began, its caps and the account's reading.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -149,39 +232,39 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### checkpoint.committed
 
-**Support: public.** The turn produced a checkpoint commit.
+The turn produced a checkpoint commit.
+
+Shared fields: `turn`, `sha`, `task_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `sha` | `str` | The commit identifier, possibly abbreviated. |
 | `subject` | `str` | The checkpoint commit's subject. |
-| `task_id` | `str, optional` | Task identifier. |
 
 ### checkpoint.failed
 
-**Support: public.** The checkpoint commit failed.
+The checkpoint commit failed.
+
+Shared fields: `turn`, `error`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `error` | `str` | The failure diagnostic. |
 | `worktree_status` | `str` | Git status when the commit failed. |
 | `commit_subject` | `str` | The attempted commit subject. |
 
 ### checkpoint.left_out
 
-**Support: public.** A checkpoint left ignored or untracked edits outside its commit.
+A checkpoint left ignored or untracked edits outside its commit.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `ignored` | `list` | Ignored edits left outside the checkpoint. |
 | `untracked` | `list` | Untracked edits left outside the checkpoint. |
 
 ### command.backgrounded
 
-**Support: public.** A command was handed back as a background job.
+A command was handed back as a background job.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -191,7 +274,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### compact.cold_start
 
-**Support: public.** The history decision before a cold resume's first worker call.
+The history decision before a cold resume's first worker call.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -207,25 +290,19 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### compact.deduped
 
-**Support: public.** Repeated tool results were removed from context.
+Repeated tool results were removed from context.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `count` | `int` | Number of affected entries or notices. |
-| `calls` | `list` | The affected tool call identities. |
+Shared fields: `count`, `calls`.
 
 ### compact.dropped
 
-**Support: public.** Tool results were elided from context.
+Tool results were elided from context.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `count` | `int` | Number of affected entries or notices. |
-| `calls` | `list` | The affected tool call identities. |
+Shared fields: `count`, `calls`.
 
 ### compact.gist.call
 
-**Support: public.** The model was asked to summarize files for context.
+The model was asked to summarize files for context.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -233,26 +310,25 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### compact.gist.done
 
-**Support: public.** File summaries were created or demoted during compaction.
+File summaries were created or demoted during compaction.
+
+Shared fields: `paths`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `gisted` | `int` | Number of file summaries created. |
 | `demoted` | `int` | Number of summaries replaced by smaller placeholders. |
-| `paths` | `list` | Affected repository-relative paths. |
 | `demoted_paths` | `list` | Paths whose summaries were demoted. |
 
 ### compact.gist.failed
 
-**Support: public.** The file-summary call failed.
+The file-summary call failed.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `error`.
 
 ### compact.idle.cache_cold
 
-**Support: public.** The worker read less than half its idle summary input from cache.
+The worker read less than half its idle summary input from cache.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -265,23 +341,19 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### compact.refused
 
-**Support: public.** There was too little history to summarize.
+There was too little history to summarize.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `reason` | `str` | The reason for the outcome. |
+Shared fields: `reason`.
 
 ### compact.requested
 
-**Support: public.** The operator requested a context restart.
+The operator requested a context restart.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `focus` | `str` | The requested summary or review focus. |
+Shared fields: `focus`.
 
 ### compact.restored
 
-**Support: public.** A resumed context restored its elision and summary counts.
+A resumed context restored its elision and summary counts.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -290,82 +362,78 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### compact.summarize.call
 
-**Support: public.** The model was asked to summarize the conversation.
+The model was asked to summarize the conversation.
+
+Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `writer` | `Literal['worker', 'helper', 'endpoint'], optional` | The summary writer. |
-| `fallback_reason` | `str, optional` | Why the helper wrote the summary instead. |
 | `model_call_id` | `str, optional` | The summary attempt identity. |
-| `messages` | `int` | Number of conversation messages. |
 
 ### compact.summarize.done
 
-**Support: public.** A summary replaced the conversation history.
+A summary replaced the conversation history.
+
+Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `reason` | `Literal['size', 'requested', 'idle', 'cold_start', ''], optional` | What triggered the restart, empty when not recorded. |
 | `gap_s` | `float, optional` | Seconds from the worker request start to the idle summary call. |
-| `writer` | `Literal['worker', 'helper', 'endpoint'], optional` | The summary writer. |
-| `fallback_reason` | `str, optional` | Why the helper wrote the summary instead. |
 | `summary_chars` | `int` | Length of the summary in characters. |
-| `summary` | `str` | The result or outcome in words. |
 | `kept_messages` | `int` | Number of recent messages kept after the summary. |
 
 ### compact.summarize.failed
 
-**Support: public.** The conversation-summary call failed.
+The conversation-summary call failed.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `writer` | `Literal['worker', 'helper', 'endpoint'], optional` | The summary writer. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `writer` (optional), `error`.
 
 ### compact.thinking_dropped
 
-**Support: public.** Reasoning text was removed from context.
+Reasoning text was removed from context.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `messages` | `int` | Number of conversation messages. |
-| `chars` | `int` | Text length in characters. |
+Shared fields: `messages`, `chars`.
 
 ### decision.recorded
 
-**Support: public.** An operator ruling was recorded in decisions.md.
+An operator ruling was recorded in decisions.md.
+
+Shared fields: `question`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `question` | `str` | The question presented to the operator. |
 | `answer` | `str` | The operator's answer. |
 
 ### decision.unrecorded
 
-**Support: public.** An operator ruling could not be recorded or was missing at finish.
+An operator ruling could not be recorded or was missing at finish.
+
+Shared fields: `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `error` | `str, optional` | The failure diagnostic. |
 | `missing` | `int, optional` | Number of operator rulings missing at finish. |
 
 ### diff.updated
 
-**Support: public.** The chain gained a commit and its patch.
+The chain gained a commit and its patch.
+
+Shared fields: `sha`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `sha` | `str` | The commit identifier, possibly abbreviated. |
 | `patch` | `str` | The commit's patch, capped at 8000 characters. |
 | `truncated` | `bool, optional` | Whether the patch was cut. Older records omit this field. |
 
 ### environment.acquired
 
-**Support: public.** The run holds its container: as the owner whose start made it appear, or as a borrower.
+The run holds its container: as the owner whose start made it appear, or as a borrower.
+
+Shared fields: `execution_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
 | `lifecycle_ref` | `str` | The lease key, the one the target's lifecycle_ref names. |
 | `role` | `str` | owner or borrower. |
 | `reason` | `str` | Why the run holds that role, in the operator's words. |
@@ -374,38 +442,41 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### environment.starting
 
-**Support: public.** The run's `[container].start` command is running; a container follows, or the run refuses.
+The run's `[container].start` command is running; a container follows, or the run refuses.
+
+Shared fields: `execution_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
 | `command` | `list` | The start command's argv. |
 
 ### execution.environment
 
-**Support: public.** An environment lifecycle observation, independent of job settlement.
+An environment lifecycle observation, independent of job settlement.
+
+Shared fields: `execution_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
 | `target_id` | `str, optional` | Recorded target reference. |
 | `outcome` | `str` | left_running, stopped, unknown or not_applicable. |
 | `reason` | `str` | The observation's reason, not stop authority. |
 
 ### execution.jobs
 
-**Support: public.** The command owner observed job settlement or could not confirm it.
+The command owner observed job settlement or could not confirm it.
+
+Shared fields: `execution_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
 | `target_id` | `str, optional` | Recorded target reference. |
 | `outcome` | `str` | settled or unknown. |
 | `reason` | `str` | Why settlement is unknown, empty when confirmed. |
 
 ### execution.settings
 
-**Support: public.** Record the non-default settings of one execution.
+Record the non-default settings of one execution.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -418,76 +489,66 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### execution.target
 
-**Support: public.** Immutable target facts recorded before workspace commands.
+Immutable target facts recorded before workspace commands.
+
+Shared fields: `execution_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
 | `target_id` | `str` | Host-issued evidence reference, not launcher identity. |
 | `target` | `object` | ExecutionTargetStamp facts; null fields stay unobserved. |
 
 ### finish.refused.children
 
-**Support: public.** The run could not finish while a child task was pending.
+The run could not finish while a child task was pending.
+
+Shared fields: `turn`, `trigger`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `children` | `list` | The session ids of the children whose task was pending. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
 
 ### finish.refused.contract
 
-**Support: public.** The finish payload did not satisfy the machine's result contract.
+The finish payload did not satisfy the machine's result contract.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `problems` | `list` | Violations of the machine's finish contract. |
 
 ### finish.refused.metric
 
-**Support: public.** A metric run's early finish was returned to the model.
+A metric run's early finish was returned to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
-| `budget_remaining` | `float, optional` | Remaining budget fraction; null without a finite cap. |
-| `trigger` | `str, optional` | The action that triggered the gate or panel. |
+Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional), `trigger` (optional).
 
 ### finish.refused.review
 
-**Support: public.** The review panel rejected the declared finish.
+The review panel rejected the declared finish.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `ending` | `str` | The declared finish being reviewed. |
 
 ### finish.refused.tasks
 
-**Support: public.** A finish with open subtasks was returned to the model.
+A finish with open subtasks was returned to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
+Shared fields: `turn`, `nudges_used`, `trigger`.
 
 ### finish.refused.verify
 
-**Support: public.** A finish without green verification was returned to the model.
+A finish without green verification was returned to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
+Shared fields: `turn`, `nudges_used`, `trigger`.
 
 ### graph.update
 
-**Support: public.** The task graph and its current focus.
+The task graph and its current focus.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -496,7 +557,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### jail.degraded
 
-**Support: public.** The sandbox started weaker than requested or left surviving processes.
+The sandbox started weaker than requested or left surviving processes.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -504,7 +565,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### jail.tool_unreachable
 
-**Support: public.** A tool found on the host could not run inside the sandbox.
+A tool found on the host could not run inside the sandbox.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -512,104 +573,81 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### loop.note
 
-**Support: public.** A progress note in the session log.
+A progress note in the session log.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `text` | `str` | The event's text. |
+Shared fields: `text`.
 
 ### loop.parked
 
-**Support: public.** A standing run parked at a turn boundary.
+A standing run parked at a turn boundary.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `reason` | `str` | The reason for the outcome. |
+Shared fields: `turn`, `reason`.
 
 ### loop.parked.resumed
 
-**Support: public.** A parked run received work or an operator request.
+A parked run received work or an operator request.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### mcp.server_unavailable
 
-**Support: public.** A configured MCP server could not start.
+A configured MCP server could not start.
+
+Shared fields: `error`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `server` | `str` | Configured MCP server name. |
-| `error` | `str` | The failure diagnostic. |
 
 ### media.refused
 
-**Support: public.** An attachment was refused by its tool or model route.
+An attachment was refused by its tool or model route.
+
+Shared fields: `reason`, `text` (optional), `attachment` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `provider_tool_call_id` | `str` | The provider's tool-use identifier; empty for an image the operator sent. |
-| `reason` | `str` | The reason for the outcome. |
 | `route` | `str, optional` | The model route that refused the attachment. |
-| `text` | `str, optional` | The event's text. |
-| `attachment` | `object, optional` | Attachment metadata without its binary content. |
 
 ### metric.auto_call
 
-**Support: public.** An automatic metric sample started.
+An automatic metric sample started.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `sha` | `str` | The commit identifier, possibly abbreviated. |
+Shared fields: `turn`, `sha`.
 
 ### metric.auto_failed
 
-**Support: public.** An automatic metric sample failed.
+An automatic metric sample failed.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `turn`, `error`.
 
 ### metric.ceiling_reached
 
-**Support: public.** A plateau at or past the metric target triggered a stop.
+A plateau at or past the metric target triggered a stop.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### metric.end
 
-**Support: public.** The metric command finished.
+The metric command finished.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `command` | `list` | Command argv. |
-| `exit_code` | `int, optional` | Command exit code; null if no exit was observed. |
-| `duration_s` | `float` | Command duration in seconds. |
-| `stdout_tail` | `str` | Capped standard-output tail. |
-| `stderr_tail` | `str` | Capped standard-error tail. |
-| `score` | `float, optional` | Parsed metric score; null when unavailable. |
+Shared fields: `command`, `exit_code` (optional), `duration_s`, `stdout_tail`, `stderr_tail`, `score` (optional).
 
 ### metric.sample
 
-**Support: public.** A metric sample was recorded.
+A metric sample was recorded.
+
+Shared fields: `turn`, `score` (optional), `sha`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `label` | `str` | Metric sample label. |
-| `score` | `float, optional` | Parsed metric score; null when unavailable. |
 | `exit_code` | `int, optional` | Command exit code; null when unavailable. |
-| `sha` | `str` | The commit identifier, possibly abbreviated. |
 
 ### metric.set
 
-**Support: public.** The operator set, replaced or retired the run's metric.
+The operator set, replaced or retired the run's metric.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -618,28 +656,20 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### metric.start
 
-**Support: public.** The metric command started.
+The metric command started.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `command` | `list` | Command argv. |
+Shared fields: `command`.
 
 ### model.attempt
 
-**Support: public.** One request attempt of a model call ended; the ending attempt's model.result follows.
+One request attempt of a model call ended; the ending attempt's model.result follows.
+
+Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier` (optional), `served_service_tier` (optional), `served_model` (optional), `provider`, `reviewer_index` (optional), `cost_usd` (optional), `stop_reason` (optional), `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
-| `panel_id` | `str, optional` | Review panel identifier. |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `model` | `str` | Model identifier. |
-| `requested_service_tier` | `str, optional` | Processing tier sent on the wire, when requested. |
-| `served_service_tier` | `str, optional` | Processing tier the endpoint reported. |
-| `served_model` | `str, optional` | Model that served this attempt, when reported. |
-| `provider` | `str` | Configured provider name. |
 | `model_call_id` | `str` | Identifier pairing the attempt with its model call. |
-| `reviewer_index` | `int, optional` | Zero-based reviewer index. |
 | `attempt` | `int` | The attempt's number within the call, from 1. |
 | `request_id` | `str, optional` | The HTTP attempt's id, as provider.request and the transcript name it. |
 | `ok` | `bool` | Whether the attempt returned a response. |
@@ -648,102 +678,77 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 | `output_tokens` | `int, optional` | Output tokens the attempt used. |
 | `cache_read_tokens` | `int, optional` | Cached input tokens the attempt used. |
 | `cache_write_tokens` | `int, optional` | Cache-write tokens the attempt used. |
-| `cost_usd` | `float, optional` | Provider-reported USD cost; zero means free, absent means unreported. |
-| `stop_reason` | `str, optional` | The provider's response stop reason. |
-| `error` | `str, optional` | The failure diagnostic. |
 
 ### model.call
 
-**Support: public.** An actor started a model call.
+An actor started a model call.
+
+Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `model_call_id`, `reviewer_index` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
-| `panel_id` | `str, optional` | Review panel identifier. |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `model` | `str` | Model identifier. |
-| `provider` | `str` | Configured provider name. |
-| `model_call_id` | `str` | Identifier pairing the model call with its result. |
-| `reviewer_index` | `int, optional` | Zero-based reviewer index. |
 
 ### model.reasoning_starvation
 
-**Support: public.** Reasoning consumed a response without usable output.
+Reasoning consumed a response without usable output.
+
+Shared fields: `turn`, `output_tokens`, `stop_reason` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `reasoning_chars` | `int` | Reasoning output length in characters. |
-| `output_tokens` | `int` | Output token count. |
-| `stop_reason` | `str, optional` | The provider's response stop reason. |
 
 ### model.result
 
-**Support: public.** A model call returned or failed, once per logical call, with its last attempt's usage.
+A model call returned or failed, once per logical call, with its last attempt's usage.
+
+Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier` (optional), `served_service_tier` (optional), `served_model` (optional), `provider`, `model_call_id`, `reviewer_index` (optional), `ok`, `text` (optional), `cost_usd` (optional), `stop_reason` (optional), `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `thinking_blocks_dropped` | `int, optional` | Thinking blocks the endpoint dropped. |
 | `tool_results_cleared` | `int, optional` | Tool results the endpoint cleared. |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
-| `panel_id` | `str, optional` | Review panel identifier. |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `model` | `str` | Model identifier. |
-| `requested_service_tier` | `str, optional` | Processing tier sent on the wire, when requested. |
-| `served_service_tier` | `str, optional` | Processing tier the endpoint reported. |
-| `served_model` | `str, optional` | Model that served this attempt, when reported. |
-| `provider` | `str` | Configured provider name. |
-| `model_call_id` | `str` | Identifier pairing the model call with its result. |
-| `reviewer_index` | `int, optional` | Zero-based reviewer index. |
-| `ok` | `bool` | Whether the operation succeeded. |
-| `text` | `str, optional` | The event's text. |
 | `input_tokens` | `int, optional` | Input tokens used by this model call. |
 | `output_tokens` | `int, optional` | Output tokens used by this model call. |
 | `cache_read_tokens` | `int, optional` | Cached input tokens used by this model call. |
 | `cache_write_tokens` | `int, optional` | Cache-write tokens used by this model call. |
-| `cost_usd` | `float, optional` | Provider-reported USD cost; zero means free, absent means unreported. |
-| `stop_reason` | `str, optional` | The provider's response stop reason. |
-| `error` | `str, optional` | The failure diagnostic. |
 
 ### model.text_delta
 
-**Support: public.** A piece of assistant text streamed.
+A piece of assistant text streamed.
+
+Shared fields: `actor`, `text`, `panel_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `text` | `str` | The event's text. |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
 | `model_call_id` | `str, optional` | The model call streaming the piece; null in a journal written before ids. |
-| `panel_id` | `str, optional` | Review panel identifier. |
 | `reviewer_index` | `int, optional` | The reviewer's roster position; null outside a reviewer. |
 
 ### model.thinking_delta
 
-**Support: public.** A piece of assistant reasoning streamed.
+A piece of assistant reasoning streamed.
+
+Shared fields: `actor`, `text`, `panel_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `text` | `str` | The event's text. |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
 | `model_call_id` | `str, optional` | The model call streaming the piece; null in a journal written before ids. |
-| `panel_id` | `str, optional` | Review panel identifier. |
 | `reviewer_index` | `int, optional` | The reviewer's roster position; null outside a reviewer. |
 
 ### model.web_search
 
-**Support: public.** The provider's hosted web search ran inside a model call.
+The provider's hosted web search ran inside a model call.
+
+Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `reviewer_index` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
-| `panel_id` | `str, optional` | Review panel identifier. |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `model` | `str` | Model identifier. |
-| `provider` | `str` | Configured provider name. |
 | `model_call_id` | `str` | The model call whose response holds the search. |
-| `reviewer_index` | `int, optional` | Zero-based reviewer index. |
 | `search_id` | `str` | The provider's identifier for the search. |
 | `query` | `str` | The query the model sent; empty when the response names none. |
 | `status` | `str` | `completed`, or the provider's word for another outcome; empty when unreported. |
@@ -751,128 +756,97 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### nudge.loop_guard
 
-**Support: public.** Repeated identical tool calls triggered a warning.
+Repeated identical tool calls triggered a warning.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `tool` | `str` | The repeated tool's name. |
-| `streak` | `int` | Number of consecutive matching turns or calls. |
+Shared fields: `turn`, `tool`, `streak`.
 
 ### nudge.memory_flip
 
-**Support: public.** Verification turned green and the model was asked to record the lesson.
+Verification turned green and the model was asked to record the lesson.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### nudge.metric_plateau
 
-**Support: public.** A metric plateau prompted another attempt.
+A metric plateau prompted another attempt.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
-| `budget_remaining` | `float, optional` | Remaining budget fraction; null without a finite cap. |
+Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional).
 
 ### nudge.no_progress
 
-**Support: public.** Repeated turns without progress prompted a warning.
+Repeated turns without progress prompted a warning.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `streak` | `int` | Number of consecutive matching turns or calls. |
-| `level` | `int` | The warning's escalation level. |
+Shared fields: `turn`, `streak`, `level`.
 
 ### nudge.plan_finish
 
-**Support: public.** The model was asked to finish its plan within the remaining budget.
+The model was asked to finish its plan within the remaining budget.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `budget_remaining` | `float, optional` | Remaining budget fraction; null without a finite cap. |
+Shared fields: `turn`, `budget_remaining` (optional).
 
 ### nudge.question
 
-**Support: public.** A silent finish ended on a question and was returned to the model.
+A silent finish ended on a question and was returned to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### nudge.silent_no_work
 
-**Support: public.** A silent finish without work was returned to the model.
+A silent finish without work was returned to the model.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
+Shared fields: `turn`, `nudges_used`.
 
 ### nudge.stagnation
 
-**Support: public.** Elapsed time without edits or verification prompted a warning.
+Elapsed time without edits or verification prompted a warning.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `elapsed_s` | `int` | Elapsed seconds without edits or verification. |
 
 ### nudge.task_stuck
 
-**Support: public.** Time on one task prompted a change of approach.
+Time on one task prompted a change of approach.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `task_id` | `str` | Task identifier. |
-| `turns` | `int` | Number of execution turns, or turns spent on one task. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
+Shared fields: `task_id`, `turns`, `nudges_used`.
 
 ### nudge.tool_error
 
-**Support: public.** Repeated tool errors prompted a warning.
+Repeated tool errors prompted a warning.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `streak` | `int` | Number of consecutive matching turns or calls. |
-| `level` | `int` | The warning's escalation level. |
+Shared fields: `turn`, `streak`, `level`.
 
 ### nudge.verify_broken
 
-**Support: public.** An unusable verify command prompted a correction request.
+An unusable verify command prompted a correction request.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### nudge.verify_settled
 
-**Support: public.** Repeated green verification without edits prompted a finish request.
+Repeated green verification without edits prompted a finish request.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `idle` | `int` | Consecutive settled turns. |
 
 ### nudge.went_quiet
 
-**Support: public.** A response without tool calls prompted the model to continue.
+A response without tool calls prompted the model to continue.
+
+Shared fields: `turn`, `nudges_used`, `output_tokens`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `nudges_used` | `int` | Number of notices issued for this condition. |
 | `nudges_max` | `int` | Maximum notices allowed for this condition. |
-| `output_tokens` | `int` | Output token count. |
 
 ### operator.presence
 
-**Support: public.** The operator's observed attachment state changed.
+The operator's observed attachment state changed.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -880,7 +854,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### pack.quarantined
 
-**Support: public.** An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
+An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -890,7 +864,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### parallel.child_activity
 
-**Support: public.** A child started, ended or received a steer.
+A child started, ended or received a steer.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -900,7 +874,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### parallel.child_continued
 
-**Support: public.** A parent started another execution of its child.
+A parent started another execution of its child.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -910,7 +884,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### parallel.child_merged
 
-**Support: public.** An explicit request to merge a child completed.
+An explicit request to merge a child completed.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -923,11 +897,12 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### parallel.compared
 
-**Support: public.** Parallel candidates were ranked.
+Parallel candidates were ranked.
+
+Shared fields: `group`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `group` | `str` | Parallel dispatch group identifier. |
 | `ranked_by` | `str` | The method used to rank the candidates. |
 | `rationale` | `str` | The ranking explanation. |
 | `ranking` | `list` | Candidates in ranked order with their verify and cost readings. |
@@ -936,57 +911,60 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### parallel.dispatched
 
-**Support: public.** Parallel children were dispatched.
+Parallel children were dispatched.
+
+Shared fields: `group`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `group` | `str` | Parallel dispatch group identifier. |
 | `children` | `int` | Number of children in the group. |
 | `tasks` | `list` | Task previews (up to 200 characters each): one per work group or reviewer. |
 | `source` | `str, optional` | Who dispatched: operator (a steer), model (the tool) or panel. |
 
 ### parallel.failed
 
-**Support: public.** Parallel child dispatch or execution failed.
+Parallel child dispatch or execution failed.
+
+Shared fields: `group`, `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `group` | `str` | Parallel dispatch group identifier. |
 | `children` | `list, optional` | Child count for dispatch, or child results for completion. |
-| `error` | `str, optional` | The failure diagnostic. |
 
 ### parallel.returned
 
-**Support: public.** A dispatch ended, whether or not any child work merged.
+A dispatch ended, whether or not any child work merged.
+
+Shared fields: `group`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `group` | `str` | Parallel dispatch group identifier. |
 | `children` | `list` | Child outcomes in dispatch order. Empty when the launch yielded no results. |
 | `source` | `str, optional` | Who dispatched: operator (a steer), model (the tool) or panel. |
 
 ### pin.added
 
-**Support: public.** An operator instruction was pinned in context.
+An operator instruction was pinned in context.
+
+Shared fields: `text`, `chars`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `text` | `str` | The event's text. |
-| `chars` | `int` | Text length in characters. |
 | `count` | `int` | Total pinned instructions. |
 
 ### pin.refused
 
-**Support: public.** An instruction exceeded the pinned-context limit.
+An instruction exceeded the pinned-context limit.
+
+Shared fields: `chars`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `chars` | `int` | Text length in characters. |
 | `limit` | `int` | Pinned instruction character limit. |
 
 ### pin.restored
 
-**Support: public.** A resumed or forked execution restored pinned instructions.
+A resumed or forked execution restored pinned instructions.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -995,107 +973,84 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### plan.read_failed
 
-**Support: public.** The plan could not be read.
+The plan could not be read.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `path` | `str` | The plan's file path. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `path`, `error`.
 
 ### plan.reread
 
-**Support: public.** The plan was read back into context.
+The plan was read back into context.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `path` | `str` | The plan's file path. |
-| `bytes` | `int` | UTF-8 text length in bytes. |
+Shared fields: `path`, `bytes`.
 
 ### plan.write_failed
 
-**Support: public.** The plan could not be written.
+The plan could not be written.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `path` | `str` | The plan's file path. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `path`, `error`.
 
 ### plan.written
 
-**Support: public.** The plan was written to disk.
+The plan was written to disk.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `path` | `str` | The plan's file path. |
-| `bytes` | `int` | UTF-8 text length in bytes. |
+Shared fields: `path`, `bytes`.
 
 ### provider.auth
 
-**Support: public.** A provider credential refresh, exchange or recovery finished.
+A provider credential refresh, exchange or recovery finished.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `provider` | `str` | Configured provider name. |
-| `kind` | `str` | The request or authentication operation kind. |
-| `outcome` | `str` | The operation's outcome. |
+Shared fields: `provider`, `kind`, `outcome`.
 
 ### provider.empty_tool_call_retry
 
-**Support: public.** A provider response with empty tool calls was retried.
+A provider response with empty tool calls was retried.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `attempt` | `int` | Retry attempt number. |
-| `stop_reason` | `str` | The provider's response stop reason. |
+Shared fields: `attempt`, `stop_reason`.
 
 ### provider.fatal
 
-**Support: public.** A non-retryable provider error stopped the call.
+A non-retryable provider error stopped the call.
+
+Shared fields: `error`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `status_code` | `int, optional` | HTTP status code when available. |
-| `error` | `str` | The failure diagnostic. |
 
 ### provider.request
 
-**Support: public.** An HTTP attempt was made for a model call.
+An HTTP attempt was made for a model call.
+
+Shared fields: `actor`, `provider`, `model`, `panel_id` (optional), `reviewer_index` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `execution_id` | `str, optional` | The execution the call ran in; null for a call outside one. |
-| `actor` | `str` | The calling role, optionally followed by a colon and detail. |
-| `provider` | `str` | Configured provider name. |
-| `model` | `str` | Model identifier. |
 | `model_call_id` | `str` | The logical model call that made this request. |
-| `panel_id` | `str, optional` | Review panel identifier. |
-| `reviewer_index` | `int, optional` | Zero-based reviewer index. |
 | `request_id` | `str` | HTTP attempt identifier, also stored at the transcript's top level. |
 | `target` | `str` | The immutable review target, or provider request class. |
 
 ### provider.retry
 
-**Support: public.** A provider error prompted another attempt.
+A provider error prompted another attempt.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `attempt` | `int` | Retry attempt number. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `attempt`, `error`.
 
 ### question.answer
 
-**Support: public.** The operator answered questions or nobody could answer.
+The operator answered questions or nobody could answer.
+
+Shared fields: `source`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | `str` | Question prompt identifier. |
 | `answers` | `list` | Answers aligned with the requested questions. |
-| `source` | `str` | Where the request or result came from. |
 | `unseen` | `bool` | Whether nobody could answer and no question remains queued. |
 
 ### question.delivered
 
-**Support: public.** Queued answers were delivered to the model.
+Queued answers were delivered to the model.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1103,88 +1058,62 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### question.prompt
 
-**Support: public.** Questions were presented to the operator.
+Questions were presented to the operator.
+
+Shared fields: `call_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | `str` | Question prompt identifier. |
 | `questions` | `list` | The questions presented. |
-| `call_id` | `int, optional` | The tool call correlated with this event. |
 | `wait` | `bool` | Whether the call waits for answers. |
 
 ### review.finding.reopened
 
-**Support: public.** An operator reopened a finding.
+An operator reopened a finding.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `finding_id` | `str` | Finding identifier. |
-| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
-| `source` | `str` | Where the request or result came from. |
-| `version` | `int` | Review-state version after the action. |
-| `reason` | `str` | The reason for the outcome. |
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `reason`.
 
 ### review.finding.resolved
 
-**Support: public.** An operator recorded a finding's disposition.
+An operator recorded a finding's disposition.
+
+Shared fields: `finding_id`, `request_id`, `source`, `version`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `finding_id` | `str` | Finding identifier. |
-| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
-| `source` | `str` | Where the request or result came from. |
-| `version` | `int` | Review-state version after the action. |
 | `resolution` | `object` | The finding's disposition and supporting reason. |
 
 ### review.fix.failed
 
-**Support: public.** A finding's fix request could not be delivered.
+A finding's fix request could not be delivered.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `finding_id` | `str` | Finding identifier. |
-| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
-| `source` | `str` | Where the request or result came from. |
-| `version` | `int` | Review-state version after the action. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
 
 ### review.fix.requested
 
-**Support: public.** An operator requested a fix for a finding.
+An operator requested a fix for a finding.
+
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `target`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `finding_id` | `str` | Finding identifier. |
-| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
-| `source` | `str` | Where the request or result came from. |
-| `version` | `int` | Review-state version after the action. |
-| `target` | `object` | The immutable review target, or provider request class. |
 | `action` | `str` | Fix delivery action: live-steer or resume. |
 
 ### review.fix.submitted
 
-**Support: public.** A finding's fix request reached an execution.
+A finding's fix request reached an execution.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `finding_id` | `str` | Finding identifier. |
-| `request_id` | `str` | Request identifier used to correlate or deduplicate work. |
-| `source` | `str` | Where the request or result came from. |
-| `version` | `int` | Review-state version after the action. |
-| `execution_id` | `str` | Execution identifier. |
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
 
 ### review.panel
 
-**Support: public.** A review panel completed and recorded its evidence and blocking decision.
+A review panel completed and recorded its evidence and blocking decision.
+
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`, `findings`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `panel_id` | `str` | Review panel identifier. |
-| `execution_id` | `str` | Execution identifier. |
-| `turn` | `int` | The execution's turn number. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
-| `target` | `object` | The immutable review target, or provider request class. |
-| `findings` | `list` | Grounded findings or panel observations. |
 | `repeat_merge` | `object, optional` | The kept IDs, folded IDs and reviewer counts, or why grouping was skipped. |
 | `injected_finding_ids` | `list` | Finding identifiers supplied to the worker. |
 | `block_on` | `str` | The configured panel blocking rule. |
@@ -1198,52 +1127,44 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### review.rejection_cap_reached
 
-**Support: public.** The review gate reached its rejection limit.
+The review gate reached its rejection limit.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `rejections` | `int` | Number of review rejections. |
 
 ### review.reused
 
-**Support: public.** A complete panel over the same trees, paths, reviewers and rule stood in for a new one.
+A complete panel over the same trees, paths, reviewers and rule stood in for a new one.
+
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `panel_id` | `str` | Review panel identifier. |
-| `execution_id` | `str` | Execution identifier. |
-| `turn` | `int` | The execution's turn number. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
 | `reused_panel_id` | `str` | The complete panel whose verdict stood in. |
 | `target` | `object` | The immutable review target both panels share. |
 | `findings` | `int` | How many findings the reused panel recorded. |
 
 ### review.skipped
 
-**Support: public.** A review panel could not run.
+A review panel could not run.
+
+Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reason`, `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `panel_id` | `str` | Review panel identifier. |
-| `execution_id` | `str` | Execution identifier. |
-| `turn` | `int, optional` | The execution's turn number. |
-| `trigger` | `str, optional` | The action that triggered the gate or panel. |
-| `reason` | `str` | The reason for the outcome. |
-| `error` | `str, optional` | The failure diagnostic. |
 | `remaining` | `float, optional` | Remaining budget fraction. |
 
 ### review.start
 
-**Support: public.** A review panel began over an immutable target.
+A review panel began over an immutable target.
+
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `panel_id` | `str` | Review panel identifier. |
-| `execution_id` | `str` | Execution identifier. |
-| `turn` | `int` | The execution's turn number. |
-| `trigger` | `str` | The action that triggered the gate or panel. |
-| `target` | `object` | The immutable review target, or provider request class. |
 | `rule_sources` | `list` | Base-tree rule files supplied to the panel. |
 | `rules_complete` | `bool` | Whether every required rule was supplied. |
 | `rules_reason` | `str, optional` | Why rule collection was incomplete; null when complete. |
@@ -1251,76 +1172,59 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### review.verdict
 
-**Support: public.** A reviewer reported grounded findings or abstained with an error.
+A reviewer reported grounded findings or abstained with an error.
+
+Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reviewer_index`, `focus`, `findings`, `summary`, `error` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `panel_id` | `str` | Review panel identifier. |
-| `execution_id` | `str` | Execution identifier. |
-| `turn` | `int, optional` | The execution's turn number. |
-| `trigger` | `str, optional` | The action that triggered the gate or panel. |
-| `reviewer_index` | `int` | Zero-based reviewer index. |
-| `focus` | `str` | The requested summary or review focus. |
 | `model_route` | `str` | The reviewer's configured model route. |
-| `findings` | `list` | Grounded findings or panel observations. |
-| `summary` | `str` | The result or outcome in words. |
-| `error` | `str, optional` | The failure diagnostic. |
 | `session_id` | `str, optional` | The reviewer's session, when assigned. |
 
 ### session.resume
 
-**Support: public.** Emitted at the start of every resumed execution.
+Emitted at the start of every resumed execution.
+
+Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution_id`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `worker_pid` | `int, optional` | Pid that reported the resume. |
-| `session_id` | `str` | Session identifier. |
-| `user_task` | `str` | The displayed task text. |
 | `steer` | `str` | The instruction supplied when resuming. |
-| `mode` | `str` | The execution mode. |
-| `turn` | `int` | The execution's turn number. |
-| `messages` | `int` | Number of conversation messages. |
-| `execution_id` | `str` | Execution identifier. |
 
 ### session.resume.interrupted
 
-**Support: public.** Resume found tool calls that never returned and will not be rerun.
+Resume found tool calls that never returned and will not be rerun.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
 | `tools` | `list` | Interrupted tool calls that will not be rerun. |
 
 ### session.start
 
-**Support: public.** Emitted once when the session is created.
+Emitted once when the session is created.
+
+Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `worker_pid` | `int, optional` | Pid that reported the start. |
 | `task_source` | `str, optional` | Who supplied the task, when known. |
-| `session_id` | `str, optional` | Session identifier. |
-| `user_task` | `str` | The displayed task text. |
-| `mode` | `str` | The execution mode. |
-| `execution_id` | `str` | Execution identifier. |
 | `images` | `list, optional` | The images the operator sent with the task. |
-| `images[].media_type` | `Literal['image/gif', 'image/jpeg', 'image/png', 'image/webp']` | The image's media type. |
-| `images[].byte_size` | `int` | The size of the stored image in bytes. |
-| `images[].sha256` | `str` | The SHA-256 of the stored bytes, in hex. |
 | `message_id` | `str, optional` | The id the front-end that took the task gave it, if any. |
 
 ### session.stop
 
-**Support: public.** The execution stopped, with its reason; the session stays resumable.
+The execution stopped, with its reason; the session stays resumable.
+
+Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `execution_id` | `str` | Execution identifier; empty when unknown. |
-| `reason` | `str` | The reason for the outcome. |
-| `turns` | `int` | Number of execution turns, or turns spent on one task. |
-| `summary` | `str, optional` | The result or outcome in words. |
 | `verification` | `str, optional` | Final verification state: passed, failed, unverified or not_applicable. |
-| `scoped` | `bool, optional` | Whether verification ran only the selected nearby tests. |
 | `final_verify_id` | `str, optional` | The session's final verification attempt identifier. |
 | `child_verification` | `object, optional` | The child's full gate pass covering this tree, when used instead. |
 | `child_verification.session_id` | `str` | The child that ran the gate. |
@@ -1329,19 +1233,14 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 | `child_verification.command` | `list` | The full verify command that passed. |
 | `index_tree` | `str, optional` | The staged tree at a model-controlled stop, when available. |
 | `tree` | `str, optional` | The final working-tree content identifier. |
-| `tool` | `str, optional` | The repeated tool's name. |
-| `streak` | `int, optional` | Number of consecutive matching turns or calls. |
 
 ### session.stranded
 
-**Support: public.** A finished run left edits uncommitted and made no commit.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
+A finished run left edits uncommitted and made no commit.
 
 ### session.undone
 
-**Support: public.** Undo forked the run before its last operator message.
+Undo forked the run before its last operator message.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1350,7 +1249,7 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### skills.warning
 
-**Support: public.** A skill declaration produced a warning.
+A skill declaration produced a warning.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1358,47 +1257,31 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### standing.resumed
 
-**Support: public.** A standing goal resumed after absorbing a soft stop.
+A standing goal resumed after absorbing a soft stop.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `reason` | `str` | The reason for the outcome. |
-| `task_id` | `str` | Task identifier. |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `reason`, `task_id`, `turn`.
 
 ### standing.set
 
-**Support: public.** The operator set a standing goal.
+The operator set a standing goal.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `task_id` | `str` | Task identifier. |
-| `title` | `str` | Task or standing-goal text. |
+Shared fields: `task_id`, `title`.
 
 ### steer.aborted
 
-**Support: public.** The operator's steer aborted the run.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
+The operator's steer aborted the run.
 
 ### steer.detached
 
-**Support: public.** The operator's steer stopped the run for background resume.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
+The operator's steer stopped the run for background resume.
 
 ### steer.exited
 
-**Support: public.** The operator's steer ended the run and left the terminal.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
+The operator's steer ended the run and left the terminal.
 
 ### steer.feedback
 
-**Support: public.** A steer directive returned feedback without invoking the model.
+A steer directive returned feedback without invoking the model.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1406,226 +1289,176 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### steer.injected
 
-**Support: public.** An operator instruction was injected into context.
+An operator instruction was injected into context.
+
+Shared fields: `chars`, `text`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `chars` | `int` | Text length in characters. |
-| `text` | `str` | The event's text. |
 | `images` | `list, optional` | The images the operator sent with the instruction. |
-| `images[].media_type` | `Literal['image/gif', 'image/jpeg', 'image/png', 'image/webp']` | The image's media type. |
-| `images[].byte_size` | `int` | The size of the stored image in bytes. |
-| `images[].sha256` | `str` | The SHA-256 of the stored bytes, in hex. |
 | `message_id` | `str, optional` | The id the front-end that took the instruction gave it, if any. |
 
 ### steer.parent
 
-**Support: public.** An instruction the session's parent sent with `steer_child` was injected into context.
+An instruction the session's parent sent with `steer_child` was injected into context.
+
+Shared fields: `chars`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `chars` | `int` | Text length in characters. |
 | `text` | `str` | The parent's instruction. |
 
 ### steer.requested
 
-**Support: public.** The loop reached an operator steer request.
+The loop reached an operator steer request.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `turn`.
 
 ### steer.signalled
 
-**Support: public.** Ctrl-C requested an operator steer during the run.
+Ctrl-C requested an operator steer during the run.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `source` | `str` | Where the request or result came from. |
+Shared fields: `source`.
 
 ### steer.skill
 
-**Support: public.** An operator steer invoked a skill.
+An operator steer invoked a skill.
+
+Shared fields: `name`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `name` | `str` | Tool or skill name. |
 | `args` | `str` | Tool argument preview, or the skill invocation's argument text. |
 
 ### steer.undo
 
-**Support: public.** The operator's steer requested an undo fork.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
+The operator's steer requested an undo fork.
 
 ### task.queued
 
-**Support: public.** The operator queued a task.
+The operator queued a task.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `task_id` | `str` | Task identifier. |
-| `title` | `str` | Task or standing-goal text. |
+Shared fields: `task_id`, `title`.
 
 ### task.request_refused
 
-**Support: public.** An operator task-graph request could not be applied.
+An operator task-graph request could not be applied.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `kind` | `str` | The request or authentication operation kind. |
-| `text` | `str` | The event's text. |
-| `error` | `str` | The failure diagnostic. |
+Shared fields: `kind`, `text`, `error`.
 
 ### task.retired
 
-**Support: public.** The operator retired a task.
+The operator retired a task.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `task_id` | `str` | Task identifier. |
-| `title` | `str` | Task or standing-goal text. |
+Shared fields: `task_id`, `title`.
 
 ### task.surfaced
 
-**Support: public.** A task became the current focus.
+A task became the current focus.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `task_id` | `str` | Task identifier. |
+Shared fields: `task_id`.
 
 ### tool.call
 
-**Support: public.** A tool was dispatched, including calls that a guard rejects.
+A tool was dispatched, including calls that a guard rejects.
+
+Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `name` | `str` | Tool or skill name. |
 | `args_preview` | `object` | The arguments with long values clipped, or a skill's argument text. |
 | `call_id` | `int, optional` | The tool call correlated with this event; null in a journal written before ids. |
 | `execution_id` | `str, optional` | The dispatching execution; null in a journal written before ids. |
 | `model_call_id` | `str, optional` | The model call whose response made the call; null for a harness-run tool. |
-| `panel_id` | `str, optional` | Review panel identifier. |
 | `reviewer_index` | `int, optional` | The reviewer's roster position; null outside a reviewer. |
-| `provider_tool_call_id` | `str, optional` | The provider's tool-use id for the block; null for a harness-run tool. |
 | `turn` | `int, optional` | The execution's turn number; null for a harness-run tool. |
 
 ### tool.result
 
-**Support: public.** A dispatched tool returned its result or refusal.
+A dispatched tool returned its result or refusal.
+
+Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `name` | `str` | Tool or skill name. |
 | `ok` | `bool` | Whether the handler returned a result; a command's failure is its exit_code. |
-| `summary` | `str` | The result or outcome in words. |
 | `call_id` | `int, optional` | The tool call correlated with this event; null in a journal written before ids. |
 | `execution_id` | `str, optional` | The dispatching execution; null in a journal written before ids. |
 | `model_call_id` | `str, optional` | The model call whose response made the call; null for a harness-run tool. |
-| `panel_id` | `str, optional` | Review panel identifier. |
 | `reviewer_index` | `int, optional` | The reviewer's roster position; null outside a reviewer. |
-| `provider_tool_call_id` | `str, optional` | The provider's tool-use id for the block; null for a harness-run tool. |
 | `turn` | `int, optional` | The execution's turn number; null for a harness-run tool. |
 | `exit_code` | `int, optional` | A command's exit code; null while it runs in the background or when unknown. |
 | `duration_s` | `float, optional` | A command's wall-clock seconds until the result. |
 | `timed_out` | `bool, optional` | Whether the runner ended the command at its deadline. |
 | `exec_failed` | `bool, optional` | Whether the command could not be started. |
 | `background_id` | `str, optional` | The background job the command continues as, when handed back. |
-| `paths` | `list, optional` | Affected repository-relative paths. |
 | `changes` | `list, optional` | Each file an edit or patch wrote: its `path` (workspace-relative, or absolute outside the workspace), and `before` and `after` as references to the `objects/` values holding its text. `before` is null for a created file and `after` for a deleted one. Absent when the texts exceed 64 KiB together, and in a journal written before the field. |
-| `stdout_tail` | `str, optional` | Capped standard-output tail. |
-| `stderr_tail` | `str, optional` | Capped standard-error tail. |
 | `stdout_truncated` | `bool, optional` | Whether stdout_tail is a cut of the output; null when its end is unknown. |
 | `stderr_truncated` | `bool, optional` | Whether stderr_tail is a cut of the output; null when its end is unknown. |
 | `stopped_by_operator` | `bool, optional` | Whether an immediate operator stop ended the command. |
-| `attachment` | `object, optional` | Attachment metadata without its binary content. |
 | `head_tail` | `str, optional` | A read preview or attachment summary. |
 | `lines_total` | `int, optional` | Total lines in the file read. |
 
 ### verify.baseline
 
-**Support: public.** The baseline verification attempt finished.
+The baseline verification attempt finished.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `ok` | `bool` | Whether the operation succeeded. |
-| `turn` | `int` | The execution's turn number. |
-| `verify_id` | `str, optional` | Verification attempt identifier. |
+Shared fields: `ok`, `turn`, `verify_id` (optional).
 
 ### verify.end
 
-**Support: public.** A verification attempt finished with evidence about the observed tree.
+A verification attempt finished with evidence about the observed tree.
+
+Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (optional), `command`, `tree_before` (optional), `scoped`, `selected_paths`, `outcome`, `exit_code` (optional), `duration_s`, `timeout_s`, `stdout_tail`, `stderr_tail`, `reason`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `verify_id` | `str, optional` | Verification attempt identifier. |
-| `execution_id` | `str, optional` | Execution identifier. |
-| `target_id` | `str, optional` | Recorded execution-target reference. |
-| `command` | `list` | Command argv. |
-| `tree_before` | `str, optional` | Content identifier observed before verification. |
 | `tree_after` | `str, optional` | Content identifier observed after verification. |
-| `scoped` | `bool` | Whether verification ran only the selected nearby tests. |
-| `selected_paths` | `list` | Paths selected for scoped verification. |
-| `outcome` | `str` | The operation's outcome. |
-| `exit_code` | `int, optional` | Command exit code; null if no exit was observed. |
-| `duration_s` | `float` | Command duration in seconds. |
-| `timeout_s` | `float` | Verification wall-clock limit in seconds. |
-| `stdout_tail` | `str` | Capped standard-output tail. |
-| `stderr_tail` | `str` | Capped standard-error tail. |
 | `stdout_truncated` | `bool, optional` | Whether standard-output capture was truncated; null when unknown. |
 | `stderr_truncated` | `bool, optional` | Whether standard-error capture was truncated; null when unknown. |
 | `baseline` | `bool` | Whether the attempt measured the baseline tree. |
-| `reason` | `str` | The reason for the outcome. |
 
 ### verify.inferred
 
-**Support: public.** The verify command was inferred, restored, adopted or disabled.
+The verify command was inferred, restored, adopted or disabled.
+
+Shared fields: `source`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `command` | `list` | Resolved verify argv; empty when no command is adopted. |
-| `source` | `str` | Where the request or result came from. |
 | `adopted_at` | `int, optional` | Turn where the gate was adopted, restored or dropped. |
 
 ### verify.requested
 
-**Support: public.** The harness requested verification.
+The harness requested verification.
+
+Shared fields: `turn`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `reason` | `str` | Why the harness requested verification. |
-| `turn` | `int` | The execution's turn number. |
 
 ### verify.scoped
 
-**Support: public.** Verification was narrowed to tests near the changed files.
+Verification was narrowed to tests near the changed files.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `paths` | `list` | Affected repository-relative paths. |
-| `turn` | `int` | The execution's turn number. |
+Shared fields: `paths`, `turn`.
 
 ### verify.start
 
-**Support: public.** A verification attempt started.
+A verification attempt started.
+
+Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (optional), `tree_before` (optional), `command`, `scoped`, `selected_paths`, `timeout_s`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `approval_required` | `bool, optional` | Whether the attempt needs approval. |
 | `call_id` | `int, optional` | The model tool call, absent for a harness gate. |
-| `verify_id` | `str, optional` | Verification attempt identifier. |
-| `execution_id` | `str, optional` | Execution identifier. |
-| `target_id` | `str, optional` | Recorded execution-target reference. |
-| `tree_before` | `str, optional` | Content identifier observed before verification. |
-| `command` | `list` | Command argv. |
-| `scoped` | `bool` | Whether verification ran only the selected nearby tests. |
-| `selected_paths` | `list` | Paths selected for scoped verification. |
-| `timeout_s` | `float` | Verification wall-clock limit in seconds. |
 
 ### verify.swapped
 
-**Support: public.** Resume replaced the saved verify command.
+Resume replaced the saved verify command.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1634,27 +1467,19 @@ Source: [`sessions.event_log.EventSink.emit`](https://github.com/agent6-dev/agen
 
 ### verify.test_only_green
 
-**Support: public.** Verification passed after changes confined to tests.
+Verification passed after changes confined to tests.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `turn` | `int` | The execution's turn number. |
-| `paths` | `list` | Affected repository-relative paths. |
+Shared fields: `turn`, `paths`.
 
 ### worktree.setup
 
-**Support: public.** The worktree's setup command finished.
+The worktree's setup command finished.
+
+Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `exit_code` (optional), `duration_s`, `stdout_tail`, `stderr_tail`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `execution_id` | `str, optional` | Execution identifier. |
-| `target_id` | `str, optional` | Recorded execution-target reference. |
-| `command` | `list` | Command argv. |
-| `exit_code` | `int, optional` | Command exit code; null if no exit was observed. |
-| `duration_s` | `float` | Command duration in seconds. |
 | `exec_failed` | `bool` | Whether the setup command could not be executed. |
-| `stdout_tail` | `str` | Capped standard-output tail. |
-| `stderr_tail` | `str` | Capped standard-error tail. |
 
 ## Provider transcripts
 
@@ -1693,7 +1518,7 @@ Nothing is deleted automatically and nothing is compressed.
 
 ### Attempt record
 
-Source: [`providers.provider_types.TranscriptAttempt.write`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/providers/provider_types.py).
+Source: `providers.provider_types.TranscriptAttempt.write`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1721,6 +1546,8 @@ Source: [`providers.provider_types.TranscriptAttempt.write`](https://github.com/
 
 ## CLI JSON
 
+**Support: public.**
+
 `sessions list --json` emits `summary_row` objects with `row_json` additions.
 `sessions show --json` emits one `_cmd_status` object.
 `ps --json` emits an array of `_Row` records, including nested children.
@@ -1733,9 +1560,9 @@ Child rows in `ps --json` and `/api/hub` have no `outcome` field.
 
 ### `sessions list --json` row
 
-**Support: public.** Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` share.
+Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` share.
 
-Source: [`viewmodel.listing.summary_row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/listing.py).
+Source: `viewmodel.listing.summary_row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1773,9 +1600,9 @@ Source: [`viewmodel.listing.summary_row`](https://github.com/agent6-dev/agent6/b
 
 ### `sessions list --json` group fields
 
-**Support: public.** Return a listing row and its nested children as JSON.
+Return a listing row and its nested children as JSON.
 
-Source: [`viewmodel.listing.row_json`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/listing.py).
+Source: `viewmodel.listing.row_json`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1784,9 +1611,9 @@ Source: [`viewmodel.listing.row_json`](https://github.com/agent6-dev/agent6/blob
 
 ### `sessions show --json`
 
-**Support: public.** Print a one-shot liveness and progress summary for a run.
+Print a one-shot liveness and progress summary for a run.
 
-Source: [`ui.cli.sessions_show._cmd_status`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/cli/sessions_show.py).
+Source: `ui.cli.sessions_show._cmd_status`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1843,7 +1670,7 @@ The end-of-run summary groups usage by provider/model route.
 The journal's `budget.update` event carries the cumulative totals above.
 The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#session-receipts).
 
-Source: [`budget.BudgetTracker.format_summary`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/budget.py).
+Source: `budget.BudgetTracker.format_summary`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1945,13 +1772,13 @@ The `row` additions belong to approvals and commits, not the snapshot root.
 | `as_of.turn` | `JSON` | The selected commit's turn number. |
 | `as_of.sha` | `JSON` | The selected commit identifier. |
 
-Sources: [`session_state_as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/view.py), [`session_state_as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/view.py), [`branch_facts`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/wire.py), [`manifest_header`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/wire.py), [`session_snapshot`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/wire.py).
+Sources: `viewmodel.session.view.session_state_as_dict`, `viewmodel.wire.branch_facts`, `viewmodel.wire.manifest_header`, `viewmodel.wire.session_snapshot`.
 
 ### `attach --json` approval and commit fields
 
-**Support: public.** Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
+Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
 
-Source: [`viewmodel.session.view.session_state_as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/view.py).
+Source: `viewmodel.session.view.session_state_as_dict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -1961,9 +1788,9 @@ Source: [`viewmodel.session.view.session_state_as_dict`](https://github.com/agen
 
 ### `budget` rendered fields
 
-**Support: public.** Return the wire form of a `BudgetView`, the one `attach --json` and `sessions show` share.
+Return the wire form of a `BudgetView`, the one `attach --json` and `sessions show` share.
 
-Source: [`viewmodel.session.view.budget_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/view.py).
+Source: `viewmodel.session.view.budget_dict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2002,9 +1829,11 @@ A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with t
 | `spend.output_tokens` | `JSON` | Recorded output tokens. |
 | `spend.in_flight_state` | `JSON` | The agent-state execution still in flight, or null. |
 
-Sources: [`machine_state_as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/machine/state.py), [`machine_snapshot`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/wire.py).
+Sources: `viewmodel.machine.state.machine_state_as_dict`, `viewmodel.wire.machine_snapshot`.
 
 ## Web API
+
+**Support: public.**
 
 [Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.
 The response builders below name keys read directly from their dictionary literals and assignments; conditional keys appear only on the paths that write them.
@@ -2013,9 +1842,9 @@ Git blob responses carry bytes rather than JSON.
 
 ### `/api/session/<id>/events` frame fields
 
-**Support: public.** Send a session snapshot when its state changes.
+Send a session snapshot when its state changes.
 
-Source: [`ui.web.sse.stream_session.send_frame`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/sse.py).
+Source: `ui.web.sse.stream_session.send_frame`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2024,9 +1853,9 @@ Source: [`ui.web.sse.stream_session.send_frame`](https://github.com/agent6-dev/a
 
 ### `/api/machine/<name>/events` snapshot frame
 
-**Support: public.** Stream one machine until it ends or the client leaves.
+Stream one machine until it ends or the client leaves.
 
-Source: [`ui.web.sse.stream_machine`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/sse.py).
+Source: `ui.web.sse.stream_machine`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2035,9 +1864,9 @@ Source: [`ui.web.sse.stream_machine`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/machine/<name>/events` frames
 
-**Support: public.** Stream one machine until it ends or the client leaves.
+Stream one machine until it ends or the client leaves.
 
-Source: [`ui.web.sse.stream_machine`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/sse.py).
+Source: `ui.web.sse.stream_machine`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2048,9 +1877,9 @@ Source: [`ui.web.sse.stream_machine`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/machine/<name>/events` reasoning age
 
-**Support: public.** Fill the reasoning fold's idle age in from its epoch.
+Fill the reasoning fold's idle age in from its epoch.
 
-Source: [`ui.web.sse._with_idle_age`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/sse.py).
+Source: `ui.web.sse._with_idle_age`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2058,9 +1887,9 @@ Source: [`ui.web.sse._with_idle_age`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/meta` payload
 
-**Support: public.** Dispatch a GET by path.
+Dispatch a GET by path.
 
-Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._route`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2070,9 +1899,9 @@ Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/config/entry_tables` payload
 
-**Support: public.** Dispatch a GET by path.
+Dispatch a GET by path.
 
-Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._route`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2088,9 +1917,9 @@ Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/config/suggest/<key>` payload
 
-**Support: public.** Dispatch a GET by path.
+Dispatch a GET by path.
 
-Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._route`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2098,9 +1927,9 @@ Source: [`ui.web.server._Handler._route`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/login` result
 
-**Support: public.** Answer a sign-in: the token for the server's secret, 403 for any other.
+Answer a sign-in: the token for the server's secret, 403 for any other.
 
-Source: [`ui.web.server._Handler._login`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._login`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2110,9 +1939,9 @@ Source: [`ui.web.server._Handler._login`](https://github.com/agent6-dev/agent6/b
 
 ### Web API sign-in refusal
 
-**Support: public.** Send 401; `login` tells the page to show its sign-in form.
+Send 401; `login` tells the page to show its sign-in form.
 
-Source: [`ui.web.server._Handler._send_sign_in_required`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._send_sign_in_required`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2121,9 +1950,9 @@ Source: [`ui.web.server._Handler._send_sign_in_required`](https://github.com/age
 
 ### Web POST result envelope
 
-**Support: public.** Send the payload under `ok`, or the error as 422.
+Send the payload under `ok`, or the error as 422.
 
-Source: [`ui.web.server._Handler._ok_or_err`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._ok_or_err`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2132,9 +1961,9 @@ Source: [`ui.web.server._Handler._ok_or_err`](https://github.com/agent6-dev/agen
 
 ### `POST /api/session/<id>/merge` result
 
-**Support: public.** Merge the run; a conflict the run can resolve is a 422 naming the branch to merge in.
+Merge the run; a conflict the run can resolve is a 422 naming the branch to merge in.
 
-Source: [`ui.web.server._Handler._post_merge`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._post_merge`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2145,9 +1974,9 @@ Source: [`ui.web.server._Handler._post_merge`](https://github.com/agent6-dev/age
 
 ### Web POST result fields
 
-**Support: public.** Dispatch a POST by path.
+Dispatch a POST by path.
 
-Source: [`ui.web.server._Handler._route_post`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._route_post`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2156,9 +1985,9 @@ Source: [`ui.web.server._Handler._route_post`](https://github.com/agent6-dev/age
 
 ### Composer POST result fields
 
-**Support: public.** Preview a composer draft or start it as new work.
+Preview a composer draft or start it as new work.
 
-Source: [`ui.web.server._Handler._route_composer_post`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server._Handler._route_composer_post`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2167,9 +1996,9 @@ Source: [`ui.web.server._Handler._route_composer_post`](https://github.com/agent
 
 ### `/api/session/<id>/fork` result
 
-**Support: public.** Fork a run at its latest checkpoint into a new, unstarted run.
+Fork a run at its latest checkpoint into a new, unstarted run.
 
-Source: [`ui.web.actions.fork_run`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/actions.py).
+Source: `ui.web.actions.fork_run`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2177,9 +2006,9 @@ Source: [`ui.web.actions.fork_run`](https://github.com/agent6-dev/agent6/blob/ma
 
 ### `/api/session/<id>/undo` result
 
-**Support: public.** Fork a finished run at the state before its last operator message, unstarted.
+Fork a finished run at the state before its last operator message, unstarted.
 
-Source: [`ui.web.actions.undo_session`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/actions.py).
+Source: `ui.web.actions.undo_session`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2189,9 +2018,9 @@ Source: [`ui.web.actions.undo_session`](https://github.com/agent6-dev/agent6/blo
 
 ### `/api/session/<id>/review` result
 
-**Support: public.** Review a finished run's record through `agent6 sessions review`, a call of minutes.
+Review a finished run's record through `agent6 sessions review`, a call of minutes.
 
-Source: [`ui.web.actions.review_run`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/actions.py).
+Source: `ui.web.actions.review_run`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2199,9 +2028,9 @@ Source: [`ui.web.actions.review_run`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/hub` payload
 
-**Support: public.** Return the hub: sessions, machines, drafts, machine files, presets.
+Return the hub: sessions, machines, drafts, machine files, presets.
 
-Source: [`ui.web.model.hub_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.hub_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2214,9 +2043,9 @@ Source: [`ui.web.model.hub_payload`](https://github.com/agent6-dev/agent6/blob/m
 
 ### `/api/hub` machine row
 
-**Support: public.** Return one machine-instance row for the hub.
+Return one machine-instance row for the hub.
 
-Source: [`ui.web.model._machine_row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model._machine_row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2231,9 +2060,9 @@ Source: [`ui.web.model._machine_row`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/hub` machine-file rows
 
-**Support: public.** Return the hub's machine-file rows.
+Return the hub's machine-file rows.
 
-Source: [`ui.web.model.list_machine_files`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.list_machine_files`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2243,9 +2072,9 @@ Source: [`ui.web.model.list_machine_files`](https://github.com/agent6-dev/agent6
 
 ### `/api/routes` payload
 
-**Support: public.** Return the new-work composer's model picker.
+Return the new-work composer's model picker.
 
-Source: [`ui.web.model.routes_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.routes_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2254,9 +2083,9 @@ Source: [`ui.web.model.routes_payload`](https://github.com/agent6-dev/agent6/blo
 
 ### `GET /api/session/<id>/merge` payload
 
-**Support: public.** Return what a merge confirm states about a run before the click.
+Return what a merge confirm states about a run before the click.
 
-Source: [`ui.web.model.merge_preview_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.merge_preview_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2264,9 +2093,9 @@ Source: [`ui.web.model.merge_preview_payload`](https://github.com/agent6-dev/age
 
 ### `/api/session/<id>/resume_defaults` payload
 
-**Support: public.** Return the resume row's no-flag preset and model labels under a picked preset.
+Return the resume row's no-flag preset and model labels under a picked preset.
 
-Source: [`ui.web.model.resume_defaults_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.resume_defaults_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2275,9 +2104,9 @@ Source: [`ui.web.model.resume_defaults_payload`](https://github.com/agent6-dev/a
 
 ### `/api/session/<id>/conversation` payload
 
-**Support: public.** Return a run's conversation and the operator's past inputs, from one read of the log.
+Return a run's conversation and the operator's past inputs, from one read of the log.
 
-Source: [`ui.web.model.conversation_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.conversation_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2286,9 +2115,9 @@ Source: [`ui.web.model.conversation_payload`](https://github.com/agent6-dev/agen
 
 ### `/api/session/<id>/conversation?recent=1` payload
 
-**Support: public.** Return a child's conversation tail, including the reply in progress.
+Return a child's conversation tail, including the reply in progress.
 
-Source: [`ui.web.model.recent_conversation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.recent_conversation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2297,9 +2126,9 @@ Source: [`ui.web.model.recent_conversation`](https://github.com/agent6-dev/agent
 
 ### `/api/session/<id>/conversation` item
 
-**Support: public.** Fold events into rendered conversation items.
+Fold events into rendered conversation items.
 
-Source: [`ui.web.model.conversation_items`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.conversation_items`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2309,9 +2138,9 @@ Source: [`ui.web.model.conversation_items`](https://github.com/agent6-dev/agent6
 
 ### `/api/session/<id>/restate` payload
 
-**Support: public.** Return `/restate` for the web composer, over the session's whole journal.
+Return `/restate` for the web composer, over the session's whole journal.
 
-Source: [`ui.web.model.restate_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.restate_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2319,9 +2148,9 @@ Source: [`ui.web.model.restate_payload`](https://github.com/agent6-dev/agent6/bl
 
 ### `/api/machine/<name>/conversation` payload
 
-**Support: public.** Return the conversation of the machine's newest agent-state execution, or no items.
+Return the conversation of the machine's newest agent-state execution, or no items.
 
-Source: [`ui.web.model.machine_conversation_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.machine_conversation_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2329,9 +2158,9 @@ Source: [`ui.web.model.machine_conversation_payload`](https://github.com/agent6-
 
 ### `/api/machine/<name>/reasoning` fields
 
-**Support: public.** Return the session state of the machine's newest agent-state execution.
+Return the session state of the machine's newest agent-state execution.
 
-Source: [`ui.web.model.machine_reasoning_snapshot`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.machine_reasoning_snapshot`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2339,9 +2168,9 @@ Source: [`ui.web.model.machine_reasoning_snapshot`](https://github.com/agent6-de
 
 ### `/api/session/<id>/diff` payload
 
-**Support: public.** Return one commit's patch, or the chain `base..sha` when cumulative and a base is known.
+Return one commit's patch, or the chain `base..sha` when cumulative and a base is known.
 
-Source: [`ui.web.model._diff_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model._diff_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2352,9 +2181,9 @@ Source: [`ui.web.model._diff_payload`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/config` setting
 
-**Support: public.** Return one leaf's JSON view, shared by the full dump and the single-key path.
+Return one leaf's JSON view, shared by the full dump and the single-key path.
 
-Source: [`viewmodel.config_view._leaf_json`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/config_view.py).
+Source: `viewmodel.config_view._leaf_json`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2377,9 +2206,9 @@ Source: [`viewmodel.config_view._leaf_json`](https://github.com/agent6-dev/agent
 
 ### `/api/config` editing fields
 
-**Support: public.** Return the effective config per leaf, keyed by dotted key.
+Return the effective config per leaf, keyed by dotted key.
 
-Source: [`ui.web.model.config_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/model.py).
+Source: `ui.web.model.config_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2392,9 +2221,9 @@ Source: [`ui.web.model.config_payload`](https://github.com/agent6-dev/agent6/blo
 
 ### `/api/files/text` snapshot
 
-**Support: public.** Return the complete edit snapshot.
+Return the complete edit snapshot.
 
-Source: [`ui.web.files_edit._snapshot`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/files_edit.py).
+Source: `ui.web.files_edit._snapshot`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2404,9 +2233,9 @@ Source: [`ui.web.files_edit._snapshot`](https://github.com/agent6-dev/agent6/blo
 
 ### `/api/files/preview` opened page
 
-**Support: public.** Pin the revision and check the document through the Files blob reader.
+Pin the revision and check the document through the Files blob reader.
 
-Source: [`ui.web.files_preview.Store.open`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/files_preview.py).
+Source: `ui.web.files_preview.Store.open`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2419,9 +2248,9 @@ Source: [`ui.web.files_preview.Store.open`](https://github.com/agent6-dev/agent6
 
 ### `/api/git/refs` ref row
 
-**Support: public.** Return one Git ref for the picker.
+Return one Git ref for the picker.
 
-Source: [`ui.web.git_model._ref_row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model._ref_row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2433,9 +2262,9 @@ Source: [`ui.web.git_model._ref_row`](https://github.com/agent6-dev/agent6/blob/
 
 ### Git changed-file row
 
-**Support: public.** Return one changed file.
+Return one changed file.
 
-Source: [`ui.web.git_model._file_row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model._file_row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2451,9 +2280,9 @@ Source: [`ui.web.git_model._file_row`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/git/graph` commit row
 
-**Support: public.** Return one commit graph row.
+Return one commit graph row.
 
-Source: [`ui.web.git_model._log_row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model._log_row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2468,9 +2297,9 @@ Source: [`ui.web.git_model._log_row`](https://github.com/agent6-dev/agent6/blob/
 
 ### `/api/git/graph` ref decoration
 
-**Support: public.** Return the refs at each sha, in listing order.
+Return the refs at each sha, in listing order.
 
-Source: [`ui.web.git_model._decorations`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model._decorations`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2480,9 +2309,9 @@ Source: [`ui.web.git_model._decorations`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/compare` endpoint
 
-**Support: public.** Return one side of a compare: the rev as sent, the sha it names, and its subject.
+Return one side of a compare: the rev as sent, the sha it names, and its subject.
 
-Source: [`ui.web.git_model._endpoint`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model._endpoint`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2493,9 +2322,9 @@ Source: [`ui.web.git_model._endpoint`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/git/refs` payload
 
-**Support: public.** Return every ref with its kind and tip, and HEAD's sha and branch.
+Return every ref with its kind and tip, and HEAD's sha and branch.
 
-Source: [`ui.web.git_model.refs_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.refs_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2509,9 +2338,9 @@ Source: [`ui.web.git_model.refs_payload`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/graph` payload
 
-**Support: public.** Return one page of the commit graph.
+Return one page of the commit graph.
 
-Source: [`ui.web.git_model.graph_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.graph_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2524,9 +2353,9 @@ Source: [`ui.web.git_model.graph_payload`](https://github.com/agent6-dev/agent6/
 
 ### `/api/git/commit/<rev>` payload
 
-**Support: public.** Return a commit's header, message, refs and the files it changed from its first parent.
+Return a commit's header, message, refs and the files it changed from its first parent.
 
-Source: [`ui.web.git_model.commit_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.commit_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2551,9 +2380,9 @@ Source: [`ui.web.git_model.commit_payload`](https://github.com/agent6-dev/agent6
 
 ### `/api/git/compare` payload
 
-**Support: public.** Return the files that differ between two revisions, as `git diff base head` lists them.
+Return the files that differ between two revisions, as `git diff base head` lists them.
 
-Source: [`ui.web.git_model.compare_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.compare_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2570,9 +2399,9 @@ Source: [`ui.web.git_model.compare_payload`](https://github.com/agent6-dev/agent
 
 ### `/api/git/worktree` payload
 
-**Support: public.** Return the working tree's uncommitted files, tracked changes first.
+Return the working tree's uncommitted files, tracked changes first.
 
-Source: [`ui.web.git_model.worktree_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.worktree_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2582,9 +2411,9 @@ Source: [`ui.web.git_model.worktree_payload`](https://github.com/agent6-dev/agen
 
 ### `/api/git/diff` payload
 
-**Support: public.** Return one file's unified diff between two revisions.
+Return one file's unified diff between two revisions.
 
-Source: [`ui.web.git_model.diff_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.diff_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2605,9 +2434,9 @@ Source: [`ui.web.git_model.diff_payload`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/search` payload
 
-**Support: public.** Return the refs whose name contains the text and the commits whose message or sha does.
+Return the refs whose name contains the text and the commits whose message or sha does.
 
-Source: [`ui.web.git_model.search_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.search_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2617,9 +2446,9 @@ Source: [`ui.web.git_model.search_payload`](https://github.com/agent6-dev/agent6
 
 ### `/api/git/grep` payload
 
-**Support: public.** Find lines containing the operator's text at one revision.
+Find lines containing the operator's text at one revision.
 
-Source: [`ui.web.git_model.grep_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.grep_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2629,9 +2458,9 @@ Source: [`ui.web.git_model.grep_payload`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/tree` payload
 
-**Support: public.** Return the files at a revision or in the working tree.
+Return the files at a revision or in the working tree.
 
-Source: [`ui.web.git_model.tree_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.tree_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2642,9 +2471,9 @@ Source: [`ui.web.git_model.tree_payload`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/text` payload
 
-**Support: public.** Return a file's text and highlight spans at a revision.
+Return a file's text and highlight spans at a revision.
 
-Source: [`ui.web.git_model.text_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.text_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2661,9 +2490,9 @@ Source: [`ui.web.git_model.text_payload`](https://github.com/agent6-dev/agent6/b
 
 ### `/api/git/blame` payload
 
-**Support: public.** Return per-line attribution with the text route's caps, refusals and digest.
+Return per-line attribution with the text route's caps, refusals and digest.
 
-Source: [`ui.web.git_model.blame_payload`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/git_model.py).
+Source: `ui.web.git_model.blame_payload`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2677,9 +2506,9 @@ Source: [`ui.web.git_model.blame_payload`](https://github.com/agent6-dev/agent6/
 
 ### `/api/git/findings` payload
 
-**Support: public.** Return findings with exact comparison matches and links to their recorded targets.
+Return findings with exact comparison matches and links to their recorded targets.
 
-Source: [`ui.web.review_routes.comparison`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/review_routes.py).
+Source: `ui.web.review_routes.comparison`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2688,9 +2517,9 @@ Source: [`ui.web.review_routes.comparison`](https://github.com/agent6-dev/agent6
 
 ### `/api/git/findings` finding
 
-**Support: public.** Return findings with exact comparison matches and links to their recorded targets.
+Return findings with exact comparison matches and links to their recorded targets.
 
-Source: [`ui.web.review_routes.comparison`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/review_routes.py).
+Source: `ui.web.review_routes.comparison`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2703,9 +2532,9 @@ Source: [`ui.web.review_routes.comparison`](https://github.com/agent6-dev/agent6
 
 ### `/api/reviews/<panel_id>` payload
 
-**Support: public.** Read a recorded comparison or file without consulting a mutable checkout.
+Read a recorded comparison or file without consulting a mutable checkout.
 
-Source: [`ui.web.review_routes.panel`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/review_routes.py).
+Source: `ui.web.review_routes.panel`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2718,9 +2547,9 @@ Source: [`ui.web.review_routes.panel`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/reviews/<panel_id>/diff` payload
 
-**Support: public.** Return a file diff from the recorded review trees.
+Return a file diff from the recorded review trees.
 
-Source: [`ui.web.review_routes._diff`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/review_routes.py).
+Source: `ui.web.review_routes._diff`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2740,9 +2569,9 @@ Source: [`ui.web.review_routes._diff`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/reviews/<panel_id>/file` payload
 
-**Support: public.** Return a file from one recorded review tree.
+Return a file from one recorded review tree.
 
-Source: [`ui.web.review_routes._file`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/review_routes.py).
+Source: `ui.web.review_routes._file`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2760,9 +2589,9 @@ Source: [`ui.web.review_routes._file`](https://github.com/agent6-dev/agent6/blob
 
 ### `/api/session/<id>/findings` review fields
 
-**Support: public.** Return JSON-ready evidence, including nested boundary models and merge facts.
+Return JSON-ready evidence, including nested boundary models and merge facts.
 
-Source: [`viewmodel.review.as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.as_dict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2773,9 +2602,9 @@ Source: [`viewmodel.review.as_dict`](https://github.com/agent6-dev/agent6/blob/m
 
 ### `/api/session/<id>/findings` finding fields
 
-**Support: public.** Return JSON-ready evidence, including nested boundary models and merge facts.
+Return JSON-ready evidence, including nested boundary models and merge facts.
 
-Source: [`viewmodel.review.as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.as_dict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2783,9 +2612,9 @@ Source: [`viewmodel.review.as_dict`](https://github.com/agent6-dev/agent6/blob/m
 
 ### `/api/session/<id>/receipt` fields
 
-**Support: public.** Return the JSON-safe receipt fields.
+Return the JSON-safe receipt fields.
 
-Source: [`viewmodel.receipt.as_dict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/receipt.py).
+Source: `viewmodel.receipt.as_dict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2794,13 +2623,15 @@ Source: [`viewmodel.receipt.as_dict`](https://github.com/agent6-dev/agent6/blob/
 
 ### Reviewer choices
 
-**Support: public.** `/api/config/reviewer_choices` returns the enum choices from `config.write.reviewer_choices`, keyed by reviewer field.
+`/api/config/reviewer_choices` returns the enum choices from `config.write.reviewer_choices`, keyed by reviewer field.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `effort` | `list[str]` | reasoning effort; route's value when unset; `effort = "off"` an explicit override |
 
 ## Typed records
+
+**Support: public**, unless a record says otherwise.
 
 `SessionManifest` is the private, durable `manifest.json` record.
 `HarnessStamp.gate` separates the pinned command and source from execution availability.
@@ -2811,9 +2642,9 @@ Properties are absent unless a serializer adds them explicitly.
 
 ### FileTextBody
 
-**Support: public.** A working-tree save, conditional on the bytes the operator loaded.
+A working-tree save, conditional on the bytes the operator loaded.
 
-Source: [`agent6.ui.web.files_edit.FileTextBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/files_edit.py).
+Source: `ui.web.files_edit.FileTextBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2823,9 +2654,9 @@ Source: [`agent6.ui.web.files_edit.FileTextBody`](https://github.com/agent6-dev/
 
 ### OpenPreviewBody
 
-**Support: public.** The signed-in UI opens a file at the revision its Files tree shows.
+The signed-in UI opens a file at the revision its Files tree shows.
 
-Source: [`agent6.ui.web.files_preview.OpenPreviewBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/files_preview.py).
+Source: `ui.web.files_preview.OpenPreviewBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2836,9 +2667,9 @@ Source: [`agent6.ui.web.files_preview.OpenPreviewBody`](https://github.com/agent
 
 ### PreviewKeyBody
 
-**Support: public.** The signed-in UI renews, closes or grants permission to one preview.
+The signed-in UI renews, closes or grants permission to one preview.
 
-Source: [`agent6.ui.web.files_preview.PreviewKeyBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/files_preview.py).
+Source: `ui.web.files_preview.PreviewKeyBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2846,9 +2677,9 @@ Source: [`agent6.ui.web.files_preview.PreviewKeyBody`](https://github.com/agent6
 
 ### ChildLaunch
 
-**Support: public.** What a child needs to start, and what it knows about itself that no config layer holds.
+What a child needs to start, and what it knows about itself that no config layer holds.
 
-Source: [`agent6.app.parallel.launch.ChildLaunch`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/app/parallel/launch.py).
+Source: `app.parallel.launch.ChildLaunch`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2877,9 +2708,9 @@ Source: [`agent6.app.parallel.launch.ChildLaunch`](https://github.com/agent6-dev
 
 ### CompletionRecord
 
-**Support: public.** What a bounded conversation delivered, written once at its end.
+What a bounded conversation delivered, written once at its end.
 
-Source: [`agent6.sessions.completion.CompletionRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/completion.py).
+Source: `sessions.completion.CompletionRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2897,9 +2728,9 @@ Source: [`agent6.sessions.completion.CompletionRecord`](https://github.com/agent
 
 ### DispatchRecord
 
-**Support: public.** The record of one dispatch: one task's children, or one panel's reviewers.
+The record of one dispatch: one task's children, or one panel's reviewers.
 
-Source: [`agent6.sessions.child_dispatch.DispatchRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.DispatchRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2924,7 +2755,7 @@ Source: [`agent6.sessions.child_dispatch.DispatchRecord`](https://github.com/age
 
 **Support: durable but private.** The typed manifest.json a session starts with and later stamps.
 
-Source: [`agent6.sessions.manifest.SessionManifest`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.SessionManifest`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2963,9 +2794,9 @@ Source: [`agent6.sessions.manifest.SessionManifest`](https://github.com/agent6-d
 
 ### `agent6 ps` JSON row
 
-**Support: public.** One live session or machine instance.
+One live session or machine instance.
 
-Source: [`agent6.ui.cli.ps_cmd._Row`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/cli/ps_cmd.py).
+Source: `ui.cli.ps_cmd._Row`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2983,9 +2814,9 @@ Source: [`agent6.ui.cli.ps_cmd._Row`](https://github.com/agent6-dev/agent6/blob/
 
 ### MergeReviewGuard
 
-**Support: public.** Report open grounded blocks and unreadable evidence without enforcing a merge.
+Report open grounded blocks and unreadable evidence without enforcing a merge.
 
-Source: [`agent6.viewmodel.review.MergeReviewGuard`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.MergeReviewGuard`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -2994,9 +2825,9 @@ Source: [`agent6.viewmodel.review.MergeReviewGuard`](https://github.com/agent6-d
 
 ### ReceiptView
 
-**Support: public.** Keep a session's evidence derived from its journal and manifest.
+Keep a session's evidence derived from its journal and manifest.
 
-Source: [`agent6.viewmodel.receipt.ReceiptView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/receipt.py).
+Source: `viewmodel.receipt.ReceiptView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3023,9 +2854,9 @@ Source: [`agent6.viewmodel.receipt.ReceiptView`](https://github.com/agent6-dev/a
 
 ### CacheUsage
 
-**Support: public.** Keep session-wide worker usage from logical model results.
+Keep session-wide worker usage from logical model results.
 
-Source: [`agent6.viewmodel.cache_usage.CacheUsage`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/cache_usage.py).
+Source: `viewmodel.cache_usage.CacheUsage`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3043,9 +2874,9 @@ Source: [`agent6.viewmodel.cache_usage.CacheUsage`](https://github.com/agent6-de
 
 ### SummaryAttempt
 
-**Support: public.** Keep one summary writer's outcome and reported input.
+Keep one summary writer's outcome and reported input.
 
-Source: [`agent6.viewmodel.cache_usage.SummaryAttempt`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/cache_usage.py).
+Source: `viewmodel.cache_usage.SummaryAttempt`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3058,9 +2889,9 @@ Source: [`agent6.viewmodel.cache_usage.SummaryAttempt`](https://github.com/agent
 
 ### ChildView
 
-**Support: public.** One child of a session, as the surfaces show it.
+One child of a session, as the surfaces show it.
 
-Source: [`agent6.viewmodel.children.ChildView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/children.py).
+Source: `viewmodel.children.ChildView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3093,9 +2924,9 @@ Source: [`agent6.viewmodel.children.ChildView`](https://github.com/agent6-dev/ag
 
 ### DispatchView
 
-**Support: public.** One dispatch record, as the surfaces show it.
+One dispatch record, as the surfaces show it.
 
-Source: [`agent6.viewmodel.children.DispatchView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/children.py).
+Source: `viewmodel.children.DispatchView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3109,9 +2940,9 @@ Source: [`agent6.viewmodel.children.DispatchView`](https://github.com/agent6-dev
 
 ### FindingAction
 
-**Support: public.** Validate an operator request against a known review-state version.
+Validate an operator request against a known review-state version.
 
-Source: [`agent6.review_records.FindingAction`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.FindingAction`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3124,9 +2955,9 @@ Source: [`agent6.review_records.FindingAction`](https://github.com/agent6-dev/ag
 
 ### ActionResult
 
-**Support: public.** Return the recorded outcome, or an explicit pending delivery.
+Return the recorded outcome, or an explicit pending delivery.
 
-Source: [`agent6.app.review.actions.ActionResult`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/app/review/actions.py).
+Source: `app.review.actions.ActionResult`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3138,9 +2969,9 @@ Source: [`agent6.app.review.actions.ActionResult`](https://github.com/agent6-dev
 
 ### BlameLine
 
-**Support: public.** One line's last commit; an empty sha marks uncommitted content.
+One line's last commit; an empty sha marks uncommitted content.
 
-Source: [`agent6.vcs.git.files.BlameLine`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/vcs/git/files.py).
+Source: `vcs.git.files.BlameLine`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3153,9 +2984,9 @@ Source: [`agent6.vcs.git.files.BlameLine`](https://github.com/agent6-dev/agent6/
 
 ### TreeFile
 
-**Support: public.** One entry of a tree listing.
+One entry of a tree listing.
 
-Source: [`agent6.vcs.git.files.TreeFile`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/vcs/git/files.py).
+Source: `vcs.git.files.TreeFile`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3167,9 +2998,9 @@ Source: [`agent6.vcs.git.files.TreeFile`](https://github.com/agent6-dev/agent6/b
 
 ### ImageBody
 
-**Support: public.** One image sent with a message, inline.
+One image sent with a message, inline.
 
-Source: [`agent6.ui.web.server.ImageBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ImageBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3178,9 +3009,9 @@ Source: [`agent6.ui.web.server.ImageBody`](https://github.com/agent6-dev/agent6/
 
 ### NewWorkBody
 
-**Support: public.** The `/api/new` body: a session of `mode` on `task`, under a preset and a model.
+The `/api/new` body: a session of `mode` on `task`, under a preset and a model.
 
-Source: [`agent6.ui.web.server.NewWorkBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.NewWorkBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3195,9 +3026,9 @@ Source: [`agent6.ui.web.server.NewWorkBody`](https://github.com/agent6-dev/agent
 
 ### ParallelPreviewBody
 
-**Support: public.** A composer draft to parse without dispatching its tasks.
+A composer draft to parse without dispatching its tasks.
 
-Source: [`agent6.ui.web.server.ParallelPreviewBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ParallelPreviewBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3207,9 +3038,9 @@ Source: [`agent6.ui.web.server.ParallelPreviewBody`](https://github.com/agent6-d
 
 ### SteerBody
 
-**Support: public.** A steer body.
+A steer body.
 
-Source: [`agent6.ui.web.server.SteerBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.SteerBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3219,9 +3050,9 @@ Source: [`agent6.ui.web.server.SteerBody`](https://github.com/agent6-dev/agent6/
 
 ### ApproveBody
 
-**Support: public.** An approval answer.
+An approval answer.
 
-Source: [`agent6.ui.web.server.ApproveBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ApproveBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3231,9 +3062,9 @@ Source: [`agent6.ui.web.server.ApproveBody`](https://github.com/agent6-dev/agent
 
 ### AnswerBody
 
-**Support: public.** An `ask_user` answer: one entry per question, by index.
+An `ask_user` answer: one entry per question, by index.
 
-Source: [`agent6.ui.web.server.AnswerBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.AnswerBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3244,9 +3075,9 @@ Source: [`agent6.ui.web.server.AnswerBody`](https://github.com/agent6-dev/agent6
 
 ### MergeBody
 
-**Support: public.** A merge body; an empty method takes the config's.
+A merge body; an empty method takes the config's.
 
-Source: [`agent6.ui.web.server.MergeBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.MergeBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3254,9 +3085,9 @@ Source: [`agent6.ui.web.server.MergeBody`](https://github.com/agent6-dev/agent6/
 
 ### PruneBody
 
-**Support: public.** A prune body; `delete_squashed` is the CLI's own opt-in flag.
+A prune body; `delete_squashed` is the CLI's own opt-in flag.
 
-Source: [`agent6.ui.web.server.PruneBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.PruneBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3264,9 +3095,9 @@ Source: [`agent6.ui.web.server.PruneBody`](https://github.com/agent6-dev/agent6/
 
 ### StopBody
 
-**Support: public.** A stop body; `after_turn` lets the current turn's results and auto-commit land.
+A stop body; `after_turn` lets the current turn's results and auto-commit land.
 
-Source: [`agent6.ui.web.server.StopBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.StopBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3274,9 +3105,9 @@ Source: [`agent6.ui.web.server.StopBody`](https://github.com/agent6-dev/agent6/b
 
 ### ResumeBody
 
-**Support: public.** A resume body; each empty field means as the run recorded.
+A resume body; each empty field means as the run recorded.
 
-Source: [`agent6.ui.web.server.ResumeBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ResumeBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3288,9 +3119,9 @@ Source: [`agent6.ui.web.server.ResumeBody`](https://github.com/agent6-dev/agent6
 
 ### MachineCreateBody
 
-**Support: public.** A `machine create` body.
+A `machine create` body.
 
-Source: [`agent6.ui.web.server.MachineCreateBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.MachineCreateBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3298,9 +3129,9 @@ Source: [`agent6.ui.web.server.MachineCreateBody`](https://github.com/agent6-dev
 
 ### MachineRunBody
 
-**Support: public.** A `machine run` body naming a listed machine file.
+A `machine run` body naming a listed machine file.
 
-Source: [`agent6.ui.web.server.MachineRunBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.MachineRunBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3309,9 +3140,9 @@ Source: [`agent6.ui.web.server.MachineRunBody`](https://github.com/agent6-dev/ag
 
 ### MachinePokeBody
 
-**Support: public.** A poke body; a JSON `data` payload wins over a `message` string.
+A poke body; a JSON `data` payload wins over a `message` string.
 
-Source: [`agent6.ui.web.server.MachinePokeBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.MachinePokeBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3320,9 +3151,9 @@ Source: [`agent6.ui.web.server.MachinePokeBody`](https://github.com/agent6-dev/a
 
 ### EntryBody
 
-**Support: public.** The add-entry form's table, name and string fields.
+The add-entry form's table, name and string fields.
 
-Source: [`agent6.ui.web.server.EntryBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.EntryBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3333,9 +3164,9 @@ Source: [`agent6.ui.web.server.EntryBody`](https://github.com/agent6-dev/agent6/
 
 ### EntryRemoveBody
 
-**Support: public.** The entry, preset and layer named in the removal confirmation.
+The entry, preset and layer named in the removal confirmation.
 
-Source: [`agent6.ui.web.server.EntryRemoveBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.EntryRemoveBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3346,9 +3177,9 @@ Source: [`agent6.ui.web.server.EntryRemoveBody`](https://github.com/agent6-dev/a
 
 ### ReviewerBody
 
-**Support: public.** The add-reviewer form's four fields and save target.
+The add-reviewer form's four fields and save target.
 
-Source: [`agent6.ui.web.server.ReviewerBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ReviewerBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3360,9 +3191,9 @@ Source: [`agent6.ui.web.server.ReviewerBody`](https://github.com/agent6-dev/agen
 
 ### RemoveReviewerBody
 
-**Support: public.** Remove a reviewer only from the roster and destination the operator confirmed.
+Remove a reviewer only from the roster and destination the operator confirmed.
 
-Source: [`agent6.ui.web.server.RemoveReviewerBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.RemoveReviewerBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3373,9 +3204,9 @@ Source: [`agent6.ui.web.server.RemoveReviewerBody`](https://github.com/agent6-de
 
 ### LoginBody
 
-**Support: public.** A sign-in body: the secret as typed, normalized before it is compared.
+A sign-in body: the secret as typed, normalized before it is compared.
 
-Source: [`agent6.ui.web.server.LoginBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.LoginBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3383,9 +3214,9 @@ Source: [`agent6.ui.web.server.LoginBody`](https://github.com/agent6-dev/agent6/
 
 ### PresetBody
 
-**Support: public.** A preset table to create or remove.
+A preset table to create or remove.
 
-Source: [`agent6.ui.web.server.PresetBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.PresetBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3394,9 +3225,9 @@ Source: [`agent6.ui.web.server.PresetBody`](https://github.com/agent6-dev/agent6
 
 ### FixManyBody
 
-**Support: public.** A Fix of several findings, or of every open one without a queued Fix.
+A Fix of several findings, or of every open one without a queued Fix.
 
-Source: [`agent6.ui.web.server.FixManyBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.FixManyBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3407,9 +3238,9 @@ Source: [`agent6.ui.web.server.FixManyBody`](https://github.com/agent6-dev/agent
 
 ### GitPathsBody
 
-**Support: public.** Files for a Git page stage or unstage.
+Files for a Git page stage or unstage.
 
-Source: [`agent6.ui.web.server.GitPathsBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.GitPathsBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3417,9 +3248,9 @@ Source: [`agent6.ui.web.server.GitPathsBody`](https://github.com/agent6-dev/agen
 
 ### GitPathBody
 
-**Support: public.** One tracked file for a Git page discard.
+One tracked file for a Git page discard.
 
-Source: [`agent6.ui.web.server.GitPathBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.GitPathBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3427,9 +3258,9 @@ Source: [`agent6.ui.web.server.GitPathBody`](https://github.com/agent6-dev/agent
 
 ### GitCommitBody
 
-**Support: public.** A Git page commit of the index.
+A Git page commit of the index.
 
-Source: [`agent6.ui.web.server.GitCommitBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.GitCommitBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3437,9 +3268,9 @@ Source: [`agent6.ui.web.server.GitCommitBody`](https://github.com/agent6-dev/age
 
 ### GitBranchBody
 
-**Support: public.** A Git page branch to create or switch to.
+A Git page branch to create or switch to.
 
-Source: [`agent6.ui.web.server.GitBranchBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.GitBranchBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3448,9 +3279,9 @@ Source: [`agent6.ui.web.server.GitBranchBody`](https://github.com/agent6-dev/age
 
 ### GitFetchBody
 
-**Support: public.** A Git page fetch from one remote.
+A Git page fetch from one remote.
 
-Source: [`agent6.ui.web.server.GitFetchBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.GitFetchBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3459,9 +3290,9 @@ Source: [`agent6.ui.web.server.GitFetchBody`](https://github.com/agent6-dev/agen
 
 ### ConfigSetBody
 
-**Support: public.** A config write; `unset` removes the key from the target layer instead.
+A config write; `unset` removes the key from the target layer instead.
 
-Source: [`agent6.ui.web.server.ConfigSetBody`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/ui/web/server.py).
+Source: `ui.web.server.ConfigSetBody`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3472,9 +3303,9 @@ Source: [`agent6.ui.web.server.ConfigSetBody`](https://github.com/agent6-dev/age
 
 ### CloneReceipt
 
-**Support: public.** The independent checkout and state the parent granted for this execution.
+The independent checkout and state the parent granted for this execution.
 
-Source: [`agent6.app.parallel.launch.CloneReceipt`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/app/parallel/launch.py).
+Source: `app.parallel.launch.CloneReceipt`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3484,9 +3315,9 @@ Source: [`agent6.app.parallel.launch.CloneReceipt`](https://github.com/agent6-de
 
 ### BudgetAllowance
 
-**Support: public.** One allowance in the three currencies, each with the cap's meaning.
+One allowance in the three currencies, each with the cap's meaning.
 
-Source: [`agent6.budget.BudgetAllowance`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/budget.py).
+Source: `budget.BudgetAllowance`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3496,9 +3327,9 @@ Source: [`agent6.budget.BudgetAllowance`](https://github.com/agent6-dev/agent6/b
 
 ### ChildLimits
 
-**Support: public.** The ceiling a child runs under.
+The ceiling a child runs under.
 
-Source: [`agent6.child_records.ChildLimits`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/child_records.py).
+Source: `child_records.ChildLimits`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3507,9 +3338,9 @@ Source: [`agent6.child_records.ChildLimits`](https://github.com/agent6-dev/agent
 
 ### ConversationContract
 
-**Support: public.** Bound one conversation the Harness drives in place of a worker's.
+Bound one conversation the Harness drives in place of a worker's.
 
-Source: [`agent6.kinds.ConversationContract`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/kinds.py).
+Source: `kinds.ConversationContract`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3523,9 +3354,9 @@ Source: [`agent6.kinds.ConversationContract`](https://github.com/agent6-dev/agen
 
 ### ReviewBinding
 
-**Support: public.** Bind a completion to the parent-assigned panel, reviewer and immutable target.
+Bind a completion to the parent-assigned panel, reviewer and immutable target.
 
-Source: [`agent6.review_records.ReviewBinding`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewBinding`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3535,9 +3366,9 @@ Source: [`agent6.review_records.ReviewBinding`](https://github.com/agent6-dev/ag
 
 ### RankRecord
 
-**Support: public.** The ranking recorded before the first merge, so a resume never ranks twice.
+The ranking recorded before the first merge, so a resume never ranks twice.
 
-Source: [`agent6.sessions.child_dispatch.RankRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.RankRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3549,9 +3380,9 @@ Source: [`agent6.sessions.child_dispatch.RankRecord`](https://github.com/agent6-
 
 ### ChildRecord
 
-**Support: public.** One child of the dispatch.
+One child of the dispatch.
 
-Source: [`agent6.sessions.child_dispatch.ChildRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.ChildRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3573,7 +3404,7 @@ Source: [`agent6.sessions.child_dispatch.ChildRecord`](https://github.com/agent6
 
 **Support: durable but private.** The models the run resolved.
 
-Source: [`agent6.sessions.manifest.ModelsBrief`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.ModelsBrief`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3587,7 +3418,7 @@ Source: [`agent6.sessions.manifest.ModelsBrief`](https://github.com/agent6-dev/a
 
 **Support: durable but private.** The in-loop strategy the run started with, so `resume` re-applies it.
 
-Source: [`agent6.sessions.manifest.HarnessStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.HarnessStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3600,7 +3431,7 @@ Source: [`agent6.sessions.manifest.HarnessStamp`](https://github.com/agent6-dev/
 
 **Support: durable but private.** The policy the run launched under, so every surface and `agent6 exec` read one record.
 
-Source: [`agent6.sessions.manifest.PolicyStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.PolicyStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3611,9 +3442,9 @@ Source: [`agent6.sessions.manifest.PolicyStamp`](https://github.com/agent6-dev/a
 
 ### ExecutionTargetStamp
 
-**Support: public.** The persistence-safe projection of an ExecutionTarget, with unknown facts preserved.
+The persistence-safe projection of an ExecutionTarget, with unknown facts preserved.
 
-Source: [`agent6.kinds.ExecutionTargetStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/kinds.py).
+Source: `kinds.ExecutionTargetStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3635,7 +3466,7 @@ Source: [`agent6.kinds.ExecutionTargetStamp`](https://github.com/agent6-dev/agen
 
 **Support: durable but private.** The caps the budget flags set; a resume without a flag runs under the recorded caps.
 
-Source: [`agent6.sessions.manifest.BudgetStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.BudgetStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3645,9 +3476,9 @@ Source: [`agent6.sessions.manifest.BudgetStamp`](https://github.com/agent6-dev/a
 
 ### MergeStamp
 
-**Support: public.** The record of the run branch's merge.
+The record of the run branch's merge.
 
-Source: [`agent6.sessions.manifest.MergeStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.MergeStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3664,7 +3495,7 @@ Source: [`agent6.sessions.manifest.MergeStamp`](https://github.com/agent6-dev/ag
 
 **Support: durable but private.** An unmerged run whose whole work this run's start tree held and its commits carry.
 
-Source: [`agent6.sessions.manifest.IncludedRun`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.IncludedRun`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3675,7 +3506,7 @@ Source: [`agent6.sessions.manifest.IncludedRun`](https://github.com/agent6-dev/a
 
 **Support: durable but private.** A child's place.
 
-Source: [`agent6.sessions.manifest.ParallelLineage`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.ParallelLineage`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3688,7 +3519,7 @@ Source: [`agent6.sessions.manifest.ParallelLineage`](https://github.com/agent6-d
 
 **Support: durable but private.** A child's auto-compare placement.
 
-Source: [`agent6.sessions.manifest.PlacementStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.PlacementStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3701,7 +3532,7 @@ Source: [`agent6.sessions.manifest.PlacementStamp`](https://github.com/agent6-de
 
 **Support: durable but private.** A group's ranking and judge spend, owned by its parent.
 
-Source: [`agent6.sessions.manifest.ComparisonStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.ComparisonStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3714,9 +3545,9 @@ Source: [`agent6.sessions.manifest.ComparisonStamp`](https://github.com/agent6-d
 
 ### SessionCore
 
-**Support: public.** The facts both folds share: the lifecycle and the usage.
+The facts both folds share: the lifecycle and the usage.
 
-Source: [`agent6.viewmodel.session.records.SessionCore`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.SessionCore`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3726,9 +3557,9 @@ Source: [`agent6.viewmodel.session.records.SessionCore`](https://github.com/agen
 
 ### TaskNodeView
 
-**Support: public.** One node of the live task tree, flattened in DFS pre-order with its depth.
+One node of the live task tree, flattened in DFS pre-order with its depth.
 
-Source: [`agent6.viewmodel.session.records.TaskNodeView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.TaskNodeView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3745,9 +3576,9 @@ Source: [`agent6.viewmodel.session.records.TaskNodeView`](https://github.com/age
 
 ### ModelCallView
 
-**Support: public.** The last model call and what it streamed.
+The last model call and what it streamed.
 
-Source: [`agent6.viewmodel.session.records.ModelCallView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.ModelCallView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3761,9 +3592,9 @@ Source: [`agent6.viewmodel.session.records.ModelCallView`](https://github.com/ag
 
 ### ToolCallView
 
-**Support: public.** One tool call in the bounded history.
+One tool call in the bounded history.
 
-Source: [`agent6.viewmodel.session.records.ToolCallView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.ToolCallView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3780,9 +3611,9 @@ Source: [`agent6.viewmodel.session.records.ToolCallView`](https://github.com/age
 
 ### VerifyView
 
-**Support: public.** The last verify gate run.
+The last verify gate run.
 
-Source: [`agent6.viewmodel.session.records.VerifyView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.VerifyView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3797,9 +3628,9 @@ Source: [`agent6.viewmodel.session.records.VerifyView`](https://github.com/agent
 
 ### ReviewView
 
-**Support: public.** Fold durable review evidence in journal append order.
+Fold durable review evidence in journal append order.
 
-Source: [`agent6.viewmodel.review.ReviewView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.ReviewView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3816,9 +3647,9 @@ Source: [`agent6.viewmodel.review.ReviewView`](https://github.com/agent6-dev/age
 
 ### EnvironmentView
 
-**Support: public.** The run's container as the journal tells it: a start in progress, then the lease held.
+The run's container as the journal tells it: a start in progress, then the lease held.
 
-Source: [`agent6.viewmodel.session.records.EnvironmentView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.EnvironmentView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3832,9 +3663,9 @@ Source: [`agent6.viewmodel.session.records.EnvironmentView`](https://github.com/
 
 ### ExecutionTargets
 
-**Support: public.** Fold immutable target history and its current execution binding.
+Fold immutable target history and its current execution binding.
 
-Source: [`agent6.evidence.ExecutionTargets`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.ExecutionTargets`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3844,9 +3675,9 @@ Source: [`agent6.evidence.ExecutionTargets`](https://github.com/agent6-dev/agent
 
 ### BudgetView
 
-**Support: public.** The run's usage as every surface shows it, each amount with one lifetime.
+The run's usage as every surface shows it, each amount with one lifetime.
 
-Source: [`agent6.viewmodel.session.records.BudgetView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.BudgetView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3857,9 +3688,9 @@ Source: [`agent6.viewmodel.session.records.BudgetView`](https://github.com/agent
 
 ### ApprovalPrompt
 
-**Support: public.** One approval the run asked for.
+One approval the run asked for.
 
-Source: [`agent6.viewmodel.session.records.ApprovalPrompt`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.ApprovalPrompt`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3873,9 +3704,9 @@ Source: [`agent6.viewmodel.session.records.ApprovalPrompt`](https://github.com/a
 
 ### QuestionPrompt
 
-**Support: public.** An `ask_user` prompt: related questions the operator answers together.
+An `ask_user` prompt: related questions the operator answers together.
 
-Source: [`agent6.viewmodel.session.records.QuestionPrompt`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.QuestionPrompt`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3891,9 +3722,9 @@ Source: [`agent6.viewmodel.session.records.QuestionPrompt`](https://github.com/a
 
 ### DiffView
 
-**Support: public.** One auto-commit diff plus the task in focus when it was made.
+One auto-commit diff plus the task in focus when it was made.
 
-Source: [`agent6.viewmodel.session.records.DiffView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.DiffView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3903,9 +3734,9 @@ Source: [`agent6.viewmodel.session.records.DiffView`](https://github.com/agent6-
 
 ### RunCommit
 
-**Support: public.** One per-turn commit of the run, which the dashboards select among.
+One per-turn commit of the run, which the dashboards select among.
 
-Source: [`agent6.viewmodel.session.records.RunCommit`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.RunCommit`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3915,9 +3746,9 @@ Source: [`agent6.viewmodel.session.records.RunCommit`](https://github.com/agent6
 
 ### MachineStateView
 
-**Support: public.** One state in the overview: its name, kind and position.
+One state in the overview: its name, kind and position.
 
-Source: [`agent6.viewmodel.machine.state.MachineStateView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/machine/state.py).
+Source: `viewmodel.machine.state.MachineStateView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3929,9 +3760,9 @@ Source: [`agent6.viewmodel.machine.state.MachineStateView`](https://github.com/a
 
 ### TransitionView
 
-**Support: public.** One journaled transition: state --label--> goto.
+One journaled transition: state --label--> goto.
 
-Source: [`agent6.viewmodel.machine.state.TransitionView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/machine/state.py).
+Source: `viewmodel.machine.state.TransitionView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3944,9 +3775,9 @@ Source: [`agent6.viewmodel.machine.state.TransitionView`](https://github.com/age
 
 ### MachineResult
 
-**Support: public.** How a drive ended.
+How a drive ended.
 
-Source: [`agent6.machine.contracts.MachineResult`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/machine/contracts.py).
+Source: `machine.contracts.MachineResult`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3957,9 +3788,9 @@ Source: [`agent6.machine.contracts.MachineResult`](https://github.com/agent6-dev
 
 ### NotificationView
 
-**Support: public.** One journaled `machine.notify` (a state's `notify` message), in order.
+One journaled `machine.notify` (a state's `notify` message), in order.
 
-Source: [`agent6.viewmodel.machine.state.NotificationView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/machine/state.py).
+Source: `viewmodel.machine.state.NotificationView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3970,9 +3801,9 @@ Source: [`agent6.viewmodel.machine.state.NotificationView`](https://github.com/a
 
 ### VerificationEvidence
 
-**Support: public.** Record one verification attempt and the content it observed.
+Record one verification attempt and the content it observed.
 
-Source: [`agent6.evidence.VerificationEvidence`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.VerificationEvidence`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -3997,9 +3828,9 @@ Source: [`agent6.evidence.VerificationEvidence`](https://github.com/agent6-dev/a
 
 ### RevertPlan
 
-**Support: public.** Explain reversal from recorded git facts without executing it.
+Explain reversal from recorded git facts without executing it.
 
-Source: [`agent6.viewmodel.receipt.RevertPlan`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/receipt.py).
+Source: `viewmodel.receipt.RevertPlan`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4010,9 +3841,9 @@ Source: [`agent6.viewmodel.receipt.RevertPlan`](https://github.com/agent6-dev/ag
 
 ### ExecutionTargetEvidence
 
-**Support: public.** Bind observed target facts to an execution, without inventing launcher identity.
+Bind observed target facts to an execution, without inventing launcher identity.
 
-Source: [`agent6.evidence.ExecutionTargetEvidence`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.ExecutionTargetEvidence`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4022,9 +3853,9 @@ Source: [`agent6.evidence.ExecutionTargetEvidence`](https://github.com/agent6-de
 
 ### SetupEvidence
 
-**Support: public.** Retain setup identity and output independently of later baseline attempts.
+Retain setup identity and output independently of later baseline attempts.
 
-Source: [`agent6.evidence.SetupEvidence`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.SetupEvidence`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4039,9 +3870,9 @@ Source: [`agent6.evidence.SetupEvidence`](https://github.com/agent6-dev/agent6/b
 
 ### JobsObservation
 
-**Support: public.** Record whether the command owner confirmed job settlement, not environment shutdown.
+Record whether the command owner confirmed job settlement, not environment shutdown.
 
-Source: [`agent6.evidence.JobsObservation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.JobsObservation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4052,9 +3883,9 @@ Source: [`agent6.evidence.JobsObservation`](https://github.com/agent6-dev/agent6
 
 ### EnvironmentObservation
 
-**Support: public.** Record an environment lifecycle observation without granting stop authority.
+Record an environment lifecycle observation without granting stop authority.
 
-Source: [`agent6.evidence.EnvironmentObservation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.EnvironmentObservation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4065,9 +3896,9 @@ Source: [`agent6.evidence.EnvironmentObservation`](https://github.com/agent6-dev
 
 ### AcquisitionObservation
 
-**Support: public.** Record the container lease an execution acquired, as the lifecycle said it.
+Record the container lease an execution acquired, as the lifecycle said it.
 
-Source: [`agent6.evidence.AcquisitionObservation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/evidence.py).
+Source: `evidence.AcquisitionObservation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4080,9 +3911,9 @@ Source: [`agent6.evidence.AcquisitionObservation`](https://github.com/agent6-dev
 
 ### ChildVerification
 
-**Support: public.** Identify the child's full gate pass covering the parent's final tree.
+Identify the child's full gate pass covering the parent's final tree.
 
-Source: [`agent6.sessions.journal.ChildVerification`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/journal.py).
+Source: `sessions.journal.ChildVerification`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4093,9 +3924,9 @@ Source: [`agent6.sessions.journal.ChildVerification`](https://github.com/agent6-
 
 ### TokenBreakdown
 
-**Support: public.** Split a session's own calls from those charged through child settlement.
+Split a session's own calls from those charged through child settlement.
 
-Source: [`agent6.token_usage.TokenBreakdown`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/token_usage.py).
+Source: `token_usage.TokenBreakdown`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4104,9 +3935,9 @@ Source: [`agent6.token_usage.TokenBreakdown`](https://github.com/agent6-dev/agen
 
 ### ExecutionSettings
 
-**Support: public.** Record the non-default settings of one execution.
+Record the non-default settings of one execution.
 
-Source: [`agent6.sessions.journal.ExecutionSettings`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/journal.py).
+Source: `sessions.journal.ExecutionSettings`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4115,9 +3946,9 @@ Source: [`agent6.sessions.journal.ExecutionSettings`](https://github.com/agent6-
 
 ### FindingResolution
 
-**Support: public.** Record the operator's conclusion without inferring verification success.
+Record the operator's conclusion without inferring verification success.
 
-Source: [`agent6.review_records.FindingResolution`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.FindingResolution`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4129,9 +3960,9 @@ Source: [`agent6.review_records.FindingResolution`](https://github.com/agent6-de
 
 ### ReviewerSnapshot
 
-**Support: public.** The reviewer roster confirmed for removal.
+The reviewer roster confirmed for removal.
 
-Source: [`agent6.config.write.ReviewerSnapshot`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/config/write.py).
+Source: `config.write.ReviewerSnapshot`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4140,9 +3971,9 @@ Source: [`agent6.config.write.ReviewerSnapshot`](https://github.com/agent6-dev/a
 
 ### ReviewTarget
 
-**Support: public.** Identify the immutable trees and path coverage of a review.
+Identify the immutable trees and path coverage of a review.
 
-Source: [`agent6.review_records.ReviewTarget`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewTarget`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4158,9 +3989,9 @@ Source: [`agent6.review_records.ReviewTarget`](https://github.com/agent6-dev/age
 
 ### MergeRecord
 
-**Support: public.** How one child's work merged, with the chain tip on either side of the merge.
+How one child's work merged, with the chain tip on either side of the merge.
 
-Source: [`agent6.sessions.child_dispatch.MergeRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.MergeRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4175,9 +4006,9 @@ Source: [`agent6.sessions.child_dispatch.MergeRecord`](https://github.com/agent6
 
 ### UsageRecord
 
-**Support: public.** What a child used, as settled against the parent.
+What a child used, as settled against the parent.
 
-Source: [`agent6.sessions.child_dispatch.UsageRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.UsageRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4190,9 +4021,9 @@ Source: [`agent6.sessions.child_dispatch.UsageRecord`](https://github.com/agent6
 
 ### MergeRequest
 
-**Support: public.** A child's requested merge and its delivery state.
+A child's requested merge and its delivery state.
 
-Source: [`agent6.sessions.child_dispatch.MergeRequest`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.MergeRequest`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4201,9 +4032,9 @@ Source: [`agent6.sessions.child_dispatch.MergeRequest`](https://github.com/agent
 
 ### ContinuationRecord
 
-**Support: public.** The latest continuation's instruction and accounting baseline.
+The latest continuation's instruction and accounting baseline.
 
-Source: [`agent6.sessions.child_dispatch.ContinuationRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/child_dispatch.py).
+Source: `sessions.child_dispatch.ContinuationRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4216,7 +4047,7 @@ Source: [`agent6.sessions.child_dispatch.ContinuationRecord`](https://github.com
 
 **Support: durable but private.** The route and effective effort of a resolved role.
 
-Source: [`agent6.sessions.manifest.ModelBrief`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.ModelBrief`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4229,7 +4060,7 @@ Source: [`agent6.sessions.manifest.ModelBrief`](https://github.com/agent6-dev/ag
 
 **Support: durable but private.** The pinned gate and its availability for this execution.
 
-Source: [`agent6.sessions.manifest.GateStamp`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py).
+Source: `sessions.manifest.GateStamp`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4239,9 +4070,9 @@ Source: [`agent6.sessions.manifest.GateStamp`](https://github.com/agent6-dev/age
 
 ### ExecutionEnvironmentPolicy
 
-**Support: public.** Persist environment policy and variable names, never their potentially secret values.
+Persist environment policy and variable names, never their potentially secret values.
 
-Source: [`agent6.kinds.ExecutionEnvironmentPolicy`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/kinds.py).
+Source: `kinds.ExecutionEnvironmentPolicy`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4250,9 +4081,9 @@ Source: [`agent6.kinds.ExecutionEnvironmentPolicy`](https://github.com/agent6-de
 
 ### EffectiveControl
 
-**Support: public.** One configured sandbox leaf and the enforcement actually selected for it.
+One configured sandbox leaf and the enforcement actually selected for it.
 
-Source: [`agent6.kinds.EffectiveControl`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/kinds.py).
+Source: `kinds.EffectiveControl`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4266,9 +4097,9 @@ Source: [`agent6.kinds.EffectiveControl`](https://github.com/agent6-dev/agent6/b
 
 ### Lifecycle
 
-**Support: public.** Where a session stands, as every fold reads it.
+Where a session stands, as every fold reads it.
 
-Source: [`agent6.viewmodel.session.records.Lifecycle`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.Lifecycle`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4294,9 +4125,9 @@ Source: [`agent6.viewmodel.session.records.Lifecycle`](https://github.com/agent6
 
 ### Reading
 
-**Support: public.** A purchased-credit balance when it was observed, before any child settlement.
+A purchased-credit balance when it was observed, before any child settlement.
 
-Source: [`agent6.credit_usage.Reading`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/credit_usage.py).
+Source: `credit_usage.Reading`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4306,9 +4137,9 @@ Source: [`agent6.credit_usage.Reading`](https://github.com/agent6-dev/agent6/blo
 
 ### PanelView
 
-**Support: public.** Keep a panel's roster, grounded verdicts and completion evidence.
+Keep a panel's roster, grounded verdicts and completion evidence.
 
-Source: [`agent6.viewmodel.review.PanelView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.PanelView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4326,9 +4157,9 @@ Source: [`agent6.viewmodel.review.PanelView`](https://github.com/agent6-dev/agen
 
 ### FindingView
 
-**Support: public.** Keep a finding's observations and operator history independently of panel verdicts.
+Keep a finding's observations and operator history independently of panel verdicts.
 
-Source: [`agent6.viewmodel.review.FindingView`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.FindingView`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4344,9 +4175,9 @@ Source: [`agent6.viewmodel.review.FindingView`](https://github.com/agent6-dev/ag
 
 ### SeverityCounts
 
-**Support: public.** Count open findings by their grounded severity.
+Count open findings by their grounded severity.
 
-Source: [`agent6.viewmodel.review.SeverityCounts`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.SeverityCounts`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4356,9 +4187,9 @@ Source: [`agent6.viewmodel.review.SeverityCounts`](https://github.com/agent6-dev
 
 ### SessionUsage
 
-**Support: public.** The session's usage across every execution, what the listings' usage cell shows.
+The session's usage across every execution, what the listings' usage cell shows.
 
-Source: [`agent6.viewmodel.session.records.SessionUsage`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.SessionUsage`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4371,9 +4202,9 @@ Source: [`agent6.viewmodel.session.records.SessionUsage`](https://github.com/age
 
 ### ExecutionUsage
 
-**Support: public.** The current accounting lifetime's usage beside the caps that bound it.
+The current accounting lifetime's usage beside the caps that bound it.
 
-Source: [`agent6.viewmodel.session.records.ExecutionUsage`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.ExecutionUsage`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4396,9 +4227,9 @@ Source: [`agent6.viewmodel.session.records.ExecutionUsage`](https://github.com/a
 
 ### AccountReading
 
-**Support: public.** The latest reading of a subscription account: an observation of the account, not the run.
+The latest reading of a subscription account: an observation of the account, not the run.
 
-Source: [`agent6.viewmodel.session.records.AccountReading`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.AccountReading`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4413,9 +4244,9 @@ Source: [`agent6.viewmodel.session.records.AccountReading`](https://github.com/a
 
 ### Question
 
-**Support: public.** One question within an `ask_user` prompt.
+One question within an `ask_user` prompt.
 
-Source: [`agent6.viewmodel.session.records.Question`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/session/records.py).
+Source: `viewmodel.session.records.Question`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4424,9 +4255,9 @@ Source: [`agent6.viewmodel.session.records.Question`](https://github.com/agent6-
 
 ### TokenCounts
 
-**Support: public.** Hold reported counts; a missing count stays unknown through a sum or a delta.
+Hold reported counts; a missing count stays unknown through a sum or a delta.
 
-Source: [`agent6.token_usage.TokenCounts`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/token_usage.py).
+Source: `token_usage.TokenCounts`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4435,9 +4266,9 @@ Source: [`agent6.token_usage.TokenCounts`](https://github.com/agent6-dev/agent6/
 
 ### SettingObservation
 
-**Support: public.** Keep one non-default setting as evidence, never as config.
+Keep one non-default setting as evidence, never as config.
 
-Source: [`agent6.sessions.journal.SettingObservation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/journal.py).
+Source: `sessions.journal.SettingObservation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4448,9 +4279,9 @@ Source: [`agent6.sessions.journal.SettingObservation`](https://github.com/agent6
 
 ### ReviewerConfig
 
-**Support: public.** One reviewer's focus and optional model settings.
+One reviewer's focus and optional model settings.
 
-Source: [`agent6.config.harness_config.ReviewerConfig`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/config/harness_config.py).
+Source: `config.harness_config.ReviewerConfig`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4461,9 +4292,9 @@ Source: [`agent6.config.harness_config.ReviewerConfig`](https://github.com/agent
 
 ### ChildContext
 
-**Support: public.** The last measured conversation size and activity of a child.
+The last measured conversation size and activity of a child.
 
-Source: [`agent6.child_records.ChildContext`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/child_records.py).
+Source: `child_records.ChildContext`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4472,9 +4303,9 @@ Source: [`agent6.child_records.ChildContext`](https://github.com/agent6-dev/agen
 
 ### ReviewerAssignment
 
-**Support: public.** Identify the resolved route and settings of one reviewer.
+Identify the resolved route and settings of one reviewer.
 
-Source: [`agent6.review_records.ReviewerAssignment`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewerAssignment`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4485,9 +4316,9 @@ Source: [`agent6.review_records.ReviewerAssignment`](https://github.com/agent6-d
 
 ### ReviewVerdict
 
-**Support: public.** Hold one reviewer's findings or the reason it abstained.
+Hold one reviewer's findings or the reason it abstained.
 
-Source: [`agent6.review_records.ReviewVerdict`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewVerdict`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4501,9 +4332,9 @@ Source: [`agent6.review_records.ReviewVerdict`](https://github.com/agent6-dev/ag
 
 ### ReviewPanel
 
-**Support: public.** Validate a completed panel's durable evidence, including its worker feedback.
+Validate a completed panel's durable evidence, including its worker feedback.
 
-Source: [`agent6.review_records.ReviewPanel`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewPanel`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4526,9 +4357,9 @@ Source: [`agent6.review_records.ReviewPanel`](https://github.com/agent6-dev/agen
 
 ### RuleSource
 
-**Support: public.** Identify one base-tree rule blob supplied whole to the reviewer.
+Identify one base-tree rule blob supplied whole to the reviewer.
 
-Source: [`agent6.review_records.RuleSource`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.RuleSource`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4538,9 +4369,9 @@ Source: [`agent6.review_records.RuleSource`](https://github.com/agent6-dev/agent
 
 ### FindingObservation
 
-**Support: public.** Associate a finding with its panel and the reviewers that reported it.
+Associate a finding with its panel and the reviewers that reported it.
 
-Source: [`agent6.review_records.FindingObservation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.FindingObservation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4552,9 +4383,9 @@ Source: [`agent6.review_records.FindingObservation`](https://github.com/agent6-d
 
 ### ActionRecord
 
-**Support: public.** Validate the journal fields retained in a finding's action history.
+Validate the journal fields retained in a finding's action history.
 
-Source: [`agent6.viewmodel.review.ActionRecord`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/viewmodel/review.py).
+Source: `viewmodel.review.ActionRecord`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4572,9 +4403,9 @@ Source: [`agent6.viewmodel.review.ActionRecord`](https://github.com/agent6-dev/a
 
 ### PlanWindow
 
-**Support: public.** One rate-limit window of a subscription plan.
+One rate-limit window of a subscription plan.
 
-Source: [`agent6.budget.PlanWindow`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/budget.py).
+Source: `budget.PlanWindow`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4585,9 +4416,9 @@ Source: [`agent6.budget.PlanWindow`](https://github.com/agent6-dev/agent6/blob/m
 
 ### Finding
 
-**Support: public.** Hold one review finding at a structured location.
+Hold one review finding at a structured location.
 
-Source: [`agent6.review_records.Finding`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.Finding`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4600,9 +4431,9 @@ Source: [`agent6.review_records.Finding`](https://github.com/agent6-dev/agent6/b
 
 ### RepeatMerge
 
-**Support: public.** Record one panel's grouping decision.
+Record one panel's grouping decision.
 
-Source: [`agent6.review_records.RepeatMerge`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.RepeatMerge`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4611,9 +4442,9 @@ Source: [`agent6.review_records.RepeatMerge`](https://github.com/agent6-dev/agen
 
 ### LineOrigin
 
-**Support: public.** Record byte-level evidence without dating a defect or changing its severity.
+Record byte-level evidence without dating a defect or changing its severity.
 
-Source: [`agent6.review_records.LineOrigin`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.LineOrigin`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4624,9 +4455,9 @@ Source: [`agent6.review_records.LineOrigin`](https://github.com/agent6-dev/agent
 
 ### ReviewLocation
 
-**Support: public.** Name a repository-relative path on one side, with an optional inclusive line range.
+Name a repository-relative path on one side, with an optional inclusive line range.
 
-Source: [`agent6.review_records.ReviewLocation`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.ReviewLocation`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -4637,9 +4468,9 @@ Source: [`agent6.review_records.ReviewLocation`](https://github.com/agent6-dev/a
 
 ### RepeatGroup
 
-**Support: public.** Group matching reports in a panel.
+Group matching reports in a panel.
 
-Source: [`agent6.review_records.RepeatGroup`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/review_records.py).
+Source: `review_records.RepeatGroup`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
