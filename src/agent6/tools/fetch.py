@@ -8,7 +8,7 @@ the bytes back as a tool result.
 
 One URL, GET only, no redirects followed, no header or body the model chose, and no credential
 sent. Every refusal is a default-deny (a scheme that is not https, an address that is not
-global, a body that is not text), not a list of bad things. It is still an egress channel a
+public, a body that is not text), not a list of bad things. It is still an egress channel a
 model drives: a GET can encode data in its path, so a host is either on the operator's
 allow-list or asked about, and an absent operator is a no.
 """

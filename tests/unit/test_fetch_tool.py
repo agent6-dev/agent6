@@ -81,6 +81,8 @@ def test_only_https_with_a_host_is_fetched(url: str) -> None:
         "10.0.0.1",
         "192.168.1.1",
         "[::1]",
+        "[64:ff9b::a9fe:a9fe]",  # the metadata endpoint through a NAT64 translator
+        "[::7f00:1]",  # a loopback in the IPv4-compatible form
     ],
 )
 def test_a_literal_address_off_the_public_internet_is_refused(host: str) -> None:
@@ -89,13 +91,15 @@ def test_a_literal_address_off_the_public_internet_is_refused(host: str) -> None
         fetch.check_url(f"https://{host}/x")
 
 
+# The second answer reaches 169.254.169.254 through a NAT64 translator.
+@pytest.mark.parametrize("answer", ["127.0.0.1", "64:ff9b::a9fe:a9fe"])
 def test_a_name_resolving_off_the_public_internet_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
     """A name resolves only inside `fetch`, behind the gate; a non-public answer is refused."""
 
     def _local(*_a: object, **_k: object) -> list[tuple[int, int, int, str, tuple[str, int]]]:
-        return [(0, 0, 0, "", ("127.0.0.1", 443))]
+        return [(0, 0, 0, "", (answer, 443))]
 
     monkeypatch.setattr(socket, "getaddrinfo", _local)
     with pytest.raises(fetch.FetchRefusedError, match="not a public address"):

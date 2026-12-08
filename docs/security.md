@@ -498,6 +498,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 - Hosts on `sandbox.fetch_approved_hosts` are read without asking (empty by default); any other host prompts.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
 - Behind the gate the name resolves, and every address it yields must be global: loopback, the LAN, and `169.254.169.254` are refused, as is a URL naming one literally.
+  An IPv6 address that carries an IPv4 address (IPv4-mapped, IPv4-compatible, NAT64, 6to4, Teredo) must carry a global one: a NAT64 translator delivers `64:ff9b::a9fe:a9fe` to `169.254.169.254`.
   The request dials the resolved address with the name in SNI and `Host`, so no second lookup can rebind it.
 - A `content-encoding` other than identity is refused: the cap counts bytes as they arrive, and a decoded stream would expand past it.
 - Hidden when a jailed command already has the host network: `network = "host"`, or any `sandbox.isolation` but `full`.

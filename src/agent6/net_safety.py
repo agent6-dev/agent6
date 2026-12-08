@@ -15,21 +15,54 @@ from collections.abc import Callable
 
 Resolver = Callable[[str, int], list[str]]
 
+# Prefixes `ipaddress` calls global whatever IPv4 address their last 32 bits carry:
+# IPv4-compatible (RFC 4291) and the NAT64 well-known prefix (RFC 6052).
+_IPV4_IN_LAST_32_BITS = (ipaddress.IPv6Network("::/96"), ipaddress.IPv6Network("64:ff9b::/96"))
+
 
 class AddressRefusedError(Exception):
     """The host does not resolve, or an address is not public."""
 
 
+def carried_ipv4(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address, ...]:
+    """Return the IPv4 addresses an IPv6 address carries, which a translator or tunnel reaches.
+
+    IPv4-mapped, 6to4 and Teredo come from `ipaddress`; IPv4-compatible and NAT64 by prefix.
+    The NAT64 local-use prefix `64:ff9b:1::/48` places its IPv4 address by a length each
+    network chooses, and `ipaddress` calls the whole prefix not global.
+
+    Args:
+        address: One IPv6 address.
+
+    Returns:
+        The IPv4 addresses, none for an address of no such form.
+    """
+    if address.ipv4_mapped is not None:
+        return (address.ipv4_mapped,)
+    if address.sixtofour is not None:
+        return (address.sixtofour,)
+    if address.teredo is not None:
+        return address.teredo
+    if any(address in prefix for prefix in _IPV4_IN_LAST_32_BITS):
+        return (ipaddress.IPv4Address(int(address) & 0xFFFF_FFFF),)
+    return ()
+
+
 def is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Return whether the address is on the public internet.
+    """Return whether the address, and every IPv4 address it carries, is on the public internet.
+
+    `is_global` holds for `64:ff9b::a9fe:a9fe`, which a NAT64 translator delivers to
+    169.254.169.254.
 
     Args:
         address: One address.
 
     Returns:
-        True when the address is global.
+        True when the address and every IPv4 address it carries are global.
     """
-    return address.is_global
+    if isinstance(address, ipaddress.IPv4Address):
+        return address.is_global
+    return address.is_global and all(ipv4.is_global for ipv4 in carried_ipv4(address))
 
 
 def lookup(host: str, port: int) -> list[str]:

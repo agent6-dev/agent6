@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import socket
 
 import pytest
@@ -59,3 +60,51 @@ def test_the_default_resolver_asks_the_system_for_tcp(monkeypatch: pytest.Monkey
     monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo)
     assert net_safety.resolve_public("example.com", 443) == ("93.184.216.34",)
     assert asked == [("example.com", 443, {"proto": socket.IPPROTO_TCP})]
+
+
+def _carrying(form: str, v4: str) -> ipaddress.IPv6Address:
+    """Return the form's IPv6 address carrying `v4`; Teredo's other IPv4 is public."""
+    n = int(ipaddress.IPv4Address(v4))
+    public = int(ipaddress.IPv4Address("8.8.8.8"))
+    built = {
+        "mapped": (0xFFFF << 32) | n,
+        "compatible": n,
+        "nat64": (0x64FF9B << 96) | n,
+        "nat64-local": (0x64FF9B0001 << 80) | n,
+        "6to4": (0x2002 << 112) | (n << 80) | 1,
+        # Teredo: the server's IPv4, then the client's with every bit flipped.
+        "teredo-server": (0x20010000 << 96) | (n << 64) | (public ^ 0xFFFFFFFF),
+        "teredo-client": (0x20010000 << 96) | (public << 64) | (n ^ 0xFFFFFFFF),
+    }
+    return ipaddress.IPv6Address(built[form])
+
+
+_FORMS = ("mapped", "compatible", "nat64", "nat64-local", "6to4", "teredo-server", "teredo-client")
+
+
+@pytest.mark.parametrize("v4", ["169.254.169.254", "127.0.0.1", "10.0.0.1"])
+@pytest.mark.parametrize("form", _FORMS)
+def test_an_ipv6_form_carrying_a_private_ipv4_is_refused(form: str, v4: str) -> None:
+    """A translator delivers `64:ff9b::a9fe:a9fe` to 169.254.169.254, though `is_global` is true."""
+    address = _carrying(form, v4)
+    assert not net_safety.is_public(address)
+    with pytest.raises(net_safety.AddressRefusedError, match="not a public address"):
+        net_safety.resolve_public("example.com", 443, _answers(str(address)))
+
+
+@pytest.mark.parametrize("form", ["mapped", "compatible", "nat64"])
+def test_an_ipv6_form_carrying_a_public_ipv4_passes(form: str) -> None:
+    """On an IPv6-only network every IPv4-only site resolves to a NAT64 address."""
+    assert net_safety.is_public(_carrying(form, "8.8.8.8"))
+
+
+@pytest.mark.parametrize("form", ["nat64-local", "6to4", "teredo-server", "teredo-client"])
+def test_a_prefix_the_standard_library_calls_not_global_stays_refused(form: str) -> None:
+    """`ipaddress` refuses these prefixes whatever IPv4 they carry; the rule loosens nothing."""
+    assert not net_safety.is_public(_carrying(form, "8.8.8.8"))
+
+
+def test_a_translated_private_answer_among_public_ones_refuses_the_host() -> None:
+    resolve = _answers("93.184.216.34", "2606:4700::1111", "64:ff9b::a9fe:a9fe")
+    with pytest.raises(net_safety.AddressRefusedError, match="64:ff9b::a9fe:a9fe"):
+        net_safety.resolve_public("example.com", 443, resolve)
