@@ -145,8 +145,9 @@ def test_add_and_remove_entry(
 
 
 def test_the_mcp_form_sets_a_hand_registered_client_beside_the_url(tmp_path: pathlib.Path) -> None:
-    """`oauth_client_id` is a form field of a `url` server, written and read back."""
+    """The MCP server form offers `oauth_client_id`, and what it writes reads back."""
     table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
+    assert table.fields.index("oauth_client_id") == table.fields.index("token_env") + 1
     fields = {"url": "https://mcp.example.com/mcp", "oauth_client_id": "Iv1.hand"}
     assert write.add_entry(tmp_path, table, "tracker", fields) is None
     server = layer.load_effective(tmp_path).config.mcp.servers["tracker"]

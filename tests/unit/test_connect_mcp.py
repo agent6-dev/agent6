@@ -15,6 +15,7 @@ from urllib import parse
 import httpx2
 import pytest
 
+from agent6 import paths
 from agent6.config import mcp_sign_in, provider_config
 from agent6.providers import oauth_discovery, oauth_guard, oauth_mcp
 from agent6.ui.cli import completers, connect_oauth
@@ -550,6 +551,24 @@ def test_status_shows_the_stored_state_and_never_refreshes(
     if dialled:
         assert "s: 1 tool." in out
     assert {p: p.read_bytes() for p in snapshot} == snapshot
+
+
+def test_status_sends_a_refused_token_once_and_never_refreshes_it(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A server that refuses an unexpired token gets no refresh from `--status`."""
+    env.store(fakes)
+    secrets_file = paths.secrets_path()
+    before = secrets_file.read_bytes()
+    code, out, err = env.connect(tmp_path, fakes, capsys, monkeypatch, "--status")
+    assert code == 0
+    assert out.startswith("mcp.s: signed in (expires ")
+    assert "listing the tools failed: server 's' needs a sign-in: run agent6 connect mcp.s" in err
+    assert fakes.count("auth") == 0
+    assert secrets_file.read_bytes() == before
 
 
 # Sign-out
