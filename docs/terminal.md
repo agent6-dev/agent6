@@ -2,7 +2,7 @@
 
 `agent6 tui` opens the full-screen interface on this repository; `agent6 tui <id>` opens one session.
 This page shows it screen by screen; the plain CLI is on [Command line](cli.md).
-Every image is from a recorded run; click to enlarge.
+Click an image to enlarge it.
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
        poster="/screenshots/out/02-run-dashboard.png">

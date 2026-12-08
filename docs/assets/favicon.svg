@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
 <title id="title">agent6</title>
-<desc id="desc">A faceted cyan terminal chevron shares its two left arms with a six-armed snowflake. Four separate cobalt crystal rays preserve clear gaps around the prompt. Genuine vector polygons; transparent background.</desc>
+<desc id="desc">A faceted cyan terminal chevron shares its two left arms with a six-armed snowflake. Four separate cobalt crystal rays preserve clear gaps around the prompt.</desc>
 <defs><clipPath id="clip-top"><polygon points="512.00,101.94 482.50,119.79 482.50,208.08 417.09,173.65 385.50,191.03 385.50,218.24 478.50,275.24 478.50,380.24 496.99,397.05 526.99,413.72 545.50,398.06 545.50,275.24 638.50,218.24 638.50,191.03 606.91,173.65 541.50,208.08 541.50,119.79" /></clipPath>
 <linearGradient id="base-top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3f9fff" /><stop offset="1" stop-color="#0047d7" /></linearGradient>
 <clipPath id="clip-upper-right"><polygon points="867.13,306.97 836.91,290.35 760.45,334.49 757.56,260.63 726.72,241.96 703.15,255.57 700.29,364.61 609.36,417.11 604.05,441.52 604.61,475.84 627.43,484.04 733.79,422.63 829.65,474.67 853.22,461.07 852.47,425.02 789.95,385.59 866.41,341.44" /></clipPath>

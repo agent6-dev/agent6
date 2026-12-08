@@ -1,8 +1,6 @@
 # Architecture
 
 How agent6 is built: the layers, the packages, one run, and the state it keeps.
-`docs/gen_diagrams.py` builds three diagrams, the package list and two name lists from the source.
-One diagram is drawn by hand and says so above its block.
 What an operator sees is in [Usage](usage.md), every setting in [Configuration](config.md), the threat model in [Security](security.md), and the saved formats in [Formats](formats.md) and [Data contracts](data-contracts.md).
 
 ## Layering
@@ -419,3 +417,8 @@ agent6 also sets markers for its own children:
 - `AGENT6_STREAM_TO_LOG=1`: a detached spawn or child emits its stream deltas as events with no console echo.
 - `AGENT6_LAUNCH=<path>`: the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed.
 - `AGENT6_SKIPPED_PATH=<entries>`: the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names.
+
+## Page sources
+
+`docs/gen_diagrams.py` builds three diagrams, the package list and two name lists from the source.
+One diagram is drawn by hand and says so above its block.

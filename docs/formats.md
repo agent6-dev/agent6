@@ -6,8 +6,6 @@ Pinned by tests/unit/test_formats_doc.py. -->
 # Formats
 
 Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
-Field names come from the serializers, dataclasses and models.
-Meanings come from their docstrings and descriptions.
 A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
@@ -4094,3 +4092,8 @@ Source: `review_records.RepeatGroup`.
 - `kept` (`str`): The finding ID the panel shows.
 - `folded` (`tuple[str, ...]`): The other IDs in the group.
 - `reviewers` (`int`): The number of distinct roster entries that reported the defect.
+
+## Page sources
+
+Field names come from the serializers, dataclasses and models.
+Meanings come from their docstrings and descriptions.

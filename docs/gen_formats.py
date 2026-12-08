@@ -676,8 +676,6 @@ Pinned by tests/unit/test_formats_doc.py. -->
 # Formats
 
 Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
-Field names come from the serializers, dataclasses and models.
-Meanings come from their docstrings and descriptions.
 A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
@@ -861,6 +859,11 @@ def build_markdown() -> str:
         _model_section(cls, cls in private)
         for cls in _models()
         if cls.__name__ not in {"SessionState", "MachineState", "TaskLabel", "LogLine"}
+    )
+    sections.append(
+        "## Page sources\n\n"
+        "Field names come from the serializers, dataclasses and models.\n"
+        "Meanings come from their docstrings and descriptions."
     )
     return "\n\n".join(sections).rstrip() + "\n"
 
