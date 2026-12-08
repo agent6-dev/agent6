@@ -93,6 +93,7 @@ Preparation asks the container for `uname -m`, then takes `AGENT6_JAIL_BIN`, els
 Published Linux wheels bundle their architecture's static-musl binary as `agent6-jail`.
 The macOS wheel bundles both, as `agent6-jail-x86_64` and `agent6-jail-aarch64`.
 A native editable build may be dynamically linked and is valid for local execution, but container preparation refuses it.
+The launcher waits on commands through `pidfd_open`: inside the container it needs Linux 5.3 and a seccomp profile that allows the call, as Docker's and Podman's defaults do, and it refuses by name without them.
 To build the transferable binary from source on Linux:
 
 ```sh

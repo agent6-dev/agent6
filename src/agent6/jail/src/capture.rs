@@ -5,13 +5,13 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 pub struct Capture {
     buffer: Arc<Mutex<Buffer>>,
-    drained: Arc<AtomicUsize>,
+    // How many output threads reached their stream's end; each one signals the condvar.
+    drained: Arc<(Mutex<usize>, Condvar)>,
 }
 
 impl Capture {
@@ -21,7 +21,7 @@ impl Capture {
                 log,
                 ..Buffer::default()
             })),
-            drained: Arc::new(AtomicUsize::new(0)),
+            drained: Arc::new((Mutex::new(0), Condvar::new())),
         }
     }
 
@@ -30,7 +30,9 @@ impl Capture {
         let done = Arc::clone(&self.drained);
         std::thread::spawn(move || {
             read_capped_into(stream, tag, &sink);
-            done.fetch_add(1, Ordering::SeqCst);
+            let (count, ended) = &*done;
+            *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            ended.notify_all();
         });
     }
 
@@ -57,14 +59,15 @@ impl Capture {
     }
 
     pub fn finish(&self) {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while self.drained.load(Ordering::SeqCst) < 2 {
-            if Instant::now() >= deadline {
-                self.buffer.lock().unwrap_or_else(|e| e.into_inner()).error =
-                    "output capture ended early: a process still holds its pipe".into();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        let (count, ended) = &*self.drained;
+        let count = count.lock().unwrap_or_else(|e| e.into_inner());
+        let (count, _) = ended
+            .wait_timeout_while(count, Duration::from_secs(2), |n| *n < 2)
+            .unwrap_or_else(|e| e.into_inner());
+        if *count < 2 {
+            drop(count);
+            self.buffer.lock().unwrap_or_else(|e| e.into_inner()).error =
+                "output capture ended early: a process still holds its pipe".into();
         }
     }
 }

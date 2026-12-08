@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::num::NonZeroU64;
 use std::path::Path;
-use std::time::Duration;
 
 use serde::Deserialize;
 
@@ -171,6 +170,11 @@ pub struct Active<'a> {
 }
 
 impl Active<'_> {
+    /// Whether frames past the last poll wait in the reader's buffer.
+    pub fn buffered(&self) -> bool {
+        !self.input.reader.buffer().is_empty()
+    }
+
     pub fn poll(&mut self) -> Control {
         let mut control = Control::Continue;
         // A stream of stale cancellations must not starve waitid or the timeout.
@@ -261,7 +265,8 @@ fn serve_requests(
             if input.closed {
                 return Ok(());
             }
-            std::thread::sleep(Duration::from_millis(20));
+            // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
+            crate::wait::until([0], None)?;
             continue;
         };
         if matches!(request, Request::Cancel { .. }) {

@@ -15,7 +15,7 @@ use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
 use nix::unistd::{fork, ForkResult, Pid};
 use serde_json::{json, Value};
 
-use crate::{capture, session, ChildSpec};
+use crate::{capture, session, wait, ChildSpec};
 
 pub struct Children(File);
 
@@ -92,6 +92,7 @@ pub fn validate(ruleset: &Option<RulesetCreated>, required: bool) -> io::Result<
 
 struct Process {
     pid: Pid,
+    ended: wait::Pidfd,
     channel: io::BufReader<UnixStream>,
 }
 
@@ -142,6 +143,7 @@ impl Job {
                 Ok(Self {
                     process: Some(Process {
                         pid,
+                        ended: wait::Pidfd::open(pid.as_raw())?,
                         channel: io::BufReader::new(parent),
                     }),
                     stopped: None,
@@ -197,25 +199,24 @@ impl Job {
     }
 
     pub fn initial(&mut self, active: &mut session::Active<'_>) -> io::Result<Value> {
+        let channel_fd = self
+            .fd()
+            .ok_or_else(|| io::Error::other("job supervisor is closed"))?;
         loop {
-            match active.poll() {
+            let control = active.poll();
+            match control {
                 session::Control::Continue => {}
                 session::Control::Cancel => self.channel()?.get_mut().write_all(b"c")?,
                 session::Control::Closed => self.channel()?.get_mut().write_all(b"s")?,
             }
-            let mut fd = libc::pollfd {
-                fd: self
-                    .fd()
-                    .ok_or_else(|| io::Error::other("job supervisor is closed"))?,
-                events: libc::POLLIN,
-                revents: 0,
+            // A closed stdin reads as ready for good, so the wait leaves it out. Frames
+            // past the ones a poll reads stay in its buffer, unseen by poll(2): no wait then.
+            let (stdin, wake_at) = match control {
+                session::Control::Closed => (-1, None),
+                _ => (0, active.buffered().then(Instant::now)),
             };
-            let rc = unsafe { libc::poll(&mut fd, 1, 20) };
-            if rc > 0 {
+            if wait::until([channel_fd, stdin], wake_at)?[0] {
                 return self.receive();
-            }
-            if rc < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                return Err(io::Error::last_os_error());
             }
         }
     }
@@ -324,10 +325,11 @@ impl Drop for Process {
             waitpid(self.pid, Some(WaitPidFlag::WNOHANG)),
             Ok(WaitStatus::StillAlive)
         ) {
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline
+                || wait::until([self.ended.as_raw_fd()], Some(deadline)).is_err()
+            {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
@@ -338,7 +340,7 @@ fn send(channel: &mut UnixStream, value: &Value) -> io::Result<()> {
     channel.write_all(&bytes)
 }
 
-fn control(channel: &mut UnixStream) -> session::Control {
+pub fn control(channel: &mut UnixStream) -> session::Control {
     let mut byte = [0];
     match channel.read(&mut byte) {
         Ok(1) if byte[0] == b'c' => session::Control::Cancel,
@@ -361,7 +363,7 @@ fn worker(
         restrict(ruleset, required)?;
         channel.set_nonblocking(true)?;
         let captured = capture::Capture::new(Some(log));
-        let mut answer = crate::run_child(spec, cwd, Some(&mut || control(&mut channel)),
+        let mut answer = crate::run_child(spec, cwd, Some(&mut channel),
             Some(&mut children), &captured, background)
             .unwrap_or_else(|e| json!({"returncode": 127, "stdout": "", "stderr": format!("child execution failed: {e}"), "exec_failed": true}));
         channel.set_nonblocking(false)?;

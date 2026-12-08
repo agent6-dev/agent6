@@ -18,8 +18,9 @@
 use std::ffi::{CString, OsStr};
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
-use std::os::fd::{FromRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::FileTypeExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -41,6 +42,7 @@ mod capture;
 mod jobs;
 mod probe;
 mod session;
+mod wait;
 
 // deny_unknown_fields: a policy field this binary does not know (version skew
 // between the Python side and a stale or pinned AGENT6_JAIL_BIN) could be a
@@ -193,6 +195,14 @@ fn fd_arg(args: &[String], name: &str) -> Option<RawFd> {
 }
 
 fn main() {
+    // An inherited SIG_IGN would let the kernel reap every command before its exit is read.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
+    if let Err(e) = wait::Pidfd::open(std::process::id() as libc::pid_t) {
+        die(format!(
+            "pidfd_open is unavailable ({e}): the launcher waits for every command through it, \
+             which needs Linux 5.3 and a seccomp profile that allows the call"
+        ));
+    }
     // `--policy-fd N` reads the policy from an inherited fd instead of stdin,
     // for exec mode where stdin belongs to the child (its JSON-RPC pipe).
     // Without it, the policy is the FIRST LINE of stdin -- not the whole
@@ -2313,7 +2323,7 @@ fn take_terminal_foreground(cmd: &mut Command) {
 fn run_child(
     spec: &ChildSpec<'_>,
     cwd: &Path,
-    mut active: Option<&mut dyn FnMut() -> session::Control>,
+    mut channel: Option<&mut UnixStream>,
     children: Option<&mut jobs::Children>,
     captured: &capture::Capture,
     background: bool,
@@ -2362,14 +2372,26 @@ fn run_child(
     let child_wait = Pid::from_raw(child_pid);
     let wait_flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
     let mut timed_out = false;
+    // Readable once the child ends: between looks the loop sleeps on it, on the
+    // control channel and on the next deadline. A failed open or wait leaves the
+    // loop, and its error returns after the teardown below.
+    let (ended, mut failure) = match wait::Pidfd::open(child_pid) {
+        Ok(ended) => (Some(ended), None),
+        Err(e) => (None, Some(e)),
+    };
+    let control_fd = channel.as_ref().map_or(-1, |c| c.as_raw_fd());
+    let timeout_at = (spec.timeout_s > 0.0).then(|| start + timeout);
+    let checkin_at = converts.then(|| start + checkin);
+    let wake_at = timeout_at.into_iter().chain(checkin_at).min();
     // Anything but StillAlive leaves the loop: Exited/Signaled (peeked, not
     // reaped) or an unexpected wait error both proceed to the unified teardown
     // + real reap below.
-    while let Ok(WaitStatus::StillAlive) = waitid(Id::Pid(child_wait), wait_flags) {
-        let control = active
-            .as_mut()
-            .map(|a| a())
-            .unwrap_or(session::Control::Continue);
+    while let (Some(ended), Ok(WaitStatus::StillAlive)) =
+        (&ended, waitid(Id::Pid(child_wait), wait_flags))
+    {
+        let control = channel
+            .as_deref_mut()
+            .map_or(session::Control::Continue, jobs::control);
         if control == session::Control::Closed || (control == session::Control::Cancel && !converts)
         {
             break;
@@ -2388,7 +2410,10 @@ fn run_child(
             captured.detach();
             return Ok(answer);
         }
-        std::thread::sleep(Duration::from_millis(50));
+        if let Err(e) = wait::until([ended.as_raw_fd(), control_fd], wake_at) {
+            failure = Some(e);
+            break;
+        }
     }
     // A session job signals only its held child; another job can join its process group.
     // The one-shot transport keeps its process-group teardown.
@@ -2405,6 +2430,9 @@ fn run_child(
         Some(children) => children.stop()?,
         None => Vec::new(),
     };
+    if let Some(e) = failure {
+        return Err(e);
+    }
     let returncode: i32 = if timed_out {
         124
     } else {
