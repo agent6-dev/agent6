@@ -110,7 +110,7 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
         (
             "git/commit/{head}",
             ".gd-sha",
-            ["Copy commit hash", "Copy ref name", "{head}", "Copy path"],
+            ["Copy commit hash", "{head}", "Copy path"],
         ),
         ("files/{head}/new.txt", ".src .sl", ["Copy file contents"]),
     ],
@@ -179,10 +179,13 @@ def test_finding_and_panel_ids_copy_and_resolve_still_opens_the_form(
     expect(card.get_by_label("Disposition")).to_be_visible()
 
 
-def test_a_graph_rows_ref_copies_its_full_name_and_the_row_still_opens_the_commit(
+def test_a_graph_row_copies_its_hash_from_one_button_and_its_commit_copies_the_ref(
     copy_page: Page, evidence: tuple[int, dict[str, Any]]
 ) -> None:
-    """The graph row keeps its click; the button beside it and the commit's badge copy the ref."""
+    """A row with a ref showed two identical icons, the hash's before the ref's.
+
+    The opened commit's ref badge copies the ref's full name.
+    """
     from playwright.sync_api import expect
 
     page = copy_page
@@ -190,17 +193,17 @@ def test_a_graph_rows_ref_copies_its_full_name_and_the_row_still_opens_the_commi
     page.goto(f"http://127.0.0.1:{port}/#/git")
     entry = page.locator(".gc-entry").filter(has=page.locator(f'[data-sha="{revs["head"]}"]'))
     name = entry.locator(".gc-subj .gref").first.text_content() or ""
-    entry.get_by_role("button", name="Copy ref name", exact=True).click()
-    full = clipboard(page)
-    assert name and full.startswith("refs/") and full.endswith("/" + name), (name, full)
+    assert name
+    expect(entry.locator(".copy-button")).to_have_count(1)
+    entry.get_by_role("button", name="Copy commit hash", exact=True).click()
+    assert clipboard(page) == revs["head"]
     expect(page).to_have_url(f"http://127.0.0.1:{port}/#/git")
     entry.locator(".gc-row").click()
     expect(page.locator(".gd-sha")).to_have_text(revs["head"])
     page.locator(".gd-subject .gref").get_by_role("button", name=name, exact=True).click()
-    assert clipboard(page) == full
+    assert clipboard(page) == "refs/heads/" + name
 
 
-# Each list and the rows in it whose content runs past its width, with the copy buttons it holds.
 _WIDE_ROWS = """([list, row]) => {
   const lists = [...document.querySelectorAll(list)].filter(l => l.checkVisibility());
   return {
