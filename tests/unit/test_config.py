@@ -75,6 +75,13 @@ def test_old_provider_discriminator_names_replacement(tmp_path: pathlib.Path, ex
     assert '[providers.p] api_format was renamed: backend = "anthropic"' in str(exc.value)
 
 
+def test_old_provider_discriminator_quotes_a_date_as_its_literal(tmp_path: pathlib.Path) -> None:
+    """The refusal quoting `api_format = 2026-01-01` failed instead: `cannot serialize`."""
+    with pytest.raises(validation.ConfigError) as exc:
+        config_model.load_config(_write(tmp_path, "[providers.p]\napi_format = 2026-01-01\n"))
+    assert "[providers.p] api_format was renamed: backend = 2026-01-01" in str(exc.value)
+
+
 def test_missing_file_raises(tmp_path: pathlib.Path) -> None:
     with pytest.raises(validation.ConfigError, match="not found"):
         config_model.load_config(tmp_path / "nope.toml")

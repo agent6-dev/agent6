@@ -1106,11 +1106,15 @@ def test_fix_removes_the_metric_from_a_machine_overlay(iso: pathlib.Path) -> Non
     assert "harness.metric" not in machine.read_text()
 
 
+_EXTRA_BODY = '[providers.p]\nbackend = "anthropic"\n\n[providers.p.extra_body]\n'
+
+
 @pytest.mark.parametrize(
     ("backend", "bad", "removed"),
     [
         ("anthropic", "stream = false", "extra_body.stream = false"),
         ("anthropic", "top_k = inf", "extra_body.top_k = inf"),
+        ("anthropic", "when = 2026-01-01", "extra_body.when = 2026-01-01"),
         ("openai", "service_tier = 'flex'", 'extra_body.service_tier = "flex"'),
     ],
 )
@@ -1127,6 +1131,27 @@ def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
     assert _global_toml(iso)["providers"] == {
         "p": {"backend": backend, "extra_body": {"temperature": 0.7}}
     }
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ["2026-01-01", "07:32:00", "2026-01-01T07:32:00", "2026-01-01T07:32:00Z"],
+)
+@pytest.mark.parametrize(
+    ("table", "leaf"),
+    [("[harness]\n", "harness.bogus"), (_EXTRA_BODY, "providers.p.extra_body.bogus")],
+)
+def test_fix_prints_a_removed_date_or_time_as_its_toml_literal(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], literal: str, table: str, leaf: str
+) -> None:
+    """`config fix` removed the date, then exited 2: `cannot serialize datetime.date(...)`."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(f"{table}bogus = {literal}\n", encoding="utf-8")
+    assert _run(["config", "fix"]) == 0
+    shown = tomllib.loads(f"v = {literal}")["v"].isoformat()
+    assert f"Removed {leaf} = {shown}  [global: {gcfg}]" in capsys.readouterr().out
+    assert "bogus" not in gcfg.read_text(encoding="utf-8")
 
 
 def test_fix_drops_the_renamed_host_list_key_without_moving_its_value(

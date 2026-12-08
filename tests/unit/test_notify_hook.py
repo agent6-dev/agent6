@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 
@@ -171,6 +172,10 @@ def test_notify_in_config_loads(tmp_path: pathlib.Path) -> None:
     ("raw", "message"),
     [
         ({"notify": {"on_complete": ["x"]}}, "[notify] on_complete was renamed: on_event = "),
+        (
+            {"notify": {"on_complete": datetime.time(7, 32)}},
+            "[notify] on_complete was renamed: on_event = 07:32:00",
+        ),
         (
             {"machine": {"notify": {"on_event": ["x"]}}},
             "[machine.notify] moved: set [notify] on_event",

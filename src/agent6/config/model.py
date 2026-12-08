@@ -142,7 +142,7 @@ class Config(pydantic.BaseModel):
         if isinstance(entries, dict):
             for name, entry in entries.items():
                 if isinstance(entry, dict) and "api_format" in entry:
-                    replacement = io.format_toml_value(entry["api_format"])
+                    replacement = io.format_toml_value(entry["api_format"], dates=True)
                     raise ValueError(
                         f"[providers.{name}] api_format was renamed: backend = {replacement}"
                     )
@@ -163,7 +163,7 @@ class Config(pydantic.BaseModel):
             ValueError: The table holds `on_complete`.
         """
         if isinstance(table, dict) and "on_complete" in table:
-            replacement = io.format_toml_value(table["on_complete"])
+            replacement = io.format_toml_value(table["on_complete"], dates=True)
             raise ValueError(f"[notify] on_complete was renamed: on_event = {replacement}")
         return table
 

@@ -8,6 +8,7 @@ here, so every writer preserves comments and sibling keys identically.
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 import re
 import tomllib
@@ -138,18 +139,20 @@ def upsert_table_text(text: str, table: str, fields: dict[str, ConfigLeafValue])
 ConfigLeafValue = str | bool | int | float | Sequence[str] | None
 
 
-def format_toml_value(value: object) -> str:  # noqa: PLR0911
+def format_toml_value(value: object, *, dates: bool = False) -> str:  # noqa: PLR0911
     """Serialize a scalar, a list or an inline-table dict to its TOML literal.
 
     Args:
         value: The value.
+        dates: Print a date or a time as its TOML literal, for a value shown to a person.
 
     Returns:
         The TOML text.
 
     Raises:
-        ConfigError: The value has no TOML form (a CLI value parsed as a TOML date lands
-            here, so the refusal carries to the boundary rather than the crash reporter).
+        ConfigError: The value has no TOML form, or is a date or a time with `dates` off (a CLI
+            value parsed as a TOML date lands here, so the refusal carries to the boundary
+            rather than the crash reporter).
     """
     if isinstance(value, bool):  # bool first: it is a subclass of int
         return "true" if value else "false"
@@ -160,13 +163,17 @@ def format_toml_value(value: object) -> str:  # noqa: PLR0911
     if isinstance(value, (str, pathlib.Path)):
         return _toml_value(str(value))
     if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(format_toml_value(v) for v in value) + "]"
+        return "[" + ", ".join(format_toml_value(v, dates=dates) for v in value) + "]"
     if isinstance(value, dict):
         # One line, so the leaf surgery replaces it whole; a nested `[table]` would collide.
         if not value:
             return "{}"
-        items = ", ".join(f"{toml_key(k)} = {format_toml_value(v)}" for k, v in value.items())
+        items = ", ".join(
+            f"{toml_key(k)} = {format_toml_value(v, dates=dates)}" for k, v in value.items()
+        )
         return "{ " + items + " }"
+    if dates and isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
     raise validation.ConfigError(f"cannot serialize {value!r} to TOML")
 
 

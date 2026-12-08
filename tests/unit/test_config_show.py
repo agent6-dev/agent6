@@ -556,6 +556,19 @@ def test_config_values_are_toml(value: object) -> None:
 
 
 @pytest.mark.parametrize(
+    "literal",
+    ["2026-01-01", "07:32:00", "2026-01-01T07:32:00", "2026-01-01T07:32:00.5-07:00"],
+)
+def test_a_toml_date_or_time_prints_as_its_literal(literal: str) -> None:
+    """`config fix`, `config get` and `config presets` stopped on a date: the writer refuses one."""
+    value = tomllib.loads(f"value = {literal}")["value"]
+    for shown in (value, [value], {"at": value}):
+        printed = config_view.format_value(shown, display_safe=True)
+        assert tomllib.loads(f"value = {printed}")["value"] == shown
+    assert config_view.format_value(value) == value.isoformat()
+
+
+@pytest.mark.parametrize(
     ("key", "literal"),
     [
         (

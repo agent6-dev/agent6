@@ -445,7 +445,7 @@ def format_value(val: Any, *, display_safe: bool = False, mask_value: bool = Fal
         val = "***"
     if val is None:
         return "(unset)"
-    return io.format_toml_value(display_mapping(val, display_safe=display_safe))
+    return io.format_toml_value(display_mapping(val, display_safe=display_safe), dates=True)
 
 
 def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
