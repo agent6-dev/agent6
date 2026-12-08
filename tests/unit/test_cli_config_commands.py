@@ -1170,6 +1170,17 @@ _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Go
             tomllib.loads(_OAUTH + 'audience = "api"\n'),
         ),
         (
+            '[providers."a b"]\nbackend = "openai"\n\n[providers.q]\nbackend = "anthropic"\n',
+            '[providers."a b"]',
+            {"providers": {"q": {"backend": "anthropic"}}},
+        ),
+        (
+            '[providers.p]\nbackend = "openai"\napi_format = "openai"\n\n'
+            '[providers.q]\nbackend = "anthropic"\n',
+            'providers.p.api_format = "openai"',
+            {"providers": {"p": {"backend": "openai"}, "q": {"backend": "anthropic"}}},
+        ),
+        (
             '[mcp.servers."bad name"]\ncommand = ["x"]\n\n[mcp.servers.good]\ncommand = ["y"]\n',
             '[mcp.servers."bad name"]',
             {"mcp": {"servers": {"good": {"command": ["y"]}}}},

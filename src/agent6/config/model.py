@@ -137,15 +137,22 @@ class Config(pydantic.BaseModel):
             The table unchanged.
 
         Raises:
-            ValueError: An entry holds the old key.
+            pydantic.ValidationError: Each entry's old key, at that key.
         """
         if isinstance(entries, dict):
-            for name, entry in entries.items():
-                if isinstance(entry, dict) and "api_format" in entry:
-                    replacement = io.format_toml_value(entry["api_format"], dates=True)
-                    raise ValueError(
-                        f"[providers.{name}] api_format was renamed: backend = {replacement}"
+            validation.refuse_at_keys(
+                cls.__name__,
+                (
+                    (
+                        (name, "api_format"),
+                        entry["api_format"],
+                        f"[providers.{name}] api_format was renamed: backend ="
+                        f" {io.format_toml_value(entry['api_format'], dates=True)}",
                     )
+                    for name, entry in entries.items()
+                    if isinstance(entry, dict) and "api_format" in entry
+                ),
+            )
         return entries
 
     @pydantic.field_validator("notify", mode="before")
@@ -201,11 +208,14 @@ class Config(pydantic.BaseModel):
             The entries unchanged.
 
         Raises:
-            ValueError: A name is empty or not a TOML bare key.
+            pydantic.ValidationError: Each name that is empty or not a TOML bare key, at its key.
         """
-        for name in entries:
-            if refusal := provider_config.provider_name_refusal(name):
-                raise ValueError(refusal)
+        refusals = (
+            ((name,), entry, why)
+            for name, entry in entries.items()
+            if (why := provider_config.provider_name_refusal(name))
+        )
+        validation.refuse_at_keys(cls.__name__, refusals)
         return entries
 
     @override
