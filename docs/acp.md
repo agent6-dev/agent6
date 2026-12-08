@@ -131,8 +131,11 @@ See [Code-review rules](usage.md#code-review-rules) for discovery and limits.
 The editor renders the buttons; the request names the tool call it gates and carries the prompt as that call's title.
 A prompt that gates no call (a pre-run question) announces a tool call of its own and closes it with the answer.
 The prompt and its answer go through the same gate every front-end answers through, so `agent6 attach` and the web show the run as waiting; the answer journals `source: "acp"`, `"frontend"` when another surface answered it, or `"headless"` when the client cannot answer it.
+The two pre-run questions, an unsandboxed autorun and a new run on another run's branch, come before the run starts and journal no answer.
 
-- an unanswered request denies five minutes after it is sent and journals `source: "timeout"`, and the run continues without it
+- an unanswered request denies five minutes after it is sent
+  - for a pre-run question, the run does not start
+  - for any other approval, the answer journals `source: "timeout"`, and the run continues without it
 - a command or an MCP tool call offers the four answers every front-end shares: "allow" (`allow_once`) and "deny" (`reject_once`) answer the one call, "allow all" (`allow_always`) grants that scope's later calls for the session, "deny all" (`reject_always`) withdraws the scope's tools for the session
 - the answer journals `standing: true` for "allow all" and "deny all"
 - an off-list `fetch` host is offered as `allow_once` only, so an editor's "always allow" cannot cover a different host later
