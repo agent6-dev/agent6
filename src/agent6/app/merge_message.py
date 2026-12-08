@@ -212,14 +212,13 @@ def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
     Returns:
         The statements, the latest last.
     """
-    return _closing_statements(layout.session_dir)
+    return _closing_statements(layout.session_dir, {layout.session_id})
 
 
-def _closing_statements(session_dir: pathlib.Path) -> tuple[str, ...]:
+def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str, ...]:
     """Return one session directory's closing statements, its merged children's included."""
     state = session_state.initial_state()
     summaries: list[str] = []
-    taken: set[str] = set()
     for event in tail.tail_events(session_dir / sessions_layout.LOGS_NAME, follow=False):
         state = session_state.apply_event(state, event)
         kind = event.get("type")
@@ -238,7 +237,7 @@ def _closing_statements(session_dir: pathlib.Path) -> tuple[str, ...]:
                     and sessions_layout.is_safe_session_id(sid)
                 ):
                     taken.add(sid)
-                    summaries.extend(_closing_statements(session_dir.with_name(sid)))
+                    summaries.extend(_closing_statements(session_dir.with_name(sid), taken))
         elif kind == "session.stop" and state.stop_reason == "finish_session":
             summaries.append(state.finish_summary)
         elif kind == "session.stop" and state.stop_reason == "silent_finish":

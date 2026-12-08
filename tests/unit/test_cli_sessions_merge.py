@@ -1717,3 +1717,17 @@ def test_an_explicit_child_merge_supplies_the_squash_body(tmp_path: pathlib.Path
             {"type": "session.stop", "reason": "silent_finish", "summary": f"Work from {child}."},
         )
     assert merge_message.finish_summaries(layout) == ("Work from chosen.",)
+
+
+def test_a_child_cycle_collects_each_sessions_statement_once(tmp_path: pathlib.Path) -> None:
+    """A reference back to the parent must not restart the summary walk."""
+    from agent6.app import merge_message
+
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="parent")
+    for session, child in (("parent", "child"), ("child", "parent")):
+        _journal(
+            layout.session_dir.with_name(session),
+            {"type": "parallel.returned", "children": [{"session_id": child, "status": "merged"}]},
+            {"type": "session.stop", "reason": "silent_finish", "summary": f"Work from {session}."},
+        )
+    assert merge_message.finish_summaries(layout) == ("Work from child.", "Work from parent.")
