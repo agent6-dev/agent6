@@ -461,8 +461,8 @@ def test_the_task_headline_is_the_first_line_clipped() -> None:
     assert "# Plan" not in out and "1. add" not in out
 
 
-def test_the_receipt_reads_the_mode_from_the_shared_task_headline() -> None:
-    """The console renders the fold's opening item once and preserves its mode for the receipt."""
+def test_the_console_renders_the_shared_task_headline_once() -> None:
+    """The console renders the fold's opening item once, and an ask's end line as a run's."""
     out = _render(
         [
             {"type": "session.start", "mode": "ask", "user_task": "why?"},
@@ -471,8 +471,7 @@ def test_the_receipt_reads_the_mode_from_the_shared_task_headline() -> None:
             {"type": "session.stop", "reason": "answered", "verification": "unverified"},
         ]
     )
-    assert "1 tool" in out
-    assert "0 commits" not in out
+    assert "1 tool call · 0 commits" in out
     assert out.count("why?") == 1
     # The headline sits at the margin; everything the run did is indented under it.
     assert [ln for ln in out.splitlines() if "why?" in ln] == ["● why?"]
