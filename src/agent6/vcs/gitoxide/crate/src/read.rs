@@ -341,6 +341,10 @@ fn git_topo_order(
     Ok(out)
 }
 
+/// git's `SLOP`: the hidden commits a limited walk takes past the point it looks done, for
+/// commits whose time is older than a parent's.
+const SLOP: u32 = 5;
+
 /// One commit the date-order walk met.
 #[derive(Default)]
 struct Node {
@@ -353,9 +357,9 @@ struct Node {
 }
 
 /// git's default log order (`rev-list` without `--topo-order`): the newest commit time first,
-/// equal times in the order the walk met them. With hidden commits it is git's limited walk:
-/// every commit reachable from a hidden one is hidden, and the walk stops once every queued
-/// commit is hidden (git's few extra steps for clock skew left out).
+/// equal times in the order the walk met them. With hidden commits it is git's limited walk
+/// (`limit_list` in revision.c): a commit reached from a hidden one is hidden, and after each
+/// hidden commit `still_interesting` decides whether the walk goes on.
 struct DateWalk<'r> {
     repo: &'r gix::Repository,
     /// A commit-graph checked against the objects, read in place of commit objects where it has them.
@@ -457,8 +461,8 @@ impl<'r> DateWalk<'r> {
     }
 
     /// Pop the next commit and meet its parents; a commit at a shallow cut has none.
-    fn pop(&mut self) -> Result<Option<(ObjectId, bool)>> {
-        let Some((_, _, id)) = self.queue.pop() else {
+    fn pop(&mut self) -> Result<Option<(ObjectId, bool, i64)>> {
+        let Some((time, _, id)) = self.queue.pop() else {
             return Ok(None);
         };
         let node = self.nodes.get_mut(&id).expect("a queued commit has a node");
@@ -470,7 +474,7 @@ impl<'r> DateWalk<'r> {
         for parent in parents {
             self.meet(parent, hidden)?;
         }
-        Ok(Some((id, hidden)))
+        Ok(Some((id, hidden, time)))
     }
 
     /// Hand `take` each shown commit in order until it returns false.
@@ -487,19 +491,31 @@ impl<'r> DateWalk<'r> {
             self.meet(*end, true)?;
         }
         if hidden.is_empty() {
-            while let Some((id, _)) = self.pop()? {
+            while let Some((id, _, _)) = self.pop()? {
                 if !take(id)? {
                     break;
                 }
             }
             return Ok(());
         }
+        // A shown commit already popped is hidden later when a hidden commit reaches it, so the
+        // walk goes on while a queued commit is as new as the last shown one or any is shown.
         let mut shown = Vec::new();
-        while self.shown_queued > 0 {
-            match self.pop()? {
-                Some((id, false)) => shown.push(id),
-                Some(_) => {}
-                None => break,
+        let mut date = i64::MAX;
+        let mut slop = SLOP;
+        while let Some((id, is_hidden, time)) = self.pop()? {
+            if !is_hidden {
+                date = time;
+                shown.push(id);
+                continue;
+            }
+            slop = match self.queue.peek() {
+                None => 0,
+                Some(&(newest, _, _)) if date <= newest || self.shown_queued > 0 => SLOP,
+                Some(_) => slop - 1,
+            };
+            if slop == 0 {
+                break;
             }
         }
         for id in shown {
