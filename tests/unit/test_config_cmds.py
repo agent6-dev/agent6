@@ -644,6 +644,31 @@ def test_config_fix_keeps_a_table_whose_validator_the_repo_layer_satisfies(
     assert global_path.read_text(encoding="utf-8") == global_text
 
 
+def test_config_fix_drops_a_global_value_the_repo_masks_under_a_rule_over_two_keys(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` drops a global `web.host` the repo masks: the global file alone refuses it."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True)
+    global_path.write_text('[web]\nhost = "0.0.0.0"\n', encoding="utf-8")
+    repo_path = paths.repo_config_path(repo)
+    repo_path.parent.mkdir(parents=True)
+    repo_text = '[web]\nhost = "10.0.0.1"\nallow_non_loopback = true\n'
+    repo_path.write_text(repo_text, encoding="utf-8")
+
+    assert entry.main(["config", "fix"]) == 0
+    assert 'Removed web.host = "0.0.0.0"' in capsys.readouterr().out
+    assert "host" not in global_path.read_text(encoding="utf-8")
+    assert repo_path.read_text(encoding="utf-8") == repo_text
+
+
 def test_config_fix_accepts_a_table_completed_by_the_repo_layer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
