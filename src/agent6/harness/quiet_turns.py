@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING
 
+from agent6 import task_text
 from agent6.harness import (
     advice,
     finish_gates,
@@ -225,7 +226,7 @@ def handle_silent_finish(
         state,
         loop_snapshot.End(
             reason,
-            text if wf.mode == "ask" else text[:1000],
+            text if wf.mode == "ask" else task_text.clip_title(text, 1000),
             list_open_tasks=True,
             completed=True,
             verdict="grounded" if reason == "silent_finish" else "passed",

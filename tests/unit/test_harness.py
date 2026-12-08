@@ -283,6 +283,21 @@ def test_run_silent_finish_stays_silent_finish() -> None:
     assert result.reason == "silent_finish"
 
 
+def test_a_long_silent_finish_marks_where_its_summary_was_cut() -> None:
+    """A run's closing prose past 1000 characters is cut at a word and the cut is marked."""
+    wf = _wf(mode="run")
+    result = quiet_turns.handle_silent_finish(
+        wf,
+        "word " * 300,
+        loop_conversation.Conversation(),
+        _state(ever_edited=True, verify=verify_verdict.VerifyVerdict(ever_passed=True)),
+        _turn(number=5),
+        _ctx(wf, _state()),
+    )
+    assert result is not None
+    assert result.summary == "word " * 199 + "word…"
+
+
 class _EventCapture:
     def __init__(self, path: pathlib.Path = pathlib.Path("logs.jsonl")) -> None:
         self.events: list[dict[str, Any]] = []
