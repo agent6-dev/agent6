@@ -7,7 +7,8 @@ name: build
 #
 # Each arch builds NATIVELY on its own runner (ubuntu-24.04 / ubuntu-24.04-arm),
 # so the jail binary is the host arch and no cross-linker is needed. The sdist
-# is architecture-independent, so it is built once (on amd64).
+# is architecture-independent, so it is built once (on amd64). The macOS wheel
+# is built on Linux from both Linux wheels' launchers.
 #
 # Only actions from `actions/*`, `astral-sh/*`, and `pypa/*` are used. The
 # first-party `actions/*` track a major tag (e.g. @v6) for patches; `setup-uv`
@@ -116,6 +117,54 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: agent6-dist-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-wheel:
+    name: build macOS wheel (both Linux launchers, for container isolation)
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.1
+
+      - name: Download both Linux wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: agent6-dist-*
+          merge-multiple: true
+          path: linux/
+
+      - name: Take each static launcher out of its Linux wheel
+        # The Mac runs no launcher itself; container preparation sends the one
+        # matching the container's `uname -m`.
+        run: |
+          mkdir -p src/agent6/sandbox/_bin
+          for arch in x86_64 aarch64; do
+            unzip -p linux/agent6-*_"$arch".whl agent6/sandbox/_bin/agent6-jail \
+              > "src/agent6/sandbox/_bin/agent6-jail-$arch"
+          done
+
+      - name: Build the wheel and tag it for macOS
+        # Without `_bin/agent6-jail` the hatch hook leaves the wheel pure
+        # (`py3-none-any`); the retag is its whole platform marking. One
+        # compressed tag covers Intel Macs and Apple silicon, in the sorted
+        # order `wheel tags` writes into the file name.
+        env:
+          AGENT6_SKIP_JAIL_BUILD: "1"
+        run: |
+          uv build --wheel --out-dir dist/
+          uv tool run --from wheel wheel tags \
+            --platform-tag macosx_10_13_x86_64.macosx_11_0_arm64 \
+            --remove dist/agent6-*-py3-none-any.whl
+          uv tool run --from twine twine check dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent6-dist-macos
           path: dist/
           if-no-files-found: error
           retention-days: 14

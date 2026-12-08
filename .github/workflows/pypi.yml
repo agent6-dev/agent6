@@ -28,9 +28,10 @@ jobs:
     permissions:
       id-token: write  # required for OIDC token exchange
     steps:
-      - name: Download every arch's wheel + the sdist
-        # build.yml uploads one artifact per arch (agent6-dist-amd64 /
-        # agent6-dist-arm64); merge them into a single dist/ for upload.
+      - name: Download every wheel + the sdist
+        # build.yml uploads one artifact per wheel (agent6-dist-amd64 /
+        # agent6-dist-arm64 / agent6-dist-macos); merge them into a single
+        # dist/ for upload.
         uses: actions/download-artifact@v8
         with:
           pattern: agent6-dist-*
@@ -38,13 +39,18 @@ jobs:
           path: dist/
 
       - name: Check what is about to upload
-        # Both arch wheels, the sdist, and nothing carrying a version other
-        # than the tag's: a tag cut off a commit whose __version__ says
-        # otherwise would ship mismatched artifacts.
+        # Both Linux wheels, the macOS wheel, the sdist, and nothing carrying
+        # a version other than the tag's: a tag cut off a commit whose
+        # __version__ says otherwise would ship mismatched artifacts.
         run: |
           ls -la dist/
           tag="${GITHUB_REF_NAME#v}"
-          test "$(ls dist/agent6-*.whl | wc -l)" -ge 2
+          for plat in \
+            manylinux_2_17_x86_64.musllinux_1_2_x86_64 \
+            manylinux_2_17_aarch64.musllinux_1_2_aarch64 \
+            macosx_10_13_x86_64.macosx_11_0_arm64; do
+            test -f "dist/agent6-$tag-py3-none-$plat.whl"
+          done
           test -n "$(ls dist/agent6-*.tar.gz)"
           for f in dist/agent6-*.whl dist/agent6-*.tar.gz; do
             case "$(basename "$f")" in
