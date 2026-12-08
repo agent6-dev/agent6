@@ -11,6 +11,7 @@ import threading
 
 import pytest
 
+from agent6 import kinds
 from agent6 import paths as agent6_paths
 from agent6.sessions import event_log, journal
 from agent6.viewmodel import tail
@@ -116,6 +117,29 @@ def test_child_threads_deliver_facts_to_listeners_in_journal_order(tmp_path: pat
     sink.emit(journal.ParallelChildActivity(child="two", activity="started"))
     worker.join(5)
     assert seen == [r["child"] for r in _read_lines(sink.path)] == ["one", "two"]
+
+
+def test_a_listener_gets_the_row_the_journal_holds(tmp_path: pathlib.Path) -> None:
+    """A live consumer sees the row a reader of the file sees.
+
+    The Python dump held a tuple, a path and a lone surrogate where the file holds a list, a
+    string and a replacement character.
+    """
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    seen: list[dict[str, object]] = []
+    sink.subscribe(seen.append)
+    image = kinds.MediaAttachment(b"pixels", "image/png", "page.png")
+    sink.emit(
+        journal.ToolResult(
+            name="read_file",
+            ok=True,
+            summary="caf\udce9",
+            paths=("page.png",),
+            attachment=image.metadata(),
+            changes=[{"path": tmp_path / "page.png"}],
+        )
+    )
+    assert seen == _read_lines(sink.path)
 
 
 def test_emit_reprs_non_serializable_fields(tmp_path: pathlib.Path) -> None:

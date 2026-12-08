@@ -70,7 +70,7 @@ class EventSink:
         self._delivering = False
 
     def subscribe(self, listener: Callable[[dict[str, Any]], None]) -> None:
-        """Hand each emitted event to an in-process consumer too, after it lands."""
+        """Hand each event's journal row, parsed back from its line, to an in-process consumer."""
         self._listeners.append(listener)
 
     def emit(self, event: journal.Event) -> None:
@@ -127,7 +127,8 @@ class EventSink:
                     ) from exc
             if not self._listeners:
                 return
-            self._pending.append(payload)
+            # The row as a reader of the file sees it: lists, strings, no Python objects.
+            self._pending.append(json.loads(data))
             if self._delivering:
                 return
             self._delivering = True

@@ -74,7 +74,7 @@ def test_panel_records_the_chain_tree_without_mutating_git(tmp_path: pathlib.Pat
     assert start["panel_id"] == panel["panel_id"] == reviewer_row["panel_id"]
     assert "verdict" not in reviewer_row
     assert reviewer_row["summary"] == "ok"
-    assert reviewer_row["findings"] == ()
+    assert reviewer_row["findings"] == []
     assert reviewer_row["reviewer_index"] == 0
     assert panel["completion"] == "complete"
 
@@ -119,11 +119,11 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     first = gate.critique(state, trigger="periodic", turn=1)
     assert first is not None and provider.call.call_count == 1
     (panel,) = [row for row in rows if row["type"] == "review.panel"]
-    assert panel["roster"] == (
+    assert panel["roster"] == [
         dict(
             reviewer_index=0, model_route="m", focus="s", temperature=0.0, effort=None, max_turns=20
-        ),
-    )
+        )
+    ]
     again = gate.critique(state, trigger="periodic", turn=2)
     assert again is not None and provider.call.call_count == 1
     (reused,) = [row for row in rows if row["type"] == "review.reused"]
@@ -182,7 +182,7 @@ def test_unborn_panel_records_empty_base_and_no_base_rules(tmp_path: pathlib.Pat
     assert isinstance(target, dict)
     assert target["base_commit"] is None
     assert target["base_tree"] == git_read.empty_tree(tmp_path)
-    assert starts[0]["rules_complete"] is True and starts[0]["rule_sources"] == ()
+    assert starts[0]["rules_complete"] is True and starts[0]["rule_sources"] == []
     message = provider.call.call_args.kwargs["messages"][0]["content"][0]["text"]
     assert "REVIEW RULES (base tree):\nNo base rules exist." in message
 
