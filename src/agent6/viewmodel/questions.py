@@ -96,7 +96,8 @@ class _Journal:
         try:
             size = logs.stat().st_size
             if size < self.scanned:  # rewritten: start over
-                self.scanned, self.asked, self.fold = 0, {}, None
+                self.scanned, self.fold = 0, None
+                self.asked.clear()
             if size == self.scanned:
                 return
             with logs.open("rb") as fh:
