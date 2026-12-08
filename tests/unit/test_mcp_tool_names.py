@@ -171,7 +171,7 @@ def test_a_server_with_many_unusable_tools_names_twenty_and_counts_the_rest(
     (event,) = [e for e in written if e["type"] == "mcp.tools_skipped"]
     assert event["count"] == 25
     assert [t["tool"] for t in event["tools"]] == [f"bad {i}" for i in range(20)]
-    body = transcript_text.MARKER_BODIES["mcp.tools_skipped"](event).splitlines()
+    body = transcript_text.mcp_tools_skipped_body(event).splitlines()
     assert len(body) == 21
     assert body[-1] == "and 5 more tools of MCP server 's' are not offered to the model"
 
