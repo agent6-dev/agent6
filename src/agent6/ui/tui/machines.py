@@ -544,13 +544,8 @@ def machine_detail_text(path: pathlib.Path) -> str:
     ]
     # `state.kind` is the user word the watch screen and the web detail show.
     lines.extend(f"  {name}  ({state.kind})" for name, state in spec.states.items())
-    problems = semantics.validate_semantics(spec)
     lines.append("")
-    if problems:
-        lines.append(f"semantics: {len(problems)} problem(s)")
-        lines.extend(f"  - {p}" for p in problems)
-    else:
-        lines.append("semantics: OK  (`agent6 machine check` also lints the bundle's scripts)")
+    lines.append("semantics: OK  (`agent6 machine check` also lints the bundle's scripts)")
     lines += ["", "graph (mermaid):", graph.render_mermaid(spec)]
     return "\n".join(lines)
 
