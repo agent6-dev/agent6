@@ -122,7 +122,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `stop_reason` (`str`): The provider's response stop reason.
 - `streak` (`int`): Number of consecutive matching turns or calls.
 - `summary` (`str`): The result or outcome in words.
-- `target` (`object`): The immutable review target, or provider request class.
 - `target.base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
 - `target.base_tree` (`str`): The immutable base tree identifier.
 - `target.head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
@@ -1031,8 +1030,9 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
 
 An operator requested a fix for a finding.
 
-Shared fields: `finding_id`, `request_id`, `source`, `version`, `target`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
 
+- `target` (`object`): The immutable trees and path coverage of the panel that last reported the finding.
 - `action` (`str`): Fix delivery action: live-steer or resume.
 
 ### review.fix.submitted
@@ -1110,8 +1110,9 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 
 A review panel began over an immutable target.
 
-Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
 
+- `target` (`object`): The immutable trees and path coverage the panel reviews.
 - `rule_sources` (`list`): Base-tree rule files supplied to the panel.
 - `rule_sources[].path` (`str`): The rule file's path in the base tree.
 - `rule_sources[].blob_id` (`str`): The immutable rule blob identifier.

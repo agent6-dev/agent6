@@ -1524,7 +1524,9 @@ class ReviewFixRequested(Event):
     source: str = pydantic.Field(description="Where the request or result came from.")
     version: int = pydantic.Field(description="Review-state version after the action.")
     target: review_records.ReviewTarget = pydantic.Field(
-        description="The immutable review target, or provider request class.",
+        description=(
+            "The immutable trees and path coverage of the panel that last reported the finding."
+        ),
     )
     action: str = pydantic.Field(description="Fix delivery action: live-steer or resume.")
 
@@ -1596,7 +1598,7 @@ class ReviewStart(Event):
     turn: int = pydantic.Field(description="The execution's turn number.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
     target: review_records.ReviewTarget = pydantic.Field(
-        description="The immutable review target, or provider request class.",
+        description="The immutable trees and path coverage the panel reviews.",
     )
     rule_sources: tuple[review_records.RuleSource, ...] = pydantic.Field(
         description="Base-tree rule files supplied to the panel.",
