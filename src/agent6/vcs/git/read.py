@@ -1282,24 +1282,21 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def diff_range(path: pathlib.Path, base_sha: str, ref: str, *, check: bool = False) -> str:
+def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
     """Return the diff a committed range introduces.
 
     Args:
         path: The repository.
         base_sha: The range's start.
         ref: Its end.
-        check: Raise when git cannot read the range.
 
     Returns:
-        The diff; "" when the range changes nothing, or when it does not resolve and `check`
-        is off.
+        The diff; "" when the range changes nothing.
 
     Raises:
-        GitError: git could not read the range, with `check` set.
+        GitError: git could not read the range.
     """
-    res = git_command.run(path, "diff", f"{base_sha}..{ref}", check=check)
-    return res.stdout if res.ok else ""
+    return git_command.run(path, "diff", f"{base_sha}..{ref}").stdout
 
 
 def commit_diff(path: pathlib.Path, sha: str, *, max_chars: int = 16384) -> str:

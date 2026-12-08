@@ -120,11 +120,15 @@ class DiffPane(forms.ScrollPane):
                     body.append(preview.note + "\n", style="dim")
                 return body
             base = run.base_sha
-        patch = (
-            git_read.diff_range(repo, base, sha)
-            if self.cumulative and base
-            else git_read.commit_diff(repo, sha)
-        )
+        try:
+            patch = (
+                git_read.diff_range(repo, base, sha)
+                if self.cumulative and base
+                else git_read.commit_diff(repo, sha)
+            )
+        except errors.GitError as exc:
+            body.append(f"git could not read the diff: {exc}")
+            return body
         append_colored_diff(body, patch or "(no diff)", cap=4000)
         return body
 

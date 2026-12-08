@@ -141,7 +141,7 @@ def candidates(
         diff, error = "", ""
         if res.imported_tip and base:
             try:
-                diff = git_read.diff_range(root, base, res.imported_tip, check=True)
+                diff = git_read.diff_range(root, base, res.imported_tip)
             except errors.GitError as exc:
                 error = exc.safe_message
         briefs.append(

@@ -236,7 +236,8 @@ def test_git_ops_neutralizes_repo_diff_external(tmp_path: pathlib.Path) -> None:
     assert "README.md" in out, "diff.external neutralization silently emptied the diff"
 
 
-def test_diff_range_reports_a_branch_diff_and_empty_on_bad_ref(tmp_path: pathlib.Path) -> None:
+def test_diff_range_reports_a_branch_diff_and_raises_on_bad_ref(tmp_path: pathlib.Path) -> None:
+    """A range git could not resolve read as an empty diff, the answer for no change."""
     _init_repo(tmp_path)
     base = subprocess.run(
         ["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
@@ -250,7 +251,8 @@ def test_diff_range_reports_a_branch_diff_and_empty_on_bad_ref(tmp_path: pathlib
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "feat"], check=True)
     out = git_read.diff_range(tmp_path, base, "agent6/x")
     assert "feature.txt" in out
-    assert git_read.diff_range(tmp_path, base, "no-such-branch") == ""  # unresolvable range -> ""
+    with pytest.raises(errors.GitError, match="no-such-branch"):
+        git_read.diff_range(tmp_path, base, "no-such-branch")
 
 
 def test_diff_range_survives_poisoned_diff_external(tmp_path: pathlib.Path) -> None:

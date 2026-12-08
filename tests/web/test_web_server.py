@@ -2278,6 +2278,24 @@ def test_commit_diff_serves_one_commit_or_the_cumulative_chain(
     assert status == 422 and "owns git" in str(json.loads(raw)["error"])
 
 
+def test_a_chain_diff_git_cannot_read_says_why(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """A base git could not read gave "no diff for", as if the commit changed nothing."""
+    _srv, port = server
+    _base, _c1, c2 = _git_chain(tmp_path)
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "lost-base"
+    session_dir.mkdir(parents=True)
+    (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
+    (session_dir / "manifest.json").write_text(
+        json.dumps({"version": 0, "mode": "run", "base_sha": "0" * 40, "git_control": "agent6"}),
+        encoding="utf-8",
+    )
+    status, raw, _ = _get(port, f"/api/session/lost-base/diff?sha={c2}&cumulative=1")
+    assert status == 422
+    assert str(json.loads(raw)["error"]).startswith(f"git could not read the diff of {c2[:12]}: ")
+
+
 def test_child_diff_reads_the_record_until_import(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,

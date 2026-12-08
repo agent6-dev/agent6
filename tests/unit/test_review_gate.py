@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import subprocess
 import types
 from typing import Any
 from unittest import mock
@@ -1002,6 +1003,21 @@ def test_a_review_target_without_a_diff_is_skipped(
     assert reviewer.review_target(_state(), target, "  \n") is None
     (skipped,) = events
     assert type(skipped).__name__ == "ReviewSkipped" and skipped.reason == "no_diff"
+
+
+def test_a_run_diff_git_cannot_read_is_skipped_with_the_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The range git could not read read as an empty diff: the skip said nothing changed."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    events: list[Any] = []
+    reviewer = _target_reviewer(tmp_path, monkeypatch, events)
+    missing = "0" * 40
+    target = review_records.ReviewTarget("b", missing, "h", missing, "h", (), "revisions")
+    monkeypatch.setattr(reviewer.chain, "review_target", lambda: target)
+    assert reviewer.critique(_state(), trigger="finish", turn=1) is None
+    (skipped,) = events
+    assert skipped.reason == "target_unreadable" and missing in skipped.error
 
 
 @pytest.fixture(autouse=True)

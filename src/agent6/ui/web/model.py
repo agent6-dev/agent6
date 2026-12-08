@@ -15,7 +15,7 @@ import pathlib
 import re
 from typing import Any
 
-from agent6 import paths
+from agent6 import errors, paths
 from agent6.app import confine, merge_plan, worktrees
 from agent6.app.machine import listing as machine_listing
 from agent6.config import io, layer, layer_data, layer_presets, validation, write
@@ -170,7 +170,10 @@ def _diff_payload(
     if not re.fullmatch(r"[0-9a-f]{7,64}", sha):
         return None, f"not a commit sha: {sha!r}"
     whole = cumulative and bool(base)
-    patch = git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
+    try:
+        patch = git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
+    except errors.GitError as exc:
+        return None, f"git could not read the diff of {sha[:12]}: {exc}"
     if not patch:
         return None, f"no diff for {sha[:12]} ({miss})"
     if not whole:
