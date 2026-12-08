@@ -262,8 +262,9 @@ def _host_git(*args: str) -> subprocess.CompletedProcess[str]:
         JailUnavailableError: git did not start or gave no answer.
     """
     try:
-        argv = [git_policy.git(), *args]
-        return git_policy.fixed_query(argv, cwd=pathlib.Path("/"), timeout=10)
+        # `-C /` with no cwd: no record routes it into a jail, which may be what it is reading for.
+        argv = [git_policy.git(), "-C", "/", *args]
+        return git_policy.fixed_query(argv, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise jail.JailUnavailableError(f"git could not read your git config: {exc}") from exc
 

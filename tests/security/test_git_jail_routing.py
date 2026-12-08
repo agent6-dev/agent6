@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
@@ -190,6 +191,33 @@ def test_git_in_a_recorded_folder_with_no_repository_answers_from_the_jail(
     assert git_policy.jail_at(folder) is not None
     assert proc.returncode == 128, proc.stdout
     assert "not a git repository" in proc.stderr
+
+
+def test_a_record_for_the_whole_filesystem_fails_git_loudly(tmp_path: pathlib.Path) -> None:
+    """A record for `/` sent the operator config read into the jail it was opening: git hung.
+
+    `/` covers every path, and no jail takes `/` as its workspace: git fails with that reason.
+    """
+    checkout = _repo(tmp_path / "repo")
+    _record(pathlib.Path("/"), "partial")
+    _jail_policy("partial")
+    failed: list[BaseException] = []
+
+    def status() -> None:
+        try:
+            git_read.status(checkout)
+        except errors.GitError as exc:
+            failed.append(exc)
+
+    reader = threading.Thread(target=status, daemon=True)
+    reader.start()
+    reader.join(timeout=60)
+
+    assert not reader.is_alive(), "git never ended"
+    assert [str(exc) for exc in failed] == [
+        "agent6's git cannot run in the jail of /: workspace / is the whole filesystem;"
+        " a jail needs a folder below it"
+    ]
 
 
 def test_a_jailed_git_inherits_only_the_identity_from_this_process(
