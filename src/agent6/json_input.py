@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 
 class JSONLimitError(json.JSONDecodeError):
@@ -44,6 +44,17 @@ def _parse_int(text: str) -> int:
         return int(text)
     except ValueError as exc:
         raise _LongIntegerError(len(text.lstrip("-"))) from exc
+
+
+def refuse_constant(constant: str) -> NoReturn:
+    """Refuse `NaN`, `Infinity` and `-Infinity`, which `json.loads` accepts and JSON lacks.
+
+    Pass it as `parse_constant`.
+
+    Raises:
+        ValueError: Always.
+    """
+    raise ValueError(f"{constant} is not a JSON value")
 
 
 def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = None) -> Any:

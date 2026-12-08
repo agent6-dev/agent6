@@ -1143,6 +1143,24 @@ def test_poke_refuses_data_json_loads_cannot_hold(
     assert f"--data is not valid JSON: {why}" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("data", ["NaN", "[Infinity]", '{"k": -Infinity}'])
+def test_poke_refuses_data_holding_nan_or_infinity(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    data: str,
+) -> None:
+    """`json.loads` accepts NaN and Infinity: `poke.json` kept them and the journal wrote null."""
+    monkeypatch.chdir(tmp_path)
+    f = _write_machine(tmp_path)
+    assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
+    capsys.readouterr()
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", data]) == 2
+    assert "--data is not valid JSON: " in capsys.readouterr().err
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
+    assert machine_journal.MachineJournal(root).take_signal() == (False, None)
+
+
 def test_poke_refuses_data_nested_past_the_limit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

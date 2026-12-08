@@ -436,6 +436,17 @@ def test_a_poke_payload_nested_past_the_limit_is_refused(tmp_path: pathlib.Path)
     assert j.take_signal() == (True, None)
 
 
+@pytest.mark.parametrize("payload", [float("nan"), [float("inf")], {"k": float("-inf")}])
+def test_a_poke_payload_holding_nan_or_infinity_is_refused(
+    tmp_path: pathlib.Path, payload: object
+) -> None:
+    """A web poke wrote `NaN` to the signal file, and the journal recorded null."""
+    j = _journal(tmp_path)
+    with pytest.raises(machine_journal.JournalError, match="NaN or Infinity, which JSON lacks"):
+        j.poke(payload)
+    assert j.take_signal() == (False, None)
+
+
 def _nested(depth: int) -> object:
     return json.loads("[" * depth + "1" + "]" * depth)
 

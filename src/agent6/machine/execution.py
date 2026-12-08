@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime
 import re
 from collections.abc import Mapping
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal
 
 from agent6 import json_input
 from agent6.machine import contracts, predicate, schema, semantics
@@ -56,15 +56,6 @@ def _store_output(
     blackboard[variable] = value
 
 
-def _refuse_constant(constant: str) -> NoReturn:
-    """Refuse `NaN`, `Infinity` and `-Infinity`, which `json.loads` accepts and JSON lacks.
-
-    Raises:
-        ValueError: Always.
-    """
-    raise ValueError(f"{constant} is not a JSON value")
-
-
 def reduce(
     spec: schema.MachineSpec,
     state: schema.StateSpec,
@@ -99,7 +90,7 @@ def reduce(
                 f" {gap.group(1)} bytes omitted"
             )
         try:
-            value: Any = json_input.loads(fact.stdout, parse_constant=_refuse_constant)
+            value: Any = json_input.loads(fact.stdout, parse_constant=json_input.refuse_constant)
         except ValueError as exc:
             hint = ""
             if schema.var_type(spec, state.output) == "str":

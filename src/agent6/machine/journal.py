@@ -663,13 +663,18 @@ class MachineJournal:
             payload: Travels to the waking wait as its `signal` payload, journaled.
 
         Raises:
-            JournalError: The payload nests deeper than the journal reads back.
+            JournalError: The payload holds NaN or Infinity, or nests deeper than the journal
+                reads back.
         """
         problem = nesting_problem(payload)
         if problem is not None:
             raise JournalError(f"poke payload {problem}")
+        try:
+            text = json.dumps(payload, allow_nan=False)
+        except ValueError as exc:
+            raise JournalError("poke payload holds NaN or Infinity, which JSON lacks") from exc
         paths.mkdir_for_real_user(self.root)
-        portable.atomic_write(self.signal_path, json.dumps(payload))
+        portable.atomic_write(self.signal_path, text)
 
     def read_pending_wait(self) -> PendingWait | None:
         """Read the armed wait, if any.
