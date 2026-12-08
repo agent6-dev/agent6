@@ -73,6 +73,22 @@ def whole_path(args: dict[str, Any]) -> str:
     return ""
 
 
+def whole_command_line(args: dict[str, Any]) -> str:
+    """Return a `run_command` call's argv as one shell line, as the model sent it.
+
+    Args:
+        args: The journaled argument preview.
+
+    Returns:
+        The line, or "" when the call has no argv or the journal holds it cut (an argument past
+        200 characters, or past 10 arguments).
+    """
+    argv = args.get("argv")
+    if not isinstance(argv, list) or not argv or _clipped(argv):
+        return ""
+    return shlex.join(str(a) for a in argv)
+
+
 def _as_list(value: Any) -> list[Any]:
     """Return an untrusted event field as a list, empty for any other type."""
     return list(value) if isinstance(value, list) else []

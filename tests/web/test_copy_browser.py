@@ -292,3 +292,51 @@ def test_paths_copy_from_the_files_header_a_finding_and_a_tool_call(
     assert not call.evaluate("e => e.open")
     call.locator("summary").click()
     expect(call.locator(".call-full")).to_be_visible()
+
+
+def test_a_tool_calls_command_line_copies_from_its_row_and_its_opened_view(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The row keeps opening the call; its button and the opened call copy the whole line."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    argv = ["git", "diff", "main...topic", "--", "a b.py"]
+    rows = [{"type": "tool.call", "name": "run_command", "args_preview": {"argv": argv}}]
+    session_logs.write_run(tmp_path, "commands", rows)
+    page.goto(f"http://127.0.0.1:{port}/#/session/commands")
+    call = page.locator(".card-tools .call")
+    call.get_by_role("button", name="Copy command line", exact=True).click()
+    assert clipboard(page) == "git diff main...topic -- 'a b.py'"
+    assert not call.evaluate("e => e.open")
+    call.locator("summary").click()
+    page.evaluate("navigator.clipboard.writeText('')")
+    call.locator(".call-line .copy-text").click()
+    expect(call.locator(".call-full")).to_be_visible()
+    assert clipboard(page) == "git diff main...topic -- 'a b.py'"
+
+
+def test_a_receipts_revert_command_copies_on_a_click(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """Each `git revert` line the payload names copies whole; the receipt's other lines do not."""
+    from playwright.sync_api import Route
+
+    page = copy_page
+    port, revs = evidence
+    command = f"git revert -m 1 {revs['head']}"
+
+    def planned(route: Route) -> None:
+        receipt = route.fetch().json()
+        receipt["text"] += "\n" + command
+        receipt["revert_commands"] = [command]
+        route.fulfill(json=receipt)
+
+    page.route("**/review-run/receipt", planned)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    page.get_by_role("button", name="Receipt", exact=True).click()
+    text = page.locator(".receipt-text")
+    text.get_by_role("button", name=command, exact=True).click()
+    assert clipboard(page) == command
+    assert text.locator(".copy-text").count() == 1

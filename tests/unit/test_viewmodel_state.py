@@ -79,6 +79,19 @@ def test_a_tool_calls_path_is_whole_or_empty() -> None:
     assert paths == ["src/a.py", "b.md", "", ""]
 
 
+def test_a_run_commands_line_is_whole_or_empty() -> None:
+    """A copy control built a command line from cut arguments: a cut argv leaves the field empty."""
+    whole = ["git", "diff", "main...topic", "--", "a b.py"]
+    cut_list = result_format.truncate_args({"argv": [str(i) for i in range(11)]})["argv"]
+    cut_item = result_format.truncate_args({"argv": ["echo", "x" * 201]})["argv"]
+    calls = [
+        {"type": "tool.call", "name": "run_command", "args_preview": {"argv": argv}}
+        for argv in (whole, cut_list, cut_item)
+    ]
+    lines = [c.command_line for c in viewmodel_state.fold_session(calls).tool_calls]
+    assert lines == ["git diff main...topic -- 'a b.py'", "", ""]
+
+
 def test_expanded_tool_args_print_a_multi_line_string_as_its_lines() -> None:
     """A string with newlines inside an arg prints as its lines, indented under its key.
 

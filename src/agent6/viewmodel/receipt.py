@@ -233,6 +233,7 @@ def as_dict(view: ReceiptView) -> dict[str, Any]:
 
     Attributes:
         revert_request: A proposed task for preparing a reversal, not a command to execute.
+        revert_commands: The `git revert` lines of `text`, in order.
         text: The shared receipt rendering without retained output bodies.
 
     Args:
@@ -243,6 +244,7 @@ def as_dict(view: ReceiptView) -> dict[str, Any]:
     """
     payload = pydantic.TypeAdapter(ReceiptView).dump_python(view, mode="json")
     payload["revert_request"] = revert_request(view)
+    payload["revert_commands"] = revert_commands(view)
     payload["text"] = render(view, include_output=False)
     return payload
 
@@ -278,6 +280,19 @@ def verification_summary(record: evidence.VerificationEvidence) -> str:
         f"Selected paths: {', '.join(record.selected_paths) or 'none'}\n"
         f"Duration: {record.duration_s:.2f}s; timeout: {record.timeout_s:g}s{output}"
     )
+
+
+def revert_commands(view: ReceiptView) -> list[str]:
+    """Return the `git revert` commands the plan names, in order.
+
+    Args:
+        view: The derived receipt.
+
+    Returns:
+        One command per commit to reverse; none without a plan.
+    """
+    mainline = f" -m {view.revert.mainline}" if view.revert.mainline else ""
+    return [f"git revert{mainline} {commit}" for commit in view.revert.commits]
 
 
 def revert_request(view: ReceiptView) -> str:
@@ -549,8 +564,6 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
             "Git commands below are an explanation only, not an action.",
         )
     )
-    for commit in view.revert.commits:
-        mainline = f" -m {view.revert.mainline}" if view.revert.mainline else ""
-        lines.append(f"git revert{mainline} {commit}")
+    lines.extend(revert_commands(view))
     lines.append("Ask a run to revert through new-work or steering controls.")
     return "\n".join(lines)

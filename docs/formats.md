@@ -2427,6 +2427,7 @@ Return the JSON-safe receipt fields.
 Source: `viewmodel.receipt.as_dict`.
 
 - `revert_request` (`JSON`): A proposed task for preparing a reversal, not a command to execute.
+- `revert_commands` (`JSON`): The `git revert` lines of `text`, in order.
 - `text` (`JSON`): The shared receipt rendering without retained output bodies.
 
 ### Reviewer choices
@@ -3288,6 +3289,7 @@ Source: `viewmodel.session.records.ToolCallView`.
 - `args_preview` (`str`): The args rendered with each value truncated, for the inline table.
 - `args_detail` (`str`): The detail text of the journaled argument preview.
 - `path` (`str`): The call's `path` or `file` argument whole; "" when it has none or the journal holds it cut.
+- `command_line` (`str`): A `run_command` call's argv as one shell line; "" when it has none or the journal holds it cut.
 - `result_summary` (`str`): The result's summary once it arrives.
 - `ok` (`bool | None`): The tool's verdict; None while in flight.
 - `task_id` (`str | None`): The task in focus when the call ran, for filtering.

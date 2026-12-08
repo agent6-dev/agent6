@@ -344,7 +344,11 @@ function drawReceipt(host, receipt) {
   host.innerHTML = '';
   // One block per line, so a wrapped line (a long hash) hangs under its own start.
   const text = el('pre', 'receipt-text');
-  for (const line of receipt.text.split('\n')) text.appendChild(el('div', null, line || '\u00a0'));
+  // A revert command, a line the payload also names, copies on a click.
+  const commands = new Set(receipt.revert_commands);
+  for (const line of receipt.text.split('\n')) {
+    text.appendChild(el('div')).append(commands.has(line) ? copyText('command', line) : line || '\u00a0');
+  }
   host.appendChild(text);
   // Each child the receipt names opens through the session navigation.
   for (const child of receipt.children || []) {

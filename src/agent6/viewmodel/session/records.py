@@ -64,6 +64,8 @@ class ToolCallView:
         args_detail: The detail text of the journaled argument preview.
         path: The call's `path` or `file` argument whole; "" when it has none or the journal
             holds it cut.
+        command_line: A `run_command` call's argv as one shell line; "" when it has none or the
+            journal holds it cut.
         result_summary: The result's summary once it arrives.
         ok: The tool's verdict; None while in flight.
         task_id: The task in focus when the call ran, for filtering.
@@ -77,6 +79,7 @@ class ToolCallView:
     args_preview: str
     args_detail: str = ""
     path: str = ""
+    command_line: str = ""
     result_summary: str = ""
     ok: bool | None = None
     task_id: str | None = None

@@ -380,6 +380,9 @@ def test_revert_request_carries_recorded_facts(tmp_path: pathlib.Path, method: s
     if method == "merge":
         assert "Mainline: 1" in task
     assert "Inspect the receipt" not in task and "isolated run" not in task
+    payload = receipt.as_dict(view)
+    commands = [line for line in payload["text"].splitlines() if line.startswith("git revert")]
+    assert payload["revert_commands"] == commands and len(commands) == len(view.revert.commits)
 
 
 def _record(**changes: Any) -> evidence.VerificationEvidence:

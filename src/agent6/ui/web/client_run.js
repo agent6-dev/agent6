@@ -624,6 +624,7 @@ function paintRun(cards, s) {
       head.appendChild(el('span', 'name', tc.name));
       // The row opens the call, so its path copies from a button of its own.
       if (tc.path) copyButton(head, 'path', tc.path);
+      if (tc.command_line) copyButton(head, 'command line', tc.command_line);
       const extra = String(tc.args_preview || '').split('\n').length - 1 + String(tc.result_summary || '').split('\n').length - 1;
       if (extra > 0) head.appendChild(el('span', 'more-note', `+${extra} more line${extra === 1 ? '' : 's'}`));
       summary.appendChild(head);
@@ -633,7 +634,10 @@ function paintRun(cards, s) {
       const outcome = [tc.exit_code == null ? '' : `exit ${tc.exit_code}`,
         tc.duration_s == null ? '' : `${Number(tc.duration_s.toFixed(2))}s`].filter(Boolean).join(' in ');
       const detail = [tc.args_detail, tc.result_summary && `→ ${tc.result_summary}`, outcome];
-      call.append(summary, el('pre', 'call-full', detail.filter(Boolean).join('\n')));
+      call.append(summary);
+      // The opened call shows the command line its row's button copies.
+      if (tc.command_line) call.appendChild(el('div', 'call-line mono')).appendChild(copyText('command line', tc.command_line));
+      call.appendChild(el('pre', 'call-full', detail.filter(Boolean).join('\n')));
       calls.appendChild(call);
     }
     if (!shownCalls.length) cards.tools.appendChild(el('div', 'muted', 'no tool calls yet'));
