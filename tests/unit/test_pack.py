@@ -94,13 +94,18 @@ def test_session_listing_survives_move(
 
 
 def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
-    """A pack carries global settings, skills and repo payload, not locks or transfer hashes."""
+    """A pack carries global settings, installed skills and machines and repo payload.
+
+    It leaves out locks and transfer hashes.
+    """
     root = tmp_path / "project"
     root.mkdir()
     cfg = paths.global_config_dir()
     for name in ("config.toml", "ui.toml", "secrets.toml"):
         _write(cfg / name, name)
     _write(paths.data_dir() / "skills/demo/run.sh", mode=0o750)
+    _write(paths.data_dir() / "machines/demo/scripts/step.py", mode=0o750)
+    _write(paths.data_dir() / "machines/demo/.origin.toml")
     state = paths.state_dir(root)
     for name in ("config.toml", "sessions/runs/s1/journal.jsonl", "memory/a.md", "other"):
         _write(state / name)
@@ -124,6 +129,8 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
         "config/ui.toml",
         "config/secrets.toml",
         "skills/demo/run.sh",
+        "machines/demo/scripts/step.py",
+        "machines/demo/.origin.toml",
         "repo/config.toml",
         "repo/sessions/runs/s1/journal.jsonl",
         "repo/memory/a.md",
@@ -136,6 +143,7 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     assert (packed / "config").stat().st_mode & 0o777 == 0o700
     assert (packed / "config/secrets.toml").stat().st_mode & 0o777 == 0o600
     assert (packed / "skills/demo/run.sh").stat().st_mode & 0o777 == 0o750
+    assert (packed / "machines/demo/scripts/step.py").stat().st_mode & 0o777 == 0o750
     assert (packed / "repo/other").stat().st_mode & 0o777 == 0o640
     assert (cfg / "secrets.toml").exists()
     assert (state / "other").exists()
@@ -181,12 +189,14 @@ def test_unpack_rekeys_and_moves(
     state = paths.state_dir(source)
     _write(state / "memory/note.md")
     _write(paths.secrets_path(), "secret", 0o600)
+    machine = _write(paths.data_dir() / "machines/demo/machine.asm.toml", "machine")
     pack.pack(source)
     dest = tmp_path / "destination"
     dest.mkdir()
     kept = _write(paths.state_dir(dest) / "unrelated", "keep")
     shutil.move(source / ".agent6", dest / ".agent6")
     paths.secrets_path().unlink()
+    machine.unlink()
     if cross_device:
 
         def exdev(*args: object, **kwargs: object) -> None:
@@ -203,11 +213,13 @@ def test_unpack_rekeys_and_moves(
     assert kept.read_text() == "keep"
     assert not (dest / ".agent6").exists()
     assert (state / "memory/note.md").exists()
+    assert machine.read_text() == "machine"
     assert result.origin.workspace == str(source)
-    assert len(result.moved) == 2
+    assert len(result.moved) == 3
     assert json.loads((paths.state_dir(dest) / "pack-base.json").read_text()) == {
         "repo/memory/note.md": _digest("payload"),
         "config/secrets.toml": _digest("secret"),
+        "machines/demo/machine.asm.toml": _digest("machine"),
     }
 
 

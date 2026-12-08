@@ -201,6 +201,7 @@ def _home(root: pathlib.Path, name: str) -> pathlib.Path:
     area, rest = name.split("/", 1)
     bases = {
         "config": paths.global_config_dir(),
+        "machines": paths.data_dir() / "machines",
         "skills": paths.data_dir() / "skills",
         "repo": paths.state_dir(root, allow_pack=True),
     }
@@ -302,6 +303,7 @@ def _sources(
         if (paths.global_config_dir() / name).exists()
     }
     for area, source in (
+        ("machines", paths.data_dir() / "machines"),
         ("skills", paths.data_dir() / "skills"),
         ("repo", paths.state_dir(root, allow_pack=True)),
     ):
@@ -786,7 +788,7 @@ def quarantine(
     An ending operation holds the checkout's lease and started beside no pack.
     A merge calls this only if it saw no pack before merging. `check_start` names the session.
 
-    The manifest and the `config/`, `repo/` and `skills/` beside it move into one new
+    The manifest and the `config/`, `machines/`, `repo/` and `skills/` beside it move into one new
     directory, `.agent6/pack.invalid`: a later `agent6 pack` refuses to write beside those
     names, and a second `pack.json` would make them a pack again. A link moves as a link,
     and a linked `.agent6` is reported and left as it is.

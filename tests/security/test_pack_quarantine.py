@@ -854,7 +854,7 @@ def test_a_pack_beside_no_such_session_is_refused_in_the_checks_own_words(
         " pack says it is from 'laptop\\nERROR: nothing is wrong':'/home/you', packed at"
         " 2026-11-17T00:00:00Z. Run `agent6 unpack` in that workspace, which lists what it"
         " would install and asks first; or delete a pack you did not make from that directory:"
-        " pack.json, config/, repo/ and skills/."
+        " pack.json, config/, machines/, repo/ and skills/."
     ]
 
 

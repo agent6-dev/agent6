@@ -802,7 +802,7 @@ A key under `sandbox`, or one no machine file may set (a host command, a provide
 Then it asks for a yes: `--yes` (`-y`) answers ahead, and without a terminal `unpack` refuses unless `--yes` is given.
 When every file already matches this home, nothing is installed and nothing is asked.
 `unpack` installs the files as they are and compares none with the manifest's hashes: read the listing, since `.agent6/` is a directory any command in the workspace can write.
-After a successful import it removes the pack's own entries (`pack.json`, `config/`, `repo/`, `skills/`), and `.agent6/` itself when nothing else is left in it.
+After a successful import it removes the pack's own entries (`pack.json`, `config/`, `machines/`, `repo/`, `skills/`), and `.agent6/` itself when nothing else is left in it.
 A repeated `pack` replaces a snapshot from the same host and home; a pack from another origin requires `unpack` first.
 
 Use `agent6 pack --repo-config` to carry global settings in the repository config instead of exporting global config files.
@@ -833,6 +833,7 @@ The pack contains:
 - `pack.json`: version 1, UTC pack time, origin host, home, repo id and workspace, and each file's SHA256, UTC mtime and last shared hash.
 - `config/`: global `config.toml`, `ui.toml` and `secrets.toml`, or only `secrets.toml` with `--repo-config`.
 - `skills/`: installed skills from the data directory.
+- `machines/`: installed machines from the data directory.
 - `repo/`: the entire repository state directory, including repo config, sessions, asks, runs, memory, reviews and decisions, except `locks/`, `worktrees/` and `pack-base.json`.
 
 The cache, jail homes, worktrees and completions do not travel.

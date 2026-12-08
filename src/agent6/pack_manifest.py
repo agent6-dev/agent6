@@ -15,7 +15,7 @@ from agent6 import errors
 Hash = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{64}$")]
 CONFIG_FILES = ("config.toml", "secrets.toml", "ui.toml")
 # A pack is `pack.json` and these directories inside `.agent6/`; every other name there is not its.
-AREAS = ("config", "repo", "skills")
+AREAS = ("config", "machines", "repo", "skills")
 # The state a pack never carries, so no manifest may name it: this home's locks, its record
 # of the last unpack, and the sessions' own worktrees.
 REPO_LEFT_OUT = ("locks", "pack-base.json", "worktrees")
@@ -75,12 +75,12 @@ def _pack_name(value: str) -> str:
     valid = valid and "\\" not in value and "\0" not in value
     valid = valid and (
         (parts[0] == "config" and len(parts) == 2 and parts[1] in CONFIG_FILES)
-        or (parts[0] == "skills")
+        or (parts[0] in ("machines", "skills"))
         or (parts[0] == "repo" and parts[1] not in REPO_LEFT_OUT)
     )
     if not valid:
         raise ValueError(
-            "must name config/{config,ui,secrets}.toml, skills/* or repo/*"
+            "must name config/{config,ui,secrets}.toml, machines/*, skills/* or repo/*"
             f" (not {', '.join(REPO_LEFT_OUT)})"
         )
     return value
@@ -167,8 +167,8 @@ def check_origin(root: pathlib.Path) -> None:
         f"{root / '.agent6'}: a pack is present, and no command starts beside one. The pack"
         f" says it is from {origin.host!r}:{origin.home!r}, packed at {time}. Run `agent6"
         " unpack` in that workspace, which lists what it would install and asks first; or"
-        " delete a pack you did not make from that directory: pack.json, config/, repo/ and"
-        " skills/."
+        " delete a pack you did not make from that directory: pack.json, config/, machines/,"
+        " repo/ and skills/."
     )
 
 

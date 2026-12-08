@@ -238,7 +238,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
     - a `sandbox.extra_read_paths` or `extra_write_paths` entry inside a `hide_paths` entry refuses at every jailed level: the launcher binds a grant through the mask above it
     - every run, resume, machine and exec holds the checkout's workspace lease (shared) for its lifetime, and `pack` and `unpack` take it alone before they write, so neither starts under the other; a session and a pack of a nested checkout hold the leases of the checkouts above it too, since a worktree under `.agent6/worktrees` sits inside the workspace
     - a present `.agent6/pack.json` refuses startup at every isolation level, including `partial`.
-      Run `agent6 unpack` in that workspace, which lists what it would install and asks first, or delete a pack you did not make from that directory: `pack.json`, `config/`, `repo/` and `skills/`
+      Run `agent6 unpack` in that workspace, which lists what it would install and asks first, or delete a pack you did not make from that directory: `pack.json`, `config/`, `machines/`, `repo/` and `skills/`
     - run preflight scans the project tree once for nested packs, without following symlinks or entering `.git`, and refuses with every pack's path.
       The end of a run, a machine or an exec walks the same tree and sets aside each pack it finds ([Secrets](#8-secrets-and-connect))
       Trees reached through `extra_read_paths` grants are not scanned: unpack or delete a pack before granting the tree that holds it
@@ -814,7 +814,7 @@ It refuses a pack or a home that changed after the listing, and while a run, exe
 Each file is installed as a new file from the bytes the listing hashed, never by a rename: a packed file that is a hard link to a workspace file leaves nothing in the home that the workspace can write.
 A manifest that names state `pack` never carries (`worktrees/`, `locks/`, `pack-base.json`) is refused.
 No run, resume, machine or exec starts beside a pack, and `pack` writes only while none of them is live in the checkout.
-A `.agent6/pack.json` found when one of them ends is therefore not `agent6 pack`'s: agent6 moves it to `.agent6/pack.invalid/pack.json.invalid`, with the `config/`, `repo/` and `skills/` beside it, and warns against unpacking it.
+A `.agent6/pack.json` found when one of them ends is therefore not `agent6 pack`'s: agent6 moves it to `.agent6/pack.invalid/pack.json.invalid`, with the `config/`, `machines/`, `repo/` and `skills/` beside it, and warns against unpacking it.
 An open web UI or TUI applies the same check when it reads sessions.
 A taken name is left alone: the directory is then `pack.invalid.1`, `.2` and so on.
 The end of a session, a machine or an exec walks the checkout's tree as the run preflight does, so a pack in a subdirectory is set aside too.
