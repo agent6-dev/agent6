@@ -193,6 +193,24 @@ def test_consequential_modal_buttons_name_their_answers() -> None:
     asyncio.run(scenario())
 
 
+def test_question_choices_fit_the_modal_at_80_columns() -> None:
+    """A later choice must be readable and clickable even after two long labels."""
+    options = ("Use the existing 設計 notes", "Write a separate migration guide", "Keep [both]")
+    question = state_types.Question(question="What should the change include?", options=options)
+    app = _ModalHost(modals.QuestionModal("q", (question,)))
+
+    async def scenario() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            drawn = "\n".join(line.text for line in app.screen._compositor.render_strips())
+            assert all(label in drawn for label in options)
+            assert await pilot.click("#opt-0-2")
+            await pilot.press("ctrl+s")
+            assert app.results == [("Keep [both]",)]
+
+    asyncio.run(scenario())
+
+
 def test_each_consequential_modal_delivers_one_result() -> None:
     async def scenario() -> None:
         confirmation = _ModalHost(modals.ConfirmModal("Confirm", "Proceed?"))

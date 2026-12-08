@@ -48,7 +48,7 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 - `Ctrl+C` copies the selection, or the whole transcript when nothing is selected
 - `Ctrl+Z` leaves the view: a run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was
 
-- on a terminal narrower than a modal's button row the later buttons are off screen; the question modal's fields and Ctrl+S still answer
+- In a question prompt, pick an option or type in its answer field; `Ctrl+S` submits the answers.
 
 ![A run transcript](screenshots/out/05-transcript.png)
 

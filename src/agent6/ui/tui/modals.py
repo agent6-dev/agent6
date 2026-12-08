@@ -404,12 +404,10 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         width: 80%; max-width: 100; height: auto; max-height: 90%;
         border: round $accent; padding: 1 2; background: $surface;
     }
-    #question-list { height: auto; }
     .q-text { margin-top: 1; text-style: bold; }
-    /* One-row pieces, like the config dialogs: flat option chips, flat fields, a flat action. */
-    .q-opts { height: auto; margin-top: 1; }
+    .q-opts { margin-top: 1; }
     #question-box .q-opts Button {
-        width: auto; min-width: 0; height: 1; margin: 0 1 0 0; padding: 0 1;
+        width: auto; min-width: 0; max-width: 100%; height: auto; padding: 0 1;
         background: $panel; color: $foreground; text-style: none;
     }
     #question-box .q-opts Button:hover { background: $primary 30%; }
@@ -486,7 +484,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             field, then Submit and the hint.
         """
         multi = len(self.questions) > 1
-        with containers.Vertical(id="question-box"):
+        with containers.VerticalScroll(id="question-box", can_focus=False):
             head = rich_text.Text()
             head.append(
                 "agent6 is asking" if self.from_harness else "The agent is asking", style="bold"
@@ -499,25 +497,24 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 )
             head.append(". Answer, then Submit (ctrl+s):" if multi else ":")
             yield widgets.Static(head)
-            with containers.VerticalScroll(id="question-list"):
-                for qi, q in enumerate(self.questions):
-                    body = rich_text.Text()
-                    if multi:
-                        body.append(f"{qi + 1}. ", style="bold")
-                    body.append(q.question)  # never parsed as markup
-                    yield widgets.Static(body, classes="q-text")
-                    if q.options:
-                        # Text labels, so an option holding brackets is not parsed as markup.
-                        with containers.Horizontal(classes="q-opts"):
-                            for oi, opt in enumerate(q.options):
-                                yield widgets.Button(
-                                    rich_text.Text(opt), id=f"opt-{qi}-{oi}", compact=True
-                                )
-                    yield widgets.Input(
-                        placeholder="pick above or type an answer",
-                        id=f"ans-{qi}",
-                        classes="q-ans",
-                    )
+            for qi, q in enumerate(self.questions):
+                body = rich_text.Text()
+                if multi:
+                    body.append(f"{qi + 1}. ", style="bold")
+                body.append(q.question)  # never parsed as markup
+                yield widgets.Static(body, classes="q-text")
+                if q.options:
+                    # Text labels, so an option holding brackets is not parsed as markup.
+                    with containers.VerticalGroup(classes="q-opts"):
+                        for oi, opt in enumerate(q.options):
+                            yield widgets.Button(
+                                rich_text.Text(opt), id=f"opt-{qi}-{oi}", compact=True
+                            )
+                yield widgets.Input(
+                    placeholder="pick above or type an answer",
+                    id=f"ans-{qi}",
+                    classes="q-ans",
+                )
             yield widgets.Button("Submit (ctrl+s)", id="question-submit", compact=True)
             skip = "Esc keep it pending" if self.queued else "Esc skip"
             yield widgets.Static(f"Enter next field · Ctrl+S submit · {skip}", id="question-hint")
