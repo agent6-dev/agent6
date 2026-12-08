@@ -194,7 +194,7 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
     try:
         output, errors = _capture_query(proc, what="container.runtime query")
         if proc.returncode:
-            reason = errors.decode("utf-8", errors="replace")[-2000:]
+            reason = errors.decode("utf-8", errors="replace").strip()[-2000:]
             raise ContainerRuntimeError(
                 f"container.runtime {runtime!r} {args[0]} failed ({proc.returncode}): {reason}\n"
                 "Check the runtime daemon and socket access; for Docker, check the docker group "
@@ -400,7 +400,7 @@ def run_lifecycle(argv: tuple[str, ...], *, what: str) -> None:
     try:
         _, errors = _capture_query(proc, LIFECYCLE_TIMEOUT_S, what=what)
         if proc.returncode:
-            reason = errors.decode("utf-8", errors="replace")[-2000:]
+            reason = errors.decode("utf-8", errors="replace").strip()[-2000:]
             raise ContainerLifecycleError(f"{what} failed ({proc.returncode}): {reason}")
     except subprocess.TimeoutExpired as exc:
         raise ContainerLifecycleError(f"{what} timed out after {LIFECYCLE_TIMEOUT_S:.0f}s") from exc

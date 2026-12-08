@@ -518,6 +518,23 @@ def test_explicit_runtime_prefix_is_used_for_queries_and_derived_exec(
     assert found.exec == (*prefix, "exec", "-i", "--user", "1001:1001", _ID)
 
 
+def test_a_runtime_error_ends_without_its_trailing_newline(workspace: pathlib.Path) -> None:
+    """Docker's stderr ends in a newline, which left a blank line before the advice."""
+    runtime(workspace).replies({"exit": 1, "stderr": "permission denied\n"})
+    with pytest.raises(container.ContainerRuntimeError) as error:
+        container.discover(workspace, container.ContainerOptions(runtime=("docker",)))
+    assert "permission denied\nCheck the runtime" in str(error.value)
+
+
+def test_a_lifecycle_error_ends_without_its_trailing_newline(tmp_path: pathlib.Path) -> None:
+    start = tmp_path / "start"
+    start.write_text(f"#!{sys.executable}\nimport sys\nsys.exit('refused\\n')\n")
+    start.chmod(0o755)
+    with pytest.raises(container.ContainerLifecycleError) as error:
+        container.run_lifecycle((str(start),), what="container.start")
+    assert str(error.value) == "container.start failed (1): refused"
+
+
 def test_explicit_missing_runtime_refuses_without_fallback(workspace: pathlib.Path) -> None:
     runtime(workspace).replies({"stdout": _ID})
     with pytest.raises(container.ContainerRuntimeUnavailableError):
