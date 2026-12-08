@@ -44,7 +44,6 @@ def test_docs_palette_matches_the_web_ui_in_both_schemes() -> None:
         "--md-default-fg-color": "--text",
         "--md-default-fg-color--light": "--muted",
         "--md-primary-fg-color": "--accent",
-        "--md-accent-fg-color": "--accent2",
     }.items():
         assert site[token] == source[role]
 

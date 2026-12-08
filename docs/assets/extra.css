@@ -12,7 +12,8 @@
   --md-default-fg-color--lighter: light-dark(#7d8794, #626d80);
   --md-default-fg-color--lightest: var(--a6-border);
   --md-primary-fg-color: light-dark(#1b5bc9, #6ea8fe);
-  --md-accent-fg-color: light-dark(#a3246f, #e58bbd);
+  /* Hover and focus: the web UI's primary button mixes its accent toward the text. */
+  --md-accent-fg-color: color-mix(in srgb, var(--md-primary-fg-color) 86%, var(--md-default-fg-color));
   --md-primary-bg-color: light-dark(#ffffff, #05121f);
   --md-accent-bg-color: var(--md-primary-bg-color);
   --md-typeset-a-color: var(--md-primary-fg-color);
@@ -44,8 +45,16 @@
   border-bottom: 1px solid var(--a6-border);
 }
 
-.md-search__input {
+.md-search__button {
   background-color: var(--a6-panel);
+  color: var(--md-default-fg-color--light);
+}
+.md-search__button::before {
+  background-color: var(--md-default-fg-color--light);
+}
+.md-search__button:is(:focus, :hover) {
+  background-color: var(--a6-panel);
+  color: var(--md-default-fg-color);
 }
 
 /* ---- Home hero -------------------------------------------------------- */
