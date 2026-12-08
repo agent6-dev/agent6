@@ -39,6 +39,10 @@ ELISION_HINT_MAX_CHARS = 120
 IDENTIFYING_KEYS: Final = ("path", "argv", "symbol", "name", "id", "url", "query")
 
 
+# The tools whose `start_line` and `limit` select lines, so a label and a retry can name a range.
+LINE_RANGE_TOOLS: Final = ("agent6_docs", "read_file")
+
+
 def call_label(tool_name: str, tool_input: Any) -> str:
     """Return a short identity for a tool call, such as "read_file src/foo.py".
 
@@ -55,23 +59,16 @@ def call_label(tool_name: str, tool_input: Any) -> str:
     if not tool_name or not isinstance(tool_input, dict):
         return tool_name
     hint = ""
-    if tool_name == "read_file":
-        hint = str(tool_input.get("path", ""))
-        start_line = tool_input.get("start_line")
-        limit = tool_input.get("limit")
-        if start_line or limit:
-            hint += f" (start_line={start_line}, limit={limit})"
-    else:
-        for key in IDENTIFYING_KEYS:
-            value = tool_input.get(key)
-            if not value:  # absent, or present-but-empty: no identity to show
-                continue
-            hint = (
-                shlex.join(str(a) for a in value)
-                if isinstance(value, (list, tuple))
-                else str(value)
-            )
-            break
+    for key in IDENTIFYING_KEYS:
+        value = tool_input.get(key)
+        if not value:  # absent, or present-but-empty: no identity to show
+            continue
+        hint = shlex.join(str(a) for a in value) if isinstance(value, (list, tuple)) else str(value)
+        break
+    start_line = tool_input.get("start_line")
+    limit = tool_input.get("limit")
+    if tool_name in LINE_RANGE_TOOLS and (start_line or limit):
+        hint += f" (start_line={start_line}, limit={limit})"
     if len(hint) > ELISION_HINT_MAX_CHARS:
         hint = hint[:ELISION_HINT_MAX_CHARS] + "..."
     return f"{tool_name} {hint}".rstrip()
@@ -93,10 +90,9 @@ def elision_placeholder(tool_name: str, tool_input: Any) -> str:
     if not tool_name or not isinstance(tool_input, dict):
         return ELISION_PLACEHOLDER
     described = call_label(tool_name, tool_input)
-    # Only read_file takes a range, so only it can be told to re-read one.
     retry = (
-        "re-read only the part you need (read_file with a targeted start_line/limit)"
-        if tool_name == "read_file"
+        f"re-read only the part you need ({tool_name} with a targeted start_line/limit)"
+        if tool_name in LINE_RANGE_TOOLS
         else "re-run it with a narrower scope"
     )
     return (

@@ -492,6 +492,13 @@ def test_elision_placeholder_names_the_call() -> None:
     assert len(long) < 500
 
 
+def test_elision_placeholder_names_an_agent6_docs_page_and_a_range_retry() -> None:
+    """An elided docs page names its range and the retry by range, not a narrower scope."""
+    p = compaction_elision.elision_placeholder("agent6_docs", {"name": "CONFIG", "start_line": 382})
+    assert "agent6_docs CONFIG (start_line=382, limit=None)" in p
+    assert "(agent6_docs with a targeted start_line/limit)" in p
+
+
 def test_recently_edited_paths_extraction() -> None:
     unified = (
         "diff --git a/pkg/mod.py b/pkg/mod.py\n"
