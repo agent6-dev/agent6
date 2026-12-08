@@ -224,6 +224,51 @@ class Grants:
     dropped: tuple[DroppedGrant, ...] = ()
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class WriteGrant:
+    """A folder a config key lets a session's commands, or one of its MCP servers, write.
+
+    Attributes:
+        key: The dotted config key that lists it.
+        path: The configured path, `~` expanded.
+        real: The path it resolves to.
+    """
+
+    key: str
+    path: pathlib.Path
+    real: pathlib.Path
+
+
+def write_grants(
+    config: config_model.Config, root: pathlib.Path, grants: Grants
+) -> tuple[WriteGrant, ...]:
+    """Return each write grant of a session, with the config key that grants it.
+
+    A jailed MCP server's own grants count: the model drives the server through its calls.
+    Each server's grants resolve by the rule its jail uses, so a grant it drops is left out.
+
+    Args:
+        config: The session's config, for `[mcp.servers]`.
+        root: The workspace root.
+        grants: The session's resolved grants.
+
+    Returns:
+        The `sandbox.extra_write_paths` grants, then each enabled jailed server's, by name.
+    """
+    out = [WriteGrant("sandbox.extra_write_paths", path, real) for path, real in grants.write]
+    for name, srv in sorted(config.mcp.enabled_servers.items()):
+        if not srv.jailed or srv.sandbox is None:
+            continue
+        sb = srv.sandbox
+        listed = {pathlib.Path(p).expanduser() for p in sb.extra_write_paths}
+        kept = resolve_grants(
+            config, root, server=(name, sb.extra_read_paths, sb.extra_write_paths)
+        ).write
+        key = f"mcp.servers.{name}.sandbox.extra_write_paths"
+        out += [WriteGrant(key, path, real) for path, real in kept if path in listed]
+    return tuple(out)
+
+
 def _link_dirs(path: pathlib.Path) -> tuple[pathlib.Path, ...]:
     """Return the resolved directory of every symlink a resolution of the path passes through."""
     dirs: list[pathlib.Path] = []

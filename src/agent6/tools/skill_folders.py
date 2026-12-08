@@ -220,37 +220,30 @@ def resolve(
     """
     if isolation == "none":
         return SessionReach(confined=False)
-    denied, regions, shared = _bounds(config, root, isolation, grants, shared_writes)
-    return SessionReach(
-        {skill.name: _reach(skill.dir, denied, regions, shared, root) for skill in listed}
-    )
-
-
-def _bounds(
-    config: config_model.Config,
-    root: pathlib.Path,
-    isolation: kinds.IsolationLevel,
-    grants: policy.Grants,
-    shared_writes: Sequence[pathlib.Path],
-) -> tuple[tuple[pathlib.Path, ...], tuple[pathlib.Path, ...], tuple[pathlib.Path, ...]]:
-    """Return the resolved hidden trees, the writable regions (workspace first) and the shared."""
-    denied = tuple(
-        p.resolve() for p in paths.hidden_paths(pathlib.Path(p) for p in config.sandbox.hide_paths)
-    )
     own = (
         root.resolve(),
         *(() if isolation == "full" else (policy.HOST_TMP,)),
         *(real for _path, real in grants.write),
     )
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
-    return denied, (*own, *shared), shared
+    denied, regions = _denied(config), (*own, *shared)
+    return SessionReach(
+        {skill.name: _reach(skill.dir, denied, regions, shared, root) for skill in listed}
+    )
+
+
+def _denied(config: config_model.Config) -> tuple[pathlib.Path, ...]:
+    """Return the resolved trees hidden from the run."""
+    return tuple(
+        p.resolve() for p in paths.hidden_paths(pathlib.Path(p) for p in config.sandbox.hide_paths)
+    )
 
 
 def write_warnings(
     config: config_model.Config,
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
-    grants: policy.Grants,
+    writes: Sequence[policy.WriteGrant],
 ) -> tuple[tuple[str, str], ...]:
     """Return one warning per folder of operator-installed content a session's commands write.
 
@@ -262,15 +255,27 @@ def write_warnings(
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
         root: The workspace root.
         isolation: The resolved isolation level; `none` jails nothing and warns for itself.
-        grants: The run's resolved path grants.
+        writes: The session's write grants (`policy.write_grants`).
 
     Returns:
         Each warning with what its folder holds, `skills` or `machines`, in search order.
     """
     if isolation == "none":
         return ()
-    denied, regions, _shared = _bounds(config, root, isolation, grants, ())
-    written = {real for _path, real in grants.write}
+    denied = _denied(config)
+    partial = "which commands write under `partial` `sandbox.isolation`"
+    # Each region commands write, the workspace first, with why it covers a folder or part of one.
+    regions = {root.resolve(): ("it is inside the workspace", "the workspace lies inside it")}
+    if isolation != "full":
+        tmp = policy.HOST_TMP
+        regions.setdefault(
+            tmp, (f"it is inside {tmp}, {partial}", f"{tmp}, {partial}, lies inside it")
+        )
+    for grant in writes:
+        regions.setdefault(
+            grant.real,
+            (f"`{grant.key}` covers it", f"`{grant.key}` entry {grant.real} lies inside it"),
+        )
     # Each folder: its path, what it holds, one item of that, and what a later run does.
     folders: list[tuple[str, str, str, str]] = []
     if config.skills.enabled:
@@ -292,7 +297,7 @@ def write_warnings(
         folder = pathlib.Path(spelled).expanduser()
         if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
             continue
-        if (reason := _written(folder, regions, written, root)) is None:
+        if (reason := _written(folder, regions, root)) is None:
             continue
         whole, why = reason
         part, there = ("", "") if whole else ("part of ", " there")
@@ -308,8 +313,7 @@ def write_warnings(
 
 def _written(
     folder: pathlib.Path,
-    regions: tuple[pathlib.Path, ...],
-    written: set[pathlib.Path],
+    regions: Mapping[pathlib.Path, tuple[str, str]],
     root: pathlib.Path,
 ) -> tuple[bool, str] | None:
     """Return whether commands write a folder whole, and why; None when they write none of it.
@@ -320,34 +324,21 @@ def _written(
 
     Args:
         folder: The folder as configured, `~` expanded.
-        regions: The resolved writable regions, the workspace first.
-        written: The resolved write grants among them.
+        regions: Each resolved writable region, the workspace first, with the reason it gives
+            for a folder inside it and for a folder it lies inside.
         root: The workspace root.
 
     Returns:
         True with the reason for a folder written whole, False with it for one written in part.
     """
-    drop = policy.dropped_by(folder, False, regions, root)
-    held = [drop.region] if drop is not None else _inside(folder.resolve(), regions)
-    if not held:
-        return None
-    whole, region = drop is not None, held[0]
-    partial = "which commands write under `partial` `sandbox.isolation`"
+    reals = tuple(regions)
+    drop = policy.dropped_by(folder, False, reals, root)
     if drop is not None and drop.via_link:
-        why = f"a link on its way sits inside {region}"
-    elif region == regions[0]:
-        why = "it is inside the workspace" if whole else "the workspace lies inside it"
-    elif region in written:
-        why = (
-            "`sandbox.extra_write_paths` covers it"
-            if whole
-            else f"`sandbox.extra_write_paths` entry {region} lies inside it"
-        )
-    else:
-        why = (
-            f"it is inside {region}, {partial}" if whole else f"{region}, {partial}, lies inside it"
-        )
-    return whole, why
+        return True, f"a link on its way sits inside {drop.region}"
+    if drop is not None:
+        return True, regions[drop.region][0]
+    held = _inside(folder.resolve(), reals)
+    return (False, regions[held[0]][1]) if held else None
 
 
 def in_container(listed: Sequence[skills.Skill]) -> SessionReach:

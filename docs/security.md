@@ -1038,7 +1038,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 
 - An [installed machine](state-machines.md#installed-machines) is operator config, as an installed skill is: you choose the source, `machine install` runs nothing from it, checks the copy and prints what the machine can do
     - its folder is outside every workspace and every default grant, so under `full` and `partial` `sandbox.isolation` no jailed command can change it
-    - a `sandbox.extra_write_paths` entry over the installed machines folder or inside it, or a workspace inside it, lets commands rewrite an installed machine: every jailed run, resume, machine and exec starts with a warning that says so, and `agent6 check sandbox` shows it; a workspace that holds the folder refuses the start ([Sandbox](#2-sandbox))
+    - a `sandbox.extra_write_paths` entry (the run's, or a jailed MCP server's) over the installed machines folder or inside it, or a workspace inside it, lets commands rewrite an installed machine: every jailed run, resume, machine and exec starts with a warning that says so, and `agent6 check sandbox` shows it; a workspace that holds the folder refuses the start ([Sandbox](#2-sandbox))
     - as with [skills](#skills), install leaves `.git` out of the copy and stores the source URL without its password
     - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.hosts` settings
@@ -1223,6 +1223,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
     - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included, and every later run that finds the skill there loads what they wrote
     - every jailed run, resume, machine and exec starts with a warning for each folder skills are found in (the installed store, each `skills.extra_dirs` entry) that sits in such a region or behind a link in one, or holds one, and `agent6 check sandbox` shows the same warning
+        - a jailed MCP server's own `sandbox.extra_write_paths` entry counts as such a region: the model drives the server through its calls
     - a folder reached through a link in such a region, or inside a region another machine state writes, gets no grant: a command could change what the grant names
     - a folder that holds one of those regions is granted around it: the region keeps its own rule
     - a folder holding more than 4,096 files and folders, or split by its withheld entries into more than 64 grants, gets no grant

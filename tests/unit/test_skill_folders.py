@@ -7,13 +7,16 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import re
 
 import pytest
 
 from agent6 import installs, kinds, paths
+from agent6.app import confine
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.context import skills
+from agent6.sandbox import detect
 from agent6.tools import dispatch, skill_folders, skill_tools, tool_errors
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import skills_cmds
@@ -185,9 +188,11 @@ def test_a_skills_folder_in_a_region_that_holds_one_warns_once_for_the_whole(
     workspace.mkdir(parents=True)
     monkeypatch.setenv("XDG_DATA_HOME", str(data))
     config = config_model.Config.model_validate({"sandbox": {"extra_write_paths": [str(data)]}})
-    grants = tools_policy.resolve_grants(config, workspace)
+    writes = tools_policy.write_grants(
+        config, workspace, tools_policy.resolve_grants(config, workspace)
+    )
     machines = data / "agent6" / "machines"
-    assert skill_folders.write_warnings(config, workspace, "full", grants) == (
+    assert skill_folders.write_warnings(config, workspace, "full", writes) == (
         (
             "skills",
             f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it):"
@@ -200,6 +205,99 @@ def test_a_skills_folder_in_a_region_that_holds_one_warns_once_for_the_whole(
             " what the command wrote.",
         ),
     )
+
+
+_ENV = detect.Environment(
+    in_container=False,
+    container_signals=(),
+    kernel=detect.KernelInfo(raw="6.14.0", major=6, minor=14),
+    userns_supported=True,
+    landlock_abi=8,
+    seccomp_arch_supported=True,
+    sandbox_available=True,
+)
+
+
+def _mcp_writes(
+    isolation: str,
+    server: pathlib.Path,
+    *,
+    own: tuple[pathlib.Path, ...] = (),
+    extra_dirs: tuple[pathlib.Path, ...] = (),
+) -> config_model.Config:
+    """Return a config whose jailed MCP server `fs` may write `server`, and the commands `own`."""
+    return config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": isolation, "extra_write_paths": [str(p) for p in own]},
+            "skills": {"extra_dirs": [str(p) for p in extra_dirs]},
+            "mcp": {
+                "enabled": True,
+                "servers": {
+                    "fs": {
+                        "command": ["/bin/true"],
+                        "sandbox": {"extra_write_paths": [str(server)]},
+                    }
+                },
+            },
+        }
+    )
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_an_mcp_servers_write_grant_over_the_store_warns_at_start(
+    tmp_path: pathlib.Path,
+    root: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """A jailed MCP server could rewrite every installed skill and machine, and no run said so."""
+    data = tmp_path / "data"
+    store, machines = data / "agent6" / "skills", data / "agent6" / "machines"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    confine.warn_sandbox_gaps(isolation, _ENV, _mcp_writes(isolation, data), root=root)
+    err = capsys.readouterr().err
+    key = "`mcp.servers.fs.sandbox.extra_write_paths`"
+    assert (
+        f"[agent6] WARNING: commands can write the skills in {store} ({key} covers it): a command"
+        " can rewrite a skill, and every later run loads it.\n" in err
+    )
+    assert (
+        f"[agent6] WARNING: commands can write the machines in {machines} ({key} covers it): a"
+        " command can rewrite an installed machine, and every later run of it runs what the"
+        " command wrote.\n" in err
+    )
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_the_skills_and_exposure_warnings_count_the_same_write_grants(
+    tmp_path: pathlib.Path,
+    root: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """The skills warning left out an MCP server's write grant that the exposure warning counted.
+
+    Both read `policy.write_grants`, so the folders each names as written, and the key that
+    grants each, agree.
+    """
+    own, server = tmp_path / "own", tmp_path / "server"
+    cfg = _mcp_writes(isolation, server, own=(own,), extra_dirs=(own, server))
+    exposure = {
+        (region, source)
+        for region, source, writes in confine._grant_regions(cfg, root, isolation)
+        if writes and source.endswith("extra_write_paths")
+    }
+    assert exposure == {
+        (own, "sandbox.extra_write_paths"),
+        (server, "mcp.servers.fs.sandbox.extra_write_paths"),
+    }
+    confine.warn_sandbox_gaps(isolation, _ENV, cfg, root=root)
+    named = re.findall(
+        r"commands can write the skills in (\S+) \(`([^`]+)` covers it\)", capsys.readouterr().err
+    )
+    assert {(pathlib.Path(folder), key) for folder, key in named} == exposure
 
 
 def test_a_folder_behind_a_link_commands_can_repoint_gets_no_grant(

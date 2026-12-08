@@ -289,9 +289,10 @@ def _warn_grants(
         for dropped in session_setup.mcp_server_grants(cfg, root, srv, name).dropped:
             if dropped.key.startswith("mcp."):
                 reporter.warn(dropped.line())
+    writes = tools_policy.write_grants(cfg, root, grants)
     for line in (
         *home_grant_warnings(cfg),
-        *(line for _noun, line in skill_folders.write_warnings(cfg, root, isolation, grants)),
+        *(line for _noun, line in skill_folders.write_warnings(cfg, root, isolation, writes)),
     ):
         reporter.warn(line)
 
@@ -523,8 +524,9 @@ def _grant_regions(
         The (region, source, writes) triples; a source is the phrase a warning or refusal
         quotes, and writes says whether commands write the region.
     """
+    grants = tools_policy.resolve_grants(cfg, root)
     policy = tools_policy.jail_policy(
-        root, cfg, isolation, ("true",), worktree_git_dir=worktree_git_dir
+        root, cfg, isolation, ("true",), worktree_git_dir=worktree_git_dir, grants=grants
     )
     regions: list[tuple[pathlib.Path, str, bool]] = []
     if isolation == "partial":
@@ -548,10 +550,12 @@ def _grant_regions(
         else:
             source = "sandbox.extra_read_paths"
         regions.append((pathlib.Path(p), source, False))
+    # The write grants of the commands and the servers, each under its key, as the skills
+    # warning counts them; the jail's HOME is the other path the launcher grants for writes.
+    regions += [(w.path, w.key, True) for w in tools_policy.write_grants(cfg, root, grants)]
     home = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
     regions += [
-        (pathlib.Path(p), "the jail's HOME" if p == home else "sandbox.extra_write_paths", True)
-        for p in policy.extra_rw_paths
+        (pathlib.Path(p), "the jail's HOME", True) for p in policy.extra_rw_paths if p == home
     ]
     if isolation == "partial":
         regions += [
@@ -562,12 +566,8 @@ def _grant_regions(
         if spol is None:
             continue  # not jailed: a `url` or `unconfined` server
         regions += [
-            (pathlib.Path(p), f"[mcp.servers.{name}] extra_read_paths", False)
+            (pathlib.Path(p), f"mcp.servers.{name}.sandbox.extra_read_paths", False)
             for p in spol.extra_ro_paths
-        ]
-        regions += [
-            (pathlib.Path(p), f"[mcp.servers.{name}] extra_write_paths", True)
-            for p in spol.extra_rw_paths
         ]
         # The server's working dir is the workspace, which its jail writes.
         regions.append((pathlib.Path(spol.cwd), f"[mcp.servers.{name}]'s working dir", True))

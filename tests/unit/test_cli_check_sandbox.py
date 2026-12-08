@@ -559,6 +559,43 @@ def test_check_sandbox_warns_for_each_skills_folder_commands_write(
         assert f"  ! {warn.detail}" in out
 
 
+def test_check_sandbox_warns_for_an_mcp_servers_write_grant_over_the_store(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check listed the server's grant and said nothing of the skills it lets it rewrite."""
+    _force_profile(monkeypatch, "full")
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    cfg = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "servers": {
+                    "fs": {"command": ["/bin/true"], "sandbox": {"extra_write_paths": [str(data)]}}
+                },
+            }
+        }
+    )
+    checks = check_sandbox.check_sandbox_section(cfg)
+    out = capsys.readouterr().out
+    warn = _row(checks, "sandbox.skills")
+    assert warn.status == "WARN"
+    assert warn.detail == (
+        f"commands can write the skills in {store} (`mcp.servers.fs.sandbox.extra_write_paths`"
+        " covers it): a command can rewrite a skill, and every later run loads it."
+    )
+    assert f"  ! {warn.detail}" in out
+    assert _row(checks, "sandbox.machines").status == "WARN"
+
+
 def test_check_sandbox_warns_for_a_workspace_inside_a_skills_folder(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

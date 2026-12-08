@@ -510,7 +510,9 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     for warning in confine.home_grant_warnings(cfg):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
-    for noun, warning in skill_folders.write_warnings(cfg, ws.root, selected, grants):
+    for noun, warning in skill_folders.write_warnings(
+        cfg, ws.root, selected, tools_policy.write_grants(cfg, ws.root, grants)
+    ):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name=f"sandbox.{noun}", status="WARN", detail=warning))
     print()
