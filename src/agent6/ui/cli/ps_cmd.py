@@ -14,7 +14,6 @@ import pathlib
 
 from agent6 import paths
 from agent6.sessions import layout, process
-from agent6.ui.cli import common
 from agent6.viewmodel import format, listing
 from agent6.viewmodel.machine import state as machine_state
 
@@ -52,7 +51,7 @@ class _Row:
     def cells(self, id_cell: str) -> tuple[str, ...]:
         """Return the table cells, with the id cell as given."""
         where = (
-            common.home_contracted(self.directory)
+            paths.home_contracted(self.directory)
             if self.directory is not None
             else f"? ({self.repo_id})"
         )
@@ -63,7 +62,7 @@ class _Row:
             self.status,
             str(self.pid) if self.pid is not None else "?",
             "attached" if self.attached else "",
-            common.home_contracted(self.worktree) if self.worktree else "",
+            paths.home_contracted(self.worktree) if self.worktree else "",
         )
 
 

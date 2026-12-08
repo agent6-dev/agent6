@@ -10,10 +10,10 @@ import subprocess
 
 import pytest
 
-from agent6 import child_env
+from agent6 import child_env, installs
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.ui.cli import ask, sessions_cmds, skills_cmds
+from agent6.ui.cli import ask, sessions_cmds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -158,7 +158,7 @@ def test_shell_git_dir_cannot_redirect_host_reads(
     elif reader == "sessions":
         assert sessions_cmds._dirty_worktree_note(root, "main") == ""
     else:
-        assert skills_cmds._git_clone(str(root), tmp_path / "clone") == head
+        assert installs.git_clone(str(root), tmp_path / "clone") == head
     assert git_read.toplevel(root) == root
 
 

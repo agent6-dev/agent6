@@ -12,27 +12,22 @@ re-fetch from the same source.
 from __future__ import annotations
 
 import collections
-import datetime
 import hashlib
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 
 import httpx2
 
-from agent6 import errors, name_rule, paths, portable
+from agent6 import errors, installs, name_rule, paths
 from agent6.config import io, layer, validation, write
 from agent6.context import skills as agent6_skills
 from agent6.context.skills import Skill, resolve_states  # re-export
 from agent6.tools import http_body
 from agent6.ui.cli import common, steer_menu
-from agent6.vcs.git import policy as git_policy
 
-_ORIGIN_FILE = ".origin.toml"
 _FETCH_TIMEOUT_S = 30.0
 _FETCH_MAX_BYTES = 1_048_576  # a SKILL.md is prose; 1 MiB is already generous
 
@@ -50,16 +45,6 @@ def _one_line(text: str, width: int) -> str:
     return text[: width - 1].rstrip() + "…"
 
 
-def _short_source(src: str) -> str:
-    """Return a compact provenance label: no URL scheme or `.git`, $HOME as `~`."""
-    src = src.removesuffix(".git")
-    for scheme in ("https://", "http://", "ssh://", "git://"):
-        if src.startswith(scheme):
-            src = src[len(scheme) :]
-            break
-    return common.home_contracted(src)
-
-
 def _installed_dir() -> pathlib.Path:
     """Return the managed skills dir under the user data dir."""
     return paths.data_dir() / "skills"
@@ -74,33 +59,9 @@ def _search_dirs(
 
 
 def _write_origin(skill_dir: pathlib.Path, *, url: str, kind: str, source_sha: str) -> None:
-    """Write the skill's `.origin.toml` provenance file."""
+    """Write the skill's install record; its digest covers SKILL.md."""
     digest = hashlib.sha256((skill_dir / "SKILL.md").read_bytes()).hexdigest()
-    fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    fields = {
-        "url": url,
-        "kind": kind,
-        "source_sha": source_sha,
-        "fetched_at": fetched,
-        "sha256": digest,
-    }
-    # An unescaped value leaves an origin that does not parse, and `skills update` loses its source.
-    body = "".join(
-        f"{key} = {portable.toml_basic_string(value)}\n" for key, value in fields.items()
-    )
-    (skill_dir / _ORIGIN_FILE).write_text(body, encoding="utf-8")
-
-
-def _read_origin(skill_dir: pathlib.Path) -> dict[str, str] | None:
-    """Return the skill's recorded origin, or None when it has none or it does not parse."""
-    p = skill_dir / _ORIGIN_FILE
-    if not p.is_file():
-        return None
-    try:
-        raw = tomllib.loads(p.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return None
-    return {k: str(v) for k, v in raw.items()}
+    installs.write_origin(skill_dir, url=url, kind=kind, source_sha=source_sha, sha256=digest)
 
 
 def _fetch_url(url: str) -> str:
@@ -173,7 +134,7 @@ def _refuse_existing(name: str, *, force: bool) -> pathlib.Path:
     """Return the target dir for the name, refusing when it exists without `--force`.
 
     Never clears: the old install survives until the staged replacement is fully built
-    (`_publish_staged`), so a copy or write fault cannot destroy a good skill.
+    (`installs.publish_staged`), so a copy or write fault cannot destroy a good skill.
 
     Args:
         name: The skill's frontmatter name.
@@ -187,27 +148,12 @@ def _refuse_existing(name: str, *, force: bool) -> pathlib.Path:
     """
     target = _installed_dir() / name
     if target.exists() and not force:
-        origin = _read_origin(target)
-        src = f" (installed from {origin['url']})" if origin and origin.get("url") else ""
+        origin = installs.read_origin(target)
+        src = f" (installed from {origin.url})" if origin and origin.url else ""
         raise errors.OperatorError(
             f"skill {name!r} is already installed{src}; use --force to replace"
         )
     return target
-
-
-def _publish_staged(staging: pathlib.Path, target: pathlib.Path) -> None:
-    """Swap the fully built staging dir into place; the old install goes only now.
-
-    The dot-prefixed staging name fails the skill-name gate, so a crash's leftover is
-    invisible to discovery.
-
-    Args:
-        staging: The built dir, beside the target.
-        target: The skill's dir in the managed skills dir.
-    """
-    if target.exists():
-        shutil.rmtree(target)
-    staging.rename(target)
 
 
 def _install_skill_dir(
@@ -239,10 +185,10 @@ def _install_skill_dir(
     shutil.rmtree(staging, ignore_errors=True)
     try:
         shutil.copytree(src, staging, symlinks=True)
-        (staging / _ORIGIN_FILE).unlink(missing_ok=True)  # never inherit a copied origin
+        (staging / installs.ORIGIN_FILE).unlink(missing_ok=True)  # never inherit a copied origin
         _write_origin(staging, url=url, kind=kind, source_sha=source_sha)
         paths.chown_to_real_user(staging)
-        _publish_staged(staging, target)
+        installs.publish_staged(staging, target)
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
         raise errors.OperatorError(f"could not install the skill from {src}: {exc}") from exc
@@ -273,49 +219,11 @@ def _install_skill_text(text: str, *, url: str, force: bool) -> str:
         (staging / "SKILL.md").write_text(text, encoding="utf-8")
         _write_origin(staging, url=url, kind="skillmd", source_sha="")
         paths.chown_to_real_user(staging)
-        _publish_staged(staging, target)
+        installs.publish_staged(staging, target)
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)
         raise errors.OperatorError(f"could not install the skill from {url}: {exc}") from exc
     return name
-
-
-def _git_clone(url: str, dest: pathlib.Path) -> str:
-    """Shallow-clone an operator-chosen URL; nothing in it is executed.
-
-    Args:
-        url: The repository URL.
-        dest: The clone's directory.
-
-    Returns:
-        The clone's HEAD sha.
-
-    Raises:
-        OperatorError: git is missing or the clone failed.
-    """
-    try:
-        subprocess.run(
-            ["git", "clone", "--depth", "1", "--quiet", "--", url, str(dest)],
-            env=git_policy.git_environment(),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        head = subprocess.run(
-            ["git", "-C", str(dest), "rev-parse", "HEAD"],
-            env=git_policy.git_environment(),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError as exc:
-        raise errors.OperatorError("git not found on PATH") from exc
-    except subprocess.CalledProcessError as exc:
-        note = git_policy.unsupported_note()
-        lead = f"{note}\n" if note else ""
-        message = f"{lead}git clone of {url} failed: {exc.stderr.strip()}"
-        raise errors.OperatorError(message) from exc
-    return head.stdout.strip()
 
 
 def _source_declaring(candidates: list[pathlib.Path], name: str) -> pathlib.Path | None:
@@ -417,7 +325,7 @@ def _install_from_git(url: str, *, force: bool) -> list[str]:
     """
     with tempfile.TemporaryDirectory(prefix="agent6-skill-") as tmp:
         clone = pathlib.Path(tmp) / "repo"
-        sha = _git_clone(url, clone)
+        sha = installs.git_clone(url, clone)
         dirs = _repo_skill_dirs(clone)
         if not dirs:
             raise errors.OperatorError(f"no skills found in {url} (expected skills/*/SKILL.md)")
@@ -463,7 +371,9 @@ def _cmd_skills_install(
         if desc := (by_name[name].description if name in by_name else ""):
             print(f"  {common.sgr(_one_line(desc, width - 2), '2')}")
     else:
-        print(common.sgr(f"Installed {len(installed)} skills from {_short_source(url)}:", "1"))
+        print(
+            common.sgr(f"Installed {len(installed)} skills from {installs.short_source(url)}:", "1")
+        )
         name_w = min(32, max(len(n) for n in installed))
         for name in sorted(installed):
             desc = by_name[name].description if name in by_name else ""
@@ -518,7 +428,7 @@ def _state_map(config_paths: tuple[pathlib.Path, ...]) -> dict[str, str]:
         return {}
 
 
-def _refetch_skill(name: str, origin: dict[str, str]) -> tuple[str, str]:
+def _refetch_skill(name: str, origin: installs.Origin) -> tuple[str, str]:
     """Re-install one skill in place from its recorded origin.
 
     Dispatches on the recorded kind, not on whether a path happens to exist: a local file or
@@ -537,11 +447,11 @@ def _refetch_skill(name: str, origin: dict[str, str]) -> tuple[str, str]:
     Raises:
         OperatorError: The fetch or install refused.
     """
-    url, kind = origin["url"], origin.get("kind", "skillmd")
+    url, kind = origin.url, origin.kind
     if kind == "git":
         with tempfile.TemporaryDirectory(prefix="agent6-skill-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
-            sha = _git_clone(url, clone)
+            sha = installs.git_clone(url, clone)
             src = _source_declaring(_repo_skill_dirs(clone), name)
             if src is None:
                 return name, "(gone from origin)"
@@ -603,12 +513,12 @@ def _cmd_skills_update(name: str) -> int:
 
     counts = {"updated": 0, "unchanged": 0, "skipped": 0}
     for skill_dir in targets:
-        origin = _read_origin(skill_dir)
-        if origin is None or not origin.get("url"):
+        origin = installs.read_origin(skill_dir)
+        if origin is None or not origin.url:
             _row(skill_dir.name, "skipped", dim=True, note="(no origin recorded)")
             counts["skipped"] += 1
             continue
-        before = origin.get("sha256", "")
+        before = origin.sha256
         try:
             installed, note = _refetch_skill(skill_dir.name, origin)
         except errors.OperatorError as exc:
@@ -622,8 +532,8 @@ def _cmd_skills_update(name: str) -> int:
             _row(skill_dir.name, "updated", dim=False, note=f"(renamed to {installed})")
             counts["updated"] += 1
             continue
-        after = _read_origin(base / skill_dir.name) or {}
-        if after.get("sha256", "") != before:
+        after = installs.read_origin(base / skill_dir.name)
+        if (after.sha256 if after else "") != before:
             _row(skill_dir.name, "updated", dim=False)
             counts["updated"] += 1
         else:
@@ -677,14 +587,14 @@ def _cmd_skills_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     # appears only when some skill is not plain-enabled.
     groups: dict[str, list[Skill]] = {}
     for s in skills:
-        origin = _read_origin(s.dir)
-        src = origin["url"] if origin and origin.get("url") else str(s.dir.parent)
+        origin = installs.read_origin(s.dir)
+        src = origin.url if origin and origin.url else str(s.dir.parent)
         groups.setdefault(src, []).append(s)
     show_state = any(st != "enabled" for st in states)
     name_w = min(32, max(len(s.name) for s in skills))
     tag_w = len("[disabled]")
     for src, items in groups.items():
-        print(f"\n{common.sgr(_short_source(src), '2')}")
+        print(f"\n{common.sgr(installs.short_source(src), '2')}")
         for s in sorted(items, key=lambda k: k.name):
             st = state.get(s.name, "enabled")
             name = s.name if len(s.name) <= name_w else s.name[: name_w - 1] + "…"

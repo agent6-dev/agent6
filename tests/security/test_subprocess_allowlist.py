@@ -40,6 +40,7 @@ _PATTERN = re.compile(
 # completer, which runs in the operator's shell, not in agent6).
 ALLOWED = {
     "app/notify_hook.py",
+    "installs.py",
     "app/machine/agent.py",
     "providers/claude_code_session.py",
     "providers/claude_code.py",
@@ -61,7 +62,6 @@ ALLOWED = {
     "vcs/git/grep.py",
     "vcs/git/policy.py",
     "ui/cli/sessions_cmds.py",
-    "ui/cli/skills_cmds.py",
     "ui/cli/system_cmds.py",
     "ui/notify.py",
     "ui/spawn.py",

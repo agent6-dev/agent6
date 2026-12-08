@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Install a folder into the data directory from a source the operator names.
+
+`skills install` and `machine install` share it: the git clone, the staged swap and the
+`.origin.toml` install record, which `update` reads to fetch from the same source again.
+Nothing fetched is executed.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import pathlib
+import shutil
+import subprocess
+import tomllib
+
+from agent6 import errors, paths, portable
+from agent6.vcs.git import policy as git_policy
+
+ORIGIN_FILE = ".origin.toml"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Origin:
+    """The install record of one installed folder.
+
+    Attributes:
+        url: The source as the operator gave it, or its resolved path for a local one.
+        kind: How the source was read, such as `git` or `dir`.
+        source_sha: The cloned commit, or "".
+        fetched_at: The install time, UTC.
+        sha256: The digest of the installed content, as its installer computes it.
+    """
+
+    url: str
+    kind: str
+    source_sha: str
+    fetched_at: str
+    sha256: str
+
+
+def write_origin(
+    folder: pathlib.Path, *, url: str, kind: str, source_sha: str, sha256: str
+) -> None:
+    """Write the folder's install record, stamped with the current time.
+
+    Args:
+        folder: The installed folder.
+        url: The source.
+        kind: How the source was read.
+        source_sha: The cloned commit, or "".
+        sha256: The digest of the installed content.
+    """
+    fetched = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fields = {
+        "url": url,
+        "kind": kind,
+        "source_sha": source_sha,
+        "fetched_at": fetched,
+        "sha256": sha256,
+    }
+    # An unescaped value leaves a record that does not parse, and `update` loses its source.
+    body = "".join(
+        f"{key} = {portable.toml_basic_string(value)}\n" for key, value in fields.items()
+    )
+    (folder / ORIGIN_FILE).write_text(body, encoding="utf-8")
+
+
+def read_origin(folder: pathlib.Path) -> Origin | None:
+    """Return the folder's install record, or None when it has none or it does not parse."""
+    p = folder / ORIGIN_FILE
+    if not p.is_file():
+        return None
+    try:
+        raw = tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return Origin(
+        **{f.name: str(raw.get(f.name, "")) for f in dataclasses.fields(Origin)},
+    )
+
+
+def short_source(url: str) -> str:
+    """Return a compact label for a source: no URL scheme or `.git`, `$HOME` as `~`."""
+    url = url.removesuffix(".git")
+    for scheme in ("https://", "http://", "ssh://", "git://"):
+        if url.startswith(scheme):
+            url = url[len(scheme) :]
+            break
+    return paths.home_contracted(url)
+
+
+def publish_staged(staging: pathlib.Path, target: pathlib.Path) -> None:
+    """Swap the fully built staging folder into place; the old install goes only now.
+
+    A staging folder's name starts with a dot, which the name rule refuses, so a crash's
+    leftover is never read as an installed one.
+
+    Args:
+        staging: The built folder, beside the target.
+        target: The installed folder.
+    """
+    if target.exists():
+        shutil.rmtree(target)
+    staging.rename(target)
+
+
+def git_clone(url: str, dest: pathlib.Path) -> str:
+    """Shallow-clone an operator-chosen URL; nothing in it is executed.
+
+    Args:
+        url: The repository URL.
+        dest: The clone's directory.
+
+    Returns:
+        The clone's HEAD sha.
+
+    Raises:
+        OperatorError: git is missing or the clone failed.
+    """
+    try:
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--quiet", "--", url, str(dest)],
+            env=git_policy.git_environment(),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        head = subprocess.run(
+            ["git", "-C", str(dest), "rev-parse", "HEAD"],
+            env=git_policy.git_environment(),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as exc:
+        raise errors.OperatorError("git not found on PATH") from exc
+    except subprocess.CalledProcessError as exc:
+        note = git_policy.unsupported_note()
+        lead = f"{note}\n" if note else ""
+        message = f"{lead}git clone of {url} failed: {exc.stderr.strip()}"
+        raise errors.OperatorError(message) from exc
+    return head.stdout.strip()

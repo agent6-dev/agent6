@@ -14,7 +14,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import errors
+from agent6 import errors, installs
 from agent6.config import write
 from agent6.context import skills
 from agent6.ui.cli import skills_cmds as cli_skills_cmds
@@ -481,8 +481,8 @@ def test_origin_toml_round_trips_an_awkward_source(env: pathlib.Path, url: str) 
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: quoty\ndescription: d\n---\n", encoding="utf-8")
     cli_skills_cmds._write_origin(skill, url=url, kind="dir", source_sha="")
-    origin = cli_skills_cmds._read_origin(skill)
-    assert origin is not None and origin["url"] == url
+    origin = installs.read_origin(skill)
+    assert origin is not None and origin.url == url
 
 
 def test_repo_skill_state_honors_the_custom_state_base(

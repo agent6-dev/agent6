@@ -196,6 +196,12 @@ def worktree_base(base_dir: str) -> pathlib.Path:
     return pathlib.Path(base_dir).resolve() if base_dir else cache_dir() / "worktrees"
 
 
+def home_contracted(path: str) -> str:
+    """Return the path with `$HOME` shortened to `~`, only at a path boundary."""
+    home = str(pathlib.Path.home())
+    return "~" + path[len(home) :] if path == home or path.startswith(home + "/") else path
+
+
 def data_dir(user: RealUser | None = None) -> pathlib.Path:
     """Return the data directory, `$XDG_DATA_HOME/agent6` or `~/.local/share/agent6`.
 

@@ -471,12 +471,6 @@ def plural(n: int, singular: str, plural: str | None = None) -> str:
     return f"{n} {word}"
 
 
-def home_contracted(path: str) -> str:
-    """Return the path with `$HOME` shortened to `~`, only at a path boundary."""
-    home = str(pathlib.Path.home())
-    return "~" + path[len(home) :] if path == home or path.startswith(home + "/") else path
-
-
 def read_secret(prompt: str) -> str:
     """Read one secret line: stars on a terminal, a plain line off one.
 
