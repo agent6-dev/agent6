@@ -596,6 +596,35 @@ def test_check_sandbox_warns_for_an_mcp_servers_write_grant_over_the_store(
     assert _row(checks, "sandbox.machines").status == "WARN"
 
 
+def test_check_sandbox_warns_for_a_skill_linked_into_the_workspace(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check showed no row for a store skill that is a link into the workspace."""
+    _force_profile(monkeypatch, "full")
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = tmp_path / "repo"
+    real = repo / "myskill"
+    real.mkdir(parents=True)
+    (real / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\nbody\n", "utf-8")
+    (store / "demo").symlink_to(real)
+    monkeypatch.chdir(repo)
+    checks = check_sandbox.check_sandbox_section(config_model.Config())
+    out = capsys.readouterr().out
+    warn = _row(checks, "sandbox.skills")
+    assert warn.status == "WARN"
+    assert warn.detail == (
+        f"commands can write the skill in {store / 'demo'}, which resolves to {real} (it is"
+        " inside the workspace): a command can rewrite it, and every later run loads it."
+    )
+    assert f"  ! {warn.detail}" in out
+
+
 def test_check_sandbox_warns_for_a_workspace_inside_a_skills_folder(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -258,6 +258,28 @@ def test_a_skills_folder_inside_the_workspace_warns_at_start(
     )
 
 
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_store_skill_linked_into_the_workspace_warns_at_start(
+    scratch: pathlib.Path, isolation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command rewrote a store skill linked into the workspace, and later runs loaded it."""
+    data = scratch / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = scratch / "repo"
+    real = repo / "myskill"
+    real.mkdir(parents=True)
+    (real / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\nbody\n", "utf-8")
+    (store / "demo").symlink_to(real)
+    err = _start_warnings(repo, isolation)
+    assert (
+        f"[agent6] WARNING: commands can write the skill in {store / 'demo'}, which resolves to"
+        f" {real} (it is inside the workspace): a command can rewrite it, and every later run"
+        " loads it.\n" in err
+    )
+
+
 @pytest.mark.needs_namespaces
 def test_a_write_grant_over_the_skill_store_warns_at_start(
     scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch

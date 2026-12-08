@@ -300,6 +300,101 @@ def test_the_skills_and_exposure_warnings_count_the_same_write_grants(
     assert {(pathlib.Path(folder), key) for folder, key in named} == exposure
 
 
+def _warnings(
+    root: pathlib.Path, isolation: kinds.IsolationLevel = "full", *extra_dirs: pathlib.Path
+) -> list[str]:
+    """Return the skills and machines warnings a session with these `skills.extra_dirs` gets."""
+    config = config_model.Config.model_validate(
+        {"skills": {"extra_dirs": [str(p) for p in extra_dirs]}}
+    )
+    writes = tools_policy.write_grants(config, root, tools_policy.resolve_grants(config, root))
+    return [line for _noun, line in skill_folders.write_warnings(config, root, isolation, writes)]
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_a_skill_linked_into_the_workspace_warns(
+    tmp_path: pathlib.Path,
+    root: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """A command rewrote a store skill linked into the workspace, and nothing said so."""
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    real = _skill(root).dir
+    (store / "demo").symlink_to(real)
+    assert _warnings(root, isolation) == [
+        f"commands can write the skill in {store / 'demo'}, which resolves to {real} (it is"
+        " inside the workspace): a command can rewrite it, and every later run loads it."
+    ]
+
+
+def test_a_skill_whose_skill_md_is_linked_into_the_workspace_warns(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """Discovery reads a linked `SKILL.md` where it leads, so a command could rewrite it there."""
+    folder = tmp_path / "skills"
+    skill = _skill(folder)
+    notes = root / "notes.md"
+    notes.write_text(skill.text, encoding="utf-8")
+    (skill.dir / "SKILL.md").unlink()
+    (skill.dir / "SKILL.md").symlink_to(notes)
+    assert _warnings(root, "full", folder) == [
+        f"commands can write the skill in {skill.dir}, whose SKILL.md resolves to {notes} (it is"
+        " inside the workspace): a command can rewrite it, and every later run that lists"
+        f" `{folder}` in `skills.extra_dirs` loads it."
+    ]
+
+
+def test_a_skill_reached_through_a_link_in_the_workspace_warns(
+    tmp_path: pathlib.Path, root: pathlib.Path
+) -> None:
+    """A command can re-point the link on the skill's way, as it can a grant's."""
+    real = _skill(tmp_path / "elsewhere").dir
+    (root / "lnk").symlink_to(tmp_path / "elsewhere")
+    folder = tmp_path / "skills"
+    folder.mkdir()
+    (folder / "demo").symlink_to(root / "lnk" / "demo")
+    assert _warnings(root, "full", folder) == [
+        f"commands can write the skill in {folder / 'demo'}, which resolves to {real} (a link on"
+        f" its way sits inside {root}): a command can rewrite it, and every later run that lists"
+        f" `{folder}` in `skills.extra_dirs` loads it."
+    ]
+
+
+def test_a_skill_in_a_folder_written_whole_warns_once(root: pathlib.Path) -> None:
+    """The folder's warning covers every skill in it, linked or not."""
+    folder = root / "myskills"
+    folder.mkdir()
+    (folder / "demo").symlink_to(_skill(root).dir)
+    assert _warnings(root, "full", folder) == [
+        f"commands can write the skills in {folder} (it is inside the workspace): a command can"
+        f" rewrite a skill, and every later run that lists `{folder}` in `skills.extra_dirs`"
+        " loads it."
+    ]
+
+
+def test_an_installed_machine_linked_into_the_workspace_warns(
+    tmp_path: pathlib.Path, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`machine run judge` ran what a command wrote into the workspace, and nothing said so."""
+    data = tmp_path / "data"
+    machines = data / "agent6" / "machines"
+    machines.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    real = root / "judge"
+    real.mkdir()
+    (real / "machine.asm.toml").write_text("", encoding="utf-8")
+    (machines / "judge").symlink_to(real)
+    assert _warnings(root) == [
+        f"commands can write the installed machine in {machines / 'judge'}, which resolves to"
+        f" {real} (it is inside the workspace): a command can rewrite it, and every later run of"
+        " it runs what the command wrote."
+    ]
+
+
 def test_a_folder_behind_a_link_commands_can_repoint_gets_no_grant(
     tmp_path: pathlib.Path, root: pathlib.Path
 ) -> None:

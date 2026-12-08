@@ -250,6 +250,8 @@ def write_warnings(
     The folders are each `skills.extra_dirs` entry and the installed skill store, while
     `[skills].enabled` is on, and the installed machines folder. A later run loads what a
     command wrote there: a skill, or a machine that `machine run` runs with no approval.
+    A skill or machine in a folder not written whole warns on its own when a link discovery
+    follows to it leads where commands write.
 
     Args:
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
@@ -292,23 +294,101 @@ def write_warnings(
         folders.append((store, "skills", "a skill", "every later run loads it"))
     later_run = "every later run of it runs what the command wrote"
     folders.append((str(installed.root()), "machines", "an installed machine", later_run))
+    found = _discovered(config, denied)
     out: list[tuple[str, str]] = []
     for spelled, noun, item, later in folders:
         folder = pathlib.Path(spelled).expanduser()
         if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
             continue
-        if (reason := _written(folder, regions, root)) is None:
+        if (reason := _written(folder, regions, root)) is not None:
+            whole, why = reason
+            part, there = ("", "") if whole else ("part of ", " there")
+            out.append(
+                (
+                    noun,
+                    f"commands can write {part}the {noun} in {spelled} ({why}): a command can"
+                    f" rewrite {item}{there}, and {later}.",
+                )
+            )
+            if whole:
+                continue  # what the folder holds is written with it
+        out += [
+            (noun, line)
+            for found_dir, marker, kind in found
+            if folder in (found_dir, found_dir.parent)
+            for line in _item_warnings(
+                found_dir, marker, kind, folder, later, regions, denied, root
+            )
+        ]
+    return tuple(out)
+
+
+def _discovered(
+    config: config_model.Config, denied: Sequence[pathlib.Path]
+) -> list[tuple[pathlib.Path, str, str]]:
+    """Return each skill and installed machine as discovery finds them, which lists one level.
+
+    Args:
+        config: The run's config: `[skills]`.
+        denied: The resolved trees hidden from the run; a skill that resolves under one is
+            not loaded.
+
+    Returns:
+        Each item's folder as discovery spells it, the file that marks it, and what it is.
+    """
+    found: list[tuple[pathlib.Path, str, str]] = []
+    if config.skills.enabled:
+        dirs = skills.skill_search_dirs(config.skills.extra_dirs, paths.data_dir() / "skills")
+        found += [(s.dir, "SKILL.md", "skill") for s in skills.discover_skills(dirs, denied)[0]]
+    found += [(f.parent, f.name, "installed machine") for f in installed.machine_files()]
+    return found
+
+
+def _item_warnings(
+    item: pathlib.Path,
+    marker: str,
+    kind: str,
+    folder: pathlib.Path,
+    later: str,
+    regions: Mapping[pathlib.Path, tuple[str, str]],
+    denied: Sequence[pathlib.Path],
+    root: pathlib.Path,
+) -> list[str]:
+    """Return a warning for each link discovery follows to an item that leads where commands write.
+
+    Discovery follows a link at the item's folder and at the file that marks it.
+
+    Args:
+        item: The item's folder as discovery spells it.
+        marker: The file that marks it: `SKILL.md` or `machine.asm.toml`.
+        kind: What it is, as the warning names it.
+        folder: The search folder it was found in, which has its own warning.
+        later: What a later run does with what a command wrote.
+        regions: The writable regions, as `_written` takes them.
+        denied: The resolved trees hidden from the run.
+        root: The workspace root.
+
+    Returns:
+        The warnings, the item's folder first.
+    """
+    out: list[str] = []
+    for path, which in ((item, "which"), (item / marker, f"whose {marker}")):
+        if path == folder or not path.is_symlink():
+            continue
+        real = path.resolve()
+        if any(path_safety.path_within(real, tree) for tree in denied):
+            continue
+        if (reason := _written(path, regions, root)) is None:
             continue
         whole, why = reason
-        part, there = ("", "") if whole else ("part of ", " there")
+        part = "" if whole else "part of "
         out.append(
-            (
-                noun,
-                f"commands can write {part}the {noun} in {spelled} ({why}): a command can"
-                f" rewrite {item}{there}, and {later}.",
-            )
+            f"commands can write {part}the {kind} in {item}, {which} resolves to {real} ({why}):"
+            f" a command can rewrite it, and {later}."
         )
-    return tuple(out)
+        if whole:
+            break  # the marker file is inside the item's folder
+    return out
 
 
 def _written(
