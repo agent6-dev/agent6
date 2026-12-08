@@ -81,7 +81,8 @@ def parse_frontmatter(text: str) -> dict[str, str]:
         text: The whole SKILL.md.
 
     Returns:
-        Each top-level key whose value is text.
+        Each top-level key whose value is text; `name` and `description` lose their leading
+        and trailing whitespace, such as the final line break YAML keeps after `|` or `>`.
 
     Raises:
         FrontmatterError: The block is missing, unclosed, over the size cap or refused, or
@@ -107,7 +108,11 @@ def parse_frontmatter(text: str) -> dict[str, str]:
         # Every surface prints these; ESC, DEL or a C1 such as CSI would drive the terminal.
         if any(unicodedata.category(ch) == "Cc" and ch not in "\n\t" for ch in value):
             raise FrontmatterError(f"frontmatter key {key!r} holds a control character")
-    return {key: value for key, value in values.items() if isinstance(value, str)}
+    return {
+        key: value.strip() if key in _TEXT_KEYS else value
+        for key, value in values.items()
+        if isinstance(value, str)
+    }
 
 
 def _read_map(block: str) -> dict[str, object]:

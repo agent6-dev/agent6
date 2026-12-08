@@ -51,7 +51,7 @@ class TestParseFrontmatter:
         assert fields["name"] == "caveman"
         assert (
             fields["description"] == "Ultra-compressed communication mode. Cuts output tokens "
-            "while keeping full technical accuracy.\n"
+            "while keeping full technical accuracy."
         )
         # unknown keys are surfaced, not errors (ecosystem skills carry extras)
         assert fields["extra_key"] == "ignored-value"
@@ -64,7 +64,7 @@ class TestParseFrontmatter:
     def test_literal_block(self) -> None:
         text = "---\nname: x\ndescription: |\n  line one\n  line two\n---\n"
         fields = skills.parse_frontmatter(text)
-        assert fields["description"] == "line one\nline two\n"
+        assert fields["description"] == "line one\nline two"
 
     def test_indented_separator_inside_literal_description_is_content(self) -> None:
         text = (
@@ -73,7 +73,7 @@ class TestParseFrontmatter:
         )
         fields = skills.parse_frontmatter(text)
         assert fields["description"] == (
-            "Use when prose contains a divider.\n---\nKeep this line too.\n"
+            "Use when prose contains a divider.\n---\nKeep this line too."
         )
 
     def test_missing_frontmatter_is_refused(self) -> None:
@@ -176,7 +176,7 @@ class TestParseFrontmatter:
 # Each SKILL.md body between its fences, and the description discovery reads from it.
 _READ = {
     "trailing-comment": ("description: Use when terse.  # a note\n", "Use when terse."),
-    "keep-block": ("description: >+\n  Use when\n  terse.\n\n", "Use when terse.\n\n"),
+    "keep-block": ("description: >+\n  Use when\n  terse.\n\n", "Use when terse."),
     "strip-block": ("description: |-\n  Use when\n  terse.\n", "Use when\nterse."),
     "wrapped-plain": (
         "description: Use when the output\n  should be terse.\n",
@@ -250,6 +250,15 @@ def test_discovery_refuses_what_it_cannot_read_and_says_where(
     assert found == ()
     assert len(warnings) == 1
     assert warnings[0].startswith(f"{path}: {reason}"), warnings
+
+
+def test_name_and_description_lose_their_edge_whitespace(tmp_path: pathlib.Path) -> None:
+    """YAML keeps the final line break of `|` and `>`, so `name: |` missed its directory name."""
+    text = "---\nname: |\n  tidy\ndescription: >\n  Use when\n  terse.\n---\nbody\n"
+    _write_skill(tmp_path, "tidy", text)
+    found, warnings = skills.discover_skills([tmp_path])
+    assert [(s.name, s.description) for s in found] == [("tidy", "Use when terse.")]
+    assert warnings == ()
 
 
 def test_discovery_refuses_a_byte_order_mark_before_the_fence(tmp_path: pathlib.Path) -> None:

@@ -617,7 +617,7 @@ Discovery skips a skill that breaks this rule with a warning.
 - installed means enabled: an index in the system prompt, on-demand content via `use_skill`, a `/<name>` pause-menu command, and `run --skill <name>`
 - a skill's scripts run as jailed commands: `use_skill` names the skill's folder as commands see it, and they read and execute its files without writing them ([security.md](security.md#skills))
 - the index lists each skill's whole description, up to the format's 1,024 characters; a longer one is cut there, and the run and `agent6 skills list` warn
-- the frontmatter is YAML: agent6 reads `name` and `description` as text, and other keys may hold lists and maps
+- the frontmatter is YAML: agent6 reads `name` and `description` as text without leading and trailing whitespace, and other keys may hold lists and maps
 - discovery skips a skill with a warning that names the line, and `skills install` refuses it, when its frontmatter block:
     - is over 16,384 characters, is not YAML, or is not a map of keys
     - repeats a key, or holds an anchor, an alias or a second document
