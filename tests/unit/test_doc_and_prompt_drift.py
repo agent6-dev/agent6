@@ -230,7 +230,8 @@ def test_bench_container_config_template_validates() -> None:
     # The two shell-computed blocks run ahead of the heredoc; a stub validates the stub.
     review = re.search(r'^REVIEW_LINES=""\n.*?^fi\n', script, re.S | re.M)
     verify = re.search(
-        r'^if \[ "\$\{AGENT6_SB_VERIFY:-\}" = "none" \].*?^  VERIFY_TOML="verify\.command.*?\nfi\n',
+        r'^if \[ "\$\{AGENT6_SB_VERIFY:-\}" = "none" \].*?'
+        r'^if \[ -n "\$\{AGENT6_SB_VERIFY:-\}" \].*?\nfi\n',
         script,
         re.S | re.M,
     )
@@ -294,8 +295,7 @@ def test_bench_container_config_template_validates() -> None:
                 {"focus": "tests", "model": "openrouter/b"},
             ]
         if env.get("AGENT6_SB_VERIFY") == "none":
-            assert data["harness"]["verify"]["infer"] is False
-            assert "command" not in data["harness"]["verify"]
+            assert data["harness"]["verify"]["command"] == []
         else:
             assert data["harness"]["verify"]["command"][0] == "python3"
 
