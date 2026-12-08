@@ -833,7 +833,7 @@ See [Media retention](security.md#media-retention) for containment and the upstr
 
 `read_session` without an id lists the project's sessions; `query` searches their visible tasks and entries.
 With an id it returns numbered entries in journal order, such as `#41 12:31 operator: Use the blue label.`
-`query` matches a literal substring regardless of case; `kinds` selects `operator`, `model` or `tool` entries without changing their numbers.
+`query` matches every word as a literal substring of the same entry, in any order, ignoring case; `kinds` selects `operator`, `model` or `tool` entries without changing their numbers.
 `start` is the first eligible entry number (default 1); `limit` caps matches and `max_chars` caps their combined text.
 An entry too long to fit on its own ends in `…`; `next_start` gives the first match on the next page, if any.
 For example, `kinds=["tool"]` with `query="pytest"` finds a recorded command with `pytest` in its arguments.

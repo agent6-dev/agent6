@@ -304,6 +304,12 @@ def _entry(event: dict[str, Any], mode: str) -> tuple[str, str] | None:
     return None
 
 
+def _matches(text: str, words: list[str]) -> bool:
+    """Return whether the text holds every casefolded query word."""
+    folded = text.casefold()
+    return all(word in folded for word in words)
+
+
 def read_entries(
     layout: sessions_layout.SessionLayout, args: schema.ReadSessionInput
 ) -> results.SessionEntriesResult:
@@ -322,7 +328,7 @@ def read_entries(
     next_start = None
     number = 0
     mode = kinds.bucket_mode(layout.subdir)
-    needle = args.query.casefold()
+    words = args.query.casefold().split()
     try:
         for event in _journal(layout):
             if event is None:
@@ -339,7 +345,7 @@ def read_entries(
             except ValueError:
                 when = "--:--"
             line = f"#{number} {when} {kind}: {body}"
-            if needle and needle not in line.casefold():
+            if words and not _matches(line, words):
                 continue
             cost = len(line) + bool(matches)
             if len(matches) == args.limit or (matches and used + cost > args.max_chars):
@@ -369,24 +375,24 @@ def roster(state_dir: pathlib.Path, query: str) -> Roster:
 
     Args:
         state_dir: The project's state dir.
-        query: A substring matched against the task or anything said in the session.
+        query: Words matched against the task or one visible entry.
 
     Returns:
         The roster, cut at `ROSTER_MAX`.
     """
     briefs = session_briefs(state_dir)
-    if not query:
+    words = query.casefold().split()
+    if not words:
         return Roster(
             briefs=tuple(briefs[: schema.ROSTER_MAX]), more=len(briefs) > schema.ROSTER_MAX
         )
-    needle = query.casefold()
     hits: list[SessionBrief] = []
     incomplete = False
     for brief in briefs:
         if len(hits) > schema.ROSTER_MAX:
             break  # one past the cap: enough to know there are more
         layout = sessions_layout.SessionLayout(state_dir, brief.id, subdir=brief.bucket)
-        found = needle in brief.task.casefold() or _journal_contains(layout, needle)
+        found = _matches(brief.task, words) or _journal_contains(layout, words)
         if found:
             hits.append(brief)
         elif found is None:
@@ -394,7 +400,7 @@ def roster(state_dir: pathlib.Path, query: str) -> Roster:
     return Roster(tuple(hits[: schema.ROSTER_MAX]), len(hits) > schema.ROSTER_MAX, incomplete)
 
 
-def _journal_contains(layout: sessions_layout.SessionLayout, needle: str) -> bool | None:
+def _journal_contains(layout: sessions_layout.SessionLayout, words: list[str]) -> bool | None:
     """Return whether a visible entry matches, or None if a skipped record could have matched."""
     mode = kinds.bucket_mode(layout.subdir)
     miss: bool | None = False
@@ -402,7 +408,7 @@ def _journal_contains(layout: sessions_layout.SessionLayout, needle: str) -> boo
         for event in _journal(layout):
             if event is None:
                 miss = None
-            elif (entry := _entry(event, mode)) and needle in entry[1].casefold():
+            elif (entry := _entry(event, mode)) and _matches(entry[1], words):
                 return True
     except (OSError, path_safety.ContainmentError):
         return False
