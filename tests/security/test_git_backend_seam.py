@@ -49,13 +49,6 @@ _MISSING: dict[str, tuple[str, ...]] = {
         "clone_shallow",
         "refs",
     ),
-    "agent6.vcs.git.files": (
-        "read_blob",
-        "blame_rows",
-        "tree_files",
-        "ignored_paths",
-        "worktree_tree_files",
-    ),
     "agent6.vcs.git.grep": ("search",),
     "agent6.vcs.git.snapshots": ("snapshot_commit",),
     "agent6.vcs.review": (
