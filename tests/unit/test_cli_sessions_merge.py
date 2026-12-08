@@ -1698,3 +1698,22 @@ def test_the_merged_child_supplies_a_parallel_runs_squash_body(tmp_path: pathlib
             {"type": "session.stop", "reason": "finish_session", "summary": summary},
         )
     assert merge_message.finish_summaries(layout) == ("Added stats.",)
+
+
+def test_an_explicit_child_merge_supplies_the_squash_body(tmp_path: pathlib.Path) -> None:
+    """Only a successful merge_child contributes a closing statement to the parent."""
+    from agent6.app import merge_message
+
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="parent")
+    merged = {"type": "parallel.child_merged", "group": "p1", "status": "merged"}
+    _journal(
+        layout.session_dir,
+        {**merged, "child": "other", "status": "conflict"},
+        {**merged, "child": "chosen"},
+    )
+    for child in ("other", "chosen"):
+        _journal(
+            layout.session_dir.with_name(child),
+            {"type": "session.stop", "reason": "silent_finish", "summary": f"Work from {child}."},
+        )
+    assert merge_message.finish_summaries(layout) == ("Work from chosen.",)

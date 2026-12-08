@@ -196,8 +196,7 @@ def model_squash_message(
     return msg or None
 
 
-# Events that list the children a run took into its chain, each with a `status`.
-_CHILD_RETURNS = frozenset({"parallel.merged", "parallel.returned"})
+_CHILD_RETURNS = frozenset({"parallel.child_merged", "parallel.merged", "parallel.returned"})
 
 
 def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
@@ -225,7 +224,12 @@ def _closing_statements(session_dir: pathlib.Path) -> tuple[str, ...]:
         state = session_state.apply_event(state, event)
         kind = event.get("type")
         if kind in _CHILD_RETURNS:
-            for child in event.get("children") or ():
+            children = (
+                ({"session_id": event.get("child"), "status": event.get("status")},)
+                if kind == "parallel.child_merged"
+                else event.get("children") or ()
+            )
+            for child in children:
                 sid = child.get("session_id") if isinstance(child, dict) else None
                 if (
                     isinstance(sid, str)
