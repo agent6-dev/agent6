@@ -1446,12 +1446,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 full_context=arg("full_context") == "1",
             ),
             "graph": lambda: git_model.graph_payload(
-                cwd,
-                refs,
-                base=arg("base") if "base" in q else None,
-                head=arg("head") if "head" in q else None,
-                limit=arg("limit"),
-                skip=arg("skip"),
+                cwd, refs, limit=arg("limit"), skip=arg("skip")
             ),
             "grep": lambda: git_model.grep_payload(cwd, arg("rev"), arg("q")),
             "refs": lambda: git_model.refs_payload(cwd),

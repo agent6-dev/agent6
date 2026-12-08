@@ -202,7 +202,7 @@ def log_commits(
 
     Args:
         path: The repository.
-        revs: Ref names, commit identifiers or a range of resolved commits.
+        revs: The starting points, ref names or commit identifiers.
         limit: The most commits returned.
         skip: Commits passed over first; the walk is stable for the same revs, so this pages.
 
