@@ -309,10 +309,13 @@ def test_an_agent_output_is_a_record(tmp_path: pathlib.Path) -> None:
     ), problems
 
 
-def test_an_agent_state_names_its_output(tmp_path: pathlib.Path) -> None:
+def test_an_agent_state_without_an_output_says_what_to_write(tmp_path: pathlib.Path) -> None:
+    """The refusal was pydantic's `Field required (type=missing)`."""
     body = VALID_MACHINE.replace('output = "verdict"\n', "")
-    problems = _problems(tmp_path, body)
-    assert any("states.classify.agent.output" in p and "missing" in p for p in problems), problems
+    assert _problems(tmp_path, body) == [
+        'states.classify: an agent state needs `output = "<variable>"`, naming a [vars.agent]'
+        " variable whose type is a [schemas.*] record"
+    ]
 
 
 def test_a_tool_state_without_an_output_loads(tmp_path: pathlib.Path) -> None:

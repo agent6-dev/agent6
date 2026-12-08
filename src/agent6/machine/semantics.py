@@ -132,8 +132,8 @@ def _precheck(raw: dict[str, Any]) -> list[str]:
         raw: The parsed TOML.
 
     Returns:
-        The problems: a var outside an owner table, and an agent state key that belongs in
-        its `config` table.
+        The problems: a var outside an owner table, an agent state without an `output`, and
+        an agent state key that belongs in its `config` table.
     """
     problems: list[str] = []
     vars_section = raw.get("vars")
@@ -149,6 +149,11 @@ def _precheck(raw: dict[str, Any]) -> list[str]:
         for name, state in cast("dict[str, Any]", states).items():
             if not isinstance(state, dict) or state.get("kind") != "agent":
                 continue
+            if "output" not in state:
+                problems.append(
+                    f'states.{name}: an agent state needs `output = "<variable>"`, naming a'
+                    " [vars.agent] variable whose type is a [schemas.*] record"
+                )
             for key, (table, leaf) in _CONFIG_ONLY_AGENT_KEYS.items():
                 if key in state:
                     problems.append(
