@@ -31,7 +31,8 @@ class GitCommitConfig(pydantic.BaseModel):
         default=None,
         description=(
             "author and committer name for agent6 commits; also passed as `GIT_AUTHOR_NAME` and "
-            '`GIT_COMMITTER_NAME` to jailed `git commit` under `git.control = "model"`; '
+            "`GIT_COMMITTER_NAME` to every jailed command, so a `git commit` the model runs "
+            "carries it; "
             "`GIT_COMMITTER_NAME`, then the repo's own `git config` identity, when unset; "
             "startup refused without a resolvable identity"
         ),
@@ -40,7 +41,8 @@ class GitCommitConfig(pydantic.BaseModel):
         default=None,
         description=(
             "author and committer email for agent6 commits; also passed as `GIT_AUTHOR_EMAIL` "
-            'and `GIT_COMMITTER_EMAIL` to jailed `git commit` under `git.control = "model"`; '
+            "and `GIT_COMMITTER_EMAIL` to every jailed command, so a `git commit` the model "
+            "runs carries it; "
             "the `GIT_COMMITTER_*` variables, then the repo's own `git config` identity, when"
             " unset; startup refused without a resolvable identity"
         ),
