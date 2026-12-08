@@ -232,7 +232,7 @@ Every listing orders sessions by last activity, newest first.
     - A file whose result compaction removed is added again at the next touch of its folder.
     - A child run starts from its own working directory's chain and keeps its own record.
     - A `/review` session, an in-loop reviewer and a `--parallel` judge read none this way.
-      A review's rules come from its base tree; a head-side file never changes them ([Code-review rules](#code-review-rules)).
+      A review and its forks take their rules from the review's base tree; a head-side file never changes them ([Code-review rules](#code-review-rules)).
 - The verify and setup commands come from the `AGENTS.md` nearest the working directory that states one; the run's notice and `agent6 check verify` name that file.
 
 ## Verification

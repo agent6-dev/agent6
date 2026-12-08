@@ -13,6 +13,7 @@ import pytest
 from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
+from agent6.harness import agents_md, loop
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
 from agent6.sessions import manifest
@@ -504,6 +505,31 @@ def test_the_system_prompt_carries_the_base_rules_not_the_heads(
     assert "Base rule" in system
     assert "Head rule" not in system
     assert "Head rule" in json.dumps(provider.calls[0]["messages"])
+
+
+def test_resuming_a_fork_of_a_review_keeps_the_base_rules(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even an empty base rule chain keeps the reviewed checkout out of a fork's rules."""
+    install(monkeypatch, ScriptedReview())
+    assert cli("run", "/review main...HEAD") == 0
+    base_tree = world_tests.git(repo, "rev-parse", "main^{tree}")
+    decisions: list[bool] = []
+    on_touch = agents_md.on_touch
+
+    def record(wf: loop.Harness) -> bool:
+        decision = on_touch(wf)
+        decisions.append(decision)
+        return decision
+
+    monkeypatch.setattr(agents_md, "on_touch", record)
+    install(monkeypatch, ScriptedReview())
+    assert (
+        entry.cli_main(["fork", "review-session", "--session-id", "continued", "--steer", "check"])
+        == 0
+    )
+    assert manifest.read_manifest(session(repo, "run", "continued")).review_base_tree == base_tree
+    assert decisions and not any(decisions)
 
 
 @pytest.fixture(autouse=True)

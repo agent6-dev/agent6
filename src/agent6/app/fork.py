@@ -216,6 +216,7 @@ class _ForkPlan:
         budget: The caps the source's `--max-*` flags set, inherited as a resume replays them.
         worktree_git_dir: The source's recorded git grant for a fork that keeps its checkout.
         review_refs: The refs the source review's range names, which the fork's clone sets.
+        review_base_tree: The tree whose rules bind the source review and its fork.
     """
 
     src: layout.SessionLayout
@@ -239,6 +240,7 @@ class _ForkPlan:
     budget: sessions_manifest.BudgetStamp
     worktree_git_dir: pathlib.Path | None
     review_refs: tuple[tuple[str, str], ...]
+    review_base_tree: str
 
 
 def _plan_fork(
@@ -381,6 +383,7 @@ def _plan_fork(
         budget=sm.budget,
         worktree_git_dir=sm.worktree_git_dir,
         review_refs=sm.review_refs,
+        review_base_tree=sm.review_base_tree,
     )
 
 
@@ -568,6 +571,7 @@ def _materialize_fork(
         worktree_git_dir=checkout.git_dir if checkout is not None else plan.worktree_git_dir,
         worktree_set_up=checkout.set_up if checkout is not None else False,
         review_refs=plan.review_refs,
+        review_base_tree=plan.review_base_tree,
     )
 
     # Additive ref writes only, never a checkout; plan and ask sessions own no refs.
