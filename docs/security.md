@@ -802,7 +802,9 @@ Limits:
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
     - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
-    - the host still reads by name a session clone's `.git/agent6-origin`, a linked worktree's `.git` file and `commondir` until its record holds a git dir, and the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too (the read follows no link, takes a regular file only and reads at most 4,097 characters); under `git.backend = "gitoxide"` the helper opens the repository on the host
+    - the host still reads by name a session clone's `.git/agent6-origin`, and a linked worktree's `.git` file and `commondir` until its record holds a git dir
+        - it reads the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too, from a descriptor: no link followed, a regular file only, 4,097 characters at most
+        - under `git.backend = "gitoxide"` the helper opens the repository on the host
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
     - a process that set up no jail for its git refuses git there, naming the checkout
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
