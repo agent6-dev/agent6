@@ -120,9 +120,13 @@ def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
     """Return a reasoning output item in the form a later request sends it back.
 
     The raw `content` goes: Open Responses takes a reasoning input item's `content` only
-    as null or absent, and the thinking block holds that text.
+    as null or absent, and the thinking block holds that text. The input item requires
+    `summary`, so an item without a list sends an empty one.
     """
-    return {key: value for key, value in item.items() if key != "content"}
+    sent = {key: value for key, value in item.items() if key != "content"}
+    if not isinstance(sent.get("summary"), list):
+        sent["summary"] = []
+    return sent
 
 
 def replay_item(block: dict[str, Any], route: str) -> dict[str, Any] | None:

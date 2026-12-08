@@ -156,3 +156,37 @@ def test_a_replayed_reasoning_item_matches_the_schema() -> None:
     replayed = [item for item in body["input"] if item["type"] == "reasoning"]
     assert replayed == [{k: v for k, v in reasoning.items() if k != "content"}]
     assert _errors(body) == []
+
+
+def test_a_replayed_reasoning_item_without_a_summary_matches_the_schema() -> None:
+    """An item with raw reasoning and no `summary` replayed without the required `summary`."""
+    route = responses_codec.replay_route("responses", _BASE, "m")
+    reasoning = {
+        "type": "reasoning",
+        "id": "rs_1",
+        "content": [{"type": "reasoning_text", "text": "t"}],
+    }
+    parsed = responses_codec.parse_output_items(
+        [reasoning], usage={}, stop_reason="end_turn", label="Responses", route=route
+    )
+    body = _sent_body(
+        [
+            {"role": "user", "content": "Read a.txt."},
+            {
+                "role": "assistant",
+                "content": [
+                    *parsed.raw["content"],
+                    {"type": "tool_use", "id": "c1", "name": "read_file", "input": {"path": "a"}},
+                ],
+            },
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "a's text"}],
+            },
+        ],
+        reasoning_effort="low",
+    )
+    assert [item for item in body["input"] if item["type"] == "reasoning"] == [
+        {"type": "reasoning", "id": "rs_1", "summary": []}
+    ]
+    assert _errors(body) == []
