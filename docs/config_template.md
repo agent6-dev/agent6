@@ -563,6 +563,9 @@ On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called
 A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
 Unsafe text travels as Base64, not encryption.
 Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
+If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
+A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
+On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
 After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.

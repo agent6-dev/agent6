@@ -125,6 +125,7 @@ _VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _MAX_QUALIFIED_TOOL_NAME_LEN = 64
 # A server minting fresh cursors forever would otherwise hold the handshake.
 _MAX_TOOL_PAGES = 64
+_MAX_STATE_RETRIES = 4
 # Under `json_input.MAX_DEPTH`, so a deep schema skips its tool where the ceiling drops the listing.
 _MAX_SCHEMA_DEPTH = 64
 
@@ -312,6 +313,36 @@ def _offered_tools(
                     continue
         skipped.append(MCPToolSkip(server_name, _bounded_inline_text(redact(name)), redact(reason)))
     return tuple(offered.values()), tuple(skipped)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _CallState:
+    """The opaque state for a retry of this call only."""
+
+    value: str
+
+
+def _continuation(name: str, result: dict[str, Any]) -> _CallState:
+    """Return the state the client can echo without asking for input.
+
+    Raises:
+        MCPError: The call needs client input, or did not supply an opaque string.
+    """
+    if "inputRequests" in result:
+        kinds = set[str]()
+        requests = result["inputRequests"]
+        if isinstance(requests, dict):
+            for request in requests.values():
+                if isinstance(request, dict) and isinstance(method := request.get("method"), str):
+                    family = method.partition("/")[0]
+                    if family in ("elicitation", "roots", "sampling"):
+                        kinds.add(family)
+        detail = f" ({', '.join(sorted(kinds))})" if kinds else ""
+        raise MCPError(f"server {name!r} asked for input agent6 does not provide{detail}")
+    state = result.get("requestState")
+    if not isinstance(state, str):
+        raise MCPError(f"server {name!r} returned input_required without a string requestState")
+    return _CallState(state)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -883,26 +914,7 @@ class _MCPServer:
             _ResponseError: The server refused the call.
             MCPError: The result is not a dict, or the tool reported an error.
         """
-        params = {"name": tool_name, "arguments": arguments}
-        deadline = time.monotonic() + self.call_timeout_s
-        try:
-            result = self._request("tools/call", params, timeout_s=self.call_timeout_s)
-        except _ResponseError as exc:
-            if (
-                exc.code != protocol.HEADER_MISMATCH
-                or exc.status == 401
-                or self.http is None
-                or not protocol.stateless(self.protocol_version)
-            ):
-                raise
-            self._refresh_tools(deadline)
-            if not any(d.tool_name == tool_name for d in self._tools):
-                raise MCPError(f"server {self.name!r} no longer offers {tool_name!r}") from exc
-            result = self._request(
-                "tools/call",
-                params,
-                timeout_s=self._left(deadline, "tools/call", self.call_timeout_s),
-            )
+        result = self._call_result(tool_name, arguments)
         if not isinstance(result, dict):
             raise MCPError(f"server {self.name!r} tools/call returned non-dict result")
         if result.get("isError") is True:
@@ -918,6 +930,44 @@ class _MCPServer:
             detail = _bounded_inline_text(self._redact_secrets(text)) or "(no detail)"
             raise MCPError(f"server {self.name!r} tool {tool_name!r} reported error: {detail}")
         return _bounded_result(result)
+
+    def _call_result(self, tool_name: str, arguments: dict[str, Any]) -> Any:
+        """Return the final result, sharing one deadline across all continuation requests.
+
+        Raises:
+            _ResponseError: The server refused the call.
+            MCPError: The tool disappeared or the server kept returning more state.
+        """
+        params: dict[str, Any] = {"name": tool_name, "arguments": arguments}
+        deadline = time.monotonic() + self.call_timeout_s
+        retries = 0
+        refreshed = False
+        while True:
+            try:
+                left = self._left(deadline, "tools/call", self.call_timeout_s)
+                result = self._request("tools/call", params, timeout_s=left)
+            except _ResponseError as exc:
+                if (
+                    refreshed
+                    or exc.code != protocol.HEADER_MISMATCH
+                    or exc.status == 401
+                    or self.http is None
+                    or not protocol.stateless(self.protocol_version)
+                ):
+                    raise
+                self._refresh_tools(deadline)
+                if not any(d.tool_name == tool_name for d in self._tools):
+                    raise MCPError(f"server {self.name!r} no longer offers {tool_name!r}") from exc
+                refreshed = True
+                continue
+            if not isinstance(result, _CallState):
+                return result
+            if retries == _MAX_STATE_RETRIES:
+                raise MCPError(
+                    f"server {self.name!r} still returned input_required after {retries} retries"
+                )
+            params["requestState"] = result.value
+            retries += 1
 
     def close(self) -> frozenset[int]:
         """Shut the server down; idempotent, never raises.
@@ -1148,6 +1198,8 @@ class _MCPServer:
             and isinstance(result, dict)
             and result.get("resultType", "complete") != "complete"
         ):
+            if method == "tools/call" and result["resultType"] == "input_required":
+                return _continuation(self.name, result)
             kind = _bounded_inline_text(self._redact_secrets(repr(result["resultType"])))
             raise MCPError(f"server {self.name!r} {method} returned unsupported resultType {kind}")
         return result
@@ -1163,6 +1215,7 @@ class _MCPServer:
             _EndOfStreamError: The server closed stdout.
         """
         generation = self._generation
+        outbox = self._outbox
         with self._pending_cv:
             self._pending[req_id] = None
         try:
@@ -1174,6 +1227,15 @@ class _MCPServer:
                         raise MCPRestarted(f"server {self.name!r} was restarted under {method}")
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
+                        # Never cancel initialize, or enqueue an old id on a replacement process.
+                        if method != "initialize" and outbox is not None:
+                            outbox.put(
+                                {
+                                    "jsonrpc": "2.0",
+                                    "method": "notifications/cancelled",
+                                    "params": {"requestId": req_id},
+                                }
+                            )
                         # A server that logs its reason then waits on stdin would read as a timeout.
                         said = self._stderr_tail()
                         detail = f": {said}" if said else ""
