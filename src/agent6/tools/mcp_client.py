@@ -127,6 +127,23 @@ _VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _MAX_QUALIFIED_TOOL_NAME_LEN = 64
 # A server minting fresh cursors forever would otherwise hold the handshake.
 _MAX_TOOL_PAGES = 64
+# Copying a provider request recurses in Python, two frames a level, so a schema near 500 levels
+# ends the run; real schemas nest a few dozen.
+_MAX_SCHEMA_DEPTH = 64
+
+
+def _depth(value: Any) -> int:
+    """Return how many arrays and objects deep a JSON value nests, without recursing."""
+    deepest = 0
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            node = list(node.values())
+        if isinstance(node, list):
+            deepest = max(deepest, depth)
+            stack.extend((child, depth + 1) for child in node)
+    return deepest
 
 
 class MCPError(RuntimeError):
@@ -219,8 +236,8 @@ def _offered_tools(
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
     One bad entry would break the provider's whole tools array, so a tool without a usable name,
-    one over the length bound, and one whose model name another tool already holds are skipped;
-    of two that collide, the first listed wins.
+    one over the length bound, one whose model name another tool already holds, and one whose
+    schema nests past the depth bound are skipped; of two that collide, the first listed wins.
 
     Args:
         server_name: The server's name in config.
@@ -260,6 +277,8 @@ def _offered_tools(
                 reason = "the server lists this name twice"
             elif holder is not None:
                 reason = f"tool {holder.tool_name!r} already reaches the model as {qualified}"
+            elif _depth(tool.input_schema) > _MAX_SCHEMA_DEPTH:
+                reason = f"its input schema nests more than {_MAX_SCHEMA_DEPTH} levels deep"
             else:
                 offered[qualified] = tool
                 continue

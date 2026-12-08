@@ -139,6 +139,38 @@ def _journal_of_a_run_start(tmp_path: pathlib.Path, tools: list[Any]) -> list[di
     return [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
 
 
+def _nested_schema(depth: int) -> dict[str, Any]:
+    """Return an input schema `depth` objects deep."""
+    schema: dict[str, Any] = {}
+    for _ in range(depth - 1):
+        schema = {"type": "array", "items": schema}
+    return schema
+
+
+def test_a_tool_whose_schema_nests_too_deep_for_a_request_is_not_offered() -> None:
+    """A schema nested past the bound is skipped with its reason; one at the bound is offered.
+
+    A schema 2,000 objects deep was offered, and the provider request's transcript copy, which
+    recurses in Python, ended the run with RecursionError before the first model call.
+    """
+    bound = 64  # the documented bound
+    tools = [
+        {"name": "at_bound", "inputSchema": _nested_schema(bound)},
+        {"name": "past_bound", "inputSchema": _nested_schema(bound + 1)},
+        {"name": "deep", "inputSchema": _nested_schema(2000)},
+    ]
+    mgr = _start(tools)
+    try:
+        offered = [d.tool_name for d in mgr.descriptors()]
+        skipped = [(s.tool_name, s.reason) for s in mgr.skipped().get("s", ())]
+    finally:
+        mgr.close()
+
+    assert offered == ["at_bound"]
+    reason = f"its input schema nests more than {bound} levels deep"
+    assert skipped == [("past_bound", reason), ("deep", reason)]
+
+
 def test_a_tool_that_is_not_offered_reaches_the_journal(tmp_path: pathlib.Path) -> None:
     """The run journals the tools it does not offer, as it does a server that did not start.
 
