@@ -510,8 +510,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                             yield widgets.Button(
                                 rich_text.Text(opt), id=f"opt-{qi}-{oi}", compact=True
                             )
+                pick = "pick above or " if q.options else ""
                 yield widgets.Input(
-                    placeholder="pick above or type an answer",
+                    placeholder=f"{pick}type an answer",
                     id=f"ans-{qi}",
                     classes="q-ans",
                 )

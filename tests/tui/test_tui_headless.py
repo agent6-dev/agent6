@@ -116,6 +116,33 @@ def test_question_modal_digit_in_freetext_is_not_hijacked() -> None:
     asyncio.run(scenario())
 
 
+def test_a_question_without_options_asks_only_for_typed_text() -> None:
+    """A question with no options read "pick above or type an answer", with nothing above."""
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(
+                modals.QuestionModal(
+                    "q1",
+                    (
+                        state_types.Question(question="Which port?", options=("8080", "9090")),
+                        state_types.Question(question="Anything else?"),
+                    ),
+                )
+            )
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, modals.QuestionModal)
+            fields = [modal.query_one(f"#ans-{i}", widgets.Input).placeholder for i in (0, 1)]
+            assert fields == ["pick above or type an answer", "type an answer"]
+
+    asyncio.run(scenario())
+
+
 def test_diff_colors_content_with_header_like_prefixes(tmp_path: pathlib.Path) -> None:
     """Added and removed content stays colored when its text begins with a file header."""
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
