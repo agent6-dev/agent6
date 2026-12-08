@@ -224,18 +224,42 @@ def _ignore(_arg: object) -> None:
 
 
 def _harness_double(
-    repo: pathlib.Path, conversation: loop_conversation.Conversation, cleared: tuple[str, ...]
+    repo: pathlib.Path,
+    conversation: loop_conversation.Conversation,
+    cleared: tuple[str, ...],
+    *,
+    hide: tuple[str, ...] = (),
 ) -> Any:
+    cfg = config_model.Config.model_validate({"sandbox": {"hide_paths": hide}})
     return types.SimpleNamespace(
         base_rules=None,
         contract=None,
         chain=types.SimpleNamespace(root=repo),
-        config=config_model.Config(),
+        config=cfg,
+        dispatcher=dispatch.ToolDispatcher(root=repo, config=cfg),
         compaction=compaction_window.CompactionSettings(),
         tool_turn=(conversation, None, 1),
         compactor=types.SimpleNamespace(cleared=cleared, clearing=_ignore),
         emit=_ignore,
     )
+
+
+def test_a_touch_uses_the_file_tools_resolved_hidden_paths(tmp_path: pathlib.Path) -> None:
+    """Moving a configured link must not hide a public rule from just the loader."""
+    repo = _layout(tmp_path)
+    link = tmp_path / "hidden"
+    link.symlink_to(repo / "packages/web/AGENTS.md")
+    wf = _harness_double(repo, loop_conversation.Conversation(), (), hide=(str(link),))
+    link.unlink()
+    link.symlink_to(repo / _API)
+
+    call = loop_conversation.ToolUse("t1", "read_file", {"path": _API})
+    result = wf.dispatcher.dispatch(call.name, call.input)
+    assert result.content == "API RULES\n"
+    state: Any = types.SimpleNamespace(agents_md=agents_md.Given())
+    turn: Any = types.SimpleNamespace(tool_results=[])
+    item = loop_conversation.ToolResultItem(call.id, result.content, call)
+    assert _HEADING in agents_md.give(wf, state, turn, item, result).content
 
 
 def _carried(repo: pathlib.Path, content: str, cleared: tuple[str, ...] = ()) -> list[str]:

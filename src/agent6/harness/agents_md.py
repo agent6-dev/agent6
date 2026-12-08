@@ -209,7 +209,6 @@ def _due(
     root = wf.chain.root.resolve()
     directories = dict.fromkeys(d for f in folders for d in _below_start(given.start, root, f))
     contents: dict[str, str] | None = None
-    workspace = path_safety.host_workspace(given.base, wf.config.sandbox.hide_paths)
     loads: list[Load] = []
     for directory in directories:
         name = (directory / "AGENTS.md").as_posix()
@@ -221,24 +220,36 @@ def _due(
             if Load(name, "").heading in contents.get(carrier, ""):
                 continue
         limit = room - len(Load(name, "").heading.encode()) - 4  # two newlines on each side
-        if limit >= 0 and (load := _read_load(workspace, name, limit)) is not None:
-            loads.append(load)
+        if limit >= 0:
+            workspace = wf.dispatcher.tool_context().workspace
+            if (load := _read_load(workspace, given.base, name, limit)) is not None:
+                loads.append(load)
     return tuple(loads)
 
 
-def _read_load(workspace: path_safety.Workspace, name: str, limit: int) -> Load | None:
+def _read_load(
+    workspace: path_safety.Workspace, base: pathlib.Path, name: str, limit: int
+) -> Load | None:
     """Read at most the room for this file plus one byte through the contained descriptor.
 
     Args:
-        workspace: The file boundary.
-        name: The rule file relative to the workspace root.
+        workspace: The dispatcher's resolved file boundary.
+        base: The git root, or the start folder outside git.
+        name: The rule file relative to the base.
         limit: The bytes available after the answer and heading.
 
     Returns:
         The text or its size past the limit; None for an absent, empty or unreadable file.
     """
     try:
-        fd = path_safety.open_contained(workspace.resolve_read(name), os.O_RDONLY)
+        path = base / name
+        sp = workspace.resolve_read(path.relative_to(workspace.root).as_posix())
+        git = base / ".git"
+        if path_safety.path_within(path, git) or path_safety.path_within(
+            sp.abs_path, pathlib.Path(os.path.realpath(git))
+        ):
+            return None
+        fd = path_safety.open_contained(sp, os.O_RDONLY)
         with os.fdopen(fd, "rb", buffering=0) as handle:
             raw = handle.read(limit + 1)
             if len(raw) > limit:

@@ -377,7 +377,8 @@ Every path they take resolves through `Workspace`:
 
 - A file is read only when its real path stays inside the workspace root (the git root for `AGENTS.md`), outside `.git` and outside the hidden set; anything else reads as absent.
 - A symlink that stays inside the root is followed (`AGENTS.md -> docs/AGENTS.md`).
-- An `AGENTS.md` below the start folder is read when a path tool touches its folder, under the same rules; a folder whose real path leaves the workspace loads nothing.
+- On touch, nested rules use the file tools' resolved hidden paths for the execution.
+  A rule file's real path must stay inside the start folder and outside `.git`; extra read grants do not extend the rule search.
 - The existence probes (a root `verify.sh`, a manifest, loose `test_*.py` files) and the model call's top-level listing leave out a file under the hidden set, by its name or its link target.
   A link out of the root still counts as present.
 
