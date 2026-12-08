@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Literal
 from unittest import mock
 
@@ -14,7 +14,14 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_resume, loop_snapshot, loop_state, run_chain
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log
-from agent6.tools import command_tools, dispatch, result_format, results, tool_errors
+from agent6.tools import (
+    command_tools,
+    dispatch,
+    operator_prompts,
+    result_format,
+    results,
+    tool_errors,
+)
 from agent6.vcs.git import read as git_read
 from tests.unit import test_verify_finish_gate as gate_tests
 
@@ -24,7 +31,9 @@ def _dispatcher(
     root: pathlib.Path,
     journal: pathlib.Path,
     policy: str = "allow",
+    answers: Iterable[str] = (),
 ) -> dispatch.ToolDispatcher:
+    """Build a dispatcher whose operator gives `answers` to its approvals, in order."""
     config = config_model.Config.model_validate(
         {
             "harness": {
@@ -33,7 +42,11 @@ def _dispatcher(
             "sandbox": {"run_commands": policy, "network": "host"},
         }
     )
-    return build(root=root, config=config, events=event_log.EventSink(journal))
+    replies = iter(answers)
+    prompts = operator_prompts.OperatorPrompts(
+        approver=lambda _: operator_prompts.ApprovalAnswer(next(replies), "stdin")
+    )
+    return build(root=root, config=config, events=event_log.EventSink(journal), prompts=prompts)
 
 
 def _events(journal: pathlib.Path) -> list[dict[str, Any]]:
@@ -93,15 +106,12 @@ def test_verify_start_states_its_approval_wait_and_tool_identity(
 ) -> None:
     """The start marker knows whether approval is required before the prompt is emitted."""
     journal = tmp_path / "logs.jsonl"
-    dispatcher = _dispatcher(build_dispatcher, tmp_path, journal, policy)
-    with (
-        mock.patch.object(dispatcher, "_approve", return_value=True),
-        mock.patch.object(
-            command_tools,
-            "run_argv_in_jail",
-            return_value=results.ExecResult(
-                returncode=0, stdout="", stderr="", duration_s=0.2, exec_failed=False
-            ),
+    dispatcher = _dispatcher(build_dispatcher, tmp_path, journal, policy, answers=["yes"])
+    with mock.patch.object(
+        command_tools,
+        "run_argv_in_jail",
+        return_value=results.ExecResult(
+            returncode=0, stdout="", stderr="", duration_s=0.2, exec_failed=False
         ),
     ):
         if model:
@@ -121,11 +131,8 @@ def test_denial_is_an_attempt_without_a_verdict(
 ) -> None:
     """Both denial paths record missing verification rather than empty success."""
     journal = tmp_path / "logs.jsonl"
-    dispatcher = _dispatcher(build_dispatcher, tmp_path, journal, policy)
-    with (
-        mock.patch.object(dispatcher, "_approve", return_value=False),
-        pytest.raises(tool_errors.ToolDeniedError),
-    ):
+    dispatcher = _dispatcher(build_dispatcher, tmp_path, journal, policy, answers=["no"])
+    with pytest.raises(tool_errors.ToolDeniedError):
         dispatcher.run_verify()
     end = _events(journal)[-1]
     assert end["outcome"] == "denied" and end["exit_code"] is None
@@ -327,7 +334,8 @@ def test_unsuccessful_retry_replaces_an_earlier_final_pass(
     repo.mkdir()
     gate_tests._git_seed(repo)
     journal = tmp_path / "logs.jsonl"
-    dispatcher = _dispatcher(build_dispatcher, repo, journal, "ask")
+    answers = ["yes", "no" if denied else "yes"]
+    dispatcher = _dispatcher(build_dispatcher, repo, journal, "ask", answers=answers)
     harness = loop.Harness(
         chain=run_chain.RunChain(repo),
         config=config_model.Config.model_validate(
@@ -345,15 +353,11 @@ def test_unsuccessful_retry_replaces_an_earlier_final_pass(
     result = results.ExecResult(
         returncode=0, stdout="pass", stderr="", duration_s=1, exec_failed=False
     )
-    with (
-        mock.patch.object(dispatcher, "_approve", return_value=True),
-        mock.patch.object(command_tools, "run_argv_in_jail", return_value=result),
-    ):
+    with mock.patch.object(command_tools, "run_argv_in_jail", return_value=result):
         result = dispatcher.run_verify()
     harness.gate.note_result(state, gate_tests._turn(), result)
     error = tool_errors.ToolDeniedError if denied else tool_errors.ToolError
     with (
-        mock.patch.object(dispatcher, "_approve", return_value=not denied),
         mock.patch.object(
             command_tools, "run_argv_in_jail", side_effect=tool_errors.ToolError("jail unavailable")
         ),
