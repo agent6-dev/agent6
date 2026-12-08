@@ -517,6 +517,21 @@ def test_connect_local_endpoint_no_key(
     assert not (tmp_path / "g" / "agent6" / "secrets.toml").is_file()
 
 
+def test_a_blank_key_keeps_the_saved_key_and_says_so(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A blank said "blank for none" and "assuming an unauthenticated/local endpoint"."""
+    secret_store.save_secret("ollama", "sk-saved")
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")  # accept default base_url
+    assert cli_entry.main(["connect", "ollama"]) == 0
+    output = capsys.readouterr()
+    assert "input masked, blank keeps the saved key" in output.err
+    assert "No key entered; the key from secrets.toml stays in use." in output.out
+    assert "unauthenticated" not in output.out
+    assert secret_store.resolve_api_key("ollama", None) == "sk-saved"
+
+
 def test_model_refuses_a_route_without_any_provider(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

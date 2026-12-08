@@ -263,5 +263,5 @@ def test_status_token_life_uses_the_largest_two_units(
     )
     secret_store.save_oauth_grant("work", grant)
     monkeypatch.setattr(time, "time", lambda: 1000.0)
-    _, state = connect_status._credential_status("work", entry, secret_store.load_secrets())
+    _, state = connect_status.credential_status("work", entry, secret_store.load_secrets())
     assert state == f"ok {expected}"

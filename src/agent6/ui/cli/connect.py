@@ -8,6 +8,7 @@ import dataclasses
 import pathlib
 import sys
 import time
+from typing import Any
 
 from agent6 import paths
 from agent6.config import (
@@ -32,7 +33,7 @@ from agent6.providers import (
 from agent6.ui.cli import common, connect_oauth, connect_status, model
 
 
-def _prompt_api_key(name: str) -> str:
+def _prompt_api_key(name: str, *, saved: bool = False) -> str:
     """Prompt for an API key without leaking it.
 
     On a terminal each keystroke shows as `*`; off one, a summary prints the key's length.
@@ -40,11 +41,13 @@ def _prompt_api_key(name: str) -> str:
 
     Args:
         name: The provider name, for the prompt.
+        saved: The secrets file holds a key for the provider, which a blank keeps.
 
     Returns:
         The key as entered.
     """
-    prompt = f"API key for {name} (input masked, blank for none): "
+    blank = "blank keeps the saved key" if saved else "blank for none"
+    prompt = f"API key for {name} (input masked, {blank}): "
     try:
         api_key = common.read_secret(prompt).strip()
     except EOFError:
@@ -593,7 +596,13 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
         common.error("the provider config does not load; run `agent6 check config`.")
         return 2
     try:
-        api_key = _prompt_api_key(name)
+        secrets = secret_store.load_secrets()
+    except secret_store.SecretsError as exc:
+        common.error(f"{exc}")
+        return 2
+    saved_key = bool(secret_store.resolve_api_key(name, None, secrets=secrets))
+    try:
+        api_key = _prompt_api_key(name, saved=saved_key)
     except EOFError:
         api_key = ""
     if api_key:
@@ -605,6 +614,32 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
         print(f"Saved key to {saved} (0600).")
         if verify:
             _verify_key(entry, api_key)
+    else:
+        _report_blank_key(name, backend, entry, secrets)
+    return 0
+
+
+def _report_blank_key(
+    name: str,
+    backend: str,
+    entry: provider_config.ProviderEntry | None,
+    secrets: dict[str, Any],
+) -> None:
+    """Print the credential a run sends after a blank key: the one in use, else none.
+
+    Args:
+        name: The provider name.
+        backend: The format the prompt settled.
+        entry: The effective `[providers.<name>]`; None when the config does not load.
+        secrets: The loaded secrets file.
+    """
+    source, state = (
+        connect_status.credential_status(name, entry, secrets)
+        if entry is not None
+        else ("none", "key unset")
+    )
+    if state == "ok" and source != "none":
+        print(f"No key entered; the key from {source} stays in use.")
     elif backend == "anthropic":
         # The Anthropic backend always sends a key, so a keyless block fails at the first run.
         common.warn(
@@ -614,7 +649,6 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
         )
     else:
         print("No key entered; assuming an unauthenticated/local endpoint.")
-    return 0
 
 
 def _cmd_connect(

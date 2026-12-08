@@ -28,7 +28,7 @@ def _token_life(remaining: float) -> str:
     return f"expires in {format.duration_words(remaining)}"
 
 
-def _credential_status(
+def credential_status(
     name: str, entry: provider_config.ProviderEntry, secrets: dict[str, Any]
 ) -> tuple[str, str]:
     """Return the credential source and local state without using the credential."""
@@ -160,7 +160,7 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         rows = [("name", "backend", "authentication", "state", "live", "plan")]
         for name, entry in entries.items():
             if not provider or name == provider:
-                source, state = _credential_status(name, entry, secrets)
+                source, state = credential_status(name, entry, secrets)
                 live = _live_status(name, entry, secrets, state)
                 plan = _plan_status(name, entry, live)
                 rows.append((name, entry.backend, source, state, live, plan))
