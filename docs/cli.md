@@ -74,6 +74,12 @@ Dependencies must already be available offline, or the operator must populate th
 Under `partial` or `none` `sandbox.isolation`, `auto` already uses the persistent HOME.
 Persistence also lets a poisoned cache or tool configuration reach later runs in this repository; see the [sandbox boundaries](security.md#threat-model).
 
+## Ask options
+
+`agent6 ask "<question>"` answers in prose, without edit tools, in any directory.
+
+- `--image PATH`: send the image at PATH with the question, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images, or give no question to ask about the image alone
+
 ## Foreground runs
 
 `agent6 run` executes in the foreground; Ctrl-C opens its pause menu to steer it.

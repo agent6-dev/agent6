@@ -468,15 +468,20 @@ def _dispatch_plan(args: argparse.Namespace) -> int:
 
 def _dispatch_ask(args: argparse.Namespace) -> int:
     """Return the exit code of `agent6 ask`, one-shot or as a REPL."""
+    import shutil
+
     from agent6.app.session import setup as session_setup
     from agent6.ui.cli import ask, run, session_prompt
+    from agent6.viewmodel import listing
 
     if args.interactive and not session_prompt.prompting_is_possible():
         common.error("-i needs a TTY in the foreground process group; drop -i for a one-shot ask.")
         return 2
-    # A REPL with -i, or with no question at an interactive foreground stdin.
-    repl = args.interactive or (not args.task and session_prompt.prompting_is_possible())
-    if not args.task and not repl:
+    # A REPL with -i, or with no question at an interactive foreground stdin; an image alone
+    # is a question.
+    asked = bool(args.task or args.ask_images)
+    repl = args.interactive or (not asked and session_prompt.prompting_is_possible())
+    if not asked and not repl:
         common.error(
             "'ask' needs a question (in quotes), or -i for the REPL on a foreground terminal."
         )
@@ -495,12 +500,19 @@ def _dispatch_ask(args: argparse.Namespace) -> int:
         seeds = ask.seed_files(pathlib.Path.cwd(), args.ask_files)
         if seeds:
             prefix.append(seeds)
-    return run._cmd_run(
+    question, session_dir = args.task, None
+    if args.ask_images:
+        attached = ask.attach_images(pathlib.Path.cwd(), args.task, args.ask_images)
+        if attached is None:
+            return 2
+        session_dir, question = attached
+    rc = run._cmd_run(
         args.config,
-        args.task,
+        question,
+        session_id=session_dir.name if session_dir is not None else "",
         mode="ask",
         context="\n\n".join(prefix),
-        operator_task=args.task,
+        operator_task=question,
         interactive=repl,
         source_session_id=source_session_id,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
@@ -508,6 +520,9 @@ def _dispatch_ask(args: argparse.Namespace) -> int:
         preset=getattr(args, "preset", ""),
         model=getattr(args, "model", ""),
     )
+    if session_dir is not None and listing.is_session_husk(session_dir):
+        shutil.rmtree(session_dir, ignore_errors=True)  # the images of an ask that never started
+    return rc
 
 
 def _dispatch_attach(args: argparse.Namespace) -> int:

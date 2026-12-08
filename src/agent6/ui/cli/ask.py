@@ -7,16 +7,19 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, errors, evidence, paths
+from agent6 import directive, errors, evidence, kinds, paths
 from agent6.harness import loop, loop_snapshot, operator_bridge
-from agent6.sessions import id
+from agent6.sessions import id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.ui import operator_images
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -268,6 +271,40 @@ def seed_files(cwd: pathlib.Path, files: list[str]) -> str:
             content = content[:cap] + "\n... (truncated)"
         parts.append(f'<file path="{f}">\n{content}\n</file>')
     return "\n".join(parts)
+
+
+def attach_images(
+    cwd: pathlib.Path, words: str, image_paths: Sequence[pathlib.Path]
+) -> tuple[pathlib.Path, str] | None:
+    """Store the `--image` files in a new ask's directory, where its start finds them.
+
+    Args:
+        cwd: The directory the ask starts in.
+        words: The question as typed; "" for images alone.
+        image_paths: The `--image` files, in order.
+
+    Returns:
+        The ask's reserved directory and its question with a label per image; None after
+        printing why an image is refused.
+    """
+    try:
+        images = operator_images.read(image_paths)
+    except operator_images.ImageRefusedError as exc:
+        common.error(f"--image: {exc}")
+        return None
+    state = paths.state_dir(cwd)
+    bucket = kinds.session_bucket("ask")
+    session_dir = sessions_layout.SessionLayout(
+        state, id.unused_session_id(state, bucket), subdir=bucket
+    ).session_dir
+    try:
+        message = operator_images.attach(session_dir, words, images)
+        ipc.write_launch_input(session_dir, message)
+    except OSError as exc:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        common.error(f"--image: cannot store the images in {session_dir}: {exc}")
+        return None
+    return session_dir, message.text
 
 
 def save_ask_transcript(

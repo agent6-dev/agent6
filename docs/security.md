@@ -1207,9 +1207,10 @@ The installed binary's forwarding and storage behavior require a live check; age
 
 ### Images an operator sends
 
-The web composer and an ACP prompt send [images with a message](usage.md#images-with-a-message).
+The web composer, an ACP prompt and `agent6 ask --image PATH` send [images with a message](usage.md#images-with-a-message).
 
-- The bytes come from the request alone: a client's path or URL is never opened or fetched.
+- The web and ACP bytes come from the request alone: a client's path or URL is never opened or fetched.
+- `ask --image` reads the operator's own file on the host, as `ask --file` does, at most 2 MiB and one byte of it; its bytes set the type, and the container check and limits below apply.
 - A web upload needs the sign-in token every write needs; an unsigned request is refused before its body is read.
 - Each image's base64 is bounded to the length of 2 MiB before it is decoded, and the decode is strict.
 - The container check is `read_file`'s, without decoding pixels: a static PNG, JPEG, GIF or WebP whose bytes are the type the client declared.

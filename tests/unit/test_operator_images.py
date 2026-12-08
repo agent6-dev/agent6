@@ -13,6 +13,7 @@ import pytest
 
 from agent6 import kinds, operator_input
 from agent6.sessions import attachments, ipc
+from agent6.ui import operator_images
 
 
 def png(shade: int = 0) -> bytes:
@@ -140,3 +141,45 @@ def test_a_launch_record_gives_its_images_only_to_the_message_it_was_written_for
     ipc.write_launch_input(tmp_path, message)
     assert ipc.take_launch_input(tmp_path, "another task").images == ()
     assert not (tmp_path / ipc.LAUNCH_INPUT_FILE).exists()
+
+
+def test_read_takes_an_image_the_operator_names_by_path(tmp_path: pathlib.Path) -> None:
+    """The bytes decide the type: `ask --image` reads a file with no extension."""
+    shot = tmp_path / "shot"
+    shot.write_bytes(png())
+
+    (image,) = operator_images.read([shot])
+
+    assert (image.media_type, image.data) == ("image/png", png())
+
+
+@pytest.mark.parametrize(
+    ("content", "refusal"),
+    [
+        (b"plain words\n", "is not a static PNG, JPEG, GIF or WebP image of at most 2 MiB"),
+        (b"%PDF-1.7\n", "is a PDF"),
+        (png() + bytes(2 * 1024 * 1024), "is over the 2 MiB limit"),
+        (None, "cannot read"),
+    ],
+    ids=["text", "pdf", "oversized", "missing"],
+)
+def test_read_refuses_a_file_a_message_cannot_carry(
+    tmp_path: pathlib.Path, content: bytes | None, refusal: str
+) -> None:
+    """The refusal names the operator's path, so a five-file command says which one."""
+    path = tmp_path / "picked.png"
+    if content is not None:
+        path.write_bytes(content)
+
+    with pytest.raises(operator_images.ImageRefusedError, match=refusal) as refused:
+        operator_images.read([path])
+
+    assert str(path) in str(refused.value)
+
+
+def test_read_refuses_a_fifth_image(tmp_path: pathlib.Path) -> None:
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(png())
+
+    with pytest.raises(operator_images.ImageRefusedError, match="at most four images"):
+        operator_images.read([shot] * 5)

@@ -180,6 +180,7 @@ depends_on = [
   "agent6.ui.keymap",
   "agent6.ui.mcp_server",
   "agent6.ui.notify",
+  "agent6.ui.operator_images",
   "agent6.ui.parallel_preview",
   "agent6.ui.spawn",
   "agent6.ui.steer",
@@ -345,7 +346,7 @@ depends_on = [
 
 [[modules]]
 # The intake of the images an operator sends with a message: bounded, decoded, checked as
-# `read_file` checks a workspace image, then stored in the session. The web and ACP use it.
+# `read_file` checks a workspace image, then stored in the session. The web, ACP and `ask` use it.
 path = "agent6.ui.operator_images"
 depends_on = [
   "agent6.kinds",
