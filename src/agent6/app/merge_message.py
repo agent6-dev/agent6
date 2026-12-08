@@ -13,6 +13,7 @@ from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import secret_store, validation
+from agent6.harness import advice
 from agent6.harness.prompt import repo_context
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import event_log
@@ -108,7 +109,7 @@ def model_squash_message(
         run_branch: The run's branch or chain ref.
         task: The run's task.
         continued: The latest resume steer, "" when the run was never steered.
-        finish_summaries: Completed executions' summaries, subordinate to the diff.
+        finish_summaries: The worker's closing statements, subordinate to the diff.
         transcript_dir: Where the call is transcribed; None skips the call.
         budget: The run's tracker when auto_merge runs inside a run, so the call spends the
             run's remainder; None takes a fresh per-invocation cap.
@@ -195,16 +196,48 @@ def model_squash_message(
     return msg or None
 
 
+# Events that list the children a run took into its chain, each with a `status`.
+_CHILD_RETURNS = frozenset({"parallel.merged", "parallel.returned"})
+
+
 def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
-    """Return the summaries of executions that ended on a successful finish call."""
+    """Return the worker's closing statements, in journal order.
+
+    An execution that ended on `finish_session` gives its finish summary, one that ended on
+    `silent_finish` its closing answer. A child merged into the run's chain gives its own
+    statements where the run took it. A harness end, such as a settled stop, states no work.
+
+    Args:
+        layout: The run's directory layout.
+
+    Returns:
+        The statements, the latest last.
+    """
+    return _closing_statements(layout.session_dir)
+
+
+def _closing_statements(session_dir: pathlib.Path) -> tuple[str, ...]:
+    """Return one session directory's closing statements, its merged children's included."""
     state = session_state.initial_state()
     summaries: list[str] = []
-    for event in tail.tail_events(layout.logs_path, follow=False):
+    taken: set[str] = set()
+    for event in tail.tail_events(session_dir / sessions_layout.LOGS_NAME, follow=False):
         state = session_state.apply_event(state, event)
-        if (
-            event.get("type") == "session.stop"
-            and state.stop_reason == "finish_session"
-            and state.finish_summary
-        ):
+        kind = event.get("type")
+        if kind in _CHILD_RETURNS:
+            for child in event.get("children") or ():
+                sid = child.get("session_id") if isinstance(child, dict) else None
+                if (
+                    isinstance(sid, str)
+                    and child.get("status") == "merged"
+                    and sid not in taken
+                    and sessions_layout.is_safe_session_id(sid)
+                ):
+                    taken.add(sid)
+                    summaries.extend(_closing_statements(session_dir.with_name(sid)))
+        elif kind == "session.stop" and state.stop_reason == "finish_session":
             summaries.append(state.finish_summary)
-    return tuple(summaries)
+        elif kind == "session.stop" and state.stop_reason == "silent_finish":
+            answer = str(event.get("summary") or "")
+            summaries.append(answer.removesuffix(advice.open_tasks_note(answer)).strip())
+    return tuple(text for text in summaries if text)

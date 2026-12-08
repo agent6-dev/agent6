@@ -1648,3 +1648,53 @@ def test_the_left_behind_recipe_keeps_a_binary_edit() -> None:
     outcome = merge.MergeOutcome(status="merged", left_behind=("logo.png",), target_before="a" * 40)
     line = merge.left_behind_line("main", outcome)
     assert "git diff --binary aaaaaaaaaaaa -- logo.png > your-edits.patch" in line
+
+
+def _journal(session_dir: pathlib.Path, *events: dict[str, object]) -> None:
+    session_dir.mkdir(parents=True)
+    (session_dir / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+
+def test_a_silent_finish_supplies_the_squash_body(tmp_path: pathlib.Path) -> None:
+    """A run that ended on its closing answer gave the squash its turn subjects as bullets."""
+    from agent6.app import merge_message
+
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="run-1")
+    _journal(
+        layout.session_dir,
+        {"type": "session.start", "mode": "run"},
+        {
+            "type": "session.stop",
+            "reason": "silent_finish",
+            "summary": "Added mul and div. (1 open task(s): docs)",
+        },
+        {"type": "session.resume"},
+        {"type": "session.stop", "reason": "settled", "summary": "the worker settled"},
+    )
+    assert merge_message.finish_summaries(layout) == ("Added mul and div.",)
+
+
+def test_the_merged_child_supplies_a_parallel_runs_squash_body(tmp_path: pathlib.Path) -> None:
+    """A `run --parallel` parent ends `children_ranked`; the merged child's summary is the body."""
+    from agent6.app import merge_message
+
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="par")
+    returned = [
+        {"session_id": "par-p1-l1", "status": "ranked"},
+        {"session_id": "par-p1-l2", "status": "merged"},
+        {"session_id": "../escape", "status": "merged"},
+    ]
+    _journal(
+        layout.session_dir,
+        {"type": "session.start", "mode": "run"},
+        {"type": "parallel.returned", "group": "par-p1", "children": returned},
+        {"type": "session.stop", "reason": "children_ranked", "summary": "2 of 2 ranked"},
+    )
+    for child, summary in (("par-p1-l1", "Added stats, slower."), ("par-p1-l2", "Added stats.")):
+        _journal(
+            layout.session_dir.with_name(child),
+            {"type": "session.start", "mode": "run"},
+            {"type": "tool.call", "name": "finish_session", "args_preview": {"summary": summary}},
+            {"type": "session.stop", "reason": "finish_session", "summary": summary},
+        )
+    assert merge_message.finish_summaries(layout) == ("Added stats.",)

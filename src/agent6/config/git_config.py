@@ -81,12 +81,14 @@ class GitCommitConfig(pydantic.BaseModel):
         },
         default="agent6",
         description=(
-            "Squash commit message style; generated messages use the task's first clause, "
-            "then `continued: <steer>` for a run resumed with `--steer`, with the finish "
-            "summary as body or commit subjects as bullets; conventional subjects use "
+            "Squash commit message style; generated messages use the task's first sentence, "
+            "cut within 72 characters at a clause, else at a word with `…`, "
+            "then `continued: <steer>` for a run resumed with `--steer`, with the worker's last "
+            "closing statement (a finish summary, a closing answer or a merged child's) as body "
+            "or commit subjects as bullets; conventional subjects use "
             "`type(scope): subject` with the same body; model messages use up to 64 KiB of "
-            "base-to-tip diff (marked if truncated), the task, continuation and execution "
-            "finish summaries, and AGENTS.md commit conventions; failure warns and falls "
+            "base-to-tip diff (marked if truncated), the task, continuation and the worker's "
+            "closing statements, and AGENTS.md commit conventions; failure warns and falls "
             "back to the generated agent6 message"
         ),
     )

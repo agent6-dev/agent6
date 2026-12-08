@@ -1459,6 +1459,34 @@ def test_condense_subject_cuts_a_long_clause_at_a_word_boundary() -> None:
     assert task.startswith(subject[:-1] + " ")
 
 
+def test_condense_subject_ends_at_a_clause_inside_the_limit() -> None:
+    """A long first sentence ends at its last clause inside 72 characters, whole and unmarked.
+
+    The subject was the sentence cut mid-clause: `...calc/ops.py; div raises…`.
+    """
+    task = (
+        "Add mul(a, b) and div(a, b) to calc/ops.py; div raises ZeroDivisionError with a clear"
+        " message when b is 0. Add tests for both."
+    )
+    subject = commit_message.condense_commit_message((), subject=task).splitlines()[0]
+    assert subject == "Add mul(a, b) and div(a, b) to calc/ops.py"
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Add mul(a, b) and div(a, b) to calc/ops.py and raise ZeroDivisionError when b is 0",
+        "Fix it, then rename every helper in textkit so the public names read as verbs",
+    ],
+    ids=["comma-in-parentheses", "clause-too-short"],
+)
+def test_condense_subject_cuts_a_word_without_a_usable_clause(task: str) -> None:
+    """A comma inside parentheses is no clause end, nor is one before half the limit."""
+    subject = commit_message.condense_commit_message((), subject=task).splitlines()[0]
+    assert len(subject) <= 72 and subject.endswith("…")
+    assert task.startswith(subject[:-1] + " ")
+
+
 def test_condense_body_is_the_finish_summary_when_the_run_has_one() -> None:
     """The finish summary is the body, whole; the step bullets serve a run without one."""
     rows = (commit_message.CommitRow(sha="a" * 40, subject="agent6 turn 1: add a", message=""),)

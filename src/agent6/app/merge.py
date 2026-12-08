@@ -187,7 +187,7 @@ def dispatch_merge(
         events: The run's event sink, when the merge runs inside one.
         warn: Where a degraded message is reported.
         merge_base: The base to merge from, when git's own does not serve.
-        finish_summaries: Completed executions' summaries; the last supplies the body of
+        finish_summaries: The worker's closing statements; the last supplies the body of
             an `agent6` or `conventional` message, the tuple supplies model context.
         tasks: The run's task graph, which names the `tasks` method's commits.
 

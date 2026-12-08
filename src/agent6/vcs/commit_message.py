@@ -64,7 +64,7 @@ def condense_commit_message(
     Args:
         rows: The commits, oldest first.
         subject: The run's task, headlined to its first clause.
-        summary: The summary the run finished on, "" when it did not finish.
+        summary: The worker's last closing statement, "" when it made none.
         continued: The latest resume steer, "" when the run was never steered.
         fit: Cut the headline to the subject limit; False leaves the cut to the caller.
 
@@ -97,10 +97,33 @@ def condense_commit_message(
 _SUBJECT_LIMIT = 72  # git's soft subject cap
 
 
+def _clause_end(text: str, limit: int) -> int:
+    """Return where the last clause inside the limit ends, -1 for none.
+
+    A clause ends at a `;` or `,` followed by a space, outside brackets and backticks.
+    """
+    depth, code, end = 0, False, -1
+    for i, ch in enumerate(text[:limit]):
+        if ch == "`":
+            code = not code
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(depth - 1, 0)
+        elif ch in ";," and not depth and not code and text[i + 1 : i + 2] == " ":
+            end = i
+    return end
+
+
 def _fit(text: str, limit: int = _SUBJECT_LIMIT) -> str:
-    """Return the text within the limit: whole words then `…`, a lone long word cut."""
+    """Return the text within the limit: its last whole clause, else whole words then `…`.
+
+    A clause shorter than half the limit says too little, so the word cut serves it.
+    """
     if len(text) <= limit:
         return text
+    if (end := _clause_end(text, limit)) >= limit // 2:
+        return text[:end]
     head = text[:limit]
     # A cut that lands on a space already ends on a whole word.
     whole = head[: limit - 1] if text[limit - 1].isspace() else head[: limit - 1].rpartition(" ")[0]
