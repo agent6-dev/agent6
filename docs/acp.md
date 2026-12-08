@@ -294,6 +294,7 @@ Five tools, of which a default config publishes two:
 | `apply_patch_in_sandbox` (a patch, then the gate) | either of the two above |
 
 `run_commands = "ask"` withholds the command tools: the MCP boundary has no operator to prompt.
+A request whose id is not an integer or a string gets `-32600` (invalid request) under a null id.
 A call to an unknown or withheld tool gets JSON-RPC error `-32602` (invalid params), which names the reason.
 Arguments that fail the tool's published schema come back as a tool result with `isError` set, so the calling model can correct them.
 A failure inside agent6 answers `-32603` (internal error) with no detail, and the server keeps serving; the detail goes to stderr.

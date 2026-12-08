@@ -346,7 +346,7 @@ class MCPServer:
         """Return the response to one message: None for a notification or a response.
 
         Anything else, an empty batch included, is an invalid request, answered under its id
-        when it has one.
+        when that is an integer or a string.
         """
         if not isinstance(msg, dict):
             return _response(None, error=_INVALID_REQUEST)
@@ -357,8 +357,10 @@ class MCPServer:
         is_response = method is None and ("result" in msg or "error" in msg)
         if is_response or (isinstance(method, str) and req_id is None):
             return None  # this server sends no requests, and a notification gets no answer
-        if not isinstance(method, str):
-            return _response(req_id, error=_INVALID_REQUEST)
+        # MCP's id types; another id is not echoed, and a nested one can fail to serialize.
+        valid_id = isinstance(req_id, int | str) and not isinstance(req_id, bool)
+        if not (valid_id and isinstance(method, str)):
+            return _response(req_id if valid_id else None, error=_INVALID_REQUEST)
         try:
             return _response(req_id, result=self._route(method, params))
         except _RpcError as exc:

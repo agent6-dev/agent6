@@ -244,6 +244,29 @@ def test_a_message_that_is_no_request_answers_invalid_request(tmp_path: pathlib.
     ]
 
 
+def test_a_request_whose_id_is_no_integer_or_string_answers_invalid_request(
+    tmp_path: pathlib.Path,
+) -> None:
+    """MCP takes an integer or a string id; any other id answers -32600 under a null id.
+
+    Every id was echoed: an object nested 45,000 deep parsed, then failed to serialize in the
+    answer and ended the process.
+    """
+    replies = _serve_lines(
+        _server(tmp_path),
+        b'{"jsonrpc":"2.0","id":true,"method":"ping"}\n'
+        b'{"jsonrpc":"2.0","id":1.5,"method":"ping"}\n'
+        b'{"jsonrpc":"2.0","id":[1],"method":7}\n'
+        b'{"jsonrpc":"2.0","id":' + b'{"a":' * 45000 + b"0" + b"}" * 45000 + b',"method":"ping"}\n'
+        b'{"jsonrpc":"2.0","id":"s","method":"ping"}\n',
+    )
+    error = {"code": -32600, "message": "invalid request"}
+    assert replies[:3] == [{"jsonrpc": "2.0", "id": None, "error": error}] * 3
+    # The deep id is an invalid request where it parses, a parse error where the stack is smaller.
+    assert replies[3]["id"] is None and "error" in replies[3]
+    assert replies[4:] == [{"jsonrpc": "2.0", "id": "s", "result": {}}]
+
+
 def _serve_lines(server: ui_mcp_server.MCPServer, lines: bytes) -> list[Any]:
     """Feed raw lines to serve() until EOF; return each line it writes, parsed."""
     server._stdin = io.BytesIO(lines)
