@@ -172,7 +172,7 @@ Shared fields: `id`, `call_id` (optional).
 
 - `prompt` (`str`): The words presented to the operator.
 - `answers` (`list`): The answers offered, in order: yes, session, no, session-deny or, on a host's ask, deny-unlisted; any other answer denies.
-- `scope` (`str, optional`): What a standing answer covers: command, mcp.<server> or host.<name>; null for none.
+- `scope` (`str, optional`): What a standing answer covers: command, mcp.<server>, host.<name>, or host for a literal address, which only deny-unlisted covers; null for none.
 
 ### btw.answered
 

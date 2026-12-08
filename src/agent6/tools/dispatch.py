@@ -343,7 +343,7 @@ class ToolDispatcher:
         """Return what withholds commands: the setting, a "deny all" or the away mode."""
         if self._session_dir is None or self._config.sandbox.run_commands == "deny":
             return _CONFIG_DENY
-        if ipc.session_deny_set(self._session_dir, ipc.COMMAND_SCOPE):
+        if ipc.standing_answer(self._session_dir, ipc.COMMAND_SCOPE) == "session-deny":
             return _DENY_ALL
         return _AWAY_DENY
 
@@ -435,7 +435,8 @@ class ToolDispatcher:
         """
         if self._session_dir is None:
             return False
-        return ipc.session_deny_set(self._session_dir, f"{ipc.MCP_SCOPE_PREFIX}{server}")
+        scope = f"{ipc.MCP_SCOPE_PREFIX}{server}"
+        return ipc.standing_answer(self._session_dir, scope) == "session-deny"
 
     def mcp_descriptors(self) -> tuple[mcp_client.MCPToolDescriptor, ...]:
         """Return the MCP tools on offer right now, minus any server denied for the session."""
@@ -801,6 +802,7 @@ class ToolDispatcher:
                 f"{name} not run: the run was asked to stop while awaiting approval"
             )
         causes = {
+            "session": _DENY_ALL,
             "away-deny": _AWAY_DENY,
             "timeout": _UNANSWERED,
             "headless": "nobody can answer its approval",

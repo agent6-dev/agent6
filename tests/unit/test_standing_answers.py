@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""What the session already answered for a scope: one reader of the markers, one answer each."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import threading
+from typing import Any
+
+import pytest
+
+from agent6.app import frontend
+from agent6.app.parallel import relay
+from agent6.config import model as config_model
+from agent6.sessions import ipc, journal
+from agent6.tools import dispatch, fetch, operator_prompts, tool_errors
+
+_DENY_ALL_TEXT = 'not approved: the operator answered "deny all" for commands this session'
+
+
+def _never(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+    pytest.fail(f"asked: {request.prompt}")
+
+
+def _relay_command_ask(tmp_path: pathlib.Path, parent: pathlib.Path) -> str:
+    """Relay one child's command ask to the run whose session is `parent`; return its answer."""
+    child = tmp_path / "child"
+    child.mkdir()
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: ls",
+        "answers": list(ipc.SCOPE_ANSWERS),
+        "scope": ipc.COMMAND_SCOPE,
+    }
+    events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
+    (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
+    (child / "worker.pid").write_text(str(os.getpid()))
+    prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=parent)
+    relay.ChildWatch(prompts, parent)(child, "child", "waiting")
+    return (ipc.approvals_path(child) / "approval-1.answer").read_text()
+
+
+def test_the_standing_answer_reads_the_markers_deny_first(tmp_path: pathlib.Path) -> None:
+    """A torn pair, written by a crash between a setter's write and its removal, denies."""
+    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == ""
+    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == "session"
+    (ipc.approvals_path(tmp_path) / "session.deny.command").write_text("1")
+    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == "session-deny"
+    ipc.set_session_allow(tmp_path, "host.pypi.org")
+    assert ipc.standing_answer(tmp_path, "host.pypi.org") == "session"
+    ipc.set_session_deny(tmp_path, ipc.UNLISTED_HOSTS_SCOPE)
+    for scope in ("host.pypi.org", "host.other.example", ipc.UNLISTED_HOSTS_SCOPE):
+        assert ipc.standing_answer(tmp_path, scope) == "deny-unlisted", scope
+    assert ipc.standing_answer(tmp_path, "mcp.web") == ""
+
+
+def test_the_last_answer_for_a_scope_replaces_the_other(tmp_path: pathlib.Path) -> None:
+    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.allow.command"]
+    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.deny.command"]
+
+
+def _deny_then_approve(session: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    frontend.apply_spawned_away_default(session, frontend.approval_scopes(config_model.Config()))
+
+
+def _approve_then_deny(session: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    frontend.apply_spawned_away_default(session, frontend.approval_scopes(config_model.Config()))
+    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+
+
+def _torn_pair(session: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    ipc.approvals_path(session).mkdir(parents=True)
+    for name in ("session.allow.command", "session.deny.command"):
+        (ipc.approvals_path(session) / name).write_text("1")
+
+
+@pytest.mark.parametrize(
+    ("setup", "allowed"),
+    [(_deny_then_approve, True), (_approve_then_deny, False), (_torn_pair, False)],
+)
+def test_the_gate_the_policy_and_the_relay_agree_on_a_commands_markers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, setup: Any, allowed: bool
+) -> None:
+    """The run's gate let an allow win and the relay let a deny win, over the same two markers."""
+    session = tmp_path / "run"
+    session.mkdir()
+    setup(session, monkeypatch)
+    gate = operator_prompts.OperatorPrompts(approver=_never, session_dir=session)
+    assert gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is allowed
+    assert ipc.effective_run_commands("ask", session) == ("allow" if allowed else "deny")
+    assert _relay_command_ask(tmp_path, session) == ("session" if allowed else "session-deny")
+
+
+class _Queue:
+    """The gate's lock, which lets the first answer wait until a second ask queues on it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._arrived = threading.Condition()
+        self._count = 0
+
+    def acquire(self, blocking: bool = True) -> bool:
+        return self._lock.acquire(blocking)
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def __enter__(self) -> None:
+        with self._arrived:
+            self._count += 1
+            self._arrived.notify_all()
+        self._lock.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self._lock.release()
+
+    def wait_for(self, count: int) -> None:
+        with self._arrived:
+            assert self._arrived.wait_for(lambda: self._count >= count, timeout=5)
+
+
+class _FirstAnswerWaits:
+    """The operator: answers the first ask once a second has queued, and records each ask."""
+
+    def __init__(self, queue: _Queue, first: str) -> None:
+        self.queue = queue
+        self.first = first
+        self.asked: list[str] = []
+
+    def __call__(
+        self, request: operator_prompts.ApprovalRequest, /
+    ) -> operator_prompts.ApprovalAnswer:
+        self.asked.append(request.prompt)
+        if len(self.asked) == 1:
+            self.queue.wait_for(2)
+        return operator_prompts.ApprovalAnswer(self.first, "frontend")
+
+
+@pytest.mark.parametrize(
+    ("first", "scopes", "approved"),
+    [
+        ("session", ("command", "command"), True),
+        ("session-deny", ("command", "command"), False),
+        ("session", ("host.pypi.org", "host.pypi.org"), True),
+        ("deny-unlisted", ("host.pypi.org", "host.other.example"), False),
+    ],
+)
+def test_a_queued_ask_takes_the_answer_given_while_it_waited(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    scopes: tuple[str, str],
+    approved: bool,
+) -> None:
+    """An ask queued behind another was shown after the operator answered for its scope."""
+    queue = _Queue()
+    operator = _FirstAnswerWaits(queue, first)
+    rows: list[journal.Event] = []
+    prompts = operator_prompts.OperatorPrompts(
+        approver=operator, journal=rows.append, session_dir=tmp_path
+    )
+    monkeypatch.setattr(prompts, "one_at_a_time", queue)
+    answers = fetch.ANSWERS if scopes[0].startswith("host.") else ipc.SCOPE_ANSWERS
+    second: list[journal.ApprovalAnswer] = []
+    asking = threading.Thread(
+        target=lambda: prompts.approve(f"ask {scopes[0]}", scope=scopes[0], answers=answers)
+    )
+    asking.start()
+    queue.wait_for(1)
+    second.append(prompts.approve(f"ask {scopes[1]}", scope=scopes[1], answers=answers))
+    asking.join(5)
+    assert operator.asked == [f"ask {scopes[0]}"]
+    (answer,) = second
+    assert (answer.approved, answer.source) == (approved, "session")
+    assert [type(row).__name__ for row in rows] == [
+        "ApprovalPrompt",
+        "ApprovalAnswer",
+        "ApprovalAnswer",
+    ]
+
+
+def test_a_command_the_marker_denied_reads_deny_all(tmp_path: pathlib.Path) -> None:
+    """A command the session's "deny all" answered read "it was answered no"."""
+    cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
+    prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=tmp_path)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts, session_dir=tmp_path)
+    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    with pytest.raises(tool_errors.ToolDeniedError) as denied:
+        d.run_setup(("true",))
+    assert str(denied.value) == f"setup_command {_DENY_ALL_TEXT}"
+
+
+def test_a_relayed_answer_answers_the_runs_own_queued_fetch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's fetch queued behind a child's relayed ask was shown after "deny unlisted"."""
+
+    def _read(checked: fetch.Checked) -> fetch.Fetched:
+        pytest.fail(f"fetched {checked.url}")
+
+    monkeypatch.setattr(fetch, "fetch_url", _read)
+    parent = tmp_path / "run"
+    parent.mkdir()
+    queue = _Queue()
+    operator = _FirstAnswerWaits(queue, "deny-unlisted")
+    prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent)
+    monkeypatch.setattr(prompts, "one_at_a_time", queue)
+    d = dispatch.ToolDispatcher(
+        root=tmp_path, config=config_model.Config(), prompts=prompts, session_dir=parent
+    )
+    child = tmp_path / "child"
+    child.mkdir()
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow fetch: docs.example /a",
+        "answers": list(fetch.ANSWERS),
+        "scope": "host.docs.example",
+    }
+    events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
+    (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
+    (child / "worker.pid").write_text(str(os.getpid()))
+    relaying = threading.Thread(
+        target=relay.ChildWatch(prompts, parent), args=(child, "child", "waiting")
+    )
+    relaying.start()
+    queue.wait_for(1)
+    with pytest.raises(
+        tool_errors.ToolDeniedError,
+        match=re.escape(
+            "fetch refused for other.example: the operator denied unlisted hosts for the session"
+        ),
+    ):
+        d.dispatch("fetch", {"url": "https://other.example/a"})
+    relaying.join(5)
+    assert operator.asked == ["[child] Allow fetch: docs.example /a"]
+    assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
+
+
+def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) -> None:
+    """An ask the session already answered waited behind one the operator had not answered."""
+    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=tmp_path)
+    held, release = threading.Event(), threading.Event()
+
+    def _hold() -> None:
+        with prompts.one_at_a_time:
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=_hold)
+    holder.start()
+    assert held.wait(5)
+    answered: list[journal.ApprovalAnswer] = []
+    asking = threading.Thread(
+        target=lambda: answered.append(
+            prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE)
+        )
+    )
+    asking.start()
+    asking.join(2)
+    while_held = list(answered)
+    release.set()
+    holder.join(5)
+    asking.join(5)
+    assert [answer.approved for answer in while_held] == [True]

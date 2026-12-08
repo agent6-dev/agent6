@@ -51,8 +51,9 @@ def detach_to_background(
         flags: This invocation's overrides as CLI options.
         reporter: Where the reattach line goes.
     """
-    if cfg.sandbox.run_commands == "ask" and not ipc.session_allow_set(
-        layout.session_dir, ipc.COMMAND_SCOPE
+    if (
+        cfg.sandbox.run_commands == "ask"
+        and ipc.standing_answer(layout.session_dir, ipc.COMMAND_SCOPE) != "session"
     ):
         frontend.prompt_detach_away_mode(layout.session_dir, app_frontend.approval_scopes(cfg))
     err = frontend.spawn_detached_resume(cwd, layout.session_id, flags)

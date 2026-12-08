@@ -5,7 +5,8 @@
 A host on `sandbox.hosts` passes. Any other follows `sandbox.unlisted_hosts`: `deny` refuses
 it, `ask` puts it to the operator, whose answer for the host is remembered under the approval
 scope `host.<name>`, and whose "deny unlisted" refuses every other host too, for the session.
-The gate looks nothing up: the lookup itself carries the name out.
+A literal address carries the scope `host`, which only "deny unlisted" answers. The gate looks
+nothing up: the lookup itself carries the name out.
 """
 
 from __future__ import annotations
@@ -32,37 +33,27 @@ class Verdict:
     refusal: str = ""
 
 
-def scope(host: str) -> str | None:
+def scope(host: str) -> str:
     """Return the approval scope that remembers answers for the host.
 
     Args:
         host: The host in the ASCII form the request sends.
 
     Returns:
-        `host.<name>`, lowercased without the trailing dot; None for a host that is not a
-        name, such as a literal IPv6 address, which is asked about every time.
+        `host.<name>`, lowercased without the trailing dot; `host` for a host that is not a
+        name, such as a literal IPv6 address, whose own answers stand for nothing.
     """
     name = host.lower().rstrip(".")
-    return f"{ipc.HOST_SCOPE_PREFIX}{name}" if net_safety.is_name(name) else None
+    return (
+        f"{ipc.HOST_SCOPE_PREFIX}{name}" if net_safety.is_name(name) else ipc.UNLISTED_HOSTS_SCOPE
+    )
 
 
-def _session_refusal(session_dir: pathlib.Path | None, host_scope: str | None) -> str:
-    """Return why the session's answers refuse an unlisted host.
-
-    Args:
-        session_dir: Where the session's answers live; None remembers none.
-        host_scope: The host's approval scope; None for a host that has none.
-
-    Returns:
-        The refusal, or "" when no answer refuses the host.
-    """
-    if session_dir is None:
-        return ""
-    if ipc.session_deny_set(session_dir, ipc.UNLISTED_HOSTS_SCOPE):
-        return "the operator denied unlisted hosts for the session"
-    if host_scope and ipc.session_deny_set(session_dir, host_scope):
-        return "the operator denied this host for the session"
-    return ""
+# Why the session's standing answer refuses a host, by the answer.
+_SESSION_REFUSALS = {
+    "deny-unlisted": "the operator denied unlisted hosts for the session",
+    "session-deny": "the operator denied this host for the session",
+}
 
 
 def check(
@@ -75,7 +66,7 @@ def check(
     answers: tuple[str, ...],
     call_id: int | None,
 ) -> Verdict:
-    """Pass a listed host, refuse one the session's answers deny, and ask about the rest.
+    """Pass a listed host, refuse one the setting or the session's answers deny, ask the rest.
 
     Args:
         host: The host in the ASCII form the request sends.
@@ -83,7 +74,7 @@ def check(
         sandbox: The run's `[sandbox]` table.
         session_dir: Where the session's answers live; None remembers none.
         prompts: The operator gate.
-        answers: The answers the ask offers a host with a scope; one without offers one call's.
+        answers: The answers the ask offers a named host; a literal address offers one call's.
         call_id: The tool call the ask gates.
 
     Returns:
@@ -91,15 +82,15 @@ def check(
     """
     if net_safety.is_listed(host, sandbox.hosts):
         return Verdict(allowed=True)
-    host_scope = scope(host)
-    if refusal := _session_refusal(session_dir, host_scope):
-        return Verdict(allowed=False, refusal=refusal)
     if sandbox.unlisted_hosts == "deny":
         return Verdict(
             allowed=False, refusal='it is not in sandbox.hosts and sandbox.unlisted_hosts is "deny"'
         )
-    offered = answers if host_scope else ipc.ONE_CALL_ANSWERS
+    host_scope = scope(host)
+    offered = answers if ipc.is_host_scope(host_scope) else ipc.ONE_CALL_ANSWERS
+    # `approve` answers from the session's standing answer, read again once the gate is free.
     answer = prompts.approve(prompt, scope=host_scope, answers=offered, call_id=call_id)
-    if answer.approved or not answer.standing:
-        return Verdict(allowed=answer.approved)
-    return Verdict(allowed=False, refusal=_session_refusal(session_dir, host_scope))
+    if answer.approved:
+        return Verdict(allowed=True)
+    standing = ipc.standing_answer(session_dir, host_scope) if session_dir is not None else ""
+    return Verdict(allowed=False, refusal=_SESSION_REFUSALS.get(standing, ""))

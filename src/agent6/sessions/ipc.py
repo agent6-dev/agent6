@@ -469,9 +469,10 @@ def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
 # One marker per scope: a standing answer grants what its prompt said and no more. The command
 # tools share one scope; each MCP server has its own (a name is [A-Za-z0-9_-]+, a safe suffix);
 # each host has its own (a host name is letters, digits, hyphens and dots), and the scope
-# `host` holds the deny for every host off `sandbox.hosts`.
-# Markers are not `*.answer`s: they survive a detached run's resumes, and an interactive start
-# drops the allow markers with the away mode.
+# `host` holds the deny for every host off `sandbox.hosts`; a literal address's ask carries it.
+# A scope holds one standing answer: the latest replaces the other, and `standing_answer` reads
+# them. Markers are not `*.answer`s: they survive a detached run's resumes, and an interactive
+# start drops the allow markers with the away mode.
 COMMAND_SCOPE = "command"
 MCP_SCOPE_PREFIX = "mcp."
 HOST_SCOPE_PREFIX = "host."
@@ -505,7 +506,9 @@ def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Pa
 
 
 def set_session_allow(session_dir: pathlib.Path, scope: str) -> None:
-    """Record the operator's "allow all of this scope for the session" choice.
+    """Record the operator's "allow all of this scope for the session" choice, in place of a deny.
+
+    The deny marker goes after the allow is written: a crash between leaves both, read as the deny.
 
     Args:
         session_dir: The session directory.
@@ -514,6 +517,7 @@ def set_session_allow(session_dir: pathlib.Path, scope: str) -> None:
     target = _marker_path(session_dir, SESSION_ALLOW_FILE, scope)
     paths.mkdir_for_real_user(target.parent)
     portable.atomic_write(target, "1")
+    _marker_path(session_dir, SESSION_DENY_FILE, scope).unlink(missing_ok=True)
 
 
 def session_allow_set(session_dir: pathlib.Path, scope: str) -> bool:
@@ -530,11 +534,12 @@ def session_allow_set(session_dir: pathlib.Path, scope: str) -> bool:
 
 
 def set_session_deny(session_dir: pathlib.Path, scope: str) -> None:
-    """Record the operator's "none of this scope for the rest of the session" choice.
+    """Record the operator's "none of this scope for the session" choice, in place of an allow.
 
     A deny of the commands or an MCP server withdraws its tools rather than refusing each call,
     so the model stops spending turns on a door that will not open. A host deny refuses each
-    call to the host: the tool still reaches the listed hosts.
+    call to the host: the tool still reaches the listed hosts. The allow marker goes after the
+    deny is written.
 
     Args:
         session_dir: The session directory.
@@ -543,6 +548,7 @@ def set_session_deny(session_dir: pathlib.Path, scope: str) -> None:
     target = _marker_path(session_dir, SESSION_DENY_FILE, scope)
     paths.mkdir_for_real_user(target.parent)
     portable.atomic_write(target, "1")
+    _marker_path(session_dir, SESSION_ALLOW_FILE, scope).unlink(missing_ok=True)
 
 
 def session_deny_set(session_dir: pathlib.Path, scope: str) -> bool:
@@ -556,6 +562,31 @@ def session_deny_set(session_dir: pathlib.Path, scope: str) -> bool:
         True when the marker exists.
     """
     return _marker_path(session_dir, SESSION_DENY_FILE, scope).exists()
+
+
+def standing_answer(session_dir: pathlib.Path, scope: str) -> str:
+    """Return the answer the session's markers already give for a scope, as the bridge spells it.
+
+    The one reader of which markers cover a scope. A deny is read before an allow, so a pair
+    left by a crash between a setter's two steps denies.
+
+    Args:
+        session_dir: The session directory.
+        scope: The approval scope.
+
+    Returns:
+        `deny-unlisted` for a host scope or `host` while every unlisted host is denied, else
+        `session-deny` or `session` for the scope's own marker, else "".
+    """
+    if (scope == UNLISTED_HOSTS_SCOPE or is_host_scope(scope)) and session_deny_set(
+        session_dir, UNLISTED_HOSTS_SCOPE
+    ):
+        return "deny-unlisted"
+    if session_deny_set(session_dir, scope):
+        return "session-deny"
+    if session_allow_set(session_dir, scope):
+        return "session"
+    return ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -602,6 +633,9 @@ def record_answer(
     if answer == "deny-unlisted" and is_host_scope(scope):
         # A deny for the session of every host off the list, this one included.
         answer, scope = "session-deny", UNLISTED_HOSTS_SCOPE
+    elif scope == UNLISTED_HOSTS_SCOPE:
+        # A literal address is asked about each time: its own answer stands for nothing.
+        scope = None
     standing = False
     if scope and session_dir is not None and answer in {"session", "session-deny"}:
         mark = set_session_allow if answer == "session" else set_session_deny
@@ -627,9 +661,10 @@ def effective_run_commands(configured: str, session_dir: pathlib.Path) -> str:
     """
     if configured != "ask":
         return configured
-    if session_allow_set(session_dir, COMMAND_SCOPE):
+    standing = standing_answer(session_dir, COMMAND_SCOPE)
+    if standing == "session":
         return "allow"
-    if session_deny_set(session_dir, COMMAND_SCOPE) or away_mode(session_dir) == "deny":
+    if standing or away_mode(session_dir) == "deny":
         return "deny"
     return "ask"
 

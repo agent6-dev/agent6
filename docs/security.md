@@ -668,10 +668,12 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - An "allow all" answer covers that server for the run, never the command tools or another server
 - A tool name matching no tool advertised by a configured server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
+- A scope holds one standing answer: the latest replaces the other, and an ask that waited behind another takes the answer given meanwhile for its scope.
+  `AGENT6_DETACHED_AWAY=approve` and the detach prompt's "approve all" are answers too: they replace an earlier "deny all" for `command` and each `mcp.<server>`.
 - A `fetch` prompt for a host off `sandbox.hosts` offers "allow" for this URL once, "allow host", "deny", "deny host" and "deny unlisted".
   A host answer is remembered under the scope `host.<name>` for the session: an allow until the next start at a terminal, a deny for the whole session.
   "deny unlisted" refuses every host off `sandbox.hosts` for the whole session without asking, under the scope `host`; a listed host still passes.
-  A host given as a literal IPv6 address has no scope and is asked about each time.
+  A host given as a literal IPv6 address carries the scope `host` with the one-call answers: it is asked about each time until "deny unlisted" refuses it.
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes).

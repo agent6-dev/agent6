@@ -61,9 +61,9 @@ class ApprovalRequest:
     Attributes:
         id: The answer slot's key; a file-bridge front-end answers into `approvals/<id>.answer`.
         prompt: The line shown.
-        scope: What a standing answer grants, "command", "mcp.<server>" or "host.<name>"; None
-            offers none, so the operator is asked every time. One scope's grant is never
-            consent for another.
+        scope: What a standing answer grants, "command", "mcp.<server>" or "host.<name>", or
+            "host" for a literal address, which only "deny unlisted" answers; None offers none,
+            so the operator is asked every time. One scope's grant is never consent for another.
         answers: The answers offered, as the bridge spells them; any other denies.
         call_id: The dispatched tool call the prompt gates; None for a verify the harness runs.
         interrupted: Ends a relay when its child no longer needs an answer.
@@ -271,8 +271,10 @@ class OperatorPrompts:
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
     ) -> journal.ApprovalAnswer:
-        """Ask, unless a standing grant for the scope already answers.
+        """Ask, unless the session's standing answer for the scope already answers.
 
+        The standing answer is read again once the gate is free: an ask that waited behind
+        another takes the answer the operator gave meanwhile for its scope.
         The answer slot is cleared before the prompt is journaled: ids are predictable
         counters, so an answer written ahead of its prompt must never be the one consumed.
         The prompt lists the answers a front-end offers; the answer's `standing` says whether
@@ -302,31 +304,24 @@ class OperatorPrompts:
             call_id=call_id,
             interrupted=interrupted,
         )
-        if (
-            scope
-            and self._session_dir is not None
-            and ipc.session_allow_set(self._session_dir, scope)
-        ):
-            self._journal(
-                granted := journal.ApprovalAnswer(
-                    id=request.id, approved=True, source="session", call_id=call_id
-                )
-            )
-            return granted
+        if (standing := self._standing(request)) is not None:
+            return standing
         started = time.monotonic()
         with waits.during(), self.one_at_a_time:
-            if self._session_dir is not None:
-                ipc.clear_answer(self._session_dir, request.id)
-            self._journal(
-                journal.ApprovalPrompt(
-                    id=request.id,
-                    prompt=prompt,
-                    answers=answers,
-                    scope=scope,
-                    call_id=call_id,
-                )
-            )
             try:
+                if (standing := self._standing(request)) is not None:
+                    return standing
+                if self._session_dir is not None:
+                    ipc.clear_answer(self._session_dir, request.id)
+                self._journal(
+                    journal.ApprovalPrompt(
+                        id=request.id,
+                        prompt=prompt,
+                        answers=answers,
+                        scope=scope,
+                        call_id=call_id,
+                    )
+                )
                 answer = self._approver(request)
             finally:
                 self.waited_s += time.monotonic() - started
@@ -340,6 +335,30 @@ class OperatorPrompts:
                     call_id=call_id,
                 )
             )
+        return row
+
+    def _standing(self, request: ApprovalRequest) -> journal.ApprovalAnswer | None:
+        """Journal and return the answer the session's markers give the request's scope.
+
+        Args:
+            request: The approval.
+
+        Returns:
+            The answer row, approved for `session` and denied for a standing deny; None when
+            the session holds no standing answer for the scope.
+        """
+        if not request.scope or self._session_dir is None:
+            return None
+        standing = ipc.standing_answer(self._session_dir, request.scope)
+        if not standing:
+            return None
+        row = journal.ApprovalAnswer(
+            id=request.id,
+            approved=standing == "session",
+            source="session",
+            call_id=request.call_id,
+        )
+        self._journal(row)
         return row
 
     def ask(

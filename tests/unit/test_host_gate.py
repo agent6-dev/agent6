@@ -150,7 +150,7 @@ def test_allow_reads_this_url_once(tmp_path: pathlib.Path, fetched: list[str]) -
 def test_the_ask_lists_its_answers_and_names_the_hosts_scope(
     tmp_path: pathlib.Path, fetched: list[str]
 ) -> None:
-    """The journal row says what a front-end offers; a literal IPv6 host has no scope."""
+    """The journal row says what a front-end offers; a literal IPv6 host has the scope `host`."""
     operator = _Operator("no", "no")
     d, rows = _run(tmp_path, operator)
     for url in ("https://Docs.Example./a", "https://[2606:4700::1111]/a"):
@@ -159,7 +159,7 @@ def test_the_ask_lists_its_answers_and_names_the_hosts_scope(
     prompts = [row for row in rows if isinstance(row, journal.ApprovalPrompt)]
     assert [(p.scope, p.answers) for p in prompts] == [
         ("host.docs.example", ("yes", "session", "no", "session-deny", "deny-unlisted")),
-        (None, ("yes", "no")),
+        ("host", ("yes", "no")),
     ]
 
 
@@ -326,3 +326,60 @@ def test_a_childs_deny_unlisted_answers_the_next_childs_host_ask(tmp_path: pathl
         "[child first] Allow fetch: docs.example /a",
         "[child third] Allow run_command: ls",
     ]
+
+
+def test_an_allowed_host_is_refused_after_deny_unlisted(
+    tmp_path: pathlib.Path, fetched: list[str]
+) -> None:
+    """Every host off the list is refused after "deny unlisted", one allowed earlier included."""
+    operator = _Operator("session", "deny-unlisted")
+    d, _rows = _run(tmp_path, operator)
+    d.dispatch("fetch", {"url": "https://docs.example/a"})
+    with pytest.raises(tool_errors.ToolDeniedError, match=re.escape(_UNLISTED_DENIED)):
+        d.dispatch("fetch", {"url": "https://other.example/a"})
+    with pytest.raises(tool_errors.ToolDeniedError, match=re.escape(_UNLISTED_DENIED)):
+        d.dispatch("fetch", {"url": "https://docs.example/b"})
+    assert len(operator.asked) == 2
+    assert (tmp_path / "run" / "approvals" / "session.allow.host.docs.example").is_file()
+    assert fetched == ["https://docs.example/a"]
+
+
+def test_nothing_writes_an_allow_for_the_scope_host(tmp_path: pathlib.Path) -> None:
+    """A literal host's ask offers one call's answers, and its scope takes no standing answer."""
+    for answer in ("session", "session-deny"):
+        verdict = ipc.record_answer(
+            tmp_path, answer, ipc.UNLISTED_HOSTS_SCOPE, ipc.ONE_CALL_ANSWERS
+        )
+        assert verdict == ipc.Verdict(approved=False, standing=False), answer
+        # Offered anyway, a standing answer for the scope covers the one call only.
+        assert not ipc.record_answer(
+            tmp_path, answer, ipc.UNLISTED_HOSTS_SCOPE, fetch.ANSWERS
+        ).standing
+    assert not (tmp_path / "approvals").exists()
+
+
+def test_a_childs_literal_host_ask_after_deny_unlisted_is_not_put_to_the_operator(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A child's fetch of an address after the run's "deny unlisted" was put to the operator."""
+    parent_dir = tmp_path / "parent"
+    parent_dir.mkdir()
+    ipc.record_answer(parent_dir, "deny-unlisted", "host.docs.example", fetch.ANSWERS)
+    operator = _Operator()
+    prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir)
+    child = tmp_path / "child"
+    child.mkdir()
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow fetch: 2606:4700::1111 /a",
+        "answers": list(ipc.ONE_CALL_ANSWERS),
+        "scope": ipc.UNLISTED_HOSTS_SCOPE,
+    }
+    events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
+    (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
+    (child / "worker.pid").write_text(str(os.getpid()))
+    relay.ChildWatch(prompts, parent_dir)(child, "child", "waiting")
+    assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
+    assert operator.asked == []

@@ -116,7 +116,8 @@ class ApprovalPrompt(Event):
     scope: str | None = pydantic.Field(
         default=None,
         description=(
-            "What a standing answer covers: command, mcp.<server> or host.<name>; null for none."
+            "What a standing answer covers: command, mcp.<server>, host.<name>, or host for a"
+            " literal address, which only deny-unlisted covers; null for none."
         ),
     )
     call_id: int | None = pydantic.Field(

@@ -67,6 +67,26 @@ def test_ask_policy_is_asked_before_the_spawn_and_the_flags_ride_along(
     assert any("agent6 attach runny-one-AAAAAA" in s for s in said)
 
 
+def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.Path) -> None:
+    """Both command markers read as the deny; the allow marker alone skipped the question."""
+    calls: list[tuple[str, Any]] = []
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
+    layout.ensure()
+    approvals = ipc.approvals_path(layout.session_dir)
+    approvals.mkdir(parents=True, exist_ok=True)
+    for name in ("session.allow.command", "session.deny.command"):
+        (approvals / name).write_text("1")
+    execution_finish.detach_to_background(
+        frontend=_frontend(calls),
+        cfg=config_model.Config(),
+        layout=layout,
+        cwd=tmp_path,
+        flags=[],
+        reporter=reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
+    )
+    assert [c[0] for c in calls] == ["ask", "spawn"]
+
+
 def test_a_failed_spawn_is_reported_and_never_called_a_continuation(tmp_path: pathlib.Path) -> None:
     """The reattach line prints after the spawn, so a failed spawn never claims a background run."""
     calls: list[tuple[str, Any]] = []
