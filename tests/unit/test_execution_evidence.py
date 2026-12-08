@@ -529,6 +529,22 @@ def test_receipt_keeps_unconfirmed_outcomes_and_their_reasons(saved: layout.Sess
     assert "Could not confirm whether the environment stopped: lost contact" in text
 
 
+def test_a_run_that_recorded_no_end_says_so(recorded: layout.SessionLayout) -> None:
+    """A run killed before its close read like one whose commands had stopped."""
+    rows = recorded.logs_path.read_text(encoding="utf-8").splitlines()
+    end = ("execution.jobs", "execution.environment")
+    recorded.logs_path.write_text(
+        "".join(f"{row}\n" for row in rows if json.loads(row)["type"] not in end), encoding="utf-8"
+    )
+    view = receipt.read_receipt(recorded.session_dir, pathlib.Path.cwd())
+    assert view.targets and not view.jobs and not view.environments
+    text = receipt.environment_summary(view)
+    assert "No record that the run's commands stopped" in text
+    assert "No record of whether the environment stopped" in text
+    assert "the run is live" in receipt.environment_summary(view, live=True)
+    assert "No record" not in receipt.environment_summary(view, live=True)
+
+
 def test_the_receipt_keeps_the_lease_and_how_long_the_start_took(
     saved: layout.SessionLayout,
 ) -> None:

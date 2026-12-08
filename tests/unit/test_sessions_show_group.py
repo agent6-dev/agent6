@@ -392,6 +392,7 @@ def test_show_says_a_live_run_has_not_settled_instead_of_unknown(
     ended = capsys.readouterr().out
     assert "Environment: not recorded" in ended
     assert "Run job settlement" not in ended and "Environment lifecycle" not in ended
+    assert "No record" not in ended  # with no environment recorded, one line says so
 
 
 def test_show_names_the_session_that_seeded_a_run(

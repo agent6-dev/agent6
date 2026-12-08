@@ -399,6 +399,8 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
             lines.append(f"Execution: {terminal.escape_unprintable(stamp.execution_id)}")
     if not view.targets:
         lines.append("Environment: not recorded")
+    # With no environment recorded, that line already covers a missing end.
+    names_missing_end = live or bool(view.targets)
     for held in view.acquisitions:
         line = f"Container acquired as {held.role} ({terminal.escape_unprintable(held.reason)})"
         if held.execution_id:
@@ -418,8 +420,12 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
             else "Could not confirm all run commands stopped"
         )
         lines.append(_observation_line(label, jobs.target_id, jobs.reason))
-    if live and not view.jobs:
-        lines.append("Run jobs not settled: the run is live")
+    if names_missing_end and not view.jobs:
+        lines.append(
+            "Run jobs not settled: the run is live"
+            if live
+            else "No record that the run's commands stopped"
+        )
     for env in view.environments:
         label = {
             "left_running": "Environment left running",
@@ -428,8 +434,12 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
             "not_applicable": "Environment lifecycle not managed",
         }[env.outcome]
         lines.append(_observation_line(label, env.target_id, env.reason))
-    if live and not view.environments:
-        lines.append("Environment lifecycle not recorded: the run is live")
+    if names_missing_end and not view.environments:
+        lines.append(
+            "Environment lifecycle not recorded: the run is live"
+            if live
+            else "No record of whether the environment stopped"
+        )
     return "\n".join(lines)
 
 
