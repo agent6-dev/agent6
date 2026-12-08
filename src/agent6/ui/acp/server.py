@@ -189,8 +189,7 @@ class ACPServer:
             )
             return None
         req_id = message.get("id")
-        if "method" not in message and self._ours(req_id) and self._deliver(req_id, message):
-            # A reply to our request, including one whose wait already ended.
+        if "method" not in message and "id" in message and self._deliver(req_id, message):
             return None
         if message.get("jsonrpc") != "2.0":
             self.reply(
@@ -253,15 +252,17 @@ class ACPServer:
         """Hand a client response to the slot waiting for it.
 
         Args:
-            req_id: The id the frame answers, one `request` minted.
+            req_id: The id the frame answers.
             message: The client's frame.
 
         Returns:
-            Whether the frame is a response; a late one is consumed without an answer.
+            Whether the frame is a response; late and unsolicited responses get no reply.
             A frame with neither result nor error leaves the approval pending.
         """
         if "result" not in message and "error" not in message:
             return False
+        if not self._ours(req_id):
+            return True
         with self._pending_lock:
             slot = self._pending.pop(req_id, None)
         if slot is None:

@@ -260,6 +260,20 @@ def test_a_connection_serving_v1_requests_cannot_switch_to_v2(
     assert missing["error"]["code"] == -32602, "the connection still speaks v1"
 
 
+def test_a_stray_response_gets_no_reply(
+    scripted: tuple[_Provider, Callable[[int], _Editor]],
+) -> None:
+    """Replying to a response invented a request and echoed its id as an error."""
+    _provider, connect = scripted
+    editor = connect(2)
+    editor.reply_to(editor.send("initialize", {"protocolVersion": 2}))
+    editor._write({"id": 50, "result": {}})
+    editor._write({"id": "stray", "error": {"code": -32600, "message": "invalid request"}})
+    listed = editor.send("session/list", {})
+    frames = editor.until(lambda frame: frame.get("id") == listed)
+    assert [frame["id"] for frame in frames] == [listed]
+
+
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:
