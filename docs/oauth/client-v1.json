@@ -1,0 +1,8 @@
+{
+  "client_id": "https://agent6.dev/oauth/client-v1.json",
+  "client_name": "agent6",
+  "redirect_uris": ["http://127.0.0.1:10106/auth/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
