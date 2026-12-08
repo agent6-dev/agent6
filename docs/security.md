@@ -1198,8 +1198,10 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it
     - a skill whose `SKILL.md` resolves under one of those paths is not loaded for a run at all: its name, description and text stay out of the prompt's skill index, the `always` injection and `/name`, and the run logs a warning naming it; `agent6 skills list` still shows it
 - Jailed commands reach a listed skill's folder as `use_skill` serves it: they read and execute its files and cannot write them
+    - `partial` `sandbox.isolation`: a command can still change the mode and timestamps of a skill's files you own, as of any file you own ([Does not hold](#threat-model))
     - a session that offers `use_skill` (a run, a reviewer, a machine's `run` state) grants the files when its jail starts, for every enabled skill: the jail takes no grant later
     - a folder is granted whole when nothing in it is withheld, else entry by entry around what is withheld: a name that starts with a dot or is not UTF-8, a path under `sandbox.hide_paths` or an agent6 private directory, a link, anything that is neither a file nor a folder
+    - a folder granted whole stays granted for the session: a file added to it from outside the session, a dot file included, is open to commands
     - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder stays out of reach
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
     - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included
