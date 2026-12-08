@@ -232,6 +232,17 @@ def test_a_refusal_names_each_runtimes_answer_and_the_setting(workspace: pathlib
     )
 
 
+def test_a_failed_query_keeps_the_match_it_already_found(workspace: pathlib.Path) -> None:
+    """Docker matched the first spelling and failed on the second: Podman's match was chosen."""
+    link = workspace.parent / "link"
+    link.symlink_to(workspace)
+    runtime(workspace).replies({"stdout": _ID}, _REFUSAL)
+    runtime(workspace, "podman").replies({"stdout": _OTHER_ID}, {"stdout": _OTHER_ID})
+    with pytest.raises(container.ContainerAmbiguousError) as error:
+        container.discover(link, container.ContainerOptions())
+    assert _ID in str(error.value) and _OTHER_ID in str(error.value)
+
+
 def test_automatic_discovery_passes_over_a_runtime_that_cannot_start(
     workspace: pathlib.Path,
 ) -> None:

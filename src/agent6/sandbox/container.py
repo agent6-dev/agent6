@@ -562,7 +562,10 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
     answers: list[tuple[tuple[str, ...], ContainerError | None]] = []
     for each in runtimes:
         try:
-            matches.extend(_matches((each,), roots))
+            # One spelling at a time: a later failure keeps the matches already found.
+            for root in roots:
+                found = _matches((each,), (root,))
+                matches.extend(match for match in found if match not in matches)
         except (ContainerRuntimeError, ContainerRuntimeUnavailableError) as exc:
             # With another runtime to ask, an automatic choice passes over this one.
             if len(runtimes) == 1:
