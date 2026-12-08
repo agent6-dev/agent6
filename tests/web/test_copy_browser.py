@@ -103,7 +103,7 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
     ("route", "ready", "added"),
     [
         ("session/review-run", ".card-findings .finding", ["review-run"]),
-        ("git/commit/{head}", ".gd-sha", ["Copy ref name", "{head}"]),
+        ("git/commit/{head}", ".gd-sha", ["Copy ref name", "{head}", "Copy path"]),
         ("files/{head}/new.txt", ".src .sl", []),
     ],
 )
@@ -244,3 +244,51 @@ def test_children_rows_fit_their_card_with_copy_buttons(
     expect(page.locator(".child-row .copy-button").first).to_be_visible()
     fit = page.evaluate(_WIDE_ROWS, [".card-children", ".child-row"])
     assert fit["copies"] >= 4 and not fit["wide"], fit
+
+
+def test_a_file_rows_paths_copy_and_the_row_still_opens_its_diff(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A renamed file's row copies both paths from its buttons, and so does the diff it opens."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/git/commit/{revs['head']}")
+    row = page.locator('.gfiles .gf[data-path="new.txt"]')
+    for name, path in (("Copy old path", "old.txt"), ("Copy path", "new.txt")):
+        row.get_by_role("button", name=name, exact=True).click()
+        assert clipboard(page) == path
+    expect(page.locator(".git-diff-head")).to_have_count(0)
+    row.locator(".gf-open").click()
+    head = page.locator(".git-diff-head")
+    head.locator('[title="Copy old path"]').click()
+    assert clipboard(page) == "old.txt"
+    head.locator('[title="Copy path"]').click()
+    assert clipboard(page) == "new.txt"
+
+
+def test_paths_copy_from_the_files_header_a_finding_and_a_tool_call(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The Files header, a finding's location and a tool call's path copy their whole value."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/files/{revs['head']}/new.txt")
+    page.locator(".files-head .copy-text").click()
+    assert clipboard(page) == "new.txt"
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    page.locator('.card-findings [data-finding="rename"] [title="Copy path and line"]').click()
+    assert clipboard(page) == "old.txt:2"
+    path = "src/" + "deep/" * 30 + "name.py"
+    rows = [{"type": "tool.call", "name": "read_file", "args_preview": {"path": path}}]
+    session_logs.write_run(tmp_path, "reads", rows)
+    page.goto(f"http://127.0.0.1:{port}/#/session/reads")
+    call = page.locator(".card-tools .call")
+    call.get_by_role("button", name="Copy path", exact=True).click()
+    assert clipboard(page) == path
+    assert not call.evaluate("e => e.open")
+    call.locator("summary").click()
+    expect(call.locator(".call-full")).to_be_visible()

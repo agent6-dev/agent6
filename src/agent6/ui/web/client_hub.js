@@ -155,7 +155,9 @@ function paintSession(r, depth, regroup) {
     const where = r.worktree && !cell.includes(r.worktree);
     const branch = r.branch && el('span', null, 'branch ' + r.branch);
     if (branch) copyButton(branch, 'branch name', r.branch);
-    if (where || branch) g.appendChild(subLine([where && el('span', null, 'worktree ' + r.worktree), branch]));
+    const worktree = where && el('span', null, 'worktree ' + r.worktree);
+    if (r.worktree) copyButton(worktree || id, 'worktree path', r.worktree);
+    if (worktree || branch) g.appendChild(subLine([worktree, branch]));
     const live = LIVE_WORDS.includes(r.status);
     const title = g.querySelector('a.title');
     if (r.branch && !live) {
@@ -258,8 +260,8 @@ function machineFilesCard() {
   const paint = mf => itemRow((row, text) => {
     // A file that does not parse declares no name, so its path names it.
     const named = mf.name !== '-';
-    text.append(el('div', 'title name', named ? mf.name : mf.file));
-    if (named) text.append(el('div', 'sub', mf.file));
+    if (named) text.appendChild(el('div', 'title name', mf.name));
+    text.appendChild(el('div', named ? 'sub' : 'title name')).appendChild(copyText('path', mf.path, mf.file));
     if (!mf.actions.length) return;
     const actions = el('div', 'item-actions');
     actions.append(...mf.actions.map(label => button(mf, label)));

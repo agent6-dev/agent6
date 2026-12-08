@@ -519,7 +519,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     head.appendChild(refreshFile);
     // A long path wraps after a slash, not inside a name.
     const pathText = el('span', 'gf-path'); head.appendChild(pathText);
-    breakable(pathText, f.path, '/');
+    breakable(pathText.appendChild(copyText('path', f.path, '')), f.path, '/');
     const facts = f.size === null ? [] : [f.kind === 'file' ? fmtBytes(f.size) : f.kind];
     const note = el('span', 'muted files-note', facts.join(' · '));
     head.appendChild(note);

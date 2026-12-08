@@ -199,6 +199,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 name=name,
                 args_preview=log_line.render_args(raw_args),
                 args_detail=log_line.render_args_detail(raw_args),
+                path=log_line.whole_path(raw_args),
                 ok=None,
                 task_id=state.cursor_task_id,
                 call_id=cid,

@@ -3287,6 +3287,7 @@ Source: `viewmodel.session.records.ToolCallView`.
 - `name` (`str`): The tool's name.
 - `args_preview` (`str`): The args rendered with each value truncated, for the inline table.
 - `args_detail` (`str`): The detail text of the journaled argument preview.
+- `path` (`str`): The call's `path` or `file` argument whole; "" when it has none or the journal holds it cut.
 - `result_summary` (`str`): The result's summary once it arrives.
 - `ok` (`bool | None`): The tool's verdict; None while in flight.
 - `task_id` (`str | None`): The task in focus when the call ran, for filtering.

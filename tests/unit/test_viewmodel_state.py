@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from agent6.sessions import process
+from agent6.tools import result_format
 from agent6.viewmodel import log_line, transcript
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as viewmodel_state
@@ -62,6 +63,20 @@ def test_tool_detail_keeps_each_value_in_the_recorded_preview() -> None:
     assert "old_string" in call.args_detail and "options" in call.args_detail
     assert "LAST ARGUMENT BYTE" not in call.args_preview
     assert len(log_line.render_args({"new_string": words})) < 100
+
+
+def test_a_tool_calls_path_is_whole_or_empty() -> None:
+    """A copy control copied a path the journal held cut: a cut path leaves the field empty."""
+    long = "d/" * 150 + "name.py"
+    cut = result_format.truncate_args({"path": long})["path"]
+    calls = [
+        {"type": "tool.call", "name": "read_file", "args_preview": {"path": "src/a.py"}},
+        {"type": "tool.call", "name": "use_skill", "args_preview": {"name": "s", "file": "b.md"}},
+        {"type": "tool.call", "name": "read_file", "args_preview": {"path": cut}},
+        {"type": "tool.call", "name": "fetch", "args_preview": {"url": "https://x.test"}},
+    ]
+    paths = [c.path for c in viewmodel_state.fold_session(calls).tool_calls]
+    assert paths == ["src/a.py", "b.md", "", ""]
 
 
 def test_expanded_tool_args_print_a_multi_line_string_as_its_lines() -> None:

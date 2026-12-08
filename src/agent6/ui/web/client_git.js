@@ -104,12 +104,12 @@ function statusBadge(status) {
 }
 function shortLabel(c) { return c.short + ' ' + c.subject; }
 // Arrow keys move the focus between a list's rows (↑ ↓, Home, End, Page Up and Down), and Tab
-// stops at one row. `stop(row)` makes `row` that one; the focused row becomes it too.
-function rovingRows(list, selector) {
-  // A row's copy buttons sit beside its control, and are Tab stops only with it.
+// stops at one row. `stop(row)` makes `row` that one; the focused row becomes it too. The copy
+// buttons in the `entry` that holds a row are Tab stops with it.
+function rovingRows(list, selector, entry) {
   const stop = (row) => {
     for (const r of list.querySelectorAll(selector)) r.tabIndex = r === row ? 0 : -1;
-    for (const b of list.querySelectorAll('.copy-button')) b.tabIndex = row && b.parentElement.contains(row) ? 0 : -1;
+    for (const b of list.querySelectorAll(entry + ' .copy-button')) b.tabIndex = row && b.closest(entry).contains(row) ? 0 : -1;
   };
   list.addEventListener('focusin', (e) => { if (e.target.matches(selector)) stop(e.target); });
   list.addEventListener('keydown', (e) => {
@@ -226,7 +226,7 @@ function fileList(files, truncated, open, actions) {
   if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: more files changed than are shown'));
   const body = el('div'); root.appendChild(body);
   let mode = recall(FILES_VIEW_KEY, 'list');
-  const stop = rovingRows(body, '.gf-open, .gtree-dir');
+  const stop = rovingRows(body, '.gf-open, .gtree-dir', '.gf');
   // A working-tree file reads U while untracked, and says when its changes are staged. The path
   // is the row's one control, and a click anywhere on the row opens the diff; a working-tree
   // row's buttons sit beside it. The control covers the letter, so its tooltip names the letter.
@@ -246,6 +246,10 @@ function fileList(files, truncated, open, actions) {
     button.onclick = () => open(files.indexOf(f));
     button.appendChild(path);
     row.appendChild(button);
+    // The row opens the diff, so its paths copy from buttons of their own, over the row's button.
+    const copies = row.appendChild(el('span', 'gf-copy'));
+    if (f.old_path) copyButton(copies, 'old path', f.old_path);
+    copyButton(copies, 'path', f.path);
     row.appendChild(fileCounts(f));
     if (actions) { const acts = actions(f); if (acts) row.appendChild(acts); }
     return row;
@@ -274,21 +278,23 @@ function fileList(files, truncated, open, actions) {
 }
 // The path, or in a tree the file's own name; a rename keeps its old path, shortened too
 // when it sat in the same folder. A long path wraps after a slash, not inside a name.
-function filePath(f, short) {
+// `copy` makes each path copy on a click.
+function filePath(f, short, copy = false) {
   const p = el('span', 'gf-path');
   const dir = (s) => s.slice(0, s.lastIndexOf('/') + 1), base = (s) => s.slice(s.lastIndexOf('/') + 1);
   // Each folder with its slash, and the name, is a box that breaks inside only when wider than the line.
-  const wrapping = (host, text) => {
+  const wrapping = (host, text, what, path) => {
     const parts = text.split('/');
-    parts.forEach((part, i) => host.appendChild(el('span', 'gf-seg', i < parts.length - 1 ? part + '/' : part)));
+    const into = copy ? host.appendChild(copyText(what, path, '')) : host;
+    parts.forEach((part, i) => into.appendChild(el('span', 'gf-seg', i < parts.length - 1 ? part + '/' : part)));
     return host;
   };
   if (f.old_path) {
-    const old = wrapping(el('span', 'muted'), short && dir(f.old_path) === dir(f.path) ? base(f.old_path) : f.old_path);
+    const old = wrapping(el('span', 'muted'), short && dir(f.old_path) === dir(f.path) ? base(f.old_path) : f.old_path, 'old path', f.old_path);
     old.appendChild(document.createTextNode(' → '));
     p.appendChild(old);
   }
-  wrapping(p, short ? base(f.path) : f.path);
+  wrapping(p, short ? base(f.path) : f.path, 'path', f.path);
   return p;
 }
 function fileCounts(f) {
@@ -499,7 +505,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   let reveal = null;
   // The graph scrolls in its own box, or with the page on a phone.
   const graphScroller = () => phoneLayout.matches ? document.scrollingElement : graph;
-  const settle = rovingRows(graph, '.gc-row');
+  const settle = rovingRows(graph, '.gc-row', '.gc-entry');
   // The selected row reads current, and Tab enters the graph there.
   const markRow = (sha) => {
     let hit = null;

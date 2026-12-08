@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from typing import Any
 
@@ -41,6 +42,35 @@ def _render_arg_value(key: str, value: Any) -> str:
     if key == "edits" and isinstance(value, list) and value:
         return ", ".join(_edit_kind(e) if isinstance(e, dict) else str(e) for e in value)
     return value if isinstance(value, str) else repr(value)
+
+
+# `result_format.truncate_args` ends a string it cut with `… (N chars)`, a list with `… (N items)`.
+_CLIP_MARK = re.compile(r"… \(\d+ (?:chars|items)\)\Z")
+
+
+def _clipped(value: Any) -> bool:
+    """Return whether the journal holds an argument value cut."""
+    if isinstance(value, str):
+        return bool(_CLIP_MARK.search(value))
+    if isinstance(value, list):
+        return any(_clipped(v) for v in value)
+    return False
+
+
+def whole_path(args: dict[str, Any]) -> str:
+    """Return a tool call's `path` or `file` argument as the model sent it.
+
+    Args:
+        args: The journaled argument preview.
+
+    Returns:
+        The path, or "" when the call has none or the journal holds it cut (past 200 characters).
+    """
+    for key in format.PATH_KEYS:
+        value = args.get(key)
+        if isinstance(value, str) and value:
+            return "" if _clipped(value) else value
+    return ""
 
 
 def _as_list(value: Any) -> list[Any]:

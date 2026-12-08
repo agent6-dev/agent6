@@ -1286,7 +1286,7 @@ def test_a_narrow_diff_head_keeps_its_controls_on_one_line(
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"http://127.0.0.1:{git_port}/#/git/commit/feature?path=b.txt")
     expect(page.locator(".git-diff .diff-blame")).to_be_enabled()
-    controls = page.locator(".git-diff-head").locator("button, a")
+    controls = page.locator(".git-diff-head").locator("button:not(.copy-text), a")
     tops = controls.evaluate_all("es => es.map(e => Math.round(e.getBoundingClientRect().top))")
     assert len(tops) == 10 and len(set(tops[1:])) == 1, tops  # past the back button
     assert errors == [], errors

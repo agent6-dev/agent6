@@ -37,7 +37,7 @@ def test_machine_files_have_names_paths_and_aligned_run_buttons(
     assert (
         len(
             set(
-                rows.locator("button").evaluate_all(
+                rows.locator(".item-actions button").evaluate_all(
                     "bs => bs.map(b => b.getBoundingClientRect().right)"
                 )
             )
@@ -48,7 +48,7 @@ def test_machine_files_have_names_paths_and_aligned_run_buttons(
         "names => names.every(n => n.scrollWidth <= n.clientWidth)"
     )
     captures.save(page, "machine-files-list")
-    rows.first.get_by_role("button").click()
+    rows.first.locator(".item-actions button").click()
     expect(page.get_by_role("alertdialog")).to_contain_text(
         "The run can spend against your provider."
     )

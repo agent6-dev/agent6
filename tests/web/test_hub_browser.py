@@ -1274,7 +1274,7 @@ def test_a_long_machine_file_name_wraps_inside_its_row(
     page.goto(f"http://127.0.0.1:{port}/#/machines")
     measure = """b => {
       const box = b.getBoundingClientRect(), range = document.createRange();
-      range.selectNodeContents(b);
+      range.selectNodeContents(b.querySelector('.copy-text') || b);
       const lines = [...range.getClientRects()].filter(r => r.width);
       return { lines: new Set(lines.map(r => Math.round(r.top))).size,
         lefts: new Set(lines.map(r => Math.round(r.left))).size,
@@ -1292,7 +1292,7 @@ def test_a_long_machine_file_name_wraps_inside_its_row(
         assert title["above"] == pytest.approx(one["above"], abs=0.5), title
         assert title["below"] == pytest.approx(one["below"], abs=0.5), title
     assert page.locator(".machine-files .sub").count() == 0
-    assert page.locator(".machine-files button").count() == 0
+    assert page.locator(".machine-files .item-actions button").count() == 0
     assert not errors
 
 

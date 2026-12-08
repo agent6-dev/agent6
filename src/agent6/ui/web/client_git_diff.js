@@ -57,7 +57,7 @@ function gitDiffViewer(body) {
     };
     head.appendChild(back);
     head.appendChild(statusBadge(f.status));
-    head.appendChild(filePath(f));
+    head.appendChild(filePath(f, false, true));
     head.appendChild(fileCounts(f));
     // The controls keep to one line beside or under the path, scrolled sideways where it is narrow.
     const tools = el('div', 'git-diff-tools'); head.appendChild(tools);

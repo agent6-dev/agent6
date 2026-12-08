@@ -26,7 +26,7 @@
 .git-commit button { flex: none; margin-left: auto; }
 /* A working-tree row is a grid: each verb has its own slot, so the counts and the buttons line up
    down the list. A narrow side panel moves the buttons to a line under the path. */
-.gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 0.25rem; }
+.gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; row-gap: 0.25rem; }
 .gf-acts { display: grid; grid-template-columns: repeat(3, minmax(5.4em, max-content)); gap: 0.25rem; }
 .gf-acts > [data-act=stage] { grid-column: 1; }
 .gf-acts > [data-act=unstage] { grid-column: 2; }
@@ -43,7 +43,8 @@
 .gf-open::after { content: ""; position: absolute; inset: 0; }
 .gf-open:focus-visible { outline: none; }
 .gf-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-.gf-acts > button { position: relative; }
+.gf-acts > button, .gf-copy { position: relative; }
+.gf-copy { display: flex; flex: none; }
 .git-counts { font-size: var(--fs-s); }
 /* --row-bg is the colour a row shows, which a hollow dot is filled with. */
 .gc-row { --row-bg: var(--bg); display: flex; align-items: center; gap: 0.625rem; height: 1.875rem; padding-right: 0.75rem; cursor: pointer; background: var(--row-bg); }
@@ -209,7 +210,7 @@
 @container git-side (width <= 32.4375rem) {
   .gcmp-pick { display: grid; grid-template-columns: 1fr auto; }
   .gcmp-pick .gpick:last-child { grid-column: 1 / -1; }
-  .gf:has(> .gf-acts) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .gf:has(> .gf-acts) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .gf-acts { grid-column: 2 / -1; justify-self: end; }
 }
 @container git-side (width <= 19.9375rem) {
