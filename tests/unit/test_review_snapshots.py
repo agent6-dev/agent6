@@ -119,7 +119,7 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     first = gate.critique(state, trigger="periodic", turn=1)
     assert first is not None and provider.call.call_count == 1
     (panel,) = [row for row in rows if row["type"] == "review.panel"]
-    assert panel["roster"] == [dict(reviewer_index=0, model_route="m", focus="s", temperature=0.0)]
+    assert panel["roster"] == (dict(reviewer_index=0, model_route="m", focus="s", temperature=0.0),)
     again = gate.critique(state, trigger="periodic", turn=2)
     assert again is not None and provider.call.call_count == 1
     (reused,) = [row for row in rows if row["type"] == "review.reused"]

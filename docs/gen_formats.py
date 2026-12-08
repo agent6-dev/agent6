@@ -605,10 +605,17 @@ def _record_fields(record: type[Any], prefix: str) -> list[Field]:
     if dataclasses.is_dataclass(record):
         return [dataclasses.replace(f, name=prefix + f.name) for f in model_fields(record)]
     rows: list[Field] = []
+    docs = descriptions(inspect.getdoc(record) or "")
     for name, info in record.model_fields.items():
         optional = "" if info.is_required() else ", optional"
         nested, kind = _nested_record(info.annotation)
-        rows.append(Field(prefix + name, kind + optional, info.description or ""))
+        rows.append(
+            Field(
+                prefix + name,
+                kind + optional,
+                info.description or _meaning(docs, name, record.__qualname__),
+            )
+        )
         if nested is not None:
             rows.extend(_record_fields(nested, f"{prefix}{name}{'[].' if kind == 'list' else '.'}"))
     return rows

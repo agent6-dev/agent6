@@ -75,7 +75,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `exit_code` (`int`): Command exit code; null if no exit was observed.
 - `fallback_reason` (`str`): Why the helper wrote the summary instead.
 - `finding_id` (`str`): Finding identifier.
-- `findings` (`list`): Grounded findings or panel observations.
 - `focus` (`str`): The requested summary or review focus.
 - `group` (`str`): Parallel dispatch group identifier.
 - `id` (`str`): Approval prompt identifier.
@@ -978,18 +977,45 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
 
 A review panel completed and recorded its evidence and blocking decision.
 
-Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`, `findings`.
-
-- `repeat_merge` (`object, optional`): The kept IDs, folded IDs and reviewer counts, or why grouping was skipped.
-- `injected_finding_ids` (`list`): Finding identifiers supplied to the worker.
-- `block_on` (`str`): The configured panel blocking rule.
-- `roster` (`list, optional`): The reviewers that sat: index, model route, focus and temperature.
-- `raw_blocked` (`bool`): Whether the verdicts meet the blocking rule.
-- `blocked` (`bool`): Whether the armed gate blocks the finish.
-- `disarmed` (`bool`): Whether the review gate's rejection cap disarmed it.
-- `n_block` (`int`): Number of distinct blocking provider/model routes.
-- `n_abstain` (`int`): Number of abstaining reviewers.
-- `completion` (`str`): Whether the panel completed or was inconclusive.
+- `panel_id` (`str`): The durable panel identifier.
+- `execution_id` (`str`): The execution that requested the panel.
+- `turn` (`int`): The turn that triggered the panel.
+- `trigger` (`str`): The review trigger.
+- `target` (`object`): The immutable reviewed comparison.
+- `target.base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
+- `target.base_tree` (`str`): The immutable base tree identifier.
+- `target.head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
+- `target.head_tree` (`str`): The immutable head tree identifier.
+- `target.snapshot_commit` (`str`): The commit retaining the reviewed tree.
+- `target.paths` (`tuple[str, ...]`): The reviewed path scope, empty for all paths.
+- `target.source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
+- `target.hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
+- `target.snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
+- `roster` (`list, optional`): The reviewers that sat; empty on a record written before rosters were kept.
+- `roster[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
+- `roster[].model_route` (`str`): The resolved provider/model route.
+- `roster[].focus` (`str`): The reviewer's assigned review focus.
+- `roster[].temperature` (`float | None`): The configured sampling temperature, or null for the provider default.
+- `findings` (`list`): The panel's grounded finding observations.
+- `findings[].finding_id` (`str`): The finding identifier shared across observations.
+- `findings[].panel_id` (`str`): The panel that recorded this observation.
+- `findings[].finding` (`Finding`): The grounded finding text and location.
+- `findings[].reviewer_indexes` (`tuple[int, ...]`): The zero-based reviewers that reported the finding.
+- `findings[].line_origin` (`LineOrigin`): The line-attribution evidence for this observation.
+- `repeat_merge` (`object, optional`): This panel's report groups, absent when grouping is off.
+- `repeat_merge.groups` (`list, optional`): One group per kept finding, including singletons.
+- `repeat_merge.groups[].kept` (`str`): The finding ID the panel shows.
+- `repeat_merge.groups[].folded` (`list`): The other IDs in the group.
+- `repeat_merge.groups[].reviewers` (`int`): The number of distinct roster entries that reported the defect.
+- `repeat_merge.skipped` (`str, optional`): The reason the original findings stand, empty on success.
+- `injected_finding_ids` (`list`): Findings supplied to the worker as feedback.
+- `block_on` (`Literal['none', 'any', 'all', 'model_quorum']`): The configured worker-finish blocking rule.
+- `raw_blocked` (`bool`): Whether the panel met the blocking rule before disarming.
+- `blocked` (`bool`): Whether the panel blocks worker completion.
+- `disarmed` (`bool`): Whether the review gate's rejection cap disarmed the block.
+- `n_block` (`int`): The number of distinct blocking provider/model routes.
+- `n_abstain` (`int`): The number of abstaining reviewers.
+- `completion` (`Literal['complete', 'inconclusive']`): Whether the panel completed conclusively.
 
 ### review.rejection_cap_reached
 
@@ -1032,9 +1058,10 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`.
 
 A reviewer reported grounded findings or abstained with an error.
 
-Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reviewer_index`, `focus`, `findings`, `summary`, `error` (optional).
+Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reviewer_index`, `focus`, `summary`, `error` (optional).
 
 - `model_route` (`str`): The reviewer's configured model route.
+- `findings` (`list`): Grounded findings or panel observations.
 - `session_id` (`str, optional`): The reviewer's session, when assigned.
 
 ### session.resume
@@ -3804,7 +3831,7 @@ Source: `review_records.ReviewPanel`.
 - `block_on` (`Literal['none', 'any', 'all', 'model_quorum']`): The configured worker-finish blocking rule.
 - `raw_blocked` (`bool`): Whether the panel met the blocking rule before disarming.
 - `blocked` (`bool`): Whether the panel blocks worker completion.
-- `disarmed` (`bool`): Whether the harness disarmed the review block.
+- `disarmed` (`bool`): Whether the review gate's rejection cap disarmed the block.
 - `n_block` (`int`): The number of distinct blocking provider/model routes.
 - `n_abstain` (`int`): The number of abstaining reviewers.
 - `completion` (`Literal['complete', 'inconclusive']`): Whether the panel completed conclusively.

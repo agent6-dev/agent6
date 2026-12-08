@@ -14,7 +14,7 @@ from typing import Any, ClassVar, Literal
 
 import pydantic
 
-from agent6 import credit_usage, kinds, operator_input
+from agent6 import credit_usage, kinds, operator_input, review_records
 
 
 class Event(pydantic.BaseModel):
@@ -1420,38 +1420,10 @@ class ReviewFixSubmitted(Event):
     execution_id: str = pydantic.Field(description="Execution identifier.")
 
 
-class ReviewPanel(Event):
+class ReviewPanel(Event, review_records.ReviewPanel):
     """A review panel completed and recorded its evidence and blocking decision."""
 
     TYPE: ClassVar[str] = "review.panel"
-    panel_id: str = pydantic.Field(description="Review panel identifier.")
-    execution_id: str = pydantic.Field(description="Execution identifier.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
-    trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
-    target: dict[str, Any] = pydantic.Field(
-        description="The immutable review target, or provider request class.",
-    )
-    findings: Sequence[Any] = pydantic.Field(description="Grounded findings or panel observations.")
-    repeat_merge: dict[str, Any] | None = pydantic.Field(
-        default=None,
-        description="The kept IDs, folded IDs and reviewer counts, or why grouping was skipped.",
-    )
-    injected_finding_ids: Sequence[Any] = pydantic.Field(
-        description="Finding identifiers supplied to the worker.",
-    )
-    block_on: str = pydantic.Field(description="The configured panel blocking rule.")
-    roster: Sequence[Any] | None = pydantic.Field(
-        default=None,
-        description="The reviewers that sat: index, model route, focus and temperature.",
-    )
-    raw_blocked: bool = pydantic.Field(description="Whether the verdicts meet the blocking rule.")
-    blocked: bool = pydantic.Field(description="Whether the armed gate blocks the finish.")
-    disarmed: bool = pydantic.Field(
-        description="Whether the review gate's rejection cap disarmed it.",
-    )
-    n_block: int = pydantic.Field(description="Number of distinct blocking provider/model routes.")
-    n_abstain: int = pydantic.Field(description="Number of abstaining reviewers.")
-    completion: str = pydantic.Field(description="Whether the panel completed or was inconclusive.")
 
 
 class ReviewRejectionCapReached(Event):

@@ -957,8 +957,12 @@ def test_a_review_session_panel_sits_on_its_target_once(
     assert start.trigger == "review_target" and start.turn == 0
     assert start.target["head_tree"] == "ht" and start.target["base_tree"] == "bt"
     assert panel.trigger == "review_target" and panel.block_on == "none" and not panel.blocked
-    assert [o["finding"]["title"] for o in panel.findings] == ["x = 2 breaks the invariant"]
+    assert [o.finding.title for o in panel.findings] == ["x = 2 breaks the invariant"]
     assert len(state.review_panels) == 1
+    # The sink writes the set fields: every nested default lands in the row.
+    assert panel.model_dump(mode="json", exclude_unset=True) == state.review_panels[-1].model_dump(
+        mode="json", exclude={"repeat_merge"}
+    )
     # A resume of the session reads the recorded panel; the trees did not change.
     again = reviewer.review_target(state, target, _TARGET_DIFF)
     assert again is not None and "reused" in again.text

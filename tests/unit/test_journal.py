@@ -108,3 +108,19 @@ def test_session_lifecycle_names_keep_creation_resume_and_end_distinct() -> None
         assert name in journal.EVENT_TYPES, name
     assert "loop.resume.start" not in journal.EVENT_TYPES
     assert frozenset({"session.resume", "session.start"}) == journal.SESSION_START_EVENTS
+
+
+def test_a_saved_review_panel_row_round_trips_through_the_typed_record(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The panel event is the typed review record: a saved row writes back unchanged."""
+    golden = _ROOT / "tests" / "unit" / "data" / "golden_review_panel.jsonl"
+    saved = [json.loads(line) for line in golden.read_text(encoding="utf-8").splitlines()]
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    for row in saved:
+        sink.emit(journal.ReviewPanel.model_validate(event_log.payload(row)))
+    rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
+    assert [event_log.payload(row) for row in rows] == [event_log.payload(row) for row in saved]
+    malformed = {**event_log.payload(saved[0]), "findings": [{"finding_id": "f1"}]}
+    with pytest.raises(pydantic.ValidationError, match="findings"):
+        journal.ReviewPanel.model_validate(malformed)

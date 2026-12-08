@@ -751,6 +751,7 @@ class ReviewGate:
             n_abstain=result.n_abstain,
             completion="inconclusive" if inconclusive else "complete",
         )
+        # A full dump sets every nested field: the sink leaves unset fields out at any depth.
         self.emit(
             journal.ReviewPanel(
                 **record.model_dump(

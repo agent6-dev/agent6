@@ -313,45 +313,47 @@ class RepeatMerge(pydantic.BaseModel, frozen=True, extra="forbid"):
 class ReviewPanel(pydantic.BaseModel):
     """Validate a completed panel's durable evidence, including its worker feedback.
 
-    A journal row validates with its envelope stripped (`event_log.payload`).
-
-    Attributes:
-        panel_id: The durable panel identifier.
-        execution_id: The execution that requested the panel.
-        turn: The turn that triggered the panel.
-        trigger: The review trigger.
-        target: The immutable reviewed comparison.
-        roster: The reviewers that sat; empty on a record written before rosters were kept.
-        findings: The panel's grounded finding observations.
-        repeat_merge: This panel's report groups, absent when grouping is off.
-        injected_finding_ids: Findings supplied to the worker as feedback.
-        block_on: The configured worker-finish blocking rule.
-        raw_blocked: Whether the panel met the blocking rule before disarming.
-        blocked: Whether the panel blocks worker completion.
-        disarmed: Whether the harness disarmed the review block.
-        n_block: The number of distinct blocking provider/model routes.
-        n_abstain: The number of abstaining reviewers.
-        completion: Whether the panel completed conclusively.
+    The journal's `review.panel` event is this record; a row validates with its envelope
+    stripped (`event_log.payload`).
     """
 
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
 
-    panel_id: Identifier
-    execution_id: Identifier
-    turn: int
-    trigger: str
-    target: ReviewTarget
-    roster: tuple[ReviewerAssignment, ...] = ()
-    findings: tuple[FindingObservation, ...]
-    repeat_merge: RepeatMerge | None = None
-    injected_finding_ids: tuple[str, ...]
-    block_on: Literal["none", "any", "all", "model_quorum"]
-    raw_blocked: bool
-    blocked: bool
-    disarmed: bool
-    n_block: int = pydantic.Field(ge=0)
-    n_abstain: int = pydantic.Field(ge=0)
-    completion: Literal["complete", "inconclusive"]
+    panel_id: Identifier = pydantic.Field(description="The durable panel identifier.")
+    execution_id: Identifier = pydantic.Field(description="The execution that requested the panel.")
+    turn: int = pydantic.Field(description="The turn that triggered the panel.")
+    trigger: str = pydantic.Field(description="The review trigger.")
+    target: ReviewTarget = pydantic.Field(description="The immutable reviewed comparison.")
+    roster: tuple[ReviewerAssignment, ...] = pydantic.Field(
+        default=(),
+        description="The reviewers that sat; empty on a record written before rosters were kept.",
+    )
+    findings: tuple[FindingObservation, ...] = pydantic.Field(
+        description="The panel's grounded finding observations."
+    )
+    repeat_merge: RepeatMerge | None = pydantic.Field(
+        default=None, description="This panel's report groups, absent when grouping is off."
+    )
+    injected_finding_ids: tuple[str, ...] = pydantic.Field(
+        description="Findings supplied to the worker as feedback."
+    )
+    block_on: Literal["none", "any", "all", "model_quorum"] = pydantic.Field(
+        description="The configured worker-finish blocking rule."
+    )
+    raw_blocked: bool = pydantic.Field(
+        description="Whether the panel met the blocking rule before disarming."
+    )
+    blocked: bool = pydantic.Field(description="Whether the panel blocks worker completion.")
+    disarmed: bool = pydantic.Field(
+        description="Whether the review gate's rejection cap disarmed the block."
+    )
+    n_block: int = pydantic.Field(
+        ge=0, description="The number of distinct blocking provider/model routes."
+    )
+    n_abstain: int = pydantic.Field(ge=0, description="The number of abstaining reviewers.")
+    completion: Literal["complete", "inconclusive"] = pydantic.Field(
+        description="Whether the panel completed conclusively."
+    )
 
 
 def finding_key(finding: Finding) -> str:
