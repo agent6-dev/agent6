@@ -18,7 +18,7 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from agent6.harness import loop_conversation
-from agent6.harness.compaction import elision, strategy
+from agent6.harness.compaction import strategy
 from agent6.harness.prompt import repo_context
 from agent6.sessions import journal
 from agent6.tools import results, schema
@@ -215,40 +215,41 @@ def _due(
 
 
 def append(
-    item: loop_conversation.ToolResultItem, source: str, loads: Sequence[Load], *, cap: int
-) -> tuple[loop_conversation.ToolResultItem, tuple[bool, ...]]:
+    item: loop_conversation.ToolResultItem, loads: Sequence[Load], *, cap: int
+) -> tuple[loop_conversation.ToolResultItem, tuple[tuple[Load, bool], ...]]:
     """Append each file after the tool's answer, whole when it fits under the cap.
 
-    A file that does not fit is named with its size instead. Only those lines can push the
-    answer, and only when it already fills the cap: it is cut again by their size.
+    Reserve the smaller of each file and its notice before spending spare bytes on text.
 
     Args:
         item: The tool's bounded result.
-        source: The answer before the cap.
         loads: The files, outermost first.
         cap: The bound on the whole result, in bytes of UTF-8.
 
     Returns:
-        The result, and for each file whether its text rode whole.
+        The result and the files it names, each with whether it rode whole.
     """
-    answer = item.content
-    room = cap - len(answer.encode())
-    blocks: list[str] = []
-    whole: list[bool] = []
+    room = cap - len(item.content.encode())
+    reserved: list[tuple[Load, str, str, int]] = []
     for load in loads:
-        block = f"\n\n{load.heading}\n\n{load.text}"
-        fits = len(block.encode()) <= room
-        if not fits:
-            size = len(load.text.encode())
-            block = f"\n\n{load.heading}\n\nIts text ({size:,} bytes) did not fit in this result."
-        room -= len(block.encode())
-        blocks.append(block)
-        whole.append(fits)
-    tail = "".join(blocks)
-    if room < 0:
-        bound = cap - len(tail.encode())
-        answer = elision.cap_tool_result(source, tool_name=item.for_call.name, cap=bound)
-    return dataclasses.replace(item, content=answer + tail), tuple(whole)
+        size = len(load.text.encode())
+        prefix = f"\n\n{load.heading}\n\n"
+        notice = f"Its text ({size:,} bytes) did not fit in this result."
+        least = min(size, len(notice.encode()))
+        cost = len(prefix.encode()) + least
+        if cost <= room:
+            room -= cost
+            reserved.append((load, prefix, notice, size - least))
+
+    blocks = [item.content]
+    shown: list[tuple[Load, bool]] = []
+    for load, prefix, notice, extra in reserved:
+        whole = extra <= room
+        if whole:
+            room -= extra
+        blocks.extend((prefix, load.text if whole else notice))
+        shown.append((load, whole))
+    return dataclasses.replace(item, content="".join(blocks)), tuple(shown)
 
 
 def give(
@@ -257,7 +258,6 @@ def give(
     turn: loop_state.TurnState,
     item: loop_conversation.ToolResultItem,
     result: results.ToolResult | None,
-    source: str,
 ) -> loop_conversation.ToolResultItem:
     """Append the AGENTS.md files a path tool's touch gives to its result, and record them.
 
@@ -267,7 +267,6 @@ def give(
         turn: This turn's state.
         item: The tool's bounded result.
         result: The tool's typed result; None when the call failed, which touches nothing.
-        source: The answer before the cap.
 
     Returns:
         The result with the files appended; unchanged when the touch gives none.
@@ -278,8 +277,8 @@ def give(
     loads = _due(wf, state, turn, folders) if folders else ()
     if not loads:
         return item
-    item, whole = append(item, source, loads, cap=wf.compaction.tool_result_cap_bytes)
-    for load, carried in zip(loads, whole, strict=True):
+    item, shown = append(item, loads, cap=wf.compaction.tool_result_cap_bytes)
+    for load, carried in shown:
         if carried:
             state.agents_md.carriers[load.name] = item.tool_use_id
         size = len(load.text.encode())

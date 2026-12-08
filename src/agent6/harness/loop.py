@@ -1282,7 +1282,6 @@ class Harness:
                         self.compaction.tool_result_cap_bytes,
                     ),
                     result,
-                    served if served is not None else content,
                 )
             )
             loop_resume.mark_turn(self, turn)

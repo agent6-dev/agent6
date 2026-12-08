@@ -254,7 +254,6 @@ def _carried(repo: pathlib.Path, content: str, cleared: tuple[str, ...] = ()) ->
         turn,
         loop_conversation.ToolResultItem("t9", "{}", patch),
         edit,
-        "{}",
     )
     return [line for line in item.content.splitlines() if line.startswith("# AGENTS.md in")]
 
@@ -277,10 +276,10 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     loads = (agents_md.Load(_API, "A" * 1_000), agents_md.Load("packages/b/AGENTS.md", "B\n"))
 
     item, whole = agents_md.append(
-        loop_conversation.ToolResultItem("t1", small, call), small, loads, cap=600
+        loop_conversation.ToolResultItem("t1", small, call), loads, cap=600
     )
 
-    assert whole == (False, True)
+    assert whole == ((loads[0], False), (loads[1], True))
     assert item.content.startswith(small) and len(item.content.encode()) <= 600
     assert f"{_HEADING}\n\nIts text (1,000 bytes) did not fit in this result." in item.content
     assert item.content.endswith(
@@ -290,12 +289,23 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     big = json.dumps({"content": "y" * 2_000})
     capped = elision.cap_tool_result(big, tool_name="read_file", cap=600)
     item, whole = agents_md.append(
-        loop_conversation.ToolResultItem("t1", capped, call), big, loads[:1], cap=600
+        loop_conversation.ToolResultItem("t1", capped, call), loads[:1], cap=600
     )
 
-    assert whole == (False,) and len(item.content.encode()) <= 600
+    assert not whole and item.content == capped
     answer, _ = json.JSONDecoder().raw_decode(item.content)
     assert answer["_tool_result_truncated"] and answer["head"].startswith('{"content": "yyy')
+
+
+def test_rule_text_cannot_spend_the_room_for_a_later_notice() -> None:
+    """A near-cap outer rule displaced the answer when the inner rule needed a notice."""
+    call = loop_conversation.ToolUse("t1", "read_file", {"path": "packages/api/server.py"})
+    item = loop_conversation.ToolResultItem("t1", "{}", call)
+    loads = (agents_md.Load("packages/AGENTS.md", "é" * 29_960), agents_md.Load(_API, "x" * 900))
+    result, _ = agents_md.append(item, loads, cap=60_000)
+    assert result.content.startswith("{}\n\n")
+    assert len(result.content.encode()) <= 60_000
+    assert _PACKAGES in result.content and _HEADING in result.content
 
 
 def test_a_file_named_by_its_size_is_tried_again_at_the_next_touch(
@@ -315,7 +325,7 @@ def test_a_file_named_by_its_size_is_tried_again_at_the_next_touch(
     for tool_use_id, answer in (("t1", json.dumps({"content": "y" * 300})), ("t2", "{}")):
         call = loop_conversation.ToolUse(tool_use_id, "apply_patch", {"patch": "..."})
         item = loop_conversation.ToolResultItem(tool_use_id, answer, call)
-        turn.tool_results.append(agents_md.give(wf, state, turn, item, edit, answer))
+        turn.tool_results.append(agents_md.give(wf, state, turn, item, edit))
 
     first, second = (item.content for item in turn.tool_results)
     assert "Its text (400 bytes) did not fit in this result." in first
