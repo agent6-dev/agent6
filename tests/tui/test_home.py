@@ -1638,6 +1638,37 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+def test_the_hubs_columns_narrow_with_the_terminal(tmp_path: pathlib.Path) -> None:
+    """A refill kept each column as wide as its widest past cell, so a narrower hub scrolled."""
+    from textual import widgets
+
+    from agent6.ui.tui import home as tui_home
+
+    a6 = tmp_path / ".agent6"
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "user_task": "implement the parser " * 10},
+        {"type": "session.stop", "verification": "unverified", "reason": "max_turns"},
+    ]
+    _write_run(a6, "runs", "friendly-crane-1X3ER0", events)
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(a6, tmp_path)
+        async with app.run_test(size=(120, 24)) as pilot:
+            table = app.screen.query_one("#sessions", widgets.DataTable)
+            # The long task takes more room than the narrower terminal will hold.
+            await waits.wait_for(pilot, lambda: table.virtual_size.width > 108, "the wide task")
+            await pilot.resize_terminal(110, 24)
+            await waits.wait_for(
+                pilot,
+                lambda: (
+                    table.scrollable_content_region.width == 108 and table.virtual_size.width <= 108
+                ),
+                "the columns to fit 110 columns",
+            )
+
+    asyncio.run(scenario())
+
+
 def test_home_continuation_has_two_visible_lines(tmp_path: pathlib.Path) -> None:
     """The home table allocates a second row line for the latest resume steer."""
     from textual import widgets

@@ -61,7 +61,9 @@ _WIDE_COLS = 140
 
 
 def _sync_columns(table: widgets.DataTable[Any], width: int) -> tuple[str, ...]:
-    """Set the table's columns for the width, rebuilt only on a change, and empty it for a refill.
+    """Empty the table and give it fresh columns for the width, for a refill.
+
+    Fresh columns, since `clear()` keeps each column as wide as its widest past cell.
 
     Args:
         table: The hub table.
@@ -75,10 +77,8 @@ def _sync_columns(table: widgets.DataTable[Any], width: int) -> tuple[str, ...]:
         labels = ("updated", "status", "id", "task")
     if width >= _WIDE_COLS:
         labels = (*labels[:-1], "branch", "task")
-    if tuple(str(c.label) for c in table.columns.values()) != labels:
-        table.clear(columns=True)
-        table.add_columns(*labels)
-    table.clear()
+    table.clear(columns=True)
+    table.add_columns(*labels)
     return labels
 
 
