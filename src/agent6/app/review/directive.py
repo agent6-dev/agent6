@@ -32,8 +32,8 @@ class ReviewWorld:
         head_branch: The local branch the reviewed head is, or "" for a commit or a tag.
         rules: The base tree's AGENTS.md text.
         diff: The whole comparison diff, which the review panel grounds its findings on.
-        refs: The refs the range names and the objects the comparison read from them, which
-            a clone of the repository sets so the names resolve there.
+        refs: The branches and tags the range names and the objects the comparison read from
+            them, which a clone of the repository sets so the names resolve there.
     """
 
     target: review_records.ReviewTarget
@@ -126,7 +126,11 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         parts.append(
             "Untracked repositories not in the patch: " + ", ".join(compared.untracked_repositories)
         )
-    refs = tuple(dict.fromkeys((n.ref, n.oid) for n in named.values() if n))
+    # A clone's remote-tracking refs are the repository's branches: it sets branches and tags.
+    kept = ("refs/heads/", "refs/tags/")
+    refs = tuple(
+        dict.fromkeys((n.ref, n.oid) for n in named.values() if n and n.ref.startswith(kept))
+    )
     return ReviewWorld(
         resolved,
         "\n\n".join(parts),

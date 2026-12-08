@@ -166,7 +166,7 @@ def write_session_manifest(
         gate: A fork's pinned gate record from its source.
         isolation: The resolved isolation level.
         review_base_tree: The base tree of a `/review` session; "" otherwise.
-        review_refs: The refs a `/review` session's range names, and their objects.
+        review_refs: The branches and tags a `/review` session's range names, and their objects.
         parent_session_id: A fork's source run.
         forked_from_turn: The turn a fork was cut at.
         forked_from_sha: The workspace sha at that turn.

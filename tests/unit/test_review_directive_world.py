@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from agent6.app import fork_worktrees
 from agent6.app.review import directive as review_directive
 from agent6.vcs import review
 from agent6.vcs.git import read as git_read
@@ -201,3 +202,17 @@ def test_the_refs_a_clone_sets_are_the_ones_the_comparison_read(
     monkeypatch.setattr(review, "comparison", moving)
     world = review_directive.build(repo, "main...feature-x")
     assert dict(world.refs)["refs/heads/feature-x"] == world.target.head_commit
+
+
+def test_a_remote_tracking_name_is_not_set_in_the_clone(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A clone holds the branch `release` as `origin/release`, so `origin/release/v1` refused."""
+    git(repo, "branch", "release", "main")
+    git(repo, "update-ref", "refs/remotes/origin/release/v1", "main")
+    world = review_directive.build(repo, "origin/release/v1...feature-x")
+    assert all(ref.startswith(("refs/heads/", "refs/tags/")) for ref, _ in world.refs)
+    head = world.target.head_commit
+    assert head is not None
+    fork_worktrees.add_session_worktree(repo, tmp_path / "clone", head, "clone", refs=world.refs)
+    assert git(tmp_path / "clone", "rev-parse", "feature-x") == head
