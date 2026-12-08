@@ -8,9 +8,11 @@ communicate() never sees EOF.
 from __future__ import annotations
 
 import pathlib
-import shlex
+import select
 import stat
+import subprocess
 import time
+from typing import Any
 
 import pytest
 
@@ -28,9 +30,8 @@ def test_launcher_result_preserves_timeout_fact(timed_out: bool) -> None:
 
 
 def _write_fake_launcher(tmp_path: pathlib.Path) -> pathlib.Path:
-    marker = shlex.quote(str(tmp_path / "grandchild.pid"))
     script = tmp_path / "fake-jail.sh"
-    script.write_text(f"#!/bin/sh\nsleep 600 &\necho $! > {marker}\nwait\n")
+    script.write_text("#!/bin/sh\nsleep 600 &\necho $!\nwait\n")
     script.chmod(script.stat().st_mode | stat.S_IEXEC | stat.S_IRUSR)
     return script
 
@@ -55,6 +56,17 @@ def test_jail_timeout_returns_124_and_kills_group(
         timeout_s=0.25,
     )
 
+    collect = jail._launcher_result
+    pid: int | None = None
+
+    def after_fork(launcher: subprocess.Popen[bytes], *args: Any) -> kinds.CommandResult:
+        nonlocal pid
+        assert launcher.stdout is not None
+        assert select.select([launcher.stdout], [], [], 5)[0], "launcher did not fork"
+        pid = int(launcher.stdout.readline())
+        return collect(launcher, *args)
+
+    monkeypatch.setattr(jail, "_launcher_result", after_fork)
     start = time.monotonic()
     result = jail.run_in_jail(policy)
     elapsed = time.monotonic() - start
@@ -66,5 +78,4 @@ def test_jail_timeout_returns_124_and_kills_group(
     # Bounded: must not block for the full 600s sleep.
     assert elapsed < 30.0
 
-    pid = int((tmp_path / "grandchild.pid").read_text())
-    assert not process.pid_alive(pid), "grandchild still alive after group kill"
+    assert pid is not None and not process.pid_alive(pid), "grandchild still alive after group kill"
