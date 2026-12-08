@@ -19,6 +19,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records, credit_usage, paths, token_usage
+from agent6.app import stop as app_stop
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
 from agent6.config import model as config_model
@@ -35,7 +36,7 @@ from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.providers import provider_types
 from agent6.sessions import budget_events, child_dispatch, event_log, journal
 from agent6.tools import results as tools_results
-from agent6.viewmodel import wire
+from agent6.viewmodel import listing, wire
 from tests import child_env
 
 
@@ -704,6 +705,32 @@ def _texts(call: Any) -> list[str]:
             if isinstance(block, dict) and block.get("type") == "text":
                 out.append(block["text"])
     return out
+
+
+def test_a_child_the_resumed_parent_stops_names_its_parent(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery stopped a live child and recorded a bare `stopped`, naming no stopper."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    child = child_env.create_record(repo, "parent-p1-l1", parent="parent")
+
+    def stopped(session_dir: pathlib.Path, **_kwargs: object) -> app_stop.StopOutcome:
+        with (session_dir / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"type": "session.stop", "reason": "steer_abort"}) + "\n")
+        return app_stop.StopOutcome(session_dir.name, True, "stopped", "stopped")
+
+    monkeypatch.setattr(listing, "session_is_live", lambda session_dir: session_dir == child)
+    monkeypatch.setattr(app_stop, "stop_session", stopped)
+    (res,) = children.recover_children(
+        "parent-p1",
+        [child.name],
+        cfg=child_env.config(),
+        origin=repo,
+        record_state=paths.state_dir(repo),
+    )
+    assert (res.end.state, res.end.stopped_by) == ("stopped", "parent")
+    assert res.end.words == "stopped by its parent"
 
 
 def test_a_crash_before_launch_resumes_to_nothing_ran(tmp_path: pathlib.Path) -> None:

@@ -788,9 +788,11 @@ def recover_children(
             child, session_id, worktree_root / f"child-{child}", None, mode=mode
         )
         branch = git_read.run_branch_for(session_id)
+        stopped_by: child_records.StoppedBy = ""
         if listing.session_is_live(child_dir):
             outcome = stop.stop_session(child_dir, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
+            stopped_by = "parent" if outcome.ok else ""
         if (spec.worktree / ".git").exists():
             res = child_records.Launched(spec, child_dir, branch)
             try:
@@ -806,6 +808,7 @@ def recover_children(
                     origin=origin,
                     group=group,
                     reporter=reporter,
+                    stopped_by=stopped_by,
                 )
             )
             continue
@@ -818,7 +821,9 @@ def recover_children(
         tip = git_read.chain_tip(origin, ref) or ""
         ref = ref if tip else ""
         imported = child_records.Imported(child_dir, ref, tip)
-        results.append(recorded_result(spec, branch, child_dir, imported, origin=origin))
+        results.append(
+            recorded_result(spec, branch, child_dir, imported, origin=origin, stopped_by=stopped_by)
+        )
     return results
 
 
