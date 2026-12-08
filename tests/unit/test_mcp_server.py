@@ -1065,13 +1065,18 @@ def test_a_handler_failure_answers_internal_error_and_keeps_serving(
 
     It escaped `serve`, ending the process and breaking the pipe for every client. The answer
     names no path, type or text from the exception; stderr keeps the detail for the operator.
+    The failure is raised inside the dispatcher, whose wrap made it a tool error the client read
+    as `failed: /private/secret: permission denied`.
     """
     server = _server(tmp_path, run_commands="allow")
 
-    def broken(name: str, args: dict[str, Any]) -> results.ToolResult:
+    def broken(name: str, raw_input: dict[str, Any]) -> results.ToolResult:
         raise OSError("/private/secret: permission denied")
 
-    monkeypatch.setattr(server._dispatcher, "dispatch", broken)
+    monkeypatch.setattr(server._dispatcher, "_dispatch_inner", broken)
+    # A model inside a run reads the failure as before.
+    with pytest.raises(tool_errors.ToolError, match=r"^failed: /private/secret"):
+        server._dispatcher.dispatch("run_command", {"argv": ["true"]})
     resps = _roundtrip(
         server,
         [

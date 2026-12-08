@@ -465,6 +465,7 @@ class ToolDispatcher:
 
         Raises:
             ToolError: The call was refused, its arguments invalid, or the handler failed.
+            ToolInternalError: An exception other than a tool error escaped the handler.
             OperatorCommandUnexecutableError: An operator verify or metric command cannot run in
                 the jail; the loop aborts rather than surface it to the model.
         """
@@ -500,7 +501,7 @@ class ToolDispatcher:
             raise tool_errors.ToolError(message) from exc
         except Exception as exc:
             self._emit(journal.ToolResult(name=name, ok=False, summary=str(exc), **identity))
-            raise tool_errors.ToolError(f"failed: {exc}") from exc
+            raise tool_errors.ToolInternalError(f"failed: {exc}") from exc
         finally:
             self._gating.call_id = outer
         objects_dir = self._session_dir / "objects" if self._session_dir is not None else None

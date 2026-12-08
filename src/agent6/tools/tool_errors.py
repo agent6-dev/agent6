@@ -12,6 +12,13 @@ class ToolError(Exception):
     """The LLM tried something the tool layer refused."""
 
 
+class ToolInternalError(ToolError):
+    """A tool call failed inside agent6, not by the tool's own refusal.
+
+    A model reads it as any tool error; `agent6 mcp serve` answers it with -32603 and no detail.
+    """
+
+
 class ToolDeniedError(ToolError):
     """A tool call refused by policy before it ran.
 

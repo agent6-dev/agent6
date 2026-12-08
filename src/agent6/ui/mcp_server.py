@@ -486,6 +486,7 @@ class MCPServer:
 
         Raises:
             _RpcError: The tool is unknown or withdrawn, or the arguments are not an object.
+            ToolInternalError: The dispatcher failed inside agent6.
         """
         name = params.get("name")
         raw_args = params.get("arguments")
@@ -516,6 +517,8 @@ class MCPServer:
             return _tool_error(violation)
         try:
             payload = self._tools[name].handler(args)
+        except tool_errors.ToolInternalError:
+            raise  # `_answer` answers -32603 and writes the detail to stderr
         except (tool_errors.ToolError, tool_errors.OperatorCommandUnexecutableError) as exc:
             # An escaping error would end the serve process and break the pipe for every client.
             return _tool_error(str(exc))
