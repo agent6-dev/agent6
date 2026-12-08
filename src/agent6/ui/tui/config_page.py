@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from typing import ClassVar, override
 
 import textual
-from rich import markup, text
+from rich import cells, markup, text
 from textual import app, containers, events, geometry
 from textual import screen as textual_screen
 from textual import widgets as textual_widgets
@@ -85,12 +85,6 @@ CONFIG_ACTIONS: tuple[Action, ...] = (
     Action("help", "Help", "Show all actions and shortcuts"),
     Action("close", "Back", "Back to the hub"),
 )
-
-
-def _columns(settings: Iterable[config_view.ConfigSetting]) -> tuple[tuple[str, int], ...]:
-    """Return the (label, width) columns the pinned header and every section table share."""
-    setting = max((len(_leaf(s)) for s in settings), default=7)
-    return (("setting", setting), ("value", 28), ("source", 12))
 
 
 def _leaf(s: config_view.ConfigSetting) -> str:
@@ -322,6 +316,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 timeout=10.0,
             )
             return False
+        self._fit_columns()
         self._refresh()
         return True
 
@@ -330,20 +325,51 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         header = self.query_one("#col-header", textual_widgets.DataTable)
         header.show_cursor = False
         header.can_focus = False
-        columns = _columns(self._view.settings if self._view is not None else ())
-        for label, width in columns:
-            header.add_column(label, width=width)
-        for section in self._sections():
-            table = self.query_one(f"#tbl-{section}", textual_widgets.DataTable)
+        for table in self.query(_NavTable):
             table.cursor_type = "row"
             table.show_header = False
-            for label, width in columns:
-                table.add_column(label, width=width)
+        self._fit_columns()
         self._refresh()
         self.app.sub_title = f"config · {self.repo_root.name}"
         tables = list(self.query(_NavTable))
         if tables:
             tables[0].focus()
+
+    def _fit_columns(self) -> bool:
+        """Size the pinned header and section tables to the same viewport.
+
+        Returns:
+            Whether the tables need their rows back.
+        """
+        if self._view is None:
+            return False
+        header = self.query_one("#col-header", textual_widgets.DataTable)
+        settings = self.query_one("#settings", containers.VerticalScroll)
+        # Reserve the card border, the list's scrollbar and both sides of each cell.
+        room = (
+            self.app.size.width
+            - self.query_one("#config-card").styles.gutter.width
+            - settings.styles.scrollbar_size_vertical
+            - 6 * header.cell_padding
+        )
+        longest = max((cells.cell_len(_leaf(s)) for s in self._view.settings), default=7)
+        key = max(7, min(longest, room - 24))
+        widths = [key, max(5, min(28, room - key - 12)), 12]
+        if [c.width for c in header.ordered_columns] == widths:
+            return False
+        for table in self.query(textual_widgets.DataTable):
+            table.clear(columns=True)
+            for label, width in zip(("setting", "value", "source"), widths, strict=True):
+                table.add_column(label, width=width)
+        return True
+
+    def on_resize(self) -> None:
+        """Keep the cursor on its setting when the columns change width."""
+        cursors = [(t, t.cursor_row) for t in self.query(_NavTable)]
+        if self._fit_columns():
+            self._refresh()
+            for table, row in cursors:
+                table.move_cursor(row=row)
 
     def _matches(self, s: config_view.ConfigSetting, query: str) -> bool:
         """Return whether a setting passes the filter box and the modified-only toggle."""
@@ -382,9 +408,9 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 src = s.source_label + (" *" if s.modified else "")
                 # Text, never markup: a value or key may carry brackets.
                 table.add_row(
-                    text.Text(leaf),
-                    text.Text(config_view.display_value(s)),
-                    text.Text(src),
+                    text.Text(leaf, no_wrap=True, overflow="ellipsis"),
+                    text.Text(config_view.display_value(s), no_wrap=True, overflow="ellipsis"),
+                    text.Text(src, no_wrap=True, overflow="ellipsis"),
                     key=s.key,
                 )
             # Pinned to its row count so only #settings scrolls; height:auto clamps to the

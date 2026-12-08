@@ -2041,6 +2041,24 @@ def test_setting_description_lives_in_the_edit_modal_only(repo: pathlib.Path) ->
     asyncio.run(scenario())
 
 
+def test_the_config_header_and_last_row_fit_at_80_columns(repo: pathlib.Path) -> None:
+    """A table's scrollbar must not replace its only header or its last setting."""
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=(120, 40)) as pilot:
+            for width, height in ((80, 24), (120, 40)):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause()
+                lines = [line.text for line in app.screen._compositor.render_strips()]
+                header = next(line for line in lines if line.split()[:2] == ["│", "setting"])
+                row = next(line for line in lines if line.split()[:2] == ["│", "preset"])
+                assert row.index("preset") == header.index("setting")
+                assert row.index("default") == header.index("source")
+
+    asyncio.run(scenario())
+
+
 def test_the_setting_column_fits_the_longest_key(repo: pathlib.Path) -> None:
     """The setting column takes the width the source column does not need.
 
