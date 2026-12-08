@@ -806,10 +806,11 @@ An explicit request to merge a child completed.
 
 - `group` (`str`): The child's dispatch group.
 - `child` (`str`): The requested child's session id.
-- `status` (`str`): The requested merge's outcome.
+- `status` (`str`): The requested merge's outcome: `merged`, `conflict` or `failed`.
 - `ref` (`str`): The ref that holds the child's work.
 - `sha` (`str`): The merge commit, or empty when nothing merged.
-- `detail` (`str`): The conflict files or failure reason, if any.
+- `conflicts` (`list, optional`): The files in conflict; empty unless it conflicted.
+- `error` (`str, optional`): Why the merge failed or was refused; empty otherwise.
 
 ### parallel.compared
 
@@ -839,7 +840,7 @@ Parallel child dispatch or execution failed.
 
 Shared fields: `group`, `error` (optional).
 
-- `children` (`list, optional`): The `parallel.returned` rows of the children whose merge failed or conflicted; absent when the dispatch itself failed.
+- `children` (`list, optional`): The `parallel.returned` rows of the children that never started or left no result, or whose merge conflicted or failed; absent when the dispatch itself failed.
 
 ### parallel.returned
 
@@ -847,7 +848,7 @@ A dispatch ended, whether or not any child work merged.
 
 Shared fields: `group`.
 
-- `children` (`list`): Child outcomes in dispatch order. Empty when the launch yielded no results.
+- `children` (`list`): Each child in dispatch order: its `session_id`, its `end` (`state`, `stopped_by`, `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty when the launch yielded no results.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### pin.added
@@ -2614,12 +2615,11 @@ Source: `viewmodel.children.ChildView`.
 - `task` (`str`): Its task text; "" when unknown.
 - `model` (`str | None`): Its selector, None for the worker's own settings.
 - `route` (`str`): The `provider/model` its manifest records, or "" when unavailable.
-- `status` (`str`): The child's own session or launch status. Read `outcome` for a parent merge. `unreported` means the child's status is unknown, even when its merge failed.
-- `status_label` (`str`): One line with the child's status and reason, then any parent outcome.
-- `outcome` (`str`): The recorded dispatch outcome, including `stopped`, `ranked` and `retained`. An empty string means the parent has recorded no outcome.
-- `parent_merge_sha` (`str`): The merge commit on the parent's chain, "" when none.
-- `imported_ref` (`str`): The branch the merge read, "" when none.
-- `error` (`str`): A launch, verdict or merge diagnostic, or an empty string.
+- `status` (`str`): The child's own session or launch status; `never started` when its end says so. `unreported` means the child's status is unknown, even when its merge failed.
+- `status_label` (`str`): One line with the child's status and reason, then what stopped it and what its parent did with its work.
+- `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then.
+- `merge` (`ChildMerge | None`): What its parent did with its work; None until the merge step handled it.
+- `error` (`str`): A launch, verdict, end or merge diagnostic, or an empty string.
 - `spend_usd` (`float`): The cumulative child spend.
 - `usd_partial` (`bool`): Whether unpriced calls make the spend a lower bound.
 - `settled` (`bool`): Whether the parent charged its usage; False while it is unknown.
@@ -3027,14 +3027,15 @@ Source: `sessions.child_dispatch.ChildRecord`.
 - `task` (`str`): Its task text.
 - `model` (`str | None`): Its selector, None for the worker's own settings.
 - `limits` (`ChildLimits | None`): Its turn cap and deadline, None for the config's own.
-- `merge` (`MergeRecord | None`): The merge outcome, or None until recorded.
-- `report` (`str`): What it said at its end, its finish summary; "" until its end was reported or when it gave none.
+- `continuation` (`ContinuationRecord | None`): The latest continuation, or None for the initial execution.
+- `detached` (`bool`): Whether this child's follow-up leaves the dispatch's final task alone.
+- `end` (`ChildEnd | None`): How its latest execution ended, as the parent recorded it; None until it ended.
+- `report` (`str`): What it said at its end, its finish summary; "" until its end was recorded or when it gave none.
 - `reported` (`bool`): Whether its parent's conversation holds the notice of its end.
 - `usage` (`UsageRecord | None`): What it used, None until settled with known usage.
 - `settled` (`bool`): Whether its usage was charged; False while it is unknown.
+- `merge` (`ChildMerge | None`): What the parent did with its work; None until the merge step handled it.
 - `merge_request` (`MergeRequest | None`): The explicit request to merge retained work; None before one.
-- `continuation` (`ContinuationRecord | None`): The latest continuation, or None for the initial execution.
-- `detached` (`bool`): Whether this child's follow-up leaves the dispatch's final task alone.
 
 ### ModelsBrief
 
@@ -3506,6 +3507,30 @@ Source: `sessions.journal.ExecutionSettings`.
 - `execution_id` (`str`): The execution whose settings were observed.
 - `settings` (`tuple[SettingObservation, ...]`): The observed settings.
 
+### ChildEnd
+
+How one execution of a child ended, and what it left.
+
+Source: `child_records.ChildEnd`.
+
+- `state` (`Literal['never_started', 'finished', 'stopped', 'failed']`): `never_started` (its worker never reported a start; it used nothing), `finished` (it ended by itself and left a result), `stopped` (it was stopped and left a result up to the stop; agent6 never merges it by itself) or `failed` (it ended and the parent holds no result).
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): What on the parent's side stopped it: its parent, its deadline or the run's budget; "" when nothing there did. A `stopped` child with "" was stopped directly (`agent6 stop`, the Stop control, a signal).
+- `error` (`str`): Why it never started or left no result; "" otherwise.
+- `ref` (`str`): The ref in the parent's repository that holds its commits; "" when the import brought none.
+- `commits` (`int`): The commits on `ref` beyond the child's base; 0 when none or uncounted.
+- `context` (`ChildContext`): Its last measured conversation size and activity.
+
+### ChildMerge
+
+What the parent did with a child's work.
+
+Source: `child_records.ChildMerge`.
+
+- `status` (`Literal['merged', 'no_changes', 'conflict', 'failed', 'retained']`): `merged` (the work is in the parent's chain), `no_changes` (the parent holds nothing to merge), `conflict` (the merge stopped on conflicts; the end's ref keeps the work), `failed` (the merge could not run or was refused) or `retained` (agent6 merged nothing, by rule; the end's ref holds the work).
+- `sha` (`str`): The merge commit; "" unless merged.
+- `conflicts` (`tuple[str, ...]`): The files in conflict; empty unless the git could name them.
+- `error` (`str`): Why the merge failed or was refused; "" otherwise.
+
 ### FindingResolution
 
 Record the operator's conclusion without inferring verification success.
@@ -3543,20 +3568,16 @@ Source: `review_records.ReviewTarget`.
 - `hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
 - `snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
 
-### MergeRecord
+### ContinuationRecord
 
-How one child's work merged, with the chain tip on either side of the merge.
+The latest continuation's instruction and accounting baseline.
 
-Source: `sessions.child_dispatch.MergeRecord`.
+Source: `sessions.child_dispatch.ContinuationRecord`.
 
-- `branch` (`str`): The child's branch.
-- `status` (`Literal['merged', 'no_changes', 'conflict', 'failed', 'ranked', 'stopped', 'retained']`): The merge's outcome.
-- `sha` (`str`): The merge commit, "" when none.
-- `detail` (`str`): The failure's reason, a conflict's files, a ranked child's place, or what stopped a stopped child; "" when none.
-- `commits` (`int`): The commits beyond the base on the retained ref, or 0 without a count.
-- `context` (`ChildContext`): The child's last measured conversation size and activity.
-- `target_before` (`str`): The chain tip before the merge.
-- `target_after` (`str`): The chain tip after it; equal to `target_before` when nothing merged.
+- `sequence` (`int`): The continuation number, starting at 1.
+- `owner` (`str`): The parent execution that started the continuation.
+- `instruction` (`str`): The parent's next instruction.
+- `usage_before` (`UsageRecord`): The cumulative child usage charged before this continuation.
 
 ### UsageRecord
 
@@ -3577,19 +3598,8 @@ A child's requested merge and its delivery state.
 
 Source: `sessions.child_dispatch.MergeRequest`.
 
-- `result` (`MergeRecord | None`): The merge outcome; None while the request awaits a turn boundary.
+- `result` (`ChildMerge | None`): The merge outcome; None while the request awaits a turn boundary.
 - `delivered` (`bool`): Whether the parent's conversation holds the outcome.
-
-### ContinuationRecord
-
-The latest continuation's instruction and accounting baseline.
-
-Source: `sessions.child_dispatch.ContinuationRecord`.
-
-- `sequence` (`int`): The continuation number, starting at 1.
-- `owner` (`str`): The parent execution that started the continuation.
-- `instruction` (`str`): The parent's next instruction.
-- `usage_before` (`UsageRecord`): The cumulative child usage charged before this continuation.
 
 ### ModelBrief
 
@@ -3795,6 +3805,15 @@ Source: `sessions.journal.SettingObservation`.
 - `source` (`str`): The winning layer, preset, flag or runtime policy.
 - `file` (`str | None`): The defining config file, if any.
 
+### ChildContext
+
+The last measured conversation size and activity of a child.
+
+Source: `child_records.ChildContext`.
+
+- `tokens` (`int | None`): Full provider input at its last measured call; None when unknown.
+- `last_run_at` (`float | None`): Epoch of its last journal activity when it ended; None when unknown.
+
 ### ReviewerConfig
 
 One reviewer's focus and optional model settings.
@@ -3805,15 +3824,6 @@ Source: `config.harness_config.ReviewerConfig`.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
 - `temperature` (`float | None`): sampling temperature; route's value when unset; `temperature = 0.0` an explicit override
 - `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
-
-### ChildContext
-
-The last measured conversation size and activity of a child.
-
-Source: `child_records.ChildContext`.
-
-- `tokens` (`int | None`): Full provider input at its last measured call; None when unknown.
-- `last_run_at` (`float | None`): Epoch of its last journal activity when it ended; None when unknown.
 
 ### ReviewerAssignment
 

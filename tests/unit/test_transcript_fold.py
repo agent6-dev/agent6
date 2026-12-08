@@ -283,19 +283,26 @@ def test_parallel_returned_names_child_ids_branches_shas() -> None:
                 "type": "parallel.returned",
                 "group": "p1",
                 "children": [
-                    {"session_id": "co-p1-l1", "branch": "agent6/co-p1-l1", "status": "merged",
-                     "sha": "abcdef1234567890"},
-                    {"session_id": "co-p1-l2", "branch": "agent6/co-p1-l2", "status": "conflict",
-                     "sha": ""},
+                    {"session_id": "co-p1-l1",
+                     "end": {"state": "finished", "ref": "agent6/co-p1-l1", "commits": 1},
+                     "merge": {"status": "merged", "sha": "abcdef1234567890"}},
+                    {"session_id": "co-p1-l2",
+                     "end": {"state": "finished", "ref": "agent6/co-p1-l2", "commits": 2},
+                     "merge": {"status": "conflict", "conflicts": ["a.py"]}},
+                    {"session_id": "co-p1-l3",
+                     "end": {"state": "never_started", "error": "git clone failed"}},
                 ],
             }
         ]
     )  # fmt: skip
     (item,) = items
     assert item.kind == "marker"
-    assert "group p1 complete: 2 children" in item.body
-    assert "merged into parent chain  co-p1-l1  agent6/co-p1-l1  abcdef123456" in item.body
-    assert "conflict  co-p1-l2  agent6/co-p1-l2" in item.body
+    assert "group p1 complete: 3 children" in item.body
+    assert (
+        "merged into parent chain  co-p1-l1  agent6/co-p1-l1  1 commit  abcdef123456" in item.body
+    )
+    assert "conflict  co-p1-l2  agent6/co-p1-l2  2 commits  merge conflict in a.py" in item.body
+    assert "never started  co-p1-l3  git clone failed" in item.body
 
 
 def test_a_panel_dispatch_reads_as_review_reviewers_not_children() -> None:
@@ -314,12 +321,15 @@ def test_a_panel_dispatch_reads_as_review_reviewers_not_children() -> None:
                 "group": "run-rpanel",
                 "source": "panel",
                 "children": [
-                    {"session_id": "run-rpanel-l1", "branch": "", "status": "no_changes"},
+                    {
+                        "session_id": "run-rpanel-l1",
+                        "end": {"state": "finished"},
+                        "merge": {"status": "no_changes"},
+                    },
                     {
                         "session_id": "run-rpanel-l2",
-                        "branch": "",
-                        "status": "failed",
-                        "detail": "child deadline exceeded",
+                        "end": {"state": "failed", "error": "child deadline exceeded"},
+                        "merge": {"status": "no_changes"},
                     },
                 ],
             },
@@ -1201,16 +1211,19 @@ def test_parallel_returned_renders_a_failed_children_reason() -> None:
                 "children": [
                     {
                         "session_id": "run-p1-l1",
-                        "branch": "agent6/run-p1-l1",
-                        "status": "failed",
-                        "sha": "",
-                        "detail": "no result (stale); branch imported",
+                        "end": {
+                            "state": "failed",
+                            "error": "no result (stale)",
+                            "ref": "agent6/run-p1-l1",
+                            "commits": 1,
+                        },
+                        "merge": {"status": "retained"},
                     }
                 ],
             }
         ]
     )
-    assert "failed  run-p1-l1  agent6/run-p1-l1  no result (stale); branch imported" in item.body
+    assert "failed  run-p1-l1  agent6/run-p1-l1  1 commit  no result (stale)" in item.body
 
 
 def test_the_end_label_reads_the_gate_the_model_ran_and_a_stranded_finish() -> None:
@@ -1350,7 +1363,7 @@ def test_child_activity_names_the_child_and_the_merge_result() -> None:
             "child": "c",
             "status": "conflict",
             "ref": "agent6/c",
-            "detail": "merge conflict in a.py",
+            "conflicts": ["a.py"],
         },
     ]
     assert [i.body for i in transcript.fold_transcript(actions)] == [

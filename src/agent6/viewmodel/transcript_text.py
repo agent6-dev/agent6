@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import budget, evidence, terminal
+from agent6 import budget, child_records, evidence, terminal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
@@ -207,31 +207,36 @@ def parallel_returned_body(event: dict[str, Any]) -> str:
         if panel
         else f"{parallel_group_label(event)} complete: {format.child_count(len(children))}"
     )
-    rows: list[str] = []
-    for ln in children:
-        status = str(ln.get("status", "?"))
-        if panel and status == "no_changes":
-            status = "returned"  # a reviewer has no work to merge; its verdict follows in the panel
-        elif status == "merged":
-            status = "merged into parent chain"
-        elif status == "no_changes":
-            status = "no changes"
-        elif status == "unmerged":  # v12 model-owned dispatch
-            status = "retained"
-        parts = [str(ln.get("session_id", "?"))]
-        branch = str(ln.get("branch", "")).strip()
-        if branch:
-            parts.append(branch)
-        if status in ("stopped", "retained") and isinstance(count := ln.get("commits"), int):
+    return "\n".join([head, *(_returned_child(ln, panel=panel) for ln in children)])
+
+
+def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
+    """Return one child of a `parallel.returned` event: how it ended, then its merge."""
+    end, merge = row.get("end"), row.get("merge")
+    end = end if isinstance(end, dict) else {}
+    merge = merge if isinstance(merge, dict) else {}
+    state, status = str(end.get("state") or ""), str(merge.get("status") or "")
+    if panel and state in ("finished", "stopped"):
+        word = "returned"  # a reviewer has no work to merge; its verdict follows in the panel
+    elif status == "merged":
+        word = "merged into parent chain"
+    elif state in ("stopped", "failed", "never_started"):
+        word = state.replace("_", " ")
+    else:
+        word = status.replace("_", " ")
+    parts = [word, str(row.get("session_id", "?"))]
+    if ref := str(end.get("ref") or "").strip():
+        parts.append(ref)
+        if isinstance(count := end.get("commits"), int):
             parts.append(f"{count} {'commit' if count == 1 else 'commits'}")
-        sha = str(ln.get("sha", "")).strip()
-        if sha:
-            parts.append(sha[:12])
-        detail = str(ln.get("detail", "")).strip()
-        if detail and detail != status:
-            parts.append(detail)
-        rows.append(f"{status}  {'  '.join(parts)}")
-    return "\n".join([head, *rows])
+    parts.append(str(merge.get("sha") or "").strip()[:12])
+    stop = str(end.get("stopped_by") or "")
+    parts.append(child_records.STOP_WORDS.get(stop, stop) if stop else "")
+    conflicts = merge.get("conflicts")
+    if status == "conflict" and isinstance(conflicts, list) and conflicts:
+        parts.append(f"merge conflict in {', '.join(str(c) for c in conflicts)}")
+    parts.extend((str(end.get("error") or "").strip(), str(merge.get("error") or "").strip()))
+    return "  ".join(part for part in parts if part)
 
 
 def child_merge_body(event: dict[str, Any]) -> str:
@@ -242,7 +247,13 @@ def child_merge_body(event: dict[str, Any]) -> str:
         return f"child {child} merged into parent chain at {str(event.get('sha', ''))[:12]}"
     if status not in ("conflict", "failed", "no_changes"):
         return f"child {child}: unsupported merge outcome {status!r}"
-    why = event.get("detail") or status.replace("_", " ")
+    conflicts = event.get("conflicts")
+    named = isinstance(conflicts, list) and conflicts
+    why = (
+        str(event.get("error") or "")
+        or (f"merge conflict in {', '.join(str(c) for c in conflicts)}" if named else "")
+        or status.replace("_", " ")
+    )
     return f"child {child} not merged ({event.get('ref', '?')}): {why}"
 
 
@@ -410,7 +421,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     ),
     "parallel.child_activity": lambda e: (
         f"child {e.get('child', '?')} {e.get('activity', '?')}"
-        + (f": {e['detail']}" if e.get("detail") and e["detail"] != e.get("activity") else "")
+        + (f": {e['detail']}" if e.get("detail") else "")
     ),
     "parallel.child_merged": child_merge_body,
     "parallel.child_continued": lambda e: (

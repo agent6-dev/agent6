@@ -1194,8 +1194,9 @@ class ParallelFailed(Event):
     children: Sequence[Any] | None = pydantic.Field(
         default=None,
         description=(
-            "The `parallel.returned` rows of the children whose merge failed or conflicted;"
-            " absent when the dispatch itself failed."
+            "The `parallel.returned` rows of the children that never started or left no"
+            " result, or whose merge conflicted or failed; absent when the dispatch itself"
+            " failed."
         ),
     )
     error: str | None = pydantic.Field(default=None, description="The failure diagnostic.")
@@ -1227,10 +1228,17 @@ class ParallelChildMerged(Event):
     TYPE: ClassVar[str] = "parallel.child_merged"
     group: str = pydantic.Field(description="The child's dispatch group.")
     child: str = pydantic.Field(description="The requested child's session id.")
-    status: str = pydantic.Field(description="The requested merge's outcome.")
+    status: str = pydantic.Field(
+        description="The requested merge's outcome: `merged`, `conflict` or `failed`."
+    )
     ref: str = pydantic.Field(description="The ref that holds the child's work.")
     sha: str = pydantic.Field(description="The merge commit, or empty when nothing merged.")
-    detail: str = pydantic.Field(description="The conflict files or failure reason, if any.")
+    conflicts: tuple[str, ...] = pydantic.Field(
+        default=(), description="The files in conflict; empty unless it conflicted."
+    )
+    error: str = pydantic.Field(
+        default="", description="Why the merge failed or was refused; empty otherwise."
+    )
 
 
 class ParallelReturned(Event):
@@ -1239,7 +1247,12 @@ class ParallelReturned(Event):
     TYPE: ClassVar[str] = "parallel.returned"
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     children: Sequence[Any] = pydantic.Field(
-        description="Child outcomes in dispatch order. Empty when the launch yielded no results.",
+        description=(
+            "Each child in dispatch order: its `session_id`, its `end` (`state`, `stopped_by`,"
+            " `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`,"
+            " `conflicts`, `error`), each null when not recorded. Empty when the launch"
+            " yielded no results."
+        ),
     )
     source: str = pydantic.Field(
         default="operator",

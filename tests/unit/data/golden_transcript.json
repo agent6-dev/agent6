@@ -121,7 +121,7 @@
   },
   {
     "kind": "marker",
-    "body": "group p1 complete: 2 children\nmerged into parent chain  co-p1-l1  agent6/co-p1-l1  abcdef123456\nconflict  co-p1-l2  agent6/co-p1-l2",
+    "body": "group p1 complete: 2 children\nmerged into parent chain  co-p1-l1  agent6/co-p1-l1  1 commit  abcdef123456\nconflict  co-p1-l2  agent6/co-p1-l2  2 commits  merge conflict in a.py",
     "name": "",
     "arg": "",
     "ok": null,
