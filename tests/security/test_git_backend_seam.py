@@ -40,15 +40,7 @@ _GITOXIDE = _VCS / "gitoxide"
 # The routed functions with no twin yet, by module: each refuses under `git.backend = "gitoxide"`.
 _MISSING: dict[str, tuple[str, ...]] = {
     "agent6.vcs.commit_graph": ("commit_parents", "merged_commits"),
-    "agent6.vcs.git.fetch": (
-        "list_remotes",
-        "valid_ref_name",
-        "remote_names",
-        "move_tracking_refs",
-        "scratch_fetch",
-        "clone_shallow",
-        "refs",
-    ),
+    "agent6.vcs.git.fetch": ("scratch_fetch", "clone_shallow"),
     "agent6.vcs.git.grep": ("search",),
     "agent6.vcs.git.snapshots": ("snapshot_commit",),
     "agent6.vcs.review": (

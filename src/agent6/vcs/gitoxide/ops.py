@@ -35,12 +35,6 @@ _FETCHED = pydantic.TypeAdapter(list[helper.NamedId])
 type _Who = tuple[bytes, bytes]
 
 
-def _who(path: pathlib.Path, identity: git_read.CommitIdentity | None = None) -> _Who:
-    """Return the request identity of a write in the repository: `verify_git_identity`'s."""
-    name, email = gitoxide_read.verify_git_identity(path, identity or git_read.CommitIdentity())
-    return os.fsencode(name), os.fsencode(email)
-
-
 def _full_message(
     message: str, trailers: dict[str, str] | None, identity: git_read.CommitIdentity | None
 ) -> str:
@@ -156,7 +150,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
         path,
         "stash_push",
         _MAYBE_SHA,
-        identity=_who(path),
+        identity=gitoxide_read.request_identity(path),
         message=os.fsencode(message),
         exclude=[os.fsencode(rel) for rel in sorted(kept)],
     )
@@ -170,7 +164,9 @@ def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
     """
     if not helper.run(path, "stash_apply", _FLAG, sha=stash.sha):
         return False
-    helper.run(path, "stash_drop", _FLAG, identity=_who(path), sha=stash.sha)
+    helper.run(
+        path, "stash_drop", _FLAG, identity=gitoxide_read.request_identity(path), sha=stash.sha
+    )
     return True
 
 
@@ -212,7 +208,7 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
         path,
         "create_branch",
         _NOTHING,
-        identity=_who(path),
+        identity=gitoxide_read.request_identity(path),
         name=os.fsencode(name),
         start_point=None if start_point is None else os.fsencode(start_point),
     )
@@ -220,7 +216,7 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
 
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
     """Point a ref at a sha with no checkout."""
-    _update_ref(path, _who(path), ref, sha)
+    _update_ref(path, gitoxide_read.request_identity(path), ref, sha)
 
 
 def delete_ref(path: pathlib.Path, ref: str) -> None:
@@ -230,13 +226,26 @@ def delete_ref(path: pathlib.Path, ref: str) -> None:
 
 def checkout_detached(path: pathlib.Path, rev: str) -> None:
     """Check out the rev detached, in an agent6-owned clone, never the operator's checkout."""
-    helper.run(path, "checkout_detached", _NOTHING, identity=_who(path), rev=os.fsencode(rev))
+    helper.run(
+        path,
+        "checkout_detached",
+        _NOTHING,
+        identity=gitoxide_read.request_identity(path),
+        rev=os.fsencode(rev),
+    )
 
 
 def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
     """Add a linked worktree detached at the sha, a fork's own checkout."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    helper.run(path, "add_worktree", _NOTHING, identity=_who(path), dest=dest.absolute(), sha=sha)
+    helper.run(
+        path,
+        "add_worktree",
+        _NOTHING,
+        identity=gitoxide_read.request_identity(path),
+        dest=dest.absolute(),
+        sha=sha,
+    )
 
 
 def remove_worktree(path: pathlib.Path, dest: pathlib.Path) -> bool:
@@ -255,7 +264,7 @@ def add_branch(path: pathlib.Path, name: str, sha: str) -> None:
         path,
         "update_refs",
         _NOTHING,
-        identity=_who(path),
+        identity=gitoxide_read.request_identity(path),
         edits=[
             {"name": os.fsencode(f"refs/heads/{name}"), "new": os.fsencode(commit), "expected": ""}
         ],
@@ -278,7 +287,7 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
         None,
         "clone_repo",
         _NOTHING,
-        identity=_who(origin),
+        identity=gitoxide_read.request_identity(origin),
         origin=origin.absolute(),
         dest=dest.absolute(),
         default_branch=b"main",
@@ -307,7 +316,7 @@ def commit_paths(
         path,
         "commit_paths",
         _SHA,
-        identity=_who(path, identity),
+        identity=gitoxide_read.request_identity(path, identity),
         message=os.fsencode(_full_message(message, trailers, identity)),
         paths=[os.fsencode(p) for p in paths],
     )
@@ -332,13 +341,23 @@ def commit_index(
         The new commit's sha.
     """
     return helper.run(
-        path, "commit_index", _SHA, identity=_who(path, identity), message=os.fsencode(message)
+        path,
+        "commit_index",
+        _SHA,
+        identity=gitoxide_read.request_identity(path, identity),
+        message=os.fsencode(message),
     )
 
 
 def switch_branch(path: pathlib.Path, name: str) -> None:
     """Switch the checkout to an existing branch; refused when local changes would be lost."""
-    helper.run(path, "switch_branch", _NOTHING, identity=_who(path), name=os.fsencode(name))
+    helper.run(
+        path,
+        "switch_branch",
+        _NOTHING,
+        identity=gitoxide_read.request_identity(path),
+        name=os.fsencode(name),
+    )
 
 
 def chain_commit(
@@ -358,7 +377,7 @@ def chain_commit(
         The new commit's sha, or None when the tree equals the parent's.
     """
     parent = gitoxide_read.chain_tip(path, ref) or fallback_parent
-    who = _who(path, identity)
+    who = gitoxide_read.request_identity(path, identity)
     made = helper.run(
         path,
         "chain_commit",
@@ -392,7 +411,7 @@ def _chain_merge(
     theirs = _commit_of(path, merge_rev)
     if gitoxide_read.is_ancestor(path, theirs, ours):
         return git_ops.ChainMerge(merge_rev, ours, merged=False)
-    who = _who(path, identity)
+    who = gitoxide_read.request_identity(path, identity)
     merged = git_ops.MergedTree("", False)
     if gitoxide_read.is_ancestor(path, ours, theirs):
         sha = theirs
@@ -490,7 +509,7 @@ def chain_continue_from(
     Returns:
         The chain's new sha.
     """
-    who = _who(path, identity)
+    who = gitoxide_read.request_identity(path, identity)
     if gitoxide_read.is_ancestor(path, head, tip):
         sha = tip
     elif gitoxide_read.is_ancestor(path, tip, head):
@@ -557,7 +576,7 @@ def _fetch_local(
         path,
         "fetch_local",
         _FETCHED,
-        identity=_who(path),
+        identity=gitoxide_read.request_identity(path),
         source=source.absolute(),
         refspecs=[os.fsencode(s) for s in refspecs],
         update_head_ok=update_head_ok,
@@ -647,7 +666,7 @@ def plumb_merge(
         if made.conflicted or made.merged_sha == ours:
             return made
         sha = made.merged_sha
-    _update_ref(path, _who(path, identity), ref, sha, ours)
+    _update_ref(path, gitoxide_read.request_identity(path, identity), ref, sha, ours)
     return git_ops.MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
 
 
@@ -676,5 +695,7 @@ def merge_commit(
     if trailer and trailer not in text:
         text = f"{text}\n\n{trailer}"
     parents = [ours] if method == "squash" else [ours, theirs]
-    sha = _commit_tree(path, _who(path, identity), merged.tree, parents, text)
+    sha = _commit_tree(
+        path, gitoxide_read.request_identity(path, identity), merged.tree, parents, text
+    )
     return git_ops.MergeResult(sha, False, ())

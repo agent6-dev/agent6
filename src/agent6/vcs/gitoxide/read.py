@@ -132,6 +132,20 @@ def verify_git_identity(path: pathlib.Path, identity: git_read.CommitIdentity) -
     return name, email
 
 
+def request_identity(
+    path: pathlib.Path, identity: git_read.CommitIdentity | None = None
+) -> tuple[bytes, bytes]:
+    """Return the identity a request that writes a commit or a reflog carries.
+
+    The helper takes none from a config file, so it is `verify_git_identity`'s, as bytes.
+
+    Returns:
+        The name and email.
+    """
+    name, email = verify_git_identity(path, identity or git_read.CommitIdentity())
+    return os.fsencode(name), os.fsencode(email)
+
+
 def is_git_repo(path: pathlib.Path) -> bool:
     """Return whether the path is inside a git work tree that git can read."""
     return toplevel(path) is not None
