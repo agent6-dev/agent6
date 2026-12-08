@@ -797,7 +797,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
 | `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
 | `servers.<name>.call_timeout_s` | `60.0` | Seconds one `tools/call` may take before it fails; a spawned server is restarted after a timeout; a call starts at most one replacement; if the server exited or its replacement timed out, the next call restarts it. |
-| `servers.<name>.http_trust_env` | `false` | ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server; `http_trust_env = false`: no proxy routing of a local server's bearer token; opt-in for a server reachable only through the environment's proxy |
+| `servers.<name>.http_trust_env` | `false` | ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server and the sign-in metadata under its origin; `http_trust_env = false`: no proxy routing of a local server's bearer token; opt-in for a server reachable only through the environment's proxy; a sign-in dials the sign-in service directly, so a network that reaches it only through a proxy cannot sign in |
 
 ### `[mcp.servers.<name>.sandbox]`
 

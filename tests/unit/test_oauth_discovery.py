@@ -191,12 +191,14 @@ class _Flow:
     grant: oauth_protocol.TokenGrant
 
 
-def _sign_in(url: str, *, client_id: str = "", client_secret: str = "") -> _Flow:
+def _sign_in(
+    url: str, *, client_id: str = "", client_secret: str = "", trust_env: bool = False
+) -> _Flow:
     """Run discovery as `agent6 connect` will, then trade a code at the token endpoint."""
     refused = httpx2.post(url, json={"jsonrpc": "2.0", "id": 1}, trust_env=False)
     assert refused.status_code == 401
     challenge = oauth_discovery.parse_challenge(refused.headers["www-authenticate"])
-    guard = oauth_guard.Guard.for_server(url)
+    guard = oauth_guard.Guard.for_server(url, trust_env=trust_env)
     resource = oauth_discovery.find_resource(url, challenge, guard)
     found = oauth_discovery.find_auth_server(resource.issuer, guard)
     registration = oauth_discovery.register(
@@ -586,6 +588,7 @@ class _Recorder:
         headers: Any,
         content: bytes | None = None,
         timeout_s: float = 30.0,
+        trust_env: bool = False,
     ) -> httpx2.Response:
         self.sent.append((method, str(url), address))
         return self.answer
@@ -646,6 +649,23 @@ def test_a_name_that_resolves_to_nothing_is_unreachable_not_private() -> None:
         guard.request("GET", "https://auth.example.com/x")
     assert "resolves to nothing" in str(refused.value)
     assert "not supported" not in str(refused.value)
+
+
+@pytest.mark.parametrize("url", ["https://auth.example.com/x", "http://localhost:9/x"])
+@pytest.mark.parametrize("trust_env", [False, True])
+def test_an_unreachable_sign_in_service_says_it_is_dialled_directly_under_trust_env(
+    url: str, trust_env: bool
+) -> None:
+    """The proxy hint appears only when the server's `http_trust_env` is true."""
+
+    def fails(host: str, port: int) -> list[str]:
+        raise OSError("Name or service not known")
+
+    guard = oauth_guard.Guard(loopback=True, trust_env=trust_env, resolve=fails)
+    with pytest.raises(provider_types.ProviderError, match="could not reach") as refused:
+        guard.request("GET", url)
+    hint = "a sign-in dials the sign-in service directly and uses no proxy from the environment"
+    assert (hint in str(refused.value)) == trust_env
 
 
 @pytest.mark.parametrize(
@@ -806,6 +826,7 @@ def test_a_bad_port_in_a_remote_named_address_is_a_refusal_naming_its_field(
         headers: Any,
         content: bytes | None = None,
         timeout_s: float = 30.0,
+        trust_env: bool = False,
     ) -> httpx2.Response:
         if "oauth-protected-resource" in url.path:
             return httpx2.Response(200, json=prm)
@@ -849,6 +870,34 @@ def test_a_registration_nested_past_the_json_limit_is_not_json() -> None:
     )
     with pytest.raises(provider_types.ProviderError, match="registration with no JSON"):
         oauth_discovery.register(found, guard)
+
+
+@pytest.mark.parametrize("trust_env", [False, True])
+def test_only_the_servers_own_origin_follows_http_trust_env(
+    fakes: tuple[_Fake, _Fake], monkeypatch: pytest.MonkeyPatch, trust_env: bool
+) -> None:
+    """The metadata under the server's origin takes the environment's proxy when the key is true.
+
+    The issuer's metadata, the registration and the token request never do.
+    """
+    mcp, auth = fakes
+    url = _serve(mcp, auth)
+    proxy = _start()
+    proxy.routes.update(mcp.routes)
+    for name in ("all_proxy", "https_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv("http_proxy", proxy.base)
+    monkeypatch.setenv("HTTP_PROXY", proxy.base)
+    try:
+        flow = _sign_in(url, trust_env=trust_env)
+    finally:
+        proxy.httpd.shutdown()
+        proxy.httpd.server_close()
+    assert flow.grant.access_token == "test-token"
+    assert proxy.paths() == ([f"{_PRM}/mcp"] if trust_env else [])
+    assert mcp.paths() == (["/mcp"] if trust_env else ["/mcp", f"{_PRM}/mcp"])
+    assert auth.paths() == [_ASM, "/register", "/token"]
 
 
 # `send` against a loopback server: the transport's own rules.

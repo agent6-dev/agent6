@@ -141,7 +141,11 @@ def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, 
             resp = guard.request("GET", url)
         else:
             resp = guard.sender(
-                "GET", httpx2.URL(url), address=None, headers=oauth_guard.ACCEPT_JSON
+                "GET",
+                httpx2.URL(url),
+                address=None,
+                headers=oauth_guard.ACCEPT_JSON,
+                trust_env=guard.trust_env,
             )
     except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         raise provider_types.ProviderError(f"could not reach {url!r}: {exc}") from exc

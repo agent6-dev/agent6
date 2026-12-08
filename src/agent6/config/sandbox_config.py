@@ -564,9 +564,12 @@ class MCPServerEntry(pydantic.BaseModel):
     http_trust_env: bool = pydantic.Field(
         default=False,
         description=(
-            "ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server; "
+            "ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server and the "
+            "sign-in metadata under its origin; "
             "`http_trust_env = false`: no proxy routing of a local server's bearer token; "
-            "opt-in for a server reachable only through the environment's proxy"
+            "opt-in for a server reachable only through the environment's proxy; "
+            "a sign-in dials the sign-in service directly, so a network that reaches it only "
+            "through a proxy cannot sign in"
         ),
     )
 

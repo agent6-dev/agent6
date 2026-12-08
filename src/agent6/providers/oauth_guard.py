@@ -6,8 +6,11 @@ The rules are `fetch`'s: https, every address the name resolves to public, the r
 the address checked so no second lookup can move it, and no redirect followed. A server whose
 configured `url` is on this machine may name this machine too, over plain http.
 
-A sign-in dials directly and uses no proxy from the environment, also for a server whose
-`http_trust_env` is true: a proxy resolves names itself, beyond the address check.
+The server's own origin is dialled as the server is: its sign-in requests (the metadata under
+the configured `url`'s origin) follow `mcp.servers.<name>.http_trust_env`. Every address a remote
+names (the issuer's metadata, registration, token, refresh, revocation) is dialled directly at the
+checked address, whatever the key says: a proxy resolves names itself, beyond the address check.
+A network that reaches the sign-in service only through a proxy cannot sign in.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from agent6.config import oauth_config, surface_config
 from agent6.providers import oauth_protocol, provider_types, transport
 
 ACCEPT_JSON = {"accept": "application/json"}
+_DIRECT = "a sign-in dials the sign-in service directly and uses no proxy from the environment"
 
 
 class Sender(Protocol):
@@ -40,6 +44,7 @@ class Sender(Protocol):
         headers: Mapping[str, str],
         content: bytes | None = None,
         timeout_s: float = oauth_protocol.TOKEN_TIMEOUT_S,
+        trust_env: bool = False,
     ) -> httpx2.Response:
         """Return the answer to one request, sent to `address` when it is given."""
         ...
@@ -53,12 +58,12 @@ def send(
     headers: Mapping[str, str],
     content: bytes | None = None,
     timeout_s: float = oauth_protocol.TOKEN_TIMEOUT_S,
+    trust_env: bool = False,
 ) -> httpx2.Response:
     """Send one request that follows no redirect, and read its answer whole: a `Sender`.
 
-    No proxy, `.netrc` or certificate file from the environment applies, as for a `url` MCP
-    server at its default `http_trust_env = false`. The answer is read as sent: a compressed
-    one would expand past the size cap before the cap saw it.
+    The answer is read as sent: a compressed one would expand past the size cap before the cap
+    saw it.
 
     Args:
         method: The HTTP method.
@@ -68,6 +73,8 @@ def send(
         headers: The request headers.
         content: The request body.
         timeout_s: The bound on the whole answer.
+        trust_env: Take the proxy, `.netrc` and certificate file from the environment: for the
+            server's own origin under `http_trust_env = true` only.
 
     Returns:
         The response with its body read.
@@ -88,7 +95,7 @@ def send(
     with (
         httpx2.Client(
             follow_redirects=False,
-            trust_env=False,
+            trust_env=trust_env,
             timeout=transport.granular_timeout(timeout_s),
         ) as client,
         client.stream(method, target, headers=sent, content=content, extensions=extensions) as resp,
@@ -122,25 +129,30 @@ class Guard:
     Attributes:
         loopback: The server's configured `url` is on this machine, so a remote may name this
             machine too, over plain http: a server under development.
+        trust_env: The server's `http_trust_env`: its own origin's requests take the proxy,
+            `.netrc` and certificate file from the environment.
         resolve: The resolver.
         sender: Sends each request.
     """
 
     loopback: bool = False
+    trust_env: bool = False
     resolve: net_safety.Resolver = net_safety.lookup
     sender: Sender = send
 
     @classmethod
-    def for_server(cls, url: str) -> Guard:
+    def for_server(cls, url: str, *, trust_env: bool = False) -> Guard:
         """Return the guard for a server's configured `url`.
 
         Args:
             url: The server's configured `url`.
+            trust_env: The server's `http_trust_env`.
 
         Returns:
             The guard, with the loopback exception when the `url`'s host is this machine.
         """
-        return cls(loopback=surface_config.is_loopback_host(parse.urlsplit(url).hostname or ""))
+        host = parse.urlsplit(url).hostname or ""
+        return cls(loopback=surface_config.is_loopback_host(host), trust_env=trust_env)
 
     def _excepted(self, parts: parse.SplitResult) -> bool:
         """Return whether the loopback exception covers the address's host."""
@@ -213,7 +225,7 @@ class Guard:
             try:
                 address = net_safety.resolve_public(host, port, self.resolve)[0]
             except net_safety.LookupFailedError as exc:
-                raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
+                raise provider_types.ProviderError(self._unreachable(url, exc)) from exc
             except net_safety.AddressRefusedError as exc:
                 raise provider_types.ProviderError(
                     f"refused {url}: {exc}; a sign-in service at a private address is not supported"
@@ -231,7 +243,7 @@ class Guard:
         try:
             answers = self.resolve(host, port)
         except (OSError, UnicodeError) as exc:
-            raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
+            raise provider_types.ProviderError(self._unreachable(url, exc)) from exc
         for answer in answers:
             if not ipaddress.ip_address(answer).is_loopback:
                 raise provider_types.ProviderError(
@@ -240,6 +252,11 @@ class Guard:
         if not answers:
             raise provider_types.ProviderError(f"refused {url}: {host} resolves to nothing")
         return answers[0]
+
+    def _unreachable(self, url: str, exc: Exception) -> str:
+        """Return why a remote-named address could not be reached, naming the direct dial."""
+        hint = f"; {_DIRECT}" if self.trust_env else ""
+        return f"could not reach {url}: {exc}{hint}"
 
     def post_form(
         self,
