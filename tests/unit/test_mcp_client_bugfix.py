@@ -267,8 +267,9 @@ def test_tools_list_follows_pagination(monkeypatch: pytest.MonkeyPatch) -> None:
         timeout_s: float,
         on_message: object = None,
         protocol_version: str = "",
+        marks: tuple[object, ...] = (),
     ) -> dict[str, Any] | None:
-        del on_message, protocol_version
+        del on_message, protocol_version, marks
         del timeout_s
         method = payload["method"]
         if method == "server/discover":
@@ -317,8 +318,9 @@ def test_tools_list_pagination_is_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         timeout_s: float,
         on_message: object = None,
         protocol_version: str = "",
+        marks: tuple[object, ...] = (),
     ) -> dict[str, Any] | None:
-        del on_message, protocol_version
+        del on_message, protocol_version, marks
         nonlocal pages
         del timeout_s
         method = payload["method"]

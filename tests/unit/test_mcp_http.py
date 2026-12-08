@@ -115,8 +115,9 @@ def test_a_failed_initialized_notification_fails_the_handshake(
         timeout_s: float,
         on_message: object = None,
         protocol_version: str = "",
+        marks: tuple[object, ...] = (),
     ) -> dict[str, Any] | None:
-        del on_message, protocol_version
+        del on_message, protocol_version, marks
         del timeout_s
         method = payload["method"]
         if method == "server/discover":
@@ -161,8 +162,9 @@ def test_a_transport_error_is_redacted_of_the_token(monkeypatch: pytest.MonkeyPa
         timeout_s: float,
         on_message: object = None,
         protocol_version: str = "",
+        marks: tuple[object, ...] = (),
     ) -> dict[str, Any] | None:
-        del on_message, protocol_version
+        del on_message, protocol_version, marks
         del payload, timeout_s
         raise tools_mcp_http.MCPHttpError("proxy rejected bearer secret-token-value")
 

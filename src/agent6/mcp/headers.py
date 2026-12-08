@@ -1,0 +1,121 @@
+"""Mirror stateless request fields into headers for the configured HTTP endpoint."""
+
+from __future__ import annotations
+
+import base64
+import dataclasses
+import re
+from typing import Any
+
+_TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
+_SAFE_INTEGER = 2**53 - 1
+
+
+class HeaderError(ValueError):
+    """A schema annotation or argument cannot be carried in an MCP header."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Param:
+    """One validated header annotation and its path in the call arguments."""
+
+    path: tuple[str, ...]
+    name: str
+    kind: str
+
+    def value(self, arguments: object) -> str | None:
+        """Return the encoded argument, or None for a missing or null value.
+
+        Raises:
+            HeaderError: The value does not have the annotated primitive type or range.
+        """
+        value = arguments
+        for key in self.path:
+            value = value.get(key) if isinstance(value, dict) else None
+        if value is None:
+            return None
+        if self.kind == "string" and isinstance(value, str):
+            return _encode(value)
+        if self.kind == "boolean" and isinstance(value, bool):
+            return "true" if value else "false"
+        if (
+            self.kind == "integer"
+            and (type(value) is int or (isinstance(value, float) and value.is_integer()))
+            and abs(value) <= _SAFE_INTEGER
+        ):
+            return str(int(value))
+        raise HeaderError(f"Mcp-Param-{self.name} requires a header-safe {self.kind} argument")
+
+
+def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
+    """Return the marks in a depth-bounded schema, without resolving references.
+
+    Raises:
+        HeaderError: A mark is invalid, duplicated or not reachable through properties alone.
+    """
+    found: dict[str, Param] = {}
+
+    def visit(node: object, path: tuple[str, ...] | None) -> None:
+        if isinstance(node, list):
+            for item in node:
+                visit(item, None)
+        if not isinstance(node, dict):
+            return
+        if "x-mcp-header" in node:
+            name = node["x-mcp-header"]
+            if not path:
+                raise HeaderError("x-mcp-header is only allowed on a chain of properties")
+            if not isinstance(name, str) or not _TOKEN.fullmatch(name):
+                raise HeaderError("x-mcp-header must be a nonempty HTTP field-name token")
+            if name.lower() in found:
+                raise HeaderError("x-mcp-header names must be unique ignoring case")
+            kind = node.get("type")
+            if kind not in ("string", "integer", "boolean"):
+                raise HeaderError("x-mcp-header needs a string, integer or boolean property")
+            found[name.lower()] = Param(path, name, kind)
+        for key, child in node.items():
+            if key in (
+                "properties",
+                "patternProperties",
+                "$defs",
+                "definitions",
+                "dependentSchemas",
+            ) and isinstance(child, dict):
+                for prop, sub in child.items():
+                    visit(sub, (*path, prop) if key == "properties" and path is not None else None)
+            elif key not in ("enum", "const", "examples", "default"):
+                visit(child, None)
+
+    visit(schema, ())
+    return tuple(found.values())
+
+
+def _encode(value: str) -> str:
+    """Return header-safe text, escaping even a literal Base64 sentinel.
+
+    Raises:
+        HeaderError: The string does not encode to UTF-8.
+    """
+    if (
+        value == value.strip()
+        and all(" " <= c <= "~" for c in value)
+        and not (value.startswith("=?base64?") and value.endswith("?="))
+    ):
+        return value
+    try:
+        return "=?base64?" + base64.b64encode(value.encode("utf-8")).decode("ascii") + "?="
+    except UnicodeEncodeError as exc:
+        raise HeaderError("MCP header value is not UTF-8 text") from exc
+
+
+def for_request(payload: dict[str, Any], marks: tuple[Param, ...]) -> dict[str, str]:
+    """Return the headers derived from this stateless request's body."""
+    method = payload["method"]
+    headers = {"mcp-method": method}
+    if method == "tools/call":
+        params = payload["params"]
+        headers["mcp-name"] = _encode(params["name"])
+        for mark in marks:
+            if (value := mark.value(params.get("arguments"))) is not None:
+                headers[f"mcp-param-{mark.name}"] = value
+    return headers

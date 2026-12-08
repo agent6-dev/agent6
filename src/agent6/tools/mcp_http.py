@@ -25,6 +25,7 @@ from typing import Any
 import httpx2
 
 from agent6 import json_input
+from agent6.mcp import headers as mcp_headers
 from agent6.mcp import protocol
 from agent6.tools import http_body
 
@@ -145,7 +146,9 @@ class HttpTransport:
             )
         return f"Bearer {token}"
 
-    def _headers(self, version: str) -> dict[str, str]:
+    def _headers(
+        self, version: str, payload: dict[str, Any], marks: tuple[mcp_headers.Param, ...]
+    ) -> dict[str, str]:
         headers = {
             "content-type": "application/json",
             # Streamable HTTP: a server may answer with either.
@@ -159,6 +162,8 @@ class HttpTransport:
             headers["mcp-session-id"] = self.session_id
         if version:
             headers["mcp-protocol-version"] = version
+        if protocol.stateless(version):
+            headers.update(mcp_headers.for_request(payload, marks))
         return headers
 
     def send(
@@ -167,6 +172,7 @@ class HttpTransport:
         *,
         timeout_s: float,
         protocol_version: str = "",
+        marks: tuple[mcp_headers.Param, ...] = (),
         on_message: Callable[[dict[str, Any], float], None] | None = None,
     ) -> dict[str, Any] | None:
         """POST one JSON-RPC message and return the response the server answers it with.
@@ -184,6 +190,7 @@ class HttpTransport:
             payload: The JSON-RPC message.
             timeout_s: The total deadline for the request and its body.
             protocol_version: The revision for this request, empty on initialize.
+            marks: Validated header annotations for this tool.
             on_message: Takes each request or notification the server sends first, with the
                 seconds left of `timeout_s`; None drops them.
 
@@ -199,7 +206,7 @@ class HttpTransport:
         """
         deadline = time.monotonic() + timeout_s
         with contextlib.closing(
-            self._messages(payload, protocol_version, timeout_s=timeout_s)
+            self._messages(payload, protocol_version, marks, timeout_s=timeout_s)
         ) as messages:
             for message in messages:
                 if "method" not in message:
@@ -212,13 +219,19 @@ class HttpTransport:
         return None
 
     def _messages(
-        self, payload: dict[str, Any], version: str, *, timeout_s: float
+        self,
+        payload: dict[str, Any],
+        version: str,
+        marks: tuple[mcp_headers.Param, ...],
+        *,
+        timeout_s: float,
     ) -> Generator[dict[str, Any]]:
         """POST one message and yield each message of the answer as it arrives.
 
         Args:
             payload: The JSON-RPC message.
             version: The revision for this request.
+            marks: The tool's header annotations.
             timeout_s: The total deadline for the request and its body.
 
         Yields:
@@ -237,7 +250,7 @@ class HttpTransport:
                 client.stream(
                     "POST",
                     self.url,
-                    headers=self._headers(version),
+                    headers=self._headers(version, payload, marks),
                     content=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
                 ) as response,
             ):
@@ -290,7 +303,7 @@ class HttpTransport:
                 body = http_body.gather(chunks)
                 if body.strip():  # an accepted notification has no body
                     yield from _parse(body, name=self.name)
-        except http_body.BodyRefusedError as exc:
+        except (mcp_headers.HeaderError, http_body.BodyRefusedError) as exc:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
             raise

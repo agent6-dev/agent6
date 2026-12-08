@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable
 from typing import IO, Any
 
 from agent6 import child_env, json_input, kinds, portable
+from agent6.mcp import headers as mcp_headers
 from agent6.mcp import protocol
 from agent6.sandbox import jail
 from agent6.tools import mcp_http
@@ -187,6 +188,7 @@ class MCPToolDescriptor:
     tool_name: str
     description: str
     input_schema: dict[str, Any]
+    header_marks: tuple[mcp_headers.Param, ...] = ()
 
     @property
     def qualified_name(self) -> str:
@@ -245,7 +247,7 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
 
 
 def _offered_tools(
-    server_name: str, listed: list[Any], redact: Callable[[str], str]
+    server_name: str, listed: list[Any], redact: Callable[[str], str], *, mirror_headers: bool
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -257,6 +259,7 @@ def _offered_tools(
     Args:
         server_name: The server's name in config.
         listed: Every page's tool entries, unvalidated.
+        mirror_headers: Validate header marks for stateless HTTP.
         redact: Strips the server's credentials from a skipped tool's name and reason, which
             reach stderr and the journal; before the bound, which could cut a credential short.
 
@@ -298,8 +301,15 @@ def _offered_tools(
                 # MCP requires it, and `tools/call` sends the arguments as an object.
                 reason = "its input schema's type is not 'object'"
             else:
-                offered[qualified] = tool
-                continue
+                try:
+                    marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()
+                except mcp_headers.HeaderError as exc:
+                    reason = str(exc)
+                else:
+                    offered[qualified] = (
+                        dataclasses.replace(tool, header_marks=marks) if marks else tool
+                    )
+                    continue
         skipped.append(MCPToolSkip(server_name, _bounded_inline_text(redact(name)), redact(reason)))
     return tuple(offered.values()), tuple(skipped)
 
@@ -571,9 +581,7 @@ class _MCPServer:
                 self.protocol_version = self.version_setting
             else:
                 self._initialize(self.version_setting)
-            self._tools, self._skipped = _offered_tools(
-                self.name, self._list_tools(), self._redact_secrets
-            )
+            self._refresh_tools()
         except MCPError:
             self.close()
             raise
@@ -616,7 +624,16 @@ class _MCPServer:
         )
         self._reader.start()
 
-    def _list_tools(self) -> list[Any]:
+    def _refresh_tools(self, deadline: float = math.inf) -> None:
+        """Replace the roster and its header marks from one complete listing."""
+        self._tools, self._skipped = _offered_tools(
+            self.name,
+            self._list_tools(deadline),
+            self._redact_secrets,
+            mirror_headers=self.http is not None and protocol.stateless(self.protocol_version),
+        )
+
+    def _list_tools(self, deadline: float) -> list[Any]:
         """Return every page of `tools/list`, followed through `nextCursor`.
 
         Returns:
@@ -630,7 +647,10 @@ class _MCPServer:
         seen_cursors: set[str] = set()
         while True:
             params = {"cursor": cursor} if cursor else {}
-            listed = self._request("tools/list", params, timeout_s=self.startup_timeout_s)
+            left = self._left(deadline, "tools/list", self.call_timeout_s)
+            listed = self._request(
+                "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
+            )
             page = listed.get("tools") if isinstance(listed, dict) else None
             if not isinstance(page, list):
                 raise MCPError(f"server {self.name!r} tools/list returned no tools array")
@@ -860,13 +880,29 @@ class _MCPServer:
             The result, bounded.
 
         Raises:
+            _ResponseError: The server refused the call.
             MCPError: The result is not a dict, or the tool reported an error.
         """
-        result = self._request(
-            "tools/call",
-            {"name": tool_name, "arguments": arguments},
-            timeout_s=self.call_timeout_s,
-        )
+        params = {"name": tool_name, "arguments": arguments}
+        deadline = time.monotonic() + self.call_timeout_s
+        try:
+            result = self._request("tools/call", params, timeout_s=self.call_timeout_s)
+        except _ResponseError as exc:
+            if (
+                exc.code != protocol.HEADER_MISMATCH
+                or exc.status == 401
+                or self.http is None
+                or not protocol.stateless(self.protocol_version)
+            ):
+                raise
+            self._refresh_tools(deadline)
+            if not any(d.tool_name == tool_name for d in self._tools):
+                raise MCPError(f"server {self.name!r} no longer offers {tool_name!r}") from exc
+            result = self._request(
+                "tools/call",
+                params,
+                timeout_s=self._left(deadline, "tools/call", self.call_timeout_s),
+            )
         if not isinstance(result, dict):
             raise MCPError(f"server {self.name!r} tools/call returned non-dict result")
         if result.get("isError") is True:
@@ -1072,6 +1108,12 @@ class _MCPServer:
                 response = self.http.send(
                     payload,
                     protocol_version=version,
+                    marks=next(
+                        (d.header_marks for d in self._tools if d.tool_name == params.get("name")),
+                        (),
+                    )
+                    if method == "tools/call"
+                    else (),
                     timeout_s=timeout_s,
                     on_message=None if stateless else self._answer_server,
                 )
