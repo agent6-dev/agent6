@@ -61,6 +61,9 @@ _LOST = frozenset(
 )
 _NUMERIC = re.compile(r"&#(?:([0-9]+)|[xX]([0-9A-Fa-f]+))")
 _LOST_REASON = "holds a reference to a character the fill cannot keep"
+_TOO_LONG_REASON = "holds a numeric reference too long to read"
+# The reader holds back this much text at a window's end, so a longer reference can split.
+_HELD_BACK = 34
 # Characters handed to a fresh reader; the window doubles while reading runs on unbroken, so
 # each restart copies about as much as was read since the last one.
 _WINDOW = 1 << 10
@@ -376,8 +379,7 @@ class _Fill:
             limit = sys.get_int_max_str_digits()
             for match in _NUMERIC.finditer(self.page, self.offset(self.tags.getpos()), stop):
                 if limit and len(match[1] or "") > limit:
-                    reason = "holds a numeric reference too long to read"
-                    raise FillError(f"line {self.line(match.start())} {reason}") from exc
+                    raise FillError(f"line {self.line(match.start())} {_TOO_LONG_REASON}") from exc
             raise
         return self.offset(self.tags.getpos())
 
@@ -707,7 +709,8 @@ class _Fill:
             end: Where the select ends: its end tag, or the page's end.
 
         Raises:
-            FillError: Option text holds a reference whose character the reader drops.
+            FillError: Option text holds a reference whose character the reader drops, or one
+                longer than the reader holds back at a window's end.
         """
         select, self.select = self.select, None
         if select is None or select.name is None:
@@ -715,6 +718,9 @@ class _Fill:
         lost = _lost(self.page[select.at : end])
         if lost is not None:
             raise FillError(f"line {self.line(select.at + lost)} {_LOST_REASON}")
+        for match in _NUMERIC.finditer(self.page, select.at, end):
+            if match.end() - match.start() > _HELD_BACK:
+                raise FillError(f"line {self.line(match.start())} {_TOO_LONG_REASON}")
         saved = self.answers.get(select.name)
         if saved is None and not select.multiple:
             return

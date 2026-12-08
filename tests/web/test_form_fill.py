@@ -292,6 +292,21 @@ def test_a_numeric_reference_too_long_to_read_is_refused(body: str) -> None:
     assert str(raised.value) == "line 2 holds a numeric reference too long to read"
 
 
+def test_option_text_holding_a_reference_the_read_window_can_split_is_refused() -> None:
+    """`&#` and 2,000 zeros before `65;` split at a window's end and matched no saved answer."""
+    page = form('\n<select name="q"><option>&#' + "0" * 2000 + "65;<option>B</select>")
+    with pytest.raises(form_fill.FillError) as raised:
+        form_fill.fill(page, '{"q": "A"}', scripting=False)
+    assert str(raised.value) == "line 2 holds a numeric reference too long to read"
+
+
+def test_option_text_holding_a_reference_the_reader_holds_back_whole_is_filled() -> None:
+    """A reference of 34 characters, the most the reader holds back, still reads as its value."""
+    reference = "&#" + "0" * 30 + "65;"
+    page = form(f'<select name="q"><option>{reference}<option>B</select>')
+    assert filled(page, {"q": "A"}) == page.replace("<option>&", '<option selected="">&')
+
+
 def test_a_tag_the_fill_does_not_read_keeps_its_references() -> None:
     """Only a tag whose values the fill reads is checked for references."""
     other = '<input type="hidden" name="h" value="?id=1&section=2"><a href="?a&copy=1">a</a>'
