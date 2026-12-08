@@ -13,6 +13,7 @@ import pathlib
 import re
 import sys
 import threading
+from collections.abc import Callable
 from concurrent import futures
 from typing import Any
 
@@ -597,6 +598,18 @@ def test_a_second_prompt_waits_until_the_first_is_answered(tmp_path: pathlib.Pat
 
 
 _LONG = "9" * (sys.get_int_max_str_digits() + 1)
+
+
+def _typed(*lines: str) -> Callable[..., str]:
+    """Return a prompt stub that answers each call with the next line."""
+    queue = iter(lines)
+
+    def prompt(*_args: object, **_kwargs: object) -> str:
+        return next(queue)
+
+    return prompt
+
+
 # What each pick prompt reads a typed line as: an option's number picks it, other text answers.
 _TYPED = pytest.mark.parametrize(
     ("typed", "answer"),
@@ -611,7 +624,7 @@ def test_the_stdin_questioner_reads_only_a_short_number_as_a_pick(
 ) -> None:
     """A line `isdigit` passed and `int` refused raised ValueError out of the questioner."""
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _prompt: typed)
+    monkeypatch.setattr("builtins.input", _typed(typed))
     question = schema.UserQuestion(question="q?", options=("a", "b"))
     request = operator_prompts.QuestionRequest(id="question-1", questions=(question,), call_id=1)
     assert operator_prompts._default_questioner(request).answers == (answer,)
@@ -622,7 +635,7 @@ def test_the_terminal_question_reads_only_a_short_number_as_a_pick(
     monkeypatch: pytest.MonkeyPatch, typed: str, answer: str
 ) -> None:
     """A line `isdigit` passed and `int` refused raised ValueError out of the terminal dialog."""
-    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_args, **_kwargs: typed)
+    monkeypatch.setattr(steer_tty, "tty_prompt", _typed(typed))
     question = schema.UserQuestion(question="q?", options=("a", "b"))
     assert interact.ask_one_stdin(question) == answer
 
@@ -640,7 +653,6 @@ def test_the_review_reads_only_a_short_number_as_an_answer_to_change(
     monkeypatch: pytest.MonkeyPatch, lines: list[str], answers: tuple[str, ...]
 ) -> None:
     """A pick `isdigit` passed and `int` refused raised ValueError out of the review."""
-    typed = iter(lines)
-    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_args, **_kwargs: next(typed))
+    monkeypatch.setattr(steer_tty, "tty_prompt", _typed(*lines))
     questions = (schema.UserQuestion(question="first?"), schema.UserQuestion(question="second?"))
     assert interact.default_stdin_questioner(questions) == answers

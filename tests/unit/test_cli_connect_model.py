@@ -1717,8 +1717,15 @@ def test_a_typed_model_reads_as_a_number_only_in_ascii_digits(
     refusal: str,
 ) -> None:
     """A choice `isdigit` passed and `int` refused raised ValueError out of the picker."""
-    monkeypatch.setattr(modelmod, "_models_for", lambda _paths, _provider: ["a", "b"])
-    monkeypatch.setattr(common, "safe_input", lambda _prompt: typed)
+
+    def models(config_paths: tuple[pathlib.Path, ...], provider: str) -> list[str]:
+        return ["a", "b"]
+
+    def answer(prompt: str) -> str:
+        return typed
+
+    monkeypatch.setattr(modelmod, "_models_for", models)
+    monkeypatch.setattr(common, "safe_input", answer)
     assert modelmod._prompt_for_model((), "p") == picked
     assert refusal in capsys.readouterr().err
 
