@@ -1142,22 +1142,27 @@ _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Go
         (
             _HEADERS.format("openai", 'Authorization = "Bearer s3cret"\n'),
             "providers.p.extra_headers.Authorization",
-            {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}},
+            {"providers": {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}}},
         ),
         (
             _HEADERS.format("openai", '"bad name" = "x"\n'),
             'providers.p.extra_headers."bad name"',
-            {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}},
+            {"providers": {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}}},
         ),
         (
             _HEADERS.format("openai", 'x-good = "z"\n'),
             "providers.p.extra_headers.X-Good",
-            {"p": {"backend": "openai", "extra_headers": {"x-good": "z"}}},
+            {"providers": {"p": {"backend": "openai", "extra_headers": {"x-good": "z"}}}},
         ),
         (
             _HEADERS.format("chatgpt", 'originator = "x"\n'),
             "providers.p.extra_headers.originator",
-            {"p": {"backend": "chatgpt", "extra_headers": {"X-Good": "y"}}},
+            {"providers": {"p": {"backend": "chatgpt", "extra_headers": {"X-Good": "y"}}}},
+        ),
+        (
+            '[mcp.servers."bad name"]\ncommand = ["x"]\n\n[mcp.servers.good]\ncommand = ["y"]\n',
+            '[mcp.servers."bad name"]',
+            {"mcp": {"servers": {"good": {"command": ["y"]}}}},
         ),
     ],
 )
@@ -1174,9 +1179,9 @@ def test_fix_drops_the_refused_key_of_a_table_and_keeps_its_siblings(
     gcfg.write_text(before, encoding="utf-8")
     assert _run(["config", "fix"]) == 0
     out = capsys.readouterr().out
-    assert f"Removed {removed} = " in out
+    assert f"Removed {removed}" in out
     assert "s3cret" not in out
-    assert _global_toml(iso)["providers"] == kept
+    assert _global_toml(iso) == kept
 
 
 def test_fix_masks_a_removed_value_config_show_masks(

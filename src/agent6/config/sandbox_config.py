@@ -736,12 +736,13 @@ class MCPConfig(pydantic.BaseModel):
             The map unchanged.
 
         Raises:
-            ValueError: A key is not identifier-shaped or contains `__`.
+            pydantic.ValidationError: Each key that is not identifier-shaped or contains `__`,
+                at its own key.
         """
-        for name in v:
-            refusal = mcp_server_name_refusal(name)
-            if refusal:
-                raise ValueError(refusal)
+        refusals = (
+            ((name,), srv, why) for name, srv in v.items() if (why := mcp_server_name_refusal(name))
+        )
+        validation.refuse_at_keys(cls.__name__, refusals)
         return v
 
     @property
