@@ -1419,6 +1419,33 @@ def test_a_git_route_answers_422_with_the_error_of_a_config_that_does_not_load(
         served.close()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_a_discard_that_cannot_set_the_file_aside_answers_422(tmp_path: pathlib.Path) -> None:
+    """The restore's `PermissionError` escaped as HTTP 500."""
+    root = tmp_path / "r"
+    (root / "sub").mkdir(parents=True)
+    _run_git(root, "init", "-q")
+    (root / "sub" / "g.md").write_text("one\n", encoding="utf-8")
+    _run_git(root, "add", "-A")
+    _run_git(root, "commit", "-qm", "base")
+    (root / "sub" / "g.md").write_text("two\n", encoding="utf-8")
+    (root / "sub").chmod(0o555)
+    served = _serve(root)
+    port = next(served)
+    try:
+        assert _post(port, "/api/git/discard", {"path": "sub/g.md"}) == (
+            422,
+            {
+                "ok": False,
+                "error": "sub/g.md was not restored and is as it was.\n"
+                "It could not be moved aside: Permission denied.",
+            },
+        )
+    finally:
+        served.close()
+        (root / "sub").chmod(0o755)
+
+
 def test_a_write_whose_first_read_git_refuses_answers_422(
     repo: tuple[pathlib.Path, dict[str, str]],
     port: int,

@@ -447,27 +447,49 @@ def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
 
     Raises:
         GitError: The file's filter is marked required and agent6 does not run it, so git
-            would delete the file and then fail on the filter; or git failed, and the file
-            is as it was.
+            would delete the file and then fail on the filter; the file could not be moved
+            aside; or git failed, and the file is as it was or, when it could not be put
+            back, at the name the message gives.
     """
     _check_required_filters(path, (rel,))
-    target = path / rel
-    aside = _set_aside(target)
-    restored = False
+    try:
+        aside = _set_aside(path / rel)
+    except OSError as exc:
+        kept = _put_back(path, rel, None)
+        raise errors.GitError(f"{kept}\nIt could not be moved aside: {_reason(exc)}.") from exc
     try:
         git_command.run(
             path, "restore", "--worktree", "--", rel, env_extra=git_read.LITERAL_PATHSPECS
         )
-        restored = True
     except errors.GitError as exc:
-        kept = f"{terminal.printable_name(rel)} was not restored and is as it was."
+        kept = _put_back(path, rel, aside)
         error = errors.GitError(f"{kept}\n{exc}", safe_message=f"{kept}\n{exc.safe_message}")
         raise error from exc
-    finally:
-        if aside is not None and restored:
-            aside.unlink()
-        elif aside is not None:
-            aside.replace(target)
+    except BaseException:
+        _put_back(path, rel, aside)
+        raise
+    if aside is not None:
+        aside.unlink()
+
+
+def _put_back(root: pathlib.Path, rel: str, aside: pathlib.Path | None) -> str:
+    """Return a failed restore's outcome line, after moving the file set aside back in place."""
+    name = terminal.printable_name(rel)
+    if aside is not None:
+        try:
+            aside.replace(root / rel)
+        except OSError as exc:
+            held = terminal.printable_name(str(aside.relative_to(root)))
+            return (
+                f"{name} was not restored, and could not be put back ({_reason(exc)}):"
+                f" it is at {held}."
+            )
+    return f"{name} was not restored and is as it was."
+
+
+def _reason(exc: OSError) -> str:
+    """Return the system's words for a failed file operation."""
+    return exc.strerror or str(exc)
 
 
 def _set_aside(target: pathlib.Path) -> pathlib.Path | None:
@@ -481,12 +503,19 @@ def _set_aside(target: pathlib.Path) -> pathlib.Path | None:
 
     Returns:
         The copy's path; None when no file is there or it is a directory, which git keeps.
+
+    Raises:
+        OSError: The directory takes no new name, or the file went away; nothing moved.
     """
     if not target.is_symlink() and (target.is_dir() or not target.exists()):
         return None
     fd, name = tempfile.mkstemp(prefix=".agent6-discard-", dir=target.parent)
     os.close(fd)
-    return target.replace(name)
+    try:
+        return target.replace(name)
+    except OSError:
+        pathlib.Path(name).unlink()
+        raise
 
 
 def _check_required_filters(

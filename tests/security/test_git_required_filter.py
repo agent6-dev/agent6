@@ -11,9 +11,11 @@ with `git lfs install --local` does this, and so can a model that can write `.gi
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shlex
 import subprocess
+import tempfile
 from collections.abc import Iterator, Sequence
 from typing import Any
 from unittest import mock
@@ -545,6 +547,83 @@ def test_a_restore_that_succeeds_leaves_no_copy_behind(tmp_path: pathlib.Path) -
     git_ops.restore_worktree_file(root, "sub/g.md")
     assert [p.name for p in (root / "sub").iterdir()] == ["g.md"]
     assert (root / "sub" / "g.md").read_text(encoding="utf-8") == "one\n"
+
+
+def _edited_sub(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Return a rigged repository with `sub/g.md` committed and then edited."""
+    root = _rigged(tmp_path / "r")
+    (root / "sub").mkdir()
+    (root / "sub" / "g.md").write_text("one\n", encoding="utf-8")
+    _git(root, "add", "sub")
+    _git(root, "commit", "-qm", "sub")
+    (root / "sub" / "g.md").write_text("two\n", encoding="utf-8")
+    return root
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_a_restore_in_a_directory_that_takes_no_new_name_is_refused(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Setting the file aside raised `PermissionError`, which the Git page answered with 500."""
+    root = _edited_sub(tmp_path)
+    (root / "sub").chmod(0o555)
+    try:
+        with pytest.raises(errors.GitError) as caught:
+            git_ops.restore_worktree_file(root, "sub/g.md")
+    finally:
+        (root / "sub").chmod(0o755)
+    assert str(caught.value) == (
+        "sub/g.md was not restored and is as it was.\n"
+        "It could not be moved aside: Permission denied."
+    )
+    assert [p.name for p in (root / "sub").iterdir()] == ["g.md"]
+    assert (root / "sub" / "g.md").read_text(encoding="utf-8") == "two\n"
+
+
+def test_a_restore_whose_file_goes_away_is_refused_and_leaves_no_copy(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file went away before it moved aside: `FileNotFoundError`, and an empty copy stayed."""
+    root = _edited_sub(tmp_path)
+    mkstemp = tempfile.mkstemp
+
+    def gone(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        made = mkstemp(*args, **kwargs)
+        (root / "sub" / "g.md").unlink()
+        return made
+
+    monkeypatch.setattr(tempfile, "mkstemp", gone)
+    with pytest.raises(errors.GitError, match="It could not be moved aside: No such file"):
+        git_ops.restore_worktree_file(root, "sub/g.md")
+    assert list((root / "sub").iterdir()) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_a_restore_that_cannot_put_the_file_back_says_where_it_is(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Putting the file back raised `PermissionError` over git's failure, and hid the copy."""
+    root = _edited_sub(tmp_path)
+    run = git_command.run
+
+    def failing(repo: pathlib.Path, *args: str, **kwargs: Any) -> str:
+        if args[:1] != ("restore",):
+            return run(repo, *args, **kwargs)
+        (root / "sub").chmod(0o555)
+        raise errors.GitError("git restore failed")
+
+    monkeypatch.setattr(git_command, "run", failing)
+    try:
+        with pytest.raises(errors.GitError) as caught:
+            git_ops.restore_worktree_file(root, "sub/g.md")
+    finally:
+        (root / "sub").chmod(0o755)
+    (copy,) = (root / "sub").iterdir()
+    assert str(caught.value) == (
+        f"sub/g.md was not restored, and could not be put back (Permission denied):"
+        f" it is at sub/{copy.name}.\ngit restore failed"
+    )
+    assert copy.read_text(encoding="utf-8") == "two\n"
 
 
 def test_a_discard_whose_status_read_fails_is_refused(tmp_path: pathlib.Path) -> None:
