@@ -838,18 +838,18 @@ def test_an_instance_recorded_with_old_output_keys_names_archive_and_restart(
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "add"], check=True)
     assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
     capsys.readouterr()
-    root = paths.state_dir(tmp_path) / "machines" / "waiter_delayed"
+    root = paths.state_dir(tmp_path) / "machines" / "waiter-delayed"
     recorded = root / "machine.asm.toml"
     edge = 'on = { tick = "done", signal = "woken" }'
     recorded.write_text(
         WAITER_DELAYED.replace(edge, edge + '\ncapture = { stdout_json = "secs" }'), "utf-8"
     )
-    lead = "machine instance 'waiter_delayed' was recorded with `capture` or `output_schema`"
-    restart = "`agent6 machine run waiter_delayed --restart`"
+    lead = "machine instance 'waiter-delayed' was recorded with `capture` or `output_schema`"
+    restart = "`agent6 machine run waiter-delayed --restart`"
     for argv in (
-        ["machine", "status", "waiter_delayed"],
-        ["machine", "replay", "waiter_delayed"],
-        ["attach", "waiter_delayed"],
+        ["machine", "status", "waiter-delayed"],
+        ["machine", "replay", "waiter-delayed"],
+        ["attach", "waiter-delayed"],
         ["machine", "run", str(f), "--exit-on-wait"],
     ):
         assert entry.main(argv) == 2, argv
@@ -857,7 +857,7 @@ def test_an_instance_recorded_with_old_output_keys_names_archive_and_restart(
         assert lead in err and f"`mv -- {root} " in err and restart in err, (argv, err)
     row = machine_state.summarize_machine_dir(root)
     assert row.status == "unreadable" and row.reason.startswith(lead), row
-    assert entry.main(["machine", "run", "waiter_delayed", "--restart", "--exit-on-wait"]) == 0
+    assert entry.main(["machine", "run", "waiter-delayed", "--restart", "--exit-on-wait"]) == 0
     assert "WAITING" in capsys.readouterr().out
 
 
