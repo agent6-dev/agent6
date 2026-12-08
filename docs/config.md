@@ -4,6 +4,26 @@
 Every field has a default and the security-sensitive ones default to the safe value, so you set only what you want to change.
 This is the field reference; the [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 
+## Rules
+
+These rules hold for every key.
+
+- **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
+  Any layer can write `"auto"`, so a higher layer can return a key to it.
+- **The value a run uses**: `config show`, the TUI and the web print the written value, then the value a run uses when the two differ: `"auto"  (full)`.
+  A value agent6 works out from the config alone, such as `providers.<name>.server_compaction`, is a plain default and prints as one.
+- **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
+- **Role fields**: a field a `[models.<role>]` table leaves out takes the `[models.default]` value, and its row names `models.default.<field>` as the key to change.
+- **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
+  A table merges key by key into agent6's request, and any other value replaces agent6's.
+  A key on a request path a role setting writes replaces that setting: the role's row reads `0.2  (replaced: 0.7)`, and `config show <key>` names the replacing key.
+  A key agent6 controls, such as `stream` or `messages`, stops the config from loading.
+- **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
+- **Limits**: `-1` removes a count or size limit.
+- **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
+- **Provider values**: a key that takes a provider's own values keeps the provider's spelling.
+  `providers.<name>.service_tier = "auto"` is OpenAI's value (the project's setting decides), not agent6's `"auto"`.
+
 ## Where config lives
 
 The layers, lowest precedence first:
@@ -50,7 +70,6 @@ It can be empty or absent when the global config supplies a provider and model.
   The repo layer and any selected preset are left as-is.
 - `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
-  `config show` prints a value a run works out beside the written one: `"auto"  (full)`.
 
 ---
 
@@ -129,8 +148,8 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.web_search` | `false` | Offer the provider's hosted web search on the worker's run and ask turns; billed by the provider apart from tokens; true needs backend anthropic, chatgpt or responses, and the vendor's own address for anthropic and responses |
 | `<name>.price_list_fallback` | per endpoint | Address of a public model list in OpenRouter's format, fetched without a key; its token rates price a model this entry's own listing does not; empty for none; default: https://openrouter.ai/api/v1/models for direct Anthropic and OpenAI endpoints |
 | `<name>.prompt_caching` | `true` | prompt caching for `backend = "anthropic"` only; system prompt, tools and growing conversation re-read at 0.1x the input price |
-| `<name>.server_compaction` | `true` | true on a supported model: the endpoint clears old tool results and writes the summary; agent6 changes no earlier message there; false or an unsupported model: agent6 compacts by itself; default: true for `deployment = "direct"` without a configured `base_url`, false otherwise |
-| `<name>.service_tier` | none | Processing tier on Chat Completions and Responses: standard, flex, fast, or auto for the project's choice; default: standard at api.openai.com, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the project choose</li></ul> |
+| `<name>.server_compaction` | per (deployment, base_url) | true on a supported model: the endpoint clears old tool results and writes the summary; agent6 changes no earlier message there; false or an unsupported model: agent6 compacts by itself; default: true for `deployment = "direct"` without a configured `base_url`, false otherwise |
+| `<name>.service_tier` | per endpoint | Processing tier on Chat Completions and Responses: standard, flex, fast, or auto, OpenAI's own value for the project's setting (not agent6's `auto`); default: standard at api.openai.com, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 
 ### Request headers
@@ -377,8 +396,8 @@ The first segment names a `[providers.*]` entry; everything after the first slas
 | Field | Default | Meaning |
 |---|---|---|
 | `model` | `""` | Fully qualified provider/model route (`agent6 model` lists them); the first segment names a `[providers.<name>]` entry, the rest is the model id verbatim; required in `models.default` for a model call, inherited from it in other roles. |
-| `temperature` | `0.0` | sampling temperature, `temperature = 0.0` to `2.0`, sent where the wire accepts one (not with Anthropic thinking or on `chatgpt` or `claude_code`, dropped for the run after a 400 naming it); `extra_body.temperature` wins; TOML omission: inherits `models.default.temperature` in a role, `temperature = 0.0` in the default |
-| `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, `off` on Anthropic, the model's own default elsewhere; TOML omission: inherits `models.default.effort` in a role<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
+| `temperature` | `0.0` | sampling temperature, `temperature = 0.0` to `2.0`, sent where the wire accepts one (not with Anthropic thinking or on `chatgpt` or `claude_code`, dropped for the run after a 400 naming it) |
+| `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, `off` on Anthropic, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`
 
@@ -505,7 +524,7 @@ Headless surfaces without a dispatcher answer "not available".
 
 | Field | Default | Meaning |
 |---|---|---|
-| `command` | `[]` | step-success command as argv, no shell (pipeline form: `["sh", "-c", "a && b"]`); explicit value: pinned gate; unset: inferred and printed per run; inference order: `## Verify command` block or inline `Verify:` line of the AGENTS.md nearest the working directory (git root through working directory), root `verify.sh`, repo manifests and loose `test_*.py` files, then a model call over those manifests; AGENTS.md commands joined with `&&`, one per line, no multiline `for` or `if`; commands with a first word absent from sandbox PATH skipped and named; files under `sandbox.hide_paths` treated as absent; a plain-command package.json test script run directly when its runner is on sandbox PATH but `npm` is not; no inferred gate: gateless start, adoption of the first gate from a recognizable project created mid-run; `$ ` and `> ` prompts stripped; in a fence containing a `$ ` prompt or opening with a `> ` prompt: only prompted lines and their continuations treated as commands |
+| `command` | `[]` | step-success command; explicit value: pinned gate; unset: inferred and printed per run ([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start |
 | `infer` | `true` | verify-command inference when `harness.verify.command` is unset (AGENTS.md fence, repo signals, model call); mid-run adoption for a gateless run creating a recognizable project; adopted gate dropped and never re-adopted if unable to run (exit 127 or missing module named by `-m`); `harness.verify.infer = false`: no inference or adoption, run stays gateless; explicit `harness.verify.command` unaffected |
 | `timeout_s` | `600.0` | seconds per `harness.verify.command` or the session metric call before kill and failure; run ending over a gate killed here: `finished · gate timed out`; pathless pytest gate over budget (harness call or model's `run_verify_command`): retry on test files nearest the run's diff, harness gates scoped until a full gate passes; `finish_session` over scoped green: `passed · scoped gate`; model's `run_command` handed back by `harness.command_checkin_s`; cap on each gate call, not cached work; `go test` may pass from a cache filled by the model's `run_command`; Go test cache disabled by `go test -count=1` |
 | `when` | `"never"` | When the harness runs `harness.verify.command` itself; the tool remains available in every mode; no gate runs without a command; an uncovered final tree reads unverified; finish-time failures return to the model up to `harness.verify.retries` times.<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify after each editing turn</li><li><code>never</code>: Verify only when model calls tool</li></ul> |

@@ -43,6 +43,8 @@ _RUNTIME_DEFAULTS = {
     "providers.<name>.base_url": "per (format, deployment)",
     "providers.<name>.idle_compact_s": "per backend",
     "providers.<name>.auth_style": "per (format, deployment)",
+    "providers.<name>.server_compaction": "per (deployment, base_url)",
+    "providers.<name>.service_tier": "per endpoint",
 }
 
 

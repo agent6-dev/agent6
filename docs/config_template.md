@@ -3,6 +3,26 @@
 Every field has a default and the security-sensitive ones default to the safe value, so you set only what you want to change.
 This is the field reference; the [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 
+## Rules
+
+These rules hold for every key.
+
+- **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
+  Any layer can write `"auto"`, so a higher layer can return a key to it.
+- **The value a run uses**: `config show`, the TUI and the web print the written value, then the value a run uses when the two differ: `"auto"  (full)`.
+  A value agent6 works out from the config alone, such as `providers.<name>.server_compaction`, is a plain default and prints as one.
+- **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
+- **Role fields**: a field a `[models.<role>]` table leaves out takes the `[models.default]` value, and its row names `models.default.<field>` as the key to change.
+- **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
+  A table merges key by key into agent6's request, and any other value replaces agent6's.
+  A key on a request path a role setting writes replaces that setting: the role's row reads `0.2  (replaced: 0.7)`, and `config show <key>` names the replacing key.
+  A key agent6 controls, such as `stream` or `messages`, stops the config from loading.
+- **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
+- **Limits**: `-1` removes a count or size limit.
+- **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
+- **Provider values**: a key that takes a provider's own values keeps the provider's spelling.
+  `providers.<name>.service_tier = "auto"` is OpenAI's value (the project's setting decides), not agent6's `"auto"`.
+
 ## Where config lives
 
 The layers, lowest precedence first:
@@ -49,7 +69,6 @@ It can be empty or absent when the global config supplies a provider and model.
   The repo layer and any selected preset are left as-is.
 - `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
-  `config show` prints a value a run works out beside the written one: `"auto"  (full)`.
 
 ---
 

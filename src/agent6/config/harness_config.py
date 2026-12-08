@@ -59,8 +59,7 @@ class RoleModel(pydantic.BaseModel):
         description=(
             "sampling temperature, `temperature = 0.0` to `2.0`, sent where the wire accepts "
             "one (not with Anthropic thinking or on `chatgpt` or `claude_code`, dropped for "
-            "the run after a 400 naming it); `extra_body.temperature` wins; TOML omission: "
-            "inherits `models.default.temperature` in a role, `temperature = 0.0` in the default"
+            "the run after a 400 naming it)"
         ),
     )
     # Per wire: `reasoning.effort` on OpenAI-family models, `output_config.effort` or a thinking
@@ -71,7 +70,7 @@ class RoleModel(pydantic.BaseModel):
         description=(
             "Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` "
             "on openai-compatible reasoning models, `off` on Anthropic, the model's own "
-            "default elsewhere; TOML omission: inherits `models.default.effort` in a role"
+            "default elsewhere"
         ),
     )
 
@@ -303,19 +302,8 @@ class VerifyConfig(pydantic.BaseModel):
     command: validation.Argv = pydantic.Field(
         default=(),
         description=(
-            'step-success command as argv, no shell (pipeline form: `["sh", "-c", "a && b"]`); '
-            "explicit value: pinned gate; unset: inferred and printed per run; inference order: "
-            "`## Verify command` block or inline `Verify:` line of the AGENTS.md nearest the "
-            "working directory (git root through working directory), root `verify.sh`, "
-            "repo manifests and loose `test_*.py` files, then a model call over those "
-            "manifests; AGENTS.md commands joined with `&&`, one per line, no multiline `for` "
-            "or `if`; commands with a first word absent from sandbox PATH skipped and named; "
-            "files under `sandbox.hide_paths` treated as absent; a plain-command package.json "
-            "test script run directly when its runner is on sandbox PATH but `npm` is not; no "
-            "inferred gate: gateless start, adoption of the first gate from a recognizable "
-            "project created mid-run; `$ ` and `> ` prompts stripped; in a fence containing a "
-            "`$ ` prompt or opening with a `> ` prompt: only prompted lines and their "
-            "continuations treated as commands"
+            "step-success command; explicit value: pinned gate; unset: inferred and printed per "
+            "run ([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start"
         ),
     )
     infer: bool = pydantic.Field(

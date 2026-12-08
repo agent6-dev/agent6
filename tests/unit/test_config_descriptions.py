@@ -43,7 +43,6 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
                 "Anthropic thinking",
                 "`chatgpt` or `claude_code`",
                 "after a 400 naming it",
-                "`extra_body.temperature` wins",
             ),
         ),
         (provider_config.OpenAIProviderEntry, "base_url", ('and for `backend = "responses"`',)),

@@ -586,15 +586,16 @@ class _TieredProviderEntry(PricedProviderEntry):
     service_tier: kinds.ServiceTier | None = pydantic.Field(
         default=None,
         description=(
-            "Processing tier on Chat Completions and Responses: standard, flex, fast, or auto "
-            "for the project's choice; default: standard at api.openai.com, unset elsewhere"
+            "Processing tier on Chat Completions and Responses: standard, flex, fast, or auto, "
+            "OpenAI's own value for the project's setting (not agent6's `auto`); default: "
+            "standard at api.openai.com, unset elsewhere"
         ),
         json_schema_extra={
             "choice_meanings": {
                 "standard": "Use standard processing",
                 "fast": "Request priority processing",
                 "flex": "Request flex processing",
-                "auto": "Let the project choose",
+                "auto": "Let the OpenAI project's setting decide",
             }
         },
     )

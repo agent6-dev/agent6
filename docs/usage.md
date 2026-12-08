@@ -248,9 +248,26 @@ The verify command is the success gate.
   Files untracked at start, hidden paths and ignored output stay excluded.
 - The red-gate end block reads the session's first recorded baseline, including earlier executions before a resume: a green base attributes the red gate to this run's edits, a red base says the gate was red there too.
 - A fork starts its own log without the parent's baseline; its base is the commit it forked from.
-- [`[harness]`](config.md#harness) has the inference order and `harness.verify.when`.
+- [`[harness.verify]`](config.md#harnessverify) has `harness.verify.when` and the other gate settings.
 - [Commands and environment](security.md#4-commands-and-environment) has what the gate trusts in the run's jail.
 - An inferred `cargo test --quiet` still needs a toolchain and dependencies inside the jail; see [Rust toolchains](security.md#rust-toolchains).
+
+### How a run finds the verify command
+
+With `harness.verify.command` unset, each run takes the first command it finds, in this order, and prints it:
+
+1. The `## Verify command` fenced block or inline `Verify:` line of the AGENTS.md nearest the working directory, from the git root down.
+2. A `verify.sh` at the repository root.
+3. The repository's manifests and loose `test_*.py` files.
+4. A model call over those manifests.
+
+- AGENTS.md commands run joined with `&&`, one per line; a multiline `for` or `if` is not supported.
+- `$ ` and `> ` prompts are stripped.
+  In a fence that holds a `$ ` prompt or opens with a `> ` prompt, only prompted lines and their continuations are commands.
+- A command whose first word is not on the sandbox PATH is skipped and named.
+- Files under `sandbox.hide_paths` count as absent.
+- A package.json test script that is a plain command runs directly when its runner is on the sandbox PATH but `npm` is not.
+- With nothing found, the run starts gateless and adopts the first gate of a recognizable project it creates.
 
 ## Session findings
 
