@@ -736,6 +736,21 @@ def test_an_attempt_whose_journal_has_no_spend_reading_ranks_as_unknown(
     assert ranking is not None and ranking.order == (TWO, THREE, ONE)
 
 
+def test_a_child_killed_mid_call_settles_at_its_last_reading_as_a_lower_bound(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A model call cut off after an earlier reading settled at that reading as an exact cost."""
+    call = {"type": "model.call", "actor": "agent", "model": "m", "provider": "p"}
+    killed = _journal(
+        tmp_path / "killed",
+        {**call, "model_call_id": "c1"},
+        {"type": "budget.update", "usd_total": 0.5},
+        {**call, "model_call_id": "c2"},
+    )
+    usage = app_children.child_usage(killed)
+    assert usage is not None and (usage.usd, usage.usd_partial) == (0.5, True)
+
+
 def test_an_attempt_that_made_no_model_call_spent_nothing(tmp_path: pathlib.Path) -> None:
     """A child that made no model call spent nothing; one with no journal is unknown."""
     usage = app_children.child_usage(_journal(tmp_path / "idle"))

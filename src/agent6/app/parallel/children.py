@@ -699,7 +699,8 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
         The inclusive cap reading, account balances and per-provider plan readings.
         Incomplete or unreadable descendant records leave the child unsettled (None), and so
         does a journal that is missing or unreadable, or whose model calls left no spend
-        reading: what it spent is unknown. A child that made no model call spent nothing.
+        reading: what it spent is unknown. A child that made no model call spent nothing; one
+        whose last call left no reading spent at least its last reading.
     """
     try:
         records = child_dispatch.read_records(session_dir)
@@ -720,12 +721,15 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
     ):
         return None
     readings: list[tuple[int, str, agent6_budget.PlanUsage]] = []
-    called = False
+    called = cut_off = False
     try:
         for directory in (session_dir, *lineage.descendants_of(session_dir)):
             for raw in tail.tail_events(directory / sessions_layout.LOGS_NAME, follow=False):
                 kind = raw.get("type")
-                called = called or (directory == session_dir and kind == "model.call")
+                if directory == session_dir and kind in ("model.call", "budget.update"):
+                    # Every model call ends with a reading, so one without was cut off.
+                    cut_off = kind == "model.call"
+                    called = called or cut_off
                 if kind != "budget.update":
                     continue
                 event = events.parse_event(raw)
@@ -755,7 +759,7 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
         usd=scan.budget.session.usd,
         usd_observed_credits=scan.budget.session.usd_observed_credits,
         credit_readings=scan.credit_readings,
-        usd_partial=scan.budget.session.usd_partial,
+        usd_partial=scan.budget.session.usd_partial or cut_off,
         tokens=scan.budget.session.unmetered_tokens,
         model_tokens=scan.budget.model_tokens.total,
         plan_readings=tuple((p, r) for _, p, r in sorted(readings, key=lambda item: item[0])),
