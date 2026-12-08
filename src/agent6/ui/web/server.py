@@ -22,7 +22,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any, Literal, override
+from typing import Annotated, Any, Literal, override
 from urllib import parse
 
 import pydantic
@@ -32,6 +32,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
+from agent6.tools import schema as tools_schema
 from agent6.ui import operator_images, parallel_preview, spawn
 from agent6.ui.telemetry import export
 from agent6.ui.web import (
@@ -174,6 +175,23 @@ class AnswerBody(_Body):
     answers: list[str]
     state: str = ""
     images: list[ImageBody] = []
+
+
+# A draft entry takes a question's length cap; an answer has no cap of its own.
+_DraftEntry = Annotated[str, pydantic.StringConstraints(max_length=tools_schema.QUESTION_MAX_CHARS)]
+
+
+class DraftBody(_Body):
+    """An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
+
+    Attributes:
+        id: The question prompt identifier.
+        draft: One entry per question in prompt order, "" for one not drafted; an entry is
+            capped at a question's length, `QUESTION_MAX_CHARS`.
+    """
+
+    id: str
+    draft: list[_DraftEntry]
 
 
 class MergeBody(_Body):
@@ -1077,13 +1095,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif verb == "approve":
             ab = ApproveBody.model_validate(self._read_body())
             ok, msg = actions.approve(self.cwd, session_id, ab.id, ab.answer)
-        elif verb == "answer":
-            qb = AnswerBody.model_validate(self._read_body())
-            ok, msg = (
-                (False, "an answer takes no image; send the image as an instruction")
-                if qb.images
-                else actions.answer_question(self.cwd, session_id, qb.id, qb.answers)
-            )
+        elif verb in ("answer", "draft"):
+            ok, msg = self._question_post(session_id, verb)
         elif verb == "merge":
             self._post_merge(session_id)
             return
@@ -1126,6 +1139,24 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"not found: run/{session_id}/{verb}")
             return
         self._ok_or_err(ok, {"message": msg}, msg)
+
+    def _question_post(self, session_id: str, verb: str) -> tuple[bool, str]:
+        """Send the answers to a pending question set, or save them as its draft.
+
+        Args:
+            session_id: The run.
+            verb: `answer` sends; `draft` saves the unsent answers.
+
+        Returns:
+            Whether the write landed, and the note or the refusal.
+        """
+        if verb == "draft":
+            db = DraftBody.model_validate(self._read_body())
+            return actions.save_question_draft(self.cwd, session_id, db.id, db.draft)
+        qb = AnswerBody.model_validate(self._read_body())
+        if qb.images:
+            return False, "an answer takes no image; send the image as an instruction"
+        return actions.answer_question(self.cwd, session_id, qb.id, qb.answers)
 
     def _route_machine_post(self, name: str, verb: str) -> None:
         """Dispatch `/api/machine/<name>/<verb>`."""
@@ -1618,6 +1649,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
         elif sub == "restate":
             self._send_json(model.restate_payload(session_dir))
+        elif sub == "draft":
+            question = (parse.parse_qs(parse.urlsplit(self.path).query).get("id") or [""])[0]
+            self._send_json(actions.question_draft_payload(self.cwd, session_id, question))
         elif sub == "diff":
             q = parse.parse_qs(parse.urlsplit(self.path).query)
             payload, why = model.commit_diff_payload(

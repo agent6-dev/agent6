@@ -486,9 +486,9 @@ def test_a_question_box_spaces_its_questions_and_wraps_a_narrow_field(
     tmp_path: pathlib.Path,
     width: int,
 ) -> None:
-    """Each question and Submit all stand 14px under a field; a narrow field takes its own row.
+    """Each question and Send stand 14px under a field; a narrow field takes its own row.
 
-    Question 2 and Submit all touched the field above them, and on a phone the field shrank
+    Question 2 and the send button touched the field above them, and on a phone the field shrank
     beside its options until its placeholder was cut.
     """
     from playwright.sync_api import expect
@@ -516,7 +516,7 @@ def test_a_question_box_spaces_its_questions_and_wraps_a_narrow_field(
         fields.first,
         fields.last,
         box.locator(".q").last,
-        box.get_by_role("button", name="Submit all", exact=True),
+        box.get_by_role("button", name="Send", exact=True),
         box.get_by_role("button", name="no, raise", exact=True),
         box.locator(".form-row").first,
     )

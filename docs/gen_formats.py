@@ -416,6 +416,7 @@ WEB = (
         "ui.web.model", "conversation_items", "`/api/session/<id>/conversation` item", "entry"
     ),
     Producer("ui.web.model", "restate_payload", "`/api/session/<id>/restate` payload"),
+    Producer("ui.web.actions", "question_draft_payload", "`GET /api/session/<id>/draft` payload"),
     Producer(
         "ui.web.model", "machine_conversation_payload", "`/api/machine/<name>/conversation` payload"
     ),

@@ -541,6 +541,7 @@ depends_on = [
   "agent6.sessions.layout",
   "agent6.sessions.manifest",
   "agent6.sessions.process",
+  "agent6.tools.schema",  # a question's length cap, which caps a draft entry
   "agent6.ui.directive_actions",
   "agent6.ui.keymap",
   "agent6.ui.operator_images",

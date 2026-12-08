@@ -708,6 +708,63 @@ def test_answer_refuses_a_list_that_does_not_match_the_prompt(
     assert not (session_dir / "questions" / "q1.answer").exists()
 
 
+def test_a_draft_round_trips_and_send_removes_it(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """The draft route saves and reads a set's draft; the answer route's Send removes it."""
+    _srv, port = server
+    session_dir = _run_asking_one_question(tmp_path, "draft-run")
+    draft_file = session_dir / "questions" / "q1.draft"
+    status, body = _post(port, "/api/session/draft-run/draft", {"id": "q1", "draft": ["half"]})
+    assert (status, body) == (200, {"ok": True, "message": "draft saved"})
+    assert json.loads(draft_file.read_text(encoding="utf-8")) == ["half"]
+    status, raw, _ = _get(port, "/api/session/draft-run/draft?id=q1")
+    assert (status, json.loads(raw)) == (200, {"draft": ["half"]})
+    assert not (session_dir / "questions" / "q1.answer").exists()
+    status, body = _post(port, "/api/session/draft-run/answer", {"id": "q1", "answers": ["full"]})
+    assert status == 200 and body["ok"] is True
+    assert not draft_file.exists()
+    _status, raw, _ = _get(port, "/api/session/draft-run/draft?id=q1")
+    assert json.loads(raw) == {"draft": None}
+    status, body = _post(port, "/api/session/draft-run/draft", {"id": "q1", "draft": ["late"]})
+    assert (status, body["error"]) == (422, "already answered from another surface")
+    assert not draft_file.exists()
+
+
+def test_a_draft_is_refused_where_an_answer_is_and_past_a_questions_length(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """A draft takes the answer route's checks: its sign-in, a known set, one entry per question."""
+    import http.client
+
+    from agent6.tools import schema
+
+    _srv, port = server
+    session_dir = _run_asking_one_question(tmp_path, "draft-run2")
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(
+            "POST",
+            "/api/session/draft-run2/draft",
+            json.dumps({"id": "q1", "draft": ["x"]}),
+            {"Content-Type": "application/json"},
+        )
+        assert conn.getresponse().status == 401
+    finally:
+        conn.close()
+    route = "/api/session/draft-run2/draft"
+    status, body = _post(port, route, {"id": "q1", "draft": ["a", "b"]})
+    assert (status, body["error"]) == (422, "that prompt has 1 question(s)")
+    status, body = _post(port, route, {"id": "q9", "draft": ["a"]})
+    assert (status, body["error"]) == (422, "that question is no longer open")
+    status, body = _post(
+        port, route, {"id": "q1", "draft": ["x" * (schema.QUESTION_MAX_CHARS + 1)]}
+    )
+    assert status == 400
+    assert status == _post(port, route, {"id": "q1", "draft": "x"})[0]
+    assert not (session_dir / "questions").exists()
+
+
 def test_steer_writes_answer_and_request(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:

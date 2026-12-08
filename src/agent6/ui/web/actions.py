@@ -30,6 +30,7 @@ from agent6.ui.web import model
 from agent6.viewmodel import listing
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
+from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
 
@@ -162,19 +163,93 @@ def answer_question(
     session_dir = model.session_dir_for(cwd, session_id)
     if session_dir is None:
         return False, f"no session {session_id!r}"
-    prompt = next(
-        (q for q in session_state.pending_questions(session_dir) if q.id == question_id), None
-    )
-    if prompt is None:
-        return False, "that question is no longer open"
-    if len(answers) != len(prompt.questions):
-        # The asking side raises on a mismatch after consuming the file, losing the text.
-        return False, f"that prompt has {len(prompt.questions)} question(s)"
+    prompt = _pending_set(session_dir, question_id, len(answers))
+    if isinstance(prompt, str):
+        return False, prompt
     if not ipc.write_question_answers(session_dir, question_id, answers):
         return False, ipc.ANSWERED_ELSEWHERE
     if not listing.session_is_live(session_dir):
         return True, "saved; the resume delivers it"
     return True, "answered" if prompt.blocking else "answered; the run reads it at its next turn"
+
+
+def save_question_draft(
+    cwd: pathlib.Path, session_id: str, question_id: str, draft: list[str]
+) -> tuple[bool, str]:
+    """Save the operator's unsent answers to a pending `ask_user` prompt; nothing is sent.
+
+    Args:
+        cwd: The repository.
+        session_id: The run.
+        question_id: The prompt's id; refused unless that prompt is still pending.
+        draft: One entry per question, "" for one not drafted; a count mismatch is refused.
+
+    Returns:
+        Whether the draft was saved, and the note or the refusal.
+    """
+    session_dir = model.session_dir_for(cwd, session_id)
+    if session_dir is None:
+        return False, f"no session {session_id!r}"
+    refusal = _pending_set(session_dir, question_id, len(draft))
+    if isinstance(refusal, str):
+        return False, refusal
+    if ipc.question_answers_written(session_dir, question_id):
+        return False, ipc.ANSWERED_ELSEWHERE
+    ipc.write_question_draft(session_dir, question_id, draft)
+    return True, ipc.DRAFT_SAVED
+
+
+def question_draft_payload(cwd: pathlib.Path, session_id: str, question_id: str) -> dict[str, Any]:
+    """Return the draft of a pending `ask_user` prompt, for its form.
+
+    Attributes:
+        draft: One entry per question; null for no draft or a prompt no longer pending.
+
+    Args:
+        cwd: The repository.
+        session_id: The run.
+        question_id: The prompt's id.
+
+    Returns:
+        The draft payload.
+    """
+    session_dir = model.session_dir_for(cwd, session_id)
+    if session_dir is None:
+        return {"draft": None}
+    prompt = next(
+        (q for q in session_state.pending_questions(session_dir) if q.id == question_id), None
+    )
+    draft = (
+        None
+        if prompt is None
+        else ipc.read_question_draft(session_dir, question_id, len(prompt.questions))
+    )
+    return {"draft": None if draft is None else list(draft)}
+
+
+def _pending_set(
+    session_dir: pathlib.Path, question_id: str, count: int
+) -> state_types.QuestionPrompt | str:
+    """Return a pending `ask_user` prompt, or the refusal.
+
+    Args:
+        session_dir: The run's dir.
+        question_id: The prompt's id.
+        count: The entries the request carries, one per question.
+
+    Returns:
+        The prompt; the refusal for a prompt that is no longer pending, or a count other
+        than its questions'.
+    """
+    prompt = next(
+        (q for q in session_state.pending_questions(session_dir) if q.id == question_id), None
+    )
+    if prompt is None:
+        return "that question is no longer open"
+    if count != len(prompt.questions):
+        # The asking side raises on a mismatch after consuming the file, losing the text.
+        return f"that prompt has {len(prompt.questions)} question(s)"
+    return prompt
 
 
 def steer(

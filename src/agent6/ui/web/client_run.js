@@ -274,6 +274,40 @@ function highlightCmd(text) {
   return out + esc(text.slice(last));
 }
 
+// An option reads pressed while its question's field holds its label.
+function markPicked(inp) {
+  for (const button of inp.parentElement.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.textContent === inp.value));
+}
+
+// The fields rest this long before a change is saved as the draft.
+const DRAFT_PAUSE_MS = 600;
+// Fill a question box from its saved draft, and save each change after a pause and when a
+// field loses focus. Returns `settle`, which a Send awaits so no save lands after it.
+function keepDraft(inputs, row, url, id) {
+  const note = row.appendChild(el('span', 'sub muted'));
+  note.setAttribute('role', 'status');
+  let timer = 0, dirty = false, typed = false, inflight = Promise.resolve();
+  const said = (text, failed) => { note.textContent = text; note.classList.toggle('err', failed); note.classList.toggle('muted', !failed); };
+  const save = () => {
+    clearTimeout(timer);
+    if (!dirty) return inflight;
+    dirty = false;
+    const draft = inputs.map(i => i.value);
+    inflight = inflight.then(() => postJSON(url, { id, draft })).then(() => said('Draft saved', false), e => said(e.message, true));
+    return inflight;
+  };
+  for (const inp of inputs) {
+    inp.addEventListener('input', () => { typed = dirty = true; clearTimeout(timer); timer = setTimeout(save, DRAFT_PAUSE_MS); });
+    inp.addEventListener('blur', save);
+  }
+  getJSON(url + '?id=' + encodeURIComponent(id)).then(({ draft }) => {
+    if (typed || !Array.isArray(draft) || draft.length !== inputs.length) return;
+    inputs.forEach((inp, i) => { inp.value = draft[i]; markPicked(inp); });
+    said('Draft saved', false);
+  }, () => {});
+  return { settle: save };
+}
+
 let promptLines = 0;
 // Reconcile by prompt id so a stream frame cannot replace a half-typed answer.
 function paintPrompts(cards, s) {
@@ -333,7 +367,7 @@ function paintPrompts(cards, s) {
     if (q.blocking === false) queued.add(pfx + 'q:' + q.id);
     build[pfx + 'q:' + q.id] = () => {
       // One or more related questions answered together; option buttons fill that
-      // question's field, and a single Submit posts all answers (review first).
+      // question's field, and a single Send posts all answers (review first).
       const box = el('div', 'prompt-box');
       // agent6's own start question (the fold says so): name the asker, since the
       // box otherwise reads as the model's.
@@ -356,28 +390,28 @@ function paintPrompts(cards, s) {
         const inp = el('input', 'field');
         inp.setAttribute('aria-labelledby', line.id);
         inp.placeholder = (sub.options || []).length ? 'pick or type an answer…' : 'type an answer…';
-        const selectAnswer = () => {
-          for (const button of row.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.textContent === inp.value));
-        };
-        inp.oninput = selectAnswer;
+        inp.addEventListener('input', () => markPicked(inp));
         for (const opt of (sub.options || [])) {
           const b = el('button', null, opt);
           b.setAttribute('aria-pressed', 'false');
-          b.onclick = () => { inp.value = opt; selectAnswer(); };
+          b.onclick = () => { inp.value = opt; inp.dispatchEvent(new Event('input')); };
           row.appendChild(b);
         }
         row.appendChild(inp); box.appendChild(row);
         inputs.push(inp);
       });
-      const send = el('button', 'primary', qs.length > 1 ? 'Submit all' : 'Send');
+      const send = el('button', 'primary', 'Send');
+      const end = el('div', 'form-row'); end.appendChild(send); box.appendChild(end);
+      // A run's answers are a draft until Send; a machine's state keeps none.
+      const draft = cards._id ? keepDraft(inputs, end, base + '/draft', q.id) : null;
       send.onclick = async () => {
         const answers = inputs.map(i => i.value.trim());
         // Guard an accidental Send: an all-empty submit would consume this
         // one-shot question and continue the run on fabricated empty input.
         if (answers.every(a => a === '')) { toast('Pick an option or type an answer first.', true); return; }
+        await draft?.settle();
         try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); }
       };
-      const end = el('div', 'form-row'); end.appendChild(send); box.appendChild(end);
       return box;
     };
   }

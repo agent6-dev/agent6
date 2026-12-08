@@ -2005,6 +2005,14 @@ Source: `ui.web.model.restate_payload`.
 
 - `text` (`JSON`): The rendered restatement of the session.
 
+### `GET /api/session/<id>/draft` payload
+
+Return the draft of a pending `ask_user` prompt, for its form.
+
+Source: `ui.web.actions.question_draft_payload`.
+
+- `draft` (`JSON`): One entry per question; null for no draft or a prompt no longer pending.
+
 ### `/api/machine/<name>/conversation` payload
 
 Return the conversation of the machine's newest agent-state execution, or no items.
@@ -2821,6 +2829,15 @@ Source: `ui.web.server.AnswerBody`.
 - `answers` (`list[str]`): One answer per question in prompt order.
 - `state` (`str`): The machine execution directory, empty to select the newest.
 - `images` (`list[ImageBody]`): Refused when present: an answer is text.
+
+### DraftBody
+
+An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
+
+Source: `ui.web.server.DraftBody`.
+
+- `id` (`str`): The question prompt identifier.
+- `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted; an entry is capped at a question's length, `QUESTION_MAX_CHARS`.
 
 ### MergeBody
 

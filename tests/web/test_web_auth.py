@@ -104,6 +104,7 @@ def test_the_same_config_write_with_the_token_succeeds(port: int, tmp_path: path
         "/api/config",
         f"/api/session/{_RUN}",
         f"/api/session/{_RUN}/conversation",
+        f"/api/session/{_RUN}/draft?id=question-1",
         f"/api/session/{_RUN}/events",
         "/api/machine/nope/events",
         "/api/session/nope",
