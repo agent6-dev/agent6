@@ -18,6 +18,9 @@ from agent6 import net_safety, paths
 from agent6.config import surface_config, validation
 from agent6.mcp import protocol
 
+# RFC 6749 sets no length; 255 holds a real client id and refuses a paste of something else.
+_CLIENT_ID_MAX = 255
+
 
 class SandboxConfig(pydantic.BaseModel):
     """The `[sandbox]` table."""
@@ -488,6 +491,13 @@ class MCPServerEntry(pydantic.BaseModel):
             "non-loopback host; approval in `mcp add`, warning on every run starting it"
         ),
     )
+    oauth_client_id: str = pydantic.Field(
+        default="",
+        description=(
+            "client id registered by hand at a `url` server's sign-in service; "
+            '`oauth_client_id = ""`: agent6 registers its own client'
+        ),
+    )
     enabled: bool = pydantic.Field(
         default=True,
         description=(
@@ -582,7 +592,8 @@ class MCPServerEntry(pydantic.BaseModel):
 
         Raises:
             ValueError: `command` and `url` both set or both empty, a `url` that fails
-                `validate_base_url`, or a `url`-only field on a spawned server and the reverse.
+                `validate_base_url`, a `url`-only field on a spawned server and the reverse,
+                or `oauth_client_id` with `token_env`.
         """
         if bool(self.command) == bool(self.url):
             raise ValueError("set exactly one of `command` (spawn) or `url` (connect)")
@@ -602,7 +613,37 @@ class MCPServerEntry(pydantic.BaseModel):
             raise ValueError(
                 "http_trust_env is for `url` servers; a spawned one has no http client"
             )
+        if self.oauth_client_id and not self.url:
+            raise ValueError(
+                "oauth_client_id is for `url` servers; a spawned one takes credentials from its"
+                " environment"
+            )
+        if self.oauth_client_id and self.token_env:
+            raise ValueError(
+                "oauth_client_id is for a sign-in; a server with token_env sends a fixed token"
+                " and never signs in"
+            )
         return self
+
+    @pydantic.field_validator("oauth_client_id")
+    @classmethod
+    def _check_client_id(cls, v: str) -> str:
+        """Refuse a client id with a character outside printable ASCII, or a long one.
+
+        Args:
+            v: The configured client id.
+
+        Returns:
+            The client id unchanged.
+
+        Raises:
+            ValueError: A character is not printable ASCII, or the id is past `_CLIENT_ID_MAX`.
+        """
+        if len(v) > _CLIENT_ID_MAX or not all(" " <= ch <= "~" for ch in v):
+            raise ValueError(
+                f"oauth_client_id must be printable ASCII of at most {_CLIENT_ID_MAX} characters"
+            )
+        return v
 
     @property
     def effective_network(self) -> Literal["auto", "none", "session", "host"]:
