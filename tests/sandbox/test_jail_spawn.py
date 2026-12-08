@@ -7,6 +7,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import dataclasses
+import errno
 import json
 import os
 import pathlib
@@ -557,3 +558,27 @@ def test_closing_the_spawner_kills_what_runs(
     assert proc.stdout.read() == b""
     with pytest.raises(jail.JailUnavailableError):
         proc.wait(timeout=10)
+
+
+def test_a_spawn_that_cannot_make_its_pipes_leaks_no_descriptor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The third pipe fails with EMFILE: the two made before it close, and the error is ours."""
+    made = 0
+    real_pipe = os.pipe
+
+    def pipe() -> tuple[int, int]:
+        nonlocal made
+        made += 1
+        if made == 3:
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        return real_pipe()
+
+    with _spawner(tmp_path, "partial") as spawner:
+        before = set(pathlib.Path("/proc/self/fd").iterdir())
+        monkeypatch.setattr(os, "pipe", pipe)
+        with pytest.raises(jail.JailUnavailableError, match="Too many open files"):
+            spawner.spawn(["/bin/true"], env=(), cwd=tmp_path)
+        monkeypatch.undo()
+        assert set(pathlib.Path("/proc/self/fd").iterdir()) == before
+        assert made == 3

@@ -48,6 +48,24 @@ def _byte_string(text: _Text) -> str:
     return os.fsencode(text).decode("latin-1")
 
 
+def _pipe(
+    read_end: contextlib.ExitStack[bool | None], write_end: contextlib.ExitStack[bool | None]
+) -> tuple[int, int]:
+    """Make a pipe whose two ends close with the given stacks.
+
+    Args:
+        read_end: The stack that closes the read end.
+        write_end: The stack that closes the write end.
+
+    Returns:
+        The read end and the write end.
+    """
+    read, write = os.pipe()
+    read_end.callback(os.close, read)
+    write_end.callback(os.close, write)
+    return read, write
+
+
 class SpawnedProcess:
     """A command started through a spawn socket, shaped like the standard library's `Popen`.
 
@@ -346,32 +364,27 @@ class Spawner:
                 "memory_limit_mb": max(0, self._memory_limit_mib),
             }
         )
-        in_r, in_w = os.pipe()
-        out_r, out_w = os.pipe()
-        err_r, err_w = os.pipe()
-        ours, theirs = socket.socketpair()
-        kept = [in_w, out_r, err_r]
         try:
-            try:
+            # `kept` closes this call's ends on a failure; `sent` closes the passed ends always.
+            with contextlib.ExitStack() as kept, contextlib.ExitStack() as sent:
+                in_r, in_w = _pipe(sent, kept)
+                out_r, out_w = _pipe(kept, sent)
+                err_r, err_w = _pipe(kept, sent)
+                ours, theirs = socket.socketpair()
+                kept.callback(ours.close)
+                sent.callback(theirs.close)
                 # The lock keeps `close` from freeing the socket's number while a send uses it.
                 with self._lock:
                     if self._closed:
                         raise jail.JailUnavailableError("the spawner is closed")
                     socket.send_fds(self._socket, [b"\0"], [in_r, out_w, err_w, theirs.fileno()])
-                    kept.append(os.dup(self._launcher))
-            finally:
-                for fd in (in_r, out_w, err_w):
-                    os.close(fd)
-                theirs.close()
-            ours.sendall(request)
-        except BaseException as exc:
-            ours.close()
-            for fd in kept:
-                os.close(fd)
-            if isinstance(exc, OSError):
-                raise jail.JailUnavailableError(f"jail spawn failed: {exc}") from exc
-            raise
-        in_w, out_r, err_r, launcher = kept
+                    launcher = os.dup(self._launcher)
+                kept.callback(os.close, launcher)
+                sent.close()
+                ours.sendall(request)
+                kept.pop_all()
+        except OSError as exc:
+            raise jail.JailUnavailableError(f"jail spawn failed: {exc}") from exc
         pipes = (os.fdopen(in_w, "wb"), os.fdopen(out_r, "rb"), os.fdopen(err_r, "rb"))
         return SpawnedProcess(args, pipes, ours, launcher)
 
