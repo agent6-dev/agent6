@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 import pytest
@@ -436,10 +437,7 @@ def test_a_poke_payload_nested_past_the_limit_is_refused(tmp_path: pathlib.Path)
 
 
 def _nested(depth: int) -> object:
-    value: object = 1
-    for _ in range(depth):
-        value = [value]
-    return value
+    return json.loads("[" * depth + "1" + "]" * depth)
 
 
 def test_a_value_at_the_nesting_limit_reads_back_from_every_record(tmp_path: pathlib.Path) -> None:
