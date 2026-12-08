@@ -492,6 +492,28 @@ def test_failed_event_raises_with_usage_limit_status(
     assert exc.value.status_code == 429 and "plus plan" in str(exc.value)
 
 
+@pytest.mark.parametrize(
+    ("code", "status"), [("usage_not_included", 402), ("usage_limit_reached", 429)]
+)
+def test_a_plan_without_the_model_fails_at_once_and_a_spent_window_waits(
+    signed_in: oauth.OAuthCredential, code: str, status: int
+) -> None:
+    """`usage_not_included` was carried as a plan window's 429 and retried for minutes.
+
+    A plan that does not include the usage never resets; a spent window does.
+    """
+    from agent6.harness import provider_call
+
+    lines = _evt({"type": "response.failed", "response": {"error": {"code": code, "message": "m"}}})
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        _provider(signed_in).call(system="s", messages=[{"role": "user", "content": "x"}])
+    assert exc.value.status_code == status
+    assert provider_call.is_permanent(exc.value) is (status == 402)
+
+
 def test_a_policy_refusal_in_the_stream_ends_the_call_at_once(
     signed_in: oauth.OAuthCredential,
 ) -> None:

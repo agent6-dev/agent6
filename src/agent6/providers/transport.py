@@ -170,7 +170,9 @@ _ERROR_CODE_STATUS: dict[str, int] = {
     "context_length_exceeded": 400,
     "insufficient_quota": 402,
     "invalid_api_key": 401,
+    "invalid_prompt": 400,
     "model_not_found": 404,
+    "usage_not_included": 402,
     # Open Responses `type`, with the status its error-type table gives
     "invalid_request": 400,
     "model_error": 500,

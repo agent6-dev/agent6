@@ -37,7 +37,7 @@ ENDPOINT_COMPACTION = provider_types.EndpointCompaction()
 DEFAULT_MAX_TOKENS = 8192
 
 # The plan's window is exhausted; carried as a 429 so the loop backs off rather than failing.
-_USAGE_LIMIT_CODES = frozenset({"usage_limit_reached", "usage_not_included", "rate_limit_exceeded"})
+_USAGE_LIMIT_CODES = frozenset({"usage_limit_reached", "rate_limit_exceeded"})
 
 
 def _unreachable_hook(data: dict[str, Any]) -> Any:

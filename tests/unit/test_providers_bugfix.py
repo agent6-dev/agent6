@@ -151,6 +151,7 @@ def test_envelope_status_classifies_string_codes() -> None:
         ({"code": "context_length_exceeded"}, 400),
         ({"code": "insufficient_quota"}, 402),
         ({"code": "invalid_api_key"}, 401),
+        ({"code": "invalid_prompt"}, 400),
         ({"code": "model_not_found"}, 404),
         ({"type": "authentication_error"}, 401),
         ({"type": "permission_error"}, 403),
