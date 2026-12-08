@@ -17,6 +17,7 @@ import posixpath
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from agent6 import path_safety
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import strategy
 from agent6.harness.prompt import repo_context
@@ -37,8 +38,8 @@ PATH_TOOLS = frozenset(
     }
 )
 
-# The carrier of a file the system prompt holds.
-SYSTEM_PROMPT = ""
+# A start-chain file or an omission notice has no tool result to refresh.
+NO_CARRIER = ""
 
 
 @dataclasses.dataclass(slots=True)
@@ -47,8 +48,8 @@ class Given:
 
     Attributes:
         carriers: Each file, relative to the git root, and the id of the tool result whose
-            text holds it; `SYSTEM_PROMPT` for the start chain. A file named only by its size
-            is absent, so the next touch of its folder tries again. Persisted.
+            text holds it; `NO_CARRIER` for a start-chain file or a file named by a notice.
+            Persisted.
         base: The git root, the run's start folder outside git; found at the execution's
             first touch.
         start: The start folder, relative to `base`.
@@ -65,11 +66,18 @@ class Load:
 
     Attributes:
         name: The file, relative to the git root.
-        text: Its text, as written.
+        text: Its text, empty when it was too large to read.
+        unread_bytes: The size of a file past the read limit, from the open descriptor.
     """
 
     name: str
     text: str
+    unread_bytes: int = 0
+
+    @property
+    def size_bytes(self) -> int:
+        """The size reported with the file or its notice."""
+        return self.unread_bytes or len(self.text.encode())
 
     @property
     def heading(self) -> str:
@@ -179,6 +187,7 @@ def _due(
     state: loop_state.LoopState,
     turn: loop_state.TurnState,
     folders: Sequence[str],
+    room: int,
 ) -> tuple[Load, ...]:
     """Return the AGENTS.md files below the start folder the touch gives, outermost first.
 
@@ -187,6 +196,7 @@ def _due(
         state: The execution's state, holding the record.
         turn: This turn's state.
         folders: The touched folders.
+        room: The bytes left after the tool answer.
 
     Returns:
         Each readable file the run was not given, or whose carrier no longer holds it.
@@ -199,19 +209,44 @@ def _due(
     root = wf.chain.root.resolve()
     directories = dict.fromkeys(d for f in folders for d in _below_start(given.start, root, f))
     contents: dict[str, str] | None = None
-    pending: list[pathlib.PurePath] = []
+    workspace = path_safety.host_workspace(given.base, wf.config.sandbox.hide_paths)
+    loads: list[Load] = []
     for directory in directories:
         name = (directory / "AGENTS.md").as_posix()
         carrier = given.carriers.get(name)
-        if carrier == SYSTEM_PROMPT:
+        if carrier == NO_CARRIER:
             continue
         if carrier is not None:
             contents = _contents(wf, turn) if contents is None else contents
             if Load(name, "").heading in contents.get(carrier, ""):
                 continue
-        pending.append(directory)
-    hide = wf.config.sandbox.hide_paths
-    return tuple(Load(n, t) for n, t in repo_context.read_agents_md(given.base, pending, hide))
+        limit = room - len(Load(name, "").heading.encode()) - 4  # two newlines on each side
+        if limit >= 0 and (load := _read_load(workspace, name, limit)) is not None:
+            loads.append(load)
+    return tuple(loads)
+
+
+def _read_load(workspace: path_safety.Workspace, name: str, limit: int) -> Load | None:
+    """Read at most the room for this file plus one byte through the contained descriptor.
+
+    Args:
+        workspace: The file boundary.
+        name: The rule file relative to the workspace root.
+        limit: The bytes available after the answer and heading.
+
+    Returns:
+        The text or its size past the limit; None for an absent, empty or unreadable file.
+    """
+    try:
+        fd = path_safety.open_contained(workspace.resolve_read(name), os.O_RDONLY)
+        with os.fdopen(fd, "rb", buffering=0) as handle:
+            raw = handle.read(limit + 1)
+            if len(raw) > limit:
+                return Load(name, "", max(len(raw), os.fstat(fd).st_size))
+    except (OSError, path_safety.ContainmentError):
+        return None
+    text = raw.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return Load(name, text) if text else None
 
 
 def append(
@@ -232,10 +267,10 @@ def append(
     room = cap - len(item.content.encode())
     reserved: list[tuple[Load, str, str, int]] = []
     for load in loads:
-        size = len(load.text.encode())
+        size = load.size_bytes
         prefix = f"\n\n{load.heading}\n\n"
-        notice = f"Its text ({size:,} bytes) did not fit in this result."
-        least = min(size, len(notice.encode()))
+        notice = f"Its text ({size:,} bytes) exceeds this result's limit."
+        least = len(notice.encode()) if load.unread_bytes else min(size, len(notice.encode()))
         cost = len(prefix.encode()) + least
         if cost <= room:
             room -= cost
@@ -244,7 +279,7 @@ def append(
     blocks = [item.content]
     shown: list[tuple[Load, bool]] = []
     for load, prefix, notice, extra in reserved:
-        whole = extra <= room
+        whole = not load.unread_bytes and extra <= room
         if whole:
             room -= extra
         blocks.extend((prefix, load.text if whole else notice))
@@ -274,13 +309,12 @@ def give(
     if result is None or not on_touch(wf):
         return item
     folders = _touched(item.for_call.name, item.for_call.input, result)
-    loads = _due(wf, state, turn, folders) if folders else ()
+    cap = wf.compaction.tool_result_cap_bytes
+    loads = _due(wf, state, turn, folders, cap - len(item.content.encode())) if folders else ()
     if not loads:
         return item
-    item, shown = append(item, loads, cap=wf.compaction.tool_result_cap_bytes)
+    item, shown = append(item, loads, cap=cap)
     for load, carried in shown:
-        if carried:
-            state.agents_md.carriers[load.name] = item.tool_use_id
-        size = len(load.text.encode())
-        wf.emit(journal.AgentsMdLoaded(path=load.name, size_bytes=size, whole=carried))
+        state.agents_md.carriers[load.name] = item.tool_use_id if carried else NO_CARRIER
+        wf.emit(journal.AgentsMdLoaded(path=load.name, size_bytes=load.size_bytes, whole=carried))
     return item

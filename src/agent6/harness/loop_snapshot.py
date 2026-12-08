@@ -215,7 +215,7 @@ class SessionSnapshot(pydantic.BaseModel):
             ids embed the group number.
         pins: The operator's /pin texts, re-injected after every context restart.
         agents_md: Each AGENTS.md the run was given, relative to the git root, and the id of
-            the tool result that carries it; "" for the system prompt.
+            the tool result that carries its text; "" for a start-chain file or an omission notice.
         delivered_questions: The queued questions whose answers the model has read.
         head_sha: The chain tip at this turn, "" when git was unreadable; a fork cuts here and a
             resume checks it for divergence.

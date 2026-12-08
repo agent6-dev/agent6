@@ -560,7 +560,7 @@ class Harness:
             tool_calls=tool_calls,
             root_task_id=root_task_id,
             system=system,
-            agents_md=agents_md.Given(dict.fromkeys(agents_md_files, agents_md.SYSTEM_PROMPT)),
+            agents_md=agents_md.Given(dict.fromkeys(agents_md_files, agents_md.NO_CARRIER)),
         )
         loop_resume.seed_carryover(self, state, conversation, resume_from)
         if resume_from is None:

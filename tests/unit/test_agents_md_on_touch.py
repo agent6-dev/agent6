@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import pathlib
 import subprocess
 import types
@@ -243,7 +244,7 @@ def _carried(repo: pathlib.Path, content: str, cleared: tuple[str, ...] = ()) ->
     conversation.assistant([{"type": "tool_use", "id": "t1", "name": "list_dir", "input": {}}])
     call = loop_conversation.ToolUse("t1", "list_dir", {})
     conversation.results([loop_conversation.ToolResultItem("t1", content, call)])
-    given = {"AGENTS.md": agents_md.SYSTEM_PROMPT, "packages/AGENTS.md": "t1", _API: "t1"}
+    given = {"AGENTS.md": agents_md.NO_CARRIER, "packages/AGENTS.md": "t1", _API: "t1"}
     state: Any = types.SimpleNamespace(agents_md=agents_md.Given(given))
     turn: Any = types.SimpleNamespace(tool_results=[])
     patch = loop_conversation.ToolUse("t9", "apply_patch", {"patch": "..."})
@@ -281,7 +282,7 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
 
     assert whole == ((loads[0], False), (loads[1], True))
     assert item.content.startswith(small) and len(item.content.encode()) <= 600
-    assert f"{_HEADING}\n\nIts text (1,000 bytes) did not fit in this result." in item.content
+    assert f"{_HEADING}\n\nIts text (1,000 bytes) exceeds this result's limit." in item.content
     assert item.content.endswith(
         "# AGENTS.md in packages/b/ (applies to packages/b/ and below)\n\nB\n"
     )
@@ -308,12 +309,33 @@ def test_rule_text_cannot_spend_the_room_for_a_later_notice() -> None:
     assert _PACKAGES in result.content and _HEADING in result.content
 
 
-def test_a_file_named_by_its_size_is_tried_again_at_the_next_touch(
+def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A file too big for one result is not given: a later touch with room carries its text."""
+    """A large rule gets one bounded read and one notice across repeated touches."""
     repo = _layout(tmp_path)
-    (repo / _API).write_text("API RULES\n" * 40, encoding="utf-8")
+    size = 2 * 1024 * 1024
+    (repo / _API).write_bytes(b"x" * size)
+    rule = (repo / _API).stat()
+    opened: list[int] = []
+    fdopen = os.fdopen
+
+    def watch(fd: int, *args: Any, **kwargs: Any) -> Any:
+        handle = fdopen(fd, *args, **kwargs)
+        if not os.path.samestat(os.fstat(fd), rule):
+            return handle
+        opened.append(fd)
+        reader = mock.MagicMock(wraps=handle)
+
+        def read(limit: int = -1) -> str | bytes:
+            assert 0 <= limit <= 601, f"unbounded rule read: {limit}"
+            return handle.read(limit)
+
+        reader.__enter__.return_value = reader
+        reader.__exit__.side_effect = handle.__exit__
+        reader.read.side_effect = read
+        return reader
+
     wf = _harness_double(repo, loop_conversation.Conversation(), ())
     wf.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
     loaded: list[journal.AgentsMdLoaded] = []
@@ -325,15 +347,15 @@ def test_a_file_named_by_its_size_is_tried_again_at_the_next_touch(
     for tool_use_id, answer in (("t1", json.dumps({"content": "y" * 300})), ("t2", "{}")):
         call = loop_conversation.ToolUse(tool_use_id, "apply_patch", {"patch": "..."})
         item = loop_conversation.ToolResultItem(tool_use_id, answer, call)
-        turn.tool_results.append(agents_md.give(wf, state, turn, item, edit))
+        with mock.patch.object(os, "fdopen", watch):
+            turn.tool_results.append(agents_md.give(wf, state, turn, item, edit))
 
     first, second = (item.content for item in turn.tool_results)
-    assert "Its text (400 bytes) did not fit in this result." in first
-    assert second == "{}\n\n" + _HEADING + "\n\n" + "API RULES\n" * 40
-    assert [(e.path, e.whole) for e in loaded] == [
-        ("packages/AGENTS.md", True),
-        (_API, False),
-        (_API, True),
+    assert f"Its text ({size:,} bytes) exceeds this result's limit." in first
+    assert len(opened) == 1 and second == "{}"
+    assert [(e.path, e.size_bytes, e.whole) for e in loaded] == [
+        ("packages/AGENTS.md", len(b"PACKAGES RULES\n"), True),
+        (_API, size, False),
     ]
 
 
