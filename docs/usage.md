@@ -475,7 +475,7 @@ A bare `--`, a missing task, or more children than `[harness.parallel].max_child
 ```text
 /parallel src/x.py: add a test
 /parallel 2 -- fix the parser
-/parallel a/b,c -- compare the designs
+/parallel worker,reviewer -- compare the designs
 /parallel 2 -- task A /parallel 3 -- task B
 ```
 

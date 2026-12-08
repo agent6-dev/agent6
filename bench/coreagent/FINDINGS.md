@@ -32,7 +32,7 @@ Score delta (decompose minus baseline) by model and task:
 
 ## Spiral guards and their thresholds
 
-The constants in `workflows/_nudges.py` and the observations behind them:
+The constants in `src/agent6/harness/nudges.py` and the observations behind them:
 
 | guard | thresholds | evidence |
 |---|---|---|
@@ -43,7 +43,7 @@ The constants in `workflows/_nudges.py` and the observations behind them:
 | task finish gate | patience 3 | a weak model quitting at silent_finish on turn 7 with 7 subtasks open |
 | early prose finish | bounced back to the tools at most twice, in the first turns | kimi answered the problem statement in prose at turn 2 and the loop accepted it as a finish |
 
-Related fixes: back-to-back identical tool results are deduplicated (a re-read spiral had grown context to 125K tokens); compaction placeholders no longer instruct an identical re-call; the no-progress guard defers to metric runs (it would have truncated a budgeted optimisation search); a `run_command` spiral on a binary that exists on the host is named as a sandbox-reachability problem with the fixes (install, `--dangerously-disable-sandbox`, `extra_read_paths`); a perf wall timeout bounds a model that evades the budget cap with cheap unbounded reasoning.
+Related fixes: back-to-back identical tool results are deduplicated (a re-read spiral had grown context to 125K tokens); compaction placeholders no longer instruct an identical re-call; the no-progress guard defers to metric runs (it would have truncated a budgeted optimisation search); a `run_command` spiral on a binary that exists on the host is named as a sandbox-reachability problem with the fixes (install, `--disable-sandbox`, `extra_read_paths`); a perf wall timeout bounds a model that evades the budget cap with cheap unbounded reasoning.
 
 kimi-k2.7-code on the SWE-bench Verified random-12 subset ($1 per instance, official evaluator), before and after the guards: resolved 5/12 -> 7/12, empty-patch spiral-outs 4 -> 2, mean cost per run flat at about $0.57.
 The two gained instances are the two that had spiralled to an empty patch; the resolve move is inside single-run noise, the empty count is the signal.

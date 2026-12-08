@@ -38,8 +38,7 @@ for entry in "${MODELS[@]}"; do
   git -C "$dir" -c user.email=b@b -c user.name=b commit -q --allow-empty -m init
   # agent6 refuses a state dir inside the workspace.
   export XDG_STATE_HOME="${dir}-state"
-  ( cd "$dir" && "$AGENT6" config set models.worker.provider "$provider" --repo >/dev/null \
-      && "$AGENT6" config set models.worker.model "$model" --repo >/dev/null )
+  ( cd "$dir" && "$AGENT6" config set models.worker.model "$provider/$model" --repo >/dev/null )
 
   echo "== creating with $provider / $model =="
   log="$dir/create.log"

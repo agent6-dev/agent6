@@ -14,7 +14,7 @@ This drives the AGENT's capability; SWE-bench's containers provide the per-repo
 environment + the FAIL_TO_PASS/PASS_TO_PASS oracle. Nothing here is privileged.
 
 Usage:
-  python3 bench/sweep.py ... see --help
+  python3 bench/swebench/run_sweep.py ... see --help
 """
 
 from __future__ import annotations
@@ -323,7 +323,7 @@ def main() -> int:
             f"{' ...' if len(pull_failed) > 8 else ''}. Re-run to fill them.",
             flush=True,
         )
-    print(f"predictions in {args.out / 'preds'}. Score with bench/swebench/score.sh")
+    print(f"predictions in {args.out / 'preds'}. Score with bench/swebench/score.py")
     return 0
 
 
