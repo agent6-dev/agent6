@@ -230,9 +230,10 @@ class ResponsesProvider:
             body["tools"] = entries
         taken = wire.taken_settings("responses", self.extra_body)
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
-        if effort and "effort" not in taken:
-            # Omitting the field leaves the model's default on; "off" needs the explicit "none".
-            body["reasoning"] = {"effort": "none" if effort == "off" else effort, "summary": "auto"}
+        if reasoning := responses_codec.reasoning_table(
+            effort, extra_body_effort="effort" in taken
+        ):
+            body["reasoning"] = reasoning
         if temperature is not None and "temperature" not in taken and not self._omit_temperature[0]:
             body["temperature"] = temperature
         if self.service_tier is not None:

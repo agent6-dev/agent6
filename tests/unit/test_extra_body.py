@@ -148,10 +148,10 @@ def test_the_responses_body() -> None:
         **base,
         "reasoning": {"effort": "low", "summary": "detailed"},
     }
-    # The effort's table is the operator's whole: agent6 sends its summary only beside its effort.
+    # An extra_body effort still streams a summary.
     assert _body(_responses({"reasoning": {"effort": "high"}})) == {
         **base,
-        "reasoning": {"effort": "high"},
+        "reasoning": {"effort": "high", "summary": "auto"},
     }
 
 
@@ -168,7 +168,7 @@ def test_the_chatgpt_body(
     }
     assert _body(make_chatgpt({"reasoning": {"effort": "high"}})) == {
         **base,
-        "reasoning": {"effort": "high"},
+        "reasoning": {"effort": "high", "summary": "auto"},
     }
 
 

@@ -45,6 +45,24 @@ _REASONING_DELTAS = frozenset(
 MAX_OUTPUT_TOKENS_FIELD = "max_output_tokens"
 
 
+def reasoning_table(effort: str | None, *, extra_body_effort: bool) -> dict[str, str] | None:
+    """Return the request's `reasoning` table; a summary streams whenever an effort is sent.
+
+    Args:
+        effort: agent6's effort; `off` sends `none`, None sends none.
+        extra_body_effort: The provider's `extra_body` sends the effort, which its merge adds.
+
+    Returns:
+        The table, or None when no effort is sent.
+    """
+    if extra_body_effort:
+        return {"summary": "auto"}
+    if not effort:
+        return None
+    # Omitting the field leaves the model's default on; "off" needs the explicit "none".
+    return {"effort": "none" if effort == "off" else effort, "summary": "auto"}
+
+
 def replay_route(backend: str, base_url: str, model: str) -> str:
     """Return the fingerprint of the route a reasoning item may be replayed to.
 

@@ -330,10 +330,11 @@ class ChatGPTProvider:
         if entries := responses_codec.tools_to_responses(tools or [], web_search=web_search):
             body["tools"] = entries
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
-        if effort and "effort" not in providers_wire.taken_settings("chatgpt", self.extra_body):
-            # Omitting the field leaves the model's default on; "off" needs the explicit "none".
-            wire = "none" if effort == "off" else effort
-            body["reasoning"] = {"effort": wire, "summary": "auto"}
+        taken = providers_wire.taken_settings("chatgpt", self.extra_body)
+        if reasoning := responses_codec.reasoning_table(
+            effort, extra_body_effort="effort" in taken
+        ):
+            body["reasoning"] = reasoning
         providers_wire.merge_extra_body(body, self.extra_body)
 
         return transport.ProviderCall(
