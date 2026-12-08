@@ -215,7 +215,8 @@ function paintSessionFinding(card, entry, cards) {
     for (const action of entry.finding.actions) {
       const detail = action.resolution ? action.resolution.reason
         : action.reason || action.error || fixDeliveryLabels[action.action] || action.action;
-      record.appendChild(el('span', 'finding-history', findingActionLabels[action.type]
+      const label = Object.hasOwn(findingActionLabels, action.type) ? findingActionLabels[action.type] : action.type;
+      record.appendChild(el('span', 'finding-history', label
         + (action.resolution ? ' · ' + dispositionLabels[action.resolution.disposition] : '') + (detail ? ': ' + detail : '')));
     }
     if (fresh && !cards._readOnly) findingActions(card, entry, cards);

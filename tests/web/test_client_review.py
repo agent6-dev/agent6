@@ -314,3 +314,12 @@ const links = host.querySelectorAll('a');
 assert.ok(links.some(a => a.href.includes('panel=panel') && a.href.includes('side=base')));
 assert.ok(links.some(a => a.href.startsWith('#/files/') && a.href.includes('side=head')));
 """)
+
+
+def test_history_keeps_an_unrecognized_action_type() -> None:
+    _run("""
+const e = entry(), card = el('div');
+e.finding.actions = [{type: 'unrecognized', reason: 'from the record'}];
+paintSessionFinding(card, e, {_readOnly: true});
+assert.equal(card.querySelector('.finding-history').textContent, 'unrecognized: from the record');
+""")
