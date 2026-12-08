@@ -350,7 +350,7 @@ def scratch_fetch(
                 check=False,
                 env_extra=env,
             )
-        except errors.GitError as exc:  # with check off, only the timeout raises
+        except errors.GitTimeoutError as exc:
             raise errors.GitError(
                 f"fetch from {source} got no answer within {git_command.GIT_TIMEOUT_S:.0f}s"
             ) from exc

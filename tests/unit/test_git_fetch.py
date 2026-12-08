@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 
 import pytest
@@ -343,6 +344,41 @@ def test_a_shallow_file_that_is_no_list_of_object_ids_is_refused_unquoted(
     assert "MARKER" not in str(caught.value)
     assert "is not a list of object ids" in str(caught.value)
     assert not list((paths.state_base() / "fetch").iterdir())
+
+
+def test_a_fetch_that_cannot_start_git_keeps_that_reason(
+    pair: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the runner's timeout reads as "no answer": git gone from PATH says so instead.
+
+    The `git` on PATH turns itself off while it makes the scratch repository, so the fetch is
+    the first command that finds no git.
+    """
+    _, work = pair
+    url = _git(work, "remote", "get-url", "origin")
+    real = shutil.which("git")
+    assert real is not None
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "git"
+    shim.write_text(
+        f'#!/bin/sh\nfor arg; do [ "$arg" = init ] && /bin/chmod -x "$0"; done\nexec {real} "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+
+    with pytest.raises(errors.GitError) as caught:
+        git_fetch.scratch_fetch(
+            work,
+            url,
+            ["+refs/heads/*:refs/remotes/origin/*"],
+            protocols="file",
+            source="origin",
+            sender=None,
+        )
+
+    assert str(caught.value) == "git executable not found on PATH"
 
 
 @pytest.mark.parametrize("name", ["..", ".git"])
