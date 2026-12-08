@@ -22,7 +22,7 @@ from agent6.machine import installed
 from agent6.models import registry
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import policy as tools_policy
-from agent6.tools import target_policy
+from agent6.tools import skill_folders, target_policy
 from agent6.viewmodel import config_view
 
 # `partial`'s fixed Landlock grants in jail/src/main.rs; tests/security pins each against it.
@@ -172,7 +172,7 @@ def warn_sandbox_gaps(
             " confined. Upgrade the kernel to Linux 6.2+ for Landlock ABI 3, or set"
             " sandbox.isolation = 'full'."
         )
-    _warn_grants(cfg, root, reporter)
+    _warn_grants(cfg, root, isolation, reporter)
     for hidden, region, source in unmaskable_exposures(cfg, isolation, root, worktree_git_dir):
         reporter.warn(exposure_warning(hidden, region, source))
     if isolation in ("full", "partial"):
@@ -250,16 +250,21 @@ def exposure_warning(hidden: pathlib.Path, region: pathlib.Path, source: str) ->
 
 
 def _warn_grants(
-    cfg: config_model.Config, root: pathlib.Path, reporter: app_reporter.Reporter
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    isolation: kinds.IsolationLevel,
+    reporter: app_reporter.Reporter,
 ) -> None:
-    """Name each grant the run leaves out, and each that is the home directory or above it.
+    """Name each dropped grant, each home-directory grant and each skills folder commands write.
 
     Args:
         cfg: The resolved config.
         root: The workspace.
+        isolation: The resolved isolation level.
         reporter: Where the warnings go.
     """
-    for dropped in tools_policy.resolve_grants(cfg, root).dropped:
+    grants = tools_policy.resolve_grants(cfg, root)
+    for dropped in grants.dropped:
         reporter.warn(dropped.line())
     for name, srv in cfg.mcp.enabled_servers.items():
         if not srv.jailed:
@@ -267,7 +272,10 @@ def _warn_grants(
         for dropped in session_setup.mcp_server_grants(cfg, root, srv, name).dropped:
             if dropped.key.startswith("mcp."):
                 reporter.warn(dropped.line())
-    for line in home_grant_warnings(cfg):
+    for line in (
+        *home_grant_warnings(cfg),
+        *skill_folders.write_warnings(cfg, root, isolation, grants),
+    ):
         reporter.warn(line)
 
 

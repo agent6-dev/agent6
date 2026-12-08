@@ -522,6 +522,43 @@ def test_a_grant_of_the_home_directory_replaces_its_row(
     assert f"    --        {home}  (" not in out
 
 
+def test_check_sandbox_warns_for_each_skills_folder_commands_write(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check was silent about a skills folder commands write, which a run warns about."""
+    _force_profile(monkeypatch, "full")
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = tmp_path / "repo"
+    inside = repo / "myskills"
+    inside.mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {"extra_write_paths": [str(data)]},
+            "skills": {"extra_dirs": [str(inside)]},
+        }
+    )
+    checks = check_sandbox.check_sandbox_section(cfg)
+    out = capsys.readouterr().out
+    warns = [c for c in checks if c.name == "sandbox.skills"]
+    assert [c.detail for c in warns] == [
+        f"commands can write the skills in {inside} (it is inside the workspace): a command can"
+        f" rewrite a skill, and every later run that lists `{inside}` in `skills.extra_dirs`"
+        " loads it.",
+        f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it): a"
+        " command can rewrite a skill, and every later run loads it.",
+    ]
+    for warn in warns:
+        assert warn.status == "WARN"
+        assert f"  ! {warn.detail}" in out
+
+
 def test_check_sandbox_probes_the_isolation_the_config_selects(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],

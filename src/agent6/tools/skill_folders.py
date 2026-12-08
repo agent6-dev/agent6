@@ -214,6 +214,20 @@ def resolve(
     """
     if isolation == "none":
         return SessionReach(confined=False)
+    denied, regions, shared = _bounds(config, root, isolation, grants, shared_writes)
+    return SessionReach(
+        {skill.name: _reach(skill.dir, denied, regions, shared, root) for skill in listed}
+    )
+
+
+def _bounds(
+    config: config_model.Config,
+    root: pathlib.Path,
+    isolation: kinds.IsolationLevel,
+    grants: policy.Grants,
+    shared_writes: Sequence[pathlib.Path],
+) -> tuple[tuple[pathlib.Path, ...], tuple[pathlib.Path, ...], tuple[pathlib.Path, ...]]:
+    """Return the resolved hidden trees, the writable regions (workspace first) and the shared."""
     denied = tuple(
         p.resolve() for p in paths.hidden_paths(pathlib.Path(p) for p in config.sandbox.hide_paths)
     )
@@ -223,9 +237,64 @@ def resolve(
         *(real for _path, real in grants.write),
     )
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
-    return SessionReach(
-        {skill.name: _reach(skill.dir, denied, (*own, *shared), shared, root) for skill in listed}
-    )
+    return denied, (*own, *shared), shared
+
+
+def write_warnings(
+    config: config_model.Config,
+    root: pathlib.Path,
+    isolation: kinds.IsolationLevel,
+    grants: policy.Grants,
+) -> tuple[str, ...]:
+    """Return one warning per folder skills are found in that a session's commands can write.
+
+    The folders are each `skills.extra_dirs` entry and the installed store. One counts by the
+    test `_reach` puts to a skill's folder: inside a region commands write, or behind a link in
+    one. Every later run that searches the folder loads what a command wrote there.
+
+    Args:
+        config: The run's config: `[skills]` and `sandbox.hide_paths`.
+        root: The workspace root.
+        isolation: The resolved isolation level; `none` jails nothing and warns for itself.
+        grants: The run's resolved path grants.
+
+    Returns:
+        The warnings in search order; none with `[skills].enabled` off.
+    """
+    if isolation == "none" or not config.skills.enabled:
+        return ()
+    denied, regions, _shared = _bounds(config, root, isolation, grants, ())
+    written = {real for _path, real in grants.write}
+    store = str(paths.data_dir() / "skills")
+    out: list[str] = []
+    for spelled in (*config.skills.extra_dirs, store):
+        folder = pathlib.Path(spelled).expanduser()
+        if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
+            continue
+        drop = policy.dropped_by(folder, False, regions, root)
+        if drop is None:
+            continue
+        if drop.via_link:
+            why = f"a link on its way sits inside {drop.region}"
+        elif drop.region in written:
+            why = "`sandbox.extra_write_paths` covers it"
+        elif drop.region == regions[0]:
+            why = "it is inside the workspace"
+        else:
+            why = (
+                f"it is inside {drop.region}, which commands write under `partial`"
+                " `sandbox.isolation`"
+            )
+        later = (
+            "every later run loads it"
+            if spelled == store
+            else f"every later run that lists `{spelled}` in `skills.extra_dirs` loads it"
+        )
+        out.append(
+            f"commands can write the skills in {spelled} ({why}): a command can rewrite a"
+            f" skill, and {later}."
+        )
+    return tuple(out)
 
 
 def in_container(listed: Sequence[skills.Skill]) -> SessionReach:

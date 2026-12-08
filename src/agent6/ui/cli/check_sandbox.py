@@ -19,7 +19,7 @@ from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.sandbox import detect, jail, landlock
 from agent6.tools import policy as tools_policy
-from agent6.tools import target_policy
+from agent6.tools import skill_folders, target_policy
 from agent6.ui.cli import check_render, common, sandbox_paths
 from agent6.vcs.git import read as git_read
 
@@ -510,6 +510,9 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     for warning in confine.home_grant_warnings(cfg):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
+    for warning in skill_folders.write_warnings(cfg, ws.root, selected, grants):
+        check_render.line("  ", warning, warning=True)
+        out.append(kinds.DoctorCheck(name="sandbox.skills", status="WARN", detail=warning))
     print()
     for legend in (
         "sys: system paths, including granted device nodes",

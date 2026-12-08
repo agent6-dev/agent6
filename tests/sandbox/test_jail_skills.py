@@ -7,6 +7,8 @@ from __future__ import annotations
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from typing import Any
@@ -207,3 +209,82 @@ def test_a_session_without_use_skill_gets_no_grant(
         dispatcher.close()
     wire = read.to_wire()
     assert wire["returncode"] != 0 and "Run scripts" not in str(wire["stdout"]), wire
+
+
+_CLI = (sys.executable, "-c", "from agent6.ui.cli import entry; raise SystemExit(entry.cli_main())")
+_WRITES = "commands can write the skills in"
+
+
+def _start_warnings(repo: pathlib.Path, isolation: str, toml: str = "") -> str:
+    """Return what `agent6 exec --new -- true` prints on stderr in the repo under the config."""
+    if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
+        pytest.skip("partial isolation requires Landlock")
+    config = repo.parent / "config.toml"
+    config.write_text(f'[sandbox]\nisolation = "{isolation}"\n{toml}', encoding="utf-8")
+    done = subprocess.run(
+        (*_CLI, "--config", str(config), "exec", "--new", "--", "true"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        cwd=repo,
+        check=False,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stderr
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_skills_folder_inside_the_workspace_warns_at_start(
+    scratch: pathlib.Path, isolation: str
+) -> None:
+    """A command rewrote a skill in such a folder silently, and later runs loaded what it wrote."""
+    repo = scratch / "repo"
+    folder = repo / "myskills"
+    folder.mkdir(parents=True)
+    err = _start_warnings(repo, isolation, f'[skills]\nextra_dirs = ["{folder}"]\n')
+    assert (
+        f"[agent6] WARNING: {_WRITES} {folder} (it is inside the workspace): a command can"
+        " rewrite a skill, and every later run that lists"
+        f" `{folder}` in `skills.extra_dirs` loads it.\n" in err
+    )
+
+
+@pytest.mark.needs_namespaces
+def test_a_write_grant_over_the_skill_store_warns_at_start(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command could rewrite an installed skill, which every later run loads, with no warning."""
+    data = scratch / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = scratch / "repo"
+    repo.mkdir()
+    err = _start_warnings(repo, "full", f'extra_write_paths = ["{data}"]\n')
+    assert (
+        f"[agent6] WARNING: {_WRITES} {store} (`sandbox.extra_write_paths` covers it): a command"
+        " can rewrite a skill, and every later run loads it.\n" in err
+    )
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_skills_folders_commands_cannot_write_raise_no_warning(
+    scratch: pathlib.Path, isolation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The warning names only a folder commands write: these are read-only grants."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(scratch / "data"))
+    folder = _demo_skill(scratch).parent
+    repo = scratch / "repo"
+    repo.mkdir()
+    err = _start_warnings(repo, isolation, f'[skills]\nextra_dirs = ["{folder}"]\n')
+    assert _WRITES not in err
+
+
+def test_no_jail_has_no_skills_folder_warning(scratch: pathlib.Path) -> None:
+    """`none` jails nothing: its own warning says commands reach everything."""
+    repo = scratch / "repo"
+    folder = repo / "myskills"
+    folder.mkdir(parents=True)
+    err = _start_warnings(repo, "none", f'[skills]\nextra_dirs = ["{folder}"]\n')
+    assert "running UNSANDBOXED" in err
+    assert _WRITES not in err
