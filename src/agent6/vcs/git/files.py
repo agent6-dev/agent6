@@ -107,10 +107,10 @@ def read_blob(path: pathlib.Path, sha: str, *, max_bytes: int) -> Blob:
     if size > max_bytes:
         return Blob(size, None)
     args = ("cat-file", "blob", sha)
-    _argv, rc, out, err = git_command.spawn(path, args, None, None)
+    argv, rc, out, err = git_command.spawn(path, args, None, None)
     if rc != 0:
         error = git_command.failure(
-            args, rc, out.decode(errors="replace"), err.decode(errors="replace")
+            args, rc, out.decode(errors="replace"), err.decode(errors="replace"), argv=argv
         )
         raise error
     return Blob(size, out)

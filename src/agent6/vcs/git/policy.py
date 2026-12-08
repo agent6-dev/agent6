@@ -11,9 +11,10 @@ import functools
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 
 from agent6 import child_env, errors
 
@@ -180,6 +181,34 @@ _REPO_KEY_RE = r"^(filter\..*\.(clean|smudge|process)|merge\..*\.driver|core\.wo
 
 # The variable a driver's override reads its empty value from; `git_environment` sets it.
 BLANK_ENV = "AGENT6_GIT_BLANK"
+
+# git's line for a required filter that failed: it quotes a clean filter's name, not a smudge's.
+_FILTER_FAILED_RE = re.compile(r": (?:clean filter '(.*)'|smudge filter (.*)) failed$", re.M)
+
+
+def blanked_filter_note(argv: Sequence[str], stderr: str) -> str:
+    """Return the cause and the remedies when a required filter agent6 blanked failed a call.
+
+    Args:
+        argv: The call's full argv, its driver overrides among them.
+        stderr: git's diagnostic.
+
+    Returns:
+        The note, or "" when no filter failed or the call ran the one that did as defined.
+    """
+    for match in _FILTER_FAILED_RE.finditer(stderr):
+        name = match[1] if match[1] is not None else match[2]
+        if f"--config-env=filter.{name}.clean={BLANK_ENV}" in argv:
+            section = shlex.quote(f"filter.{name}")
+            return (
+                f"filter '{name}' is marked required, and agent6 runs no filter command a"
+                " repository's own git config defines (git.run_repo_drivers = false). Trust"
+                " this repository's drivers with `agent6 config set --repo"
+                f" git.run_repo_drivers true`, or define filter '{name}' in your global git"
+                f" config and remove it from the repository's: git config --remove-section"
+                f" {section}"
+            )
+    return ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

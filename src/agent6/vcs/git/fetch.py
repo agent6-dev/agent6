@@ -376,9 +376,9 @@ def _lines(path: pathlib.Path, *args: str, env: dict[str, str] | None = None) ->
     Raises:
         GitError: The listing failed.
     """
-    _, code, out, err = git_command.spawn(path, args, env, None)
+    argv, code, out, err = git_command.spawn(path, args, env, None)
     if code:
-        error = git_command.failure(args, code, os.fsdecode(out), os.fsdecode(err))
+        error = git_command.failure(args, code, os.fsdecode(out), os.fsdecode(err), argv=argv)
         raise error
     return os.fsdecode(out).removesuffix("\n").split("\n") if out else []
 

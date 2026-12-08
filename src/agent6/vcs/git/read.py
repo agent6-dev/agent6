@@ -165,7 +165,9 @@ def is_ignored(path: pathlib.Path, name: str) -> bool:
     args = ("check-ignore", "-q", "--", name)
     result = git_command.run(path, *args, check=False)
     if result.returncode not in (0, 1):
-        error = git_command.failure(args, result.returncode, result.stdout, result.stderr)
+        error = git_command.failure(
+            args, result.returncode, result.stdout, result.stderr, argv=result.argv
+        )
         raise error
     return result.ok
 
@@ -833,7 +835,9 @@ def add_to_index(
         and all(any(f"{rel}/".startswith(f"{name}/") for rel in left_out) for name in named)
     )
     if check and not done:
-        error = git_command.failure(args, added.returncode, added.stdout, added.stderr)
+        error = git_command.failure(
+            args, added.returncode, added.stdout, added.stderr, argv=added.argv
+        )
         raise error
     recorded = [rel for rel in links if not excluded(rel, exclude)]
     if recorded:

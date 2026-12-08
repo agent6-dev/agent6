@@ -9,6 +9,7 @@ import os
 import pathlib
 import signal
 import subprocess
+from collections.abc import Sequence
 
 from agent6 import errors, kinds
 from agent6.vcs.git import policy as git_policy
@@ -130,16 +131,20 @@ def spawn(
     return full_argv, proc.returncode, out, err
 
 
-def failure(args: tuple[str, ...], returncode: int, stdout: str, stderr: str) -> errors.GitError:
+def failure(
+    args: tuple[str, ...], returncode: int, stdout: str, stderr: str, *, argv: Sequence[str]
+) -> errors.GitError:
     """Return a Git failure with its diagnostic and an output-free review reason.
 
     On a git older than `git_policy.GIT_FLOOR`, both open with the unsupported-version line.
+    A required filter agent6 blanked ends both with its cause and the remedies.
 
     Args:
         args: The git subcommand and its arguments.
         returncode: The exit code.
         stdout: The command's stdout.
         stderr: The command's stderr.
+        argv: The full argv the command ran with, its overrides among them.
 
     Returns:
         The full diagnostic and a safe reason naming only the command and exit status.
@@ -153,11 +158,13 @@ def failure(args: tuple[str, ...], returncode: int, stdout: str, stderr: str) ->
         detail = stderr_msg or stdout_msg or f"exit {returncode}"
     note = git_policy.unsupported_note()
     lead = f"{note}\n" if note else ""
+    cause = git_policy.blanked_filter_note(argv, stderr)
+    tail = f"\n{cause}" if cause else ""
     return errors.GitError(
-        f"{lead}git {' '.join(args)} failed: {detail}",
+        f"{lead}git {' '.join(args)} failed: {detail}{tail}",
         safe_message=(
             f"{lead}git {args[0]} failed (exit {returncode}); its diagnostic is withheld"
-            " because it may quote hidden file content."
+            f" because it may quote hidden file content.{tail}"
         ),
     )
 
@@ -200,7 +207,7 @@ def run(
         duration_s=0.0,
     )
     if check and not result.ok:
-        error = failure(args, returncode, result.stdout, result.stderr)
+        error = failure(args, returncode, result.stdout, result.stderr, argv=full_argv)
         raise error
     return result
 
@@ -231,10 +238,14 @@ def nul_fields(
         GitError: The command failed with check set or timed out, or agent6 could not list
             the repository's config or name its checkout.
     """
-    _, returncode, out, err = spawn(cwd, args, env_extra, stdin_text)
+    full_argv, returncode, out, err = spawn(cwd, args, env_extra, stdin_text)
     if check and returncode != 0:
         error = failure(
-            args, returncode, out.decode(errors="replace"), err.decode(errors="replace")
+            args,
+            returncode,
+            out.decode(errors="replace"),
+            err.decode(errors="replace"),
+            argv=full_argv,
         )
         raise error
     return os.fsdecode(out).split("\0")

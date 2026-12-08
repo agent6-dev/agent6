@@ -639,10 +639,10 @@ def _patch(
     Raises:
         GitError: git exited with another code.
     """
-    _argv, rc, out, err = git_command.spawn(path, args, git_read.LITERAL_PATHSPECS, None)
+    argv, rc, out, err = git_command.spawn(path, args, git_read.LITERAL_PATHSPECS, None)
     if rc not in ok:
         error = git_command.failure(
-            args, rc, out.decode(errors="replace"), err.decode(errors="replace")
+            args, rc, out.decode(errors="replace"), err.decode(errors="replace"), argv=argv
         )
         raise error
     if max_bytes is None or len(out) <= max_bytes:

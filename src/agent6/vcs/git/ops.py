@@ -1030,7 +1030,7 @@ def _merge_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | No
         notes = tuple(line.strip() for line in rest if line.startswith("CONFLICT"))
         return MergedTree(lines[0].strip(), True, tuple(paths), notes)
     if res.returncode != 0 or not lines:
-        error = git_command.failure(args, res.returncode, res.stdout, res.stderr)
+        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
         raise error
     return MergedTree(lines[0].strip(), False)
 

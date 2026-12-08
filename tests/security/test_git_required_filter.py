@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A required filter agent6 does not run fails each git read loudly, with its cause.
+
+agent6 blanks the filter commands a repository's own `.git/config` defines
+(`git.run_repo_drivers = false`). A filter marked `required` then fails every git call that
+reads an edited file through it: `git diff` and `git status` exit 128. A repository set up
+with `git lfs install --local` does this, and so can a model that can write `.git`.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import subprocess
+from collections.abc import Iterator
+
+import pytest
+
+from agent6 import errors
+from agent6.vcs.git import history as git_history
+from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
+
+
+@pytest.fixture(autouse=True)
+def _reset() -> Iterator[None]:
+    yield
+    git_policy.set_policy(git_policy.GitPolicy())
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+    ).stdout
+
+
+def _rigged(root: pathlib.Path) -> pathlib.Path:
+    """Return a repository whose own config marks filter `x` required, with `f.txt` edited.
+
+    The edit keeps the file's size, so `git status` has to read it through the filter too.
+    """
+    root.mkdir(parents=True)
+    _git(root, "init", "-q")
+    (root / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    (root / "f.txt").write_text("a\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    with (root / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write('[filter "x"]\n\tclean = cat\n\tsmudge = cat\n\trequired = true\n')
+    (root / "f.txt").write_text("b\n", encoding="utf-8")
+    return root
+
+
+def test_a_failed_required_filter_names_its_cause_and_the_remedies(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The error quoted git alone: `clean filter 'x' failed`, with no word of why or what to do."""
+    root = _rigged(tmp_path / "r")
+    with pytest.raises(errors.GitError) as caught:
+        git_history.worktree_files(root, "HEAD")
+    for said in (str(caught.value), caught.value.safe_message):
+        assert "filter 'x' is marked required" in said
+        assert "git.run_repo_drivers = false" in said
+        assert "agent6 config set --repo git.run_repo_drivers true" in said
+        assert "git config --remove-section filter.x" in said
+    assert "clean filter 'x' failed" in str(caught.value)
+
+
+def test_a_failed_smudge_names_the_filter_too(tmp_path: pathlib.Path) -> None:
+    """A smudge failure, which git words without quotes, carried no note either."""
+    root = _rigged(tmp_path / "r")
+    # A new size reads as changed without the clean filter, so git goes on to the smudge.
+    (root / "f.txt").write_text("longer\n", encoding="utf-8")
+    with pytest.raises(errors.GitError) as caught:
+        git_ops.restore_worktree_file(root, "f.txt")
+    assert "smudge filter x failed" in str(caught.value)
+    assert "filter 'x' is marked required" in str(caught.value)
+
+
+def test_a_failing_filter_agent6_did_not_blank_gets_no_note(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filter from the operator's global config runs as defined: its failure is its own."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        '[filter "y"]\n\tclean = false\n\trequired = true\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    root = _rigged(tmp_path / "r")
+    (root / ".gitattributes").write_text("*.txt filter=y\n", encoding="utf-8")
+    with pytest.raises(errors.GitError) as caught:
+        git_history.worktree_files(root, "HEAD")
+    assert "clean filter 'y' failed" in str(caught.value)
+    assert "marked required" not in str(caught.value)
+
+
+def test_each_remedy_the_note_names_lets_the_read_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trusting the repository's drivers, or the filter moved to the global config, reads."""
+    root = _rigged(tmp_path / "r")
+    git_policy.set_policy(git_policy.GitPolicy(honor_repo_drivers=True))
+    assert [f.path for f in git_history.worktree_files(root, "HEAD")] == ["f.txt"]
+    git_policy.set_policy(git_policy.GitPolicy())
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        '[filter "x"]\n\tclean = cat\n\tsmudge = cat\n\trequired = true\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    # Defined in both, the repository's definition blanks the global one as well.
+    with pytest.raises(errors.GitError, match="marked required"):
+        git_history.worktree_files(root, "HEAD")
+    _git(root, "config", "--remove-section", "filter.x")
+    assert [f.path for f in git_history.worktree_files(root, "HEAD")] == ["f.txt"]
