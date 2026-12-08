@@ -161,7 +161,7 @@ def _ended(
             rid,
             True,
             "stale",
-            f"{rid} did not answer within {wait_s:g} s and nothing of it is left to signal;"
+            f"{rid} did not answer within {wait_s:g}s and nothing of it is left to signal;"
             f" it reads stale{continues}",
             resumable=resumable,
         )
@@ -172,7 +172,7 @@ def _ended(
         rid,
         True,
         "killed",
-        f"{rid} did not answer within {wait_s:g} s: {' and '.join(killed)} killed{continues}",
+        f"{rid} did not answer within {wait_s:g}s: {' and '.join(killed)} killed{continues}",
         resumable=resumable,
     )
 

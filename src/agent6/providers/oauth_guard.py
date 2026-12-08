@@ -123,7 +123,7 @@ def send(
             if len(body) > cap:
                 raise provider_types.ProviderError(f"{url} answered more than {cap} bytes")
             if time.monotonic() > deadline:
-                raise provider_types.ProviderError(f"{url} took more than {timeout_s:g} s")
+                raise provider_types.ProviderError(f"{url} took more than {timeout_s:g}s")
         # The wire's framing headers do not describe a body rebuilt in memory.
         kept = [
             (k, v)

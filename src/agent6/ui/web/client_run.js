@@ -475,7 +475,7 @@ function paintDetails(cards, s, asOf) {
     const planCap = run.plan_cap || 0;
     const executionPt = run.plan_observed_points || 0;
     const planText = (b.plan_text || `${usedPct}%`)
-      + (planCap > 0 ? ` · moved ${executionPt.toFixed(1)} / ${planCap} pt this run` : '');
+      + (planCap > 0 ? ` · moved ${executionPt.toFixed(1)}/${planCap}pt this run` : '');
     cards.budget.appendChild(budgetRow('plan', executionPt, planCap, planText));
   }
   // The context-window fill at the last model call (the TUI's `ctx: N%`, the

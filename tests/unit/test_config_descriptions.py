@@ -32,7 +32,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             (
                 "also bounds each `read_background` wait, including children",
                 "`harness.command_checkin_s = 0`: background wait cap and hand-back disabled, "
-                "foreground command killed at 600 s",
+                "foreground command killed at 600s",
             ),
         ),
         (

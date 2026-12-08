@@ -23,7 +23,7 @@ let answeredAt = 0;
 function watchLive() { view.prepend(staleLine); answered(); }
 function answered() { answeredAt = Date.now(); if (staleLine.textContent) staleLine.textContent = ''; }
 function unanswered(reason, retryMs) {
-  const said = `${reason} · not updated since ${new Date(answeredAt).toTimeString().slice(0, 5)} · retrying every ${retryMs / 1000} s`;
+  const said = `${reason} · not updated since ${new Date(answeredAt).toTimeString().slice(0, 5)} · retrying every ${retryMs / 1000}s`;
   if (staleLine.textContent !== said) staleLine.textContent = said; // a repeat is not read out again
   hbState.active = false; // a heartbeat would count time the page cannot see
 }

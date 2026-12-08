@@ -191,7 +191,7 @@ def _add_stop_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "stop",
         help=(
             "Stop a live session now: cut its model call and end its running commands; its children"
-            " stop with it. The run ends as stopped. A worker still live after 5 s (30 s while it"
+            " stop with it. The run ends as stopped. A worker still live after 5s (30s while it"
             " drains children) is killed with its commands. A run `agent6 resume` accepts stays"
             " resumable. Default: the newest live session."
         ),

@@ -461,7 +461,7 @@ class HarnessConfig(pydantic.BaseModel):
             "true`, `background_id`; model options: wait with `read_background`, stop the job "
             "or carry on; also bounds each `read_background` wait, including children; "
             "`harness.command_checkin_s = 0`: background wait cap and hand-back disabled, "
-            "foreground command killed at 600 s"
+            "foreground command killed at 600s"
         ),
     )
     standing_patience: int = pydantic.Field(

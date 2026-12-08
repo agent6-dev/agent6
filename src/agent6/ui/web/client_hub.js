@@ -284,7 +284,7 @@ async function renderHub(focus, gen) {
   catch (e) {
     if (gen !== undefined && gen !== routeGen) return;
     showProblem('Could not load this page', e.message, true);
-    view.querySelector('.problem p').after(el('p', 'muted', `retrying every ${HUB_POLL_MS / 1000} s`));
+    view.querySelector('.problem p').after(el('p', 'muted', `retrying every ${HUB_POLL_MS / 1000}s`));
     hubTimer = setInterval(() => getJSON('/api/hub').then(route, () => {}), HUB_POLL_MS);
     return;
   }

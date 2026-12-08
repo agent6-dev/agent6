@@ -311,7 +311,7 @@ def test_a_failed_refresh_keeps_the_rows_and_says_since_when(
     expect(stale).to_have_text(
         re.compile(
             rf"^no answer from the agent6 web server at 127\.0\.0\.1:{port} \(.+\)"
-            r" · not updated since \d\d:\d\d · retrying every 4 s$"
+            r" · not updated since \d\d:\d\d · retrying every 4s$"
         )
     )
     expect(row).to_be_visible()
@@ -338,7 +338,7 @@ def test_a_dropped_stream_keeps_the_run_and_says_since_when(
 
     page.route("**/events", refuse)
     page.evaluate("live.ctrl.abort()")  # the open connection drops
-    expect(stale).to_contain_text("· retrying every 1.5 s")
+    expect(stale).to_contain_text("· retrying every 1.5s")
     page.unroute("**/events", refuse)
     expect(stale).to_have_text("", timeout=5000)
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
@@ -361,7 +361,7 @@ def test_a_stream_refused_with_no_reason_phrase_names_its_status_code(
     page.route("**/events", lambda route: route.continue_(url=no_phrase))
     page.evaluate("live.ctrl.abort()")
     expect(stale).to_have_text(
-        re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 1\.5 s$")
+        re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 1\.5s$")
     )
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
@@ -403,7 +403,7 @@ def test_an_answer_with_no_reason_phrase_names_its_status_code(
     page.route("**/api/hub", lambda route: route.continue_(url=no_phrase))
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator("#view > .stale")).to_have_text(
-        re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 4 s$")
+        re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 4s$")
     )
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 

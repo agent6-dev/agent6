@@ -32,7 +32,14 @@ def test_budget_has_a_labelled_meter_only_with_a_cap(
         tmp_path,
         "meter-AAA111",
         [
-            {"type": "budget.update", "usd_total": 0.5, "usd_cap": cap},
+            {
+                "type": "budget.update",
+                "usd_total": 0.5,
+                "usd_cap": cap,
+                "plan_used_percent": 20,
+                "plan_observed_points": 1.0,
+                "plan_cap": cap,
+            },
         ],
     )
     page, errors = open_page(port)
@@ -50,5 +57,6 @@ def test_budget_has_a_labelled_meter_only_with_a_cap(
         meter = budget.get_by_role("meter", name="usage:", exact=False)
         expect(meter).to_have_attribute("value", "0.5")
         expect(meter).to_have_attribute("max", "2")
+        expect(budget.get_by_role("meter", name="moved 1.0/2pt this run")).to_be_visible()
     captures.save(page, "budget-" + ("capped" if cap and cap > 0 else "uncapped"))
     assert not errors

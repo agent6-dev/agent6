@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "6831e425903243dc9e65cad00c0da05347de5155d37c3af062f429f65487bd9d"
+PAGE_SHA256 = "835f9c9e01553b711ef0cd95c97dd6b5d631b42ee4a312d993b380f993c9773d"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:

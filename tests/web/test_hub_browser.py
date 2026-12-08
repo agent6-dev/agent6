@@ -786,7 +786,7 @@ def test_a_failed_first_load_offers_retry_and_recovers_on_its_own(
     page.route("**/api/hub", fail)
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.locator("main")).to_contain_text("hub listing failed: probe")
-    expect(page.locator(".problem")).to_contain_text("retrying every 4 s")
+    expect(page.locator(".problem")).to_contain_text("retrying every 4s")
     expect(page.get_by_role("button", name="Try again")).to_be_visible()
     page.unroute("**/api/hub", fail)
     expect(page.locator(".item")).to_contain_text("Alpha task", timeout=10000)

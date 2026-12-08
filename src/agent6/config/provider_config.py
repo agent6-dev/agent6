@@ -307,7 +307,7 @@ class _ProviderBase(pydantic.BaseModel):
         gt=0.0,
         default=600.0,
         description=(
-            "Seconds one HTTP call may take to read or write; the connect phase is capped at 20 s."
+            "Seconds one HTTP call may take to read or write; the connect phase is capped at 20s."
         ),
     )
     web_search: bool = pydantic.Field(default=False, description=_WEB_SEARCH_DESCRIPTION)

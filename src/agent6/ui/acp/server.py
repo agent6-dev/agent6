@@ -329,7 +329,7 @@ class ACPServer:
                     cancel = {"jsonrpc": "2.0", "method": "$/cancel_request"}
                     self.notify_raw({**cancel, "params": {"requestId": req_id}})
                 if timed_out:
-                    raise TimeoutError(f"{method}: no answer within {timeout_s:g} s")
+                    raise TimeoutError(f"{method}: no answer within {timeout_s:g}s")
                 return {}
         if until is not None and until():
             return {}
