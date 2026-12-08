@@ -108,7 +108,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def compose(self) -> textual_app.ComposeResult:
         """Yield the menu bar, the list, the line shown when it is empty, and the footer."""
         yield menubar.MenuBar(self.MENUS)
-        table = textual_widgets.DataTable(id="questions", cursor_type="row")
+        table = screen_chrome.ActionTable(id="questions", cursor_type="row")
         table.border_title = "Questions"
         yield table
         empty = textual_widgets.Static(questions.NONE_OPEN, id="none-open")
@@ -185,7 +185,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         return None
 
     def on_data_table_row_selected(self, _event: textual_widgets.DataTable.RowSelected) -> None:
-        """Answer the row on Enter or a double click; the table consumes Enter itself."""
+        """Answer the row a click lands on when it is already selected; Enter is the screen's."""
         self.action_answer_question()
 
     def action_answer_question(self) -> None:

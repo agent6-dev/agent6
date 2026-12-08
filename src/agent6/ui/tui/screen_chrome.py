@@ -73,6 +73,28 @@ class MenuCommands(command.Provider):
                 yield command.Hit(score, matcher.highlight(name), runnable, help=help_text)
 
 
+class ActionTable[CellType](widgets.DataTable[CellType]):
+    """A row table whose Enter runs the screen's Enter binding, which the footer names.
+
+    The table's own Enter (`select_cursor`, unshown) masked the screen's hint in the footer.
+    """
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Refuse `select_cursor`, so Enter reaches the screen; a click still selects a row.
+
+        Args:
+            action: The action's name.
+            parameters: Its parameters.
+
+        Returns:
+            False for `select_cursor`, else what the table answers.
+        """
+        if action == "select_cursor":
+            return False
+        return super().check_action(action, parameters)
+
+
 class Footer(widgets.Footer):
     """The key hints, each one whole.
 

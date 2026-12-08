@@ -215,7 +215,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             The menu bar, the sessions table and the footer.
         """
         yield menubar.MenuBar(self.MENUS)
-        yield widgets.DataTable(id="sessions")
+        yield screen_chrome.ActionTable(id="sessions")
         yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
@@ -403,7 +403,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         )
 
     def on_data_table_row_selected(self, _event: widgets.DataTable.RowSelected) -> None:
-        """Open the row on Enter or a double click; the table consumes Enter itself."""
+        """Open the row a click lands on when it is already selected; Enter is the screen's."""
         self.action_open_selected()
 
     def action_quit(self) -> None:

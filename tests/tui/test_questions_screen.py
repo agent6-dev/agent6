@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from textual import app as textual_app
 from textual import widgets
+from textual.widgets._footer import FooterKey
 
 from agent6 import paths
 from agent6.sessions import ipc, process
@@ -101,6 +102,13 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
                     "Which port? (+1 more)",
                 ],
             ]
+            # The table's own unshown Enter binding masked the screen's Answer in the footer.
+            footer = screen.query_one(widgets.Footer)
+            await waits.wait_for(
+                pilot,
+                lambda: "Answer" in [k.description for k in footer.query(FooterKey) if k.display],
+                "Answer in the footer",
+            )
             table.move_cursor(row=1)
             await pilot.press("enter")
             await waits.wait_for(

@@ -139,3 +139,27 @@ def test_the_hub_footer_shows_children_only_on_a_group_and_keeps_logs_and_refres
             assert "space" in keys and keys["space"].enabled
 
     asyncio.run(scenario())
+
+
+def test_the_hub_footer_names_the_enter_action_of_its_focused_table(tmp_path: pathlib.Path) -> None:
+    """The table's own unshown Enter binding masked the hub's, so the footer named no Open.
+
+    Enter still opens the selected run.
+    """
+    a6 = tmp_path / ".agent6"
+    _hub_with_a_group(a6)
+
+    async def scenario() -> pathlib.Path | None:
+        hub = home.Agent6HomeApp(a6, tmp_path)
+        async with hub.run_test(size=(160, 30)) as pilot:
+            screen = await waits.mounted(pilot, home.HomeScreen)
+            assert screen.query_one("#sessions", widgets.DataTable).has_focus
+            await waits.wait_for(pilot, lambda: "palette" in _row(hub), "the footer")
+            shown = _footer_seen(hub, "hub")[1]
+            assert [h for h in shown if h.endswith(" Open")], shown
+            await pilot.press("enter")
+            await pilot.pause()
+        return hub.return_value
+
+    opened = asyncio.run(scenario())
+    assert opened is not None and opened.parent.parent == a6 / "sessions"
