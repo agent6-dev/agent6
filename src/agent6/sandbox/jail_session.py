@@ -161,12 +161,14 @@ class JailSession:
         startup_stderr: What the launcher wrote to stderr during setup (a refused
             /proc mount, a skipped grant): the jail came up degraded but runs. The
             caller surfaces it once; "" when setup was clean.
+        spawn: The launcher holds a spawn socket, as its ready frame says.
     """
 
     _proc: subprocess.Popen[bytes]
     # Carried on every request: the launcher's own default would ignore the operator's cap.
     _memory_limit_mib: int
     startup_stderr: str = ""
+    spawn: bool = False
     target: kinds.ExecutionTarget | None = None
     _stderr: jail_protocol.Stderr | None = None
     _request_id: int = 0
@@ -186,6 +188,7 @@ class JailSession:
         *,
         session_net: jail.SessionNetwork | None = None,
         controls: tuple[kinds.EffectiveControl, ...] = (),
+        spawn_fd: int | None = None,
     ) -> JailSession:
         """Start a serving launcher confined by the policy; its argv is ignored.
 
@@ -193,6 +196,7 @@ class JailSession:
             policy: The confinement every request runs under.
             session_net: The run's session network, when one exists.
             controls: The resolved local controls, without claiming per-control probes.
+            spawn_fd: One end of a datagram socket pair, passed as the launcher's spawn socket.
 
         Returns:
             The session, ready for its first request.
@@ -203,6 +207,9 @@ class JailSession:
         """
         binary = jail.require_jail_binary()
         join_args, join_fds = jail.network_join_args(policy, session_net)
+        if spawn_fd is not None:
+            join_args = [*join_args, "--spawn-fd", str(spawn_fd)]
+            join_fds = (*join_fds, spawn_fd)
         proc = jail.spawn_launcher(
             binary,
             join_args,
@@ -286,10 +293,19 @@ class JailSession:
             _stderr=stderr,
             _memory_limit_mib=policy.memory_limit_mib,
             startup_stderr=startup_stderr,
+            spawn=ready.spawn,
             target=dataclasses.replace(
                 target, protocol_version=ready.protocol, launcher_instance=ready.instance
             ),
         )
+
+    def launcher_pidfd(self) -> int:
+        """Open a descriptor that reads as ready once the launcher process ends.
+
+        Returns:
+            The descriptor; the caller closes it.
+        """
+        return os.pidfd_open(self._proc.pid)
 
     def probe(self) -> LauncherProbe:
         """Read the launcher's identity, inherited environment and mount inventory.

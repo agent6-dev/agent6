@@ -1164,6 +1164,10 @@ path = "agent6.sandbox.jail_session"
 depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_protocol"]
 
 [[modules]]
+path = "agent6.sandbox.jail_spawn"
+depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_protocol", "agent6.sandbox.jail_session"]
+
+[[modules]]
 path = "agent6.sessions.shells"
 depends_on = ["agent6.path_safety", "agent6.sessions.process"]
 

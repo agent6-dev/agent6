@@ -1,23 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The launcher's `spawn` request: a command started on descriptors passed over a socket."""
+"""The launcher's `spawn` request and its client: commands started on passed descriptors."""
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import dataclasses
 import json
 import os
 import pathlib
+import select
+import signal
 import socket
 import subprocess
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_spawn
 
 _LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
 # Every descriptor the command holds, found without /proc: `partial` grants a command none.
@@ -41,7 +45,7 @@ class _Call:
 
 
 @contextlib.contextmanager
-def _launcher(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Iterator[socket.socket]:
+def _launcher(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Generator[socket.socket]:
     """Serve with a spawn socket and yield the caller's end of it."""
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
     proc = subprocess.Popen(
@@ -324,3 +328,160 @@ def test_a_spawn_socket_needs_a_serving_launcher(tmp_path: pathlib.Path) -> None
         )
     assert result.returncode == 2
     assert b'--spawn-fd needs mode = "serve"' in result.stderr
+
+
+@contextlib.contextmanager
+def _spawner(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Generator[jail_spawn.Spawner]:
+    policy = kinds.JailPolicy(cwd=root, argv=(), isolation=isolation, network="none")
+    spawner = jail_spawn.Spawner.open(policy)
+    try:
+        yield spawner
+    finally:
+        assert spawner.close() == ""
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_the_client_carries_every_byte_value_both_ways(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    data = bytes(range(256)) * 1024
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/cat"], env=(), cwd=tmp_path)
+        assert proc.communicate(data, timeout=30) == (data, b"")
+    assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_the_client_reads_a_100_mb_stdout(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _spawner(tmp_path, isolation) as spawner:
+        argv = ["/usr/bin/head", "-c", "100000000", "/dev/zero"]
+        out, err = spawner.spawn(argv, env=(), cwd=tmp_path).communicate(timeout=60)
+    assert (len(out), out.count(0), err) == (100_000_000, 100_000_000, b"")
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_names_that_are_not_utf8_reach_the_command_unchanged(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    name = b"caf\xe9\xff"
+    (tmp_path / os.fsdecode(name)).mkdir()
+    cwd = os.fsencode(tmp_path) + b"/" + name
+    with _spawner(tmp_path, isolation) as spawner:
+        argv = [b"/bin/sh", b"-c", b'printf "%s|%s|" "$1" "$NAME"; pwd', b"sh", name]
+        proc = spawner.spawn(argv, env=[(b"NAME", name)], cwd=cwd)
+        assert proc.communicate(timeout=30) == (name + b"|" + name + b"|" + cwd + b"\n", b"")
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_reader_that_closes_early_ends_the_command(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/usr/bin/yes"], env=(), cwd=tmp_path)
+        assert proc.stdout.read(4) == b"y\ny\n"
+        proc.stdout.close()
+        assert proc.wait(timeout=10) == 128 + signal.SIGPIPE
+
+
+@pytest.mark.parametrize(
+    ("method", "returncode"), [("terminate", 128 + 15), ("kill", 128 + 9)], ids=["term", "kill"]
+)
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_terminate_and_kill_end_the_command(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, method: str, returncode: int
+) -> None:
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
+        assert proc.stdout.readline() == b"up\n"
+        getattr(proc, method)()
+        assert proc.wait(timeout=10) == returncode
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_timed_out_communicate_goes_on_after_a_kill(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The shape `vcs/git/command.py` drives: a timeout, then kill, then communicate again."""
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
+        with pytest.raises(subprocess.TimeoutExpired):
+            proc.communicate(timeout=1)
+        proc.kill()
+        assert proc.communicate(timeout=10) == (b"up\n", b"")
+    assert proc.returncode == 128 + 9
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_daemon_left_behind_is_gone_when_the_call_returns(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The daemon holds stderr, so stderr's end at once means the daemon is dead."""
+    with _spawner(tmp_path, isolation) as spawner:
+        argv = ["/bin/sh", "-c", "setsid sleep 300 >/dev/null & echo started"]
+        proc = spawner.spawn(argv, env=(), cwd=tmp_path)
+        assert proc.wait(timeout=10) == 0
+        assert select.select([proc.stderr], [], [], 0)[0]
+        assert proc.stderr.read() == b""
+        assert proc.stdout.read() == b"started\n"
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_eight_threads_spawn_at_once(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    payloads = [os.urandom(1 << 20) for _ in range(8)]
+    start = threading.Barrier(len(payloads))
+    with _spawner(tmp_path, isolation) as spawner:
+
+        def call(data: bytes) -> tuple[bytes, int | None]:
+            start.wait(timeout=10)
+            proc = spawner.spawn(["/bin/cat"], env=(), cwd=tmp_path)
+            out, _ = proc.communicate(data, timeout=60)
+            return out, proc.returncode
+
+        with concurrent.futures.ThreadPoolExecutor(len(payloads)) as pool:
+            results = list(pool.map(call, payloads))
+    assert results == [(data, 0) for data in payloads]
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_a_supervisor_that_dies_gives_an_error_not_a_hang(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    policy = kinds.JailPolicy(cwd=tmp_path, argv=(), isolation=isolation, network="none")
+    spawner = jail_spawn.Spawner.open(policy)
+    try:
+        proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
+        assert proc.stdout.readline() == b"up\n"
+        spawner._session._proc.kill()
+        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+            proc.wait(timeout=10)
+        # The closed channel ends the command even where its worker outlived the supervisor.
+        assert select.select([proc.stdout], [], [], 10)[0]
+        assert proc.stdout.read() == b""
+        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+            proc.wait()
+    finally:
+        assert spawner.close() != ""
+
+
+def test_a_closed_spawner_starts_nothing(tmp_path: pathlib.Path) -> None:
+    with _spawner(tmp_path, "partial") as spawner:
+        pass
+    with pytest.raises(jail.JailUnavailableError, match="spawner is closed"):
+        spawner.spawn(["/bin/true"], env=(), cwd=tmp_path)
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_closing_the_spawner_kills_what_runs(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
+        assert proc.stdout.readline() == b"up\n"
+    assert select.select([proc.stdout], [], [], 10)[0]
+    assert proc.stdout.read() == b""
+    with pytest.raises(jail.JailUnavailableError):
+        proc.wait(timeout=10)
