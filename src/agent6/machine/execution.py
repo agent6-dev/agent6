@@ -23,14 +23,13 @@ STATE_RUNTIME_ERRORS = (
 
 
 def initial_blackboard(spec: schema.MachineSpec) -> dict[str, Any]:
-    """Return the blackboard of a fresh instance: every variable at its declared value."""
+    """Return the blackboard of a fresh instance: every variable that declares a value."""
     blackboard: dict[str, Any] = {}
     for name, var in spec.vars.operator.items():
         blackboard[name] = var.value
-    for name, var in spec.vars.code.items():
-        blackboard[name] = var.default
-    for name, var in spec.vars.agent.items():
-        blackboard[name] = var.default
+    for name, var in (*spec.vars.code.items(), *spec.vars.agent.items()):
+        if var.default is not None:
+            blackboard[name] = var.default
     return blackboard
 
 

@@ -4,8 +4,8 @@
 
 The shapes are pydantic (`spec`); this module adds the cross-cutting load-time rules (name
 uniqueness, the ownership wall, reference and field type checks, total branches,
-reachability) plus `load_machine` and the runtime `output_problems`. Every violation is
-aggregated into one MachineError.
+reachability, reads before writes) plus `load_machine` and the runtime `output_problems`.
+Every violation is aggregated into one MachineError.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from typing import Any, Literal, cast
 import pydantic
 
 from agent6 import json_input
+from agent6.machine import definite_writes, schema
 from agent6.machine import predicate as machine_predicate
-from agent6.machine import schema
 from agent6.machine import template as machine_template
 
 
@@ -180,7 +180,7 @@ class _Env:
     Attributes:
         var_types: Each variable's type.
         var_owner: Each variable's owner subtable.
-        var_values: Each variable's declared value or default.
+        var_values: Each variable's declared value or default; one without either is absent.
         schemas: The record schemas, fields resolved to types.
     """
 
@@ -238,6 +238,7 @@ def validate_semantics(spec: schema.MachineSpec) -> list[str]:
         problems.extend(_validate_state(name, state, env))
 
     problems.extend(_validate_graph(spec))
+    problems.extend(definite_writes.read_before_write_problems(spec))
     return problems
 
 
@@ -356,6 +357,8 @@ def _resolve_vars(
                 continue
             var_types[vname] = vtype
             value = varspec.value if owner == "operator" else varspec.default
+            if value is None:
+                continue  # no default: absent until a state writes it
             var_values[vname] = value
             problems.extend(
                 _declared_value_problems(spec, schemas, owner, value, vtype, f"variable {vname!r}")

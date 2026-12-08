@@ -202,12 +202,18 @@ class OperatorVar(pydantic.BaseModel):
 
 
 class MutableVar(pydantic.BaseModel):
-    """A `[vars.code]` or `[vars.agent]` variable: a typed default its owner's states write."""
+    """A `[vars.code]` or `[vars.agent]` variable: a type its owner's states write.
+
+    Attributes:
+        type: The declared type.
+        default: The value before a state writes the variable; None when the file sets none,
+            and the variable then has no value until a state writes it.
+    """
 
     model_config = _MODEL_CONFIG
 
     type: str = pydantic.Field(min_length=1)
-    default: Any
+    default: Any = None
 
 
 class VarsSection(pydantic.BaseModel):

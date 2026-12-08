@@ -187,8 +187,14 @@ The key/value store is split into three subtables, named by who may write each v
 | subtable          | written by                                        | mutability        | declared with | example |
 |-------------------|---------------------------------------------------|-------------------|---------------|---------|
 | `[vars.operator]` | the human, at author time                         | immutable at runtime | `value`    | `inbox_dir`, `poll_secs`, thresholds, an API base |
-| `[vars.code]`     | a `tool` state's [`output`](#outputs)               | mutable (deterministic) | `default` | `scan` (a `[schemas.*]` record) |
-| `[vars.agent]`    | an `agent` state's [`output`](#outputs), its validated `finish_session` result | mutable (LLM)     | `default`     | `verdict` (a `[schemas.*]` record) |
+| `[vars.code]`     | a `tool` state's [`output`](#outputs)               | mutable (deterministic) | `default` (optional) | `scan` (a `[schemas.*]` record) |
+| `[vars.agent]`    | an `agent` state's [`output`](#outputs), its validated `finish_session` result | mutable (LLM)     | `default` (optional) | `verdict` (a `[schemas.*]` record) |
+
+A `[vars.code]` or `[vars.agent]` variable without a `default` has no value until a state writes it.
+`machine check` refuses a state that reads it when some path from `initial` reaches that state without a write, and names that path:
+
+- a state writes its `output` on `ok` only, so a `failed` or `nonzero` edge passes the variable on unwritten
+- a reference in a `notify`, `prompt`, `command`, `delay_s`, `until`, `if` or `reason` is a read; a reference inside `has()` is not
 
 Allowed types (all three subtables): `str`, `int`, `float` (finite: `nan` and `inf` refuse), `bool`, `list[<scalar>]`, `json`, and any **named record type** declared in `[schemas.*]` (see [Record schemas](#record-schemas-schemas)).
 The two structured types differ on one axis, **navigability**:
