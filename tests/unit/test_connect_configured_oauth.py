@@ -227,6 +227,7 @@ def test_the_browser_flow_names_the_bound_port_in_the_redirect(
             "fixed port",
         ),
     ],
+    ids=["device", "browser", "paste", "auto"],
 )
 def test_a_flow_the_issuer_settings_cannot_run_refuses_by_name(
     iso: pathlib.Path,

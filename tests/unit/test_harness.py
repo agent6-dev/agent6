@@ -5262,7 +5262,7 @@ def test_a_commands_disabled_resume_keeps_the_withheld_gate_correction_pending(
     assert json.loads(snap_path.read_text(encoding="utf-8"))["verify_withheld"] is True
 
 
-@pytest.mark.parametrize("steer", ["", "write docs", "x" * 240])
+@pytest.mark.parametrize("steer", ["", "write docs", "x" * 240], ids=["empty", "short", "long"])
 def test_resume_drives_loop_from_snapshot(tmp_path: pathlib.Path, steer: str) -> None:
     """resume() loads snapshot, calls provider once, finishes via silent_finish."""
     import json

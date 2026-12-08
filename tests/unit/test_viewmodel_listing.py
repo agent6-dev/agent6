@@ -1747,7 +1747,11 @@ def test_a_stranded_harness_end_says_not_committed(stop_reason: str, detail: str
     )
 
 
-@pytest.mark.parametrize("task", ["original task", "first line\nsecond line", "x" * 240])
+@pytest.mark.parametrize(
+    "task",
+    ["original task", "first line\nsecond line", "x" * 240],
+    ids=["short", "multiline", "long"],
+)
 def test_unsteered_resume_keeps_one_task_line(tmp_path: pathlib.Path, task: str) -> None:
     """The journal clip and embedded newlines do not invent a continuation."""
     from agent6 import task_text

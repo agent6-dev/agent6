@@ -736,7 +736,9 @@ def test_empty_roster_builds_one_security_reviewer_on_the_reviewer_route(monkeyp
     ]
 
 
-@pytest.mark.parametrize("extra", ["  " + "x" * 1100, None, ["a"]])
+@pytest.mark.parametrize(
+    "extra", ["  " + "x" * 1100, None, ["a"]], ids=["long-text", "null", "list"]
+)
 def test_an_unknown_reply_key_cannot_discard_a_valid_block(extra: object) -> None:
     """A key the reply format does not name never removes a valid verdict and its findings."""
     reply = json.loads(_BLOCK_JSON)

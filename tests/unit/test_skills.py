@@ -109,6 +109,7 @@ class TestDiscoverSkills:
             ("x" * 65, "x" * 65),
             ("wrong-dir-name", "tidy"),
         ],
+        ids=["uppercase", "trailing-hyphen", "double-hyphen", "too-long", "mismatch"],
     )
     def test_name_rule_skips_with_one_warning(
         self, tmp_path: pathlib.Path, dirname: str, name: str

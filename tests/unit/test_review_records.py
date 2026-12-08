@@ -227,7 +227,7 @@ def test_duplicate_resolutions_require_a_finding_id(duplicate_of: str | None) ->
         )
 
 
-@pytest.mark.parametrize("reason", ["", " \t\n", "x" * 2001])
+@pytest.mark.parametrize("reason", ["", " \t\n", "x" * 2001], ids=["empty", "whitespace", "long"])
 def test_resolution_reasons_are_nonblank_and_bounded(reason: str) -> None:
     with pytest.raises(pydantic.ValidationError):
         review_records.FindingResolution(disposition="fixed", reason=reason)
@@ -245,7 +245,9 @@ def test_actions_round_trip(action: str) -> None:
     assert review_records.FindingAction.model_validate_json(request.model_dump_json()) == request
 
 
-@pytest.mark.parametrize("reason", [None, "", " \t\n", "x" * 2001])
+@pytest.mark.parametrize(
+    "reason", [None, "", " \t\n", "x" * 2001], ids=["none", "empty", "whitespace", "long"]
+)
 def test_reopen_requires_a_nonblank_bounded_reason(reason: str | None) -> None:
     with pytest.raises(pydantic.ValidationError):
         review_records.FindingAction(

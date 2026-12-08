@@ -1620,7 +1620,9 @@ _ESCAPES = "".join(f'{i} "quoted" \\path\\ \u00e9\u00e9\t\n' for i in range(6_00
     [compaction_elision.TOOL_RESULT_CAP_BYTES, compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES],
 )
 @pytest.mark.parametrize(
-    ("name", "stub"), [("CONFIG", None), ("USAGE", None), ("CONFIG", _ESCAPES)], ids=str
+    ("name", "stub"),
+    [("CONFIG", None), ("USAGE", None), ("CONFIG", _ESCAPES)],
+    ids=["config", "usage", "escaped-lines"],
 )
 def test_agent6_docs_reads_a_long_doc_whole_through_the_tool_result_cap(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, stub: str | None, cap: int

@@ -55,7 +55,9 @@ def test_each_diff_producer_highlights_both_blob_sides(
     assert len(payload["new_spans"]["code.py"]) == 2
 
 
-@pytest.mark.parametrize("plain", [b"\x00def binary():\n", b"#" * 129])
+@pytest.mark.parametrize(
+    "plain", [b"\x00def binary():\n", b"#" * 129], ids=["binary", "oversized-text"]
+)
 @pytest.mark.parametrize("side", ["old", "new"])
 def test_each_diff_producer_leaves_binary_or_oversized_sides_plain(
     tmp_path: pathlib.Path,
