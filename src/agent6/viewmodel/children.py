@@ -352,7 +352,9 @@ def _outcome(
     """
     label = row.status_label
     if end.stopped_by:
-        label += f" · {child_records.STOP_WORDS[end.stopped_by]}"
+        stop = child_records.STOP_WORDS[end.stopped_by]
+        # The cause's phrase says the bare `stopped` itself.
+        label = stop if label == "stopped" else f"{label} · {stop}"
     error = row.error if end.has_result else end.error or row.error
     if merge is None:
         return label, error

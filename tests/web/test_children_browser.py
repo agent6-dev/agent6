@@ -242,7 +242,7 @@ def test_read_and_message_a_child_in_place(
     sync_api.expect(row.locator("summary")).to_contain_text("holds task 0002")
     sync_api.expect(held).to_contain_text("2 commits beyond start")
     sync_api.expect(held).to_contain_text("agent6/line-endings")
-    sync_api.expect(held).to_contain_text("stopped · stopped by its parent · retained")
+    sync_api.expect(held).to_contain_text("stopped by its parent · retained")
     sync_api.expect(reviewer).to_contain_text("reviewer 1")
     sync_api.expect(reviewer).to_contain_text("The quoted comma test covers both fields.")
     sync_api.expect(reviewer).to_contain_text(f"{CHILD}, csv-reader-p2-l1")
