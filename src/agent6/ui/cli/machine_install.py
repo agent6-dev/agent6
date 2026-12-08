@@ -336,7 +336,7 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
     if local.exists():
         url = str(local.resolve())
         kind = "dir" if local.is_dir() else "file"
-        files = machine_state.machine_files(local) if kind == "dir" else [local]
+        files = _source_files(local, source) if kind == "dir" else [local]
         specs = _install(
             files, url=url, kind=kind, source_sha="", force=force, config_paths=config_paths
         )
@@ -344,7 +344,7 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
         with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(source, clone)
-            files = machine_state.machine_files(clone)
+            files = _source_files(clone, source)
             specs = _install(
                 files,
                 url=source,
@@ -360,6 +360,26 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
     print(f"Installed {common.sgr(names, '1')} from {installs.short_source(url)}")
     print(common.sgr("Run one in any repository with `agent6 machine run <name>`.", "2"))
     return 0
+
+
+def _source_files(folder: pathlib.Path, source: str) -> list[pathlib.Path]:
+    """Return the machine files a folder offers, as `agent6 machine` reads a repository.
+
+    Args:
+        folder: The source folder or clone.
+        source: The source as the operator gave it, for the message.
+
+    Returns:
+        The `.asm.toml` files in it and in its `machines/`.
+
+    Raises:
+        OperatorError: Its `machines/` is a link, which could reach any folder on this host.
+    """
+    if (folder / "machines").is_symlink():
+        raise errors.OperatorError(
+            f"{source}: its machines/ is a link; refused, since install follows no link"
+        )
+    return machine_state.machine_files(folder)
 
 
 @contextlib.contextmanager
@@ -379,11 +399,11 @@ def _origin_files(origin: installs.Origin) -> Generator[tuple[list[pathlib.Path]
         with tempfile.TemporaryDirectory(prefix="agent6-machine-") as tmp:
             clone = pathlib.Path(tmp) / "repo"
             sha = installs.git_clone(origin.url, clone)
-            yield machine_state.machine_files(clone), sha
+            yield _source_files(clone, origin.url), sha
         return
     local = pathlib.Path(origin.url)
     if origin.kind == "dir":
-        yield (machine_state.machine_files(local) if local.is_dir() else []), ""
+        yield (_source_files(local, origin.url) if local.is_dir() else []), ""
     else:
         yield ([local] if local.is_file() else []), ""
 

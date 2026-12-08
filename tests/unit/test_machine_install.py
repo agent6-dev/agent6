@@ -176,6 +176,38 @@ def test_install_refuses_a_bundle_that_holds_a_symlink(tmp_path: pathlib.Path, w
     assert not installed.root().exists() or not any(installed.root().iterdir())
 
 
+@pytest.mark.parametrize("kind", ["dir", "git"])
+def test_install_refuses_a_linked_machines_folder(tmp_path: pathlib.Path, kind: str) -> None:
+    """A source's `machines/` link to a host folder installed the machines found there."""
+    elsewhere = tmp_path / "elsewhere"
+    _bundle(elsewhere, "outside")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "machines").symlink_to(elsewhere)
+    source = str(src)
+    if kind == "git":
+        _git_repo(src)
+        source = f"file://{src}"
+    with pytest.raises(errors.OperatorError, match=r": its machines/ is a link; refused"):
+        machine_install.cmd_install(source, force=False, config_paths=())
+    assert not _home("outside").exists()
+
+
+def test_update_refuses_an_origin_whose_machines_folder_became_a_link(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Update reads the origin as install does, so a `machines/` link there refuses."""
+    src = tmp_path / "src"
+    _bundle(src / "machines", "inner")
+    assert machine_install.cmd_install(str(src), force=False, config_paths=()) == 0
+    (src / "machines").rename(tmp_path / "moved")
+    (src / "machines").symlink_to(tmp_path / "moved")
+    with pytest.raises(
+        errors.OperatorError, match=r"inner: .*/src: its machines/ is a link; refused"
+    ):
+        machine_install.cmd_update("inner", config_paths=())
+
+
 def test_install_refuses_a_special_file(tmp_path: pathlib.Path) -> None:
     machine = _bundle(tmp_path / "src")
     os.mkfifo(tmp_path / "src" / "scripts" / "pipe")
