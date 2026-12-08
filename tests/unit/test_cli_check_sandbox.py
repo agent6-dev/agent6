@@ -54,6 +54,15 @@ def stub_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
 
     def fake_run(policy: kinds.JailPolicy) -> kinds.CommandResult:
         seen.append(policy)
+        if policy.isolation == "partial" and "/proc/" in " ".join(policy.argv):
+            # `partial` grants no /proc, as the real launcher answers.
+            return kinds.CommandResult(
+                argv=policy.argv,
+                returncode=1,
+                stdout="",
+                stderr="cat: /proc/self/status: Permission denied",
+                duration_s=0.0,
+            )
         # getent (network probe) "fails" (blocked); everything else succeeds.
         rc = 2 if policy.argv[0].endswith("getent") else 0
         return _fake_result(policy.argv, rc)
@@ -786,6 +795,23 @@ def test_skipped_network_probe_keeps_the_commands_exit_code(
     for name in ("landlock_abi", "jail_true", "jail_blocks_etc_write"):
         assert name in out
     assert not any(p.argv[0].endswith("getent") for p in stub_jail)
+
+
+def test_check_sandbox_exits_0_on_partial_which_grants_no_proc(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`check sandbox` exited 1 on every `partial` host: its /proc probe cannot pass there."""
+    _force_profile(monkeypatch, "partial")
+    cfg = tmp_path / "check.toml"
+    cfg.write_text('[sandbox]\nisolation = "partial"\n', encoding="utf-8")
+    rc = check_cmds._cmd_check((cfg,), section="sandbox")
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "[SKIP] jail_proc: partial grants no /proc; only full gives commands one" in out
+    assert not any("/proc/" in " ".join(p.argv) for p in stub_jail)
 
 
 def test_report_colours_and_plain_modes_carry_the_same_words(

@@ -170,7 +170,7 @@ def _probe(
 
     Args:
         cfg: The config, whose network the network probe's detail names.
-        isolation: The resolved isolation level; only `full` probes the network.
+        isolation: The resolved isolation level; only `full` probes /proc and the network.
         env: The detected host, unused.
 
     Returns:
@@ -223,24 +223,34 @@ def _probe(
     except jail.JailUnavailableError as exc:
         reports.append(kinds.SandboxReport(name="jail_true", status="FAIL", detail=str(exc)))
 
-    try:
-        res = _jail("/bin/sh", "-c", "cat /proc/self/status >/dev/null")
-        seen = " ".join(res.stderr.split())
+    # Only `full` gives commands a /proc; `partial` grants none.
+    if isolation == "full":
+        try:
+            res = _jail("/bin/sh", "-c", "cat /proc/self/status >/dev/null")
+            seen = " ".join(res.stderr.split())
+            reports.append(
+                kinds.SandboxReport(
+                    name="jail_proc",
+                    status="PASS" if res.ok else "FAIL",
+                    detail=(
+                        "the jail's /proc answers (cat /proc/self/status)"
+                        if res.ok
+                        else f"the jail's /proc did not answer: cat /proc/self/status exited"
+                        f" {res.returncode}" + (f" ({seen})" if seen else "") + "; ps and every"
+                        " tool reading /proc fail the same way in the run's commands"
+                    ),
+                )
+            )
+        except jail.JailUnavailableError as exc:
+            reports.append(kinds.SandboxReport(name="jail_proc", status="FAIL", detail=str(exc)))
+    else:
         reports.append(
             kinds.SandboxReport(
                 name="jail_proc",
-                status="PASS" if res.ok else "FAIL",
-                detail=(
-                    "the jail's /proc answers (cat /proc/self/status)"
-                    if res.ok
-                    else f"the jail's /proc did not answer: cat /proc/self/status exited"
-                    f" {res.returncode}" + (f" ({seen})" if seen else "") + "; ps and every tool"
-                    " reading /proc fail the same way in the run's commands"
-                ),
+                status="SKIP",
+                detail=f"{isolation} grants no /proc; only full gives commands one",
             )
         )
-    except jail.JailUnavailableError as exc:
-        reports.append(kinds.SandboxReport(name="jail_proc", status="FAIL", detail=str(exc)))
 
     # Only `full` has a network namespace to probe; `partial` shares this process's network.
     if isolation == "full":
