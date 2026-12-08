@@ -8,6 +8,7 @@ import subprocess
 from typing import Any
 
 import pytest
+from textual import pilot as textual_pilot
 from textual import widgets
 
 from agent6.app import merge_plan
@@ -15,9 +16,15 @@ from agent6.app.review import actions as review_actions
 from agent6.sessions import event_log, ipc, journal, lock, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import home, modals
+from agent6.ui.tui import dashboard, home, modals, review
 from tests import review_helpers
 from tests.tui import waits
+
+
+async def _open_findings(pilot: textual_pilot.Pilot[pathlib.Path | None]) -> None:
+    await waits.mounted(pilot, home.HomeScreen)
+    await pilot.press("v")
+    await waits.mounted(pilot, review.FindingsScreen)
 
 
 def _shown(widget: widgets.Static) -> str:
@@ -61,9 +68,9 @@ def test_open_select_and_preview_recorded_trees(
             await pilot.pause()
             if entry == "dashboard":
                 await pilot.press("ctrl+d")
+                await waits.mounted(pilot, dashboard.DashboardScreen)
             await pilot.press("v" if entry == "hub" else "ctrl+f")
-            await pilot.pause()
-            assert type(app.screen).__name__ == "FindingsScreen"
+            await waits.mounted(pilot, review.FindingsScreen)
             table = app.screen.query_one("#findings", widgets.DataTable)
             assert table.row_count == 2
             assert "f1" in _shown(app.screen.query_one("#finding-detail", widgets.Static))
@@ -94,8 +101,7 @@ def test_finding_detail_uses_panel_words_and_short_ids(tmp_path: pathlib.Path) -
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            await pilot.pause()
+            await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
             assert (
                 "Panel 60caa1e5c123: complete\nBlocks on nothing.\n"
@@ -126,8 +132,7 @@ def test_selected_finding_shows_only_pre_existing_line_origin(
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            await pilot.pause()
+            await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
             assert "Defect f1" in detail
             if kind == "pre_existing":
@@ -183,8 +188,7 @@ def test_selected_finding_shows_its_own_panels_rules(
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            await pilot.pause()
+            await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
             assert f"base tree {base_tree}" in detail
             assert "Panel panel:" in detail and "Panel later:" not in detail
@@ -208,18 +212,22 @@ def test_resolve_and_reopen_record_the_reason_and_tui_source(
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            assert type(app.screen).__name__ == "FindingsScreen"
+            await _open_findings(pilot)
             await pilot.press("s")
-            await pilot.click("#review-submit")
+            form = await waits.mounted(pilot, review.DispositionModal)
+            submit = form.query_one("#review-submit", widgets.Button)
+            await waits.wait_for(pilot, lambda: bool(submit.region), "the submit button layout")
+            await pilot.click(submit)
             assert review_actions.read_review(saved.session_dir).version == 1
             assert app.screen.query_one("#review-error", widgets.Static).content
             app.screen.query_one("#review-reason", widgets.TextArea).load_text(
                 "Reproduced and fixed"
             )
             await pilot.press("ctrl+s")
-            await app.workers.wait_for_complete()
-            await pilot.pause()
+            findings = await waits.mounted(pilot, review.FindingsScreen)
+            await waits.wait_for(
+                pilot, lambda: findings.check_action("reopen", ()) is True, "Reopen"
+            )
             finding = review_actions.read_review(saved.session_dir).findings[0]
             assert finding.status == "resolved"
             assert finding.resolution is not None
@@ -227,10 +235,13 @@ def test_resolve_and_reopen_record_the_reason_and_tui_source(
             assert finding.resolution.verify_id is None
             assert finding.actions[-1].source == "tui"
             await pilot.press("o")
-            app.screen.query_one("#review-reason", widgets.TextArea).load_text("Still reproduces")
+            form = await waits.mounted(pilot, review.DispositionModal)
+            form.query_one("#review-reason", widgets.TextArea).load_text("Still reproduces")
             await pilot.click("#review-submit")
-            await app.workers.wait_for_complete()
-            await pilot.pause()
+            await waits.mounted(pilot, review.FindingsScreen)
+            await waits.wait_for(
+                pilot, lambda: findings.check_action("resolve", ()) is True, "Resolve"
+            )
             finding = review_actions.read_review(saved.session_dir).findings[0]
             assert finding.status == "open"
             assert finding.actions[-1].reason == "Still reproduces"
@@ -248,8 +259,7 @@ def test_live_fix_uses_the_single_writer_bridge(tmp_path: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            assert type(app.screen).__name__ == "FindingsScreen"
+            await _open_findings(pilot)
             await pilot.press("f")
             await app.workers.wait_for_complete()
             pending = list(ipc.review_requests(saved.session_dir))
@@ -287,14 +297,16 @@ def test_offline_fix_requires_confirmation_and_reports_resume_failure(
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
-            assert type(app.screen).__name__ == "FindingsScreen"
+            await _open_findings(pilot)
             await pilot.press("f")
-            assert isinstance(app.screen, modals.ConfirmModal)
+            await waits.mounted(pilot, modals.ConfirmModal)
             assert not calls
             await pilot.press("n")
+            await waits.mounted(pilot, review.FindingsScreen)
             assert not calls
-            await pilot.press("f", "y")
+            await pilot.press("f")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert len(calls) == 1
@@ -334,7 +346,10 @@ def test_confirmed_resume_displays_shared_receipt(
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v", "f", "y")
+            await _open_findings(pilot)
+            await pilot.press("f")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             await app.workers.wait_for_complete()
             await pilot.pause()
             view = review_actions.read_review(saved.session_dir)
@@ -374,7 +389,10 @@ def test_merge_refusal_keeps_the_finding_ids_visible(
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         monkeypatch.setattr(app, "notify", notify)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("m", "y")
+            await waits.mounted(pilot, home.HomeScreen)
+            await pilot.press("m")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             await pilot.pause()
             assert refusal in notices
 
@@ -384,8 +402,6 @@ def test_merge_refusal_keeps_the_finding_ids_visible(
 def test_receipt_screen_expands_recorded_output(tmp_path: pathlib.Path) -> None:
     """The receipt uses collapsible literal output and never starts work on inspection."""
     from textual import app as textual_app
-
-    from agent6.ui.tui import review
 
     saved = review_helpers.reviewed_session(tmp_path)
     with saved.logs_path.open("a", encoding="utf-8") as stream:
@@ -452,7 +468,6 @@ def test_denied_gate_story_is_not_running(tmp_path: pathlib.Path) -> None:
 def test_fix_all_is_a_keymap_menu_and_footer_action() -> None:
     """Findings exposes Fix all open beside the per-finding Fix on every control surface."""
     from agent6.ui import keymap
-    from agent6.ui.tui import review
 
     assert keymap.SCREEN_KEYS["findings"]["fix_all"] != keymap.SCREEN_KEYS["findings"]["fix"]
     assert ("fix_all", keymap.REVIEW_TEXT["fix_all"]) in review.FindingsScreen.FOOTER
@@ -464,7 +479,6 @@ def test_fix_all_is_a_keymap_menu_and_footer_action() -> None:
 def test_receipt_is_a_keymap_menu_and_footer_action(tmp_path: pathlib.Path) -> None:
     """Findings exposes the receipt through its normal menu, footer and keyboard."""
     from agent6.ui import keymap
-    from agent6.ui.tui import review
 
     saved = review_helpers.reviewed_session(tmp_path)
     assert "receipt" in keymap.SCREEN_KEYS["findings"]
@@ -477,11 +491,11 @@ def test_receipt_is_a_keymap_menu_and_footer_action(tmp_path: pathlib.Path) -> N
     async def scenario() -> None:
         app = home.Agent6HomeApp(saved.state_dir, tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.press("v")
+            await _open_findings(pilot)
             await pilot.press(keymap.SCREEN_KEYS["findings"]["receipt"])
-            assert isinstance(app.screen, review.ReceiptScreen)
+            await waits.mounted(pilot, review.ReceiptScreen)
             await pilot.press(keymap.SCREEN_KEYS["receipt"]["close"].split(",")[0])
-            assert isinstance(app.screen, review.FindingsScreen)
+            await waits.mounted(pilot, review.FindingsScreen)
 
     asyncio.run(scenario())
 
@@ -502,8 +516,9 @@ def test_preview_names_trees_another_checkout_holds(
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             await pilot.press("ctrl+d")
+            await waits.mounted(pilot, dashboard.DashboardScreen)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await waits.mounted(pilot, review.FindingsScreen)
             await pilot.press("down")
             await pilot.pause()
             body = _shown(app.screen.query_one("#diff-body", widgets.Static))

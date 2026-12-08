@@ -15,7 +15,7 @@ from textual import widgets
 from agent6 import paths
 from agent6.sessions import child_dispatch, completion, ipc, layout, process
 from agent6.ui import keymap
-from agent6.ui.tui import app, menubar, modals
+from agent6.ui.tui import app, dashboard, menubar, modals
 from tests.tui import waits
 
 
@@ -131,6 +131,11 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     return root.session_dir
 
 
+async def _open_dashboard(pilot: textual_pilot.Pilot[app.TuiExit]) -> dashboard.DashboardScreen:
+    await pilot.press("ctrl+d")
+    return await waits.mounted(pilot, dashboard.DashboardScreen)
+
+
 @pytest.mark.parametrize("size", [(80, 24), (140, 40)])
 def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> None:
     """Each row shows the child's progress or its recorded result, including a refused launch."""
@@ -138,8 +143,8 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test(size=size) as pilot:
-            await pilot.press("ctrl+d")
-            table = tui.screen.query_one("#children", widgets.DataTable)
+            page = await _open_dashboard(pilot)
+            table = page.query_one("#children", widgets.DataTable)
             table.focus()
             table.move_cursor(row=table.get_row_index("atlas-p1-l1"))
             await pilot.pause()
@@ -196,8 +201,8 @@ def test_enter_keeps_the_child_id_when_rows_move(family: pathlib.Path) -> None:
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            await pilot.press("ctrl+d")
-            table = tui.screen.query_one("#children", widgets.DataTable)
+            page = await _open_dashboard(pilot)
+            table = page.query_one("#children", widgets.DataTable)
             table.move_cursor(row=table.get_row_index("atlas-p1-l2"))
             table.focus()
             record = child_dispatch.read_record(child_dispatch.record_path(family, "atlas-p1"))
@@ -234,8 +239,8 @@ def test_enter_opens_the_reviewer_but_not_a_never_started_childs_prefix(
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            await pilot.press("ctrl+d")
-            table = tui.screen.query_one("#children", widgets.DataTable)
+            page = await _open_dashboard(pilot)
+            table = page.query_one("#children", widgets.DataTable)
             table.focus()
             table.move_cursor(row=table.get_row_index("atlas-p1-l4"))
             await pilot.press("enter")
@@ -248,10 +253,10 @@ def test_enter_opens_the_reviewer_but_not_a_never_started_childs_prefix(
 
 
 async def _highlight_live(
-    tui: app.Agent6TUI, pilot: textual_pilot.Pilot[app.TuiExit]
+    pilot: textual_pilot.Pilot[app.TuiExit],
 ) -> widgets.DataTable[object]:
-    await pilot.press("ctrl+d")
-    table = tui.screen.query_one("#children", widgets.DataTable)
+    page = await _open_dashboard(pilot)
+    table = page.query_one("#children", widgets.DataTable)
     table.focus()
     table.move_cursor(row=table.get_row_index("atlas-p1-l1"))
     await pilot.pause()
@@ -264,7 +269,7 @@ def test_child_keys_show_in_the_footer_and_help(family: pathlib.Path) -> None:
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test(size=(80, 24)) as pilot:
-            await _highlight_live(tui, pilot)
+            await _highlight_live(pilot)
             wanted = {"x": "Stop child", "m": "Message child"}
             assert {
                 k: v.binding.description
@@ -284,7 +289,7 @@ def test_child_keys_show_in_the_footer_and_help(family: pathlib.Path) -> None:
 
             await waits.wait_for(pilot, lambda: painted_keys() == wanted, "visible child keys")
             await pilot.press("question_mark")
-            assert isinstance(tui.screen, menubar.HelpScreen)
+            await waits.mounted(pilot, menubar.HelpScreen)
             lines = [str(w.render()) for w in tui.screen.query(widgets.Static)]
             for key, label in wanted.items():
                 assert any(label in line and line.strip().endswith(key) for line in lines), lines
@@ -300,9 +305,9 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            table = await _highlight_live(tui, pilot)
+            table = await _highlight_live(pilot)
             await pilot.press("m")
-            assert isinstance(tui.screen, modals.TextInputModal)
+            await waits.mounted(pilot, modals.TextInputModal)
             assert child.name in str(tui.screen.query_one(widgets.Static).render())
             table.move_cursor(row=table.get_row_index(sibling.name))
             tui.screen.query_one(widgets.Input).value = "abort"
@@ -312,11 +317,14 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
             assert not ipc.steer_request_pending(family) and not ipc.steer_request_pending(sibling)
             table.move_cursor(row=table.get_row_index(child.name))
             await pilot.press("x")
-            assert isinstance(tui.screen, modals.ConfirmModal)
+            await waits.mounted(pilot, modals.ConfirmModal)
             assert child.name in str(tui.screen.query_one(widgets.Static).render())
             await pilot.press("escape")
             assert not ipc.stop_request_pending(child)
-            await pilot.press("x", "y")
+            await waits.mounted(pilot, dashboard.DashboardScreen)
+            await pilot.press("x")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             assert ipc.stop_request_is_now(child) and ipc.steer_answer_is_abort(child)
             assert not ipc.stop_request_pending(family) and not ipc.stop_request_pending(sibling)
 
@@ -353,10 +361,10 @@ def test_message_reaches_a_reviewer_in_a_later_batch(family: pathlib.Path) -> No
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            table = await _highlight_live(tui, pilot)
+            table = await _highlight_live(pilot)
             table.move_cursor(row=table.get_row_index(sid))
             await pilot.press("m")
-            assert isinstance(tui.screen, modals.TextInputModal)
+            await waits.mounted(pilot, modals.TextInputModal)
             tui.screen.query_one(widgets.Input).value = "Check both flags"
             await pilot.press("enter")
             assert ipc.steer_request_pending(reviewer.session_dir)
@@ -368,16 +376,16 @@ def test_no_controls_for_children_that_never_started_or_ended(family: pathlib.Pa
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            table = await _highlight_live(tui, pilot)
-            dashboard = tui.screen
+            table = await _highlight_live(pilot)
+            page = tui.screen
             keys = keymap.SCREEN_KEYS["dashboard"]
             for sid in ("atlas-p1-l2", "atlas-p1-l3", "atlas-p1-l4", "atlas-rpanel-l1"):
                 table.move_cursor(row=table.get_row_index(sid))
                 for action in ("stop_child", "message_child"):
-                    bound = dashboard.active_bindings.get(keys[action])
+                    bound = page.active_bindings.get(keys[action])
                     assert bound is None or not bound.enabled
                     await pilot.press(keys[action])
-                    assert tui.screen is dashboard
+                    assert tui.screen is page
             assert not (family.parent / "atlas-p1-l4").exists()
 
     asyncio.run(scenario())
@@ -391,10 +399,10 @@ def test_action_rechecks_the_child_on_submit(family: pathlib.Path, key: str, cha
     async def scenario() -> None:
         tui = app.Agent6TUI(family)
         async with tui.run_test() as pilot:
-            await _highlight_live(tui, pilot)
-            dashboard = tui.screen
+            await _highlight_live(pilot)
+            page = tui.screen
             await pilot.press(key)
-            assert tui.screen is not dashboard
+            await waits.mounted(pilot, modals.TextInputModal if key == "m" else modals.ConfirmModal)
             if changed == "ended":
                 _events(child, {"type": "session.stop", "reason": "finish_session"})
             elif changed == "parent":
@@ -407,7 +415,7 @@ def test_action_rechecks_the_child_on_submit(family: pathlib.Path, key: str, cha
             if key == "m":
                 tui.screen.query_one(widgets.Input).value = "check both flags"
             await pilot.press("enter" if key == "m" else "y")
-            assert tui.screen is dashboard
+            assert tui.screen is page
             assert not ipc.steer_request_pending(child) and not ipc.stop_request_pending(child)
 
     asyncio.run(scenario())

@@ -20,6 +20,12 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
     return root
 
 
+async def _open_files(pilot: textual_pilot.Pilot[pathlib.Path | None]) -> None:
+    await waits.mounted(pilot, home.HomeScreen)
+    await pilot.press("F")
+    await waits.mounted(pilot, files.FilesScreen)
+
+
 @pytest.mark.parametrize("close_key", ["escape", "q"])
 def test_files_opens_from_the_hub_and_returns(repo: pathlib.Path, close_key: str) -> None:
     """F opens the working tree from the hub; Esc and q return to the hub."""
@@ -27,9 +33,7 @@ def test_files_opens_from_the_hub_and_returns(repo: pathlib.Path, close_key: str
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(160, 40)) as pilot:
-            await pilot.press("F")
-            await pilot.pause()
-            assert type(app.screen).__name__ == "FilesScreen"
+            await _open_files(pilot)
             tree = app.screen.query_one(widgets.DirectoryTree)
             assert pathlib.Path(tree.path) == repo
             assert app.screen.query(menubar.MenuBar)
@@ -91,7 +95,7 @@ def test_markdown_renders_a_heading_and_toggles_source(repo: pathlib.Path, suffi
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, name)
             assert app.screen.query(widgets.MarkdownViewer)
             viewer = app.screen.query_one(widgets.MarkdownViewer)
@@ -128,7 +132,7 @@ def test_subtitle_follows_a_file_then_a_folder_and_root(repo: pathlib.Path) -> N
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             assert app.sub_title == "Files · repo"
             await _select(pilot, "example.py")
             assert app.sub_title == "Files · example.py"
@@ -150,7 +154,7 @@ def test_python_displays_highlighted_source(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "example.py")
             assert app.screen.query(widgets.RichLog)
             source = app.screen.query_one(widgets.RichLog)
@@ -188,7 +192,7 @@ def test_binary_and_images_show_size_and_kind(
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, name)
             text = "\n".join(str(w.content) for w in app.screen.query(widgets.Static))
             assert f"{len(data)} bytes" in text
@@ -205,7 +209,7 @@ def test_large_text_shows_only_the_first_mib(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "large.txt")
             text = "\n".join(str(w.content) for w in app.screen.query(widgets.Static))
             assert "first 1 MiB" in text
@@ -240,7 +244,7 @@ def test_git_metadata_and_ignored_paths_are_absent(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             tree = app.screen.query_one(widgets.DirectoryTree)
             await waits.wait_for(pilot, lambda: bool(tree.root.children), "root entries")
             names = {str(child.label) for child in tree.root.children}
@@ -260,7 +264,7 @@ def test_files_uses_the_project_root_from_a_subdirectory(repo: pathlib.Path) -> 
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", subdir)
         async with app.run_test() as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             assert pathlib.Path(app.screen.query_one(widgets.DirectoryTree).path) == repo
 
     asyncio.run(scenario())
@@ -274,7 +278,7 @@ def test_file_read_failure_is_shown(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test() as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             tree = app.screen.query_one(widgets.DirectoryTree)
             await waits.wait_for(pilot, lambda: bool(tree.root.children), "root entries")
             path.unlink()
@@ -312,7 +316,7 @@ def test_markdown_links_do_not_replace_the_selected_file(
         opened: list[str] = []
         monkeypatch.setattr(app, "open_url", opened.append)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "README.md")
             assert await pilot.click("MarkdownParagraph", offset=(1, 0))
             await pilot.pause()
@@ -336,7 +340,7 @@ def test_terminal_controls_in_a_file_never_reach_the_viewer(repo: pathlib.Path) 
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "notes.txt")
             text = _source_text(app.screen.query_one(widgets.RichLog))
             assert "\x1b" not in text
@@ -355,7 +359,7 @@ def test_a_file_behind_a_directory_symlink_out_of_the_tree_is_refused(repo: path
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "link/readme.txt")
             assert type(app.screen).__name__ == "FilesScreen"
             message = app.screen.query_one("#files-message", widgets.Static)
@@ -373,7 +377,7 @@ def test_a_newly_selected_file_opens_at_its_top(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "first.py")
             source = app.screen.query_one(widgets.RichLog)
             source.scroll_to(y=100, animate=False)
@@ -393,7 +397,7 @@ def test_markdown_choice_survives_file_selection(repo: pathlib.Path) -> None:
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "one.md")
             switcher = app.screen.query_one(widgets.ContentSwitcher)
             assert switcher.current == "files-markdown"
@@ -423,7 +427,7 @@ def test_tree_toggle_gives_the_file_full_width_and_restores_selection(
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=size) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, name)
             tree = app.screen.query_one(widgets.DirectoryTree)
             selected = tree.cursor_node
@@ -469,7 +473,7 @@ def test_tree_toggle_works_without_a_text_preview(repo: pathlib.Path, name: str 
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             if name is not None:
                 await _select(pilot, name)
             message = app.screen.query_one("#files-message", widgets.Static)
@@ -495,7 +499,7 @@ def test_outline_is_optional_and_keeps_its_choice_across_files(repo: pathlib.Pat
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "one.md")
             viewer = app.screen.query_one(widgets.MarkdownViewer)
             await pilot.press("o")
@@ -537,7 +541,7 @@ def test_files_sidebar_keys_are_in_the_footer_and_help(repo: pathlib.Path) -> No
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "README.md")
             footer = app.screen._compositor.render_strips()[-1].text
             assert "t Tree" in footer and "o Outline" in footer
@@ -561,7 +565,7 @@ def test_the_tree_is_as_wide_as_its_names_up_to_a_limit(
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=size) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "README.md")
             tree = app.screen.query_one(widgets.DirectoryTree)
             assert tree.region.width == len("├── 📄 README.md") + 2
@@ -586,7 +590,7 @@ def test_the_file_starts_under_the_menu_and_a_cut_file_says_so_above_it(
     async def scenario() -> None:
         app = home.Agent6HomeApp(repo.parent / "state", repo)
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("F")
+            await _open_files(pilot)
             await _select(pilot, "README.md")
             preview = app.screen.query_one("#files-preview")
             note = app.screen.query_one("#files-note", widgets.Static)

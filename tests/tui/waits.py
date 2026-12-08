@@ -7,7 +7,8 @@ An iteration-capped pause loop spins through in milliseconds under load while
 the awaited work lags behind, then falls through silently to fail at some later
 assert; a wall-clock deadline fails at the wait that actually missed.
 
-`painted` waits until a widget paints its texts. The rest wait on an approval row.
+`mounted` waits for the active screen; `painted` waits until a widget paints its texts.
+The rest wait on an approval row.
 
 A row is queryable a frame before the labels it composes, so a test that reads
 its presence as readiness races that mount: `focus_answers` finds no labels and
@@ -24,7 +25,8 @@ from collections.abc import Callable
 from typing import Any
 
 from rich import style as rich_style
-from textual import widgets
+from textual import pilot as textual_pilot
+from textual import screen, widgets
 
 from agent6.ui.tui import composer
 
@@ -49,6 +51,18 @@ async def wait_for(
         if pump is not None:
             pump()
         await pilot.pause(0.05)
+
+
+async def mounted[S: screen.Screen[Any]](pilot: textual_pilot.Pilot[Any], kind: type[S]) -> S:
+    """Return the active screen once it has composed its widgets and run its mount handler."""
+    await wait_for(
+        pilot,
+        lambda: isinstance(pilot.app.screen, kind) and pilot.app.screen.is_mounted,
+        f"{kind.__name__} to mount",
+    )
+    active = pilot.app.screen
+    assert isinstance(active, kind)
+    return active
 
 
 async def painted(

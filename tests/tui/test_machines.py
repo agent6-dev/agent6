@@ -591,14 +591,17 @@ def test_stopped_machine_offers_resume_and_confirms_restart(
                 "restart",
             ]
             await pilot.press("S")
-            assert isinstance(app.screen, modals.ConfirmModal)
-            assert app.screen.query_one("#no").has_focus
-            assert "archive" in app.screen._body.lower()
+            confirm = await waits.mounted(pilot, modals.ConfirmModal)
+            assert confirm.query_one("#no").has_focus
+            assert "archive" in confirm._body.lower()
             await pilot.press("escape")
             assert not captured
-            await pilot.press("S", "y")
+            await waits.mounted(pilot, machmod.MachinesScreen)
+            await pilot.press("S")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("y")
             await app.workers.wait_for_complete()
-            assert isinstance(app.screen, modals.TextModal)
+            await waits.mounted(pilot, modals.TextModal)
             assert "git merge" in app.screen.query_one("#text-view", widgets.TextArea).text
             await pilot.press("escape")
             assert app.screen is screen
@@ -634,7 +637,9 @@ def test_the_list_shows_a_machine_started_while_another_screen_was_open(
             (instance / "journal.jsonl").write_text(
                 '{"type":"machine.begin","machine":"waiter-demo","version":1,"ts":"t"}\n'
             )
-            await pilot.press("v", "escape")
+            await pilot.press("v")
+            await waits.mounted(pilot, machmod.MachineDetailScreen)
+            await pilot.press("escape")
             await pilot.pause()
             assert app.screen is screen
             selected = screen._selected_row()
