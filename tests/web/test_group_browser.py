@@ -93,12 +93,12 @@ def test_the_footer_distinguishes_own_checkpoints_from_a_merged_childs_commits(
     page, errors = open_page(parent_port)
     page.set_viewport_size({"width": width, "height": height})
     for sid, count in (
-        ("co", "0 checkpoint commits from this execution"),
-        (child.session_id, f"1 checkpoint commit from this execution · {subject}"),
+        ("co", "0 commits"),
+        (child.session_id, "1 commit"),
     ):
         page.goto(f"http://127.0.0.1:{parent_port}/#/session/{sid}")
         sync_api.expect(page.locator(".card-conv .s-done-detail")).to_have_text(
-            f"$0 · 0 tools · {count}"
+            f"0 plan points + $0 · 0 tool calls · {count}"
         )
     assert not errors
 

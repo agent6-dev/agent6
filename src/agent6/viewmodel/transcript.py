@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent6 import evidence, kinds
+from agent6 import budget, evidence, kinds
 from agent6.sessions import journal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review, transcript_items, transcript_text
@@ -115,12 +115,11 @@ class TranscriptFold:
         self._budget = _NOTHING_SPENT
         self._first_ep: float | None = None
         self._last_ep: float | None = None
-        self._commit_subject = ""
         # A pin renders once, where it enters the conversation, never again at a resume.
         self._pins_shown: set[str] = set()
 
     def _fold_receipt(self, event: dict[str, Any], etype: str) -> bool:
-        """Track the done item's receipt: wall-clock span, cost, last commit subject.
+        """Track the execution time, spending and verdict for the end of the run.
 
         Args:
             event: The raw event.
@@ -139,7 +138,6 @@ class TranscriptFold:
             self._first_ep = ep
             self._tools = 0
             self._commits = 0
-            self._commit_subject = ""
             self._budget = _NOTHING_SPENT
             self._gate = None
             self._stranded = False
@@ -156,9 +154,6 @@ class TranscriptFold:
             row = viewmodel_events.parse_event(event)
             if isinstance(row, journal.BudgetUpdate):
                 self._budget = row
-            return True
-        if etype == "checkpoint.committed":
-            self._commit_subject = str(event.get("subject", "")).strip()
             return True
         if etype == "verify.end":
             self._gate = (
@@ -180,32 +175,15 @@ class TranscriptFold:
         return False
 
     def _receipt_detail(self) -> str:
-        """Return the done item's detail: usage, wall time, counts and commit subject.
-
-        Returns:
-            The execution's usage as the listings spell it, `$0` before any budget row, then
-            the pieces the journal carried, joined by " · ".
-        """
-        tools = f"{self._tools} tool{'' if self._tools == 1 else 's'}"
-        commits = f"{self._commits} commit{'' if self._commits == 1 else 's'}"
+        """Return the execution's spending, recorded duration and counts."""
         row = self._budget
-        parts = [
-            session_status.usage_cell(
-                row.usd_total,
-                partial=bool(row.usd_partial),
-                plan_observed_points=row.plan_observed_points or 0.0,
-                plan_used_percent=row.account.used_percent if row.account else 0.0,
-            )
-        ]
+        points = row.plan_observed_points or 0.0
+        dollars = budget.format_usd(row.usd_total, partial=bool(row.usd_partial))
+        parts = [f"{points:g} plan point{'' if points == 1 else 's'} + {dollars}"]
         if self._first_ep is not None and self._last_ep is not None:
-            parts.append(f"{max(0, round(self._last_ep - self._first_ep))}s")
-        # An ask or a plan never commits, so "0 commits" there is noise.
-        counts = (
-            tools if self._mode in ("ask", "plan") and not self._commits else f"{tools} · {commits}"
-        )
-        parts.append(counts)
-        if self._commit_subject:
-            parts.append(transcript_text.clip(self._commit_subject, 60))
+            parts.append(f"{max(0, round(self._last_ep - self._first_ep))} s")
+        parts.append(f"{self._tools} tool call{'' if self._tools == 1 else 's'}")
+        parts.append(f"{self._commits} commit{'' if self._commits == 1 else 's'}")
         return " · ".join(parts)
 
     def _pin_items(

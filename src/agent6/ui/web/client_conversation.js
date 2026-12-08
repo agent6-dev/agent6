@@ -61,12 +61,8 @@ function makeConv(url, box, body, empty = {}) {
       for (const line of lines) {
         const ln = el('div');
         for (const [text, style] of line) {
-          // The commit subject after the receipt counts is free text.
-          const label = style === 'done-detail' && box.closest('.card-conv')
-            ? text.replace(/( · \d+ tools? · \d+ )(commits?)(?= · |$)/, '$1checkpoint $2 from this execution')
-            : text;
           // A commit's line copies its full hash, which the line shows cut.
-          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, label) : el('span', null, label);
+          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, text) : el('span', null, text);
           span.classList.add('s-' + style);
           ln.appendChild(span);
         }

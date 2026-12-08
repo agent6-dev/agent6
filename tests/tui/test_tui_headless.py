@@ -2258,7 +2258,7 @@ def test_the_compact_summary_counts_the_runs_tool_calls_not_the_window(
             body = "\n".join(
                 str(w.content) for w in app._conv.query(".conv-chunk").results(widgets.Static)
             )
-            assert "60 tools" in body
+            assert "60 tool calls" in body
             await pilot.press("ctrl+d")
             await waits.wait_for(pilot, lambda: _screen_is(app, "_dash"), "the dashboard screen")
             app._tick()
