@@ -606,6 +606,37 @@ def test_oversized_descriptions_and_results_degrade_instead_of_breaking_turns() 
     assert tools_mcp_client._bounded_result(small) is small
 
 
+def test_result_media_becomes_one_text_line_before_the_text_cap() -> None:
+    """The model gets decoded sizes even when a blob alone would have exhausted the cap."""
+    import base64
+
+    text = {"type": "text", "text": "kept\nverbatim"}
+    resource = {"type": "resource", "resource": {"uri": "notes:", "text": "kept too"}}
+    result = tools_mcp_client._bounded_result(
+        {
+            "content": [
+                text,
+                {"type": "image", "mimeType": "image/png", "data": "YQ=="},
+                {"type": "audio", "mimeType": "audio/wav", "data": "YWI="},
+                {
+                    "type": "resource",
+                    "resource": {"blob": base64.b64encode(bytes(1 << 20)).decode()},
+                },
+                {"type": "image", "mimeType": "bad\nlabel", "data": "???"},
+                resource,
+            ]
+        }
+    )
+    assert result["content"] == [
+        text,
+        {"type": "text", "text": "[image/png, 1 byte: not shown]"},
+        {"type": "text", "text": "[audio/wav, 2 bytes: not shown]"},
+        {"type": "text", "text": "[application/octet-stream, 1048576 bytes: not shown]"},
+        {"type": "text", "text": "[image, invalid base64: not shown]"},
+        resource,
+    ]
+
+
 def test_an_oversized_echo_result_comes_back_bounded() -> None:
     """An oversized echo result comes back bounded.
 

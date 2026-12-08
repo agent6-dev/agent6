@@ -18,6 +18,7 @@ the dispatcher turns into a failed tool result.
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import json
 import math
@@ -65,11 +66,38 @@ def _bounded_inline_text(text: str) -> str:
 
 
 def _bounded_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Return an oversized tools/call result cut to its text content up to the cap, marked."""
+    """Return the tools/call result with binary blocks summarized before applying the text cap."""
+    content = result.get("content")
+    if isinstance(content, list):
+        for i, block in enumerate(content):
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            resource = block.get("resource")
+            if kind in ("image", "audio"):
+                mime, data = block.get("mimeType"), block.get("data")
+            elif kind == "resource" and isinstance(resource, dict) and "blob" in resource:
+                mime, data = resource.get("mimeType"), resource["blob"]
+                kind = "application/octet-stream"
+            else:
+                continue
+            label = (
+                _bounded_inline_text(mime)
+                if isinstance(mime, str) and mime and mime.isprintable()
+                else kind
+            )
+            size = "invalid base64"
+            if isinstance(data, str):
+                try:
+                    n = len(base64.b64decode(data, validate=True))
+                except ValueError:
+                    pass  # No decoded size to report.
+                else:
+                    size = f"{n} byte{'' if n == 1 else 's'}"
+            content[i] = {"type": "text", "text": f"[{label}, {size}: not shown]"}
     blob = json.dumps(result, ensure_ascii=False, default=str)
     if len(blob) <= _MAX_RESULT_CHARS:
         return result
-    content = result.get("content")
     texts = [
         c["text"]
         for c in (content if isinstance(content, list) else ())
