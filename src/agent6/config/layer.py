@@ -363,6 +363,22 @@ def _diagnose_layers(layers: list[layer_data.Layer], *, only_layer: str | None) 
     return ConfigDiagnosis((), None)
 
 
+def _masked_or_last(entry: InvalidEntry, later: list[layer_data.Layer]) -> bool:
+    """Return whether a later layer sets a layer prefix's invalid leaf, or no layer follows.
+
+    A leaf no later layer sets is judged on the whole merge, where a later layer may satisfy
+    a rule over several keys.
+
+    Args:
+        entry: An invalid entry of the prefix.
+        later: The layers after the prefix.
+
+    Returns:
+        True when the entry counts at this prefix.
+    """
+    return not later or entry.leaf in _merge_with_origin(later)[1]
+
+
 def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
     """Diagnose every user preset, selected or not.
 
@@ -408,7 +424,8 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
             leaves = [
                 entry
                 for entry in diagnosis.removable
-                if not entry.is_table or entry.error_type == "extra_forbidden"
+                if (not entry.is_table or entry.error_type == "extra_forbidden")
+                and _masked_or_last(entry, layers[end:])
             ]
             if not leaves:
                 continue
@@ -458,7 +475,11 @@ def find_invalid_entries(
             cleaned, _ = layer_presets.strip_presets(layer_data.discover_layers(repo_root, ()))
             for end in range(1, len(cleaned) + 1):
                 diagnosis = _diagnose_layers(cleaned[:end], only_layer=None)
-                leaves = tuple(entry for entry in diagnosis.removable if not entry.is_table)
+                leaves = tuple(
+                    entry
+                    for entry in diagnosis.removable
+                    if not entry.is_table and _masked_or_last(entry, cleaned[end:])
+                )
                 if leaves:
                     return ConfigDiagnosis(leaves, None)
         layers = _fix_scope_layers(repo_root, machine)

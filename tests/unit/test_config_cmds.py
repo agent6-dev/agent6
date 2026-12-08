@@ -717,6 +717,30 @@ def test_config_fix_drops_an_invalid_preset_leaf_masked_by_the_repo(
     assert 'network = "host"' in repo_path.read_text(encoding="utf-8")
 
 
+def test_config_fix_keeps_a_preset_leaf_whose_rule_the_repo_preset_satisfies(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` keeps a global preset leaf whose rule the repo's body of the preset meets."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True)
+    global_text = '[presets.demo.web]\nhost = "0.0.0.0"\n'
+    global_path.write_text(global_text, encoding="utf-8")
+    repo_path = paths.repo_config_path(repo)
+    repo_path.parent.mkdir(parents=True)
+    repo_path.write_text("[presets.demo.web]\nallow_non_loopback = true\n", encoding="utf-8")
+
+    assert entry.main(["config", "fix"]) == 0
+    assert "nothing to fix" in capsys.readouterr().out.lower()
+    assert global_path.read_text(encoding="utf-8") == global_text
+
+
 def test_config_fix_drops_an_unknown_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
