@@ -11,10 +11,15 @@ from unittest import mock
 import pytest
 
 from agent6 import evidence, kinds, paths
+from agent6.app import execution
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
+from agent6.config import harness_config
 from agent6.config import model as config_model
+from agent6.harness import run_chain
 from agent6.sandbox import container, detect, jail, jail_session
+from agent6.sessions import event_log
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
 from agent6.ui.cli import check_sandbox
@@ -246,3 +251,68 @@ def test_a_container_checkout_is_read_in_the_hosts_jail(tmp_path: pathlib.Path) 
     auto = detect.resolve_isolation("auto", detect.probed_environment())
 
     assert tools_policy.workspace_jail(checkout, config, ran_under="").isolation == auto
+
+
+def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container run copied its clone's commits out with `git upload-pack` unjailed.
+
+    The container's commands write the clone's `.git`, which names what upload-pack reads.
+    """
+    clone = tmp_path / "clone"
+    (clone / ".git").mkdir(parents=True)
+    session = sessions_layout.SessionLayout(tmp_path / "state", "container-clone")
+    session.ensure()
+    providers = mock.Mock(rm_role=harness_config.RoleModel(provider="test", model="test"))
+    monkeypatch.setattr(
+        session_runtime, "build_session_providers", mock.Mock(return_value=providers)
+    )
+    monkeypatch.setattr(session_runtime, "prepare_container_execution", mock.Mock())
+    senders: list[kinds.JailPolicy] = []
+    target = run_chain.MirrorTarget
+
+    def _target(repository: pathlib.Path, sender: kinds.JailPolicy) -> run_chain.MirrorTarget:
+        senders.append(sender)
+        return target(repository, sender)
+
+    monkeypatch.setattr(run_chain, "MirrorTarget", _target)
+    frontend = mock.MagicMock()
+    frontend.stream_modes.return_value = (False, False)
+    # The setup has built the copy's target by here: stop before the loop.
+    frontend.make_steer_state.side_effect = RuntimeError("setup checked")
+    env = detect.probed_environment()
+    inputs = execution.ExecutionInputs(
+        explicit_leaves=frozenset(),
+        session_id=session.session_id,
+        mode="run",
+        role="worker",
+        isolation=detect.resolve_isolation("container", env),
+        tui_enabled=False,
+        interactive=False,
+        task="do the thing",
+        gate=lambda current, _budget, _available: current,
+        mirror_into=tmp_path / "repository",
+        chain_branch=None,
+        base_sha="",
+        untracked_at_start=frozenset(),
+        resume_state_path=session.session_dir / "loop_state.json",
+        undo_forker=lambda: None,
+        prompts=mock.MagicMock(),
+        ask_transcript_task=None,
+    )
+
+    with pytest.raises(RuntimeError, match="setup checked"):
+        execution.run_execution(
+            config_model.Config.model_validate({"sandbox": {"isolation": "container"}}),
+            session,
+            inputs,
+            frontend=frontend,
+            reporter=app_reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
+            events=event_log.EventSink(session.logs_path),
+            transcript_sink=mock.MagicMock(),
+            cwd=clone,
+            state_dir=tmp_path / "state",
+        )
+
+    assert [sender.isolation for sender in senders] == [detect.resolve_isolation("auto", env)]

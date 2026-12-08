@@ -47,8 +47,7 @@ class MirrorTarget:
 
     Attributes:
         repository: The repository the clone belongs to.
-        sender: The policy the session's commands run under: the clone's side of each copy
-            runs under it.
+        sender: The host jail the clone's side of each copy runs in.
     """
 
     repository: pathlib.Path

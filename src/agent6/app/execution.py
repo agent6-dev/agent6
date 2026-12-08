@@ -341,9 +341,10 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             )
         cfg = inputs.gate(cfg, budget, access.session.executable_available)
         if inputs.mirror_into is not None:
-            # The clone's side of each copy into the repository runs under the run's own jail.
+            # The clone's side of each copy runs on the host: a container run's has no jail.
             mirror = run_chain.MirrorTarget(
-                inputs.mirror_into, tools_policy.jail_policy(cwd, cfg, inputs.isolation, ())
+                inputs.mirror_into,
+                tools_policy.workspace_jail(cwd, cfg, ran_under=inputs.isolation),
             )
 
         steer_state = frontend.make_steer_state(
