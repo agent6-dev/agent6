@@ -818,7 +818,7 @@ Parallel child dispatch or execution failed.
 
 Shared fields: `group`, `error` (optional).
 
-- `children` (`list, optional`): Child count for dispatch, or child results for completion.
+- `children` (`list, optional`): The `parallel.returned` rows of the children whose merge failed or conflicted; absent when the dispatch itself failed.
 
 ### parallel.returned
 

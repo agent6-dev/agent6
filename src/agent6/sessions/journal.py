@@ -1143,7 +1143,10 @@ class ParallelFailed(Event):
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
     children: Sequence[Any] | None = pydantic.Field(
         default=None,
-        description="Child count for dispatch, or child results for completion.",
+        description=(
+            "The `parallel.returned` rows of the children whose merge failed or conflicted;"
+            " absent when the dispatch itself failed."
+        ),
     )
     error: str | None = pydantic.Field(default=None, description="The failure diagnostic.")
 
