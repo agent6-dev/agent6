@@ -87,7 +87,6 @@ function makeConv(url, box, body, empty = {}) {
           span.classList.add('s-' + style);
           ln.appendChild(span);
         }
-        if (!line.length) ln.appendChild(document.createTextNode(' '));
         const hang = /^\s*(?:[\p{P}\p{S}]\s+)?/u.exec(ln.textContent)[0].length;
         if (hang) ln.style.setProperty('--hang', hang + 'ch');
         div.appendChild(ln);

@@ -459,3 +459,24 @@ def test_conversation_prose_and_tool_output_use_their_own_fonts(
         assert nodes.count() and all("monospace" in n.evaluate(font) for n in nodes.all())
     expect(conv.locator(".ci", has=page.locator(".s-text"))).to_have_text(text.replace("\n", ""))
     assert not errors
+
+
+def test_a_reply_keeps_the_blank_line_between_paragraphs(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    session_logs.write_run(
+        tmp_path,
+        "paragraphs",
+        [{"type": "model.result", "actor": "worker", "text": "one.\n\ntwo."}],
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/paragraphs")
+    reply = page.locator(".card-conv .ci")
+    first = reply.get_by_text("one.", exact=True)
+    second = reply.get_by_text("two.", exact=True)
+    bottom, height = first.evaluate(
+        "e => [e.getBoundingClientRect().bottom, parseFloat(getComputedStyle(e).lineHeight)]"
+    )
+    top = second.evaluate("e => e.getBoundingClientRect().top")
+    assert top - bottom > height
+    assert not errors
