@@ -651,7 +651,7 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
     root = pathlib.Path.cwd()
     # Held until the process exits, as `exec` holds it: `pack` cannot write beside the commands.
     if not lock.hold_workspace(root):
-        print(lock.WORKSPACE_PACKING.format(root=root), file=sys.stderr)
+        app_reporter.STDIO_REPORTER.refuse(lock.WORKSPACE_PACKING.format(root=root))
         return 2
     cfg = layer.load_effective(root, config_paths).config
     # `exec`'s start ladder, before any jail and before the first byte of protocol on stdout.

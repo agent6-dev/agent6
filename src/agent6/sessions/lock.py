@@ -176,9 +176,8 @@ def repo_writer_held(state_dir: pathlib.Path, checkout: pathlib.Path) -> bool:
     return False
 
 
-WORKSPACE_PACKING = (
-    "REFUSING: agent6 pack is writing {root}; wait for it to finish, then start again."
-)
+# A refusal: callers print it through `Reporter.refuse`, which adds the REFUSING prefix.
+WORKSPACE_PACKING = "agent6 pack is writing {root}; wait for it to finish, then start again."
 
 # The leases this process holds, by lease file; released at exit or by `release_workspaces`.
 _held: dict[pathlib.Path, int] = {}

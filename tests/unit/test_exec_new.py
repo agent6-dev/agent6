@@ -467,11 +467,13 @@ def _exit_five(*_a: object, **_k: object) -> int:
 def test_new_refuses_while_pack_writes_the_checkout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command cannot start under a pack being written."""
+    """A command cannot start under a pack being written; the refusal said REFUSING twice."""
     writing = lock.exclude_workspace(tmp_path)
     assert writing is not None
     monkeypatch.setattr(exec_cmds, "run_attached", _exit_five)
     cfg = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
     assert exec_cmds.exec_new(cfg, tmp_path, ("true",)) == 2
-    assert "agent6 pack is writing" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        f"REFUSING: agent6 pack is writing {tmp_path}; wait for it to finish, then start again.\n"
+    )
     lock.release_single_writer(writing)
