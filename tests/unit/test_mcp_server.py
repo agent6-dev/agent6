@@ -313,7 +313,9 @@ def test_a_batch_writes_each_answer_before_it_runs_the_next_request(
     written: list[bytes] = []
 
     def recording(method: str, params: dict[str, Any]) -> dict[str, Any]:
-        written.append(server._stdout.getvalue())
+        out = server._stdout
+        assert isinstance(out, io.BytesIO)
+        written.append(out.getvalue())
         return route(method, params)
 
     monkeypatch.setattr(server, "_route", recording)
