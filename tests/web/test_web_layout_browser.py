@@ -50,7 +50,9 @@ def test_navigation_icons_follow_bar_order_size_and_theme(
     page.goto(f"http://127.0.0.1:{port}/")
     bar = page.locator(".rail-nav" if width == 1280 else "nav.tabs")
     expect(bar).to_be_visible()
-    expect(bar.locator("a")).to_have_text(["Sessions", "Git", "Files", "State machines", "Config"])
+    expect(bar.locator("a")).to_have_text(
+        ["Sessions", "Questions", "Git", "Files", "State machines", "Config"]
+    )
     for link in bar.locator("a").all():
         svg = link.locator("svg")
         expect(svg).to_be_visible()
@@ -108,7 +110,7 @@ def test_the_collapse_button_steps_the_rail_through_labels_icons_and_hidden(
     expect(toggle).to_have_accessible_name("Collapse the sidebar")
     expect(labels.first).to_be_visible()
     expect(show).to_be_hidden()
-    expect(icons).to_have_count(7)
+    expect(icons).to_have_count(8)
     assert len(set(icons.evaluate_all(lefts))) == 1
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "false")

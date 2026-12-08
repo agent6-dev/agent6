@@ -49,6 +49,7 @@ async function route() {
   try {
     if (parts.length === 0) { setTab('hub'); await renderHub(undefined, gen); }
     else if (parts[0] === 'machines') { setTab('machines'); await renderHub('machines', gen); }
+    else if (parts[0] === 'questions') { setTab('questions'); await renderQuestions(gen); }
     else if (parts[0] === 'config') { setTab('config'); await renderConfig(gen); }
     else if (parts[0] === 'git') { setTab('git'); await renderGit(gen, parts.slice(1).map(decodeURIComponent), query); }
     else if (parts[0] === 'files') { setTab('files'); await renderFiles(gen, decodeURIComponent(parts[1] || ''), parts.slice(2).map(decodeURIComponent).join('/'), query); }

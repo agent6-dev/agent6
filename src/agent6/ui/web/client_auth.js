@@ -90,5 +90,6 @@ async function boot() {
     history.replaceState(null, '', location.pathname + location.search);
     if (refused) { showLogin(refused); return; }
   }
+  watchQuestions();
   route();
 }

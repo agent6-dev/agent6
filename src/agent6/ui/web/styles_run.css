@@ -119,6 +119,11 @@
 .prompt-box { background: var(--surface2); border-left: 3px solid var(--warn); padding: 0.75rem; }
 .prompt-box + .prompt-box { margin-top: 0.625rem; }
 .prompt-box .q { margin-bottom: 0.5rem; white-space: pre-wrap; }
+/* The Questions page: a section per open set, its asker, task and status over its question box. */
+.qset-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.625rem; }
+.qset-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.qset-status { color: var(--muted); font-size: var(--fs-m); }
+.qset-status.waits { color: var(--warn); font-weight: 600; }
 /* An answer field shares its options' row while it keeps 210px, room for its whole placeholder. */
 .prompt-box .form-row > input.field { flex: 1 1 13.125rem; min-width: 0; }
 /* The next question, or the row that sends the answers, stands 14px under a field. */

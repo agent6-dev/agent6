@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""The Questions page lists every open set of the repository and answers each in place."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from agent6 import paths
+from agent6.sessions import ipc, process
+from agent6.viewmodel import questions
+from tests.web import captures, session_logs, test_machine_browser, test_web_browser
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
+
+pytestmark = pytest.mark.browser
+browser = test_web_browser.browser
+open_page = test_web_browser.open_page
+port = test_web_browser.port
+
+OpenPage = Callable[[int], tuple["Page", list[str]]]
+
+
+def _ask(
+    ago: float, *asked: str, options: tuple[str, ...] = (), wait: bool = True
+) -> dict[str, Any]:
+    """Return a `question.prompt` row asked `ago` seconds back, one question per text."""
+    return {
+        "type": "question.prompt",
+        "id": "question-1",
+        "ts": time.time() - ago,
+        "questions": [{"question": q, "options": list(options)} for q in asked],
+        "wait": wait,
+    }
+
+
+def _until(page: Page, cond: Callable[[], object], what: str) -> None:
+    """Wait up to 10 s for a condition on disk, failing by name."""
+    for _ in range(100):
+        if cond():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int
+) -> None:
+    """Sets a run waits on lead, each has its own Send, and an answer elsewhere closes its form.
+
+    The nav link counts the open sets; with none left the page says no question is open.
+    """
+    from playwright.sync_api import expect
+
+    waiting = session_logs.write_run(
+        tmp_path, "waiting-run-AAA111", [_ask(60, "Which DB?", options=("pg", "sqlite"))], live=True
+    )
+    queued = session_logs.write_run(
+        tmp_path, "queued-run-BBB222", [_ask(600, "Keep the cache?", wait=False)], live=True
+    )
+    ended = session_logs.write_run(tmp_path, "ended-run-CCC333", [_ask(300, "Which port?", "Why?")])
+    ipc.write_question_draft(queued, "question-1", ["yes, for now"])
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"http://127.0.0.1:{port}/#/questions")
+    cards = page.locator(".qset")
+    expect(cards).to_have_count(3)
+    assert [c.locator(".qset-head a").inner_text() for c in cards.all()] == [
+        "waiting-run-AAA111",
+        "queued-run-BBB222",
+        "ended-run-CCC333",
+    ]
+    expect(cards.nth(0).locator(".qset-status.waits")).to_have_text("waiting · asked 1m ago")
+    expect(cards.nth(1).locator(".qset-status")).to_have_text("queued · asked 10m ago")
+    expect(cards.nth(2).locator(".qset-status")).to_have_text(f"{questions.ENDED} · asked 5m ago")
+    expect(page.get_by_role("link", name="Questions, 3 open")).to_be_visible()
+    expect(cards.nth(1).get_by_role("textbox", name="Keep the cache?")).to_have_value(
+        "yes, for now"
+    )
+    expect(cards.nth(1).get_by_role("status")).to_have_text("Draft saved")
+    captures.save(page, "questions")
+
+    first = cards.nth(0)
+    first.get_by_role("button", name="pg", exact=True).click()
+    first.get_by_role("button", name="Send", exact=True).click()
+    _until(page, lambda: ipc.question_answers_written(waiting, "question-1"), "the answer")
+    assert ipc.peek_question_answers(waiting, "question-1") == ("pg",)
+    expect(cards).to_have_count(2)
+    expect(page.get_by_role("link", name="Questions, 2 open")).to_be_visible()
+
+    port_field = page.get_by_role("textbox", name="Which port?")
+    port_field.fill("8080")
+    assert ipc.write_question_answers(queued, "question-1", ["no"])
+    assert ipc.write_question_answers(ended, "question-1", ["9090", "free"])
+    closed = page.locator(".qset.closed")
+    expect(closed.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE, timeout=10_000)
+    expect(port_field).to_be_disabled()
+    expect(page.locator(".qset:not(.closed)")).to_have_count(0)
+    expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
+    expect(page.get_by_role("link", name="Questions", exact=True)).to_be_visible()
+    assert ipc.peek_question_answers(ended, "question-1") == ("9090", "free")
+    # The typed draft's save after the other answer is refused with 422, as the note says.
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_machines_set_is_answered_in_its_agent_state(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The nav link leads to the set, named by its machine and state; its answer lands there."""
+    from playwright.sync_api import expect
+
+    machine = paths.state_dir(tmp_path) / "machines" / "builder"
+    state = machine / "states" / "0000-work"
+    state.mkdir(parents=True)
+    (machine / "machine.asm.toml").write_text(test_machine_browser.LOOP, encoding="utf-8")
+    begin = {"type": "machine.begin", "ts": test_machine_browser.TS, "machine": "builder"}
+    (machine / "journal.jsonl").write_text(json.dumps({**begin, "version": 1}) + "\n")
+    start = {"type": "session.start", "mode": "run", "user_task": "Do the work."}
+    rows = [start, _ask(120, "Which branch?")]
+    (state / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    for worker in (state, machine):
+        process.write_worker_pid(worker, os.getpid())
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    page.get_by_role("link", name="Questions, 1 open").click()
+    card = page.locator(".qset")
+    expect(card.locator(".qset-head a")).to_have_text("machine builder · state work")
+    expect(card.locator(".qset-head a")).to_have_attribute("href", "#/machine/builder")
+    field = card.get_by_role("textbox", name="Which branch?")
+    field.fill("main")
+    field.blur()
+    _until(page, lambda: ipc.read_question_draft(state, "question-1", 1) == ("main",), "the draft")
+    card.get_by_role("button", name="Send", exact=True).click()
+    _until(page, lambda: ipc.question_answers_written(state, "question-1"), "the answer")
+    assert ipc.peek_question_answers(state, "question-1") == ("main",)
+    expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
+    assert not errors

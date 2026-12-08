@@ -115,6 +115,13 @@ nav.tabs a[aria-current=page]::before, aside.rail .rail-nav a[aria-current=page]
   content: ""; position: absolute; background: var(--accent);
 }
 nav.tabs a[aria-current=page]::before { top: 0; left: calc(50% - 1rem); width: 2rem; height: 0.1875rem; border-radius: 0 0 3px 3px; }
+/* The Questions link's count of open sets: at its icon's corner in the tab bar and the rail's
+   strip, at the row's end in the wide rail. */
+.nav-count {
+  position: absolute; top: 0.125rem; left: calc(50% + 0.25rem); min-width: 1.125rem; padding: 0 0.3125rem;
+  border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: var(--fs-s); font-weight: 600; line-height: 1.125rem; text-align: center;
+}
 .ic { width: 1.25rem; height: 1.25rem; flex: none; vertical-align: middle; }
 .mini > .ic { width: 1rem; height: 1rem; }
 
@@ -510,11 +517,13 @@ aside.rail, #rail-show { display: none; }
   aside.rail .rail-nav a:hover, aside.rail .rail-row:hover { background: var(--surface2); color: var(--text); }
   aside.rail .rail-nav a[aria-current=page] { background: var(--surface2); color: var(--accent); } /* hovered too */
   aside.rail .rail-nav a[aria-current=page]::before { left: calc(-1 * var(--rail-pad)); top: 0.625rem; bottom: 0.625rem; width: 0.1875rem; border-radius: 0 3px 3px 0; }
+  aside.rail .rail-nav .nav-count { position: static; margin-left: auto; }
   /* The 64px strip has no room for labels: they and the brand's name hide, and the icons centre. */
   @container rail (width < 7.5rem) {
     aside.rail .rail-brand { justify-content: center; padding-left: 0; }
     aside.rail .rail-brand b, aside.rail .rail-nav a span, aside.rail .rail-label { display: none; }
     aside.rail .rail-nav a, aside.rail .rail-row { justify-content: center; padding: 0; }
+    aside.rail .rail-nav .nav-count { position: absolute; top: 0.25rem; }
   }
   .content { margin-left: var(--rail-w); }
   header { justify-content: flex-start; }

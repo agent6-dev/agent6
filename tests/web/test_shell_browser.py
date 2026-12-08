@@ -689,6 +689,7 @@ def test_the_open_pages_link_is_marked_by_more_than_its_colour(
                                  +getComputedStyle(a).fontWeight >= 600]]))""")
     assert cues == {
         "hub": [True, True],
+        "questions": [False, False],
         "git": [False, False],
         "files": [False, False],
         "machines": [False, False],

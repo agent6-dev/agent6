@@ -42,11 +42,12 @@ from agent6.ui.web import (
     git_model,
     model,
     page,
+    question_sets,
     review_routes,
     sse,
 )
 from agent6.vcs.git import policy as git_policy
-from agent6.viewmodel import wire
+from agent6.viewmodel import questions, wire
 
 # The typed bodies are a few strings; an uncapped Content-Length would buffer arbitrary bytes.
 _MAX_BODY_BYTES = 1 << 20
@@ -482,6 +483,7 @@ class WebServer(http.server.ThreadingHTTPServer):
         self.config_paths = config_paths
         self.session_token = auth.session_token(secret)
         self.previews = files_preview.Store(cwd)
+        self.question_folds = questions.Folds()
         self._pid_lock = threading.Lock()
         self._watch_counts: dict[str, int] = {}
 
@@ -1310,13 +1312,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 }
             )
             return
-        if path == "/api/hub":
-            self._send_json(model.hub_payload(self.cwd, self.config_paths))
-            return
-        if composer_read := {"/api/refs": self._send_refs, "/api/routes": self._send_routes}.get(
-            path
-        ):
-            composer_read()
+        reads = {
+            "/api/hub": lambda: self._send_json(model.hub_payload(self.cwd, self.config_paths)),
+            "/api/questions": lambda: self._send_json(
+                question_sets.payload(self.cwd, self.server.question_folds)
+            ),
+            "/api/refs": self._send_refs,
+            "/api/routes": self._send_routes,
+        }
+        if read := reads.get(path):
+            read()
             return
         if path == "/api/config":
             self._send_json(model.config_payload(self.cwd, self.config_paths))

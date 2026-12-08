@@ -401,6 +401,8 @@ WEB = (
     Producer("ui.web.actions", "undo_session", "`/api/session/<id>/undo` result"),
     Producer("ui.web.actions", "review_run", "`/api/session/<id>/review` result"),
     Producer("ui.web.model", "hub_payload", "`/api/hub` payload"),
+    Producer("ui.web.question_sets", "payload", "`/api/questions` payload"),
+    Producer("ui.web.question_sets", "_question_set", "`/api/questions` set", "row"),
     Producer("ui.web.model", "_machine_row", "`/api/hub` machine row", "entry"),
     Producer("ui.web.model", "list_machine_files", "`/api/hub` machine-file rows"),
     Producer("ui.web.model", "routes_payload", "`/api/routes` payload"),

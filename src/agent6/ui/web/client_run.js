@@ -311,6 +311,56 @@ function keepDraft(inputs, row, url, id, extra) {
 }
 
 let promptLines = 0;
+// One question set's box, on the run and machine pages and the Questions page: one or more
+// related questions answered together. An option fills its question's field, the answers are
+// a draft until Send, in the run's or the agent state's dir (`extra` names the state), and one
+// Send posts them all; a sent box says so with a bubbling `prompt-sent` event.
+function questionBox(q, base, extra, note) {
+  const box = el('div', 'prompt-box');
+  // agent6's own start question (the fold says so): name the asker, since the
+  // box otherwise reads as the model's.
+  if (q.from_harness) box.appendChild(el('div', 'sub muted', 'agent6 asks'));
+  if (note) box.appendChild(el('div', 'sub muted', note));
+  const qs = q.questions || [];
+  const inputs = [];
+  qs.forEach((sub, qi) => {
+    const label = (qs.length > 1 ? (qi + 1) + '. ' : '') + (sub.question || 'The agent asked a question');
+    const line = box.appendChild(el('div', 'q', label));
+    line.id = 'prompt-line-' + ++promptLines;
+    // The question names its field, and the group of its options and field.
+    const row = el('div', 'form-row');
+    row.setAttribute('role', 'group'); row.setAttribute('aria-labelledby', line.id);
+    const inp = el('input', 'field');
+    inp.setAttribute('aria-labelledby', line.id);
+    inp.placeholder = (sub.options || []).length ? 'pick or type an answer…' : 'type an answer…';
+    inp.addEventListener('input', () => markPicked(inp));
+    for (const opt of (sub.options || [])) {
+      const b = el('button', null, opt);
+      b.setAttribute('aria-pressed', 'false');
+      b.onclick = () => { inp.value = opt; inp.dispatchEvent(new Event('input')); };
+      row.appendChild(b);
+    }
+    row.appendChild(inp); box.appendChild(row);
+    inputs.push(inp);
+  });
+  const send = el('button', 'primary', 'Send');
+  const end = el('div', 'form-row'); end.appendChild(send); box.appendChild(end);
+  const draft = keepDraft(inputs, end, base + '/draft', q.id, extra);
+  send.onclick = async () => {
+    const answers = inputs.map(i => i.value.trim());
+    // An all-empty Send asks first, as the TUI and the terminal do: the run reads empty answers.
+    const many = qs.length > 1;
+    if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
+      many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
+      'Skip', true)) return;
+    await draft.settle();
+    try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); return; }
+    box.dataset.sent = '';
+    box.dispatchEvent(new Event('prompt-sent', { bubbles: true }));
+  };
+  return box;
+}
+
 // Reconcile by prompt id so a stream frame cannot replace a half-typed answer.
 function paintPrompts(cards, s) {
   const host = cards._conv.prompts;
@@ -367,57 +417,11 @@ function paintPrompts(cards, s) {
   for (const q of (s.questions || [])) {
     if (q.answered) continue;
     if (q.blocking === false) queued.add(pfx + 'q:' + q.id);
-    build[pfx + 'q:' + q.id] = () => {
-      // One or more related questions answered together; option buttons fill that
-      // question's field, and a single Send posts all answers (review first).
-      const box = el('div', 'prompt-box');
-      // agent6's own start question (the fold says so): name the asker, since the
-      // box otherwise reads as the model's.
-      if (q.from_harness) box.appendChild(el('div', 'sub muted', 'agent6 asks'));
-      // A queued question, or one an earlier execution asked, pauses nothing: the run reads
-      // the answer at its next turn, or at its resume once it has ended.
-      if (q.blocking === false) {
-        const kind = q.wait === false ? 'queued' : 'asked by an earlier execution';
-        box.appendChild(el('div', 'sub muted', kind + (s.finished ? ' · the resume delivers the answer' : ' · the run reads the answer at its next turn')));
-      }
-      const qs = q.questions || [];
-      const inputs = [];
-      qs.forEach((sub, qi) => {
-        const label = (qs.length > 1 ? (qi + 1) + '. ' : '') + (sub.question || 'The agent asked a question');
-        const line = box.appendChild(el('div', 'q', label));
-        line.id = 'prompt-line-' + ++promptLines;
-        // The question names its field, and the group of its options and field.
-        const row = el('div', 'form-row');
-        row.setAttribute('role', 'group'); row.setAttribute('aria-labelledby', line.id);
-        const inp = el('input', 'field');
-        inp.setAttribute('aria-labelledby', line.id);
-        inp.placeholder = (sub.options || []).length ? 'pick or type an answer…' : 'type an answer…';
-        inp.addEventListener('input', () => markPicked(inp));
-        for (const opt of (sub.options || [])) {
-          const b = el('button', null, opt);
-          b.setAttribute('aria-pressed', 'false');
-          b.onclick = () => { inp.value = opt; inp.dispatchEvent(new Event('input')); };
-          row.appendChild(b);
-        }
-        row.appendChild(inp); box.appendChild(row);
-        inputs.push(inp);
-      });
-      const send = el('button', 'primary', 'Send');
-      const end = el('div', 'form-row'); end.appendChild(send); box.appendChild(end);
-      // The answers are a draft until Send, in the run's or the agent state's dir.
-      const draft = keepDraft(inputs, end, base + '/draft', q.id, extra);
-      send.onclick = async () => {
-        const answers = inputs.map(i => i.value.trim());
-        // An all-empty Send asks first, as the TUI and the terminal do: the run reads empty answers.
-        const many = qs.length > 1;
-        if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
-          many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
-          'Skip', true)) return;
-        await draft.settle();
-        try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); }
-      };
-      return box;
-    };
+    // A queued question, or one an earlier execution asked, pauses nothing: the run reads
+    // the answer at its next turn, or at its resume once it has ended.
+    const kind = q.wait === false ? 'queued' : 'asked by an earlier execution';
+    const note = q.blocking === false ? kind + (s.finished ? ' · the resume delivers the answer' : ' · the run reads the answer at its next turn') : '';
+    build[pfx + 'q:' + q.id] = () => questionBox(q, base, extra, note);
   }
   // The prompts the run waits on come last, nearest the composer, where the conversation's tail shows them.
   const keys = Object.keys(build);

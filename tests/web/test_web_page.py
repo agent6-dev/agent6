@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "e7cb544b2be850bd34c0d0f567994152db6269a0849592cb21b47432b124c8ae"
+PAGE_SHA256 = "4d8095e864d5fd3e53e22a00d2291a8cbac03840ea9ad657986953cb0b1305ab"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -39,6 +39,7 @@ def test_navigation_bars_share_order_labels_and_inline_svg_icons() -> None:
     assert len(bars) == 2
     expected = [
         ("hub", "#/", "Sessions"),
+        ("questions", "#/questions", "Questions"),
         ("git", "#/git", "Git"),
         ("files", "#/files", "Files"),
         ("machines", "#/machines", "State machines"),
@@ -68,7 +69,7 @@ def test_navigation_bars_share_order_labels_and_inline_svg_icons() -> None:
                 assert svg.get(name) == value
             assert len(svg) > 0
             icons.append(ElementTree.tostring(svg, encoding="unicode"))
-        assert len(set(icons)) == 5
+        assert len(set(icons)) == 6
         drawings.append(icons)
     assert drawings[0] == drawings[1]
 

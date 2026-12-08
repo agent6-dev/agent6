@@ -1918,6 +1918,37 @@ Source: `ui.web.model.hub_payload`.
 - `presets` (`JSON`): Available preset names.
 - `preset_default_label` (`JSON`): The composer's no-flag preset label.
 
+### `/api/questions` payload
+
+Return the repository's open question sets, for the Questions page and its nav count.
+
+Source: `ui.web.question_sets.payload`.
+
+- `sets` (`JSON`): The open sets, those a run waits on first, then oldest first.
+- `none_open` (`JSON`): The line the page shows when no set is open.
+- `answered_elsewhere` (`JSON`): The line an open form shows once its set closed elsewhere.
+
+### `/api/questions` set
+
+Return one open set as the Questions page draws it.
+
+Source: `ui.web.question_sets._question_set`.
+
+- `session` (`JSON`): The run that asked; "" for a machine's agent state.
+- `machine` (`JSON`): The machine instance that asked; "" for a run.
+- `state` (`JSON`): The agent state's dir name; "" for a run.
+- `asker` (`JSON`): The run's id, or the machine and its agent state.
+- `title` (`JSON`): The run's task headline.
+- `status` (`JSON`): `waiting`, `queued`, or what reads the answer.
+- `waits` (`JSON`): Whether the run is paused on the set now.
+- `age` (`JSON`): How long ago the set was asked (`12m`); "" when unknown.
+- `drafted` (`JSON`): Whether a draft is saved.
+- `id` (`JSON`): The set's id.
+- `questions` (`JSON`): The questions, in order.
+- `questions[].question` (`JSON`): The question.
+- `questions[].options` (`JSON`): The answers it offers; empty for a free answer.
+- `from_harness` (`JSON`): agent6 itself asked, outside the model's turns.
+
 ### `/api/hub` machine row
 
 Return one machine-instance row for the hub.

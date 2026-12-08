@@ -40,6 +40,7 @@ _CLIENT_FILES = (
     "client_children.js",
     "client_tasks.js",
     "client_run.js",
+    "client_questions.js",
     "client_machine.js",
     "client_config.js",
     "client_source.js",
@@ -123,6 +124,13 @@ _NAV_ITEMS = (
         '<path d="M4 5.5h10a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H9l-3.5 3v-3H4'
         'a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"/>'
         '<path d="M18 9.5h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-.5v3l-3.5-3H12"/>',
+    ),
+    (
+        "questions",
+        "#/questions",
+        "Questions",
+        '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3'
+        'c-.6.3-.9.8-.9 1.4v.6"/><circle cx="12" cy="16.8" r=".9" fill="currentColor" stroke="none"/>',
     ),
     (
         "git",
