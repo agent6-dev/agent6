@@ -431,7 +431,7 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
             "left_running": "Environment left running",
             "stopped": "Environment stopped",
             "unknown": "Could not confirm whether the environment stopped",
-            "not_applicable": "Environment lifecycle not managed",
+            "not_applicable": "Environment" if env.reason else "Environment lifecycle not managed",
         }[env.outcome]
         lines.append(_observation_line(label, env.target_id, env.reason))
     if names_missing_end and not view.environments:

@@ -533,3 +533,14 @@ def test_torn_live_journal_keeps_evidence_but_cannot_certify(tmp_path: pathlib.P
     assert "Final tree not certified" in receipt.render(view)
     assert view.review == session_log.scan_session_log(sink.path).review
     assert view.evidence_notes
+
+
+def test_local_lifecycle_reason_names_the_target_once(tmp_path: pathlib.Path) -> None:
+    from agent6.viewmodel import receipt
+
+    (tmp_path / "logs.jsonl").write_text(
+        '{"type":"execution.environment","target_id":"host","outcome":"not_applicable",'
+        '"reason":"Local host lifecycle is not managed by agent6."}\n'
+    )
+    text = receipt.render(receipt.read_receipt(tmp_path, tmp_path))
+    assert "Environment (target host): Local host lifecycle is not managed by agent6." in text
