@@ -1850,13 +1850,23 @@ def test_a_refused_fork_leaves_no_chain_ref_behind(
     assert git_read.chain_tip(repo, git_read.chain_ref_for("brave-yak-BBBB22")) == anchor
 
 
-def test_fork_refuses_a_run_the_model_controls_git_in(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("kind", ["linked", "clone"])
+def test_a_fork_under_model_git_refuses_only_in_a_linked_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
 ) -> None:
-    """A fork under `[git].control = "model"` refuses up front: its `.git` is read-only jailed."""
+    """A fork under `[git].control = "model"` refuses up front only in a linked worktree.
+
+    A linked worktree's `.git` is read-only jailed; a clone's is its own. The refusal ignored
+    `git.worktree.kind` and told a clone fork it ran in a linked worktree.
+    """
     paths.global_config_dir().mkdir(parents=True, exist_ok=True)
     (paths.global_config_dir() / "config.toml").write_text(
-        '[git]\ncontrol = "model"\n[sandbox]\nprotect_git = "off"\n', encoding="utf-8"
+        f'[git]\ncontrol = "model"\n[git.worktree]\nkind = "{kind}"\n'
+        '[sandbox]\nprotect_git = "off"\n',
+        encoding="utf-8",
     )
     repo = tmp_path / "repo"
     head = _git_repo(repo)
@@ -1866,11 +1876,16 @@ def test_fork_refuses_a_run_the_model_controls_git_in(
 
     rc = fork._cmd_fork((), "src-MOD11", new_session_id="child-MOD22", no_run=True)
 
-    assert rc == 2
-    assert 'control = "model"' in capsys.readouterr().err
-    assert not sessions_layout.SessionLayout(
+    made = sessions_layout.SessionLayout(
         state_dir=state, session_id="child-MOD22"
     ).manifest_path.exists()
+    err = capsys.readouterr().err
+    if kind == "linked":
+        assert (rc, made) == (2, False)
+        assert 'control = "model"' in err and 'git.worktree.kind = "clone"' in err
+    else:
+        assert (rc, made) == (0, True)
+        assert "linked worktree" not in err
 
 
 @pytest.mark.parametrize(("at_turn", "seed"), [(0, True), (4, False)])

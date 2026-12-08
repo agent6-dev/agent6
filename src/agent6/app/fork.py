@@ -440,11 +440,12 @@ def create_fork(
     except _ForkRefusedError as refused:
         return "", refused.rc
     added = worktree and plan.mode == "run"
-    if added and plan.cfg.git.control == "model":
+    if added and plan.cfg.git.control == "model" and plan.cfg.git.worktree.kind == "linked":
         reporter.error(
-            "a fork runs in a linked worktree whose .git is read-only in the jail; under"
-            ' [git].control = "model" the model could not commit there. Set control ='
-            ' "agent6" for the fork, or take the run back with /undo in its checkout.'
+            'a fork runs in a linked worktree (git.worktree.kind = "linked") whose .git is'
+            ' read-only in the jail; under [git].control = "model" the model could not commit'
+            ' there. Set git.worktree.kind = "clone" or [git].control = "agent6" for the fork,'
+            " or take the run back with /undo in its checkout."
         )
         return "", 2
     if added and (
