@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
 from agent6.context import skills
+from agent6.machine import installed
 from agent6.tools import policy
 
 # A skill past either bound gets no grant: the walk and each bind cost the session its start.
@@ -250,11 +251,12 @@ def write_warnings(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     grants: policy.Grants,
-) -> tuple[str, ...]:
-    """Return one warning per folder skills are found in that a session's commands can write.
+) -> tuple[tuple[str, str], ...]:
+    """Return one warning per folder of operator-installed content a session's commands write.
 
-    The folders are each `skills.extra_dirs` entry and the installed store. Every later run
-    that searches such a folder loads what a command wrote there.
+    The folders are each `skills.extra_dirs` entry and the installed skill store, while
+    `[skills].enabled` is on, and the installed machines folder. A later run loads what a
+    command wrote there: a skill, or a machine that `machine run` runs with no approval.
 
     Args:
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
@@ -263,15 +265,30 @@ def write_warnings(
         grants: The run's resolved path grants.
 
     Returns:
-        The warnings in search order; none with `[skills].enabled` off.
+        Each warning with what its folder holds, `skills` or `machines`, in search order.
     """
-    if isolation == "none" or not config.skills.enabled:
+    if isolation == "none":
         return ()
     denied, regions, _shared = _bounds(config, root, isolation, grants, ())
     written = {real for _path, real in grants.write}
-    store = str(paths.data_dir() / "skills")
-    out: list[str] = []
-    for spelled in (*config.skills.extra_dirs, store):
+    # Each folder: its path, what it holds, one item of that, and what a later run does.
+    folders: list[tuple[str, str, str, str]] = []
+    if config.skills.enabled:
+        folders += [
+            (
+                d,
+                "skills",
+                "a skill",
+                f"every later run that lists `{d}` in `skills.extra_dirs` loads it",
+            )
+            for d in config.skills.extra_dirs
+        ]
+        store = str(paths.data_dir() / "skills")
+        folders.append((store, "skills", "a skill", "every later run loads it"))
+    later_run = "every later run of it runs what the command wrote"
+    folders.append((str(installed.root()), "machines", "an installed machine", later_run))
+    out: list[tuple[str, str]] = []
+    for spelled, noun, item, later in folders:
         folder = pathlib.Path(spelled).expanduser()
         if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
             continue
@@ -279,14 +296,12 @@ def write_warnings(
             continue
         whole, why = reason
         part, there = ("", "") if whole else ("part of ", " there")
-        later = (
-            "every later run loads it"
-            if spelled == store
-            else f"every later run that lists `{spelled}` in `skills.extra_dirs` loads it"
-        )
         out.append(
-            f"commands can write {part}the skills in {spelled} ({why}): a command can rewrite"
-            f" a skill{there}, and {later}."
+            (
+                noun,
+                f"commands can write {part}the {noun} in {spelled} ({why}): a command can"
+                f" rewrite {item}{there}, and {later}.",
+            )
         )
     return tuple(out)
 
@@ -297,7 +312,7 @@ def _written(
     written: set[pathlib.Path],
     root: pathlib.Path,
 ) -> tuple[bool, str] | None:
-    """Return whether commands write a skills folder whole, and why; None when they write none.
+    """Return whether commands write a folder whole, and why; None when they write none of it.
 
     A folder is written whole by the test `_reach` puts to a skill's folder: inside a region
     commands write, or behind a link in one. Else it is written in part where such a region

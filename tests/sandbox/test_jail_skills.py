@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -278,7 +279,7 @@ def test_skills_folders_commands_cannot_write_raise_no_warning(
     repo = scratch / "repo"
     repo.mkdir()
     err = _start_warnings(repo, isolation, f'[skills]\nextra_dirs = ["{folder}"]\n')
-    assert _WRITES not in err
+    assert not re.search(r"commands can write (part of )?the (skills|machines) in", err)
 
 
 def test_no_jail_has_no_skills_folder_warning(scratch: pathlib.Path) -> None:
@@ -323,4 +324,25 @@ def test_a_write_grant_on_one_installed_skill_warns_at_start(
         f"[agent6] WARNING: {_WRITES_PART} {store} (`sandbox.extra_write_paths` entry"
         f" {store / 'one'} lies inside it): a command can rewrite a skill there, and every"
         " later run loads it.\n" in err
+    )
+
+
+@pytest.mark.needs_namespaces
+def test_a_write_grant_over_the_installed_machines_warns_at_start(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command could rewrite an installed machine, which a later `machine run` runs unasked."""
+    data = scratch / "data"
+    machines = data / "agent6" / "machines"
+    machines.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = scratch / "repo"
+    repo.mkdir()
+    # Machines do not depend on skills: the warning holds with skills off.
+    toml = f'extra_write_paths = ["{machines}"]\n[skills]\nenabled = false\n'
+    err = _start_warnings(repo, "full", toml)
+    assert (
+        f"[agent6] WARNING: commands can write the machines in {machines}"
+        " (`sandbox.extra_write_paths` covers it): a command can rewrite an installed machine,"
+        " and every later run of it runs what the command wrote.\n" in err
     )

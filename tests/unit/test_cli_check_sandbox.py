@@ -584,6 +584,37 @@ def test_check_sandbox_warns_for_a_workspace_inside_a_skills_folder(
     assert f"  ! {warn.detail}" in out
 
 
+def test_check_sandbox_warns_for_a_machine_folder_commands_write(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check said nothing of a write grant on one installed machine, which commands rewrite."""
+    _force_profile(monkeypatch, "full")
+    data = tmp_path / "data"
+    machines = data / "agent6" / "machines"
+    (machines / "one").mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"extra_write_paths": [str(machines / "one")]}}
+    )
+    checks = check_sandbox.check_sandbox_section(cfg)
+    out = capsys.readouterr().out
+    warn = _row(checks, "sandbox.machines")
+    assert warn.status == "WARN"
+    assert warn.detail == (
+        f"commands can write part of the machines in {machines} (`sandbox.extra_write_paths`"
+        f" entry {machines / 'one'} lies inside it): a command can rewrite an installed machine"
+        " there, and every later run of it runs what the command wrote."
+    )
+    assert f"  ! {warn.detail}" in out
+    assert not [c for c in checks if c.name == "sandbox.skills"]
+
+
 def test_check_sandbox_probes_the_isolation_the_config_selects(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],

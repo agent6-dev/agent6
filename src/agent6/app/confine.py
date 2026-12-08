@@ -274,7 +274,7 @@ def _warn_grants(
                 reporter.warn(dropped.line())
     for line in (
         *home_grant_warnings(cfg),
-        *skill_folders.write_warnings(cfg, root, isolation, grants),
+        *(line for _noun, line in skill_folders.write_warnings(cfg, root, isolation, grants)),
     ):
         reporter.warn(line)
 

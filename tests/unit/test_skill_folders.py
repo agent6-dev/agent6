@@ -161,9 +161,19 @@ def test_a_skills_folder_in_a_region_that_holds_one_warns_once_for_the_whole(
     monkeypatch.setenv("XDG_DATA_HOME", str(data))
     config = config_model.Config.model_validate({"sandbox": {"extra_write_paths": [str(data)]}})
     grants = tools_policy.resolve_grants(config, workspace)
+    machines = data / "agent6" / "machines"
     assert skill_folders.write_warnings(config, workspace, "full", grants) == (
-        f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it): a"
-        " command can rewrite a skill, and every later run loads it.",
+        (
+            "skills",
+            f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it):"
+            " a command can rewrite a skill, and every later run loads it.",
+        ),
+        (
+            "machines",
+            f"commands can write the machines in {machines} (`sandbox.extra_write_paths` covers"
+            " it): a command can rewrite an installed machine, and every later run of it runs"
+            " what the command wrote.",
+        ),
     )
 
 
