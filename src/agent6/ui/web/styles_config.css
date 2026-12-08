@@ -37,11 +37,8 @@ textarea.field.cfg-value {
 }
 /* A section heading's focus ring lies on the table's edges, as a row's does, rounded as a fold's. */
 .cfg-section > summary:focus-visible { outline-offset: -2px; border-radius: var(--r); }
-.cfg th {
-  font-size: var(--fs-s); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
-}
-/* The settings grid: every section's table spans the card and takes the same column widths (a
-   fixed layout reads them off the header row), so the setting, value and source columns line up
+/* The settings grid: every section's table spans the card and takes the same column widths,
+   so the setting, value and source columns line up
    down the page and stay put while the filter hides rows. Below 700px of card the cells stack:
    the setting over its value, the source at the row's end. */
 .cfg-card { container-type: inline-size; overflow: clip; }
@@ -70,10 +67,13 @@ textarea.field.cfg-value {
 .cfg .source {
   color: var(--muted); font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* Each table keeps its column names for a screen reader. Only the first open table draws them. */
+.cfg thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @container (width >= 43.75rem) {
+  :nth-child(1 of .cfg-section[open]:not([hidden])) > .cfg thead { all: revert; }
   .cfg { table-layout: fixed; }
-  .cfg th:first-child { width: 22rem; } /* the longest built-in key, 40 characters */
-  .cfg th:last-child { width: 6rem; }
+  .cfg col:first-child { width: 22rem; } /* the longest built-in key, 40 characters */
+  .cfg col:last-child { width: 6rem; }
 }
 @container (width < 43.75rem) {
   .cfg tr {
@@ -82,10 +82,6 @@ textarea.field.cfg-value {
   }
   .cfg td.key { grid-column: 1 / -1; }
   .cfg td { border-bottom: 0; padding: 0.25rem 0.5rem; }
-  /* Stacked, the cells sit under no column: the labels stay for a screen reader only. */
-  .cfg thead {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
 }
 /* The model suggestions: a list under the field at a fixed height, so the dialog keeps its size
    while the catalog loads or the typing narrows it, and the buttons under it stay in view. */

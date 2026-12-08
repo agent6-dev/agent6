@@ -90,7 +90,8 @@ async function renderConfig(gen = routeGen, state = {}) {
       const box = el('details', 'cfg-section'); box.open = !state.folded?.includes(section);
       const summary = box.appendChild(el('summary', 'chevron', section)); summary.id = 'cfg-section-' + section;
       tbl = el('table', 'cfg'); tbl.setAttribute('aria-labelledby', summary.id); // named by its section
-      const head = el('tr'); ['setting', 'value', 'source'].forEach(h => head.appendChild(el('th', null, h)));
+      tbl.appendChild(el('colgroup')).append(el('col'), el('col'), el('col'));
+      const head = el('tr'); ['Setting', 'Value', 'Source'].forEach(h => head.appendChild(el('th', null, h)));
       tbl.appendChild(el('thead')).appendChild(head);
       box.appendChild(tbl); card.appendChild(box); sections.set(section, box);
     }
@@ -140,7 +141,7 @@ async function renderConfig(gen = routeGen, state = {}) {
       if (show) shown.add(box);
     }
     for (const [name, box] of sections) {
-      box.style.display = shown.has(box) ? '' : 'none';
+      box.hidden = !shown.has(box);
       if (narrowing) box.open = true;
       else if (narrowed) box.open = !folded.includes(name);
     }

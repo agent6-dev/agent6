@@ -620,13 +620,10 @@ def test_the_code_views_rules_never_reach_the_config_source_column(
 STYLE = "(e, name) => getComputedStyle(e).getPropertyValue(name)"
 
 
-def test_a_config_section_name_heads_its_muted_column_labels(
+def test_the_first_open_config_section_shows_the_column_labels(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """A section's name was muted under each browser's own marker, its column labels bold.
-
-    A phone stacked those labels into two more bold lines per section.
-    """
+    """Column labels repeated under every section, even after filtering."""
     page, errors = open_page(port)
     _config(page, port)
     summary = page.locator("details.cfg-section > summary").first
@@ -634,9 +631,13 @@ def test_a_config_section_name_heads_its_muted_column_labels(
     assert summary.evaluate(STYLE, "color") == row.first.evaluate(STYLE, "color")
     assert int(summary.evaluate(STYLE, "font-weight")) >= 600
     assert summary.evaluate(STYLE, "list-style-type") == "none"
-    assert page.locator(".cfg th").first.evaluate(STYLE, "color") == row.last.evaluate(
-        STYLE, "color"
-    )
+    labels = page.locator(".cfg thead")
+    drawn = "heads => heads.filter(h => h.offsetHeight > 1).map(h => h.innerText.trim())"
+    assert labels.evaluate_all(drawn) == ["Setting\tValue\tSource"]
+    summary.click()
+    assert labels.evaluate_all(drawn) == ["Setting\tValue\tSource"]
+    page.locator(".cfg-bar .filter").fill("sandbox")
+    assert labels.evaluate_all(drawn) == ["Setting\tValue\tSource"]
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.locator(".cfg thead").first.evaluate("e => e.offsetHeight") <= 1
     assert not errors
