@@ -566,6 +566,11 @@ def test_runs_diff_with_commits_prints_the_patch(
     assert "+a" in out  # the real patch still prints
 
 
+def _is_git(argv: list[str]) -> bool:
+    """Return whether an argv starts git, which `git_policy.git()` names by its full path."""
+    return pathlib.Path(argv[0]).name == "git"
+
+
 def test_the_repl_diff_keeps_gits_pager_out(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -589,13 +594,13 @@ def test_the_repl_diff_keeps_gits_pager_out(
     monkeypatch.setattr(subprocess, "run", _spy)
     repl.repl_run_diff("run-DIFF02")
     assert "+a" in capfd.readouterr().out
-    diffs = [a for a in seen if a[0] == "git" and "diff" in a and "--quiet" not in a]
+    diffs = [a for a in seen if _is_git(a) and "diff" in a and "--quiet" not in a]
     assert diffs and all(a[1] == "--no-pager" for a in diffs)
     # The plain command keeps the pager (git's own tty rule).
     seen.clear()
     assert entry.main(["sessions", "diff", "run-DIFF02"]) == 0
     capfd.readouterr()
-    diffs = [a for a in seen if a[0] == "git" and "diff" in a and "--quiet" not in a]
+    diffs = [a for a in seen if _is_git(a) and "diff" in a and "--quiet" not in a]
     assert diffs and all("--no-pager" not in a for a in diffs)
 
 
