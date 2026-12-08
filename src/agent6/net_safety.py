@@ -17,8 +17,6 @@ import re
 import socket
 from collections.abc import Callable
 
-import httpx2
-
 # An empty list means no host, so opting out is written down and shows in `config show`.
 ANY_HOST = "*"
 # A DNS label (RFC 1123): ASCII letters, digits and inner hyphens, 63 characters at most.
@@ -63,6 +61,9 @@ def ascii_host(name: str) -> str | None:
     Returns:
         The ASCII form, lowercased; None when the name has none.
     """
+    # Only a refused config entry reaches this, so no start loads the HTTP client for it.
+    import httpx2  # noqa: PLC0415
+
     try:
         return httpx2.URL(scheme="https", host=name).raw_host.decode("ascii")
     except httpx2.InvalidURL:

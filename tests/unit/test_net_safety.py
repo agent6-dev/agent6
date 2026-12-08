@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import ipaddress
+import pathlib
 import socket
+import subprocess
+import sys
 
 import pytest
 
@@ -180,3 +183,9 @@ def test_a_name_the_resolver_cannot_encode_does_not_resolve(host: str) -> None:
     """`getaddrinfo` raises `UnicodeError` for a label it cannot encode, before any lookup."""
     with pytest.raises(net_safety.AddressRefusedError, match="does not resolve"):
         net_safety.resolve_public(host, 443)
+
+
+def test_the_config_model_loads_without_the_http_client(tmp_path: pathlib.Path) -> None:
+    """A module-level httpx2 import here put the HTTP client into every start."""
+    script = "import sys\nimport agent6.config.model\nassert 'httpx2' not in sys.modules\n"
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, check=True)
