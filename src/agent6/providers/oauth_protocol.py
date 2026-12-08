@@ -18,7 +18,7 @@ import math
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Literal, Protocol
 from urllib import parse
 
 import httpx2
@@ -53,12 +53,52 @@ class TokenGrant:
         refresh_token: The rotating refresh token; "" when the response omitted it.
         expires_in: The bearer's lifetime in seconds; None when the issuer named none.
         id_token: The identity JWT; "" when absent.
+        scope: The scopes granted, space-separated; "" when the response named none.
     """
 
     access_token: str
     refresh_token: str
     expires_in: float | None
     id_token: str = ""
+    scope: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ClientAuth:
+    """How the client proves itself at a token endpoint (RFC 6749 section 2.3.1).
+
+    Attributes:
+        method: "none" sends `client_id` in the form; "basic" sends the id and the secret in
+            an `Authorization: Basic` header; "form" sends both in the form.
+        secret: The client secret; "" for "none".
+    """
+
+    method: Literal["none", "basic", "form"] = "none"
+    secret: str = dataclasses.field(default="", repr=False)
+
+    def __post_init__(self) -> None:
+        """Refuse a secret the method would not send, or a method without its secret.
+
+        Raises:
+            ValueError: "none" with a secret, or "basic" or "form" without one.
+        """
+        if (self.method == "none") == bool(self.secret):
+            needs = "no secret" if self.method == "none" else "a secret"
+            raise ValueError(f"client authentication {self.method!r} takes {needs}")
+
+
+class Poster(Protocol):
+    """Sends fields to a token endpoint and returns the response read whole: `post_form`."""
+
+    def __call__(
+        self,
+        url: str,
+        data: dict[str, str],
+        timeout_s: float,
+        headers: Mapping[str, str] | None = None,
+    ) -> httpx2.Response:
+        """Return the endpoint's response to the fields."""
+        ...
 
 
 def pkce_challenge(verifier: str) -> str:
@@ -73,22 +113,38 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, pkce_challenge(verifier)
 
 
-def parse_callback(pasted: str, *, state: str, redirect_uri: str = "") -> str:
+def parse_callback(
+    pasted: str,
+    *,
+    state: str,
+    redirect_uri: str = "",
+    issuer: str = "",
+    iss_supported: bool = False,
+) -> str:
     """Read the authorization code off the callback URL the browser landed on.
+
+    The `iss` check follows RFC 9207 section 2.4 as the MCP authorization page tightens it:
+    a present `iss` must equal the issuer character for character, and an absent one is
+    refused only when the issuer's metadata promised it. It runs before `error` is read, so
+    a callback from another sign-in service gets nothing reflected.
 
     Args:
         pasted: The full callback URL, or just its query string.
         state: The state the sign-in started with.
         redirect_uri: The redirect the sign-in registered; a full URL must match its
             scheme, host, port and path. "" accepts any origin (a query-only paste).
+        issuer: The issuer recorded from the sign-in service's validated metadata; ""
+            skips the `iss` check.
+        iss_supported: The metadata's `authorization_response_iss_parameter_supported`.
 
     Returns:
         The code.
 
     Raises:
         ValueError: Another origin or path, more or fewer than one state, a state mismatch,
-            a refusal carried in the `error` parameter, more or fewer than one code, or a
-            code beside an error; the message names which.
+            more than one `iss`, an `iss` that is not the issuer, a missing `iss` the issuer
+            promised, a refusal carried in the `error` parameter, more or fewer than one
+            code, or a code beside an error; the message names which.
     """
     text = pasted.strip()
     if "?" in text or text.startswith(("http://", "https://")):
@@ -120,6 +176,8 @@ def parse_callback(pasted: str, *, state: str, redirect_uri: str = "") -> str:
         states[0].encode("utf-8", "surrogatepass"), state.encode("utf-8", "surrogatepass")
     ):
         raise ValueError("state mismatch: this callback is not from the sign-in agent6 started")
+    if issuer and (refusal := _iss_refusal(pairs, issuer, iss_supported=iss_supported)):
+        raise ValueError(refusal)
     if codes and errors:
         raise ValueError("the callback carries both a code and an error; it must carry one of them")
     if errors:
@@ -131,6 +189,29 @@ def parse_callback(pasted: str, *, state: str, redirect_uri: str = "") -> str:
     if not codes:
         raise ValueError("no `code` parameter found; paste the full URL the browser landed on")
     return codes[0]
+
+
+def _iss_refusal(pairs: list[tuple[str, str]], issuer: str, *, iss_supported: bool) -> str:
+    """Return why a callback's `iss` refuses it, or "" (the MCP authorization page's table).
+
+    Args:
+        pairs: The callback's query parameters.
+        issuer: The issuer recorded from the sign-in service's validated metadata.
+        iss_supported: The metadata's `authorization_response_iss_parameter_supported`.
+
+    Returns:
+        The refusal: more than one `iss`, one that differs from the issuer in any character,
+        or none when the metadata promised it; "" when the callback may be read.
+    """
+    found = [v for k, v in pairs if k == "iss"]
+    if len(found) > 1:
+        return "the callback must carry at most one iss"
+    # A plain comparison (RFC 3986 section 6.2.1): no case folding, no trailing-slash rule.
+    if found and found[0] != issuer:
+        return f"iss mismatch: this callback is not from the sign-in service {issuer}"
+    if not found and iss_supported:
+        return f"the callback carries no iss, which {issuer} sends with every callback"
+    return ""
 
 
 def post_form(
@@ -175,6 +256,8 @@ def _post(
     encoding: str,
     timeout_s: float,
     headers: HeadersFactory | None = None,
+    auth_headers: Mapping[str, str] | None = None,
+    post: Poster | None = None,
 ) -> httpx2.Response:
     """Send a device or token request in the configured encoding.
 
@@ -184,12 +267,42 @@ def _post(
         encoding: "form" or "json".
         timeout_s: The request timeout.
         headers: Renders the operator's headers addressed to this request; None sends none.
+        auth_headers: The client authentication's headers, sent after the operator's.
+        post: Sends the request in place of `post_form` or `post_json`; None picks one by
+            `encoding`.
 
     Returns:
         The response.
     """
-    poster = post_json if encoding == "json" else post_form
-    return poster(url, data, timeout_s, headers=dict(headers()) if headers is not None else {})
+    poster = post or (post_json if encoding == "json" else post_form)
+    sent = {**(dict(headers()) if headers is not None else {}), **(auth_headers or {})}
+    return poster(url, data, timeout_s, headers=sent)
+
+
+def _client_fields(
+    client_id: str, client_auth: ClientAuth | None
+) -> tuple[dict[str, str], dict[str, str], tuple[str, ...]]:
+    """Return what identifies the client at a token endpoint, and the values to scrub.
+
+    Args:
+        client_id: The client registration.
+        client_auth: How the client proves itself; None is a public client.
+
+    Returns:
+        The form fields, the headers, and the secret values an echoed error must not show.
+    """
+    if client_auth is None or client_auth.method == "none":
+        return {"client_id": client_id}, {}, ()
+    if client_auth.method == "form":
+        return (
+            {"client_id": client_id, "client_secret": client_auth.secret},
+            {},
+            (client_auth.secret,),
+        )
+    # RFC 6749 section 2.3.1: each part is form-urlencoded before the two are joined.
+    pair = f"{parse.quote_plus(client_id)}:{parse.quote_plus(client_auth.secret)}"
+    basic = base64.b64encode(pair.encode("utf-8")).decode("ascii")
+    return {}, {"authorization": f"Basic {basic}"}, (client_auth.secret, basic)
 
 
 def authorization_url(
@@ -269,6 +382,13 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
         raise provider_types.ProviderError(
             f"{label} token {operation} response carried an unusable id_token"
         )
+    scope = data.get("scope")
+    if scope is None:
+        scope = ""
+    if not isinstance(scope, str):
+        raise provider_types.ProviderError(
+            f"{label} token {operation} response carried an unusable scope"
+        )
     expires = data.get("expires_in")
     expires_in: float | None = None
     if expires is not None:
@@ -285,6 +405,7 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
         refresh_token=refresh,
         expires_in=expires_in,
         id_token=identity,
+        scope=scope,
     )
 
 
@@ -379,6 +500,9 @@ def exchange_code(
     encoding: str = "form",
     headers: HeadersFactory | None = None,
     timeout_s: float = TOKEN_TIMEOUT_S,
+    extra: Mapping[str, str] | None = None,
+    client_auth: ClientAuth | None = None,
+    post: Poster | None = None,
 ) -> TokenGrant:
     """Exchange an authorization code for a token grant.
 
@@ -393,6 +517,9 @@ def exchange_code(
         encoding: "form" or "json".
         headers: Renders the operator's headers addressed to this request; None sends none.
         timeout_s: The request timeout.
+        extra: More fields, such as RFC 8707's `resource`; the protocol's own fields win.
+        client_auth: How the client proves itself; None is a public client.
+        post: Sends the request in place of `post_form` or `post_json`.
 
     Returns:
         The grant.
@@ -400,29 +527,34 @@ def exchange_code(
     Raises:
         ProviderError: The endpoint was unreachable or refused the exchange.
     """  # noqa: DOC501  # `token_error` builds the ProviderError named above
+    fields, auth_headers, hidden = _client_fields(client_id, client_auth)
+    hidden = (code, verifier, *hidden)
     try:
         resp = _post(
             token_endpoint,
             {
+                **(extra or {}),
                 "grant_type": "authorization_code",
                 "code": code,
                 "redirect_uri": redirect_uri,
-                "client_id": client_id,
+                **fields,
                 "code_verifier": verifier,
             },
             encoding=encoding,
             timeout_s=timeout_s,
             headers=headers,
+            auth_headers=auth_headers,
+            post=post,
         )
     except httpx2.HTTPError as exc:
         raise provider_types.ProviderError(
-            f"could not reach {token_endpoint}: {scrub(str(exc), (code, verifier))}"
+            f"could not reach {token_endpoint}: {scrub(str(exc), hidden)}"
         ) from exc
     if 300 <= resp.status_code < 400:
         raise redirect_refusal(resp, operation="exchange", label=label)
     if resp.status_code >= 400:
         raise token_error(
-            resp, operation="exchange", provider=provider, label=label, secrets=(code, verifier)
+            resp, operation="exchange", provider=provider, label=label, secrets=hidden
         )
     return grant_from_response(resp, operation="exchange", label=label)
 
@@ -437,6 +569,9 @@ def refresh_grant(
     encoding: str = "form",
     headers: HeadersFactory | None = None,
     timeout_s: float = TOKEN_TIMEOUT_S,
+    extra: Mapping[str, str] | None = None,
+    client_auth: ClientAuth | None = None,
+    post: Poster | None = None,
 ) -> TokenGrant:
     """Trade a refresh token for a fresh grant; tokens may rotate.
 
@@ -449,6 +584,9 @@ def refresh_grant(
         encoding: "form" or "json".
         headers: Renders the operator's headers addressed to this request; None sends none.
         timeout_s: The request timeout.
+        extra: More fields, such as RFC 8707's `resource`; the protocol's own fields win.
+        client_auth: How the client proves itself; None is a public client.
+        post: Sends the request in place of `post_form` or `post_json`.
 
     Returns:
         The grant.
@@ -456,28 +594,31 @@ def refresh_grant(
     Raises:
         ProviderError: The endpoint was unreachable or refused.
     """  # noqa: DOC501  # `token_error` builds the ProviderError named above
+    fields, auth_headers, hidden = _client_fields(client_id, client_auth)
+    hidden = (refresh_token, *hidden)
     try:
         resp = _post(
             token_endpoint,
             {
+                **(extra or {}),
                 "grant_type": "refresh_token",
                 "refresh_token": refresh_token,
-                "client_id": client_id,
+                **fields,
             },
             encoding=encoding,
             timeout_s=timeout_s,
             headers=headers,
+            auth_headers=auth_headers,
+            post=post,
         )
     except httpx2.HTTPError as exc:
         raise provider_types.ProviderError(
-            f"could not reach {token_endpoint}: {scrub(str(exc), (refresh_token,))}"
+            f"could not reach {token_endpoint}: {scrub(str(exc), hidden)}"
         ) from exc
     if 300 <= resp.status_code < 400:
         raise redirect_refusal(resp, operation="refresh", label=label)
     if resp.status_code >= 400:
-        raise token_error(
-            resp, operation="refresh", provider=provider, label=label, secrets=(refresh_token,)
-        )
+        raise token_error(resp, operation="refresh", provider=provider, label=label, secrets=hidden)
     return grant_from_response(resp, operation="refresh", label=label)
 
 

@@ -17,6 +17,7 @@ import termios
 import time
 import tty
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import override
 from unittest import mock
@@ -72,6 +73,77 @@ def test_a_pasted_full_url_must_match_the_redirect() -> None:
     ):
         with pytest.raises(ValueError, match="redirect"):
             oauth_protocol.parse_callback(wrong, state="S", redirect_uri=REDIRECT)
+
+
+ISSUER = "https://auth.example.com"
+
+
+@pytest.mark.parametrize(
+    ("iss_supported", "iss", "accepted"),
+    [
+        (True, ISSUER, True),
+        (False, None, True),
+        (True, None, False),
+        (True, "https://evil.example.com", False),
+        (False, "https://evil.example.com", False),
+        (True, f"{ISSUER}/", False),
+    ],
+    ids=[
+        "auth/iss-supported",
+        "auth/iss-not-advertised",
+        "auth/iss-supported-missing",
+        "auth/iss-wrong-issuer",
+        "auth/iss-unexpected",
+        "auth/iss-normalized",
+    ],
+)
+def test_the_callback_iss_follows_the_mcp_table(
+    iss_supported: bool, iss: str | None, accepted: bool
+) -> None:
+    """The six `auth/iss-*` scenarios of the MCP conformance suite.
+
+    Check ids, in order: `sep-2468-client-compare-iss-supported`,
+    `sep-2468-client-proceed-no-iss`, `sep-2468-client-reject-missing-iss`,
+    `sep-2468-client-compare-iss-supported`, `sep-2468-client-compare-iss-unadvertised`,
+    `sep-2468-client-no-normalization`. A refused callback yields no code, so nothing reaches
+    a token endpoint.
+    """
+    query = "state=S&code=C" + ("" if iss is None else f"&{urllib.parse.urlencode({'iss': iss})}")
+    if accepted:
+        assert (
+            oauth_protocol.parse_callback(
+                query, state="S", issuer=ISSUER, iss_supported=iss_supported
+            )
+            == "C"
+        )
+    else:
+        with pytest.raises(ValueError, match="iss"):
+            oauth_protocol.parse_callback(
+                query, state="S", issuer=ISSUER, iss_supported=iss_supported
+            )
+
+
+def test_a_refusal_from_another_issuer_shows_nothing_it_carries() -> None:
+    """On an `iss` mismatch the callback's `error` and `error_description` are not shown.
+
+    The MCP authorization page: "on mismatch the client MUST NOT act on or display `error`,
+    `error_description`, or `error_uri`".
+    """
+    query = (
+        "state=S&iss=https%3A%2F%2Fevil.example.com&error=access_denied"
+        "&error_description=Call+555-0100+to+restore+access&error_uri=https%3A%2F%2Fevil.example.com"
+    )
+    with pytest.raises(ValueError, match="iss mismatch") as refused:
+        oauth_protocol.parse_callback(query, state="S", issuer=ISSUER)
+    for shown in ("access_denied", "555", "evil.example.com"):
+        assert shown not in str(refused.value)
+
+
+def test_a_callback_with_two_iss_values_is_refused() -> None:
+    """Two `iss` values name no one issuer, even when one of them matches."""
+    query = f"state=S&code=C&iss={ISSUER}&iss=https://evil.example.com"
+    with pytest.raises(ValueError, match="at most one iss"):
+        oauth_protocol.parse_callback(query, state="S", issuer=ISSUER)
 
 
 def test_a_slow_client_does_not_hold_the_callback_listener() -> None:

@@ -12,7 +12,8 @@ import stat
 import threading
 import time
 from concurrent import futures
-from typing import Any
+from typing import Any, Literal
+from urllib import parse
 
 import httpx2
 import pytest
@@ -867,3 +868,137 @@ def test_the_binding_fingerprint_keeps_its_own_labels() -> None:
         oauth.binding_fingerprint(provider_config.ChatGPTProviderEntry(backend="chatgpt"))
         == "b3f70f3c5de620dd003b139dd0fcbe46"
     )
+
+
+_RESOURCE = "https://mcp.example.com/mcp"
+
+
+class _Recorded:
+    """A token endpoint stand-in that records each form and its headers."""
+
+    def __init__(self, response: httpx2.Response) -> None:
+        self.response = response
+        self.calls: list[tuple[str, dict[str, str], dict[str, str]]] = []
+
+    def __call__(
+        self,
+        url: str,
+        data: dict[str, str],
+        timeout_s: float,
+        headers: Any = None,
+    ) -> httpx2.Response:
+        self.calls.append((url, dict(data), dict(headers or {})))
+        return self.response
+
+
+def _never(*_a: object, **_k: object) -> httpx2.Response:
+    raise AssertionError("the default poster was used in place of the given one")
+
+
+def _basic(client_id: str, secret: str) -> str:
+    pair = f"{parse.quote_plus(client_id)}:{parse.quote_plus(secret)}"
+    return "Basic " + base64.b64encode(pair.encode()).decode()
+
+
+@pytest.mark.parametrize(
+    ("auth", "fields", "authorization"),
+    [
+        (None, {"client_id": "id:1"}, None),
+        (
+            oauth_protocol.ClientAuth("form", "s&2"),
+            {"client_id": "id:1", "client_secret": "s&2"},
+            None,
+        ),
+        (oauth_protocol.ClientAuth("basic", "s&2"), {}, _basic("id:1", "s&2")),
+    ],
+    ids=["none", "form", "basic"],
+)
+@pytest.mark.parametrize("operation", ["exchange", "refresh"])
+def test_a_token_request_carries_resource_and_the_client_authentication(
+    monkeypatch: pytest.MonkeyPatch,
+    auth: oauth_protocol.ClientAuth | None,
+    fields: dict[str, str],
+    authorization: str | None,
+    operation: str,
+) -> None:
+    """The extra fields, the client authentication and the given poster reach the endpoint.
+
+    The MCP conformance suite's `token-endpoint-auth-method` (Basic, form or none, never two)
+    and `resource-parameter-in-token` checks.
+    """
+    monkeypatch.setattr(oauth_protocol, "post_form", _never)
+    endpoint = _Recorded(httpx2.Response(200, json={"access_token": "AT", "scope": "a b"}))
+    common: dict[str, Any] = {
+        "provider": "mcp.tracker",
+        "label": "tracker",
+        "extra": {"resource": _RESOURCE},
+        "client_auth": auth,
+        "post": endpoint,
+    }
+    if operation == "exchange":
+        grant = oauth_protocol.exchange_code(
+            "https://auth.example.com/token",
+            "id:1",
+            code="C",
+            verifier="V",
+            redirect_uri="http://127.0.0.1:10106/auth/callback",
+            **common,
+        )
+        own = {
+            "grant_type": "authorization_code",
+            "code": "C",
+            "redirect_uri": "http://127.0.0.1:10106/auth/callback",
+            "code_verifier": "V",
+        }
+    else:
+        grant = oauth_protocol.refresh_grant(
+            "https://auth.example.com/token", "id:1", "RT", **common
+        )
+        own = {"grant_type": "refresh_token", "refresh_token": "RT"}
+    ((url, data, headers),) = endpoint.calls
+    assert url == "https://auth.example.com/token"
+    assert data == {"resource": _RESOURCE, **own, **fields}
+    assert headers.get("authorization") == authorization
+    assert grant.scope == "a b"
+
+
+def test_a_refused_token_request_never_echoes_the_client_secret() -> None:
+    """A token endpoint that echoes the request gets the secret and its Basic form redacted."""
+    auth = oauth_protocol.ClientAuth("basic", "client-secret-9")
+    basic = _basic("id", "client-secret-9").removeprefix("Basic ")
+    echo = _Recorded(httpx2.Response(400, text=f"bad client client-secret-9 {basic}"))
+    with pytest.raises(provider_types.ProviderError) as refused:
+        oauth_protocol.refresh_grant(
+            "https://auth.example.com/token",
+            "id",
+            "RT",
+            provider="mcp.tracker",
+            label="tracker",
+            client_auth=auth,
+            post=echo,
+        )
+    assert "client-secret-9" not in str(refused.value) and basic not in str(refused.value)
+    assert "<REDACTED>" in str(refused.value)
+
+
+def test_a_grant_whose_scope_is_not_text_is_refused() -> None:
+    """RFC 6749 section 5.1: `scope` is a space-separated string."""
+    endpoint = _Recorded(httpx2.Response(200, json={"access_token": "AT", "scope": ["a"]}))
+    with pytest.raises(provider_types.ProviderError, match="unusable scope"):
+        oauth_protocol.refresh_grant(
+            "https://auth.example.com/token", "id", "RT", provider="p", label="p", post=endpoint
+        )
+
+
+@pytest.mark.parametrize(("method", "secret"), [("none", "s"), ("basic", ""), ("form", "")])
+def test_client_authentication_refuses_a_secret_its_method_would_not_send(
+    method: Literal["none", "basic", "form"], secret: str
+) -> None:
+    """A secret without a method that sends it, or a method without its secret, is a bug."""
+    with pytest.raises(ValueError, match="takes"):
+        oauth_protocol.ClientAuth(method, secret)
+
+
+def test_client_authentication_never_shows_its_secret() -> None:
+    """The secret stays out of the record's text form, so a traceback cannot print it."""
+    assert "s3cret" not in repr(oauth_protocol.ClientAuth("form", "s3cret"))
