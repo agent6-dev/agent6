@@ -34,8 +34,8 @@ packages = ["src/agent6"]
 # The launchers are gitignored, so list them explicitly or hatchling drops them: the host's
 # `agent6-jail`, and the macOS wheel's `agent6-jail-<arch>` for containers.
 artifacts = ["src/agent6/sandbox/_bin/agent6-jail", "src/agent6/sandbox/_bin/agent6-jail-*"]
-# Ship the compiled binary, not the Rust crate it is built from.
-exclude = ["src/agent6/jail"]
+# Rust crate sources stay out of the wheel; the jail ships as its compiled binary.
+exclude = ["src/agent6/jail", "src/agent6/vcs/gitoxide/crate"]
 
 # Bundle the reference docs into the wheel (agent6/_docs/) for the
 # agent6_docs tool.
@@ -64,7 +64,7 @@ path = "hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
 # Rust crate sources ride the sdist so the jail can build from it; the binary
-# and build dir stay out.
+# and build dirs stay out.
 include = [
     "/AGENTS.md",
     "/LICENSE",
@@ -89,6 +89,7 @@ include = [
 exclude = [
     "src/agent6/jail/target",
     "src/agent6/sandbox/_bin",
+    "src/agent6/vcs/gitoxide/crate/target",
 ]
 
 [dependency-groups]

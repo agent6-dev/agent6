@@ -1,0 +1,35 @@
+[package]
+name = "agent6-gitoxide"
+version = "0.1.0"
+edition = "2024"
+description = "agent6's git operations through gitoxide: one request on stdin, one reply on stdout."
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "agent6-gitoxide"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23.1"
+gix = { version = "=0.91.0", default-features = false, features = ["attributes", "blame", "blob-diff", "dirwalk", "excludes", "index", "max-performance", "merge", "parallel", "revision", "sha1", "sha256", "status", "worktree-mutation", "zlib-sirocco"] }
+# The same gix-pack gix uses, with pack writing: a local fetch writes its objects as one pack.
+gix-pack = { version = "=0.78.0", default-features = false, features = ["generate", "streaming-input"] }
+libc = "0.2.191"
+memmap2 = "0.9.11"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.149"
+
+[patch.crates-io]
+# Hash verification of every object read in full (patches/gix-odb-verify-hashes.patch).
+gix-odb = { path = "vendor/gix-odb" }
+
+# A panic ends the process before any reply is written, so a reply is never half written.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
