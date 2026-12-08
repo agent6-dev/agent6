@@ -255,6 +255,69 @@ def test_check_sandbox_warns_for_a_store_the_container_mounts_writable(
     assert f"  ! {detail}" in out
 
 
+@pytest.mark.parametrize("over_the_store", [True, False])
+def test_a_writable_mount_over_the_store_warns_once_the_container_is_known(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, over_the_store: bool
+) -> None:
+    """A run warned for the workspace alone, and never for a store a writable mount exposes.
+
+    No real container runs: the fake runtime answers `ps` and `inspect`.
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "bin").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "data"
+    store = data / "agent6" / "skills"
+    store.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    folder = workspace / "myskills"
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container"}, "skills": {"extra_dirs": [str(folder)]}}
+    )
+    mounts = [fake_runtime.mount(workspace, "/work")]
+    if over_the_store:
+        mounts.append(fake_runtime.mount(data, "/home/vscode/.local/share"))
+    fake_runtime.ready(
+        fake_runtime.runtime(workspace), fake_runtime.inspect_row(workspace, mounts=mounts)
+    )
+
+    def nothing(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    for name in ("check_checkout", "check_hidden_paths", "prepare"):
+        monkeypatch.setattr(container, name, nothing)
+    warned: list[str] = []
+    reporter = app_reporter.Reporter(out=lambda _s: None, err=warned.append)
+    env = detect.probed_environment()
+    confine.warn_sandbox_gaps("none", env, cfg, root=workspace, reporter=reporter)
+    session_runtime.prepare_container_execution(
+        cfg,
+        workspace,
+        session_runtime.container_options(cfg),
+        state_dir=paths.state_dir(workspace),
+        session_id="r1",
+        execution_id="e1",
+        reporter=reporter,
+    )
+    later = "a command can rewrite a skill, and every later run"
+    expected = [
+        f"[agent6] WARNING: commands can write the skills in {folder} (it is inside the"
+        f" workspace): {later} that lists `{folder}` in `skills.extra_dirs` loads it."
+    ]
+    if over_the_store:
+        mounted = f"it is inside {data}, which the container mounts writable"
+        expected += [
+            f"[agent6] WARNING: commands can write the skills in {store} ({mounted}): {later}"
+            " loads it.",
+            f"[agent6] WARNING: commands can write the machines in {data / 'agent6' / 'machines'}"
+            f" ({mounted}): a command can rewrite an installed machine, and every later run of"
+            " it runs what the command wrote.",
+        ]
+    assert [line for line in warned if "commands can write" in line] == expected
+
+
 def test_check_sandbox_warns_for_the_workspace_when_no_container_is_found(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

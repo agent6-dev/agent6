@@ -296,6 +296,27 @@ def container_regions(
     return regions
 
 
+def mount_warnings(
+    config: config_model.Config, root: pathlib.Path, writable: Sequence[str]
+) -> tuple[tuple[str, str], ...]:
+    """Return the warnings a container's writable mounts add to those for the workspace alone.
+
+    A run warns for the workspace alone at its start, before it finds its container; a warning
+    whose text the start printed is left out.
+
+    Args:
+        config: The run's config.
+        root: The checkout the commands run in, as the start warned for it.
+        writable: The host folders the container mounts writable.
+
+    Returns:
+        The added warnings, as `write_warnings` gives them.
+    """
+    said = set(write_warnings(config, root, container_regions(root, None)))
+    known = write_warnings(config, root, container_regions(root, writable))
+    return tuple(warning for warning in known if warning not in said)
+
+
 def write_warnings(
     config: config_model.Config,
     root: pathlib.Path,

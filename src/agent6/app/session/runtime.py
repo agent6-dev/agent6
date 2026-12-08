@@ -605,6 +605,11 @@ def prepare_container_execution(
         reporter.warn(f"container: {line}")
     for line in container.exposures(acquired.discovery):
         reporter.warn(f"the container exposes a {line}")
+    if acquired.discovery.target.container_id is not None:
+        # Inspected mounts: the start warned before it knew them, for the workspace alone.
+        writable = [source for source, _destination, rw in acquired.discovery.mounts if rw]
+        for _noun, line in skill_folders.mount_warnings(cfg, checkout or root, writable):
+            reporter.warn(line)
     served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
     if served:
         reporter.note(
