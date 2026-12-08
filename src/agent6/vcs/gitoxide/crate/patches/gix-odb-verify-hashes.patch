@@ -1,0 +1,83 @@
+diff -ru gix-odb.orig/src/store_impls/dynamic/find.rs gix-odb/src/store_impls/dynamic/find.rs
+--- gix-odb.orig/src/store_impls/dynamic/find.rs	2006-07-24 01:21:28.000000000 +0000
++++ gix-odb/src/store_impls/dynamic/find.rs	2026-11-24 21:32:18.718610649 +0000
+@@ -321,7 +321,19 @@
+     ) -> Result<Option<(gix_object::Data<'a>, Option<gix_pack::data::entry::Location>)>> {
+         let mut snapshot = self.snapshot.borrow_mut();
+         let mut inflate = self.inflate.borrow_mut();
+-        self.try_find_cached_inner(id, buffer, &mut inflate, pack_cache, &mut snapshot, None)
++        let found = self.try_find_cached_inner(id, buffer, &mut inflate, pack_cache, &mut snapshot, None)?;
++        if self.verify_hashes {
++            if let Some((data, _)) = &found {
++                let actual = gix_object::compute_hash(id.kind(), data.kind, data.data)?;
++                if actual != id {
++                    return Err(gix_error::message!(
++                        "object {id} holds content that hashes to {actual}: the object store is corrupt or was tampered with"
++                    )
++                    .into());
++                }
++            }
++        }
++        Ok(found)
+     }
+ 
+     fn location_by_oid(
+diff -ru gix-odb.orig/src/store_impls/dynamic/handle.rs gix-odb/src/store_impls/dynamic/handle.rs
+--- gix-odb.orig/src/store_impls/dynamic/handle.rs	2006-07-24 01:21:28.000000000 +0000
++++ gix-odb/src/store_impls/dynamic/handle.rs	2026-11-24 21:32:18.718393305 +0000
+@@ -266,6 +266,7 @@
+             store: self.clone(),
+             refresh: RefreshMode::default(),
+             ignore_replacements: false,
++            verify_hashes: false,
+             loose_compression: self.loose_compression,
+             shared_repository_permissions: self.shared_repository_permissions,
+             token: Some(token),
+@@ -285,6 +286,7 @@
+             store: self.clone(),
+             refresh: Default::default(),
+             ignore_replacements: false,
++            verify_hashes: false,
+             loose_compression: self.loose_compression,
+             shared_repository_permissions: self.shared_repository_permissions,
+             token: Some(token),
+@@ -391,6 +393,7 @@
+             refresh,
+             max_recursion_depth,
+             ignore_replacements,
++            verify_hashes,
+             loose_compression,
+             shared_repository_permissions,
+             token,
+@@ -402,6 +405,7 @@
+         let mut cache = store.to_handle_arc();
+         cache.refresh = *refresh;
+         cache.ignore_replacements = *ignore_replacements;
++        cache.verify_hashes = *verify_hashes;
+         cache.max_recursion_depth = *max_recursion_depth;
+         cache.loose_compression = *loose_compression;
+         cache.shared_repository_permissions = *shared_repository_permissions;
+@@ -428,6 +432,7 @@
+             store: self.store.clone(),
+             refresh: self.refresh,
+             ignore_replacements: self.ignore_replacements,
++            verify_hashes: self.verify_hashes,
+             loose_compression: self.loose_compression,
+             shared_repository_permissions: self.shared_repository_permissions,
+             token: {
+diff -ru gix-odb.orig/src/store_impls/dynamic/mod.rs gix-odb/src/store_impls/dynamic/mod.rs
+--- gix-odb.orig/src/store_impls/dynamic/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ gix-odb/src/store_impls/dynamic/mod.rs	2026-11-24 21:32:18.717917709 +0000
+@@ -30,6 +30,12 @@
+     /// If true, replacements will not be performed even if these are available.
+     pub ignore_replacements: bool,
+ 
++    /// If true, every object read in full is hashed and must match the id it was looked up by.
++    ///
++    /// A mismatch is an error: a loose object file or a pack index that names other content is refused.
++    /// Headers are not verified.
++    pub verify_hashes: bool,
++
+     /// The compression level to use when this handle causes a loose object database to be opened.
+     ///
+     /// Changing this value does not affect loose object databases that are already open or change the value in other handles.
