@@ -932,7 +932,7 @@ class ToolDispatcher:
         try:
             return git_read.worktree_tree(
                 self._root,
-                git_read.status(self._root).head_sha or None,
+                git_read.head_commit(self._root)[0] or None,
                 git_read.hidden_in_repo(self._root, self._config.sandbox.hide_paths),
             )
         except (errors.GitError, OSError):

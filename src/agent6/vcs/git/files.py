@@ -316,7 +316,7 @@ def blame_lines(
     end_line = start_line + lines - 1
     working = rev == git_history.WORKTREE
     if working and (
-        git_history.worktree_entry(path, name) != "tracked" or not git_history.head_commit(path)[0]
+        git_history.worktree_entry(path, name) != "tracked" or not git_read.head_commit(path)[0]
     ):
         return tuple(
             BlameLine(n, "", "not committed", "", name, n) for n in range(start_line, end_line + 1)

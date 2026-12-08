@@ -269,7 +269,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         The layout, AGENTS.md, recent commits and the repo map.
     """
     in_git = git_read.is_git_repo(root)
-    st = git_read.status(root) if in_git else None
+    head_sha, branch = git_read.head_commit(root) if in_git else ("", "")
     base, directories = ancestor_directories(root)
     sources = read_agents_md(base, directories, hide)
     workspace = path_safety.host_workspace(root, hide)
@@ -288,8 +288,8 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
     )
     return kinds.RepoSummary(
         root=root,
-        branch=st.branch if st is not None else "",
-        head_sha=st.head_sha if st is not None else "",
+        branch=branch,
+        head_sha=head_sha,
         file_count=len(tracked),
         top_level=top,
         agents_md=_joined(directories[-1], sources),

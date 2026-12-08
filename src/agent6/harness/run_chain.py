@@ -276,7 +276,7 @@ class RunChain:
         if self.ref is not None:
             return self.tip()
         try:
-            return git_read.status(self.root).head_sha
+            return git_read.head_commit(self.root)[0]
         except (errors.GitError, OSError):
             return ""
 

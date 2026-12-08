@@ -240,7 +240,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
         return 2
     branches = git_read.list_run_branches(cwd)
     try:
-        current = git_read.status(cwd).branch
+        current = git_read.head_commit(cwd)[1]
     except errors.GitError as exc:
         common.error(f"{exc}")
         return 2

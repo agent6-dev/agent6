@@ -312,6 +312,29 @@ def untracked_paths(path: pathlib.Path) -> frozenset[str]:
     return frozenset(rel for code, rel in porcelain_entries(path) if code == "??")
 
 
+def head_commit(path: pathlib.Path) -> tuple[str, str]:
+    """Return HEAD's sha and branch, reading no file of the worktree.
+
+    Args:
+        path: The repository.
+
+    Returns:
+        The sha, "" on an unborn branch, and the branch, "" on a detached HEAD.
+
+    Raises:
+        GitError: git could not read HEAD.
+    """
+    # `branch --show-current` names an unborn branch and prints nothing on a detached HEAD.
+    branch = git_command.run(path, "branch", "--show-current").stdout.strip()
+    args = ("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    res = git_command.run(path, *args, check=False)
+    # `--verify --quiet` exits 1, silently, when HEAD names no commit yet.
+    if res.returncode not in (0, 1):
+        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
+        raise error
+    return res.stdout.strip() if res.ok else "", branch
+
+
 def status(path: pathlib.Path, *, exclude: Collection[str] = ()) -> GitStatus:
     """Return the worktree's status against HEAD.
 
@@ -328,10 +351,7 @@ def status(path: pathlib.Path, *, exclude: Collection[str] = ()) -> GitStatus:
     """
     if not is_git_repo(path):
         raise errors.GitError(f"Not a git repository: {path}")
-    # `branch --show-current` names an unborn branch and prints nothing on a detached HEAD.
-    branch = git_command.run(path, "branch", "--show-current").stdout.strip()
-    head_res = git_command.run(path, "rev-parse", "HEAD", check=False)
-    head_sha = head_res.stdout.strip() if head_res.ok else ""
+    head_sha, branch = head_commit(path)
     untracked = 0
     modified = 0
     for code, rel in porcelain_entries(path):

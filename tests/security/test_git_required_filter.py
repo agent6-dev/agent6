@@ -21,6 +21,7 @@ from agent6 import errors
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
 from agent6.harness import loop, run_chain, run_checkpoint
+from agent6.harness.prompt import repo_context
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
@@ -235,3 +236,18 @@ def test_a_worktree_git_cannot_read_is_kept_with_the_reason(tmp_path: pathlib.Pa
     assert "filter 'x' is marked required" in dirt and "\n" not in dirt
     assert fork_worktrees.remove_fork_worktree(root, wt, (head,)) == (False, dirt)
     assert (wt / "f.txt").read_text(encoding="utf-8") == "work\n"
+
+
+def test_a_read_of_head_alone_does_not_need_the_worktree(tmp_path: pathlib.Path) -> None:
+    """HEAD and the branch were read with the whole status, so git's failure on a file failed it.
+
+    `agent6 ask`'s repository summary stopped on it, as did `sessions prune`.
+    """
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    branch = _git(root, "branch", "--show-current").strip()
+    with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
+        git_read.status(root)
+    assert git_read.head_commit(root) == (head, branch)
+    summary = repo_context.load_repo_summary(root)
+    assert (summary.head_sha, summary.branch) == (head, branch)

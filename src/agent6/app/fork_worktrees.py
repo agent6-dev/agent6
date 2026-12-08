@@ -133,7 +133,7 @@ def remove_fork_worktree(
         Whether it was removed, and the reason when not ("" on success).
     """
     try:
-        head = git_read.status(worktree).head_sha if worktree.is_dir() else ""
+        head = git_read.head_commit(worktree)[0] if worktree.is_dir() else ""
     except (errors.GitError, OSError):
         head = ""  # a vanished directory, or no git there: nothing of its own to keep
     if (
@@ -260,18 +260,18 @@ def _still_needs_worktree(
         repo, session_dir.name, manifest.run_branch or "", stamp.tip
     )
     if manifest.worktree is not None and manifest.worktree.is_dir():
-        head = git_read.status(manifest.worktree)
+        head_sha, branch = git_read.head_commit(manifest.worktree)
         base = git_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
-        if base and head.head_sha:
-            count = len(git_read.list_run_commits(repo, base, head.head_sha))
+        if base and head_sha:
+            count = len(git_read.list_run_commits(repo, base, head_sha))
             # Squash and task merges cover the fork point without making it reachable from the base.
             if count and not (
                 merged
                 and stamp is not None
                 and stamp.tip
-                and git_read.is_ancestor(repo, head.head_sha, stamp.tip)
+                and git_read.is_ancestor(repo, head_sha, stamp.tip)
             ):
-                name = terminal.printable_name(head.branch or "detached HEAD")
+                name = terminal.printable_name(branch or "detached HEAD")
                 return f"{count} unmerged commit{'s' if count != 1 else ''} on {name}"
     chain = git_read.chain_ref_for(session_dir.name)
     if stamp is None and git_read.chain_tip(repo, chain) is None:
@@ -326,7 +326,7 @@ def sweep_fork_worktrees(
             first = next(iter(needs))
             kept.extend((d.name, needs.get(d.name, f"shared with {first}")) for d, _ in sessions)
             continue
-        head = git_read.status(worktree).head_sha
+        head = git_read.head_commit(worktree)[0]
         gone, note = remove_fork_worktree(repo, worktree, _worktree_tips(repo, sessions))
         if gone:
             removed.extend(

@@ -714,12 +714,10 @@ def test_interrupt_end_prints_cost_resume_and_branch_hints(
         json.dumps({"run_branch": "agent6/r4", "base_branch": "main"}), encoding="utf-8"
     )
 
-    def _on_run_branch(_p: pathlib.Path) -> git_read.GitStatus:
-        return git_read.GitStatus(
-            branch="agent6/r4", head_sha="x", is_clean=True, untracked_count=0, modified_count=0
-        )
+    def _on_run_branch(_p: pathlib.Path) -> tuple[str, str]:
+        return "x", "agent6/r4"
 
-    monkeypatch.setattr(git_read, "status", _on_run_branch)
+    monkeypatch.setattr(git_read, "head_commit", _on_run_branch)
     _finalize.print_interrupt_end(
         layout=layout,
         cwd=tmp_path,

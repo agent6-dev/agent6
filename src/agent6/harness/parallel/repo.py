@@ -110,14 +110,14 @@ def import_run(
     ref = tip = ""
     if model_control:
         try:
-            head = git_read.status(child_worktree)
+            head_sha, branch_name = git_read.head_commit(child_worktree)
             chain = git_read.chain_ref_for(child_session_dir.name)
             git_ops.fetch_branch(origin, child_worktree, f"HEAD:{chain}", sender=sender)
-            if head.branch and not git_read.branch_exists(origin, head.branch):
-                git_ops.create_branch_at(origin, head.branch, head.head_sha)
+            if branch_name and not git_read.branch_exists(origin, branch_name):
+                git_ops.create_branch_at(origin, branch_name, head_sha)
         except errors.GitError as exc:
             raise ChildRepoError(f"import HEAD from {child_worktree} failed: {exc}") from exc
-        ref, tip = chain, head.head_sha
+        ref, tip = chain, head_sha
     elif git_read.branch_exists(child_worktree, branch):
         try:
             git_ops.fetch_branch(origin, child_worktree, f"{branch}:{branch}", sender=sender)

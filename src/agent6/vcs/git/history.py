@@ -106,17 +106,6 @@ def list_refs(path: pathlib.Path) -> tuple[RefRow, ...]:
     return tuple(rows)
 
 
-def head_commit(path: pathlib.Path) -> tuple[str, str]:
-    """Return HEAD's sha and branch; the sha is "" when unborn, the branch "" when detached."""
-    sha = git_command.run(
-        path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False
-    ).stdout.strip()
-    branch = git_command.run(
-        path, "symbolic-ref", "--quiet", "--short", "HEAD", check=False
-    ).stdout.strip()
-    return sha, branch
-
-
 def resolve_commit(path: pathlib.Path, rev: str) -> str:
     """Return the full sha of the commit a revision names, or "" when it names none.
 

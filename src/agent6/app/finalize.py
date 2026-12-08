@@ -548,7 +548,7 @@ def _print_run_branch_footer(
         # An operator who checked the run branch out should know how to leave it.
         current = ""
         with contextlib.suppress(errors.GitError):
-            current = git_read.status(cwd).branch
+            current = git_read.head_commit(cwd)[1]
         if run_branch and current == run_branch and base_branch and base_branch != run_branch:
             reporter.out(f"  you are on {run_branch}; return with: git switch {base_branch}")
     elif result.completed and manifest is not None and not manifest.policy.commit_per_turn:
@@ -749,7 +749,7 @@ def print_interrupt_end(
     if run_branch:
         current = ""
         with contextlib.suppress(errors.GitError):
-            current = git_read.status(cwd).branch
+            current = git_read.head_commit(cwd)[1]
         if current == run_branch and base_branch and base_branch != run_branch:
             reporter.out(f"  you are on {run_branch}; return with: git switch {base_branch}")
 
@@ -865,7 +865,7 @@ def _stash_apply_cmd(cwd: pathlib.Path, sha: str, base_branch: str, *, in_worktr
     apply = f"git stash apply {sha}"
     current = ""
     with contextlib.suppress(errors.GitError):
-        current = git_read.status(cwd).branch
+        current = git_read.head_commit(cwd)[1]
     return f"git checkout {base_branch} && {apply}" if current != base_branch else apply
 
 

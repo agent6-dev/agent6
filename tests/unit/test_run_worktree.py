@@ -872,6 +872,33 @@ def test_prune_removes_the_worktree_of_a_run_that_committed_nothing(
     assert _worktrees(repo) == [str(repo)]
 
 
+def test_prune_keeps_a_worktree_git_cannot_read_and_says_why(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sweep read the worktree's whole status for its HEAD, and git's failure stopped prune.
+
+    A filter marked required in the repository's own config, which agent6 does not run,
+    fails every read of the edited file's content; HEAD and the branch read without it.
+    """
+    repo = _repo(tmp_path, monkeypatch)
+    _script(monkeypatch)
+    assert (
+        cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-FILT01", "look around"]) == 0
+    )
+    worktree = pathlib.Path(_worktrees(repo)[1])
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write('[filter "x"]\n\tclean = cat\n\trequired = true\n')
+    (worktree / ".gitattributes").write_text("a.py filter=x\n", encoding="utf-8")
+    (worktree / "a.py").write_text("x = 3\n", encoding="utf-8")  # same size: read through x
+    capsys.readouterr()
+
+    assert cli_entry.cli_main(["sessions", "prune"]) == 0
+    out = capsys.readouterr().out
+    assert "kept wt-FILT01's worktree (may hold work git could not read: " in out
+    assert "filter 'x' is marked required" in out
+    assert (worktree / "a.py").read_text(encoding="utf-8") == "x = 3\n"
+
+
 @pytest.mark.parametrize("git_control", ["agent6", "model"])
 def test_prune_worktree_uses_head_and_counts_worktrees(
     tmp_path: pathlib.Path,

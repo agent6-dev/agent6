@@ -163,7 +163,7 @@ def import_child(
     with lock if lock is not None else contextlib.nullcontext():
         manifest = sessions_manifest.read_manifest(res.session_dir)
         model_control = manifest.git_control == "model"
-        branch = git_read.status(res.spec.worktree).branch if model_control else ""
+        branch = git_read.head_commit(res.spec.worktree)[1] if model_control else ""
         free_branch = branch and branch != "HEAD" and not git_read.branch_exists(origin, branch)
         imported = child_repo.import_run(
             origin,

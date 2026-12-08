@@ -499,7 +499,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                     return 2
                 base_commit = begin.base_commit
             else:
-                base_commit = git_read.status(cwd).head_sha
+                base_commit = git_read.head_commit(cwd)[0]
         except (errors.GitError, machine_journal.JournalError) as exc:
             reporter.refuse(f"cannot resolve the machine's starting commit: {exc}")
             return 2

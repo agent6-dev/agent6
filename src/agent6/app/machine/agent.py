@@ -130,7 +130,7 @@ def _machine_head_sha(root: pathlib.Path) -> str | None:
         The sha, or None for an unborn or unreadable repo.
     """
     try:
-        return git_read.status(root).head_sha or None
+        return git_read.head_commit(root)[0] or None
     except (errors.GitError, OSError):
         return None
 
