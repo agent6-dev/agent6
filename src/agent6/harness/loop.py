@@ -32,6 +32,7 @@ from agent6 import (
     review_records,
     task_text,
     terminal,
+    unicode_text,
 )
 from agent6.config import model as config_model
 from agent6.context import memory as agent6_memory
@@ -1229,7 +1230,8 @@ class Harness:
                 wire_result = result.to_wire()
                 if note := tool_effects.left_out_note(self, turn, result):
                     wire_result["note"] = note
-                content = json.dumps(wire_result, ensure_ascii=False)
+                # The result enters the run here: a name or an MCP text may hold a lone surrogate.
+                content = unicode_text.valid_unicode(json.dumps(wire_result, ensure_ascii=False))
                 tool_effects.note(
                     self, state, turn, name, result, tool_input, tree_before=tree_before
                 )

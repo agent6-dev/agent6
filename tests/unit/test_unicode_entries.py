@@ -18,7 +18,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import openai, provider_types
-from agent6.tools import dispatch
+from agent6.tools import dispatch, results
 from tests.unit.test_anthropic_streaming import FakeStreamResponse
 
 _IDS = itertools.count()
@@ -81,6 +81,27 @@ def test_a_reply_with_lone_surrogates_runs_and_answers(tmp_path: pathlib.Path) -
     assert calls[0]["input"] == {"path": "hi \ufffd there.txt"}
     snapshot = (tmp_path / "session" / "loop_state.json").read_text(encoding="utf-8")
     assert "hi \ufffd there.txt" in snapshot
+
+
+def test_a_tool_result_with_a_lone_surrogate_reaches_the_model_valid(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An MCP result or a name not in UTF-8 crashed the run at the result's cap, then its repeat."""
+    text = "x" * 600 + " \ud800 tail"
+    mcp = results.RawResult({"content": [{"type": "text", "text": text}]})
+    call = {"name": "read_file", "input": {"path": "a.txt"}}
+    with mock.patch.object(dispatch.ToolDispatcher, "dispatch", return_value=mcp):
+        result, provider = _ask(tmp_path, _resp(**call), _resp(**call), _resp("done"))
+    assert result.reason == "answered"
+    sent = provider.call.call_args_list[-1].kwargs["messages"]
+    answers = [
+        b["content"]
+        for m in sent
+        if m["role"] == "user"
+        for b in m["content"]
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+    ]
+    assert len(answers) == 2 and " \ufffd tail" in answers[0] and "repeated" in answers[1]
 
 
 def test_a_pair_split_across_two_deltas_is_one_character() -> None:
