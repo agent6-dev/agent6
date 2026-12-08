@@ -282,6 +282,7 @@ v2 rules agent6 does not meet:
 `agent6 mcp serve` speaks MCP over stdio, so another agent (an editor's own, or a second agent6 with `[mcp.servers]`) can use agent6's jail and run state.
 The cwd's config decides everything: the sandbox the commands run in, and which tools exist at all.
 It answers `initialize` with the client's MCP revision when it is one of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, and with 2025-11-25 otherwise.
+2025-03-26 is accepted without JSON-RPC batches.
 
 Five tools, of which a default config publishes two:
 
