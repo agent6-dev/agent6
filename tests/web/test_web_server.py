@@ -3109,7 +3109,7 @@ def test_config_reviewer_append_and_positional_removal(
     srv, port = server
     status, body, _ = _get(port, "/api/config/reviewer_choices")
     assert status == 200
-    assert json.loads(body)["effort"] == ["off", "low", "medium", "high", "xhigh", "max"]
+    assert json.loads(body)["effort"] == ["auto", "off", "low", "medium", "high", "xhigh", "max"]
     status, data = _post(port, "/api/config/reviewer", {"focus": "tests", "effort": "off"})
     assert status == 200 and data["ok"] is True, data
     status, data = _post(
