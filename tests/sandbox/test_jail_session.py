@@ -619,3 +619,47 @@ def test_session_bounds_response_frames(
             session.run(("true",))
     finally:
         session.close()
+
+
+@pytest.mark.needs_namespaces
+def test_a_reply_with_a_lone_surrogate_leaves_the_session_serving(tmp_path: pathlib.Path) -> None:
+    """A command argument with a lone surrogate ended the session; each later command was refused.
+
+    The launcher's JSON parser refuses the escape, so every command after read `jail unavailable`.
+    """
+    from agent6.config import model as config_model
+    from agent6.harness import loop_conversation
+    from agent6.providers import provider_types
+    from agent6.tools import dispatch
+
+    argv = ["printf", "%s", "hi \ud800 there"]
+    use = {"type": "tool_use", "id": "t1", "name": "run_command", "input": {"argv": argv}}
+    reply = provider_types.ProviderResponse(
+        text="",
+        tool_uses=(use,),
+        stop_reason="tool_use",
+        input_tokens=1,
+        output_tokens=1,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        raw={"content": [use]},
+    )
+    conversation = loop_conversation.Conversation()
+    conversation.notice("go")
+    (call,) = conversation.assistant(reply.raw["content"]).tool_uses
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "run_commands": "allow"}}
+    )
+    d = dispatch.ToolDispatcher(
+        root=tmp_path,
+        config=cfg,
+        isolation="full",
+        command_access=session_runtime.prepare_local_execution(cfg, tmp_path, "full"),
+    )
+    try:
+        first = d.dispatch(call.name, call.input).to_wire()
+        assert (first["returncode"], first["stdout"]) == (0, "hi \ufffd there"), first
+        second = d.dispatch("run_command", {"argv": ["echo", "next"]}).to_wire()
+        assert (second["returncode"], second["stdout"]) == (0, "next\n"), second
+    finally:
+        d.close()
