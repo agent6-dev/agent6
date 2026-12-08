@@ -58,12 +58,27 @@ class Roster:
     more: bool
     incomplete: bool = False
 
-    def lines(self) -> tuple[str, ...]:
-        """Return one line per brief, plus a note when the roster was cut."""
-        shown = tuple(b.line() for b in self.briefs)
-        if self.more:
-            shown += (f"(only the {len(shown)} newest are shown; narrow with `query`)",)
-        return (*shown, _OVERSIZE_NOTE) if self.incomplete else shown
+    def page(self, max_chars: int) -> results.SessionsResult:
+        """Return whole sessions that fit, clipping only an oversized first session."""
+        blocks = ["\n".join((b.line(), *b.entries)) for b in self.briefs]
+        size = sum(len(b) + 1 for b in blocks) - 1
+        more = self.more
+        while True:
+            notes = []
+            if more:
+                notes.append(f"(only the {len(blocks)} newest are shown; narrow with `query`)")
+            if self.incomplete:
+                notes.append(_OVERSIZE_NOTE)
+            room = max_chars - sum(len(note) + 1 for note in notes)
+            if size <= room:
+                break
+            if len(blocks) == 1:
+                blocks[0] = blocks[0][: room - 1] + "…"
+                break
+            size -= len(blocks.pop()) + 1
+            more = True
+        lines = tuple(line for block in blocks for line in block.split("\n"))
+        return results.SessionsResult((*lines, *notes), len(blocks))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -76,6 +91,7 @@ class SessionBrief:
         task: The task on one line, cut at 120 characters with `…` marking the cut.
         started: The start timestamp.
         bucket: The bucket the session lives in; re-resolving it per brief makes a query O(N^2).
+        entries: Matching journal lines and the fourth match's number, if any.
     """
 
     id: str
@@ -83,6 +99,7 @@ class SessionBrief:
     task: str
     started: str
     bucket: str
+    entries: tuple[str, ...] = ()
 
     def line(self) -> str:
         """Return the brief's roster line."""
@@ -310,6 +327,34 @@ def _matches(text: str, words: list[str]) -> bool:
     return all(word in folded for word in words)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _NumberedEntry:
+    number: int
+    when: str
+    kind: str
+    body: str
+
+    @property
+    def prefix(self) -> str:
+        return f"#{self.number} {self.when} {self.kind}: "
+
+
+def _numbered_entries(layout: sessions_layout.SessionLayout) -> Iterator[_NumberedEntry | None]:
+    """Yield entries before filtering, or None for a skipped record."""
+    mode = kinds.bucket_mode(layout.subdir)
+    number = 0
+    for event in _journal(layout):
+        if event is None:
+            yield None
+        elif entry := _entry(event, mode):
+            number += 1
+            try:
+                when = datetime.datetime.fromisoformat(str(event.get("ts", ""))).strftime("%H:%M")
+            except ValueError:
+                when = "--:--"
+            yield _NumberedEntry(number, when, *entry)
+
+
 def read_entries(
     layout: sessions_layout.SessionLayout, args: schema.ReadSessionInput
 ) -> results.SessionEntriesResult:
@@ -326,25 +371,16 @@ def read_entries(
     used = 0
     incomplete = False
     next_start = None
-    number = 0
-    mode = kinds.bucket_mode(layout.subdir)
     words = args.query.casefold().split()
     try:
-        for event in _journal(layout):
-            if event is None:
+        for entry in _numbered_entries(layout):
+            if entry is None:
                 incomplete = True
                 continue
-            if not (entry := _entry(event, mode)):
+            number = entry.number
+            if number < args.start or (args.kinds and entry.kind not in args.kinds):
                 continue
-            number += 1
-            kind, body = entry
-            if number < args.start or (args.kinds and kind not in args.kinds):
-                continue
-            try:
-                when = datetime.datetime.fromisoformat(str(event.get("ts", ""))).strftime("%H:%M")
-            except ValueError:
-                when = "--:--"
-            line = f"#{number} {when} {kind}: {body}"
+            line = entry.prefix + entry.body
             if words and not _matches(line, words):
                 continue
             cost = len(line) + bool(matches)
@@ -392,27 +428,51 @@ def roster(state_dir: pathlib.Path, query: str) -> Roster:
         if len(hits) > schema.ROSTER_MAX:
             break  # one past the cap: enough to know there are more
         layout = sessions_layout.SessionLayout(state_dir, brief.id, subdir=brief.bucket)
-        found = _matches(brief.task, words) or _journal_contains(layout, words)
-        if found:
-            hits.append(brief)
-        elif found is None:
-            incomplete = True
+        entries, skipped = _journal_matches(layout, words)
+        incomplete |= skipped
+        if entries or _matches(brief.task, words):
+            hits.append(dataclasses.replace(brief, entries=entries))
     return Roster(tuple(hits[: schema.ROSTER_MAX]), len(hits) > schema.ROSTER_MAX, incomplete)
 
 
-def _journal_contains(layout: sessions_layout.SessionLayout, words: list[str]) -> bool | None:
-    """Return whether a visible entry matches, or None if a skipped record could have matched."""
-    mode = kinds.bucket_mode(layout.subdir)
-    miss: bool | None = False
+def _match_window(body: str, words: list[str]) -> str:
+    """Return one line around the earliest query word in a matching entry."""
+    text = " ".join(body.split())
+    if len(text) <= _PREVIEW_CHARS:
+        return text
+    folded = text.casefold()
+    pos = min(folded.index(word) for word in words)
+    if len(folded) != len(text):
+        # A casefold can expand a character. Slice the original at its own offset.
+        offset = 0
+        for index, char in enumerate(text):
+            offset += len(char.casefold())
+            if offset > pos:
+                pos = index
+                break
+    start = min(max(0, pos - _PREVIEW_CHARS // 2), len(text) - _PREVIEW_CHARS)
+    end = start + _PREVIEW_CHARS
+    return ("… " if start else "") + text[start:end] + (" …" if end < len(text) else "")
+
+
+def _journal_matches(
+    layout: sessions_layout.SessionLayout, words: list[str]
+) -> tuple[tuple[str, ...], bool]:
+    """Return the first three previews, the fourth number, and whether a record was skipped."""
+    lines: list[str] = []
+    incomplete = False
     try:
-        for event in _journal(layout):
-            if event is None:
-                miss = None
-            elif (entry := _entry(event, mode)) and _matches(entry[1], words):
-                return True
+        for entry in _numbered_entries(layout):
+            if entry is None:
+                incomplete = True
+            elif _matches(entry.body, words):
+                if len(lines) == 3:
+                    lines.append(f"  more matches from #{entry.number}")
+                    break
+                lines.append(f"  {entry.prefix}{_match_window(entry.body, words)}")
     except (OSError, path_safety.ContainmentError):
-        return False
-    return miss
+        pass  # A task can still match without a readable journal.
+    return tuple(lines), incomplete
 
 
 def read_session(
@@ -434,7 +494,7 @@ def read_session(
     if ctx.state_dir is None:
         raise tool_errors.ToolError("read_session needs the project state dir; none was wired")
     if not args.id:
-        return results.SessionsResult(roster(ctx.state_dir, args.query).lines())
+        return roster(ctx.state_dir, args.query).page(args.max_chars)
     if ctx.session_dir is not None:
         bound = sessions_layout.layout_of(ctx.session_dir)
         if bound.session_dir == ctx.session_dir and bound.session_id == ctx.session_id:

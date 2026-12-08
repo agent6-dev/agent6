@@ -831,7 +831,9 @@ Saved sessions retain metadata, not pixels or PDF payloads; resume and fork need
 Attachments can disclose credentials in screenshots or documents.
 See [Media retention](security.md#media-retention) for containment and the upstream boundary.
 
-`read_session` without an id lists the project's sessions; `query` searches their visible tasks and entries.
+`read_session` without an id lists the project's 40 newest sessions; `max_chars` bounds the list.
+`query` searches visible tasks and entries across the project and shows up to three entries per matching session, oldest first.
+Use the session id and `start` to read a match by number, including the fourth match when listed.
 With an id it returns numbered entries in journal order, such as `#41 12:31 operator: Use the blue label.`
 `query` matches every word as a literal substring of the same entry, in any order, ignoring case; `kinds` selects `operator`, `model` or `tool` entries without changing their numbers.
 `start` is the first eligible entry number (default 1); `limit` caps matches and `max_chars` caps their combined text.

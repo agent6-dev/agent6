@@ -453,7 +453,7 @@ def test_a_project_with_many_sessions_does_not_flood_the_context(tmp_path: pathl
     got = sessions.roster(tmp_path, "")
     assert len(got.briefs) == schema.ROSTER_MAX
     assert got.more
-    assert "narrow with `query`" in got.lines()[-1], "a silent cut reads as the whole project"
+    assert "narrow with `query`" in got.page(20_000).sessions[-1]
 
 
 def test_a_query_matching_everything_is_capped_too(tmp_path: pathlib.Path) -> None:
@@ -499,7 +499,7 @@ def test_a_skipped_instruction_marks_the_scan_incomplete_even_without_a_match(
     miss = read(query="marker-opening", kinds=["operator"])["conversation"]
     assert "omitted" in miss and "1 MiB" in miss and "marker-opening" not in miss
     roster = sessions.roster(tmp_path, "marker-opening")
-    assert not roster.briefs and any("omitted" in line for line in roster.lines())
+    assert not roster.briefs and any("omitted" in line for line in roster.page(20_000).sessions)
 
 
 def _peak_bytes_reading(fn: Callable[[], object]) -> int:

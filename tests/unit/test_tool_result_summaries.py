@@ -154,7 +154,9 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
     # other sessions
     (
         "sessions_roster",
-        results_mod.SessionsResult(sessions=("[a-b-AAAAAA] ask · 2026-07-31T01:00: q",)),
+        results_mod.SessionsResult(
+            sessions=("[a-b-AAAAAA] ask · 2026-07-31T01:00: q",), session_count=1
+        ),
         "1 session",
     ),
     (

@@ -16,7 +16,7 @@ import dataclasses
 import shlex
 from typing import TYPE_CHECKING, Any, override
 
-from agent6 import evidence, kinds, terminal
+from agent6 import evidence, grammar, kinds, terminal
 from agent6.tools import operator_prompts
 
 if TYPE_CHECKING:
@@ -895,6 +895,7 @@ class SessionsResult(ToolResult):
     """The project's session roster."""
 
     sessions: tuple[str, ...]
+    session_count: int
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
@@ -903,7 +904,7 @@ class SessionsResult(ToolResult):
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return f"{len(self.sessions)} session{'' if len(self.sessions) == 1 else 's'}"
+        return grammar.plural(self.session_count, "session")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

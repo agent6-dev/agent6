@@ -306,8 +306,9 @@ class ReadSessionInput(_ToolInput):
         " `query` matches an entry that holds every one of its words, in any order, ignoring case."
         " Tool entries show recorded"
         " arguments and result summaries, up to 200 characters per value. `max_chars` bounds"
-        " the page; `next_start` names the next match. Without an id, list sessions whose task or"
-        f" journal contains `query` ({ROSTER_MAX} newest)."
+        " the page; `next_start` names the next match."
+        f" Without an id, list the {ROSTER_MAX} newest sessions. With `query` the list holds the"
+        " sessions that match, each with its first three matching entries by number."
     )
 
     id: str = ""
