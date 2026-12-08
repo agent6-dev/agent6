@@ -37,6 +37,8 @@ from typing import Any, override
 from agent6 import net_safety
 
 PORT = 443
+# Where the proxy listens inside the run's network.
+LISTEN_PORT = 3128
 # The request line and headers: at most 8 KiB, all of it within 10 s of connecting.
 REQUEST_BYTES = 8 * 1024
 REQUEST_S = 10.0

@@ -440,8 +440,8 @@ A spawn starts one command on the caller's own descriptors.
 - `SessionNetwork.open` in `sandbox/jail.py` starts `agent6-jail --hold-netns`, which makes a user and a network namespace, brings the loopback up, prints `ready` and waits for its stdin to close.
 - With `--listen PORT --send-fd N`, before `ready`, the holder binds a TCP socket to `127.0.0.1:PORT` in that network, listens, and sends the socket over `N`, one end of a Unix socket pair the agent process made.
   It then closes both.
-- `SessionNetwork.open(listen_port=PORT)` receives the socket close-on-exec and refuses the start unless it is a TCP socket listening on `127.0.0.1:PORT`.
-  The agent process accepts on it from outside the network.
+- `SessionNetwork.open(door=policy)` asks for port 3128 (`proxy.LISTEN_PORT`), receives the socket close-on-exec, and refuses the start unless it is a TCP socket listening on `127.0.0.1:3128`.
+  The listed-hosts proxy (`sandbox/proxy.py`) then serves it on a thread of the agent process, outside the network, until `SessionNetwork.close`.
 
 ## Jail job ownership
 

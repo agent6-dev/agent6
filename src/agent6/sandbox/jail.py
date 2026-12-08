@@ -33,6 +33,7 @@ from collections.abc import Callable, Sequence
 from typing import IO, Any, NoReturn
 
 from agent6 import child_env, kinds, paths
+from agent6.sandbox import proxy
 
 _LAUNCHER_GRACE_S = 5.0
 
@@ -192,23 +193,23 @@ class SessionNetwork:
         netns_fd: The network namespace, open.
         holder_pid: The holder process, alive for the run: `/proc/<pid>/ns/*` is the
             only way `agent6 exec` and `agent6 forward` can name the namespaces.
-        listener: A TCP socket listening on 127.0.0.1 inside the network, made by the holder;
-            the agent process accepts on it from outside. None when none was asked for.
+        door: The listed-hosts proxy, serving on a thread in the agent process on a socket
+            the holder made listening on `127.0.0.1:proxy.LISTEN_PORT` inside the network;
+            None when the network has no way out.
     """
 
     userns_fd: int
     netns_fd: int
     holder_pid: int
-    listener: socket.socket | None = None
+    door: proxy.Server | None = None
     _holder: subprocess.Popen[bytes] | None = None
 
     @classmethod
-    def open(cls, listen_port: int | None = None) -> SessionNetwork:
+    def open(cls, door: proxy.Policy | None = None) -> SessionNetwork:
         """Start the holder and open its namespaces.
 
         Args:
-            listen_port: A port the holder listens on at 127.0.0.1 inside the network, sending
-                the listener over a socket pair before it reports ready; None opens none.
+            door: The proxy's policy, to serve it in the network; None for no way out.
 
         Returns:
             The network, with the holder waiting on its stdin.
@@ -218,19 +219,22 @@ class SessionNetwork:
                 be opened, or the listener it sent is missing or not the one asked for.
             JailBinaryError: The kernel refused to execute the launcher.
         """
-        if listen_port is None:
+        if door is None:
             return cls._open([])
+        port = proxy.LISTEN_PORT
         ours, theirs = socket.socketpair()
         with ours:
             with theirs:
-                flags = ["--listen", str(listen_port), "--send-fd", str(theirs.fileno())]
+                flags = ["--listen", str(port), "--send-fd", str(theirs.fileno())]
                 net = cls._open(flags, pass_fds=(theirs.fileno(),))
             try:
-                listener = _received_listener(ours, listen_port)
+                listener = _received_listener(ours, port)
             except JailUnavailableError:
                 net.close()
                 raise
-        return dataclasses.replace(net, listener=listener)
+        server = proxy.Server(listener, door)
+        threading.Thread(target=server.serve_forever, name="agent6-proxy", daemon=True).start()
+        return dataclasses.replace(net, door=server)
 
     @classmethod
     def _open(cls, flags: list[str], pass_fds: tuple[int, ...] = ()) -> SessionNetwork:
@@ -315,8 +319,11 @@ class SessionNetwork:
         """Drop the run's session network; the kernel reclaims it after the last member.
 
         Closing the holder's stdin ends it, so a run that dies before reaching here
-        still releases the namespace.
+        still releases the namespace. The door stops taking connections; open tunnels stay.
         """
+        if self.door is not None:
+            self.door.shutdown()
+            self.door.server_close()
         if self._holder is not None:
             if self._holder.stdin is not None:
                 with contextlib.suppress(OSError):
@@ -329,8 +336,6 @@ class SessionNetwork:
         for fd in self.fds():
             with contextlib.suppress(OSError):
                 os.close(fd)
-        if self.listener is not None:
-            self.listener.close()
 
 
 def _received_listener(channel: socket.socket, port: int) -> socket.socket:
