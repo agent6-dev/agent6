@@ -135,7 +135,9 @@ def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.Se
         attach_console_view=attach_console_view,
         close_console_view=close_console_view,
         loop_logger=lambda mode: live.loop_logger(mode, console_cell[0]),
-        tui_session=lambda session_dir, enabled: live.tui_session(session_dir, enabled=enabled),
+        tui_session=lambda session_dir, enabled: live.tui_session(
+            session_dir, enabled=enabled, config_paths=config_paths
+        ),
         build_approver=build_approver,
         build_questioner=lambda session_dir: interact.build_questioner(session_dir, console_cell),
         make_steer_state=lambda events, session_dir, facts: _remember_steer(

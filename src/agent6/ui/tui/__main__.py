@@ -29,6 +29,15 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Close the dashboard when the run ends (used by `agent6 run`'s auto-spawn).",
     )
+    parser.add_argument(
+        "--config",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="FILE",
+        help="A config file layered as `agent6 --config FILE` layers it. Repeatable; later"
+        " files win. Default: the global and per-repo config files.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -46,9 +55,10 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError as e:
         print(f"agent6 tui: {e}", file=sys.stderr)
         return 3
-    # Started from the run's workspace: its git reads there run where `agent6` runs them.
-    session_setup.defer_git_ops_policy(pathlib.Path.cwd(), ())
-    app.run_tui(session_dir, exit_on_end=args.exit_on_end)
+    # Started from the run's workspace, with its layers: its git runs as the run's does.
+    layers = tuple(args.config)
+    session_setup.defer_git_ops_policy(pathlib.Path.cwd(), layers)
+    app.run_tui(session_dir, exit_on_end=args.exit_on_end, config_paths=layers)
     return 0
 
 

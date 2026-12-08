@@ -144,7 +144,9 @@ def _take_down(proc: subprocess.Popen[bytes]) -> None:
 
 
 @contextlib.contextmanager
-def tui_session(session_dir: pathlib.Path, *, enabled: bool) -> Generator[None]:
+def tui_session(
+    session_dir: pathlib.Path, *, enabled: bool, config_paths: tuple[pathlib.Path, ...]
+) -> Generator[None]:
     """Run the dashboard TUI as a co-process that owns the terminal for the block.
 
     The block starts once the dashboard holds its front-end claim, or the dashboard is gone.
@@ -156,6 +158,7 @@ def tui_session(session_dir: pathlib.Path, *, enabled: bool) -> Generator[None]:
     Args:
         session_dir: The run's dir.
         enabled: Whether to spawn at all.
+        config_paths: The run's `--config` files, which the dashboard loads too.
 
     Yields:
         Nothing; the run proceeds inside the block.
@@ -184,6 +187,7 @@ def tui_session(session_dir: pathlib.Path, *, enabled: bool) -> Generator[None]:
                 "--watch",
                 str(session_dir),
                 "--exit-on-end",
+                *(arg for path in config_paths for arg in ("--config", str(path))),
             ]
         )
     except OSError as exc:

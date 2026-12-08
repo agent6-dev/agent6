@@ -1302,7 +1302,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - `sessions_cmds.py`: `git diff` for the `sessions diff` view, with argv from the run manifest the CLI wrote outside the jail.
       For a checkout with a `.git` access record, git runs in the checkout's jail and the operator's pager (`GIT_PAGER`, `PAGER`, else `less`) on the host
     - `history_cmds.py`: `rg` for history search
-    - `live.py`: the fixed-argv `python -m agent6.ui.tui` co-process behind `run --tui`
+    - `live.py`: the fixed-argv `python -m agent6.ui.tui` co-process behind `run --tui`, given the run's `--config` files
     - `system_cmds.py`: `cp` / `rm` / `apparmor_parser` via sudo with fixed argv for `agent6 system apparmor`
     - `completions_cmd.py`: runs nothing itself; its one `subprocess.run` is text inside the xonsh completer script it emits, which the operator's xonsh runs at tab time to ask `agent6` for candidates
 - `app/notify_hook.py`: the operator notify hook (`run_notify_hook`): `[notify].on_event` at a session's end and, from `machine run`, on a machine's notify and end (built by `app/machine/host_preflight.build_machine_notify_hook`).

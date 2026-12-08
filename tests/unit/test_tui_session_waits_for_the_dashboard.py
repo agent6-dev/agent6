@@ -60,7 +60,7 @@ def test_the_run_starts_once_the_dashboard_is_a_live_front_end(
 
     monkeypatch.setattr(live.subprocess, "Popen", _popen)
     started = time.monotonic()
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         assert process.frontend_is_live(session_dir), "the block ran before the dashboard was up"
     assert time.monotonic() - started < 4.0, "the wait ends at the registration, not a deadline"
 
@@ -86,7 +86,7 @@ def test_a_dashboard_that_never_registers_does_not_hold_the_run(
 
     monkeypatch.setattr(live.subprocess, "Popen", _popen)
     started = time.monotonic()
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         pass
     assert time.monotonic() - started < 2.0
 
@@ -120,5 +120,5 @@ def test_a_dashboard_slower_than_five_seconds_is_still_waited_for(
 
     monkeypatch.setattr(live.subprocess, "Popen", _popen)
     monkeypatch.setattr(live, "time", _Clock())
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         assert process.frontend_is_live(session_dir), "the block ran before the dashboard was up"

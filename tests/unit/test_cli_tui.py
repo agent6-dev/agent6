@@ -306,7 +306,7 @@ def test_stream_modes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_tui_session_disabled_is_noop(tmp_path: pathlib.Path) -> None:
     # enabled=False must not spawn anything or touch stdout.
-    with live.tui_session(tmp_path, enabled=False):
+    with live.tui_session(tmp_path, enabled=False, config_paths=()):
         pass
     assert not (tmp_path / "tui_console.log").exists()
 
@@ -661,7 +661,7 @@ def test_a_dashboard_that_dies_before_the_run_ends_is_reported(
         "subprocess",
         types.SimpleNamespace(Popen=spawn_dead, TimeoutExpired=subprocess.TimeoutExpired),
     )
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         print("run chatter")
     err = capsys.readouterr().err
     assert "dashboard exited with code 3 before the run ended" in err
@@ -683,12 +683,15 @@ def test_a_dashboard_that_dies_before_the_run_ends_is_reported(
         return _Left()
 
     monkeypatch.setattr(live.subprocess, "Popen", spawn_left)
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         pass
     assert "the dashboard closed before the run ended" in capsys.readouterr().err
 
     monkeypatch.setattr(live.subprocess, "Popen", spawn_dead)
-    with pytest.raises(KeyboardInterrupt), live.tui_session(session_dir, enabled=True):
+    with (
+        pytest.raises(KeyboardInterrupt),
+        live.tui_session(session_dir, enabled=True, config_paths=()),
+    ):
         raise KeyboardInterrupt
     assert "dashboard" not in capsys.readouterr().err
 
@@ -716,7 +719,7 @@ def test_tui_session_degrades_when_console_log_cannot_open(
         types.SimpleNamespace(Popen=fake_popen, TimeoutExpired=subprocess.TimeoutExpired),
     )
     ran = False
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         ran = True
     assert ran, "the run must continue TUI-less, not abort"
     assert spawned == [], "the log opens before the spawn, so there is nothing to orphan"
@@ -763,7 +766,7 @@ def test_ctrl_c_kills_a_dashboard_that_ignores_graceful_shutdown(
     monkeypatch.setattr(live.subprocess, "Popen", spawn_wedged)
     process.register_frontend(session_dir, os.getpid())  # the dashboard holds its claim
 
-    with live.tui_session(session_dir, enabled=True):
+    with live.tui_session(session_dir, enabled=True, config_paths=()):
         pass
 
     assert actions == [f"signal:{live.signal.SIGINT}", "terminate", "kill"]
@@ -802,7 +805,10 @@ def test_tui_session_restores_the_console_when_a_second_ctrl_c_lands(
     )
     process.register_frontend(session_dir, os.getpid())  # the dashboard holds its claim
     before = (sys.stdout, sys.stderr)
-    with pytest.raises(KeyboardInterrupt), live.tui_session(session_dir, enabled=True):
+    with (
+        pytest.raises(KeyboardInterrupt),
+        live.tui_session(session_dir, enabled=True, config_paths=()),
+    ):
         pass
 
     assert (sys.stdout, sys.stderr) == before
