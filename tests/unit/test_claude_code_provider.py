@@ -978,6 +978,16 @@ def test_login_status_reads_logged_in_only(
     assert missing is not None and "not found on PATH" in missing
 
 
+def test_login_status_reads_a_reply_nested_deeply_as_no_json(tmp_path: pathlib.Path) -> None:
+    """A status reply nested 100,000 deep escaped `login_status` as RecursionError."""
+    stub = tmp_path / "claude"
+    script = "print('[' * 100_000 + ']' * 100_000)"
+    stub.write_text(f'#!/bin/sh\nexec {sys.executable} -c "{script}"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    remedy = claude_code.login_status(str(stub))
+    assert remedy == f"`{stub} auth status --json` returned no JSON (exit 0): no output"
+
+
 def test_render_history_is_verbatim_for_one_message_and_labelled_after() -> None:
     assert claude_code_wire.render_history(USER0) == [
         {"type": "text", "text": "TASK:\nwrite hello"}

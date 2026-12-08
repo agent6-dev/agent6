@@ -26,7 +26,6 @@ scrub it from returned text (docs/security.md).
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 import pathlib
 import queue
@@ -40,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds, portable
+from agent6 import json_input, kinds, portable
 from agent6.providers import (
     claude_code_protocol,
     claude_code_session,
@@ -94,7 +93,7 @@ def login_status(binary: str, *, timeout_s: float = 20.0) -> str | None:
     except OSError as exc:
         return f"`{binary} auth status --json` failed: {exc}"
     try:
-        data = json.loads(proc.stdout.decode(errors="replace"))
+        data = json_input.loads(proc.stdout.decode(errors="replace"))
     except ValueError:
         tail = proc.stderr.decode(errors="replace").strip()[-400:]
         return (
