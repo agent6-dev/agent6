@@ -1004,7 +1004,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 - Scripts are committed, or installed by the operator; never fetched or generated at run time
     - the `.asm.toml` and `scripts/` are read-only in every jail during a run
     - for a bundle outside the workspace, a `tool` state's jail holds its `scripts/` alone, and an `agent` state's jail none of it
-    - machine start refuses such a bundle when its `scripts/` overlaps a place a state of the machine can write (a `sandbox.extra_write_paths` entry, or host `/tmp` below `full` `sandbox.isolation`), since a later `tool` state would run what an earlier state wrote
+    - machine start refuses such a bundle when its `scripts/` overlaps a place a state of the machine can write (a `sandbox.extra_write_paths` entry, host `/tmp` below `full` `sandbox.isolation`, the jail's persistent HOME, or the instance's `data/`), since a later `tool` state would run what an earlier state wrote
     - the `scripts/` grant goes through the `sandbox.hide_paths` check every grant gets: inside a listed entry it refuses the start, naming both
 - `machine check`, `machine test` and `machine create` run ruff, pyrefly and the mock tests through `run_in_jail` with no network
     - only `full` `sandbox.isolation` cuts a child off the network: under `partial` and `none` none of the three runs, and the command says so

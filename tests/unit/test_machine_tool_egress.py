@@ -22,6 +22,7 @@ from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import jail
+from agent6.sessions import layout
 from agent6.tools import policy as tools_policy
 
 # A two-tool machine: the first tool opts into the network, the second does not.
@@ -131,7 +132,8 @@ reason = "ticked"
 """
 
 # The `partial` cases need no namespaces: Landlock and seccomp bind without them.
-_FULL = pytest.param("full", marks=pytest.mark.needs_namespaces)
+_NS = pytest.mark.needs_namespaces
+_FULL = pytest.param("full", marks=_NS)
 
 
 def _write(tmp_path: pathlib.Path, text: str, name: str = "m.asm.toml") -> pathlib.Path:
@@ -566,6 +568,58 @@ def test_a_bundle_a_state_can_write_is_refused(
     ) in capsys.readouterr().err
 
 
+def _bundle_at(folder: pathlib.Path) -> pathlib.Path:
+    """Write the say machine and its script into a folder; return the machine file."""
+    (folder / "scripts").mkdir(parents=True)
+    (folder / "scripts" / "say.py").write_text('print("bundle")\n', encoding="utf-8")
+    return _write(folder, SAY_MACHINE)
+
+
+@pytest.mark.parametrize(
+    ("isolation", "home"),
+    [("partial", ""), pytest.param("full", 'home = "cache"\n', marks=_NS, id="full-cache")],
+)
+def test_a_bundle_in_the_jails_home_is_refused(
+    scratch: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+    home: str,
+) -> None:
+    """A tool state rewrote a script of a bundle kept in the jail's persistent HOME."""
+    from agent6.ui.cli import entry
+
+    repo = scratch / "repo"
+    repo.mkdir()
+    jail_home = paths.jail_cache_home(paths.checkout_root(repo))
+    jail_home.mkdir(mode=0o700, parents=True)
+    machine = _bundle_at(jail_home / "bundle")
+    config = _write(scratch, f'[sandbox]\nisolation = "{isolation}"\n{home}', "operator.toml")
+    monkeypatch.chdir(repo)
+    assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
+    assert (
+        f"{machine.parent / 'scripts'} (the machine's scripts folder) overlaps {jail_home},"
+    ) in capsys.readouterr().err
+
+
+def test_a_bundle_in_the_instances_data_folder_is_refused(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tool state rewrote a script of a bundle kept in `data/`, which every tool state writes."""
+    from agent6.ui.cli import entry
+
+    repo = scratch / "repo"
+    repo.mkdir()
+    data = layout.machines_root(paths.state_dir(repo)) / "say" / "data"
+    machine = _bundle_at(data / "bundle")
+    config = _write(scratch, '[sandbox]\nisolation = "partial"\n', "operator.toml")
+    monkeypatch.chdir(repo)
+    assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
+    assert (
+        f"{machine.parent / 'scripts'} (the machine's scripts folder) overlaps {data},"
+    ) in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(("isolation", "refused"), [("partial", True), ("full", False)])
 def test_a_bundle_in_the_host_tmp_is_refused_below_full(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, refused: bool
@@ -575,7 +629,7 @@ def test_a_bundle_in_the_host_tmp_is_refused_below_full(
     configs = state_configs.MachineConfigs(resolved, resolved, {"speak": resolved})
     shared = state_configs.shared_write_regions(configs, tmp_path)
     scripts = tools_policy.HOST_TMP / "a-bundle" / "scripts"
-    refusal = host_preflight.scripts_grant_refusal(scripts, configs, {}, tmp_path, shared)
+    refusal = host_preflight.scripts_grant_refusal(scripts, configs, {}, tmp_path, shared, ())
     if refused:
         assert refusal is not None
         assert (

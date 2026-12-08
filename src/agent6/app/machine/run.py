@@ -278,6 +278,55 @@ def machine_tool_policy_factory(
     return build
 
 
+def _state_policies(
+    spec: schema.MachineSpec,
+    configs: state_configs.MachineConfigs,
+    cwd: pathlib.Path,
+    *,
+    protect_paths: tuple[pathlib.Path, ...],
+    data_dir: pathlib.Path,
+    bundle_dir: pathlib.Path,
+    shared_writes: tuple[pathlib.Path, ...],
+) -> list[kinds.JailPolicy]:
+    """Return the jail policy each state that runs commands gets, built as the run builds it.
+
+    A tool state's comes from `machine_tool_policy_factory`; an agent state's commands get the
+    shared `jail_policy` over the state's config.
+
+    Args:
+        spec: The machine.
+        configs: The run's resolved configs.
+        cwd: The repository.
+        protect_paths: The bundle's read-only paths.
+        data_dir: The instance's writable scratch.
+        bundle_dir: The directory holding the machine file.
+        shared_writes: The regions any state of the machine may write by config.
+
+    Returns:
+        One policy per tool or agent state.
+    """
+    # Built to read, not to run: `in_place=False` records no git exposure.
+    tool_policy = machine_tool_policy_factory(
+        configs.states,
+        cwd,
+        protect_paths=protect_paths,
+        data_dir=data_dir,
+        bundle_dir=bundle_dir,
+        in_place=False,
+        shared_writes=shared_writes,
+    )
+    policies: list[kinds.JailPolicy] = []
+    for name, state in spec.states.items():
+        if isinstance(state, schema.ToolState):
+            policies.append(tool_policy(name, ("true",), 1.0, ()))
+        elif isinstance(state, schema.AgentState):
+            resolved = configs.states[name]
+            policies.append(
+                tools_policy.jail_policy(cwd, resolved.config, resolved.isolation, ("true",))
+            )
+    return policies
+
+
 def _unmerged_chain(cwd: pathlib.Path, machine_id: str) -> str | None:
     """Return the remedy when the machine's chain holds work HEAD lacks, else None.
 
@@ -560,8 +609,21 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 return 2
         scripts = bundle.scripts_path(path.parent, cwd)
         if has_tool_state and scripts.is_absolute():
+            try:
+                policies = _state_policies(
+                    spec,
+                    configs,
+                    cwd,
+                    protect_paths=protect_paths,
+                    data_dir=root / "data",
+                    bundle_dir=path.parent,
+                    shared_writes=shared_writes,
+                )
+            except jail.JailUnavailableError as exc:
+                reporter.refuse(str(exc))
+                return 2
             refusal = host_preflight.scripts_grant_refusal(
-                scripts, configs, spec.states, cwd, shared_writes
+                scripts, configs, spec.states, cwd, shared_writes, policies
             )
             if refusal is not None:
                 reporter.refuse(refusal)

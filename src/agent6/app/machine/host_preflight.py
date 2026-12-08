@@ -10,8 +10,9 @@ hook runs through `finalize.run_notify_hook`, the one runner both notify hooks s
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
+from agent6 import kinds
 from agent6.app import confine, notify_hook
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import state_configs
@@ -54,6 +55,7 @@ def scripts_grant_refusal(
     states: Mapping[str, schema.StateSpec],
     cwd: pathlib.Path,
     shared_writes: tuple[pathlib.Path, ...],
+    policies: Sequence[kinds.JailPolicy],
 ) -> str | None:
     """Return why the tool states cannot read a bundle's `scripts/` outside the repository.
 
@@ -65,19 +67,25 @@ def scripts_grant_refusal(
         configs: The run's resolved configs.
         states: The machine's states, by name.
         cwd: The repository.
-        shared_writes: The resolved regions any state of the machine may write.
+        shared_writes: The resolved regions any state of the machine may write by config.
+        policies: The jail policy each state that runs commands gets; their read-write paths
+            add what the run grants, such as a persistent HOME and the instance's `data/`.
 
     Returns:
         The refusal, or None when every tool state may read the folder.
     """
-    for region in shared_writes:
+    granted = {p.resolve() for policy in policies for p in policy.extra_rw_paths}
+    for region in (*shared_writes, *sorted(granted - set(shared_writes))):
         if scripts.is_relative_to(region) or region.is_relative_to(scripts):
-            remedy = (
-                "Move the machine out of /tmp, or set sandbox.isolation = 'full', which gives"
-                " each state its own /tmp."
-                if region == tools_policy.HOST_TMP
-                else "Move the machine, or drop the sandbox.extra_write_paths entry."
-            )
+            if region == tools_policy.HOST_TMP:
+                remedy = (
+                    "Move the machine out of /tmp, or set sandbox.isolation = 'full', which"
+                    " gives each state its own /tmp."
+                )
+            elif region in shared_writes:
+                remedy = "Move the machine, or drop the sandbox.extra_write_paths entry."
+            else:
+                remedy = "Move the machine out of that folder."
             return (
                 f"{scripts} (the machine's scripts folder) overlaps {region}, which a state of"
                 " this machine can write, so a tool state could run a script that another"
