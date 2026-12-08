@@ -533,11 +533,12 @@ def test_an_html_previews_copy_message_copies_nothing(
     port, _ = evidence
     site = tmp_path / "site"
     site.mkdir()
-    (site / "index.html").write_text('<button>Send</button><script src="send.js"></script>')
+    (site / "index.html").write_text('<button>Off</button><script src="send.js"></script>')
     (site / "send.js").write_text(
-        "document.querySelector('button').onclick = e => {"
+        "const send = document.querySelector('button'); send.textContent = 'Send';"
+        " send.onclick = () => {"
         " parent.postMessage({type: 'preview-copy', text: 'from the page'}, '*');"
-        " e.target.textContent = 'Sent'; };"
+        " send.textContent = 'Sent'; };"
     )
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/site/index.html")
     page.get_by_role("button", name="Preview", exact=True).click()
