@@ -531,3 +531,20 @@ def test_a_429_for_a_spent_balance_fails_at_once() -> None:
     ):
         _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
     assert exc.value.status_code == 402
+
+
+def test_a_title_past_the_head_of_a_page_is_not_searched_for() -> None:
+    """The title search read a whole non-JSON body, up to the 64 MiB response cap."""
+    page = "<html><body>" + "<div><title" * 20_000 + "<title>Late</title></body></html>"
+    reply = httpx2.Response(
+        status_code=200,
+        request=httpx2.Request("POST", f"{_BASE}/responses"),
+        headers={"content-type": "text/html"},
+        content=page.encode("utf-8"),
+    )
+    with (
+        mock.patch("agent6.providers.transport.http_post", return_value=reply),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert str(exc.value).endswith("(status 200): OK (HTML page not shown)")

@@ -254,6 +254,8 @@ def error_status(status: int, body: str) -> int:
 
 
 _HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+# A page's title sits in its head; the search reads no further, whatever the body's size.
+_TITLE_SCAN_CHARS = 8192
 
 
 def error_excerpt(
@@ -276,10 +278,10 @@ def error_excerpt(
         marked as a page not shown.
     """
     content_type = (resp.headers.get("content-type") or "").lower()
-    sniffed = text.lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
+    sniffed = text[:_TITLE_SCAN_CHARS].lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
     if "html" not in content_type and not sniffed:
         return redact(text)[:limit]
-    match = _HTML_TITLE.search(text)
+    match = _HTML_TITLE.search(text, 0, _TITLE_SCAN_CHARS)
     title = " ".join(html.unescape(match.group(1)).split()) if match else ""
     try:
         phrase = http.HTTPStatus(resp.status_code).phrase
