@@ -457,6 +457,8 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
         page.keyboard.press("Enter")
         if name == "Merge":
             question = page.get_by_role("alertdialog", name="Merge run run-A?")
+            expect(question.get_by_role("button", name="Cancel")).to_be_focused()
+            page.keyboard.press("Shift+Tab")
             expect(question.get_by_role("button", name="Merge")).to_be_focused()
             page.keyboard.press("Enter")
         page.wait_for_function("b => !b.isConnected", arg=pressed)  # the page repainted

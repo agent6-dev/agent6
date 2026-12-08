@@ -1260,7 +1260,7 @@ def test_a_dialog_keeps_its_close_button_in_view_while_it_scrolls(
     ("hash_", "files", "asker", "title", "action", "opens_on", "post"),
     [
         ("#/", [], "Clear saved asks", "Delete every saved ask?", "Delete", "Cancel", "rm_asks"),
-        ("#/machines", ["code-fixer"], "Run code-fixer", "Run code-fixer?", "Run", "Run", "run"),
+        ("#/machines", ["code-fixer"], "Run code-fixer", "Run code-fixer?", "Run", "Cancel", "run"),
         (
             "#/machines",
             ["code-fixer"],
@@ -1286,7 +1286,7 @@ def test_a_question_acts_only_on_its_action_button(
     """A native confirm() blocked the page, and a browser that suppresses it answers no unasked.
 
     Esc, Cancel and a click outside answer no and post nothing, the focus back on the button that
-    asked; only the action posts. A destructive question opens on Cancel, any other on its action.
+    asked; only the action posts. Every question opens on Cancel, so a bare Enter answers no.
     """
     from playwright.sync_api import Route, expect
 
@@ -1340,7 +1340,10 @@ def test_a_question_acts_only_on_its_action_button(
 def test_a_held_enter_answers_no_question(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """The repeats of the Enter that opened a question pressed its action: a paid run started."""
+    """The repeats of the Enter that opened a question pressed its action: a paid run started.
+
+    A bare Enter in the question cancels; the action takes a deliberate move to its button.
+    """
     from playwright.sync_api import expect
 
     page, errors = open_page(port)
@@ -1363,13 +1366,17 @@ def test_a_held_enter_answers_no_question(
     page.goto(f"http://127.0.0.1:{port}/#/machines")
     page.get_by_role("button", name="Run code-fixer", exact=True).focus()
     page.keyboard.down("Enter")
-    run = page.get_by_role("alertdialog", name="Run code-fixer?").get_by_role("button", name="Run")
-    expect(run).to_be_focused()
+    question = page.get_by_role("alertdialog", name="Run code-fixer?")
+    run = question.get_by_role("button", name="Run")
+    cancel = question.get_by_role("button", name="Cancel")
+    expect(cancel).to_be_focused()
     page.keyboard.down("Enter")  # held: the keyboard repeats it
     page.keyboard.down("Enter")
     page.keyboard.up("Enter")
-    expect(run).to_be_focused()
+    expect(cancel).to_be_focused()
     assert posts == []
+    page.keyboard.press("Shift+Tab")
+    expect(run).to_be_focused()
     page.keyboard.press("Enter")
     expect(run).to_have_count(0)
     expect(page.locator(".toast").first).to_contain_text("started code-fixer")

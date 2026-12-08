@@ -61,7 +61,7 @@ async function confirmDialog(title, text, action, danger) {
   const no = row.appendChild(el('button', null, 'Cancel'));
   // An Enter held while opening the dialog must not confirm it.
   dialog.onkeydown = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
-  (danger ? no : yes).focus();
+  no.focus(); // a bare Enter cancels; `danger` only colours the action
   return new Promise((resolve) => {
     yes.onclick = () => { resolve(true); dialog.close(); };
     no.onclick = () => dialog.close();
