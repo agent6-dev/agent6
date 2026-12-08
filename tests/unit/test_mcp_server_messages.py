@@ -379,8 +379,8 @@ def test_a_stdio_batch_of_requests_gets_one_array_of_answers_where_batches_exist
         got = json.loads(mgr.call("mcp__s__t", {})["content"][0]["text"])
     finally:
         mgr.close()
-    pong = [{"jsonrpc": "2.0", "id": f"p{i}", "result": {}} for i in (1, 2)]
-    first = {"jsonrpc": "2.0", "id": "x0", "result": {}}
+    pong: list[dict[str, Any]] = [{"jsonrpc": "2.0", "id": f"p{i}", "result": {}} for i in (1, 2)]
+    first: dict[str, Any] = {"jsonrpc": "2.0", "id": "x0", "result": {}}
     assert got == (pong if version == "2025-03-26" else first)
 
 
