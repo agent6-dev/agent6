@@ -116,7 +116,7 @@ function gitDiffViewer(body) {
       tools.appendChild(context);
     }
     // Blame waits for the patch, which tells it the lines and their sides.
-    const blame = f.binary ? null : el('button', 'mini diff-blame', 'blame');
+    const blame = f.binary ? null : el('button', 'mini diff-blame', 'Blame');
     if (blame) { blame.disabled = true; blame.setAttribute('aria-pressed', String(blameOn)); tools.appendChild(blame); }
     if (f.status === 'D') {
       const absent = el('button', 'mini diff-open-file', 'Open in Files');

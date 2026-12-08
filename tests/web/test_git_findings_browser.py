@@ -37,6 +37,7 @@ def test_review_diff_controls_preserve_recorded_trees(
         f"http://127.0.0.1:{port}/#/git/compare/{revs['base']}..{revs['head']}"
         "?panel=panel&path=new.txt&finding=head"
     )
+    assert page.locator(".diff-blame").text_content() == "Blame"
     page.locator(".diff-blame").click()
     expect(page.locator(".blame-note")).to_contain_text("recorded tree comparisons")
     expect(page.locator(".blame-cell")).to_have_count(0)
