@@ -274,6 +274,9 @@ def _attach_images(
         The session's directory and its task with a label per image; None after printing
         why the images cannot be stored there.
     """
+    if words.lstrip().startswith("/"):
+        common.error("a directive takes no image; send the image with an ordinary instruction")
+        return None
     try:
         images = operator_images.read(image_paths)
     except operator_images.ImageRefusedError as exc:
@@ -368,6 +371,10 @@ def _cmd_run(  # noqa: PLR0911
     # The git wall first, so a scratch dir does not clear every other wall before hitting it.
     if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
         return 2
+    # The operator's words, before image labels, `--file` text or a seed join them.
+    if (problem := common.steer_problem(task)) is not None:
+        common.error(problem)
+        return 2
     reserved: pathlib.Path | None = None
     if images:
         attached = _attach_images(mode, session_id, task, images)
@@ -395,9 +402,6 @@ def _cmd_run(  # noqa: PLR0911
             return 2
         task = composed.text
         source_session_id = composed.source_session_id or source_session_id
-        if (problem := common.steer_problem(task)) is not None:
-            common.error(problem)
-            return 2
 
         # `--parallel` is a run that opens with a dispatch merged by rank; run mode only.
         opening: directive.Segment | None = None

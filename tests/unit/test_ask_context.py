@@ -155,6 +155,19 @@ def test_ask_refuses_a_file_it_cannot_read(
     assert not (paths.state_dir(repo) / "sessions" / "asks").exists()
 
 
+def test_ask_checks_the_question_before_the_file_context(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The check read the file text placed before the question, so `/btw` went to the model."""
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    (repo / "notes.md").write_text("some notes\n", encoding="utf-8")
+
+    assert entry.cli_main(["ask", "--file", "notes.md", "/btw what is this?"]) == 2
+
+    assert "/btw is a composer command" in capsys.readouterr().err
+    assert provider.messages == []
+
+
 def test_ask_transcript_snippet_skips_digest_tags() -> None:
     """The ask snippet is the question, past the headers and a seeded block."""
     from agent6.viewmodel.session import status as session_status
