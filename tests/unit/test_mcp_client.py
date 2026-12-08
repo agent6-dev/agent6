@@ -746,9 +746,9 @@ def test_a_restarted_servers_survivors_accumulate(monkeypatch: pytest.MonkeyPatc
     )
     procs = [subprocess.Popen(["sleep", "60"], start_new_session=True) for _ in range(2)]
     try:
-        srv._proc = jail.JailedProcess(procs[0])
+        srv._proc = jail.JailedProcess(procs[0], frozenset())
         assert srv.close() == frozenset({4321})
-        srv._proc = jail.JailedProcess(procs[1])
+        srv._proc = jail.JailedProcess(procs[1], frozenset())
         assert srv.close() == frozenset({4321, 4322})
     finally:
         for proc in procs:
@@ -830,7 +830,7 @@ def test_the_manager_hands_back_every_survivor_of_its_servers(
     survived = tools_mcp_client._MCPServer(
         name="a", command=("x",), startup_timeout_s=1.0, call_timeout_s=1.0
     )
-    survived._proc = jail.JailedProcess(escapee)
+    survived._proc = jail.JailedProcess(escapee, frozenset())
     clean = tools_mcp_client._MCPServer(
         name="b", command=("x",), startup_timeout_s=1.0, call_timeout_s=1.0
     )

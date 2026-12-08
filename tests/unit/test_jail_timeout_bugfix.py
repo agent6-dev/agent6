@@ -48,10 +48,11 @@ def test_jail_timeout_returns_124_and_kills_group(
 
     monkeypatch.setattr(jail, "policy_spec", policy_spec)
 
+    # The fake launcher has no PID namespace, so it runs as `partial`, the level that sweeps.
     policy = kinds.JailPolicy(
         cwd=tmp_path,
         argv=("/bin/true",),
-        isolation="full",
+        isolation="partial",
         network="none",
         timeout_s=0.25,
     )

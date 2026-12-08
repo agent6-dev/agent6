@@ -551,13 +551,18 @@ def spawn_launcher(
     return proc
 
 
-# Escapee reaping. `full` has a PID namespace, so nothing outlives the launcher. `partial` has
-# none: a setsid() child survives the launcher's killpg and reparents to init, so the agent is a
-# subreaper and kills what lands on it once the command returns. The launcher cannot do this:
-# its Landlock ruleset denies /proc, and granting it would hand every jailed child the agent's
-# environ. A process is the command's only if it appeared during the call and sits outside the
-# agent's session; the launcher runs in its own, so a same-session child (git) is never swept.
+# Escapee reaping, after a one-off launch or a spawn under `partial` and a spawn under `none`.
+# `partial` has no PID namespace: a setsid() child survives the launcher's killpg and reparents
+# to init, so the agent is a subreaper and kills what lands on it once the command returns.
+# Under `full` the command's PID namespace has an init tied to the launcher, and the kernel ends
+# every process in it when that init exits, so nothing alive lands on the agent. A `full` launch
+# sweeps only in an agent that is a subreaper: it adopts the dead init of a launcher it killed.
+# A run's commands go through the launcher's supervisor instead, where each job's worker is the
+# subreaper that ends what its command left. A process is the command's only if it appeared
+# during the call and sits outside the agent's session; the launcher runs in its own, so a
+# same-session child (git) is never swept.
 _PR_SET_CHILD_SUBREAPER = 36
+_subreaper = threading.Event()
 _SWEEP_DEADLINE_S = 5.0
 sweep_lock = threading.Lock()
 live_launchers: set[int] = set()
@@ -566,13 +571,14 @@ live_launchers: set[int] = set()
 _own_detached: set[int] = set()
 
 
-@functools.cache
 def become_subreaper() -> None:
     """Make this process a subreaper, once.
 
     Raises:
         JailUnavailableError: The prctl failed; a command could then outlive its call.
     """
+    if _subreaper.is_set():
+        return
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.restype = ctypes.c_int
     if libc.prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
@@ -581,6 +587,21 @@ def become_subreaper() -> None:
             f"prctl(PR_SET_CHILD_SUBREAPER) failed: {os.strerror(err)}."
             " Without it a sandboxed command could leave a process running after it returns."
         )
+    _subreaper.set()
+
+
+def _children_before(isolation: kinds.IsolationLevel) -> frozenset[int] | None:
+    """Return this process's children before a launch, or None when the launch sweeps nothing.
+
+    Args:
+        isolation: The launch's level.
+
+    Returns:
+        The snapshot; None under `full` in a process that is no subreaper.
+    """
+    if isolation == "full" and not _subreaper.is_set():
+        return None
+    return frozenset(own_children())
 
 
 def keep_out_of_the_sweep(pid: int) -> None:
@@ -696,6 +717,7 @@ class JailedProcess:
     `close` bounds the child's lifetime: it signals the launcher's group, reaps it,
     then sweeps the escapees that reparented onto the agent, since outside a PID
     namespace signalling the launcher pid alone leaves a setsid child running.
+    Under `full` it sweeps only in a subreaper, to reap the launcher's dead init.
 
     Attributes:
         popen: The launcher process.
@@ -704,13 +726,13 @@ class JailedProcess:
         stderr: The child's stderr.
     """
 
-    def __init__(self, proc: subprocess.Popen[bytes], before: frozenset[int] | None = None) -> None:
+    def __init__(self, proc: subprocess.Popen[bytes], before: frozenset[int] | None) -> None:
         self.popen = proc
         self.stdin = proc.stdin
         self.stdout = proc.stdout
         self.stderr = proc.stderr
-        # The own-children snapshot from before the launcher; construction time for a direct caller.
-        self._before = frozenset(own_children()) if before is None else before
+        # The own-children snapshot from before the launch; None when the close sweeps nothing.
+        self._before = before
 
     def close(self) -> frozenset[int]:
         """End the child, its group and its escapees; best-effort and idempotent.
@@ -737,6 +759,8 @@ class JailedProcess:
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=1.0)
         forget_launcher(proc.pid)
+        if self._before is None:
+            return frozenset()
         return kill_escapees(self._before | {proc.pid})
 
 
@@ -785,7 +809,7 @@ def spawn_in_jail(
     """
     argv = list(policy.argv)
     # Any later child of this process not in the snapshot escaped the server; close sweeps it.
-    before = frozenset(own_children())
+    before = _children_before(policy.isolation)
     if policy.isolation == "none":
         with sweep_lock:
             proc = subprocess.Popen(
@@ -804,7 +828,8 @@ def spawn_in_jail(
     binary = require_jail_binary()
     spec = policy_spec(policy)
     spec["mode"] = "exec"
-    become_subreaper()
+    if policy.isolation == "partial":
+        become_subreaper()
     # pass_fds keeps the descriptor's number in the child, so the launcher is told the real one.
     join_args, join_fds = network_join_args(policy, session_net)
     policy_r, policy_w = os.pipe()
@@ -859,9 +884,10 @@ def run_in_jail(
     join_args, join_fds = network_join_args(policy, session_net)
     spec = json.dumps(policy_spec(policy))
     start = time.monotonic()
-    become_subreaper()
+    if policy.isolation == "partial":
+        become_subreaper()
     # Any later child of this process not in the snapshot escaped the command.
-    before = frozenset(own_children())
+    before = _children_before(policy.isolation)
     launcher = spawn_launcher(
         binary,
         join_args,
@@ -883,7 +909,8 @@ def run_in_jail(
             with contextlib.suppress(subprocess.TimeoutExpired):
                 launcher.communicate(timeout=_LAUNCHER_GRACE_S)
         forget_launcher(launcher.pid)
-        survivors = kill_escapees(before | {launcher.pid})
+        if before is not None:
+            survivors = kill_escapees(before | {launcher.pid})
     if survivors:
         raise JailUnavailableError(survivors_message(survivors))
     return result
