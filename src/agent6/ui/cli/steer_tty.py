@@ -73,10 +73,10 @@ def delete_confirmed(what: str, question: str) -> bool:
     if not portable.has_controlling_tty():
         return True
     typed = tty_prompt(
-        f"{what}\n{question} {keymap.approval_prompt_suffix(standing=False)}",
+        f"{what}\n{question} {keymap.approval_prompt_suffix(keymap.YES_NO)}",
         fall_back_to_stdin=False,
     )
-    if keymap.answer_for(typed or "", standing=False) == "yes":
+    if keymap.answer_for(typed or "", keymap.YES_NO) == "yes":
         return True
     print("nothing was deleted")
     return False

@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import evidence, kinds
-from agent6.sessions import journal
+from agent6.sessions import ipc, journal
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
@@ -509,7 +509,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             return journal.ApprovalPrompt(
                 id=_text(raw, "id"),
                 prompt=_text(raw, "prompt"),
-                standing=bool(raw.get("standing", True)),
+                # A row that lists no answers offers one call's.
+                answers=_strings(raw.get("answers")) or ipc.ONE_CALL_ANSWERS,
                 scope=raw["scope"] if isinstance(raw.get("scope"), str) else None,
                 call_id=_call_id(raw),
             )

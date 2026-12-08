@@ -159,7 +159,7 @@ It refuses while another live run drives the checkout.
 
 Every front-end answers a prompt by writing one file in the session directory, and so can a script.
 
-- an approval reads `<session dir>/approvals/<id>.answer`: `yes`, `no`, `session` or `session-deny` (anything else denies; `session` approves this call, and `session` and `session-deny` also apply to later calls only where the prompt's event says `standing: true`)
+- an approval reads `<session dir>/approvals/<id>.answer`: one of the answers its `approval.prompt` event lists in `answers`, from `yes`, `no`, `session` and `session-deny` (anything else denies; `session` and `session-deny` also apply to the scope's later calls)
 - a question reads `<session dir>/questions/<id>.answer`: a JSON list of answers in the prompt's order
 - the prompt's `id` is in `logs.jsonl` (`approval.prompt`, `question.prompt`); write the file atomically (a sibling, then rename), the run consumes it as soon as it exists
 

@@ -110,10 +110,10 @@ def cmd_unpack(*, yes: bool = False) -> int:
             )
             return 2
         typed = steer_tty.tty_prompt(
-            f"Install them? {keymap.approval_prompt_suffix(standing=False)}",
+            f"Install them? {keymap.approval_prompt_suffix(keymap.YES_NO)}",
             fall_back_to_stdin=False,
         )
-        if keymap.answer_for(typed or "", standing=False) != "yes":
+        if keymap.answer_for(typed or "", keymap.YES_NO) != "yes":
             print("Nothing was installed; the pack stays.")
             return 0
     result = pack.unpack(root, shown=preview)

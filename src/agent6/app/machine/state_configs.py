@@ -147,6 +147,7 @@ def _spelled_under(path: str, trees: Iterable[str]) -> bool:
 
 _ISOLATION_RANK = {"none": 0, "partial": 1, "full": 2}
 _RUN_COMMANDS_RANK = {"deny": 0, "ask": 1, "allow": 2}
+_UNLISTED_HOSTS_RANK = {"deny": 0, "ask": 1}
 _PROTECT_GIT_RANK = {"off": 0, "auto": 1, "on": 2}
 _HOME_RANK = {"cache": 0, "auto": 1, "tmp": 2}
 
@@ -157,6 +158,10 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
     "network": lambda op, st: st.network != "host" or op.network == "host",
     "run_commands": lambda op, st: (
         _RUN_COMMANDS_RANK[st.sandbox.run_commands] <= _RUN_COMMANDS_RANK[op.sandbox.run_commands]
+    ),
+    "unlisted_hosts": lambda op, st: (
+        _UNLISTED_HOSTS_RANK[st.sandbox.unlisted_hosts]
+        <= _UNLISTED_HOSTS_RANK[op.sandbox.unlisted_hosts]
     ),
     "protect_git": lambda op, st: (
         _PROTECT_GIT_RANK[st.sandbox.protect_git] >= _PROTECT_GIT_RANK[op.sandbox.protect_git]

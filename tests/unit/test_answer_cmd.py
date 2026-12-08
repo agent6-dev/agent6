@@ -422,7 +422,12 @@ def test_answer_refuses_invalid_approval_options(
         monkeypatch,
         [
             {"type": "session.start", "mode": "ask"},
-            {"type": "approval.prompt", "id": "approval-1", "prompt": "Fetch?", "standing": True},
+            {
+                "type": "approval.prompt",
+                "id": "approval-1",
+                "prompt": "Fetch?",
+                "answers": ["yes", "session", "no", "session-deny"],
+            },
         ],
     )
     assert cli_answer_cmd._cmd_answer("curious-fox", answers) == 2

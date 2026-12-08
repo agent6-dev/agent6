@@ -87,13 +87,40 @@ def test_allow_is_an_approvals_one_filled_answer(
     """Allow all was filled as Allow is, so the wider answer read as the expected one."""
     from playwright.sync_api import expect
 
-    ask = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: make"}
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: make",
+        "answers": ["yes", "session", "no", "session-deny"],
+        "scope": "command",
+    }
     session_logs.write_run(tmp_path, "asking-AAA111", [ask], live=True)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/asking-AAA111")
     answers = page.locator(".prompt-box button")
     expect(answers).to_have_text(["Allow", "Allow all", "Deny", "Deny all"])
     expect(page.locator(".prompt-box button.primary")).to_have_text(["Allow"])
+    assert not errors
+
+
+def test_a_hosts_ask_names_the_host_on_its_standing_answers(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A fetch's ask offers the answers its row lists, "Allow host" in place of "Allow all"."""
+    from playwright.sync_api import expect
+
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow fetch: pypi.org /simple/",
+        "answers": ["yes", "session", "no", "session-deny"],
+        "scope": "host.pypi.org",
+    }
+    session_logs.write_run(tmp_path, "asking-AAA111", [ask], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/asking-AAA111")
+    answers = page.locator(".prompt-box button")
+    expect(answers).to_have_text(["Allow", "Allow host", "Deny", "Deny host"])
     assert not errors
 
 
@@ -107,7 +134,13 @@ def test_each_answer_reads_within_its_question_or_command(
     """
     from playwright.sync_api import expect
 
-    approval = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: make"}
+    approval = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: make",
+        "answers": ["yes", "session", "no", "session-deny"],
+        "scope": "command",
+    }
     ask: dict[str, Any] = {
         "type": "question.prompt",
         "id": "question-1",

@@ -69,6 +69,25 @@ def _said_yes(answer: Callable[[str], str | None], prompt: str) -> bool:
         return False
 
 
+def _options(answers: tuple[str, ...], scope: str | None) -> tuple[dict[str, str], bool]:
+    """Return the editor's options for a prompt, and whether any answer stands for the session.
+
+    The labels are the ones every front-end shares. A prompt with no standing answer offers
+    one call or a deny, so an "always allow" cannot cover it.
+
+    Args:
+        answers: The answers the prompt offers.
+        scope: What a standing answer grants.
+
+    Returns:
+        Each option's label mapped to its answer, and whether one stands.
+    """
+    choices = keymap.offered(answers, host=ipc.is_host_scope(scope))
+    if not any(entry.standing for entry in choices):
+        return {"allow once": "yes", "deny": "no"}, False
+    return {entry.label: entry.answer for entry in choices}, True
+
+
 def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one place
     *,
     ask: Asker,
@@ -94,18 +113,16 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         prompt: str,
         /,
         *,
+        answers: tuple[str, ...] = ipc.ONE_CALL_ANSWERS,
         scope: str | None = None,
         call_id: int | None = None,
         until: Callable[[], bool] | None = None,
     ) -> str | None:
         """Return the editor's answer as the bridge spells it; None when another route answered.
 
-        A scoped prompt offers the four answers every front-end shares (`yes`, `session`,
-        `no`, `session-deny`). One with no scope offers one call or a deny, so an "always
-        allow" cannot cover it.
-
         Args:
             prompt: The question the editor shows.
+            answers: The answers the prompt offers.
             scope: What a standing answer grants.
             call_id: The dispatcher's stamp on the gated tool call, if any.
             until: True once another route answered, ending the wait with None.
@@ -118,12 +135,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         """
         if not capabilities.can_ask:
             return "no"
-        standing = scope is not None
-        offered = (
-            {entry.label: entry.answer for entry in keymap.APPROVAL_ANSWERS}
-            if standing
-            else {"allow once": "yes", "deny": "no"}
-        )
+        offered, standing = _options(answers, scope)
         chosen = ask(prompt, tuple(offered), standing, call_id, until)
         return None if chosen is None else offered.get(chosen, "no")
 
@@ -137,6 +149,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
             try:
                 answer = _answer(
                     request.prompt,
+                    answers=request.answers,
                     scope=request.scope,
                     call_id=request.call_id,
                     until=lambda: (

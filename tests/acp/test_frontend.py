@@ -268,17 +268,19 @@ def test_an_unsandboxed_autorun_still_needs_a_human() -> None:
 
 
 def test_an_approval_that_must_not_be_remembered_says_so(tmp_path: pathlib.Path) -> None:
-    """A prompt with no scope is the fetch tool's off-list host, where a GET can carry data out.
+    """A prompt with no scope offers one call, and a host's ask names the host on its options.
 
     An editor that offers "always allow" needs something to key that decision on.
     """
     front, asked = _frontend(reply="allow once")
     approve = _prompts(front, tmp_path).approve
-    assert approve("Allow fetch: evil.example /x").approved is True
+    assert approve("Allow fetch: [2606:4700::1111] /x").approved is True
     assert asked[-1][1:] == (("allow once", "deny"), False)
 
     approve("Allow run_command: ls", scope="command")
     assert asked[-1][1:] == (_FOUR, True)
+    approve("Allow fetch: docs.example /x", scope="host.docs.example")
+    assert asked[-1][1:] == (("allow", "allow host", "deny", "deny host"), True)
 
 
 def test_the_editor_is_the_live_view_and_nothing_is_drawn() -> None:

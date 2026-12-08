@@ -10,6 +10,7 @@ diffs and the as-of panels were unreachable on the web.
 
 from __future__ import annotations
 
+import json
 import re
 
 from agent6.ui.web import page
@@ -120,18 +121,22 @@ def test_enter_submits_the_available_machine_composer_verb() -> None:
 
 
 def test_the_web_approval_box_offers_every_answer() -> None:
-    """The box offered three of the four.
+    """The box draws its buttons from `ui.keymap`, so a new answer cannot go unoffered.
 
-    The answers come from `ui.keymap`, so a fifth would fail here rather than quietly go unoffered.
+    The buttons are the answers the prompt lists, each in the table's word, as the CLI and TUI
+    say it.
     """
     from agent6.ui import keymap
 
+    script = page.client_script("client_run.js")
+    table = json.loads(script.removeprefix("const approvalAnswers = ").split(";\n", 1)[0])
+    assert [(row["answer"], row["label"]) for row in table] == [
+        (entry.answer, entry.label.capitalize()) for entry in keymap.APPROVAL_ANSWERS
+    ]
     start = page.CLIENT_JS.index("for (const ap of")
     body = page.CLIENT_JS[start : page.CLIENT_JS.index("for (const q of", start)]
-    for entry in keymap.APPROVAL_ANSWERS:
-        assert f"send('{entry.answer}')" in body, entry.answer
-        # The button says the word the table says, as the CLI and TUI do.
-        assert f"'{entry.label.capitalize()}')" in body, entry.label
+    assert "for (const a of approvalAnswers)" in body
+    assert "(ap.answers || []).includes(a.answer)" in body
     # One box, the approval the server will take an answer to.
     assert "ap.id !== s.open_approval" in body
 

@@ -157,8 +157,8 @@ A command is waiting for the operator's approval.
 Shared fields: `id`, `call_id` (optional).
 
 - `prompt` (`str`): The words presented to the operator.
-- `standing` (`bool`): Whether approval can cover later calls in this scope.
-- `scope` (`str, optional`): What a standing answer covers: command or mcp.<server>; null for none.
+- `answers` (`list`): The answers offered, in order: yes, session, no or session-deny; any other answer denies.
+- `scope` (`str, optional`): What a standing answer covers: command, mcp.<server> or host.<name>; null for none.
 
 ### btw.answered
 
@@ -3293,7 +3293,7 @@ Source: `viewmodel.session.records.ApprovalPrompt`.
 
 - `id` (`str`): The prompt's id.
 - `prompt` (`str`): The prompt's words.
-- `standing` (`bool`): An "allow all" is on offer for this prompt.
+- `answers` (`tuple[str, ...]`): The answers on offer, as the bridge spells them.
 - `scope` (`str | None`): What a standing answer covers; None when none is on offer or the journal did not record it.
 - `answered` (`bool`): An answer was folded.
 - `approved` (`bool | None`): The answer; None until answered.

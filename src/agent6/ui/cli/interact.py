@@ -43,7 +43,7 @@ def child_away_mode() -> ipc.AwayMode:
 
 
 def default_stdin_approver(
-    prompt: str, *, standing: bool = True, until: Callable[[], bool] | None = None
+    prompt: str, choices: tuple[keymap.Answer, ...], *, until: Callable[[], bool] | None = None
 ) -> str | None:
     """Ask for a tool approval on /dev/tty, the fallback when no front-end answers.
 
@@ -51,13 +51,13 @@ def default_stdin_approver(
 
     Args:
         prompt: `Allow <tool>: <payload>`.
-        standing: The gate offers the two session answers; `fetch` has none to give.
+        choices: The rows the prompt offers (`keymap.offered`).
         until: Ends the wait early once it holds (the answer arrived by another route).
 
     Returns:
-        "yes", "no", "session" or "session-deny"; None when nothing was typed.
+        An offered answer, or "no"; None when nothing was typed.
     """
-    suffix = keymap.approval_prompt_suffix(standing=standing)
+    suffix = keymap.approval_prompt_suffix(choices)
     bold, dim, yellow, reset = "\033[1m", "\033[2m", "\033[33m", "\033[0m"
     # The text under judgment carries no sequence at all: conceal (SGR 8) hides what it wraps.
     head, payload = state_types.approval_parts(terminal.scrub_terminal_controls(prompt))
@@ -73,7 +73,7 @@ def default_stdin_approver(
     ans = steer_tty.tty_prompt(rendered, plain=plain, until=until)
     if ans is None:
         return None
-    return keymap.answer_for(ans, standing=standing)
+    return keymap.answer_for(ans, choices)
 
 
 def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) -> None:
@@ -158,7 +158,7 @@ def build_approver(
             answer: str, source: operator_prompts.Source
         ) -> operator_prompts.ApprovalAnswer:
             if parked or headless:
-                verdict = ipc.record_answer(None, answer, request.scope)
+                verdict = ipc.record_answer(None, answer, request.scope, request.answers)
                 _note(f"{request.id} {'approved' if verdict.approved else 'denied'} ({source})")
             return operator_prompts.ApprovalAnswer(answer, source)
 
@@ -195,7 +195,7 @@ def build_approver(
                 steer_tty.tty_message("\n[agent6] pause armed: the menu opens after this answer.\n")
             answer_s = default_stdin_approver(
                 request.prompt,
-                standing=bool(request.scope),
+                keymap.offered(request.answers, host=ipc.is_host_scope(request.scope)),
                 until=lambda: request.interrupted() or ipc.answer_written(session_dir, request.id),
             )
         source: operator_prompts.Source = "stdin"

@@ -86,10 +86,10 @@ class SandboxConfig(pydantic.BaseModel):
     hosts: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "hosts readable by `fetch` without approval; other hosts: prompt, refusal without "
-            'an operator; empty: every fetch prompts; `sandbox.hosts = ["*"]`: '
-            "any host; leading dot: subdomains allowed (`.readthedocs.io`); entries: host names "
-            "of letters, digits, hyphens and dots, case and a trailing dot ignored, "
+            "hosts readable by `fetch` without approval; other hosts: `sandbox.unlisted_hosts`; "
+            '`sandbox.hosts = ["*"]`: any host; leading dot: subdomains allowed '
+            "(`.readthedocs.io`); entries: host names of letters, digits, hyphens and dots, "
+            "case and a trailing dot ignored, "
             "international names in their `xn--` form; a URL, a port or a path refused at load; "
             "fixed fetch limits: https only, 1 MiB, redirects returned "
             "without following; tool hidden when jailed commands have host networking "
@@ -126,6 +126,25 @@ class SandboxConfig(pydantic.BaseModel):
                 " subdomains"
             )
         return v
+
+    # An answer for a host is remembered under the approval scope `host.<name>`.
+    unlisted_hosts: Literal["ask", "deny"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {
+                "ask": "Ask the operator, who may answer for the host for the session",
+                "deny": "Refuse without asking",
+            }
+        },
+        default="ask",
+        description=(
+            "what `fetch` does with a host outside `sandbox.hosts`; `ask` requires someone to "
+            "answer and refuses without an operator; an answer for the host lasts the session, "
+            "an allow only until the next start at a terminal; "
+            "`AGENT6_DETACHED_AWAY=approve` allows no host; `deny` with an empty "
+            "`sandbox.hosts` withholds `fetch`; machine-state overrides in its `config` table "
+            "cannot widen this setting."
+        ),
+    )
 
     # A read-only bind-remount; the harness's own commits run outside the jail and are unaffected.
     protect_git: Literal["auto", "on", "off"] = pydantic.Field(

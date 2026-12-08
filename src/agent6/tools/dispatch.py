@@ -126,7 +126,6 @@ class ToolContext:
     background_wait_interrupted: Callable[[], bool]
     operator_wants_out_now: Callable[[], bool]
     emit: Callable[[journal.Event], None]
-    approve: Callable[[str], bool]
     approve_command: Callable[[str, tuple[str, ...]], None]
     policy_refusal: Callable[[str], str | None]
     jail_access: Callable[[str], command_tools.JailAccess]
@@ -395,14 +394,20 @@ class ToolDispatcher:
             return why
         if why := self._policy_refusal(name):
             return why
-        # `fetch` is redundant when a jailed command already has the network.
-        if (
-            name == schema.FetchInput.TOOL_NAME
-            and target_policy.resolve_network(self._config, self.isolation) == "host"
-        ):
-            return "not available (a jailed command has the network)"
+        if name == schema.FetchInput.TOOL_NAME and (why := self._fetch_refusal()):
+            return why
         if name in _SYMBOL_TOOL_ARMS.get(os.environ.get("AGENT6_SYMBOL_TOOLS", ""), frozenset()):
             return "not available (AGENT6_SYMBOL_TOOLS)"
+        return None
+
+    def _fetch_refusal(self) -> str | None:
+        """Return why `fetch` is withheld: commands have the network, or no host can pass."""
+        # `fetch` is redundant when a jailed command already has the network.
+        if target_policy.resolve_network(self._config, self.isolation) == "host":
+            return "not available (a jailed command has the network)"
+        sandbox = self._config.sandbox
+        if not sandbox.hosts and sandbox.unlisted_hosts == "deny":
+            return 'not available (sandbox.hosts is empty and sandbox.unlisted_hosts is "deny")'
         return None
 
     def available_tool_names(self) -> tuple[str, ...]:
@@ -576,7 +581,6 @@ class ToolDispatcher:
             background_wait_interrupted=self._background_wait_interrupted,
             operator_wants_out_now=self._operator_wants_out_now,
             emit=self._emit,
-            approve=self._approve,
             approve_command=self._approve_command,
             policy_refusal=self._policy_refusal,
             jail_access=self._jail_access,

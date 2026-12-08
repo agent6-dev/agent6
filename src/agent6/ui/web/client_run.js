@@ -313,19 +313,16 @@ function paintPrompts(cards, s) {
       }
       box.setAttribute('aria-labelledby', names.join(' '));
       const row = el('div', 'form-row');
-      const yes = el('button', 'primary', 'Allow');
-      const no = el('button', 'danger', 'Deny');
       const send = (answer) => async () => { try { await postPrompt(box, base + '/approve', { id: ap.id, answer, ...extra }); } catch (e) { toast(e.message, true); } };
-      yes.onclick = send('yes'); no.onclick = send('no');
-      row.appendChild(yes);
-      // Only when the prompt says an "allow all" would actually cover its scope:
-      // a button that silently answered one call would lie about itself.
-      if (ap.standing !== false) { const sess = el('button', null, 'Allow all'); sess.onclick = send('session'); row.appendChild(sess); }
-      row.appendChild(no);
-      // The fourth answer the run understands: withhold this scope for the rest
-      // of the session (`d` at the CLI prompt and in the TUI, which call it
-      // "deny all" too).
-      if (ap.standing !== false) { const dall = el('button', 'danger', 'Deny all'); dall.onclick = send('session-deny'); row.appendChild(dall); }
+      // The answers the prompt offers, in the order every surface shows them; a
+      // host's ask names the host on its standing answers.
+      const host = (ap.scope || '').startsWith(hostScopePrefix);
+      for (const a of approvalAnswers) {
+        if (!(ap.answers || []).includes(a.answer)) continue;
+        const b = el('button', !a.grants ? 'danger' : a.standing ? null : 'primary', host && a.hostLabel ? a.hostLabel : a.label);
+        b.onclick = send(a.answer);
+        row.appendChild(b);
+      }
       box.appendChild(row);
       return box;
     };

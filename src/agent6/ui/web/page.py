@@ -14,6 +14,7 @@ import json
 from importlib import resources
 
 from agent6 import directive
+from agent6.sessions import ipc
 from agent6.ui import keymap
 
 _ASSETS = resources.files(__package__)
@@ -69,6 +70,21 @@ def client_script(name: str) -> str:
         return (
             f"const composerCommands = {encoded};\nconst sendNowKey = {json.dumps(keymap.WEB_SEND_NOW_KEY)};\n"
             + source
+        )
+    if name == "client_run.js":
+        answers = [
+            {
+                "answer": entry.answer,
+                "label": entry.label.capitalize(),
+                "hostLabel": entry.host_label.capitalize(),
+                "grants": entry.grants,
+                "standing": entry.standing,
+            }
+            for entry in keymap.APPROVAL_ANSWERS
+        ]
+        return (
+            f"const approvalAnswers = {json.dumps(answers)};\n"
+            f"const hostScopePrefix = {json.dumps(ipc.HOST_SCOPE_PREFIX)};\n" + source
         )
     if name == "client_review.js":
         labels = {value: label for label, value in keymap.REVIEW_DISPOSITIONS}

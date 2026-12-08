@@ -278,7 +278,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._tail_lines = 0
         # Tool calls in flight by call_id; the live pane shows them until the settled item lands.
         self._pending: dict[str, transcript_items.TranscriptItem] = {}
-        self._approval: tuple[str, str, bool] | None = None  # (id, prompt, standing)
+        self._approval: tuple[str, str] | None = None  # (id, prompt)
         self._approval_done: str | None = None
         self._live_think: list[str] = []
         self._live_text: list[str] = []
@@ -414,11 +414,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._approval = None
             self._approval_done = None
         if etype == "approval.prompt":
-            self._approval = (
-                str(event.get("id", "")),
-                str(event.get("prompt", "")),
-                bool(event.get("standing", True)),
-            )
+            self._approval = (str(event.get("id", "")), str(event.get("prompt", "")))
             self._approval_done = None
         elif etype == "approval.answer":
             if self._approval is not None and self._approval[0] == str(event.get("id", "")):
@@ -476,7 +472,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         live = self._host_live()
         self.sync_approval(current if live else None)
         if current is not None:
-            self._approval = (current.id, current.prompt, current.standing)
+            self._approval = (current.id, current.prompt)
             # On a dead run the fact stays visible; the key row, whose answer reaches nothing, goes.
             note = "approval needed" if live else "approval pending when the run ended"
             item.update(composer.approval_text(current.prompt, note, dim=not live))

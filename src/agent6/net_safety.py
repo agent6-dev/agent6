@@ -37,7 +37,6 @@ class AddressRefusedError(Exception):
 def is_entry(entry: str) -> bool:
     """Return whether the text is a host-list entry: `ANY_HOST`, a host name, or a dot and one.
 
-    A host name is DNS labels joined by dots, one trailing dot allowed, 253 characters at most.
     An international name is written in its `xn--` form.
 
     Args:
@@ -46,9 +45,19 @@ def is_entry(entry: str) -> bool:
     Returns:
         True when it is one of the three.
     """
-    if entry == ANY_HOST:
-        return True
-    name = entry.removeprefix(".").removesuffix(".")
+    return entry == ANY_HOST or is_name(entry.removeprefix("."))
+
+
+def is_name(text: str) -> bool:
+    """Return whether the text is a host name: DNS labels joined by dots, one trailing dot allowed.
+
+    Args:
+        text: The text.
+
+    Returns:
+        True for a name of 253 characters at most, without its trailing dot.
+    """
+    name = text.removesuffix(".")
     return len(name) <= _MAX_NAME and all(_LABEL.fullmatch(label) for label in name.split("."))
 
 

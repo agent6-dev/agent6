@@ -1279,7 +1279,13 @@ def test_one_owner_for_the_open_approval() -> None:
     s = viewmodel_state.initial_state()
     for aid in ("a1", "a2", "a3"):
         s = viewmodel_state.apply_event(
-            s, {"type": "approval.prompt", "id": aid, "prompt": f"run {aid}", "standing": True}
+            s,
+            {
+                "type": "approval.prompt",
+                "id": aid,
+                "prompt": f"run {aid}",
+                "answers": ["yes", "no"],
+            },
         )
     s = viewmodel_state.apply_event(s, {"type": "approval.answer", "id": "a1", "answer": "yes"})
     current = viewmodel_state.open_approval_of(s)

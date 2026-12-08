@@ -467,13 +467,20 @@ def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
 
 
 # One marker per scope: a standing answer grants what its prompt said and no more. The command
-# tools share one scope; each MCP server has its own (a name is [A-Za-z0-9_-]+, a safe suffix).
+# tools share one scope; each MCP server has its own (a name is [A-Za-z0-9_-]+, a safe suffix);
+# each host has its own (a host name is letters, digits, hyphens and dots).
 # Markers are not `*.answer`s: they survive a detached run's resumes, and an interactive start
 # drops the allow markers with the away mode.
 COMMAND_SCOPE = "command"
 MCP_SCOPE_PREFIX = "mcp."
+HOST_SCOPE_PREFIX = "host."
 SESSION_ALLOW_FILE = "session.allow"
 SESSION_DENY_FILE = "session.deny"
+
+
+def is_host_scope(scope: str | None) -> bool:
+    """Return whether the scope remembers answers for one host."""
+    return scope is not None and scope.startswith(HOST_SCOPE_PREFIX)
 
 
 def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Path:
@@ -562,21 +569,31 @@ class Verdict:
     standing: bool
 
 
-def record_answer(session_dir: pathlib.Path | None, answer: str, scope: str | None) -> Verdict:
+# The answers a prompt offers, as the bridge spells them: one call's, and a scope's.
+ONE_CALL_ANSWERS = ("yes", "no")
+SCOPE_ANSWERS = ("yes", "session", "no", "session-deny")
+
+
+def record_answer(
+    session_dir: pathlib.Path | None, answer: str, scope: str | None, offered: Collection[str]
+) -> Verdict:
     """Apply the operator's literal answer and return what it decided.
 
-    The one place an answer's meaning is decided. Anything unrecognised is a deny, so a
-    truncated or hand-written answer file cannot approve.
+    The one place an answer's meaning is decided. An answer the prompt did not offer, or one
+    unrecognised, is a deny, so a truncated or hand-written answer file cannot approve.
 
     Args:
         session_dir: The session directory; None holds no standing answer.
         answer: The literal choice.
         scope: The approval scope a session choice persists under; None for a gate with no
-            standing answer (`fetch`), where "allow all" grants this call only.
+            standing answer.
+        offered: The answers the prompt offered.
 
     Returns:
         The verdict.
     """
+    if answer not in offered:
+        answer = "no"
     standing = False
     if scope and session_dir is not None and answer in {"session", "session-deny"}:
         mark = set_session_allow if answer == "session" else set_session_deny

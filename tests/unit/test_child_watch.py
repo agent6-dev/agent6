@@ -42,7 +42,7 @@ def _prompt(scope: str | None = "command") -> dict[str, object]:
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow run_command: pytest -q",
-        "standing": bool(scope),
+        "answers": list(ipc.SCOPE_ANSWERS if scope else ipc.ONE_CALL_ANSWERS),
         "scope": scope,
     }
 
@@ -278,12 +278,12 @@ def test_a_worker_keeps_its_launch_boundary_after_startup(tmp_path: pathlib.Path
 
 
 def test_a_prompt_with_no_scope_is_asked_every_time(tmp_path: pathlib.Path) -> None:
-    """`fetch` offers no standing answer; an "allow all" on it grants that call only."""
+    """A prompt with no scope offers no standing answer; one given anyway denies."""
     child = _child(tmp_path, _prompt(scope=None))
     parent = _Parent(tmp_path, "session")
     parent.watch()(child, "child 1 child", "waiting")
-    assert parent.asked[0].scope is None
-    assert _answer(child) == "yes"
+    assert (parent.asked[0].scope, parent.asked[0].answers) == (None, ipc.ONE_CALL_ANSWERS)
+    assert _answer(child) == "no"
 
 
 def test_nothing_open_asks_nothing(tmp_path: pathlib.Path) -> None:

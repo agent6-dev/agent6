@@ -361,7 +361,9 @@ class ApprovalKeys:
             self._row.remove()
         prompt = current.prompt if self.APPROVAL_ROW_SHOWS_PROMPT else ""
         self._row = ApprovalRow(
-            standing=current.standing, prompt=prompt, hint=self.APPROVAL_ROW_HINT
+            choices=keymap.offered(current.answers, host=ipc.is_host_scope(current.scope)),
+            prompt=prompt,
+            hint=self.APPROVAL_ROW_HINT,
         )
         self._row_id = current.id
         screen.mount(self._row, before=screen.query_one(self.APPROVAL_DOCK_BEFORE))
@@ -670,12 +672,12 @@ class ApprovalRow(containers.Vertical):
     def __init__(
         self,
         *,
-        standing: bool,
+        choices: tuple[keymap.Answer, ...],
         prompt: str = "",
         hint: str = ApprovalKeys.APPROVAL_ROW_HINT,
     ) -> None:
         super().__init__()  # no fixed id: a superseded row may still be unmounting
-        self._standing = standing
+        self._choices = choices
         self._prompt = prompt
         self._hint = hint
 
@@ -685,15 +687,13 @@ class ApprovalRow(containers.Vertical):
         if self._prompt:
             yield widgets.Static(approval_text(self._prompt))
         with containers.Horizontal(id="approval-answers"):
-            for entry in keymap.APPROVAL_ANSWERS:
-                if self.offers(entry.answer):
-                    yield _AnswerLabel(entry.key, entry.answer, entry.label)
+            for entry in self._choices:
+                yield _AnswerLabel(entry.key, entry.answer, entry.label)
             yield widgets.Static(rich_text.Text(self._hint, style="dim"))
 
     def offers(self, answer: str) -> bool:
-        """Return whether the prompt offers the answer; no scope means no session answer."""
-        scoped = {e.answer for e in keymap.APPROVAL_ANSWERS if e.standing}
-        return self._standing or answer not in scoped
+        """Return whether the prompt offers the answer."""
+        return any(entry.answer == answer for entry in self._choices)
 
     def focus_answers(self) -> None:
         """Put the focus on the first answer, where the keys work."""

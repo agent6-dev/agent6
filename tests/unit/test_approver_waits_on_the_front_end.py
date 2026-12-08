@@ -48,7 +48,11 @@ def test_the_terminal_is_not_read_while_a_front_end_is_live(
     monkeypatch.setattr(interact.portable, "has_controlling_tty", lambda: True)
     monkeypatch.setattr(interact, "default_stdin_approver", _terminal)
     request = operator_prompts.ApprovalRequest(
-        id="approval-1", prompt="Allow run_command: ls", scope="command", call_id=1
+        id="approval-1",
+        prompt="Allow run_command: ls",
+        scope="command",
+        answers=ipc.SCOPE_ANSWERS,
+        call_id=1,
     )
     assert interact.build_approver(session_dir)(request) == operator_prompts.ApprovalAnswer(
         "yes", "frontend"

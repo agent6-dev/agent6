@@ -9,8 +9,7 @@ the bytes back as a tool result.
 One URL, GET only, no redirects followed, no header or body the model chose, and no credential
 sent. Every refusal is a default-deny (a scheme that is not https, an address that is not
 public, a body that is not text), not a list of bad things. It is still an egress channel a
-model drives: a GET can encode data in its path, so a host is either on the operator's
-allow-list or asked about, and an absent operator is a no.
+model drives: a GET can encode data in its path, so a host passes `host_gate` first.
 """
 
 from __future__ import annotations
@@ -23,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 
 from agent6 import net_safety
-from agent6.tools import http_body, results, schema, tool_errors
+from agent6.sessions import ipc
+from agent6.tools import host_gate, http_body, results, schema, tool_errors
 
 if TYPE_CHECKING:
     from agent6.tools import dispatch
@@ -194,11 +194,15 @@ def fetch_url(checked: Checked) -> Fetched:
         raise FetchRefusedError(f"could not fetch {checked.url}: {exc}") from exc
 
 
+# A fetch's ask offers this URL once, beside the answers for its host.
+ANSWERS = ipc.SCOPE_ANSWERS
+
+
 def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult:
-    """Fetch one URL: an allow-listed host reads, any other asks.
+    """Fetch one URL from a host the host gate passes.
 
     Args:
-        ctx: The host list and the operator approval gate.
+        ctx: The run's config, the session's answers and the operator approval gate.
         raw: The tool call's arguments.
 
     Returns:
@@ -206,18 +210,26 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
 
     Raises:
         ToolError: The URL or the response was refused.
-        ToolDeniedError: The host is off the list and the operator did not approve.
+        ToolDeniedError: The host gate refused the host, or the operator did not approve.
     """
     args = schema.FetchInput.model_validate(raw)
     try:
         checked = check_url(args.url)
     except FetchRefusedError as exc:
         raise tool_errors.ToolError(str(exc)) from exc
-    # The list is the standing approval; a GET can carry data out, so an unnamed host is the
-    # operator's call. Nothing has resolved yet: the DNS query itself carries the name out.
-    if not net_safety.is_listed(checked.host, ctx.config.sandbox.hosts) and not ctx.approve(
-        f"Allow fetch: {checked.prompt()}"
-    ):
+    # Nothing has resolved yet: the DNS query itself carries the name out.
+    verdict = host_gate.check(
+        checked.host,
+        f"Allow fetch: {checked.prompt()}",
+        sandbox=ctx.config.sandbox,
+        session_dir=ctx.session_dir,
+        prompts=ctx.prompts,
+        answers=ANSWERS,
+        call_id=ctx.call_id,
+    )
+    if verdict.refusal:
+        raise tool_errors.ToolDeniedError(f"fetch refused for {checked.host}: {verdict.refusal}")
+    if not verdict.allowed:
         raise tool_errors.ToolDeniedError(
             f"fetch not approved for {checked.host} (add it to sandbox.hosts to allow it)"
         )

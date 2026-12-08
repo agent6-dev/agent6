@@ -70,7 +70,7 @@ def test_an_editor_s_allow_all_outlives_its_next_turn(
 ) -> None:
     """An ACP "allow all" covers the session's later prompts; a terminal start answers afresh."""
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
-    ipc.record_answer(tmp_path, "session", ipc.COMMAND_SCOPE)
+    ipc.record_answer(tmp_path, "session", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
     app_frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=True)
     assert ipc.effective_run_commands("ask", tmp_path) == "allow"
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)

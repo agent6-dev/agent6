@@ -85,11 +85,12 @@ def forwarding_reporter(
     return app_reporter.Reporter(out=_say, err=_say, receipt=_stderr, end_in_transcript=True)
 
 
-# What each answer of a scoped approval grants, as ACP's option kinds name it.
+# What each answer of a scoped approval grants, as ACP's option kinds name it, by either label.
 _STANDING_KINDS = {
-    entry.label: ("allow" if entry.grants else "reject")
-    + ("_always" if entry.standing else "_once")
+    label: ("allow" if entry.grants else "reject") + ("_always" if entry.standing else "_once")
     for entry in keymap.APPROVAL_ANSWERS
+    for label in (entry.label, entry.host_label)
+    if label
 }
 
 

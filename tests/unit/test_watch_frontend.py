@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from agent6.sessions import ipc, process
+from agent6.ui import keymap
 from agent6.ui.cli import interact, plan_watch
 from agent6.viewmodel import tail
 
@@ -65,7 +66,7 @@ def _typist(answer: str, asked: list[str]) -> Callable[..., str | None]:
     """Return a terminal approver that types `answer` unless the prompt closed first."""
 
     def approve(
-        prompt: str, *, standing: bool = True, until: Callable[[], bool] | None = None
+        prompt: str, _choices: object, *, until: Callable[[], bool] | None = None
     ) -> str | None:
         if until is not None and until():
             return None
@@ -129,7 +130,7 @@ def test_open_prompt_at_attach_is_answered_and_written(
 ) -> None:
     # A run already waiting at approval-1 when you attach: the front-end prompts
     # and writes the answer the worker is blocked reading.
-    def _yes(_prompt: str, *, standing: bool = True, until: object = None) -> str:
+    def _yes(_prompt: str, _choices: object, *, until: object = None) -> str:
         return "yes"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _yes)
@@ -153,7 +154,7 @@ def test_open_prompt_at_attach_is_answered_and_written(
 def test_already_answered_prompt_is_not_reasked(tmp_path: pathlib.Path, monkeypatch: Any) -> None:
     # approval-1 was emitted AND answered in history: not open at attach, and the
     # replay must not re-prompt it (the approver would fail the test if called).
-    def _forbidden(_p: object, *, standing: bool = True) -> str:
+    def _forbidden(_p: object, _choices: object) -> str:
         raise AssertionError("must not prompt for an already-answered approval")
 
     monkeypatch.setattr(interact, "default_stdin_approver", _forbidden)
@@ -207,7 +208,7 @@ def test_attach_replay_does_not_reask_an_answered_prompt(
     """
     asked: list[str] = []
 
-    def _yes(prompt: str, *, standing: bool = True) -> str:
+    def _yes(prompt: str, _choices: object) -> str:
         asked.append(prompt)
         return "yes"
 
@@ -237,7 +238,7 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
     """
     asked: list[str] = []
 
-    def _yes(prompt: str, *, standing: bool = True, until: object = None) -> str:
+    def _yes(prompt: str, _choices: object, *, until: object = None) -> str:
         asked.append(prompt)
         return "yes"
 
@@ -282,7 +283,7 @@ def test_an_answer_that_lost_to_another_surface_is_reported(
 ) -> None:
     """A prompt answered elsewhere while this terminal asked keeps the first answer, and says so."""
 
-    def _yes(_prompt: str, *, standing: bool = True, until: object = None) -> str:
+    def _yes(_prompt: str, _choices: object, *, until: object = None) -> str:
         return "yes"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _yes)
@@ -299,17 +300,17 @@ def test_an_answer_that_lost_to_another_surface_is_reported(
     assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text() == "no"
 
 
-def test_an_unscoped_approval_offers_no_session_choice(
+def test_the_foreground_prompt_offers_the_answers_its_row_lists(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """A gate with no scope to grant offers no "allow all" answer on the foreground prompt.
+    """The foreground prompt offers the answers its row lists, and a host's names the host.
 
-    `fetch` journals `standing: false` and `record_answer` drops a grant it cannot scope.
+    A row that lists no answers offers one call's.
     """
-    seen: list[bool] = []
+    seen: list[tuple[str, ...]] = []
 
-    def _approver(_prompt: str, *, standing: bool = True, until: object = None) -> str:
-        seen.append(standing)
+    def _approver(_prompt: str, choices: tuple[keymap.Answer, ...], *, until: object = None) -> str:
+        seen.append(tuple(entry.label for entry in choices))
         return "no"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _approver)
@@ -321,8 +322,10 @@ def test_an_unscoped_approval_offers_no_session_choice(
             "type": "approval.prompt",
             "id": "approval-1",
             "prompt": "Allow fetch: example.invalid /data",
-            "standing": False,
+            "answers": ["yes", "session", "no", "session-deny"],
+            "scope": "host.example.invalid",
         },
+        {"type": "approval.prompt", "id": "approval-2", "prompt": "Allow fetch: [::1] /data"},
     ]
     _write_log(log, history)
     live = plan_watch._CliFrontEnd(tmp_path, _view())
@@ -330,13 +333,16 @@ def test_an_unscoped_approval_offers_no_session_choice(
     attached = plan_watch._CliFrontEnd(tmp_path, _view())
     for event in attached.open_prompts_at_attach(log):
         attached.handle(event)
-    assert seen == [False, False]
+    host = ("allow", "allow host", "deny", "deny host")
+    assert seen == [host, ("allow", "deny"), host, ("allow", "deny")]
 
 
 _OPEN_APPROVAL: dict[str, Any] = {
     "type": "approval.prompt",
     "id": "approval-1",
     "prompt": "Allow run_command: ls",
+    "answers": ["yes", "session", "no", "session-deny"],
+    "scope": "command",
 }
 _OPEN_QUESTION: dict[str, Any] = {
     "type": "question.prompt",
@@ -449,7 +455,7 @@ def test_a_line_typed_as_the_prompt_closes_writes_no_answer(
     """
     log = tmp_path / "logs.jsonl"
 
-    def _late_no(_prompt: str, *, standing: bool = True, until: object = None) -> str:
+    def _late_no(_prompt: str, _choices: object, *, until: object = None) -> str:
         _append_log(log, {"type": "approval.answer", "id": "approval-1", "approved": True})
         return "no"
 
@@ -474,7 +480,7 @@ def test_a_prompt_whose_execution_ended_takes_no_answer(
     """
     log = tmp_path / "logs.jsonl"
 
-    def _late_yes(_prompt: str, *, standing: bool = True, until: object = None) -> str:
+    def _late_yes(_prompt: str, _choices: object, *, until: object = None) -> str:
         _append_log(log, {"type": "session.stop", "reason": "steer_abort"})
         _append_log(log, {"type": "session.resume", "turn": 2})
         _append_log(log, {"type": "approval.prompt", "id": "approval-1", "prompt": "rm -rf x"})
@@ -541,7 +547,7 @@ def test_two_open_prompts_each_close_on_their_own_answer(
     asked: list[str] = []
 
     def _approver(
-        prompt: str, *, standing: bool = True, until: Callable[[], bool] | None = None
+        prompt: str, _choices: object, *, until: Callable[[], bool] | None = None
     ) -> str | None:
         if until is not None and until():
             return None

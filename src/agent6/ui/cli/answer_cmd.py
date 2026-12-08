@@ -110,8 +110,7 @@ def _answer_approval(
     """
     options = tuple(
         entry.answer
-        for entry in sorted(keymap.APPROVAL_ANSWERS, key=lambda entry: entry.standing)
-        if prompt.standing or not entry.standing
+        for entry in sorted(keymap.offered(prompt.answers), key=lambda entry: entry.standing)
     )
     words = ", ".join(options)
     if not answers:

@@ -307,7 +307,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
     )
     sink.emit(
         journal.ApprovalPrompt(
-            id="approval-1", prompt="Previous setup?", standing=True, scope="command"
+            id="approval-1", prompt="Previous setup?", answers=ipc.SCOPE_ANSWERS, scope="command"
         )
     )
     sink.emit(journal.SessionStop(execution_id="earlier", reason="interrupted", turns=1))
@@ -504,7 +504,7 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
     parent = directory.with_name("root")
     parent.mkdir()
     if owner == "other":
-        assert ipc.record_answer(parent, "session", "command").approved
+        assert ipc.record_answer(parent, "session", "command", ipc.SCOPE_ANSWERS).approved
     asked: list[str] = []
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
@@ -531,7 +531,10 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
             assert not asked and not ipc.answer_written(directory, "approval-1")
         event_log.EventSink(directory / "logs.jsonl").emit(
             journal.ApprovalPrompt(
-                id="approval-1", prompt="Current setup?", standing=True, scope="command"
+                id="approval-1",
+                prompt="Current setup?",
+                answers=ipc.SCOPE_ANSWERS,
+                scope="command",
             )
         )
         assert not stop_reason(pid)

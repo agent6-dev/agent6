@@ -255,7 +255,8 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
             journal.ApprovalPrompt(
                 id="approval-1",
                 prompt=f"Allow fetch: {fetch.check_url(url).prompt()}",
-                standing=False,
+                answers=sessions_ipc.SCOPE_ANSWERS,
+                scope="host.docs.example",
             )
         )
         process.write_worker_pid(child, os.getpid())
@@ -336,7 +337,7 @@ def test_a_headless_wait_previews_the_approval_payload(
     """The notice uses the first line of the payload the prompt asks about."""
     _no_terminal(monkeypatch, away="wait")
     request = operator_prompts.ApprovalRequest(
-        id="approval-1", prompt=prompt, scope=scope, call_id=1
+        id="approval-1", prompt=prompt, scope=scope, answers=sessions_ipc.SCOPE_ANSWERS, call_id=1
     )
     assert sessions_ipc.write_answer(tmp_path, request.id, "no")
     assert interact.build_approver(tmp_path)(request).answer == "no"

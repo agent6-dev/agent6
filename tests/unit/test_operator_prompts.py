@@ -83,10 +83,10 @@ def test_an_approval_is_journaled_with_the_call_it_gates(tmp_path: pathlib.Path)
     (prompt,) = _of(session_dir, "approval.prompt")
     (answer,) = _of(session_dir, "approval.answer")
     assert prompt["call_id"] == call["call_id"]
-    assert (prompt["id"], prompt["prompt"], prompt["standing"]) == (
+    assert (prompt["id"], prompt["prompt"], prompt["answers"]) == (
         "approval-1",
         "Allow run_command: ls",
-        True,
+        ["yes", "session", "no", "session-deny"],
     )
     assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", False, "stdin")
 
@@ -198,7 +198,8 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
         ("session", ipc.COMMAND_SCOPE, True, True),
         ("no", ipc.COMMAND_SCOPE, False, False),
         ("session-deny", ipc.COMMAND_SCOPE, False, True),
-        ("session", None, True, False),
+        # A prompt with no scope offers no session answer, so one written anyway denies.
+        ("session", None, False, False),
     ],
 )
 def test_the_answer_row_says_whether_the_choice_stands(
@@ -207,7 +208,7 @@ def test_the_answer_row_says_whether_the_choice_stands(
     """An "allow all" journaled as a single allow, and a "deny all" as a single deny.
 
     Every front-end hands the gate its literal answer; the gate records a standing one for the
-    scope and says so in the row. A gate with no scope (`fetch`) takes none.
+    scope and says so in the row. A gate with no scope takes none.
     """
 
     def _answer(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:

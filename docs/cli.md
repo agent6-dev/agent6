@@ -274,7 +274,7 @@ From the repository, `agent6 sessions list` shows each start's session and how i
 ## Unattended chains
 
 Development briefs follow the [unattended-chain rule](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md#dev-environment-and-session-practice).
-`AGENT6_DETACHED_AWAY=approve` grants every standing scope; a fetch outside `sandbox.hosts` still waits for an answer.
+`AGENT6_DETACHED_AWAY=approve` grants the `command` and `mcp.<server>` scopes; a fetch outside `sandbox.hosts` still waits for an answer.
 A headless run still waits on `ask_user(wait=true)` unless away mode is `deny`.
 
 An external chain driver polls `agent6 attach ID --json`, as well as watching child exit.

@@ -6,7 +6,10 @@ from __future__ import annotations
 
 from importlib import resources
 
+from agent6.sessions import ipc
 from agent6.ui import keymap
+
+_SCOPED = keymap.offered(ipc.SCOPE_ANSWERS)
 
 
 def test_the_four_answers_and_their_order() -> None:
@@ -21,40 +24,60 @@ def test_the_four_answers_and_their_order() -> None:
 
 def test_the_cli_prompt_line_is_unchanged() -> None:
     """The line an operator has learned: the plain answers, then the scoped pair explained."""
-    assert keymap.approval_prompt_suffix(standing=True) == (
+    assert keymap.approval_prompt_suffix(_SCOPED) == (
         "[y/N/a/d]  (a = allow all, d = deny all, this session): "
     )
-    assert keymap.approval_prompt_suffix(standing=False) == "[y/N]: "
+    assert keymap.approval_prompt_suffix(keymap.YES_NO) == "[y/N]: "
+
+
+def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
+    """A host's standing answers say "host": "allow all" beside a host reads as every host."""
+    host = keymap.offered(ipc.SCOPE_ANSWERS, host=True)
+    assert keymap.approval_prompt_suffix(host) == (
+        "[y/N/a/d]  (a = allow host, d = deny host, this session): "
+    )
+    assert [e.answer for e in host] == list(ipc.SCOPE_ANSWERS)
+
+
+def test_a_prompt_offers_only_the_answers_it_lists() -> None:
+    """A prompt with no "allow once" shows no `y`, and its letter denies."""
+    choices = keymap.offered(("session", "no", "session-deny"), host=True)
+    assert keymap.approval_prompt_suffix(choices) == (
+        "[N/a/d]  (a = allow host, d = deny host, this session): "
+    )
+    assert keymap.answer_for("y", choices) == "no"
 
 
 def test_a_letter_or_its_word_answers() -> None:
     for typed in ("y", "Y", " yes ", "YES"):
-        assert keymap.answer_for(typed, standing=True) == "yes"
+        assert keymap.answer_for(typed, _SCOPED) == "yes"
     for typed in ("a", "all", "always", "session"):
-        assert keymap.answer_for(typed, standing=True) == "session"
+        assert keymap.answer_for(typed, _SCOPED) == "session"
     for typed in ("d", "deny", "never"):
-        assert keymap.answer_for(typed, standing=True) == "session-deny"
+        assert keymap.answer_for(typed, _SCOPED) == "session-deny"
 
 
 def test_anything_else_denies() -> None:
     """`[y/N]` says so: the default answer is the safe one."""
     for typed in ("n", "", "   ", "maybe", "yolo"):
-        assert keymap.answer_for(typed, standing=True) == "no"
+        assert keymap.answer_for(typed, _SCOPED) == "no"
 
 
 def test_a_scoped_answer_needs_a_scoped_prompt() -> None:
     """A prompt nobody may answer for the session takes `a` as the letter it is, which denies."""
-    assert keymap.answer_for("a", standing=False) == "no"
-    assert keymap.answer_for("d", standing=False) == "no"
-    assert keymap.answer_for("y", standing=False) == "yes"
+    assert keymap.answer_for("a", keymap.YES_NO) == "no"
+    assert keymap.answer_for("d", keymap.YES_NO) == "no"
+    assert keymap.answer_for("y", keymap.YES_NO) == "yes"
 
 
-def test_the_web_describes_the_shared_keys_correctly() -> None:
-    """The web has no approval keys; its comment names the CLI's correctly."""
+def test_the_web_draws_the_answers_from_the_table() -> None:
+    """The web's buttons and labels come from this table, not from words of its own."""
+    from agent6.ui.web import page
+
     js = resources.files("agent6.ui.web").joinpath("client_run.js").read_text(encoding="utf-8")
-    assert "the CLI's `x`" not in js
-    deny_all = next(e for e in keymap.APPROVAL_ANSWERS if e.answer == "session-deny")
-    assert f"`{deny_all.key}` at the CLI prompt" in js
+    for label in ("'Allow all'", "'Deny all'", "'session-deny'"):
+        assert label not in js
+    assert '"hostLabel": "Allow host"' in page.CLIENT_JS
 
 
 def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
@@ -68,12 +91,14 @@ def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
     assert values == ["yes", "session", "no", "session-deny"]
 
     # Which answers grant this call, and which persist for the scope.
-    grants = {v for v in values if ipc.record_answer(pathlib.Path(mkdtemp()), v, None).approved}
+    grants = {
+        v for v in values if ipc.record_answer(pathlib.Path(mkdtemp()), v, None, values).approved
+    }
     assert grants == {"yes", "session"}
     assert {entry.answer for entry in keymap.APPROVAL_ANSWERS if entry.grants} == grants
     for entry in keymap.APPROVAL_ANSWERS:
         d = pathlib.Path(mkdtemp())
-        verdict = ipc.record_answer(d, entry.answer, scope="command")
+        verdict = ipc.record_answer(d, entry.answer, "command", ipc.SCOPE_ANSWERS)
         persisted = ipc.session_allow_set(d, "command") or ipc.session_deny_set(d, "command")
         assert persisted == verdict.standing == entry.standing, entry.answer
 
@@ -85,8 +110,26 @@ def test_an_unrecognised_answer_denies_and_persists_nothing() -> None:
     from agent6.sessions import ipc
 
     d = pathlib.Path(mkdtemp())
-    assert ipc.record_answer(d, "truncated", scope="command") == ipc.Verdict(False, False)
+    assert ipc.record_answer(d, "truncated", "command", ipc.SCOPE_ANSWERS) == ipc.Verdict(
+        False, False
+    )
     assert not ipc.session_allow_set(d, "command") and not ipc.session_deny_set(d, "command")
+
+
+def test_an_answer_the_prompt_did_not_offer_denies_and_persists_nothing() -> None:
+    """A bridge file may hold any word; only the prompt's own answers count."""
+    import pathlib
+    from tempfile import mkdtemp
+
+    from agent6.sessions import ipc
+
+    d = pathlib.Path(mkdtemp())
+    offered = ("session", "no", "session-deny")
+    for answer in ("yes", "session"):
+        verdict = ipc.record_answer(d, answer, "host.pypi.org", ("no",))
+        assert verdict == ipc.Verdict(False, False), answer
+    assert ipc.record_answer(d, "yes", "host.pypi.org", offered) == ipc.Verdict(False, False)
+    assert not ipc.session_allow_set(d, "host.pypi.org")
 
 
 def test_completion_only_fires_on_a_line_that_is_one_word() -> None:

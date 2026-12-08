@@ -60,7 +60,7 @@ class SteerHooks(Protocol):
 
 
 def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:
-    """Return every scope this run can be asked about: the commands, plus one per MCP server.
+    """Return the scopes an approve-all grants: the commands, plus one per MCP server, never a host.
 
     A grant is per scope, so an approve-all with only the command scope granted would block
     on the first MCP call.

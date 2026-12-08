@@ -138,7 +138,7 @@ The two pre-run questions, an unsandboxed autorun and a new run on another run's
   - for any other approval, the answer journals `source: "timeout"`, and the run continues without it
 - a command or an MCP tool call offers the four answers every front-end shares: "allow" (`allow_once`) and "deny" (`reject_once`) answer the one call, "allow all" (`allow_always`) grants that scope's later calls for the session, "deny all" (`reject_always`) withdraws the scope's tools for the session
 - the answer journals `standing: true` for "allow all" and "deny all"
-- an off-list `fetch` host is offered as `allow_once` only, so an editor's "always allow" cannot cover a different host later
+- an off-list `fetch` host offers "allow" (`allow_once`) for this URL, "allow host" (`allow_always`) and "deny host" (`reject_always`) for that host alone, and "deny"
 - a standing "allow all", from the editor or an earlier front-end, answers each later call in that scope without asking the editor, and journals it as `approved: true` with `source: "session"` and the call's `call_id`
 
 ## Sessions

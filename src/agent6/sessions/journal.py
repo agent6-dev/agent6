@@ -103,12 +103,17 @@ class ApprovalPrompt(Event):
     TYPE: ClassVar[str] = "approval.prompt"
     id: str = pydantic.Field(description="Approval prompt identifier.")
     prompt: str = pydantic.Field(description="The words presented to the operator.")
-    standing: bool = pydantic.Field(
-        description="Whether approval can cover later calls in this scope.",
+    answers: tuple[str, ...] = pydantic.Field(
+        description=(
+            "The answers offered, in order: yes, session, no or session-deny;"
+            " any other answer denies."
+        ),
     )
     scope: str | None = pydantic.Field(
         default=None,
-        description="What a standing answer covers: command or mcp.<server>; null for none.",
+        description=(
+            "What a standing answer covers: command, mcp.<server> or host.<name>; null for none."
+        ),
     )
     call_id: int | None = pydantic.Field(
         default=None,

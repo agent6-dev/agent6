@@ -10,6 +10,7 @@ leaf with no agent6 or textual imports, so every front-end can read it.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Collection
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -21,8 +22,9 @@ class Answer:
         answer: The value written to the answer bridge.
         label: The word every surface shows for it.
         aliases: The words the CLI prompt also takes.
-        standing: Offered only when the operator may answer for the whole session.
+        standing: The answer stands for the rest of the session.
         grants: Allows the call; the bridge's rule, pinned to this table.
+        host_label: The word a host's ask shows in place of `label`; "" keeps `label`.
     """
 
     key: str
@@ -31,15 +33,43 @@ class Answer:
     aliases: tuple[str, ...] = ()
     standing: bool = False
     grants: bool = False
+    host_label: str = ""
 
 
 # The order they are offered in, everywhere.
 APPROVAL_ANSWERS: tuple[Answer, ...] = (
     Answer("y", "yes", "allow", ("yes",), grants=True),
-    Answer("a", "session", "allow all", ("all", "always", "session"), standing=True, grants=True),
+    Answer(
+        "a",
+        "session",
+        "allow all",
+        ("all", "always", "session"),
+        standing=True,
+        grants=True,
+        host_label="allow host",
+    ),
     Answer("n", "no", "deny", ("no",)),
-    Answer("d", "session-deny", "deny all", ("deny", "never"), standing=True),
+    Answer(
+        "d", "session-deny", "deny all", ("deny", "never"), standing=True, host_label="deny host"
+    ),
 )
+
+
+def offered(answers: Collection[str], *, host: bool = False) -> tuple[Answer, ...]:
+    """Return the rows for the answers a prompt offers, in table order.
+
+    Args:
+        answers: The prompt's answers, as the bridge spells them.
+        host: The prompt asks about one host, so its standing answers name the host.
+
+    Returns:
+        The rows, each carrying the label its prompt shows.
+    """
+    return tuple(
+        dataclasses.replace(entry, label=entry.host_label) if host and entry.host_label else entry
+        for entry in APPROVAL_ANSWERS
+        if entry.answer in answers
+    )
 
 
 def answer_entry(answer: str) -> Answer:
@@ -47,35 +77,34 @@ def answer_entry(answer: str) -> Answer:
     return next(entry for entry in APPROVAL_ANSWERS if entry.answer == answer)
 
 
-def answer_for(typed: str, *, standing: bool) -> str:
-    """Return the answer a typed line means: the letter or an alias, else "no".
+# A yes-or-no question's rows.
+YES_NO = offered(("yes", "no"))
+
+
+def answer_for(typed: str, choices: tuple[Answer, ...]) -> str:
+    """Return the answer a typed line means: an offered letter or alias, else "no".
 
     Args:
         typed: The operator's reply; case and surrounding whitespace are ignored.
-        standing: The operator may answer for the whole session; when False, a session
-            answer denies, as `[y/N]` says.
+        choices: The rows the prompt offers; an answer it does not offer denies.
 
     Returns:
-        The bridge value: "yes", "session", "no" or "session-deny".
+        The bridge value.
     """
     word = typed.strip().lower()
-    for entry in APPROVAL_ANSWERS:
-        if word in (entry.key, *entry.aliases) and (standing or not entry.standing):
+    for entry in choices:
+        if word in (entry.key, *entry.aliases):
             return entry.answer
     return "no"
 
 
-def approval_prompt_suffix(*, standing: bool) -> str:
-    """Return the `[y/N/a/d]` suffix the CLI prompt ends with, built from the table."""
-    if not standing:
-        return "[y/N]: "
-    # The two plain answers first, then the scoped pair the line goes on to explain.
-    ordered = [e for e in APPROVAL_ANSWERS if not e.standing] + [
-        e for e in APPROVAL_ANSWERS if e.standing
-    ]
+def approval_prompt_suffix(choices: tuple[Answer, ...]) -> str:
+    """Return the `[y/N/a/d]` suffix the CLI prompt ends with, built from the offered rows."""
+    # The plain answers first, then the standing ones the line goes on to explain.
+    ordered = [e for e in choices if not e.standing] + [e for e in choices if e.standing]
     letters = "/".join(e.key.upper() if e.answer == "no" else e.key for e in ordered)
-    scoped = ", ".join(f"{e.key} = {e.label}" for e in APPROVAL_ANSWERS if e.standing)
-    return f"[{letters}]  ({scoped}, this session): "
+    scoped = ", ".join(f"{e.key} = {e.label}" for e in choices if e.standing)
+    return f"[{letters}]  ({scoped}, this session): " if scoped else f"[{letters}]: "
 
 
 TUI_SEND_KEY = "Enter"

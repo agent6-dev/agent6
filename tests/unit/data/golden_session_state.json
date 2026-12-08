@@ -149,7 +149,10 @@
     {
       "id": "approval-1",
       "prompt": "Allow run_command: rm -rf build",
-      "standing": true,
+      "answers": [
+        "yes",
+        "no"
+      ],
       "scope": null,
       "answered": true,
       "approved": true,

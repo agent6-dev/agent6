@@ -1890,7 +1890,11 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
     approver = front.build_approver(tmp_path)
     verdict = approver(
         operator_prompts.ApprovalRequest(
-            id="approval-1", prompt="Allow run_command: ls", scope="command", call_id=1
+            id="approval-1",
+            prompt="Allow run_command: ls",
+            scope="command",
+            answers=ipc.SCOPE_ANSWERS,
+            call_id=1,
         )
     )
     assert verdict == operator_prompts.ApprovalAnswer("yes", "frontend")

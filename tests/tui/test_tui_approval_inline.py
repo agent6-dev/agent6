@@ -67,7 +67,7 @@ def test_an_approval_is_an_inline_item_with_a_key_row(tmp_path: pathlib.Path) ->
                     "type": "approval.prompt",
                     "id": "ap1",
                     "prompt": "Allow run_command: pytest -q tests/unit/test_x.py",
-                    "standing": True,
+                    "answers": ["yes", "session", "no", "session-deny"],
                 },
             )
             app._conv._poll()
@@ -125,7 +125,7 @@ async def _open_approval(app: tui_app.Agent6TUI, pilot: Any, run: pathlib.Path) 
     await pilot.pause()
     await pilot.pause()
     prompt = {"type": "approval.prompt", "id": "ap1", "prompt": "Allow run_command: ls"}
-    _append(run, {**prompt, "standing": True})
+    _append(run, {**prompt, "answers": ["yes", "session", "no", "session-deny"]})
     app._conv._poll()
     await pilot.pause()
     await pilot.pause()
@@ -394,6 +394,38 @@ def test_escape_with_a_menu_open_closes_the_menu_not_the_view(tmp_path: pathlib.
     asyncio.run(scenario())
 
 
+def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Path) -> None:
+    """A fetch's ask offers the answers its row lists, "allow host" in place of "allow all"."""
+    run = tmp_path / "live-run-HHHHHH"
+    _live_run(run)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "Allow fetch: pypi.org /simple/",
+                    "answers": ["yes", "session", "no", "session-deny"],
+                    "scope": "host.pypi.org",
+                },
+            )
+            app._conv._poll()
+            assert await _row_shown(app, pilot)
+            row = app._conv.query_one(composer.ApprovalRow)
+            shown = [str(label.render()) for label in row.query(composer._AnswerLabel)]
+            assert shown == ["[y] allow", "[a] allow host", "[n] deny", "[d] deny host"]
+            await waits.focus_answers(app._conv, pilot)
+            await pilot.press("a")
+            assert await waits.answer_written(run, pilot) == "session"
+
+    asyncio.run(scenario())
+
+
 def test_a_non_standing_approvals_session_keys_type_the_letter(tmp_path: pathlib.Path) -> None:
     """An approval nobody may answer for the session offers no `a`/`d`; the letter is typed."""
     run = tmp_path / "live-run-EEEEEE"
@@ -405,7 +437,7 @@ def test_a_non_standing_approvals_session_keys_type_the_letter(tmp_path: pathlib
             await pilot.pause()
             await pilot.pause()
             prompt = {"type": "approval.prompt", "id": "ap1", "prompt": "Allow fetch: x.io"}
-            _append(run, {**prompt, "standing": False})
+            _append(run, {**prompt, "answers": ["yes", "no"]})
             app._conv._poll()
             await pilot.pause()
             await pilot.pause()

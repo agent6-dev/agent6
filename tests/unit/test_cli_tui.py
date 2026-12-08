@@ -20,7 +20,7 @@ import pytest
 from agent6 import portable
 from agent6.sessions import event_log, ipc, process
 from agent6.tools import operator_prompts, schema
-from agent6.ui import steer
+from agent6.ui import keymap, steer
 from agent6.ui.cli import interact, live, steer_tty
 
 
@@ -95,11 +95,11 @@ def _ans_none(_d: object, _pid: object, **_k: object) -> str | None:
     return None
 
 
-def _stdin_no(_p: object, **_k: object) -> str:
+def _stdin_no(_p: object, _choices: object, **_k: object) -> str:
     return "no"
 
 
-def _stdin_yes(_p: object, **_k: object) -> str:
+def _stdin_yes(_p: object, _choices: object, **_k: object) -> str:
     return "yes"
 
 
@@ -107,7 +107,7 @@ def _stdin_forbidden(_p: object, **_k: object) -> str:
     pytest.fail("stdin approver must not be used")
 
 
-def _stdin_session(_p: object, **_k: object) -> str:
+def _stdin_session(_p: object, _choices: object, **_k: object) -> str:
     return "session"
 
 
@@ -516,7 +516,8 @@ def test_stdin_approver_renders_the_command_on_its_own_lines(
         return "y"
 
     monkeypatch.setattr(steer_tty, "tty_prompt", _capture)
-    assert interact.default_stdin_approver("Allow run_command: git log --stat -5") == "yes"
+    scoped = keymap.offered(ipc.SCOPE_ANSWERS)
+    assert interact.default_stdin_approver("Allow run_command: git log --stat -5", scoped) == "yes"
     rendered = seen[0]
     plain = re.sub(r"\x1b\[[0-9;]*m", "", rendered)
     assert plain.startswith("? Allow run_command:\n\n    git log --stat -5\n\n  [y/N/a/d]")
@@ -526,7 +527,7 @@ def test_stdin_approver_renders_the_command_on_its_own_lines(
     assert plains[0] == plain
     # A prompt without the "<head>: <payload>" shape keeps the one-line form.
     seen.clear()
-    interact.default_stdin_approver("Proceed?", standing=False)
+    interact.default_stdin_approver("Proceed?", keymap.YES_NO)
     assert seen[0] == "Proceed? [y/N]: "
 
 
@@ -563,7 +564,7 @@ def test_approval_with_a_pause_armed_opens_the_menu_after_the_answer(
     def _no_away(_d: pathlib.Path) -> str | None:
         return None
 
-    def _approve_yes(_p: str, **_k: object) -> str:
+    def _approve_yes(_p: str, _choices: object, **_k: object) -> str:
         return "yes"
 
     monkeypatch.setattr(process, "frontend_is_live", _not_live)

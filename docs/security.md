@@ -502,7 +502,9 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 **`fetch`** is the model's only direct egress.
 
 - One https URL, GET, no redirects followed, no credential, text only, 1 MiB, 20 s.
-- Hosts on `sandbox.hosts` are read without asking (empty by default); any other host prompts.
+- Hosts on `sandbox.hosts` are read without asking (empty by default).
+  Any other host follows `sandbox.unlisted_hosts`: `ask` *(default)* prompts, `deny` refuses without asking.
+  With an empty list and `deny`, `fetch` is withheld.
   An international host is matched, looked up and sent in its ASCII form, so `bücher.de` is listed as `xn--bcher-kva.de`.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
 - Behind the gate the name resolves, and every address it yields must be global: loopback, the LAN, and `169.254.169.254` are refused, as is a URL naming one literally.
@@ -665,10 +667,14 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - Each `mcp__<server>__<tool>` call prompts with its arguments (`[mcp.servers.<name>].approve`, default `ask`).
 - An "allow all" answer covers that server for the run, never the command tools or another server
 - A tool name matching no tool advertised by a configured server is refused before approval.
-- The `fetch` off-list host prompt and the sandbox-off gate take no standing answer; both say so, and no front-end shows the button
+- A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
+- A `fetch` prompt for a host off `sandbox.hosts` offers "allow" for this URL once, "allow host", "deny" and "deny host".
+  A host answer is remembered under the scope `host.<name>` for the session: an allow until the next start at a terminal, a deny for the whole session.
+  A host given as a literal IPv6 address has no scope and is asked about each time.
+- The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
-- A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant every standing scope).
-  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer.
+- A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes).
+  Under `approve`, a fetch outside `sandbox.hosts` still waits for an answer: `approve` grants `command` and `mcp.<server>`, never a host.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.

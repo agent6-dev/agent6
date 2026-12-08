@@ -61,9 +61,10 @@ class ApprovalRequest:
     Attributes:
         id: The answer slot's key; a file-bridge front-end answers into `approvals/<id>.answer`.
         prompt: The line shown.
-        scope: What a standing answer grants, "command" or "mcp.<server>"; None offers none, so
-            the operator is asked every time (`fetch`). One scope's grant is never consent for
-            another.
+        scope: What a standing answer grants, "command", "mcp.<server>" or "host.<name>"; None
+            offers none, so the operator is asked every time. One scope's grant is never
+            consent for another.
+        answers: The answers offered, as the bridge spells them; any other denies.
         call_id: The dispatched tool call the prompt gates; None for a verify the harness runs.
         interrupted: Ends a relay when its child no longer needs an answer.
     """
@@ -71,6 +72,7 @@ class ApprovalRequest:
     id: str
     prompt: str
     scope: str | None
+    answers: tuple[str, ...]
     call_id: int | None
     interrupted: Callable[[], bool] = never_interrupted
 
@@ -99,8 +101,8 @@ class ApprovalAnswer:
     """One approval's answer and who gave it.
 
     Attributes:
-        answer: The literal choice the gate applies: `yes`, `no`, `session` or
-            `session-deny`; anything else denies.
+        answer: The literal choice the gate applies, one the request offered; anything else
+            denies.
         source: Who answered.
     """
 
@@ -265,6 +267,7 @@ class OperatorPrompts:
         prompt: str,
         *,
         scope: str | None = None,
+        answers: tuple[str, ...] | None = None,
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
     ) -> journal.ApprovalAnswer:
@@ -272,14 +275,16 @@ class OperatorPrompts:
 
         The answer slot is cleared before the prompt is journaled: ids are predictable
         counters, so an answer written ahead of its prompt must never be the one consumed.
-        The prompt's `standing` tells a front-end whether to offer an "allow all"; the
-        answer's says whether one was chosen, which this gate records for the scope.
+        The prompt lists the answers a front-end offers; the answer's `standing` says whether
+        one for the scope was chosen, which this gate records.
         The prompt carries text a model wrote (an argv, a URL, an MCP payload), so the journal
         row and the approver's request hold it with each non-printable character escaped.
 
         Args:
             prompt: The line shown.
             scope: What a standing answer grants; None offers none.
+            answers: The answers offered; by default a scope's four, or one call's two
+                without a scope.
             call_id: The tool call the prompt gates.
             interrupted: Ends a relayed prompt without an operator answer.
 
@@ -287,10 +292,13 @@ class OperatorPrompts:
             The answer row it journaled.
         """
         prompt = terminal.escape_unprintable(prompt)
+        if answers is None:
+            answers = ipc.SCOPE_ANSWERS if scope else ipc.ONE_CALL_ANSWERS
         request = ApprovalRequest(
             id=f"approval-{next(self._approvals)}",
             prompt=prompt,
             scope=scope,
+            answers=answers,
             call_id=call_id,
             interrupted=interrupted,
         )
@@ -313,7 +321,7 @@ class OperatorPrompts:
                 journal.ApprovalPrompt(
                     id=request.id,
                     prompt=prompt,
-                    standing=bool(scope),
+                    answers=answers,
                     scope=scope,
                     call_id=call_id,
                 )
@@ -322,7 +330,7 @@ class OperatorPrompts:
                 answer = self._approver(request)
             finally:
                 self.waited_s += time.monotonic() - started
-            verdict = ipc.record_answer(self._session_dir, answer.answer, scope)
+            verdict = ipc.record_answer(self._session_dir, answer.answer, scope, answers)
             self._journal(
                 row := journal.ApprovalAnswer(
                     id=request.id,

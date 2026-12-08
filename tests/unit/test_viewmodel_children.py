@@ -493,7 +493,7 @@ def test_a_running_panel_does_not_start_its_later_batches(tmp_path: pathlib.Path
     directory.mkdir(parents=True)
     process.write_worker_pid(directory, os.getpid())
     (directory / "logs.jsonl").write_text(
-        '{"type":"approval.prompt","id":"approval-1","prompt":"Setup?","standing":false}\n'
+        '{"type":"approval.prompt","id":"approval-1","prompt":"Setup?","answers":["yes","no"]}\n'
     )
     rows = vm_children.children_of(parent)
     assert [(r.status, r.launched) for r in rows] == [("starting", True), ("not started", False)]

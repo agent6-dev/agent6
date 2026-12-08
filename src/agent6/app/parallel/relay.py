@@ -238,7 +238,10 @@ class ChildWatch:
         if scope and ipc.session_deny_set(self._parent_dir, scope):
             return "session-deny"
         approved = self._prompts.approve(
-            f"[{label}] {prompt.prompt}", scope=scope, interrupted=cancelled
+            f"[{label}] {prompt.prompt}",
+            scope=scope,
+            answers=prompt.answers,
+            interrupted=cancelled,
         ).approved
         if scope and approved and ipc.session_allow_set(self._parent_dir, scope):
             return "session"

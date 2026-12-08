@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""The host gate: the list, the session's answers by host, and the ask `fetch` puts."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import socket
+from typing import Any
+
+import pytest
+
+from agent6 import portable
+from agent6.app import frontend
+from agent6.app.parallel import relay
+from agent6.config import model as config_model
+from agent6.sessions import ipc, journal
+from agent6.tools import dispatch, fetch, host_gate, operator_prompts, tool_errors
+
+
+class _Operator:
+    """Answers each approval from a script and keeps what it was asked."""
+
+    def __init__(self, *answers: str) -> None:
+        self.answers = list(answers)
+        self.asked: list[operator_prompts.ApprovalRequest] = []
+
+    def __call__(
+        self, request: operator_prompts.ApprovalRequest, /
+    ) -> operator_prompts.ApprovalAnswer:
+        self.asked.append(request)
+        return operator_prompts.ApprovalAnswer(self.answers.pop(0), "frontend")
+
+
+def _run(
+    tmp_path: pathlib.Path, operator: _Operator, sandbox: dict[str, Any] | None = None
+) -> tuple[dispatch.ToolDispatcher, list[journal.Event]]:
+    """A dispatcher whose session dir keeps the answers, and the journal its gate writes."""
+    session_dir = tmp_path / "run"
+    session_dir.mkdir(exist_ok=True)
+    rows: list[journal.Event] = []
+    prompts = operator_prompts.OperatorPrompts(
+        approver=operator, journal=rows.append, session_dir=session_dir
+    )
+    cfg = config_model.Config.model_validate({"sandbox": sandbox or {}})
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts, session_dir=session_dir)
+    return d, rows
+
+
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every URL `fetch` went on to read; nothing is resolved or dialled."""
+    urls: list[str] = []
+
+    def _read(checked: fetch.Checked) -> fetch.Fetched:
+        urls.append(str(checked.url))
+        return fetch.Fetched(url=str(checked.url), status=200, content_type="text/plain", body="")
+
+    monkeypatch.setattr(fetch, "fetch_url", _read)
+    return urls
+
+
+def test_allow_host_answers_the_next_fetch_of_that_host_only(
+    tmp_path: pathlib.Path, fetched: list[str]
+) -> None:
+    """An "allow host" stands for the host; another host is still asked about."""
+    operator = _Operator("session", "no")
+    d, _rows = _run(tmp_path, operator)
+    d.dispatch("fetch", {"url": "https://docs.example/a"})
+    d.dispatch("fetch", {"url": "https://DOCS.example./b"})
+    with pytest.raises(
+        tool_errors.ToolDeniedError, match=re.escape("fetch not approved for other.example")
+    ):
+        d.dispatch("fetch", {"url": "https://other.example/c"})
+    assert [r.prompt for r in operator.asked] == [
+        "Allow fetch: docs.example /a",
+        "Allow fetch: other.example /c",
+    ]
+    assert fetched == ["https://docs.example/a", "https://docs.example./b"]
+
+
+def test_deny_host_refuses_the_host_for_the_session_without_asking(
+    tmp_path: pathlib.Path, fetched: list[str]
+) -> None:
+    operator = _Operator("session-deny")
+    d, _rows = _run(tmp_path, operator)
+    for _ in range(2):
+        with pytest.raises(
+            tool_errors.ToolDeniedError,
+            match=re.escape(
+                "fetch refused for docs.example: the operator denied this host for the session"
+            ),
+        ):
+            d.dispatch("fetch", {"url": "https://docs.example/a"})
+    assert len(operator.asked) == 1
+    assert fetched == []
+
+
+def test_allow_reads_this_url_once(tmp_path: pathlib.Path, fetched: list[str]) -> None:
+    operator = _Operator("yes", "no")
+    d, _rows = _run(tmp_path, operator)
+    d.dispatch("fetch", {"url": "https://docs.example/a"})
+    with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
+        d.dispatch("fetch", {"url": "https://docs.example/a"})
+    assert len(operator.asked) == 2
+
+
+def test_the_ask_lists_its_answers_and_names_the_hosts_scope(
+    tmp_path: pathlib.Path, fetched: list[str]
+) -> None:
+    """The journal row says what a front-end offers; a literal IPv6 host has no scope."""
+    operator = _Operator("no", "no")
+    d, rows = _run(tmp_path, operator)
+    for url in ("https://Docs.Example./a", "https://[2606:4700::1111]/a"):
+        with pytest.raises(tool_errors.ToolDeniedError):
+            d.dispatch("fetch", {"url": url})
+    prompts = [row for row in rows if isinstance(row, journal.ApprovalPrompt)]
+    assert [(p.scope, p.answers) for p in prompts] == [
+        ("host.docs.example", ("yes", "session", "no", "session-deny")),
+        (None, ("yes", "no")),
+    ]
+
+
+def test_an_unlisted_host_under_deny_is_refused_and_never_resolved(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _resolver(*_a: object, **_k: object) -> list[object]:
+        pytest.fail("an unlisted host must not be looked up")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _resolver)
+    operator = _Operator()
+    d, _rows = _run(tmp_path, operator, {"hosts": ["pypi.org"], "unlisted_hosts": "deny"})
+    with pytest.raises(
+        tool_errors.ToolDeniedError,
+        match=re.escape('it is not in sandbox.hosts and sandbox.unlisted_hosts is "deny"'),
+    ):
+        d.dispatch("fetch", {"url": "https://payload.attacker.example/x"})
+    assert operator.asked == []
+
+
+def test_deny_with_no_listed_host_withholds_fetch(tmp_path: pathlib.Path) -> None:
+    withheld, _ = _run(tmp_path, _Operator(), {"unlisted_hosts": "deny"})
+    offered, _ = _run(tmp_path, _Operator(), {"unlisted_hosts": "deny", "hosts": ["pypi.org"]})
+    assert "fetch" not in withheld.available_tool_names()
+    with pytest.raises(tool_errors.ToolError, match=re.escape("sandbox.hosts is empty")):
+        withheld.dispatch("fetch", {"url": "https://pypi.org/x"})
+    assert "fetch" in offered.available_tool_names()
+
+
+def test_an_answer_for_a_host_is_one_memory_for_every_tool(
+    tmp_path: pathlib.Path, fetched: list[str]
+) -> None:
+    """A host answer given on one tool's ask answers the other tool's, both ways."""
+    operator = _Operator("session", "session-deny")
+    d, _rows = _run(tmp_path, operator)
+
+    def check(host: str) -> host_gate.Verdict:
+        return host_gate.check(
+            host,
+            f"Allow host: {host}",
+            sandbox=d.config.sandbox,
+            session_dir=tmp_path / "run",
+            prompts=d.tool_context().prompts,
+            answers=("session", "no", "session-deny"),
+            call_id=None,
+        )
+
+    assert check("pypi.org").allowed
+    d.dispatch("fetch", {"url": "https://pypi.org/simple/"})
+    with pytest.raises(tool_errors.ToolDeniedError):
+        d.dispatch("fetch", {"url": "https://files.example/x"})
+    assert check("files.example") == host_gate.Verdict(
+        allowed=False, refusal="the operator denied this host for the session"
+    )
+    assert len(operator.asked) == 2
+    assert fetched == ["https://pypi.org/simple/"]
+
+
+def test_a_start_at_a_terminal_drops_allow_host_and_keeps_deny_host(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched: list[str]
+) -> None:
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    operator = _Operator("session", "session-deny", "no")
+    d, _rows = _run(tmp_path, operator)
+    d.dispatch("fetch", {"url": "https://docs.example/a"})
+    with pytest.raises(tool_errors.ToolDeniedError):
+        d.dispatch("fetch", {"url": "https://other.example/a"})
+    frontend.settle_away_mode(tmp_path / "run", config_model.Config(), can_ask=True)
+    with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
+        d.dispatch("fetch", {"url": "https://docs.example/a"})
+    with pytest.raises(tool_errors.ToolDeniedError, match="denied this host for the session"):
+        d.dispatch("fetch", {"url": "https://other.example/a"})
+    assert len(operator.asked) == 3
+
+
+def test_approve_while_away_opens_no_host(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fetched: list[str]
+) -> None:
+    """`AGENT6_DETACHED_AWAY=approve` grants the commands and MCP servers; a host still asks."""
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
+    operator = _Operator("no")
+    d, _rows = _run(tmp_path, operator)
+    frontend.settle_away_mode(tmp_path / "run", config_model.Config(), can_ask=False)
+    assert ipc.session_allow_set(tmp_path / "run", ipc.COMMAND_SCOPE)
+    with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
+        d.dispatch("fetch", {"url": "https://docs.example/a"})
+    assert len(operator.asked) == 1
+
+
+def test_a_childs_host_ask_reaches_the_run_and_its_answer_covers_a_sibling(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The run's "allow host" answers the next child's ask of that host without asking."""
+    parent_dir = tmp_path / "parent"
+    parent_dir.mkdir()
+    operator = _Operator("session")
+    prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir)
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow fetch: docs.example /a",
+        "answers": list(ipc.SCOPE_ANSWERS),
+        "scope": "host.docs.example",
+    }
+    for name in ("first", "second"):
+        child = tmp_path / name
+        child.mkdir()
+        events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
+        (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
+        (child / "worker.pid").write_text(str(os.getpid()))
+        relay.ChildWatch(prompts, parent_dir)(child, f"child {name}", "waiting")
+        assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "session"
+    (asked,) = operator.asked
+    assert asked.prompt == "[child first] Allow fetch: docs.example /a"
+    assert (asked.scope, asked.answers) == ("host.docs.example", ipc.SCOPE_ANSWERS)

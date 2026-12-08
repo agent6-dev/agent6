@@ -16,6 +16,7 @@ from agent6 import errors, paths
 from agent6.sessions import id, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
+from agent6.ui import keymap
 from agent6.ui.cli import common, console_render, interact, sessions_children
 from agent6.viewmodel import events, format, listing, policy, tail
 from agent6.viewmodel.session import log as session_log
@@ -266,16 +267,19 @@ def format_plain_event(line: str, *, session_start_ts: float | None) -> str:
     return f"{ts_str} {event:30s} {' '.join(pairs)}"
 
 
-def _standing(event: dict[str, object]) -> bool:
-    """Return whether an `approval.prompt` offers a session-wide answer.
+def _choices(event: dict[str, object]) -> tuple[keymap.Answer, ...]:
+    """Return the rows an `approval.prompt` offers.
 
     Args:
         event: The journaled prompt event.
 
     Returns:
-        Its `standing` field, True when absent; only the scopeless gates journal False.
+        The rows for its `answers`, labelled for its scope.
     """
-    return bool(event.get("standing", True))
+    prompt = events.parse_event(event)
+    if not isinstance(prompt, journal.ApprovalPrompt):
+        return keymap.YES_NO
+    return keymap.offered(prompt.answers, host=ipc.is_host_scope(prompt.scope))
 
 
 _RUN_ENDED = "the run ended before this prompt was answered"
@@ -393,9 +397,9 @@ class _CliFrontEnd:
         """Prompt on the terminal for an open prompt event and write the answer over the bridge.
 
         The spinner is paused for the prompt, and the id is marked handled so the follow-loop
-        replay does not re-ask it. An approval's journaled `standing` rides along: False is a
-        gate with no scope to grant (`fetch`), so the prompt offers no session choice. A prompt
-        that closes while it waits is dropped with one line and no answer written.
+        replay does not re-ask it. An approval's journaled `answers` ride along: the prompt
+        offers those and no others. A prompt that closes while it waits is dropped with one
+        line and no answer written.
 
         Args:
             event: The `approval.prompt` or `question.prompt` event.
@@ -410,7 +414,7 @@ class _CliFrontEnd:
         if approval:
             with self._view.pause():
                 answer = interact.default_stdin_approver(
-                    str(event.get("prompt", "")), standing=_standing(event), until=watch.closed
+                    str(event.get("prompt", "")), _choices(event), until=watch.closed
                 )
             if not watch.closed() and not ipc.write_answer(
                 self._session_dir, prompt_id, answer or "no"

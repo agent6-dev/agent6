@@ -132,12 +132,24 @@ def effective_controls(
         else "",
     )
     row("run_commands", sb.run_commands, "command permission; session approvals may change it")
+    fetch_offered = full and sb.network != "host"
     row(
         "hosts",
         sb.hosts,
-        "listed hosts bypass fetch approval; other hosts require approval"
-        if full and sb.network != "host"
+        "listed hosts bypass fetch approval"
+        if fetch_offered
         else "fetch withheld on host networking",
+    )
+    row(
+        "unlisted_hosts",
+        sb.unlisted_hosts,
+        "fetch withheld on host networking"
+        if not fetch_offered
+        else "fetch asks about other hosts"
+        if sb.unlisted_hosts == "ask"
+        else "fetch refuses other hosts"
+        if sb.hosts
+        else "fetch withheld: no host is listed",
     )
     row(
         "memory_limit_mib",
@@ -235,12 +247,13 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "command permission; session approvals may change it",
         "agent6",
     )
-    row(
-        "hosts",
-        sb.hosts,
-        "fetch withheld; a command inside has the container's network",
-        "container",
-    )
+    for name in ("hosts", "unlisted_hosts"):
+        row(
+            name,
+            getattr(sb, name),
+            "fetch withheld; a command inside has the container's network",
+            "container",
+        )
     row(
         "memory_limit_mib",
         sb.memory_limit_mib,
