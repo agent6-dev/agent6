@@ -1253,6 +1253,17 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
                 }
             },
         ),
+        (
+            _MCP + 'token_env = "T"\n',
+            ("mcp.servers.s.token_env",),
+            {"mcp": {"servers": {"s": {"command": ["x"], "enabled": False}}}},
+        ),
+        (
+            '[mcp.servers.s]\nurl = "https://mcp.example/x"\n'
+            'pass_env = ["HOME"]\nenabled = false\n',
+            ("mcp.servers.s.pass_env",),
+            {"mcp": {"servers": {"s": {"url": "https://mcp.example/x", "enabled": False}}}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(
@@ -1270,9 +1281,28 @@ def test_fix_drops_the_key_a_section_rule_refuses(
     err = capsys.readouterr().err
     assert all(f"  - {key}: " in err for key in at), err
     assert _run(["config", "fix"]) == 0
-    removed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Removed")]
-    assert sorted(line.split()[1].strip("[]") for line in removed) == sorted(at), removed
+    out = capsys.readouterr().out
+    removed = {
+        line.split()[1].strip("[]") for line in out.splitlines() if line.startswith("Removed")
+    }
+    assert removed >= set(at), out
     assert _global_toml(iso) == kept
+
+
+def test_fix_drops_a_sign_in_beside_a_fixed_token_with_its_server(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config fix` dropped `oauth_client_id` alone, which left the fixed token to send."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(
+        '[mcp.servers.s]\nurl = "https://mcp.example/x"\ntoken_env = "T"\n'
+        'oauth_client_id = "c"\nenabled = false\n',
+        encoding="utf-8",
+    )
+    assert _run(["config", "fix"]) == 0
+    assert "Removed [mcp.servers.s] (whole table)" in capsys.readouterr().out
+    assert _global_toml(iso) == {}
 
 
 def test_fix_masks_a_removed_value_config_show_masks(

@@ -630,34 +630,59 @@ class MCPServerEntry(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: `command` and `url` both set or both empty, a `url` that fails
-                `validate_base_url`, a `url`-only field on a spawned server and the reverse,
-                or `oauth_client_id` with `token_env`.
+            ValueError: `command` and `url` both set or both empty, or `oauth_client_id` with
+                `token_env`.
+            pydantic.ValidationError: A `url` that fails `validate_base_url`, or a `url`-only
+                field on a spawned server and the reverse, refused at the field.
         """
         if bool(self.command) == bool(self.url):
+            # At the entry: refused at both keys, `config fix` would drop both and leave neither.
             raise ValueError("set exactly one of `command` (spawn) or `url` (connect)")
-        if self.url:
-            validate_base_url(self.url, "url")
-        if self.token_env and not self.url:
-            raise ValueError("token_env is for `url` servers; a spawned one uses pass_env")
-        if self.sandbox is not None and self.url:
-            raise ValueError(
+        spawned = not self.url
+        rules: list[tuple[str, object, str]] = [
+            (
+                "token_env",
+                self.token_env and spawned,
+                "token_env is for `url` servers; a spawned one uses pass_env",
+            ),
+            (
+                "sandbox",
+                self.sandbox is not None and not spawned,
                 "a [sandbox] block confines a server agent6 spawns; a `url` one"
-                " is your own process, so confine it where you start it"
-            )
-        if self.pass_env and self.url:
+                " is your own process, so confine it where you start it",
+            ),
             # Nothing is spawned, so there is no environment to pass.
-            raise ValueError("pass_env is for spawned servers; a `url` one uses token_env")
-        if self.http_trust_env and not self.url:
-            raise ValueError(
-                "http_trust_env is for `url` servers; a spawned one has no http client"
-            )
-        if self.oauth_client_id and not self.url:
-            raise ValueError(
+            (
+                "pass_env",
+                self.pass_env and not spawned,
+                "pass_env is for spawned servers; a `url` one uses token_env",
+            ),
+            (
+                "http_trust_env",
+                self.http_trust_env and spawned,
+                "http_trust_env is for `url` servers; a spawned one has no http client",
+            ),
+            (
+                "oauth_client_id",
+                self.oauth_client_id and spawned,
                 "oauth_client_id is for `url` servers; a spawned one takes credentials from its"
-                " environment"
-            )
+                " environment",
+            ),
+        ]
+        if not spawned:
+            try:
+                validate_base_url(self.url, "url")
+            except ValueError as exc:
+                rules.insert(0, ("url", True, str(exc)))
+        refused: dict[str, str] = {}
+        for key, broken, reason in rules:
+            if broken:
+                refused.setdefault(key, reason)
+        validation.refuse_at_keys(
+            type(self).__name__, [((key,), getattr(self, key), r) for key, r in refused.items()]
+        )
         if self.oauth_client_id and self.token_env:
+            # At the entry: a dropped `oauth_client_id` would leave the fixed token to send.
             raise ValueError(
                 "oauth_client_id is for a sign-in; a server with token_env sends a fixed token"
                 " and never signs in"
