@@ -24,6 +24,7 @@ from urllib import parse
 
 import httpx2
 
+from agent6.sandbox import hosts
 from agent6.tools import http_body, results, schema, tool_errors
 
 if TYPE_CHECKING:
@@ -34,8 +35,6 @@ MAX_BYTES = 1 << 20
 TIMEOUT_S = 20.0
 # A binary blob is refused by what it is, not by extension.
 _TEXTUAL = ("text/", "application/json", "application/xml", "application/xhtml+xml")
-# An empty allow-list means no host, so opting out is written down and shows in `config show`.
-ANY_HOST = "*"
 
 
 class FetchRefusedError(Exception):
@@ -59,32 +58,6 @@ class Fetched:
     content_type: str
     body: str
     location: str = ""
-
-
-def host_allowed(host: str, allowed: tuple[str, ...]) -> bool:
-    """Return whether the host is on the operator's list.
-
-    Hosts, never URL prefixes: a prefix invites `evil.com/docs.python.org`. A leading dot allows
-    subdomains, so `.readthedocs.io` covers the project pages without `notreadthedocs.io`.
-
-    Args:
-        host: The parsed host.
-        allowed: The `sandbox.fetch_approved_hosts` entries; `ANY_HOST` allows every host.
-
-    Returns:
-        True when an entry matches.
-    """
-    if ANY_HOST in allowed:
-        return True
-    host = host.lower().rstrip(".")
-    for entry in allowed:
-        pattern = entry.lower().rstrip(".")
-        if pattern.startswith("."):
-            if host == pattern[1:] or host.endswith(pattern):
-                return True
-        elif host == pattern:
-            return True
-    return False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -255,9 +228,9 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
         raise tool_errors.ToolError(str(exc)) from exc
     # The list is the standing approval; a GET can carry data out, so an unnamed host is the
     # operator's call. Nothing has resolved yet: the DNS query itself carries the name out.
-    if not host_allowed(checked.host, ctx.config.sandbox.fetch_approved_hosts) and not ctx.approve(
-        f"Allow fetch: {checked.prompt()}"
-    ):
+    if not hosts.is_listed(
+        checked.host, ctx.config.sandbox.fetch_approved_hosts
+    ) and not ctx.approve(f"Allow fetch: {checked.prompt()}"):
         raise tool_errors.ToolDeniedError(
             f"fetch not approved for {checked.host}"
             " (add it to sandbox.fetch_approved_hosts to allow it)"

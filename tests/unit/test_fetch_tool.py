@@ -102,26 +102,6 @@ def test_a_name_resolving_off_the_public_internet_is_refused(
         fetch.fetch_url(fetch.check_url("https://localhost/x"))
 
 
-@pytest.mark.parametrize(
-    ("host", "allowed", "expected"),
-    [
-        ("docs.python.org", ("docs.python.org",), True),
-        ("DOCS.python.ORG", ("docs.python.org",), True),  # case-folded
-        ("evil.com", ("docs.python.org",), False),
-        ("x.readthedocs.io", (".readthedocs.io",), True),  # a leading dot allows subdomains
-        ("readthedocs.io", (".readthedocs.io",), True),
-        ("notreadthedocs.io", (".readthedocs.io",), False),  # ...and only subdomains
-        ("anything.example", ("*",), True),
-        ("anything.example", (), False),  # empty means NONE, never everything
-    ],
-)
-def test_the_allow_list_matches_hosts_not_prefixes(
-    host: str, allowed: tuple[str, ...], expected: bool
-) -> None:
-    """A URL-prefix match would let `evil.com/docs.python.org` through."""
-    assert fetch.host_allowed(host, allowed) is expected
-
-
 def test_a_host_the_operator_never_named_is_asked_about(tmp_path: pathlib.Path) -> None:
     """The list is the standing approval; a host off it is the operator's call.
 
