@@ -130,8 +130,8 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         default=[],
         metavar="PATH",
         help=(
-            "Include the text of the file at PATH in the question; a file that is not UTF-8"
-            " text is refused. Repeat for more files."
+            "Include the text of the file at PATH in the question; a file that cannot be read"
+            " or is not UTF-8 text is refused. Repeat for more files."
         ),
     )
     common.add_image_flag(ask_query, "question")

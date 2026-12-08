@@ -81,7 +81,7 @@ Persistence also lets a poisoned cache or tool configuration reach later runs in
 `agent6 ask "<question>"` answers in prose, without edit tools, in any directory.
 
 - `--file PATH`: include the text of the file at PATH in the question; repeat it for more files.
-  A file that is not UTF-8 text is refused with the reason; for an image, the reason names `--image`.
+  A file that cannot be read or is not UTF-8 text is refused with the reason; for an image, the reason names `--image`.
 - `--image PATH`: send the image at PATH with the question, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images, or give no question to ask about the image alone
 
 ## Foreground runs

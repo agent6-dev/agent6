@@ -266,11 +266,15 @@ def _file_text(path: pathlib.Path, name: str) -> str:
         The text.
 
     Raises:
-        OSError: The file cannot be read.
-        OperatorError: The file is an image, is not UTF-8, or holds a NUL byte.
+        OperatorError: The file cannot be read, is an image, is not UTF-8, or holds a NUL byte.
     """
     try:
-        text = path.read_bytes().decode("utf-8")
+        raw = path.read_bytes()
+    except OSError as exc:
+        reason = exc.strerror or str(exc)
+        raise errors.OperatorError(f"--file {name}: cannot read it: {reason}") from None
+    try:
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         text = None
     if text is not None and "\x00" not in text:
@@ -286,22 +290,17 @@ def _file_text(path: pathlib.Path, name: str) -> str:
 def seed_files(cwd: pathlib.Path, files: list[str]) -> str | None:
     """Return the `--file` seeds wrapped for an ask, each cut at 65,536 characters.
 
-    A file that cannot be read is skipped with a warning.
-
     Args:
         cwd: The directory the paths are relative to.
         files: The `--file` paths, in order.
 
     Returns:
-        The seeds; None after printing why a file that is not text is refused.
+        The seeds; None after printing why a file is refused.
     """
     parts: list[str] = []
     for f in files:
         try:
             content = _file_text(cwd / f, f)
-        except OSError as exc:
-            common.warn(f"--file {f}: {exc}")
-            continue
         except errors.OperatorError as exc:
             common.error(str(exc))
             return None

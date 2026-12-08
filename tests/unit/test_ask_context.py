@@ -106,13 +106,12 @@ def test_ask_from_latest_no_sessions_names_the_flag(
     assert "--from-latest" in capsys.readouterr().err
 
 
-def test_seed_files_wraps_and_skips_missing(tmp_path: pathlib.Path) -> None:
+def test_seed_files_wraps_each_file(tmp_path: pathlib.Path) -> None:
     (tmp_path / "a.py").write_text("print('a')\n", encoding="utf-8")
-    out = ask.seed_files(tmp_path, ["a.py", "missing.py"])
+    out = ask.seed_files(tmp_path, ["a.py"])
     assert out is not None
     assert '<file path="a.py">' in out
     assert "print('a')" in out
-    assert "missing" not in out  # missing file skipped, not crashed
 
 
 @pytest.mark.parametrize(
@@ -139,6 +138,19 @@ def test_ask_refuses_a_file_that_is_not_text(
     assert entry.cli_main(["ask", "--file", name, "what is in this file?"]) == 2
 
     assert reason in capsys.readouterr().err
+    assert provider.messages == []
+    assert not (paths.state_dir(repo) / "sessions" / "asks").exists()
+
+
+def test_ask_refuses_a_file_it_cannot_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing `--file` was skipped with a warning and the ask went on without it."""
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+
+    assert entry.cli_main(["ask", "--file", "missing.py", "what is in this file?"]) == 2
+
+    assert "--file missing.py: cannot read it: No such file or directory" in capsys.readouterr().err
     assert provider.messages == []
     assert not (paths.state_dir(repo) / "sessions" / "asks").exists()
 
