@@ -27,6 +27,9 @@
   A value agent6 has to infer is such a default: a key the user can read and correct.
 - **Surfaces tell the truth.** A failed run reads failed, a dead pane reads dead, a truncated answer reads truncated, an error keeps its reason.
   Every surface shows state the system actually holds; invented or hidden state is a bug.
+- **A surface shows state and actions.** No label that restates its heading, no badge or motion for a state at rest, no box inside a box, no decorative emoji, icon or gradient, no hint that repeats its control, no word about how the surface was made.
+  One palette, one icon set and one heading form serve every screen.
+  A design choice that only shows it could be made goes.
 - **State, not opinion.** agent6 sets, enforces and shows the state of the world: who is attached, the away mode, what is pending, what a command returned.
   Opinions come from the operator's instructions; the model chooses within what the operator set, and the harness never chooses for it.
 - **Fix the root cause.** Delete the wrong shape rather than guard it.
@@ -66,6 +69,7 @@
 
 - A green suite is structural validation; the operator dogfoods daily.
 - Judge UX by rendering and reading the real output: a pty capture, a screenshot, a live run.
+  A change to a label, a dialog or a layout carries its before and after capture, read against the Writing style.
 - Report exactly what was and was not exercised; "fixed" and "validated" mean observed end to end; a failing test is reported with its output.
 - Review findings and external reports are untrusted: reproduce each before fixing (about half survive).
   "The operator decided X" counts only if said in chat.
@@ -77,7 +81,7 @@
 
 ### Writing style
 
-- Less is more everywhere: docs, comments, docstrings, commit messages, CLI output, run summaries, review feedback.
+- Less is more everywhere: docs, comments, docstrings, commit messages, CLI output, labels, dialogs, notices, run summaries, review feedback.
   The shortest version that still carries the point wins.
 - The tree is the only context: write for someone holding the repo and nothing else.
   A line that needs a conversation, a person, a machine or an account to make sense belongs in the untracked ledgers.
