@@ -223,6 +223,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - Save writes `<page name>.answers.json` instead of editing the HTML, and the tree lists it; Cancel writes nothing
 - one field value becomes a string; repeated names become lists in submission order
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
+- the UI renews every 10 seconds; a failed renewal is tried again while those 30 seconds run, and the server's refusal closes the preview
 - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))
 - the confirmation lists the same addresses and warns what loading them sends; Cancel leaves them blocked, and closing the preview discards the allowance
 - an image line naming a repository `.mp4`, `.webm`, `.mp3`, `.wav` or `.ogg` file shows the browser's player, with no autoplay; media keeps the selected revision and the 20 MiB file limit

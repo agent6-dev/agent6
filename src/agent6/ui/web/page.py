@@ -16,6 +16,7 @@ from importlib import resources
 from agent6 import directive
 from agent6.sessions import ipc
 from agent6.ui import keymap
+from agent6.ui.web import files_preview
 
 _ASSETS = resources.files(__package__)
 # A single classic script shares these declarations; start routing after the last one.
@@ -92,6 +93,8 @@ def client_script(name: str) -> str:
             f"const dispositionLabels = {json.dumps(labels)};\n"
             f"const reasonLabel = {json.dumps(keymap.REVIEW_TEXT['reason'])};\n" + source
         )
+    if name == "client_files.js":
+        return f"const previewLeaseMs = {files_preview.LEASE_SECONDS * 1000};\n" + source
     return source
 
 

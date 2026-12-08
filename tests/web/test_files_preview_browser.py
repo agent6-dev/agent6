@@ -239,3 +239,97 @@ def test_closing_the_tab_revokes_its_preview(
         time.sleep(0.05)
     else:
         pytest.fail("closing the page did not revoke its preview before the lease expired")
+
+
+def test_one_failed_renewal_keeps_the_preview_while_its_lease_runs(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """One failed renewal closed the preview at once, with 20 of its 30 seconds left."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "index.html").write_text("<h1>Preview</h1>")
+    page, _errors = open_page(port)
+    answered: list[str] = []
+
+    def renew(route: sync_api.Route) -> None:
+        if answered:
+            route.continue_()
+            answered.append("passed")
+        else:
+            route.abort("internetdisconnected")
+            answered.append("failed")
+
+    page.route("**/api/files/preview/renew", renew)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/index.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    iframe = page.locator(".files-preview iframe")
+    body = iframe.content_frame.locator("body")
+    sync_api.expect(body.get_by_role("heading", name="Preview")).to_be_visible()
+    body.evaluate("b => { b.dataset.opened = 'once'; }")
+    _pause(page)
+    for count in (1, 2):
+        page.clock.run_for(10_000)
+        _wait_for(page, lambda count=count: len(answered) == count)
+    page.wait_for_timeout(300)
+    assert answered == ["failed", "passed"]
+    sync_api.expect(iframe).to_have_count(1)
+    sync_api.expect(body).to_have_attribute("data-opened", "once")
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_preview_closes_on_a_refusal_or_once_its_lease_runs_out(
+    served: tuple[pathlib.Path, int],
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    refused: bool,
+) -> None:
+    """The server's refusal closes the preview at once; unanswered renewals stop at 30 seconds."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "index.html").write_text("<h1>Preview</h1>")
+    page, _errors = open_page(port)
+    renewals: list[str] = []
+
+    def renew(route: sync_api.Route) -> None:
+        renewals.append(route.request.url)
+        if refused:
+            route.fulfill(
+                status=403, json={"error": "This preview is closed. Open it again in Files."}
+            )
+        else:
+            route.abort("internetdisconnected")
+
+    page.route("**/api/files/preview/renew", renew)
+    page.clock.install()
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/index.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    iframe = page.locator(".files-preview iframe")
+    sync_api.expect(iframe.content_frame.locator("h1")).to_be_visible()
+    _pause(page)
+    if not refused:
+        for count in (1, 2):
+            page.clock.run_for(10_000)
+            _wait_for(page, lambda count=count: len(renewals) == count)
+            page.wait_for_timeout(300)
+            sync_api.expect(iframe).to_have_count(1)
+    page.clock.run_for(10_000)
+    reason = "This preview is closed." if refused else "no answer from the agent6 web server"
+    sync_api.expect(page.locator(".files-preview .err")).to_contain_text(reason)
+    sync_api.expect(iframe).to_have_count(0)
+    assert len(renewals) == (1 if refused else 3)
+
+
+def _pause(page: Page) -> None:
+    """Stop the page's clock, so only `run_for` fires the renewal timer."""
+    # Python's clock takes seconds; a second ahead, so rounding never asks for the past.
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
+
+
+def _wait_for(page: Page, done: Callable[[], bool]) -> None:
+    """Wait on the page, whose event loop runs the route handlers, until `done` holds."""
+    deadline = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < deadline, "the renewal never reached the route"
+        page.wait_for_timeout(50)

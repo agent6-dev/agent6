@@ -89,19 +89,26 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     }
   };
   filesState.closePreview = close;
+  // A renewal the server did not answer, or answered with its own failure, is tried again at the
+  // next beat; a refusal, or a lease run out since the last renewal, closes the preview.
+  let renewed;
   const renew = async () => {
     if (closed) return;
     try {
       await postJSON('/api/files/preview/renew', {key});
-      if (!closed) timer = setTimeout(renew, 10000);
+      renewed = performance.now();
     } catch (e) {
       if (closed) return;
-      close(); host.replaceChildren(el('p', 'err gf-note', e.message + ' Choose Source, then Preview to reopen.'));
+      if (e.status < 500 || performance.now() - renewed >= previewLeaseMs) {
+        close(); host.replaceChildren(el('p', 'err gf-note', e.message + ' Choose Source, then Preview to reopen.'));
+        return;
+      }
     }
+    if (!closed) timer = setTimeout(renew, previewLeaseMs / 3);
   };
   try {
     opened = await postJSON('/api/files/preview', {rev, path, ignored, digest});
-    key = opened.key;
+    key = opened.key; renewed = performance.now();
     if (closed) { close(); return; }
     if (opened.kind === 'markdown') {
       note.remove(); frame.setAttribute('sandbox', 'allow-scripts');
@@ -138,7 +145,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
       };
     }
     frame.src = opened.url; host.appendChild(frame);
-    timer = setTimeout(renew, 10000);
+    timer = setTimeout(renew, previewLeaseMs / 3);
   } catch (e) {
     if (!closed) { close(); host.replaceChildren(el('p', 'err gf-note', e.message)); }
   }
