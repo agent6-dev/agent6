@@ -224,7 +224,7 @@ def test_findings_card_resolves_with_literal_reason_and_reopens(
     expect(card.locator(".finding-title")).to_contain_text("block · open")
     page.reload()
     expect(card.locator(".finding-history")).to_contain_text(
-        ["<b>operator conclusion</b>", "Still reproducible"]
+        ["Resolved · Fixed: <b>operator conclusion</b>", "Reopened: Still reproducible"]
     )
     assert card.locator("b").count() == 0
     assert not errors

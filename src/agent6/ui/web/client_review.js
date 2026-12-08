@@ -195,6 +195,13 @@ function reviewPanel(panel) {
   }
   return block;
 }
+const findingActionLabels = {
+  'review.fix.requested': 'Fix requested',
+  'review.fix.submitted': 'Fix submitted',
+  'review.fix.failed': 'Fix failed',
+  'review.finding.resolved': 'Resolved',
+  'review.finding.reopened': 'Reopened',
+};
 function paintSessionFinding(card, entry, cards) {
   const sig = JSON.stringify([entry.finding, entry.panel.target]);
   if (sig !== card.recordSig) {
@@ -203,7 +210,7 @@ function paintSessionFinding(card, entry, cards) {
     findingCard(entry, card);
     const record = card.firstChild;
     if (entry.finding.fix_state !== 'none') record.appendChild(el('span', 'muted', 'Fix: ' + entry.finding.fix_state.replaceAll('_', ' ')));
-    for (const action of entry.finding.actions) record.appendChild(el('span', 'finding-history', action.type.split('.').at(-1)
+    for (const action of entry.finding.actions) record.appendChild(el('span', 'finding-history', findingActionLabels[action.type]
       + (action.resolution ? ' · ' + dispositionLabels[action.resolution.disposition] : '') + ': '
       + (action.resolution ? action.resolution.reason : action.reason || action.error || action.action || '')));
     if (fresh && !cards._readOnly) findingActions(card, entry, cards);
