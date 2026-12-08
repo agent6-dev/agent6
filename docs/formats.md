@@ -1119,6 +1119,12 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`, `target.
 - `rules_complete` (`bool`): Whether every required rule was supplied.
 - `rules_reason` (`str, optional`): Why rule collection was incomplete; null when complete.
 - `reviewers` (`list`): The resolved reviewer configurations.
+- `reviewers[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
+- `reviewers[].model_route` (`str`): The resolved provider/model route.
+- `reviewers[].focus` (`str`): The reviewer's assigned review focus.
+- `reviewers[].temperature` (`float, optional`): The configured sampling temperature, or null for the provider default.
+- `reviewers[].effort` (`str, optional`): The resolved reasoning effort, or null for the provider default.
+- `reviewers[].max_turns` (`int, optional`): The reply limit in the reviewer's prompt.
 
 ### review.verdict
 

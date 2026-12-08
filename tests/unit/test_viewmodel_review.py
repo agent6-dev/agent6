@@ -3,13 +3,15 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+from collections.abc import Sequence
 from typing import Any
 
+import pydantic
 import pytest
 
 from agent6 import review_records
 from agent6.sessions import event_log, journal
-from agent6.viewmodel import review
+from agent6.viewmodel import log_line, review, telemetry, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state
 from agent6.viewmodel.session import view as state_view
@@ -512,6 +514,59 @@ def test_start_and_reviewer_keep_the_roster_and_full_verdict() -> None:
     del reviewer["findings"]
     guard = state.fold_session([start, reviewer, panel]).review.merge_guard
     assert guard.read_failure and "findings" in guard.read_failure
+
+
+class _LooseReviewStart(journal.ReviewStart):
+    """The `review.start` record with its seats untyped."""
+
+    reviewers: Sequence[Any] = pydantic.Field(description="The resolved reviewer configurations.")
+
+
+def test_a_start_whose_seats_carry_scope_reads_the_same_on_every_surface(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A seat with a `scope` key reads the same whether the journal record types seats or not.
+
+    The typed record refuses the row; no surface reads `review.start` through that record, so
+    each shows what it showed with the untyped one, the refusal reason included.
+    """
+    seat = {"reviewer_index": 0, "model_route": "p/m", "focus": "security", "scope": "diff"}
+    start = {
+        "ts": "2026-11-01T00:00:01+00:00",
+        "type": "review.start",
+        "panel_id": "p1",
+        "execution_id": "exec",
+        "turn": 1,
+        "trigger": "finish_session",
+        "target": _panel()["target"],
+        "rule_sources": [],
+        "rules_complete": True,
+        "rules_reason": None,
+        "reviewers": [seat],
+    }
+    rows = [{"ts": "2026-11-01T00:00:00+00:00", "type": "session.start", "user_task": "t"}, start]
+    log = tmp_path / "logs.jsonl"
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    def surfaces() -> list[object]:
+        fold = telemetry.TelemetryFold("run-AAAAAA", capture="metadata")
+        return [
+            state_view.session_state_as_dict(state.fold_session(rows)),
+            review.as_dict(session_log.scan_session_log(log).review),
+            [dataclasses.asdict(item) for item in transcript.fold_transcript(rows)],
+            [log_line.format_log_line(row) for row in rows],
+            [fold.feed(row) for row in rows],
+        ]
+
+    with pytest.raises(pydantic.ValidationError, match="scope"):
+        journal.ReviewStart.model_validate(event_log.payload(start))
+    typed = surfaces()
+    monkeypatch.setattr(journal, "ReviewStart", _LooseReviewStart)
+    assert surfaces() == typed
+    failure = state.fold_session(rows).review.read_failure
+    assert failure and "scope" in failure
+    (marker,) = [item.body for item in transcript.fold_transcript(rows) if item.kind == "marker"]
+    assert marker.startswith("Review rules unavailable:") and "scope" in marker
 
 
 def test_a_reused_panel_covers_the_trees_of_the_panel_it_names() -> None:

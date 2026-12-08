@@ -1606,7 +1606,9 @@ class ReviewStart(Event):
         default=None,
         description="Why rule collection was incomplete; null when complete.",
     )
-    reviewers: Sequence[Any] = pydantic.Field(description="The resolved reviewer configurations.")
+    reviewers: tuple[review_records.ReviewerAssignment, ...] = pydantic.Field(
+        description="The resolved reviewer configurations."
+    )
 
 
 class ReviewVerdict(Event):
