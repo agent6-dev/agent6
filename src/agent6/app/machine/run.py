@@ -560,7 +560,9 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 return 2
         scripts = bundle.scripts_path(path.parent, cwd)
         if has_tool_state and scripts.is_absolute():
-            refusal = host_preflight.scripts_grant_refusal(scripts, shared_writes)
+            refusal = host_preflight.scripts_grant_refusal(
+                scripts, configs, spec.states, cwd, shared_writes
+            )
             if refusal is not None:
                 reporter.refuse(refusal)
                 return 2

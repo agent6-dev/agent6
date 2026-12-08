@@ -10,7 +10,7 @@ A half-measure reads as a guarantee it cannot keep, so these checks warn or refu
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from agent6 import errors, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
@@ -464,6 +464,7 @@ def _grant_regions(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     worktree_git_dir: pathlib.Path | None = None,
+    extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
 ) -> tuple[tuple[pathlib.Path, str], ...]:
     """Return every region a jailed command is granted at this level, labeled by its source.
 
@@ -477,6 +478,7 @@ def _grant_regions(
         root: The workspace.
         isolation: The resolved isolation level, `partial` or `full`.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
         The (region, source) pairs; a source is the phrase a warning or refusal quotes.
@@ -527,7 +529,7 @@ def _grant_regions(
             for p in spol.extra_rw_paths
         ]
         regions.append((pathlib.Path(spol.cwd), f"[mcp.servers.{name}]'s working dir"))
-    return tuple(regions)
+    return (*regions, *extra_reads)
 
 
 def unmaskable_exposures(
@@ -535,6 +537,7 @@ def unmaskable_exposures(
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
+    extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
 ) -> tuple[tuple[pathlib.Path, pathlib.Path, str], ...]:
     """Return the (hidden path, granted region, region source) triples the isolation cannot mask.
 
@@ -547,13 +550,14 @@ def unmaskable_exposures(
         isolation: The resolved isolation level.
         root: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
         At most one triple per hidden path; empty under `none`.
     """
     if isolation == "none":
         return ()
-    regions = _grant_regions(cfg, root, isolation, worktree_git_dir)
+    regions = _grant_regions(cfg, root, isolation, worktree_git_dir, extra_reads)
     out: list[tuple[pathlib.Path, pathlib.Path, str]] = []
     for h in paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths):
         hr = h.resolve()
@@ -570,6 +574,7 @@ def check_hide_paths_support(
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
+    extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
 ) -> str | None:
     """Return the refusal when a `[sandbox].hide_paths` entry cannot be masked here, else None.
 
@@ -582,6 +587,7 @@ def check_hide_paths_support(
         isolation: The resolved isolation level.
         root: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
         The refusal naming the first exposed entry and the region exposing it, else None.
@@ -589,7 +595,8 @@ def check_hide_paths_support(
     if isolation == "none":
         return None  # no jail masks anything; the file tools refuse alone
     listed = {pathlib.Path(p) for p in cfg.sandbox.hide_paths}
-    for hidden, region, source in unmaskable_exposures(cfg, isolation, root, worktree_git_dir):
+    exposures = unmaskable_exposures(cfg, isolation, root, worktree_git_dir, extra_reads)
+    for hidden, region, source in exposures:
         if hidden not in listed:
             continue
         if region.resolve().is_relative_to(hidden.resolve()):

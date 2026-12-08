@@ -12,8 +12,9 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Mapping
 
-from agent6.app import notify_hook
+from agent6.app import confine, notify_hook
 from agent6.app import reporter as app_reporter
+from agent6.app.machine import state_configs
 from agent6.config import model as config_model
 from agent6.machine import schema
 from agent6.tools import policy as tools_policy
@@ -48,15 +49,22 @@ def machine_pass_env_refusal(
 
 
 def scripts_grant_refusal(
-    scripts: pathlib.Path, shared_writes: tuple[pathlib.Path, ...]
+    scripts: pathlib.Path,
+    configs: state_configs.MachineConfigs,
+    states: Mapping[str, schema.StateSpec],
+    cwd: pathlib.Path,
+    shared_writes: tuple[pathlib.Path, ...],
 ) -> str | None:
     """Return why the tool states cannot read a bundle's `scripts/` outside the repository.
 
     The grant is read-only, so it holds only while no state can write the folder through
-    another grant.
+    another grant; and it obeys `sandbox.hide_paths`, as every grant does.
 
     Args:
         scripts: The resolved `scripts/` of a bundle outside the repository.
+        configs: The run's resolved configs.
+        states: The machine's states, by name.
+        cwd: The repository.
         shared_writes: The resolved regions any state of the machine may write.
 
     Returns:
@@ -75,6 +83,17 @@ def scripts_grant_refusal(
                 " this machine can write, so a tool state could run a script that another"
                 f" state rewrote. {remedy}"
             )
+    for name, state in states.items():
+        if isinstance(state, schema.ToolState):
+            resolved = configs.states[name]
+            refusal = confine.check_hide_paths_support(
+                resolved.config,
+                resolved.isolation,
+                cwd,
+                extra_reads=((scripts, "the machine's scripts folder"),),
+            )
+            if refusal is not None:
+                return refusal
     return None
 
 

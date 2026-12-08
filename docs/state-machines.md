@@ -376,6 +376,7 @@ network = "host"                    # except this reviewed tool
 - a `tool` references one by a relative path starting `scripts/` (`command = ["bash", "scripts/fetch.sh"]`), which names the bundle's own `scripts/`; every other relative path resolves against the jail's cwd, the directory you run `agent6` from
     - for a bundle outside that directory, agent6 names the script by its full path, and the `tool` state's jail reads the bundle's `scripts/` alone, read-only
     - the run refuses to start when that `scripts/` overlaps a place a state of the machine can write: a `sandbox.extra_write_paths` entry, or host `/tmp` below `full` `sandbox.isolation`
+    - the run refuses to start when that `scripts/` lies inside a `sandbox.hide_paths` entry, as for every grant
 - a bare binary in `command[0]` resolves against the jail PATH (the set `machine check` probes and `run_command` uses), never the host `PATH`; absolute paths for anything elsewhere
 - `machine check` validates the bundle: `scripts/` resolves to a folder inside it, and every entry and static command reference resolves inside `scripts/` (escaping symlinks rejected)
 - the bundle is read-only in every jail, so a tool or agent cannot rewrite its own machine logic mid-run

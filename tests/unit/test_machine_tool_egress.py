@@ -575,7 +575,7 @@ def test_a_bundle_in_the_host_tmp_is_refused_below_full(
     configs = state_configs.MachineConfigs(resolved, resolved, {"speak": resolved})
     shared = state_configs.shared_write_regions(configs, tmp_path)
     scripts = tools_policy.HOST_TMP / "a-bundle" / "scripts"
-    refusal = host_preflight.scripts_grant_refusal(scripts, shared)
+    refusal = host_preflight.scripts_grant_refusal(scripts, configs, {}, tmp_path, shared)
     if refused:
         assert refusal is not None
         assert (
@@ -584,6 +584,31 @@ def test_a_bundle_in_the_host_tmp_is_refused_below_full(
         )
     else:
         assert refusal is None
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_bundle_under_a_hidden_path_is_refused(
+    scratch: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """The scripts grant reopened a folder `sandbox.hide_paths` lists, and a tool read it."""
+    from agent6.ui.cli import entry
+
+    machine = _bundle_beside_a_repository(scratch)
+    bundle = machine.parent
+    config = _write(
+        scratch,
+        f'[sandbox]\nisolation = "{isolation}"\nhide_paths = ["{bundle}"]\n',
+        "operator.toml",
+    )
+    monkeypatch.chdir(scratch / "repo")
+    assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
+    assert (
+        f"sandbox.hide_paths lists {str(bundle)!r}, and {str(bundle / 'scripts')!r}"
+        " (the machine's scripts folder) lies inside it"
+    ) in capsys.readouterr().err
 
 
 def test_a_live_instance_of_an_outside_bundle_refuses_an_edited_script(
