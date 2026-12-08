@@ -554,6 +554,8 @@ depends_on = [
   "agent6.vcs.git.grep",
   "agent6.vcs.git.history",
   "agent6.vcs.git.ops",
+  # Each Git page request installs the policy its own config gives.
+  "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
   # One branch-tips snapshot per hub poll (the listing's unmerged mark).
   "agent6.viewmodel",

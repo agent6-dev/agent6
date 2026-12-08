@@ -12,6 +12,7 @@ route requires the secret itself as a bearer header.
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import ipaddress
 import json
@@ -27,6 +28,7 @@ from urllib import parse
 import pydantic
 
 from agent6 import __version__, errors, json_input, kinds, pack
+from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
@@ -43,6 +45,7 @@ from agent6.ui.web import (
     review_routes,
     sse,
 )
+from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import wire
 
 # The typed bodies are a few strings; an uncapped Content-Length would buffer arbitrary bytes.
@@ -798,7 +801,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_file_text(write=True)
             return
         if path.startswith("/api/git/"):
-            self._route_git_post(path.removeprefix("/api/git/"))
+            with self._git_policy():
+                self._route_git_post(path.removeprefix("/api/git/"))
             return
         if path in ("/api/new", "/api/parallel-preview"):
             self._route_composer_post(path)
@@ -917,6 +921,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self.cwd, delete_squashed=body.delete_squashed, config_paths=self.config_paths
             )
         self._ok_or_err(ok, {"message": msg}, msg)
+
+    def _git_policy(self) -> contextlib.AbstractContextManager[None]:
+        """Return the git policy this request's config gives, built as a run's setup builds it.
+
+        Raises:
+            ConfigError: The config does not load.
+        """
+        cfg = layer.load_effective(self.cwd, self.config_paths).config
+        return git_policy.use(session_setup.git_ops_policy(cfg))
 
     def _route_git_post(self, sub: str) -> None:
         """Dispatch a Git page write; a live session answers 409, git's own refusal 422.
@@ -1320,7 +1333,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_file_text(write=False)
             return
         if path.startswith("/api/git/"):
-            self._route_git(path.removeprefix("/api/git/"))
+            with self._git_policy():
+                self._route_git(path.removeprefix("/api/git/"))
             return
         parts = path.strip("/").split("/")
         if len(parts) in (3, 4) and parts[0] == "api" and parts[1] == "session":

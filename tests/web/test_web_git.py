@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import errors
+from agent6 import errors, paths
 from agent6.ui.web import git_model, page
 from agent6.ui.web import server as web_server
 from agent6.vcs.git import diff as git_diff
@@ -1281,6 +1281,37 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     assert (status, body) == (200, {"ok": True, "message": "staged 1 file"})
     status, body = _post(port, "/api/git/bogus", {})
     assert status == 404
+
+
+def test_the_git_page_runs_git_under_the_policy_its_config_gives(tmp_path: pathlib.Path) -> None:
+    """`git.run_repo_drivers = true` left the page refusing: it ran under the process default."""
+    root = tmp_path / "r"
+    root.mkdir()
+    _run_git(root, "init", "-q")
+    (root / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    (root / "f.txt").write_text("a\n", encoding="utf-8")
+    _run_git(root, "add", "-A")
+    _run_git(root, "commit", "-qm", "base")
+    with (root / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write('[filter "x"]\n\tclean = cat\n\tsmudge = cat\n\trequired = true\n')
+    (root / "f.txt").write_text("b\n", encoding="utf-8")  # same size: git reads it through x
+    served = _serve(root)
+    port = next(served)
+    try:
+        status, answer = _get(port, "/api/git/worktree")
+        assert status == 422 and "filter 'x' is marked required" in answer["error"]
+        config = paths.repo_config_path(root)
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("[git]\nrun_repo_drivers = true\n", encoding="utf-8")
+        assert _get(port, "/api/git/worktree")[0] == 200
+        assert _post(port, "/api/git/discard", {"path": "f.txt"}) == (
+            200,
+            {"ok": True, "message": "restored f.txt"},
+        )
+        config.write_text('[git]\nbackend = "gitoxide"\n', encoding="utf-8")
+        assert "agent6-gitoxide helper" in _get(port, "/api/git/worktree")[1]["error"]
+    finally:
+        served.close()
 
 
 def test_a_write_whose_first_read_git_refuses_answers_422(
