@@ -41,13 +41,14 @@ def reviewer(
     provider: Any,
     *,
     temperature: float | None = 0.0,
+    effort: kinds.EffortLevel | None = None,
     media_input: media.InputCapabilities | None = None,
 ) -> review_gate.Reviewer:
     entry, sep, name = model.partition("/")
     result = review_gate.Reviewer(
         focus,
         kinds.ModelSettings(
-            kinds.ModelRoute(entry if sep else "", name if sep else entry), None, temperature
+            kinds.ModelRoute(entry if sep else "", name if sep else entry), effort, temperature
         ),
     )
     _providers[id(result)] = (provider, media_input)

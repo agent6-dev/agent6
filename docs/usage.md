@@ -421,6 +421,7 @@ The worker receives each finding once unless the feedback notice cut it.
 If a suggestion alone would hide the first finding, the notice marks the cut and the recorded finding keeps the full suggestion.
 A later pass, a skipped panel, or the rejection cap does not erase recorded findings.
 A panel asked to review trees a complete panel already reviewed with the same paths and reviewers is not sat again: the journal records `review.reused` naming that panel, whose findings stand, and the worker hears that nothing new was raised.
+Reuse requires recorded matches for each reviewer's route, focus, temperature, effort and `review.max_turns`.
 `agent6 attach --json` includes structured review evidence, open counts, action history and completion state.
 
 ### Code-review rules

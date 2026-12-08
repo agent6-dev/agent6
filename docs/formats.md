@@ -1016,7 +1016,9 @@ A review panel completed and recorded its evidence and blocking decision.
 - `roster[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
 - `roster[].model_route` (`str`): The resolved provider/model route.
 - `roster[].focus` (`str`): The reviewer's assigned review focus.
-- `roster[].temperature` (`float | None`): The configured sampling temperature, or null for the provider default.
+- `roster[].temperature` (`float, optional`): The configured sampling temperature, or null for the provider default.
+- `roster[].effort` (`str, optional`): The resolved reasoning effort, or null for the provider default.
+- `roster[].max_turns` (`int, optional`): The reply limit in the reviewer's prompt.
 - `findings` (`list`): The panel's grounded finding observations.
 - `findings[].finding_id` (`str`): The finding identifier shared across observations.
 - `findings[].panel_id` (`str`): The panel that recorded this observation.
@@ -3823,6 +3825,8 @@ Source: `review_records.ReviewerAssignment`.
 - `model_route` (`str`): The resolved provider/model route.
 - `focus` (`str`): The reviewer's assigned review focus.
 - `temperature` (`float | None`): The configured sampling temperature, or null for the provider default.
+- `effort` (`str | None`): The resolved reasoning effort, or null for the provider default.
+- `max_turns` (`int | None`): The reply limit in the reviewer's prompt.
 
 ### ReviewVerdict
 

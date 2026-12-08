@@ -256,8 +256,7 @@ class FindingObservation:
     line_origin: LineOrigin = dataclasses.field(default_factory=LineOrigin)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ReviewerAssignment:
+class ReviewerAssignment(pydantic.BaseModel, frozen=True, extra="forbid"):
     """Identify the resolved route and settings of one reviewer.
 
     Attributes:
@@ -265,12 +264,16 @@ class ReviewerAssignment:
         model_route: The resolved provider/model route.
         focus: The reviewer's assigned review focus.
         temperature: The configured sampling temperature, or null for the provider default.
+        effort: The resolved reasoning effort, or null for the provider default.
+        max_turns: The reply limit in the reviewer's prompt.
     """
 
     reviewer_index: int
     model_route: str
     focus: str
     temperature: float | None = None
+    effort: str | None = None
+    max_turns: int | None = None
 
 
 class RepeatGroup(pydantic.BaseModel, frozen=True, extra="forbid"):

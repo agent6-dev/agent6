@@ -970,6 +970,45 @@ def test_a_review_session_panel_sits_on_its_target_once(
     assert type(events[-1]).__name__ == "ReviewReused"
 
 
+@pytest.mark.parametrize("setting", ["effort", "max_turns"])
+def test_changing_a_review_request_sits_a_new_panel(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    """Panel reuse must not hide a changed reasoning effort or reply cap."""
+    gate = _target_reviewer(tmp_path, monkeypatch, [])
+    target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
+    state = _state()
+    gate.review_target(state, target, _TARGET_DIFF)
+    provider = mock.MagicMock()
+    provider.call.return_value = _resp(_REVIEWER_REPLY)
+    settings = (
+        dataclasses.replace(
+            gate.settings,
+            reviewers=[review_env.reviewer("correctness", "p/m", provider, effort="high")],
+        )
+        if setting == "effort"
+        else dataclasses.replace(gate.settings, max_turns=1)
+    )
+    dataclasses.replace(gate, settings=settings).review_target(state, target, _TARGET_DIFF)
+    assert len(state.review_panels) == 2
+
+
+@pytest.mark.parametrize("missing", ["effort", "max_turns"])
+def test_an_incomplete_saved_assignment_is_not_reused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    """A missing effort is distinct from an explicitly recorded provider default."""
+    gate = _target_reviewer(tmp_path, monkeypatch, [])
+    target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
+    state = _state()
+    gate.review_target(state, target, _TARGET_DIFF)
+    (panel,) = state.review_panels
+    saved = panel.model_dump(mode="json")
+    saved["roster"][0].pop(missing, None)
+    legacy = review_records.ReviewPanel.model_validate(saved)
+    assert review_gate.reusable_panel((legacy,), target, panel.roster) is None
+
+
 def test_a_grouping_panel_reuses_the_review_of_unchanged_trees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

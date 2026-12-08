@@ -248,7 +248,12 @@ def reusable_panel(
             and panel.target.paths == target.paths
             and panel.target.hidden_paths == target.hidden_paths
         )
-        if panel.completion == "complete" and same_target and panel.roster == roster != ():
+        if (
+            panel.completion == "complete"
+            and same_target
+            and panel.roster == roster != ()
+            and all({"effort", "max_turns"} <= r.model_fields_set for r in panel.roster)
+        ):
             return panel
     return None
 
@@ -620,7 +625,14 @@ class ReviewGate:
         """
         panel_id = str(identity["panel_id"])
         roster = tuple(
-            review_records.ReviewerAssignment(i, s.model, s.focus, s.temperature)
+            review_records.ReviewerAssignment(
+                reviewer_index=i,
+                model_route=s.model,
+                focus=s.focus,
+                temperature=s.temperature,
+                effort=s.settings.effort,
+                max_turns=self.settings.max_turns,
+            )
             for i, s in enumerate(self.settings.reviewers)
         )
         prior = reusable_panel(state.review_panels, target, roster)
@@ -657,7 +669,7 @@ class ReviewGate:
                 rule_sources=[dataclasses.asdict(s) for s in ctx.rules.sources],
                 rules_complete=ctx.rules.complete,
                 rules_reason=ctx.rules.reason,
-                reviewers=[dataclasses.asdict(reviewer) for reviewer in roster],
+                reviewers=[reviewer.model_dump() for reviewer in roster],
             )
         )
         if not ctx.rules.complete:

@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import paths, review_records
+from agent6 import paths
 from agent6.harness import loop_state, run_chain
 from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log, layout
@@ -119,7 +119,11 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     first = gate.critique(state, trigger="periodic", turn=1)
     assert first is not None and provider.call.call_count == 1
     (panel,) = [row for row in rows if row["type"] == "review.panel"]
-    assert panel["roster"] == (dict(reviewer_index=0, model_route="m", focus="s", temperature=0.0),)
+    assert panel["roster"] == (
+        dict(
+            reviewer_index=0, model_route="m", focus="s", temperature=0.0, effort=None, max_turns=20
+        ),
+    )
     again = gate.critique(state, trigger="periodic", turn=2)
     assert again is not None and provider.call.call_count == 1
     (reused,) = [row for row in rows if row["type"] == "review.reused"]
@@ -143,10 +147,9 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     assert provider.call.call_count == 2
     # A record written before rosters were kept is never reused.
     legacy = state.review_panels[0].model_copy(update={"roster": ()})
-    target = chain.review_target()
-    assert target is not None
-    roster = (review_records.ReviewerAssignment(0, "m", "s", 0.0),)
-    assert review_gate.reusable_panel((legacy,), target, roster) is None
+    assert (
+        review_gate.reusable_panel((legacy,), legacy.target, state.review_panels[0].roster) is None
+    )
 
 
 def test_unborn_panel_records_empty_base_and_no_base_rules(tmp_path: pathlib.Path) -> None:
