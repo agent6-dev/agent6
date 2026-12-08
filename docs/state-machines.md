@@ -864,6 +864,7 @@ Any repository runs it by name: `agent6 machine run <name>`.
     - a name installed already refuses without `--force`, and one refusal installs nothing
 - `agent6 machine update [name]` installs again from the recorded origin
     - a copy edited since install is skipped; `install --force` replaces it
+    - it refuses, as install does, an origin where two files declare the name, or where none does and a file does not load
     - an instance started before the update refuses to continue at its next start, since its bundle changed, and names how to archive it
 - `agent6 machine remove <name>` deletes the folder
 - while an instance of the machine has a live worker, in any repository, `update`, `remove` and `install --force` refuse and name it: the worker runs the installed `scripts/`

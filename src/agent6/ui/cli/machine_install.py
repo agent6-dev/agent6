@@ -385,12 +385,35 @@ def _origin_files(origin: installs.Origin) -> Generator[tuple[list[pathlib.Path]
 
 
 def _declaring(files: list[pathlib.Path], name: str) -> pathlib.Path | None:
-    """Return the first file that loads and declares the name, or None."""
+    """Return the one file that declares the name, or None when none does and every file loads.
+
+    Args:
+        files: The origin's machine files.
+        name: The installed machine's name.
+
+    Returns:
+        The file, or None.
+
+    Raises:
+        OperatorError: Several files declare the name, as install refuses; or none does and a
+            file does not load, which may be the machine's own.
+    """
+    found: list[pathlib.Path] = []
+    broken: list[str] = []
     for f in files:
-        with contextlib.suppress(schema.MachineError):
+        try:
             if semantics.load_machine(f).machine == name:
-                return f
-    return None
+                found.append(f)
+        except schema.MachineError as exc:
+            broken.extend(f"{f}: {problem}" for problem in exc.problems)
+    if len(found) > 1:
+        raise errors.OperatorError(
+            f"{len(found)} machine files declare {name!r} ({', '.join(str(f) for f in found)})"
+        )
+    if not found and broken:
+        lines = "".join(f"\n  - {line}" for line in broken)
+        raise errors.OperatorError(f"no file in the origin declares {name!r}; not valid:{lines}")
+    return found[0] if found else None
 
 
 def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> tuple[str, str]:
@@ -406,8 +429,8 @@ def _update_one(folder: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
         `updated`, `unchanged` or `skipped`, and the note a skip carries.
 
     Raises:
-        OperatorError: The clone or the origin's bundle refused, or a live instance runs the
-            installed copy.
+        OperatorError: The clone or the origin's bundle refused, the origin holds two files of
+            the name or one that does not load, or a live instance runs the installed copy.
     """
     origin = installs.read_origin(folder)
     if origin is None or not origin.url:

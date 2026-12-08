@@ -476,3 +476,28 @@ def test_a_live_instance_holds_its_installed_machine(
         entry.main(argv)
     assert str(instance) in str(caught.value)
     assert (_home("waiter") / "scripts" / "v.sh").read_text(encoding="utf-8") == "echo v1\n"
+
+
+def test_update_refuses_an_origin_with_two_files_of_the_name(tmp_path: pathlib.Path) -> None:
+    """Update installed the first file in path order, where install refuses the ambiguity."""
+    src = tmp_path / "src"
+    _bundle(src, "say")
+    assert machine_install.cmd_install(str(src), force=False, config_paths=()) == 0
+    (src / "again.asm.toml").write_text(
+        SAY.format(name="say").replace("max_usd = 2.0", "max_usd = 9.0"), encoding="utf-8"
+    )
+    with pytest.raises(errors.OperatorError, match="2 machine files declare 'say'"):
+        machine_install.cmd_update("say", config_paths=())
+    assert "max_usd = 2.0" in (_home("say") / installed.FILE).read_text(encoding="utf-8")
+
+
+def test_update_says_a_definition_that_no_longer_loads_is_not_valid(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A sole definition that stopped parsing read "skipped (gone from origin)"."""
+    machine = _bundle(tmp_path / "src")
+    assert machine_install.cmd_install(str(machine), force=False, config_paths=()) == 0
+    machine.write_text('machine = "say"\nthis is not toml {{{\n', encoding="utf-8")
+    with pytest.raises(errors.OperatorError, match="not valid") as caught:
+        machine_install.cmd_update("say", config_paths=())
+    assert f"{machine}: not valid TOML" in str(caught.value)
