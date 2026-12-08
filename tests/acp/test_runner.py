@@ -1352,7 +1352,8 @@ def test_a_request_nobody_answered_hands_the_session_back_to_the_run() -> None:
     def _silent(*_a: object, **_kw: object) -> dict[str, Any]:
         raise TimeoutError
 
-    def _update(_acp_id: str, update: object) -> None:
+    def _update(acp_session_id: str, update: object) -> None:
+        assert acp_session_id == "s"
         states.append(getattr(update, "state", ""))
 
     bridge.server.request = _silent  # pyrefly: ignore[method-assign]
