@@ -622,7 +622,6 @@ Limits:
 - The server renders folded state and drives typed contracts.
   New-work spawns fixed argv with the task behind `--`, and machine-run is allow-listed to authored files.
   Answers write only the addressed run's answer files (session id, answer id, and machine target state dir each validated to one path component).
-  A merge or a Git page request runs in the server process, its git under the `git.run_repo_hooks` and `git.run_repo_drivers` of the config that request loaded and no later request's.
   Prune and config-set are fixed agent6 subcommands.
 - No request carries an ambient credential, so no POST needs a cross-site guard: a cross-origin page cannot add the header without a preflight the server never answers.
   DNS rebinding is not covered (that needs a Host allow-list incompatible with the tailnet name): a rebound page holds no token (storage belongs to one origin), so it reaches the public routes and can try secrets at the login; keeping it out is left to the network layer.
@@ -869,6 +868,11 @@ Every other clone keeps the hard links.
     - Blame refusals name the setting and failed constraint, not the configured value.
     - Line origins remain unknown when the citation or any changed path is hidden, so rename detection cannot read hidden candidates.
     - Line-origin and rule-loading records omit Git subprocess output from failure reasons.
+- agent6's own git runs under the `git.run_repo_hooks`, `git.run_repo_drivers` and `git.backend` of the config its command, page or request loaded.
+    - a command loads it at its first git operation; a run, a resume, an ACP prompt, `agent6 web` and `agent6 mcp serve` load it at their start
+    - the TUI loads it again each time its config page opens or saves
+    - a web request that runs git loads it for itself, and answers 422 with the error of a config that does not load; an event stream keeps the config it opened with for the stream's life
+    - the web routes that poll (the hub, the file editor, a file preview) and the config page run their git under the config the server started with
 - `.git/hooks/*` run only under `git.run_repo_hooks = true` (default false); `core.hooksPath` points away, so a hook cannot fire on agent6's auto-commit.
 - Content drivers (`filter.<n>.clean` / `smudge` / `process`, `merge.<n>.driver`) are off by default (`git.run_repo_drivers`), neutralized per name
     - the clean filter runs on the auto-commit's `git add`, the merge driver on the chain merge's `merge-tree`: a cloned poisoned repo fires one without any model action
