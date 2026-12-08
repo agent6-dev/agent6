@@ -15,7 +15,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import jail_session
 from agent6.sessions import layout
 from agent6.sessions import shells as session_shells
-from agent6.tools import background, dispatch
+from agent6.tools import background, command_tools, dispatch
 
 
 @pytest.mark.parametrize("isolation", ["none", "partial", "full"])
@@ -144,19 +144,21 @@ def test_dispatcher_adoption_does_not_grant_host_records(
         cfg = config_model.Config.model_validate(
             {"sandbox": {"run_commands": "allow"}, "harness": {"command_checkin_s": 0.5}}
         )
+        access = session_runtime.prepare_local_execution(cfg, work, isolation)
         tools = dispatch.ToolDispatcher(
             root=work,
             config=cfg,
             isolation=isolation,
             session_dir=session_dir,
-            command_access=session_runtime.prepare_local_execution(cfg, work, isolation),
+            command_access=access,
         )
         try:
-            started = tools.dispatch(
-                "run_command", {"argv": ["/bin/sh", "-c", "echo adopted; sleep 30"]}
-            ).to_wire()
+            command = "while [ ! -f release ]; do sleep 0.01; done; echo adopted"
+            started = tools.dispatch("run_command", {"argv": ["/bin/sh", "-c", command]}).to_wire()
             assert started["background_id"] == "bg1" and started["still_running"]
-            tools.dispatch("stop_background", {"id": "bg1"})
+            (work / "release").touch()
+            view, _ = tools.tool_context().get_background().read("bg1", tail_lines=1, wait_s=5)
+            assert view.returncode == 0
             root = session_dir / session_shells.SHELLS_DIR
             records = [root / "logs/bg1/out.log", root / "bg1/meta.json", root / "bg1/result.json"]
             saved = [p.read_bytes() for p in records]
@@ -173,12 +175,13 @@ def test_dispatcher_adoption_does_not_grant_host_records(
                 "  answers.append(allowed)\n"
                 "print(json.dumps(answers))\n"
             )
-            result = tools.dispatch(
-                "run_command",
-                {"argv": ["/usr/bin/python3", "-c", probe, str(control), *map(str, records)]},
-            ).to_wire()
-            assert result["returncode"] == 0
-            assert json.loads(str(result["stdout"])) == [
+            result = command_tools.run_argv_in_jail(
+                ("/usr/bin/python3", "-c", probe, str(control), *map(str, records)),
+                access=access,
+                label="run_command",
+            )
+            assert result.returncode == 0
+            assert json.loads(result.stdout) == [
                 True,
                 True,
                 False,
