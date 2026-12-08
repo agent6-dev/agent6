@@ -23,7 +23,7 @@ TernaryMode = Literal["deny", "ask", "allow"]
 ColdStart = Literal["resend", "drop", "summarize", "truncate"]
 # `none` runs commands as plain subprocesses: a host with no confinement, or an operator opt-out.
 IsolationLevel = Literal["full", "partial", "none"]
-NetworkMode = Literal["host", "session", "none"]
+NetworkMode = Literal["host", "session", "listed", "none"]
 RoleName = Literal["default", "helper", "planner", "reviewer", "worker"]
 MODEL_ROLES: tuple[RoleName, ...] = ("default", "helper", "planner", "reviewer", "worker")
 # The provider's reasoning setting; its meaning depends on the backend.

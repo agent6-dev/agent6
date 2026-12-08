@@ -396,7 +396,7 @@ def prepare_local_execution(
             extra_protect_paths=extra_protect_paths,
             extra_ro_paths=reach.grants,
         )
-        if policy.network == "session" and session_net is None:
+        if policy.network in ("session", "listed") and session_net is None:
             session_net = jail.SessionNetwork.open()
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)

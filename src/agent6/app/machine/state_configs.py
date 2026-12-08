@@ -147,6 +147,7 @@ def _spelled_under(path: str, trees: Iterable[str]) -> bool:
 
 
 _ISOLATION_RANK = {"none": 0, "partial": 1, "full": 2}
+_NETWORK_RANK = {"none": 0, "session": 1, "listed": 2, "host": 3}
 _RUN_COMMANDS_RANK = {"deny": 0, "ask": 1, "allow": 2}
 _UNLISTED_HOSTS_RANK = {"deny": 0, "ask": 1}
 _PROTECT_GIT_RANK = {"off": 0, "auto": 1, "on": 2}
@@ -156,7 +157,7 @@ _HOME_RANK = {"cache": 0, "auto": 1, "tmp": 2}
 # with no rule here or in `_COVERS` must equal the operator's value.
 _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
     "isolation": lambda op, st: _ISOLATION_RANK[st.isolation] >= _ISOLATION_RANK[op.isolation],
-    "network": lambda op, st: st.network != "host" or op.network == "host",
+    "network": lambda op, st: _NETWORK_RANK[st.network] <= _NETWORK_RANK[op.network],
     "run_commands": lambda op, st: (
         _RUN_COMMANDS_RANK[st.sandbox.run_commands] <= _RUN_COMMANDS_RANK[op.sandbox.run_commands]
     ),

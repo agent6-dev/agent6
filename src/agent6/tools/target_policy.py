@@ -52,14 +52,15 @@ def resolve_network(
             per-server choice.
 
     Returns:
-        "host" outside `full`, else the override when given, else "host" under
-        `network = "host"`, else "session".
+        "host" outside `full`, else the override when given, else `sandbox.network` when it is
+        "host" or "listed", else "session".
     """
     if isolation != "full":
         return "host"
     if override is not None:
         return override
-    return "host" if config.sandbox.network == "host" else "session"
+    network = config.sandbox.network
+    return network if network in ("host", "listed") else "session"
 
 
 def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
@@ -134,7 +135,9 @@ def effective_controls(
         resolve_network(config, isolation),
         "run-private network" if full and sb.network != "host" else "host network",
         "agent6" if full else "unsupported",
-        "session networking requires full isolation" if not full and sb.network != "host" else "",
+        f"{'listed' if sb.network == 'listed' else 'session'} networking requires full isolation"
+        if not full and sb.network != "host"
+        else "",
     )
     row("home", jail_home_kind(config, isolation), "command HOME selection")
     row(
@@ -249,7 +252,9 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "container",
         "the container's network",
         "container",
-        "" if sb.network != "session" else "session networking requires full isolation",
+        f"{sb.network} networking requires full isolation"
+        if sb.network in ("session", "listed")
+        else "",
         probe="not probed",
     )
     row("home", "host", "the container user's HOME, inherited", "container")

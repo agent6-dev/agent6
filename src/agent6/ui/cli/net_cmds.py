@@ -59,7 +59,7 @@ def join_session_network(session_dir: pathlib.Path) -> None:
     if pid is None:
         raise SessionNetworkUnavailableError(
             "this session has no network of its own to join. A run only makes one"
-            " under sandbox.isolation = 'full' with sandbox.network = auto|session;"
+            " under sandbox.isolation = 'full' with sandbox.network = auto|session|listed;"
             " with network = host its commands are already on this machine's."
         )
     setns = getattr(os, "setns", None)
@@ -229,7 +229,7 @@ def _stamped_policy(
     except manifest.ManifestError:
         return None
     network: kinds.NetworkMode | None = (
-        stamp.network if stamp.network in ("host", "session", "none") else None
+        stamp.network if stamp.network in ("host", "session", "listed", "none") else None
     )
     return stamp.isolation, network
 
@@ -348,11 +348,11 @@ def exec_in_session(  # noqa: PLR0911  # one refusal per check, in order
         except jail.JailUnavailableError as exc:
             common.error(f"{exc}")
             return 2
-        if policy.network == "session" and pid is None:
+        if policy.network in ("session", "listed") and pid is None:
             # A session policy with no live holder has no network to join.
             common.refuse(f"{no_session_network_reason(layout)}")
             return 2
-        if policy.network == "session":
+        if policy.network in ("session", "listed"):
             # Borrowed through the holder, which can exit between the read above and this open.
             userns_fd = -1
             try:

@@ -909,18 +909,29 @@ def check_write_grants_outside_git_dir(
 def check_network_support(cfg: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
     """Return the refusal when the network config needs what the isolation cannot give, else None.
 
-    `session` requires `full` `sandbox.isolation` and refuses below it, while `auto` degrades
-    with a warning.
+    `session` and `listed` require `full` `sandbox.isolation` and refuse below it, while `auto`
+    degrades with a warning.
 
     Args:
         cfg: The resolved config.
         isolation: The resolved isolation level.
 
     Returns:
-        The refusal for `sandbox.network = "session"` below `full`, else None.
+        The refusal for `sandbox.network = "session"` or `"listed"` below `full`, else None.
     """
-    if isolation == "full" or cfg.sandbox.network != "session":
+    if isolation == "full" or cfg.sandbox.network not in ("session", "listed"):
         return None
+    if cfg.sandbox.network == "listed":
+        shares = (
+            "a container's network is the runtime's"
+            if cfg.sandbox.isolation == "container"
+            else f"under {isolation!r} a command shares this host's network"
+        )
+        return (
+            f"sandbox.network = 'listed' requires sandbox.isolation = 'full': {shares}, so the"
+            " proxy would be advice a command can skip. Set sandbox.isolation = 'full', or"
+            " sandbox.network = 'auto' or 'host' to accept that network."
+        )
     if cfg.sandbox.isolation == "container":
         return (
             "sandbox.network = 'session' requires sandbox.isolation = 'full': a container's"

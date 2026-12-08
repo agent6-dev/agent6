@@ -215,7 +215,7 @@ async function run() {
   assert.ok(row('skills.state.beta'));
   row('sandbox.network').onclick();
   const network = all(dialog()).find(e => e.tag === 'select');
-  assert.deepEqual(network.children.map(e => e.value), ['auto', 'session', 'host']);
+  assert.deepEqual(network.children.map(e => e.value), ['auto', 'session', 'listed', 'host']);
   assert.equal(network.children[1].textContent, 'session');
   const meaning = () => all(dialog()).find(e => e.id === 'cfg-meaning').textContent;
   assert.equal(network['aria-describedby'], 'cfg-desc cfg-meaning');

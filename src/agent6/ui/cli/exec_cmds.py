@@ -273,7 +273,9 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
                 common.note(f"{argv[0]} in a fresh sandbox, isolation {isolation}.")
             policy = stack.enter_context(exec_policy(cwd, cfg, isolation, argv))
             # The network a run opens for its commands, for this one command.
-            session_net = jail.SessionNetwork.open() if policy.network == "session" else None
+            session_net = (
+                jail.SessionNetwork.open() if policy.network in ("session", "listed") else None
+            )
         except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
             common.refuse(f"{exc}")
             return 2

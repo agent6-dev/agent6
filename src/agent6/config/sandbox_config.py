@@ -51,17 +51,19 @@ class SandboxConfig(pydantic.BaseModel):
     # A jailed child never out-reaches the process that launches it.
     # No per-command `none`: isolating commands from each other costs the dev server for no
     # security, and the model can chain them into one script anyway.
-    network: Literal["auto", "session", "host"] = pydantic.Field(
+    network: Literal["auto", "session", "listed", "host"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
                 "auto": "Session under full isolation, otherwise host with warning",
                 "session": "Run-private network without outside access",
+                "listed": "Run-private network plus https to sandbox.hosts",
                 "host": "Use the machine network",
             }
         },
         default="auto",
         description=(
-            "Jailed-command network; session networking refuses unenforceable isolation; "
+            "Jailed-command network; session and listed networking refuse unenforceable "
+            "isolation; "
             "commands share one launcher and can reach each other, with no per-command "
             "network isolation; machine-state overrides in its `config` table cannot widen "
             "this setting."

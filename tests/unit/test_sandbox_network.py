@@ -20,7 +20,8 @@ from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness import loop as harness_loop
 from agent6.machine import contracts
-from agent6.tools import dispatch
+from agent6.sandbox import jail
+from agent6.tools import dispatch, target_policy
 from agent6.vcs.git import read as git_read
 
 
@@ -49,6 +50,41 @@ def test_check_network_support_refuses_an_explicit_session_below_full(
     msg = confine.check_network_support(_cfg("session"), isolation)
     assert msg is not None and "'session'" in msg and f"'{isolation}'" in msg
     assert confine.check_network_support(_cfg("auto"), isolation) is None
+
+
+def test_listed_is_the_value_auto_never_resolves_to() -> None:
+    assert target_policy.resolve_network(_cfg("listed"), "full") == "listed"
+    assert target_policy.resolve_network(_cfg("auto"), "full") == "session"
+
+
+@pytest.mark.parametrize("isolation", ["partial", "none"])
+def test_listed_refuses_below_full(isolation: kinds.IsolationLevel) -> None:
+    """Below `full` nothing forces a command through the proxy."""
+    assert confine.check_network_support(_cfg("listed"), "full") is None
+    assert confine.check_network_support(_cfg("listed"), isolation) == (
+        "sandbox.network = 'listed' requires sandbox.isolation = 'full': under"
+        f" {isolation!r} a command shares this host's network, so the proxy would be advice a"
+        " command can skip. Set sandbox.isolation = 'full', or sandbox.network = 'auto' or"
+        " 'host' to accept that network."
+    )
+
+
+def test_listed_refuses_under_a_container() -> None:
+    cfg = config_model.validate_config({"sandbox": {"network": "listed", "isolation": "container"}})
+    assert confine.check_network_support(cfg, "none") == (
+        "sandbox.network = 'listed' requires sandbox.isolation = 'full': a container's network"
+        " is the runtime's, so the proxy would be advice a command can skip. Set"
+        " sandbox.isolation = 'full', or sandbox.network = 'auto' or 'host' to accept that"
+        " network."
+    )
+
+
+def test_a_listed_child_joins_the_session_network_as_a_session_child() -> None:
+    """The word stays in Python: the launcher knows no `listed`."""
+    policy = kinds.JailPolicy(cwd=pathlib.Path("/w"), argv=("true",), network="listed")
+    assert jail.policy_spec(policy)["network"] == "session"
+    with pytest.raises(jail.JailUnavailableError, match="session network"):
+        jail.network_join_args(policy, None)
 
 
 def test_only_explicit_states_fails_naming_sandbox_network() -> None:

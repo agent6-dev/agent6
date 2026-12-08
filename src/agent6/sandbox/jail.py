@@ -399,7 +399,7 @@ def network_join_args(
         JailUnavailableError: The policy says `session` and no network was wired; an
             isolated child would be a different sandbox than the operator asked for.
     """
-    if policy.network != "session":
+    if policy.network not in ("session", "listed"):
         return [], ()
     if session_net is None:
         raise JailUnavailableError(
@@ -424,7 +424,8 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
         "cwd": str(policy.cwd),
         "argv": list(policy.argv),
         "env": [list(pair) for pair in policy.env],
-        "network": policy.network,
+        # The door is the agent process's: to the launcher a `listed` child is a `session` one.
+        "network": "session" if policy.network == "listed" else policy.network,
         "extra_ro_paths": [str(p) for p in policy.extra_ro_paths],
         "extra_rw_paths": [str(p) for p in policy.extra_rw_paths],
         "grant_sources": [[str(path), str(real)] for path, real in policy.grant_sources],

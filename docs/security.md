@@ -553,8 +553,8 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 
 | Configuration | When |
 |---|---|
-| a machine overlay sets `network = host` under your `auto` or `session` at `full` `sandbox.isolation` | `machine check`, machine start |
-| explicit `network = session`, yours or a machine state's | run or machine start under `partial` or `none` `sandbox.isolation` |
+| a machine overlay sets a wider `network` than yours at `full` `sandbox.isolation`, where `session` is narrower than `listed` and `listed` than `host` | `machine check`, machine start |
+| explicit `network = session` or `network = listed`, yours or a machine state's | run or machine start under `partial`, `none` or `container` `sandbox.isolation` |
 
 **MCP servers** take their own value per server (`[mcp.servers.<name>.sandbox].network`, default `auto`):
 

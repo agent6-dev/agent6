@@ -195,7 +195,7 @@ def manifest_policy(
         return SessionPolicy("", "", "", "", manifest.GateStamp())
     driver = m.models.driver
     # A manifest an older agent6 wrote holds the configured word; `auto` names no network.
-    network = m.policy.network if m.policy.network in ("session", "host") else ""
+    network = m.policy.network if m.policy.network in ("session", "listed", "host") else ""
     return SessionPolicy(
         model=driver.model if driver else "",
         run_commands=m.policy.run_commands,
