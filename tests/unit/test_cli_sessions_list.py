@@ -225,6 +225,7 @@ def test_styled_status_colors_stale_red_and_parked_yellow() -> None:
     assert "\x1b[1;31m" in stale  # the error level, like failed: the run header + web pill agree
     parked, _ = common.styled_status("parked", "resume to start", color=True)
     assert "\x1b[33m" in parked  # yellow: attention, not a neutral done
+    assert common.styled_status("passed", "", color=True) == ("passed", "passed")
 
 
 def test_runs_list_columns_stay_aligned_with_a_machine_draft(

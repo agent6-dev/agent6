@@ -11,7 +11,7 @@
 .tree[role="radiogroup"] > div.node { padding-inline-start: 1.5rem; }
 .tree .task { min-width: 0; white-space: normal; overflow-wrap: anywhere; } /* Firefox strikes a space pre-wrap keeps at a wrap */
 .tree .cursor { color: var(--accent); font-weight: 700; }
-.st-passed { color: var(--ok); } .st-failed { color: var(--err); }
+.st-failed { color: var(--err); }
 .st-in_progress { color: var(--warn); } .st-pending, .st-skipped, .st-obsolete { color: var(--muted); }
 /* A skipped or obsolete task's title is struck through. */
 .st-skipped + .task > .title, .st-obsolete + .task > .title { color: var(--muted); text-decoration: line-through; }

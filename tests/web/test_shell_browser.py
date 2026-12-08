@@ -140,6 +140,8 @@ def test_a_sessions_crumb_leads_with_its_state_as_a_status_pill(
     state, name = page.locator("#crumb > .pill"), page.locator("#crumb > .pill + *")
     expect(state).to_have_text("running")
     expect(state).to_have_class("pill active")
+    dot = "e => getComputedStyle(e, '::before').content"
+    assert state.evaluate(dot) == '""'
     expect(name).to_have_text("crumb-AAA111")
     expect(page).to_have_title("running · crumb-AAA111 · agent6")
     # One round trip: the live page redraws the crumb, and two reads could straddle a redraw.
@@ -153,6 +155,7 @@ def test_a_sessions_crumb_leads_with_its_state_as_a_status_pill(
         log.write(json.dumps(stop) + "\n")
     expect(state).to_have_class("pill ok")
     expect(state).to_have_text("passed")
+    assert state.evaluate(dot) == "none"
     expect(page).to_have_title("passed · crumb-AAA111 · agent6")
     assert not errors
 

@@ -435,8 +435,8 @@ def _enforce_root_policy(allow_root: bool) -> int | None:
 
 # The ANSI SGR per `viewmodel.format.status_level`; the TUI's Rich map is the sibling.
 _LEVEL_SGR: dict[format.StatusLevel, str] = {
-    "ok": "32",
-    "info": "35",  # magenta (mauve on the TUI/web)
+    "ok": "",
+    "info": "",
     "active": "1;36",
     "warn": "33",
     "error": "1;31",

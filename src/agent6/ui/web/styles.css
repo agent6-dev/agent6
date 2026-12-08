@@ -158,13 +158,10 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 0; }
 .muted { color: var(--muted); }
 /* A sub line: the meta line under or beside what it describes. */
 .sub { font-size: var(--fs-s); }
-/* The status label: a dot in the level's colour, then the word in the row's text, so the word
-   names the state without the colour. One class per `viewmodel.format.status_level`; the server
-   stamps the level beside the label on every hub row, so no status word is mapped here. */
+/* Only active, warning and error levels draw a status dot. The server supplies the level. */
 .pill { --lvl: var(--muted); display: inline-flex; align-items: center; gap: 0.4375rem; line-height: 1.25rem; white-space: nowrap; }
 .pill::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--lvl); }
-.pill.ok { --lvl: var(--ok); }
-.pill.info { --lvl: var(--accent2); }
+.pill.ok::before, .pill.info::before, .pill.neutral::before { content: none; }
 .pill.active { --lvl: var(--accent); }
 .pill.warn { --lvl: var(--warn); }
 .pill.error { --lvl: var(--err); }

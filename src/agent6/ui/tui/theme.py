@@ -350,8 +350,8 @@ class ThinScrollBarRender(ScrollBarRender):
 
 # The Rich style per status level; the CLI's SGR map and the web's pill classes are its siblings.
 STATUS_LEVEL_STYLE: dict[format.StatusLevel, str] = {
-    "ok": "green",
-    "info": "#b48ead",  # mauve, matching the web pill
+    "ok": "",
+    "info": "",
     "active": "bold cyan",
     "warn": "yellow",
     "error": "bold red",

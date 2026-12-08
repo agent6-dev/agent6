@@ -863,6 +863,7 @@ def test_attention_notice_names_a_wait_and_an_end() -> None:
         "needs answer",
     )
     ended = tui_home.attention_notice("running", summary("passed"))
+    assert tui_home._status_cell(summary("passed")).style == ""
     assert ended is not None and ended[0] == "r1 passed"
     assert tui_home.attention_notice("passed", summary("stale")) is None
 
