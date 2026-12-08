@@ -446,10 +446,13 @@ class SseCall:
                 if not 200 <= resp.status_code < 300:
                     error_body = _error_body_prefix(resp, self.body, self.headers)
                     self.record(status=resp.status_code, response=error_body)
-                    safe_body = provider_types.scrub_secret_values(error_body, self.headers)
+                    excerpt = transport.error_excerpt(
+                        resp,
+                        error_body,
+                        lambda text: provider_types.scrub_secret_values(text, self.headers),
+                    )
                     raise provider_types.ProviderError(
-                        f"{self.api_label} API error {resp.status_code}: "
-                        f"{transport.error_excerpt(resp, safe_body)}",
+                        f"{self.api_label} API error {resp.status_code}: {excerpt}",
                         status_code=transport.error_status(resp.status_code, error_body),
                         tier_refused=provider_types.refuses_service_tier(
                             error_body, resp.status_code

@@ -72,6 +72,21 @@ def test_a_token_error_names_an_html_page_by_its_title() -> None:
     assert str(err) == "work token refresh failed: HTTP 503: Just a moment... (HTML page not shown)"
 
 
+def test_a_token_echoed_html_escaped_in_a_page_title_stays_redacted() -> None:
+    """A title's decoded entities turned an escaped refresh token back into plain text."""
+    secret = "rt-Zq8&secret-value"
+    page = "<html><head><title>Invalid grant rt-Zq8&amp;secret-value</title></head></html>"
+    err = oauth_protocol.token_error(
+        _Resp(400, {}, text=page, **{"content-type": "text/html"}),  # pyrefly: ignore[bad-argument-type]
+        operation="refresh",
+        provider="work",
+        label="work",
+        secrets=(secret,),
+    )
+    assert secret not in str(err)
+    assert str(err).startswith("work token refresh failed: HTTP 400: Invalid grant ")
+
+
 def test_a_redirect_line_shows_no_location(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Location can echo the credential anywhere: its query, its userinfo, its host."""
     location = "https://user:SECRETVALUE@SECRETVALUE.evil.example/?echo=Bearer%20SECRETVALUE"

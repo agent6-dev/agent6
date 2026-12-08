@@ -338,6 +338,20 @@ def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> Non
     assert len(files) == 1
 
 
+def test_a_bearer_echoed_html_escaped_in_a_page_title_stays_redacted() -> None:
+    """A title's decoded entities turned an escaped bearer back into plain text."""
+    bearer = "sk-live&secret-0123456789"
+    page = "<html><head><title>Denied for sk-live&#38;secret-0123456789</title></head></html>"
+    resp = _ErrorResponse(status_code=403, body=page, headers={"content-type": "text/html"})
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        pytest.raises(provider_types.ProviderError) as ei,
+    ):
+        _call(headers={"authorization": f"Bearer {bearer}"}).run(_drain)
+    assert bearer not in str(ei.value)
+    assert str(ei.value).startswith("OpenAI API error 403: Denied for ")
+
+
 @pytest.mark.parametrize(
     ("status", "error", "expected"),
     [

@@ -82,7 +82,8 @@ def start_device_auth(issuer: str, client_id: str) -> DeviceAuth | None:
     if resp.status_code >= 400:
         raise provider_types.ProviderError(
             f"device sign-in refused: HTTP {resp.status_code}:"
-            f" {transport.error_excerpt(resp, resp.text, limit=200)}"
+            # The device request carries no secret to redact.
+            f" {transport.error_excerpt(resp, resp.text, lambda text: text, limit=200)}"
         )
     try:
         data: Any = resp.json()
@@ -175,10 +176,12 @@ def poll_device_auth(
             interval += 5.0
             sleep(interval)
             continue
-        body = oauth_protocol.scrub(resp.text, (device.device_auth_id, device.user_code))
+        sent = (device.device_auth_id, device.user_code)
+        excerpt = transport.error_excerpt(
+            resp, resp.text, lambda text, sent=sent: oauth_protocol.scrub(text, sent), limit=200
+        )
         raise provider_types.ProviderError(
-            "device sign-in failed: "
-            f"HTTP {resp.status_code}: {transport.error_excerpt(resp, body, limit=200)}"
+            f"device sign-in failed: HTTP {resp.status_code}: {excerpt}"
         )
     raise provider_types.ProviderError(
         "device sign-in expired before the code was entered; run connect again"

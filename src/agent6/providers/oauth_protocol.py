@@ -350,7 +350,7 @@ def token_error(
         A 401 naming the reconnect for a dead refresh token; otherwise an error
         carrying the response's status for the retry policy.
     """
-    body = transport.error_excerpt(resp, scrub(resp.text, secrets), limit=300)
+    body = transport.error_excerpt(resp, resp.text, lambda text: scrub(text, secrets), limit=300)
     raw_code = error_code_of(resp)
     code = raw_code if raw_code in PERMANENT_REFRESH_CODES else None
     detail = printable(scrub(raw_code, secrets), 80)
@@ -523,8 +523,10 @@ def revoke_tokens(
     if 300 <= resp.status_code < 400:
         return f"redirected (HTTP {resp.status_code}); not followed, so nothing was revoked"
     if resp.status_code >= 400:
-        echoed = scrub(resp.text, (token,))
-        return f"HTTP {resp.status_code}: {transport.error_excerpt(resp, echoed, limit=200)}"
+        excerpt = transport.error_excerpt(
+            resp, resp.text, lambda text: scrub(text, (token,)), limit=200
+        )
+        return f"HTTP {resp.status_code}: {excerpt}"
     return None
 
 
@@ -596,7 +598,8 @@ def start_device_grant(
     if resp.status_code >= 400:
         raise provider_types.ProviderError(
             f"{label} device sign-in refused: HTTP {resp.status_code}:"
-            f" {transport.error_excerpt(resp, resp.text, limit=200)}"
+            # The device request carries no secret to redact.
+            f" {transport.error_excerpt(resp, resp.text, lambda text: text, limit=200)}"
         )
     try:
         data: Any = resp.json()
@@ -697,10 +700,11 @@ def poll_device_grant(
             raise provider_types.ProviderError(f"{label} sign-in was refused at the issuer")
         if code == "expired_token":
             raise provider_types.ProviderError(f"{label} device code expired before it was entered")
-        body = scrub(resp.text, (grant.device_code,))
+        excerpt = transport.error_excerpt(
+            resp, resp.text, lambda text: scrub(text, (grant.device_code,)), limit=200
+        )
         raise provider_types.ProviderError(
-            f"{label} device sign-in failed: HTTP {resp.status_code}: "
-            f"{transport.error_excerpt(resp, body, limit=200)}"
+            f"{label} device sign-in failed: HTTP {resp.status_code}: {excerpt}"
         )
     raise provider_types.ProviderError(f"{label} device code expired before it was entered")
 

@@ -256,15 +256,19 @@ def error_status(status: int, body: str) -> int:
 _HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
-def error_excerpt(resp: httpx2.Response, text: str, *, limit: int = 500) -> str:
+def error_excerpt(
+    resp: httpx2.Response, text: str, redact: Callable[[str], str], *, limit: int = 500
+) -> str:
     """Return an error body short enough for a message; an HTML page reads as its title.
 
     A gateway's or a proxy's HTML page (a CDN's 504) is markup, not a reason; the
-    transcript keeps the page.
+    transcript keeps the page. The redaction runs on the shown text before the cut,
+    after a title's entities are decoded, so an escaped credential is caught too.
 
     Args:
         resp: The response, for its `content-type` and status.
-        text: Its body, secrets already scrubbed.
+        text: Its body.
+        redact: Replaces the request's credentials in the shown text.
         limit: The most characters kept.
 
     Returns:
@@ -274,14 +278,14 @@ def error_excerpt(resp: httpx2.Response, text: str, *, limit: int = 500) -> str:
     content_type = (resp.headers.get("content-type") or "").lower()
     sniffed = text.lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
     if "html" not in content_type and not sniffed:
-        return text[:limit]
+        return redact(text)[:limit]
     match = _HTML_TITLE.search(text)
     title = " ".join(html.unescape(match.group(1)).split()) if match else ""
     try:
         phrase = http.HTTPStatus(resp.status_code).phrase
     except ValueError:
         phrase = ""
-    return f"{title or phrase} (HTML page not shown)".lstrip()[:limit]
+    return redact(f"{title or phrase} (HTML page not shown)".lstrip())[:limit]
 
 
 def _tier_mismatch(route: kinds.ModelRoute, serving: kinds.Serving) -> str:
@@ -491,7 +495,7 @@ class ProviderCall:
                 transcript.response_headers = dict(resp.headers)
                 transcript.response_body = self._safe_text(resp.text, headers)[:8192]
 
-                error = self._response_error(resp, transcript.response_body)
+                error = self._response_error(resp, transcript.response_body, headers)
                 if (
                     cred is not None
                     and not recovered
@@ -550,13 +554,14 @@ class ProviderCall:
         return transcript
 
     def _response_error(
-        self, resp: httpx2.Response, detail: str
+        self, resp: httpx2.Response, detail: str, headers: dict[str, str]
     ) -> provider_types.ProviderError | None:
         """Return an HTTP error with its status and retry hint, or None for success."""
         if resp.status_code < 400:
             return None
+        excerpt = error_excerpt(resp, detail, lambda text: self._safe_text(text, headers))
         exc = provider_types.ProviderError(
-            f"{self.api_label} API error {resp.status_code}: {error_excerpt(resp, detail)}",
+            f"{self.api_label} API error {resp.status_code}: {excerpt}",
             status_code=error_status(resp.status_code, detail),
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
@@ -635,7 +640,7 @@ class ProviderCall:
             raise provider_types.ProviderError(
                 f"non-JSON response from {self.api_label} "
                 f"(status {resp.status_code}): "
-                f"{error_excerpt(resp, self._safe_text(resp.text, headers))}"
+                f"{error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))}"
             ) from exc
         if not isinstance(data, dict):
             raise provider_types.ProviderError(
