@@ -1002,3 +1002,55 @@ def test_client_authentication_refuses_a_secret_its_method_would_not_send(
 def test_client_authentication_never_shows_its_secret() -> None:
     """The secret stays out of the record's text form, so a traceback cannot print it."""
     assert "s3cret" not in repr(oauth_protocol.ClientAuth("form", "s3cret"))
+
+
+@pytest.mark.parametrize("operation", ["exchange", "refresh"])
+def test_the_client_authentication_is_the_one_authorization_header(operation: str) -> None:
+    """An operator header named `Authorization` in any case gives way to the Basic one."""
+    endpoint = _Recorded(httpx2.Response(200, json={"access_token": "AT"}))
+    common: dict[str, Any] = {
+        "provider": "mcp.tracker",
+        "label": "tracker",
+        "headers": lambda: {"Authorization": "Bearer x", "X-Tenant": "t1"},
+        "client_auth": oauth_protocol.ClientAuth("basic", "s3"),
+        "post": endpoint,
+    }
+    if operation == "exchange":
+        oauth_protocol.exchange_code(
+            "https://auth.example.com/token",
+            "id",
+            code="C",
+            verifier="V",
+            redirect_uri="r",
+            **common,
+        )
+    else:
+        oauth_protocol.refresh_grant("https://auth.example.com/token", "id", "RT", **common)
+    ((_, _, headers),) = endpoint.calls
+    named = {name: value for name, value in headers.items() if name.lower() == "authorization"}
+    assert named == {"authorization": _basic("id", "s3")}
+    assert headers["X-Tenant"] == "t1"
+
+
+@pytest.mark.parametrize("method", ["basic", "form"])
+def test_an_echoed_secret_is_scrubbed_as_the_request_spells_it(
+    method: Literal["basic", "form"],
+) -> None:
+    """A form body or a decoded Basic pair shows the secret form-urlencoded; it is hidden too."""
+    secret = "p/w+d=1"
+    spelled = parse.quote_plus(secret)
+    echo = _Recorded(
+        httpx2.Response(400, text=f"invalid_client: id:{spelled} client_secret={spelled}")
+    )
+    with pytest.raises(provider_types.ProviderError) as refused:
+        oauth_protocol.refresh_grant(
+            "https://auth.example.com/token",
+            "id",
+            "RT",
+            provider="mcp.tracker",
+            label="tracker",
+            client_auth=oauth_protocol.ClientAuth(method, secret),
+            post=echo,
+        )
+    assert spelled not in str(refused.value) and secret not in str(refused.value)
+    assert "<REDACTED>" in str(refused.value)

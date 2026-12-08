@@ -267,7 +267,8 @@ def _post(
         encoding: "form" or "json".
         timeout_s: The request timeout.
         headers: Renders the operator's headers addressed to this request; None sends none.
-        auth_headers: The client authentication's headers, sent after the operator's.
+        auth_headers: The client authentication's headers; an operator header of the same name,
+            in any letter case, gives way to them.
         post: Sends the request in place of `post_form` or `post_json`; None picks one by
             `encoding`.
 
@@ -275,7 +276,10 @@ def _post(
         The response.
     """
     poster = post or (post_json if encoding == "json" else post_form)
-    sent = {**(dict(headers()) if headers is not None else {}), **(auth_headers or {})}
+    owned = {name.lower() for name in auth_headers or {}}
+    operator = headers() if headers is not None else {}
+    sent = {name: value for name, value in operator.items() if name.lower() not in owned}
+    sent.update(auth_headers or {})
     return poster(url, data, timeout_s, headers=sent)
 
 
@@ -293,16 +297,16 @@ def _client_fields(
     """
     if client_auth is None or client_auth.method == "none":
         return {"client_id": client_id}, {}, ()
+    secret = client_auth.secret
+    # The form body and the Basic pair both carry the secret form-urlencoded; an echo shows it so.
+    spelled = parse.quote_plus(secret)
+    hidden = (secret, spelled) if spelled != secret else (secret,)
     if client_auth.method == "form":
-        return (
-            {"client_id": client_id, "client_secret": client_auth.secret},
-            {},
-            (client_auth.secret,),
-        )
+        return {"client_id": client_id, "client_secret": secret}, {}, hidden
     # RFC 6749 section 2.3.1: each part is form-urlencoded before the two are joined.
-    pair = f"{parse.quote_plus(client_id)}:{parse.quote_plus(client_auth.secret)}"
+    pair = f"{parse.quote_plus(client_id)}:{spelled}"
     basic = base64.b64encode(pair.encode("utf-8")).decode("ascii")
-    return {}, {"authorization": f"Basic {basic}"}, (client_auth.secret, basic)
+    return {}, {"authorization": f"Basic {basic}"}, (*hidden, basic)
 
 
 def authorization_url(
