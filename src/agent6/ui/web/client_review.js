@@ -45,7 +45,8 @@ function findingCard(entry, card = el('span', 'finding')) {
   if (titleId) title.id = titleId;
   const range = loc.start_line == null ? ' (file)' : ':' + loc.start_line
     + (loc.end_line !== loc.start_line ? '-' + loc.end_line : '');
-  record.appendChild(el('span', 'muted', entry.finding.finding_id + ' · ' + f.category + ' · ' + loc.side + ' · ' + loc.path + range));
+  const meta = record.appendChild(el('span', 'muted'));
+  meta.append(copyText('finding id', entry.finding.finding_id), ' · ' + f.category + ' · ' + loc.side + ' · ' + loc.path + range);
   record.appendChild(el('span', 'finding-detail', f.detail));
   if (f.suggestion) record.appendChild(el('span', 'finding-detail', 'Suggestion: ' + f.suggestion));
   const links = el('span', 'row wrap'); record.appendChild(links);
@@ -173,7 +174,8 @@ function findingActions(card, entry, cards) {
 }
 function reviewPanel(panel) {
   const result = panel.result, block = el('div', 'review-panel');
-  const line = el('div', 'muted', 'Panel ' + panel.panel_id.slice(0, 12) + ': ' + panel.completion
+  const line = el('div', 'muted', 'Panel ');
+  line.append(copyText('panel id', panel.panel_id, panel.panel_id.slice(0, 12)), ': ' + panel.completion
     + (panel.reason ? ' (' + panel.reason + ')' : '')
     + (result ? ' · worker finish ' + (result.blocked ? 'rejected' : 'not rejected') + ' (review.block_on=' + result.block_on + (result.disarmed ? ', rejection cap reached' : '') + ')' : ''));
   line.title = panel.panel_id;
@@ -269,7 +271,9 @@ function makeFindings(cards) {
     summary.textContent = review.summary || 'unknown';
     const guard = reviewMergeReason(review);
     const ids = review.merge_guard?.open_block_ids || [];
-    merge.textContent = guard || (ids.length ? 'Open block findings: ' + ids.join(', ') + '. Merge requires review.block_on = "none" or a resolution for each.' : 'no open block findings');
+    if (guard || !ids.length) merge.textContent = guard || 'no open block findings';
+    else merge.replaceChildren('Open block findings: ', ...ids.flatMap((id, i) => [i ? ', ' : '', copyText('finding id', id)]),
+      '. Merge requires review.block_on = "none" or a resolution for each.');
     merge.classList.toggle('err', !!guard);
     legacy.textContent = review.legacy_notice || ''; legacy.hidden = !review.legacy_notice;
     all.textContent = cards._reviewDead ? 'Resume to fix all open' : 'Fix all open';

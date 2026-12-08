@@ -140,3 +140,26 @@ def test_session_id_copies_beside_the_row_that_opens_it(
     expect(page).to_have_url(f"http://127.0.0.1:{port}/#/session/review-run")
     page.locator("header .crumb .copy-text").click()
     assert clipboard(page) == "review-run"
+
+
+def test_finding_and_panel_ids_copy_and_resolve_still_opens_the_form(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A finding's id, the merge line's ids and the panel's cut id copy their whole value."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    card = page.locator('.card-findings [data-finding="rename"]')
+    card.get_by_role("button", name="rename", exact=True).click()
+    assert clipboard(page) == "rename"
+    merge = page.locator(".card-findings").get_by_text("Open block findings:")
+    merge.get_by_role("button", name="delete", exact=True).click()
+    assert clipboard(page) == "delete"
+    panel = page.locator('.card-findings [title="Copy panel id"]').first
+    whole = panel.locator("xpath=..").get_attribute("title")
+    panel.click()
+    assert whole and clipboard(page) == whole
+    card.get_by_role("button", name="Resolve", exact=True).click()
+    expect(card.get_by_label("Disposition")).to_be_visible()
