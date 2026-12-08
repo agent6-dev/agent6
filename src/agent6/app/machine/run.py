@@ -558,6 +558,12 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             if refusal is not None:
                 reporter.refuse(f"{label}{refusal}")
                 return 2
+        scripts = bundle.scripts_path(path.parent, cwd)
+        if has_tool_state and scripts.is_absolute():
+            refusal = host_preflight.scripts_grant_refusal(scripts, shared_writes)
+            if refusal is not None:
+                reporter.refuse(refusal)
+                return 2
         if agent_states:
             # A state can inherit roles besides its worker; the ceiling itself makes no calls.
             for name in agent_states:

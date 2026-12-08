@@ -22,6 +22,7 @@ from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import jail
+from agent6.tools import policy as tools_policy
 
 # A two-tool machine: the first tool opts into the network, the second does not.
 NET_MACHINE = """
@@ -515,26 +516,74 @@ def test_an_outside_bundle_with_no_scripts_folder_runs_its_tool_states_clean(
 
 @pytest.mark.parametrize("isolation", [_FULL, "partial", "none"])
 def test_check_test_and_run_take_an_outside_bundles_own_script(
-    tmp_path: pathlib.Path,
+    scratch: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     isolation: kinds.IsolationLevel,
 ) -> None:
-    """`machine run` executes the script `check` and `test` validated, not the workspace's."""
+    """`machine run` executes the script `check` and `test` validated, not the workspace's.
+
+    A scratch folder off /tmp: below `full` every state writes the host's /tmp.
+    """
     from agent6.ui.cli import entry
 
-    machine = _bundle_beside_a_repository(tmp_path)
+    machine = _bundle_beside_a_repository(scratch)
     (machine.parent / "scripts" / "say_test.py").write_text(
         "import subprocess, sys\n"
         'said = subprocess.run([sys.executable, "scripts/say.py"], capture_output=True)\n'
         'assert said.stdout == b"bundle\\n", said\n',
         encoding="utf-8",
     )
-    config = _write(tmp_path, f'[sandbox]\nisolation = "{isolation}"\n', "operator.toml")
-    monkeypatch.chdir(tmp_path / "repo")
+    config = _write(scratch, f'[sandbox]\nisolation = "{isolation}"\n', "operator.toml")
+    monkeypatch.chdir(scratch / "repo")
     for verb in ("check", "test", "run"):
         assert entry.main(["--config", str(config), "machine", verb, str(machine)]) == 0, verb
     assert "OK: say ended in 'done'" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial", "none"])
+def test_a_bundle_a_state_can_write_is_refused(
+    scratch: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """A tool state ran a script an earlier state rewrote through a write grant over the bundle."""
+    from agent6.ui.cli import entry
+
+    machine = _bundle_beside_a_repository(scratch)
+    bundle = machine.parent
+    config = _write(
+        scratch,
+        f'[sandbox]\nisolation = "{isolation}"\nextra_write_paths = ["{bundle}"]\n',
+        "operator.toml",
+    )
+    monkeypatch.chdir(scratch / "repo")
+    assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
+    assert (
+        f"{bundle / 'scripts'} (the machine's scripts folder) overlaps {bundle}, which a state"
+        " of this machine can write"
+    ) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("isolation", "refused"), [("partial", True), ("full", False)])
+def test_a_bundle_in_the_host_tmp_is_refused_below_full(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, refused: bool
+) -> None:
+    """Below `full` every state writes the host's /tmp, so a bundle there could be rewritten."""
+    resolved = state_configs.StateConfig(config_model.Config(), isolation)
+    configs = state_configs.MachineConfigs(resolved, resolved, {"speak": resolved})
+    shared = state_configs.shared_write_regions(configs, tmp_path)
+    scripts = tools_policy.HOST_TMP / "a-bundle" / "scripts"
+    refusal = host_preflight.scripts_grant_refusal(scripts, shared)
+    if refused:
+        assert refusal is not None
+        assert (
+            f"overlaps {tools_policy.HOST_TMP}" in refusal
+            and "Move the machine out of /tmp" in refusal
+        )
+    else:
+        assert refusal is None
 
 
 def test_a_live_instance_of_an_outside_bundle_refuses_an_edited_script(

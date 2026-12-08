@@ -2,9 +2,9 @@
 # Copyright 2026 Eric Lesiuta
 """Check a machine on the host before `machine run` or `create` drives it.
 
-Refuses a state's `pass_env` the operator did not allow, resolves the machine's read-only
-protect paths, and builds the operator notify hook. The hook runs through
-`finalize.run_notify_hook`, the one runner both notify hooks share.
+Refuses a state's `pass_env` the operator did not allow and a `scripts/` grant the run cannot
+hold, resolves the machine's read-only protect paths, and builds the operator notify hook. The
+hook runs through `finalize.run_notify_hook`, the one runner both notify hooks share.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from agent6.app import notify_hook
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.machine import schema
+from agent6.tools import policy as tools_policy
 
 
 def machine_pass_env_refusal(
@@ -44,6 +45,37 @@ def machine_pass_env_refusal(
         " variables; list them there, in the global or repo config or a `--config FILE`"
         " layer (never a machine overlay), to pass them."
     )
+
+
+def scripts_grant_refusal(
+    scripts: pathlib.Path, shared_writes: tuple[pathlib.Path, ...]
+) -> str | None:
+    """Return why the tool states cannot read a bundle's `scripts/` outside the repository.
+
+    The grant is read-only, so it holds only while no state can write the folder through
+    another grant.
+
+    Args:
+        scripts: The resolved `scripts/` of a bundle outside the repository.
+        shared_writes: The resolved regions any state of the machine may write.
+
+    Returns:
+        The refusal, or None when every tool state may read the folder.
+    """
+    for region in shared_writes:
+        if scripts.is_relative_to(region) or region.is_relative_to(scripts):
+            remedy = (
+                "Move the machine out of /tmp, or set sandbox.isolation = 'full', which gives"
+                " each state its own /tmp."
+                if region == tools_policy.HOST_TMP
+                else "Move the machine, or drop the sandbox.extra_write_paths entry."
+            )
+            return (
+                f"{scripts} (the machine's scripts folder) overlaps {region}, which a state of"
+                " this machine can write, so a tool state could run a script that another"
+                f" state rewrote. {remedy}"
+            )
+    return None
 
 
 def machine_protect_paths(
