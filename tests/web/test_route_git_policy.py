@@ -271,7 +271,9 @@ def _send(port: int, method: str, path: str, body: Any, **headers: str) -> tuple
             return resp.status, resp.read()
         read = b""
         while b"data:" not in read:
-            read += resp.read1(4096)
+            chunk = resp.read1(4096)
+            assert chunk, f"{path} ended before its first event"
+            read += chunk
         return resp.status, b""
     finally:
         conn.close()
