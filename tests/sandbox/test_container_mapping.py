@@ -14,6 +14,14 @@ from agent6.sandbox import container, jail_session
 from tests.sandbox import conftest
 
 
+@pytest.fixture(params=["O_PATH", "no O_PATH"])
+def nonce_reader(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run a nonce test on Linux's O_PATH reader, then on the reader for hosts without O_PATH."""
+    if request.param == "no O_PATH":
+        monkeypatch.delattr(os, "O_PATH")
+    return request.param
+
+
 def test_mapping_accepts_inherited_setgid_on_private_staging(target: conftest.Target) -> None:
     """Setgid inheritance does not give group access to an owner-only staging directory."""
     root = target.discovery.target.host_root
@@ -226,7 +234,7 @@ def test_unopened_public_directory_cannot_grant_host_permissions(
 
 
 def test_host_nonce_reader_refuses_symlinks_during_preparation(
-    target: conftest.Target, monkeypatch: pytest.MonkeyPatch
+    target: conftest.Target, monkeypatch: pytest.MonkeyPatch, nonce_reader: str
 ) -> None:
     """A matching nonce behind a symlink must not satisfy the host reader."""
     root = target.discovery.target.host_root
@@ -249,12 +257,12 @@ def test_host_nonce_reader_refuses_symlinks_during_preparation(
 
 
 def test_host_nonce_refuses_fifo_without_opening_a_reader(
-    target: conftest.Target, monkeypatch: pytest.MonkeyPatch
+    target: conftest.Target, monkeypatch: pytest.MonkeyPatch, nonce_reader: str
 ) -> None:
     """Refusal must precede special-file open side effects, not just reads."""
     root = target.discovery.target.host_root
     exchange = jail_session.JailSession.prove_mapping
-    original_stat = os.fstat
+    original_fstat, original_stat = os.fstat, os.stat
     published: list[tuple[pathlib.Path, os.stat_result]] = []
     readers: list[bool] = []
 
@@ -266,8 +274,7 @@ def test_host_nonce_refuses_fifo_without_opening_a_reader(
         published.append((entry, entry.lstat()))
         return expected
 
-    def observe_reader(fd: int) -> os.stat_result:
-        info = original_stat(fd)
+    def observe_reader(info: os.stat_result) -> os.stat_result:
         if published and os.path.samestat(info, published[0][1]):
             # A nonblocking writer succeeds only if an I/O reader already holds the FIFO open.
             try:
@@ -281,8 +288,21 @@ def test_host_nonce_refuses_fifo_without_opening_a_reader(
                 readers.append(True)
         return info
 
+    def observe_fstat(fd: int) -> os.stat_result:
+        return observe_reader(original_fstat(fd))
+
+    def observe_stat(
+        path: int | str | os.PathLike[str],
+        *,
+        dir_fd: int | None = None,
+        follow_symlinks: bool = True,
+    ) -> os.stat_result:
+        return observe_reader(original_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks))
+
     monkeypatch.setattr(jail_session.JailSession, "prove_mapping", substitute)
-    monkeypatch.setattr(os, "fstat", observe_reader)
+    # Linux checks the pinned descriptor; a host without O_PATH checks the path first.
+    monkeypatch.setattr(os, "fstat", observe_fstat)
+    monkeypatch.setattr(os, "stat", observe_stat)
     with pytest.raises(container.ContainerError, match="nonce is not a regular file"):
         session = container.prepare(target.discovery)
         session.close()
@@ -291,7 +311,7 @@ def test_host_nonce_refuses_fifo_without_opening_a_reader(
 
 
 def test_host_nonce_reads_the_validated_inode_after_path_replacement(
-    target: conftest.Target, monkeypatch: pytest.MonkeyPatch
+    target: conftest.Target, monkeypatch: pytest.MonkeyPatch, nonce_reader: str
 ) -> None:
     """Checking an inode must not permit a later open through its substituted name."""
     root = target.discovery.target.host_root
@@ -322,6 +342,59 @@ def test_host_nonce_reads_the_validated_inode_after_path_replacement(
         assert isinstance(result, kinds.CommandResult)
         assert result.returncode == 0 and result.stdout == "original-nonce\n", result
     assert len(replacements) == 1
+    assert not list(root.iterdir())
+
+
+@pytest.mark.parametrize("swap", ["regular", "fifo"])
+def test_nonce_swapped_between_lookups_refuses_without_o_path(
+    target: conftest.Target, monkeypatch: pytest.MonkeyPatch, swap: str
+) -> None:
+    """Without O_PATH the host reads only the inode it checked, and its open never blocks."""
+    monkeypatch.delattr(os, "O_PATH")
+    root = target.discovery.target.host_root
+    exchange = jail_session.JailSession.prove_mapping
+    original_stat, original_open = os.stat, os.open
+    entries: list[pathlib.Path] = []
+    displaced = target.home / "displaced-nonce"
+
+    def locate(session: jail_session.JailSession, name: str, nonce: str) -> str:
+        expected = exchange(session, name, nonce)
+        entries.append(root / name / "target")
+        return expected
+
+    def swap_after_stat(
+        path: int | str | os.PathLike[str],
+        *,
+        dir_fd: int | None = None,
+        follow_symlinks: bool = True,
+    ) -> os.stat_result:
+        info = original_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        if entries and path == "target" and not displaced.exists():
+            # The displaced inode stays allocated, so the replacement cannot reuse its number.
+            entries[0].rename(displaced)
+            if swap == "regular":
+                entries[0].write_bytes(displaced.read_bytes())
+            else:
+                os.mkfifo(entries[0], mode=0o644)
+        return info
+
+    def open_never_blocks(
+        path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        if path == "target" and displaced.exists():
+            assert flags & os.O_NONBLOCK and flags & os.O_NOCTTY, (
+                "a FIFO open without a writer blocks"
+            )
+        return original_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(jail_session.JailSession, "prove_mapping", locate)
+    monkeypatch.setattr(os, "stat", swap_after_stat)
+    monkeypatch.setattr(os, "open", open_never_blocks)
+    reason = "changed while it was opened" if swap == "regular" else "not a regular file"
+    with pytest.raises(container.ContainerError, match=reason):
+        session = container.prepare(target.discovery)
+        session.close()
+    assert displaced.is_file()
     assert not list(root.iterdir())
 
 

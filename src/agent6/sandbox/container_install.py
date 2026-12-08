@@ -150,18 +150,56 @@ def _directory_fd(path: pathlib.Path) -> int:
     """
     if not path.is_absolute() or ".." in path.parts:
         raise jail.JailUnavailableError("workspace mapping needs an absolute directory")
-    fd = os.open("/", os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    # O_PATH needs search permission on each ancestor; the O_RDONLY fallback also needs read.
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open("/", flags)
     try:
         for part in path.parts[1:]:
-            child = os.open(
-                part, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd
-            )
+            child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
         return fd
     except OSError:
         os.close(fd)
         raise
+
+
+def _read_nonce(probe_fd: int) -> bytes:
+    """Read the target's nonce from a regular file without following a symlink.
+
+    Args:
+        probe_fd: The retained probe directory.
+
+    Returns:
+        At most 65 bytes, one more than a nonce.
+
+    Raises:
+        jail.JailUnavailableError: The nonce is not a regular file or changed while opened.
+        OSError: The nonce cannot be opened or read.
+    """
+    if hasattr(os, "O_PATH"):
+        # O_PATH avoids device open handlers; /proc/self/fd reopens the pinned inode.
+        nonce_fd = os.open("target", os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=probe_fd)
+        try:
+            if not stat.S_ISREG(os.fstat(nonce_fd).st_mode):
+                raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+            fd = os.open(f"/proc/self/fd/{nonce_fd}", os.O_RDONLY | os.O_CLOEXEC)
+            with os.fdopen(fd, "rb") as stream:
+                return stream.read(65)
+        finally:
+            os.close(nonce_fd)
+    # No O_PATH: a swap between lookups can open a special file once; O_NONBLOCK|O_NOCTTY bound it.
+    first = os.stat("target", dir_fd=probe_fd, follow_symlinks=False)
+    if not stat.S_ISREG(first.st_mode):
+        raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+    with os.fdopen(os.open("target", flags, dir_fd=probe_fd), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode):
+            raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+        if not os.path.samestat(first, opened):
+            raise jail.JailUnavailableError("workspace mapping nonce changed while it was opened")
+        return stream.read(65)
 
 
 def _remove_empty_directory(parent_fd: int, name: str, directory_fd: int) -> None:
@@ -222,15 +260,7 @@ def prove_mapping(session: jail_session.JailSession, root: pathlib.Path) -> None
                 os.fchmod(fd, 0o644)
                 stream.write(nonce)
             expected = session.prove_mapping(name, nonce)
-            # O_PATH avoids device open handlers; /proc/self/fd reopens the pinned inode.
-            nonce_fd = os.open("target", os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=probe_fd)
-            stack.callback(os.close, nonce_fd)
-            if not stat.S_ISREG(os.fstat(nonce_fd).st_mode):
-                raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
-            fd = os.open(f"/proc/self/fd/{nonce_fd}", os.O_RDONLY | os.O_CLOEXEC)
-            with os.fdopen(fd, "rb") as stream:
-                actual = stream.read(65)
-            if actual != expected.encode():
+            if _read_nonce(probe_fd) != expected.encode():
                 raise jail.JailUnavailableError(
                     "workspace mapping returned a different target nonce"
                 )

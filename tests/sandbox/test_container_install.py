@@ -60,7 +60,7 @@ def test_mac_host_sends_the_launcher_named_for_the_container(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An Apple silicon host with only arch-named launchers prepares a Linux container."""
+    """An Apple silicon host, with no O_PATH and only arch-named launchers, prepares a container."""
     bundled = tmp_path / "_bin"
     bundled.mkdir()
     shutil.copyfile(static_launcher, bundled / f"agent6-jail-{os.uname().machine}")
@@ -68,6 +68,7 @@ def test_mac_host_sends_the_launcher_named_for_the_container(
     monkeypatch.delenv("AGENT6_JAIL_BIN")
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.delattr(os, "O_PATH")
     with conftest.opened(target) as session:
         result = session.run(("/bin/echo", "mac-host"))
         assert isinstance(result, kinds.CommandResult) and result.stdout == "mac-host\n", result
