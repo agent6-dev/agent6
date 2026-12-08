@@ -48,7 +48,7 @@ jobs:
           for plat in \
             manylinux_2_17_x86_64.musllinux_1_2_x86_64 \
             manylinux_2_17_aarch64.musllinux_1_2_aarch64 \
-            macosx_10_13_x86_64.macosx_11_0_arm64; do
+            macosx_11_0_arm64; do
             test -f "dist/agent6-$tag-py3-none-$plat.whl"
           done
           test -n "$(ls dist/agent6-*.tar.gz)"

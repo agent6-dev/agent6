@@ -58,11 +58,12 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 ## Requirements
 
 - Python 3.13 or newer
-- A Rust toolchain where `tree-sitter-language-pack` has no wheel (it ships wheels for glibc 2.34 and newer on x86_64 and aarch64, and builds with maturin elsewhere)
+- A Rust toolchain where `tree-sitter-language-pack` has no wheel (it ships wheels for glibc 2.34 and newer on x86_64 and aarch64 and for macOS 15 and newer on Apple silicon, and builds with maturin elsewhere)
 - git 2.47 or newer
 - One provider: Anthropic, any OpenAI-compatible endpoint (a local one needs no key), a ChatGPT subscription, or a Claude Code login (`agent6 connect claude`)
 - A Linux release as recent as Debian 13 or Ubuntu 26.04 LTS; older ones are not supported
 - Linux on x86_64 or aarch64 for the sandbox
+- On a Mac, Apple silicon; Intel Macs are not supported
 - Unprivileged user namespaces for `full` `sandbox.isolation`
 - A Rust toolchain to build from source (the PyPI wheels bundle the launchers: `agent6-jail` on Linux, `agent6-jail-x86_64` and `agent6-jail-aarch64` on macOS)
 

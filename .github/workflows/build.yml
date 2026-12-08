@@ -150,15 +150,14 @@ jobs:
 
       - name: Build the wheel and tag it for macOS
         # Without `_bin/agent6-jail` the hatch hook leaves the wheel pure
-        # (`py3-none-any`); the retag is its whole platform marking. One
-        # compressed tag covers Intel Macs and Apple silicon, in the sorted
-        # order `wheel tags` writes into the file name.
+        # (`py3-none-any`); the retag is its whole platform marking. Apple
+        # silicon is the only Mac agent6 supports.
         env:
           AGENT6_SKIP_JAIL_BUILD: "1"
         run: |
           uv build --wheel --out-dir dist/
           uv tool run --from wheel wheel tags \
-            --platform-tag macosx_10_13_x86_64.macosx_11_0_arm64 \
+            --platform-tag macosx_11_0_arm64 \
             --remove dist/agent6-*-py3-none-any.whl
           uv tool run --from twine twine check dist/*
 
