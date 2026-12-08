@@ -83,6 +83,10 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
     assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', writes[1])) == loops[1]
 
 
+# A host keeps its skills and machines outside /tmp, which commands write under `partial`.
+_DATA_HOME = "/nonexistent/share"
+
+
 def _force(monkeypatch: pytest.MonkeyPatch, isolation: str, reason: str | None = None) -> None:
     """Pin the host at one level, with passing probes and one operator tool dir."""
     monkeypatch.setattr(detect, "probed_environment", lambda: _ENV)
@@ -199,6 +203,7 @@ def test_boundaries_report_is_level_aware(
     It also says why `auto` resolved below `full`.
     """
     _force(monkeypatch, "partial", reason="userns blocked (test)")
+    monkeypatch.setenv("XDG_DATA_HOME", _DATA_HOME)
     checks = check_sandbox.check_sandbox_section(config_model.Config())
     out = capsys.readouterr().out
     assert _verdicts(checks) == []
@@ -414,6 +419,7 @@ def test_boundaries_report_lists_a_fork_worktrees_git_dir_grant(
     from agent6.sessions import layout as sessions_layout
     from agent6.vcs.git import ops as git_ops
 
+    monkeypatch.setenv("XDG_DATA_HOME", _DATA_HOME)
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
@@ -522,9 +528,11 @@ def test_a_skill_grant_is_a_row_of_the_command_table(
         sandbox_paths.Row("ro", demo / "SKILL.md", "skill demo", "skill"),
         sandbox_paths.Row("ro", demo / "scripts", "skill demo", "skill"),
     ]
+    # Under pytest's default temp folder `linked` is inside /tmp: the table reads the jail's own.
+    mode = "rw" if linked.is_relative_to(tools_policy.HOST_TMP) else "--"
     assert [row for row in rows if row.path == linked] == [
         sandbox_paths.Row(
-            "--",
+            mode,
             linked,
             "skill linked: commands cannot reach this skill's folder: its path passes through"
             f" {workspace}, which commands write, so it gets no grant of its own",
