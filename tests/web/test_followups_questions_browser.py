@@ -145,7 +145,9 @@ def test_a_question_form_keeps_a_draft_until_send(
     send.click()
     _until(page, lambda: ipc.question_answers_written(session, "question-1"), "Send")
     assert ipc.peek_question_answers(session, "question-1") == ("Blue", "it reads well")
-    assert not (session / "questions" / "question-1.draft").exists()
+    # The server publishes the answers, then removes the draft.
+    draft = session / "questions" / "question-1.draft"
+    _until(page, lambda: not draft.exists(), "the draft to go")
     assert not errors
 
 
