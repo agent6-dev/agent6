@@ -115,7 +115,10 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
       window.addEventListener('message', message);
       frame.onload = () => viewState(true);
       theme.observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
-      filesState.previewScroll = id => { anchor = id || ''; viewState(true); };
+      filesState.previewScroll = query => {
+        if (query.has('line')) return false;
+        anchor = query.get('anchor') || ''; viewState(true); return true;
+      };
     } else {
       if (opened.rev === GIT_WORKTREE) {
         frame.sandbox.add('allow-forms');
@@ -143,8 +146,15 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
           note.textContent = 'Scripts are on for this page.';
         } catch (e) { if (!closed) { toast(e.message, true); run.disabled = false; } }
       };
+      // The browser scrolls to the element the fragment names, without reloading an open page;
+      // replace() adds no history entry of the frame's own for Back to stop at.
+      filesState.previewScroll = query => {
+        if (query.get('view') !== 'preview' || query.has('line')) return false;
+        anchor = query.get('anchor') || ''; frame.contentWindow.location.replace(opened.url + '#' + encodeURIComponent(anchor));
+        return true;
+      };
     }
-    frame.src = opened.url; host.appendChild(frame);
+    frame.src = opened.url + (anchor && opened.kind === 'html' ? '#' + encodeURIComponent(anchor) : ''); host.appendChild(frame);
     timer = setTimeout(renew, previewLeaseMs / 3);
   } catch (e) {
     if (!closed) { close(); host.replaceChildren(el('p', 'err gf-note', e.message)); }
@@ -424,8 +434,9 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     const anchor = linked ? query.get('anchor') : null;
     const number = linked ? Number(query.get('line')) : 0;
     const line = Number.isSafeInteger(number) && number > 0 ? number : 0;
-    const at = line ? '?line=' + line : anchor ? '?' + new URLSearchParams({anchor}) : '';
-    setViewHash(filesHash(f.path) + at, linked);
+    const previewing = !line && linked && query.get('view') === 'preview' && /\.html?$/i.test(f.path);
+    const at = new URLSearchParams(line ? {line} : {...previewing && {view: 'preview'}, ...anchor && {anchor}});
+    setViewHash(filesHash(f.path) + (at.size ? '?' + at : ''), linked);
     reveal(f.path);
     for (const r of tree.querySelectorAll('.gf')) {
       r.setAttribute('aria-selected', String(r.dataset.path === f.path));
@@ -570,21 +581,23 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       const preview = el('div', 'files-preview'), choices = el('span', 'gview');
       choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'HTML view');
       box.appendChild(preview); head.insertBefore(choices, blame);
-      const select = mode => {
+      // A choice names its view in the address, so a copied link or a reload opens it again.
+      const select = (mode, clicked = true) => {
         const active = mode === 'preview';
         preview.hidden = !active; sourceBox.hidden = active; blame.hidden = active;
         for (const button of choices.children) {
           const selected = button.dataset.mode === mode;
           button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected));
         }
-        if (active) openFilePreview(preview, rev, f.path, ignored, {afterSave: () => current() && relistTree()});
+        if (clicked) setViewHash(filesHash(f.path) + (active ? '?view=preview' : ''), true);
+        if (active) openFilePreview(preview, rev, f.path, ignored, {anchor: clicked ? '' : anchor, afterSave: () => current() && relistTree()});
         else closeFilePreview();
       };
       for (const [mode, label] of [['source', 'Source'], ['preview', 'Preview']]) {
         const button = el('button', 'mini', label); button.dataset.mode = mode;
         button.onclick = () => select(mode); choices.appendChild(button);
       }
-      select('source');
+      select(previewing ? 'preview' : 'source', false);
     }
     if (!rendersMarkdown) return;
     // A Markdown file cut at the size cap has no rendering: its text alone shows.
@@ -599,9 +612,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     app.removeAttribute('aria-busy'); // route() marked the page it expected to replace
     query = hashQuery;
     if (!file) { closeFile(); return true; }
-    if (file === shown && filesState.previewScroll && !query.has('line')) {
-      body.classList.add('viewing'); filesState.previewScroll(query.get('anchor')); return true;
-    }
+    if (file === shown && filesState.previewScroll?.(query)) { body.classList.add('viewing'); return true; }
     shown = file; reveal(file);
     if (![...tree.querySelectorAll('.gf')].find(r => r.dataset.path === file)?.checkVisibility()) paintTree();
     return showFile(entries.find(f => f.path === file) || { path: file, kind: 'file', size: null }, false, true);

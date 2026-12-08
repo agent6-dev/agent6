@@ -161,5 +161,6 @@ h1 {{font-family: demo}}</style>
         sync_api.expect(frame.locator("form, link, script[src]")).to_have_count(0)
     assert not connected.wait(1), "preview opened an outside TCP connection"
     assert not api_calls
-    assert page.url == ui
+    # The address names the view shown; no frame link moved the page.
+    assert page.url == (ui + "?view=preview" if is_html else ui)
     assert page.context.pages == [page]

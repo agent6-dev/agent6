@@ -368,3 +368,38 @@ def test_an_html_preview_follows_the_theme_switch(
         sync_api.expect(body).to_have_css("background-color", "rgb(14, 17, 22)")
         page.locator("aside.rail .theme-toggle").click()
         sync_api.expect(body).to_have_css("background-color", "rgb(255, 255, 255)")
+
+
+def test_a_files_link_opens_the_html_preview_at_an_element(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A link opened an HTML file as Source: it could name neither the Preview nor a card."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "cards.html").write_text(_CARDS)
+    page, _errors = open_page(port)
+    base = f"http://127.0.0.1:{port}/#/files/WORKTREE/cards.html"
+    page.goto(base + "?view=preview&anchor=card-8")
+    sync_api.expect(page.get_by_role("button", name="Preview", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    body = page.locator(".files-preview iframe").content_frame.locator("body")
+    shown = "() => [document.querySelector(':target')?.id ?? null, scrollY > 0]"
+    sync_api.expect(body.locator("#card-8:target")).to_have_count(1)
+    assert body.evaluate(shown) == ["card-8", True]
+    # Another card of the open page scrolls in place: the page is not loaded again.
+    body.evaluate("b => { b.dataset.opened = 'once'; }")
+    page.evaluate("location.hash = location.hash.replace('card-8', 'card-3')")
+    sync_api.expect(body.locator("#card-3:target")).to_have_count(1)
+    sync_api.expect(body).to_have_attribute("data-opened", "once")
+    # The view buttons name the view in the address.
+    page.get_by_role("button", name="Source", exact=True).click()
+    assert page.evaluate("location.hash") == "#/files/WORKTREE/cards.html"
+    page.get_by_role("button", name="Preview", exact=True).click()
+    assert page.evaluate("location.hash") == "#/files/WORKTREE/cards.html?view=preview"
+    # An id the page lacks opens it at the top.
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md")
+    page.goto(base + "?view=preview&anchor=no-such-card")
+    sync_api.expect(body.locator("#card-1")).to_be_visible()
+    assert body.evaluate(shown) == [None, False]

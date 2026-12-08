@@ -631,7 +631,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
   A page with scripts can send every file under its folder to any server through WebRTC.
   For a page at the top of the repository that is every file Files shows.
   The browser cannot stop that.
-  Only the signed-in UI can grant scripts for the open page.
+  Only the signed-in UI can grant scripts for the open page; a Files link can open a preview, never its scripts.
   Its frame and document policy then permit scripts but keep the origin opaque.
   The server restricts every read on the key to that folder and its descendants.
   Only the opened file can be served as a document on that key.
