@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from agent6 import kinds, terminal
+from agent6.sandbox import capture
 from agent6.sessions import objects
 from agent6.tools import results, schema
 
@@ -28,9 +29,6 @@ _NUMBER = re.compile(
 )
 
 
-_CAPTURE_GAP = re.compile(
-    r"^\[agent6-jail] output over the retained cap; \d+ bytes omitted here(?:\n|$)", re.MULTILINE
-)
 _CAPTURE_INCOMPLETE = re.compile(
     r"^\[agent6-jail] output capture (?:ended early|failed):", re.MULTILINE
 )
@@ -46,7 +44,7 @@ def metric_match(text: str, pattern: str | None) -> re.Match[str] | None:
     text = terminal.scrub_terminal_escapes(text).removesuffix("\n[agent6-jail] timeout")
     # Only output after the last unknown bytes can establish a last printed number.
     start = 0
-    for gap in _CAPTURE_GAP.finditer(text):
+    for gap in capture.GAP.finditer(text):
         start = gap.end()
     last = None
     for match in _NUMBER.finditer(text, start):
@@ -227,7 +225,7 @@ def exec_result(res: kinds.CommandResult, *, timeout_s: float = 0.0) -> results.
     def truncated(text: str) -> bool | None:
         if (
             len(terminal.scrub_terminal_escapes(text)) > 20_000
-            or "[agent6-jail] output over the retained cap;" in text
+            or capture.GAP.search(text) is not None
         ):
             return True
         return None if incomplete else False
