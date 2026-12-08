@@ -38,6 +38,7 @@ _OUTSIDE = (
 _SKIPPED = (
     "providers/oauth_chatgpt.py",
     "providers/oauth_exchange.py",
+    "providers/oauth_mcp.py",
     "providers/oauth_protocol.py",
     "tools/mcp_client.py",
     "tools/mcp_http.py",
