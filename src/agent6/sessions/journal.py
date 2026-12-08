@@ -655,13 +655,22 @@ class McpServerUnavailable(Event):
     error: str = pydantic.Field(description="The failure diagnostic.")
 
 
-class McpToolSkipped(Event):
-    """A started MCP server listed a tool that is not offered to the model."""
+class McpSkippedTool(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Name one listed MCP tool that is not offered to the model."""
 
-    TYPE: ClassVar[str] = "mcp.tool_skipped"
-    server: str = pydantic.Field(description="Configured MCP server name.")
     tool: str = pydantic.Field(description="The tool name the server listed; empty when none.")
     reason: str = pydantic.Field(description="Why the tool is not offered.")
+
+
+class McpToolsSkipped(Event):
+    """A started MCP server listed tools that are not offered to the model."""
+
+    TYPE: ClassVar[str] = "mcp.tools_skipped"
+    server: str = pydantic.Field(description="Configured MCP server name.")
+    count: int = pydantic.Field(description="How many listed tools are not offered.")
+    tools: tuple[McpSkippedTool, ...] = pydantic.Field(
+        description="The first 20 of them, in listing order."
+    )
 
 
 class MediaRefused(Event):
@@ -2200,7 +2209,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "loop.parked": LoopParked,
     "loop.parked.resumed": LoopParkedResumed,
     "mcp.server_unavailable": McpServerUnavailable,
-    "mcp.tool_skipped": McpToolSkipped,
+    "mcp.tools_skipped": McpToolsSkipped,
     "media.refused": MediaRefused,
     "metric.auto_call": MetricAutoCall,
     "metric.auto_failed": MetricAutoFailed,

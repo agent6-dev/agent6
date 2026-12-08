@@ -585,8 +585,8 @@ def start_mcp_manager_if_enabled(
         isolation: The isolation level.
         reporter: Where a failed server is logged.
         events: The run's event sink; a skipped server becomes an `mcp.server_unavailable`
-            event there and a skipped tool an `mcp.tool_skipped` one, since stderr is a log
-            pane under an editor.
+            event there and a server's skipped tools one `mcp.tools_skipped` event, since
+            stderr is a log pane under an editor.
         session_net: The session's network namespace, when one exists.
 
     Returns:
@@ -603,10 +603,15 @@ def start_mcp_manager_if_enabled(
     if events is not None:
         for failure in manager.failures:
             events.emit(journal.McpServerUnavailable(server=failure.name, error=failure.error))
-        for skip in manager.skipped():
+        for server, skips in manager.skipped().items():
+            shown = skips[: mcp_client.SKIPS_SHOWN]
             events.emit(
-                journal.McpToolSkipped(
-                    server=skip.server_name, tool=skip.tool_name, reason=skip.reason
+                journal.McpToolsSkipped(
+                    server=server,
+                    count=len(skips),
+                    tools=tuple(
+                        journal.McpSkippedTool(tool=s.tool_name, reason=s.reason) for s in shown
+                    ),
                 )
             )
     return manager

@@ -209,8 +209,8 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
                 if ok
                 else why_missing.get(name, "started but exposed no tools")
             )
-            skips = [f"\n    {s.notice}" for s in manager.skipped() if s.server_name == name]
-            print(f"  {name}: {detail}{''.join(skips)}")
+            skips = mcp_client.skip_notices(manager.skipped().get(name, ()))
+            print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))
             out.append(
                 kinds.DoctorCheck(
                     name=f"mcp.{name}", status="PASS" if ok else "FAIL", detail=detail

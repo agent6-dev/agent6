@@ -46,8 +46,8 @@ def test_an_http_only_mcp_check_does_not_create_a_command_network(
         def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
             return [mcp_client.MCPToolDescriptor("remote", "ping", "", {})]
 
-        def skipped(self) -> tuple[mcp_client.MCPToolSkip, ...]:
-            return ()
+        def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
+            return {}
 
         def close(self) -> None:
             return None

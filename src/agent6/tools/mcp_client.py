@@ -182,6 +182,30 @@ class MCPToolSkip:
         )
 
 
+# How many skipped tools of one server a surface names; the rest are counted.
+SKIPS_SHOWN = 20
+
+
+def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
+    """Return a line per skipped tool of one server, at most `SKIPS_SHOWN`, then the rest counted.
+
+    A server listing thousands of unusable names would otherwise flood every surface.
+
+    Args:
+        skips: One server's skipped tools, in listing order.
+
+    Returns:
+        The lines to show.
+    """
+    lines = [skip.notice for skip in skips[:SKIPS_SHOWN]]
+    if len(skips) > SKIPS_SHOWN:
+        lines.append(
+            f"and {len(skips) - SKIPS_SHOWN} more tools of MCP server {skips[0].server_name!r}"
+            " are not offered to the model"
+        )
+    return lines
+
+
 def _offered_tools(
     server_name: str, listed: list[Any]
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
@@ -961,8 +985,8 @@ class MCPManager:
                     f"[mcp] started {name!r} ({tool_count(len(srv.tools))},"
                     f" network: {mgr.networks[name]})"
                 )
-                for skip in srv.skipped:
-                    logger(f"[mcp] {skip.notice}")
+                for line in skip_notices(srv.skipped):
+                    logger(f"[mcp] {line}")
         mgr.failures = tuple(failures)
         return mgr
 
@@ -973,9 +997,9 @@ class MCPManager:
             out.extend(srv.tools)
         return tuple(out)
 
-    def skipped(self) -> tuple[MCPToolSkip, ...]:
-        """Return the listed tools every started server did not register, with why."""
-        return tuple(skip for srv in self._servers.values() for skip in srv.skipped)
+    def skipped(self) -> dict[str, tuple[MCPToolSkip, ...]]:
+        """Return each started server's listed tools that it did not register, with why."""
+        return {name: srv.skipped for name, srv in self._servers.items() if srv.skipped}
 
     def call(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Route a qualified tool name to its server and call the tool.

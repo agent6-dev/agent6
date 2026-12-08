@@ -541,15 +541,17 @@ Shared fields: `error`.
 
 - `server` (`str`): Configured MCP server name.
 
-### mcp.tool_skipped
+### mcp.tools_skipped
 
-**Support: public.** A started MCP server listed a tool that is not offered to the model.
+**Support: public.** A started MCP server listed tools that are not offered to the model.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `server` | `str` | Configured MCP server name. |
-| `tool` | `str` | The tool name the server listed; empty when none. |
-| `reason` | `str` | Why the tool is not offered. |
+| `count` | `int` | How many listed tools are not offered. |
+| `tools` | `list` | The first 20 of them, in listing order. |
+| `tools[].tool` | `str` | The tool name the server listed; empty when none. |
+| `tools[].reason` | `str` | Why the tool is not offered. |
 
 ### media.refused
 

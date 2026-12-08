@@ -48,7 +48,7 @@ def _probe(
     manager = mcp_client.MCPManager.start([spec])
     try:
         failure = manager.failures[0].error if manager.failures else ""
-        return manager.descriptors(), manager.skipped(), failure
+        return manager.descriptors(), manager.skipped().get(spec.name, ()), failure
     finally:
         manager.close()
 
@@ -310,8 +310,8 @@ def _prove(
         line = " ".join(terminal.scrub_terminal_controls(tool.description).split())
         summary = "".join(c for c in line if c.isprintable())[:80]
         print(f"  {tool.qualified_name}{'  ' + summary if summary else ''}")
-    for skip in skipped:
-        print(f"  {skip.notice}")
+    for line in mcp_client.skip_notices(skipped):
+        print(f"  {line}")
     return None
 
 
