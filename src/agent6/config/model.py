@@ -167,11 +167,13 @@ class Config(pydantic.BaseModel):
             The table unchanged.
 
         Raises:
-            ValueError: The table holds `on_complete`.
+            pydantic.ValidationError: The table holds `on_complete`, refused at that key.
         """
         if isinstance(table, dict) and "on_complete" in table:
-            replacement = io.format_toml_value(table["on_complete"], dates=True)
-            raise ValueError(f"[notify] on_complete was renamed: on_event = {replacement}")
+            old = table["on_complete"]
+            replacement = io.format_toml_value(old, dates=True)
+            why = f"[notify] on_complete was renamed: on_event = {replacement}"
+            validation.refuse_at_keys(cls.__name__, [(("on_complete",), old, why)])
         return table
 
     @pydantic.field_validator("machine", mode="before")
@@ -186,12 +188,13 @@ class Config(pydantic.BaseModel):
             The table unchanged.
 
         Raises:
-            ValueError: The table holds `notify`.
+            pydantic.ValidationError: The table holds `notify`, refused at that key.
         """
         if isinstance(table, dict) and "notify" in table:
-            raise ValueError(
+            why = (
                 "[machine.notify] moved: set [notify] on_event, the one hook for every notification"
             )
+            validation.refuse_at_keys(cls.__name__, [(("notify",), table["notify"], why)])
         return table
 
     @pydantic.field_validator("providers")
