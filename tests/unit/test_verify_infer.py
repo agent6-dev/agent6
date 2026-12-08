@@ -428,6 +428,11 @@ def test_parse_llm_verify() -> None:
     assert verify_infer.parse_llm_verify('["", "x"]') is None
 
 
+def test_parse_llm_verify_reads_an_array_past_the_parse_limit_as_none() -> None:
+    """A reply nested past the parse limit reads as no command; it raised RecursionError."""
+    assert verify_infer.parse_llm_verify("[" * 100_000 + "]" * 100_000) is None
+
+
 def test_infer_layering_prefers_agents_md(tmp_path: pathlib.Path) -> None:
     (tmp_path / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
     got = verify_infer.infer_verify_command(

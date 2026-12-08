@@ -2128,6 +2128,17 @@ def test_non_json_string_still_fails_validation(tmp_path: pathlib.Path) -> None:
         d.dispatch("apply_edit", {"path": "a.txt", "edits": []})
 
 
+def test_a_stringified_argument_past_the_parse_limit_fails_validation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A string argument nested past the parse limit is not coerced; it raised RecursionError."""
+    cfg = _config(tmp_path)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
+    deep = "[" * 100_000 + "]" * 100_000
+    with pytest.raises(tool_errors.ToolError, match="edits: expected an array"):
+        d.dispatch("apply_edit", {"path": "a.txt", "edits": deep})
+
+
 def test_under_system_root_classifies_bin_dirs() -> None:
     from agent6.sandbox import tool_paths
 

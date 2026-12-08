@@ -24,7 +24,7 @@ import shlex
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
-from agent6 import path_safety
+from agent6 import json_input, path_safety
 
 # A command line with any of these, or a leading assignment, is shell, wrapped in `sh -c`.
 _SHELL_META = re.compile(r"[|&;<>`$*]")
@@ -527,7 +527,7 @@ def parse_llm_verify(text: str) -> tuple[str, ...] | None:
     if start < 0:
         return None
     try:
-        data, _ = json.JSONDecoder().raw_decode(text, start)
+        data, _ = json_input.raw_decode(text, start)
     except ValueError:
         return None
     if not isinstance(data, list) or not data:

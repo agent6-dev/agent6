@@ -512,6 +512,12 @@ def test_omission_labels_the_payload_from_the_model_facing_sentence() -> None:
     assert '"source_path": "shot.png"' in flattened and "aGVsbG8=" not in json.dumps(out)
 
 
+def test_omission_reads_a_text_past_the_parse_limit_as_no_label() -> None:
+    """A text nested past the parse limit names no source path; it raised RecursionError."""
+    value = [{"type": "text", "text": "[" * 100_000 + "]" * 100_000}]
+    assert media.omit_payloads(value) == value
+
+
 def test_payload_omission_preserves_json_tokens() -> None:
     """Short base64 equal to a JSON token cannot corrupt the metadata document."""
     clean = media.omit_payloads(

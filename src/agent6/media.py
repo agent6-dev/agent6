@@ -8,7 +8,7 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from agent6 import kinds
+from agent6 import json_input, kinds
 
 # Anthropic vision guide: ~1,600 tokens per 1.15 MP image, at 4 chars/token; PDF is uncalibrated.
 MEDIA_CONTEXT_CHARS = 6_400
@@ -48,7 +48,7 @@ def _source(block: dict[str, Any]) -> tuple[str, str] | None:
 
 def _source_path(text: str) -> str:
     try:
-        obj = json.loads(text)
+        obj = json_input.loads(text)
     except (ValueError, TypeError):
         obj = None
     if isinstance(obj, dict) and isinstance(obj.get("attachment"), dict):

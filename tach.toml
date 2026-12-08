@@ -628,7 +628,7 @@ depends_on = ["agent6.viewmodel.telemetry_metrics"]
 [[modules]]
 # tools: a manifest is read through the workspace containment the file tools use.
 path = "agent6.tools.verify_infer"
-depends_on = ["agent6.path_safety"]
+depends_on = ["agent6.json_input", "agent6.path_safety"]
 
 
 [[modules]]
@@ -1201,7 +1201,7 @@ depends_on = ["agent6.budget", "agent6.errors", "agent6.evidence", "agent6.sessi
 
 [[modules]]
 path = "agent6.media"
-depends_on = ["agent6.kinds"]
+depends_on = ["agent6.json_input", "agent6.kinds"]
 
 [[modules]]
 path = "agent6.sessions.objects"

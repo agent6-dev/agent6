@@ -4,11 +4,12 @@
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
 import pydantic
+
+from agent6 import json_input
 
 # A backslash JSON defines no escape for: a regex the model typed inside a JSON string.
 _LONE_BACKSLASH = re.compile(r'\\(?!["\\/bfnrtu])')
@@ -31,7 +32,6 @@ def coerce_stringified_args(
     Returns:
         A coerced copy, or None when nothing was coercible.
     """
-    decoder = json.JSONDecoder()
     coerced: dict[str, Any] | None = None
     for err in exc.errors():
         loc = err.get("loc") or ()
@@ -42,10 +42,10 @@ def coerce_stringified_args(
         if not isinstance(val, str):
             continue
         try:
-            parsed, _ = decoder.raw_decode(val.strip())
+            parsed, _ = json_input.raw_decode(val.strip())
         except ValueError:
             try:
-                parsed, _ = decoder.raw_decode(_LONE_BACKSLASH.sub(r"\\\\", val.strip()))
+                parsed, _ = json_input.raw_decode(_LONE_BACKSLASH.sub(r"\\\\", val.strip()))
             except ValueError:
                 continue
         if not isinstance(parsed, (dict, list)):
