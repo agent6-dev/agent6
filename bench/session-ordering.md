@@ -11,7 +11,7 @@ Run from a scratch directory on disk, with the checkout's environment installed:
 checkout=$PWD
 scratch=$(mktemp -d /var/tmp/session-ordering.XXXXXX)
 cd "$scratch"
-"$checkout/.venv/bin/python" "$checkout/bench/session_ordering.py"
+TMPDIR="$scratch" "$checkout/.venv/bin/python" "$checkout/bench/session_ordering.py"
 ```
 
 - Linux, disk-backed scratch storage, three sequential replicates per operation and implementation, with no concurrent test run.

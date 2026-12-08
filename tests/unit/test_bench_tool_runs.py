@@ -9,9 +9,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
-from collections.abc import Generator
 from typing import Any
 from unittest import mock
 
@@ -169,20 +167,15 @@ def test_grader_policy_keeps_the_submission_and_its_metadata_read_only(
 
 
 @pytest.fixture
-def scripted_root(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> Generator[pathlib.Path]:
+def scripted_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     """Use partial isolation only for fixed test replies on a host without namespaces."""
     from bench.tools import run
 
-    if detect.environment().userns_supported:
-        yield tmp_path
-        return
-    if ROOT.is_relative_to("/tmp"):
-        pytest.skip("partial test needs its build outside the host tmp grant")
-    monkeypatch.setattr(run, "ISOLATION", "partial")
-    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".scripted-bench-") as where:
-        yield pathlib.Path(where)
+    if not detect.environment().userns_supported:
+        if tmp_path.resolve().is_relative_to("/tmp"):
+            pytest.skip("partial test needs --basetemp outside the host /tmp grant")
+        monkeypatch.setattr(run, "ISOLATION", "partial")
+    return tmp_path
 
 
 def test_run_set_counts_failed_edits_and_grades_the_final_tree(

@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--events", type=int, default=10_000)
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="session-ordering-", dir=pathlib.Path.cwd()) as temp:
+    with tempfile.TemporaryDirectory(prefix="session-ordering-") as temp:
         root = pathlib.Path(temp)
         repo = root / "repo"
         repo.mkdir()
