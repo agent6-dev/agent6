@@ -272,17 +272,23 @@ def test_each_consequential_modal_delivers_one_result() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("key", ["enter", "ctrl+s"])
+@pytest.mark.parametrize("key", ["ctrl+s", "send"])
 def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
-    """Enter or Ctrl+S with every field empty never answers alone; Enter keeps asking."""
+    """Ctrl+S or Send with every field empty never answers alone; Enter keeps asking."""
     modal = modals.QuestionModal("q", (state_types.Question(question="Which DB?"),))
     host = _ModalHost(modal)
+
+    async def send(pilot: Any) -> None:
+        if key == "send":
+            modal.query_one("#question-submit", widgets.Button).press()
+        else:
+            await pilot.press(key)
+        await pilot.pause()
 
     async def scenario() -> None:
         async with host.run_test() as pilot:
             await pilot.pause()
-            await pilot.press(key)
-            await pilot.pause()
+            await send(pilot)
             confirm = host.screen
             assert isinstance(confirm, modals.ConfirmModal)
             said = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
@@ -293,11 +299,37 @@ def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
             await pilot.press("enter")
             await pilot.pause()
             assert host.screen is modal and host.results == []
-            await pilot.press(key)
-            await pilot.pause()
+            await send(pilot)
             await pilot.press("y")
             await pilot.pause()
             assert host.results == [("",)]
+
+    asyncio.run(scenario())
+
+
+def test_enter_in_an_empty_last_field_does_nothing() -> None:
+    """Enter with every field empty opened the skip confirm, whose `y` took the next keystroke."""
+    modal = modals.QuestionModal(
+        "q", (state_types.Question(question="Which DB?"), state_types.Question(question="Why?"))
+    )
+    host = _ModalHost(modal)
+
+    async def scenario() -> None:
+        async with host.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("enter")  # the first field hands on to the last
+            await pilot.pause()
+            last = modal.query_one("#ans-1", widgets.Input)
+            assert modal.focused is last
+            await pilot.press("enter")
+            await pilot.pause()
+            assert host.screen is modal and modal.focused is last and host.results == []
+            await pilot.press("y", "e", "s")
+            await pilot.pause()
+            assert host.screen is modal and last.value == "yes"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert host.results == [("", "yes")]
 
     asyncio.run(scenario())
 

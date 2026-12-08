@@ -398,7 +398,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
     Each question has an answer field its option buttons fill, filled from the set's draft.
     A change saves the draft after a short pause; Esc saves it at once and closes, leaving
     the set pending. Send returns the answers aligned to the questions; a Send with every
-    field empty asks first.
+    field empty asks first, and Enter with every field empty does nothing.
     """
 
     DEFAULT_CSS = """
@@ -576,11 +576,15 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             self._draft_timer = None
 
     def on_input_submitted(self, event: widgets.Input.Submitted) -> None:
-        """Advance to the next field on Enter, or submit from the last one."""
+        """Advance to the next field on Enter, or send from the last one unless all are empty.
+
+        An all-empty Enter does nothing: its confirm takes a bare `y`, which the next
+        keystroke of an answer being typed would give.
+        """
         idx = int((event.input.id or "ans-0").removeprefix("ans-"))
         if idx + 1 < len(self.questions):
             self.query_one(f"#ans-{idx + 1}", widgets.Input).focus()
-        else:
+        elif any(field.strip() for field in self._fields()):
             self.action_submit()
 
     def action_submit(self) -> None:
