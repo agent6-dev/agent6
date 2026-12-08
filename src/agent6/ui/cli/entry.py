@@ -653,8 +653,8 @@ def _dispatch_forward(args: argparse.Namespace) -> int:
     from agent6.ui.cli import net_cmds
 
     target, port = args.target, args.port
-    if port is None and target.isdigit():
-        # A bare number is a port of the newest session; a numeric session id needs both args.
+    if port is None and target.isascii() and target.isdigit() and len(target) <= 5:
+        # A bare port of the newest session has at most 5 digits; a numeric session id needs both.
         target, port = "", int(target)
 
     layout = common.resolve_target(target)

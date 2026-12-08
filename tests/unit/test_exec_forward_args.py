@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sys
 from typing import Any
 
 import pytest
@@ -91,6 +92,20 @@ def test_forward_bare_number_is_a_port_of_the_newest_session(seen: dict[str, Any
 def test_forward_session_and_port(seen: dict[str, Any]) -> None:
     assert entry.main(["forward", "brave-otter", "8000"]) == 0
     assert seen == {"target": "brave-otter", "port": 8000}
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["9" * (sys.get_int_max_str_digits() + 1), "123456", "\u00b2"],
+    ids=["past the int digit limit", "past 5 digits", "a digit int does not read"],
+)
+def test_forward_reads_a_target_that_is_not_a_port_as_a_session(
+    seen: dict[str, Any], capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    """A target `isdigit` passed and `int` refused ended `forward` with "unexpected ValueError"."""
+    assert entry.main(["forward", target]) == 2
+    assert capsys.readouterr().err.startswith(f"REFUSING: {target} ")
+    assert seen == {}
 
 
 def test_forward_without_a_listener_is_a_refusal(
