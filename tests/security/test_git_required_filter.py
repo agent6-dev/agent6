@@ -338,6 +338,60 @@ def test_a_discard_git_would_turn_into_a_delete_is_refused(tmp_path: pathlib.Pat
     assert (root / ".gitattributes").read_text(encoding="utf-8") == "*.txt filter=x\n"
 
 
+def _restore_fails(root: pathlib.Path, rel: str) -> errors.GitError:
+    """Run a restore that git fails; return its error after checking it left no trace."""
+    before = {p.name: p.read_bytes() for p in (root / rel).parent.iterdir() if p.is_file()}
+    with pytest.raises(errors.GitError) as caught:
+        git_ops.restore_worktree_file(root, rel)
+    after = {p.name: p.read_bytes() for p in (root / rel).parent.iterdir() if p.is_file()}
+    assert after == before
+    for said in (str(caught.value), caught.value.safe_message):
+        assert said.startswith(f"{rel} was not restored and is as it was.\n")
+    return caught.value
+
+
+def test_a_restore_git_fails_on_a_filter_leaves_the_file_as_it_was(tmp_path: pathlib.Path) -> None:
+    """A failed smudge left the file deleted, and the precheck let both cases through.
+
+    A `.gitattributes` edit that stops covering itself reads unfiltered to the precheck, while
+    git restores it under the index's copy; a required filter in the global config runs.
+    """
+    root = _rigged(tmp_path / "r")
+    (root / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    _git(root, "add", ".gitattributes")
+    _git(root, "commit", "-qm", "cover the attributes too")
+    (root / ".gitattributes").write_text("*.md filter=x\n# edited\n", encoding="utf-8")
+    assert "filter 'x' is marked required" in str(_restore_fails(root, ".gitattributes"))
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        '[filter "g"]\n\tclean = cat\n\tsmudge = false\n\trequired = true\n', encoding="utf-8"
+    )
+    other = tmp_path / "g"
+    other.mkdir()
+    _git(other, "init", "-q")
+    (other / ".gitattributes").write_text("*.txt filter=g\n", encoding="utf-8")
+    (other / "f.txt").write_text("a\n", encoding="utf-8")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-qm", "base")
+    (other / "f.txt").write_text("longer edit\n", encoding="utf-8")
+    with mock.patch.dict("os.environ", {"HOME": str(home)}):
+        assert "external filter 'false' failed" in str(_restore_fails(other, "f.txt"))
+
+
+def test_a_restore_that_succeeds_leaves_no_copy_behind(tmp_path: pathlib.Path) -> None:
+    root = _rigged(tmp_path / "r")
+    (root / "sub").mkdir()
+    (root / "sub" / "g.md").write_text("one\n", encoding="utf-8")
+    _git(root, "add", "sub")
+    _git(root, "commit", "-qm", "sub")
+    (root / "sub" / "g.md").write_text("two\n", encoding="utf-8")
+    git_ops.restore_worktree_file(root, "sub/g.md")
+    assert [p.name for p in (root / "sub").iterdir()] == ["g.md"]
+    assert (root / "sub" / "g.md").read_text(encoding="utf-8") == "one\n"
+
+
 def test_a_discard_whose_status_read_fails_is_refused(tmp_path: pathlib.Path) -> None:
     """A same-size edit failed the discard's status read, which escaped as HTTP 500.
 

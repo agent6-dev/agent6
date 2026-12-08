@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import pathlib
 import re
 import shutil
@@ -437,16 +438,55 @@ def unstage_paths(path: pathlib.Path, paths: Sequence[str]) -> None:
 def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
     """Restore one file's working-tree content from the index, dropping its unstaged edits.
 
+    git removes the file before it runs the file's smudge filter, so the file waits beside
+    itself while git restores it, and goes back in place when git fails.
+
     Args:
-        path: The repository.
+        path: The repository root.
         rel: The repo-relative path of a tracked file.
 
     Raises:
         GitError: The file's filter is marked required and agent6 does not run it, so git
-            would delete the file and then fail on the filter; or git refused.
+            would delete the file and then fail on the filter; or git failed, and the file
+            is as it was.
     """
     _check_required_filters(path, (rel,))
-    git_command.run(path, "restore", "--worktree", "--", rel, env_extra=git_read.LITERAL_PATHSPECS)
+    target = path / rel
+    aside = _set_aside(target)
+    restored = False
+    try:
+        git_command.run(
+            path, "restore", "--worktree", "--", rel, env_extra=git_read.LITERAL_PATHSPECS
+        )
+        restored = True
+    except errors.GitError as exc:
+        kept = f"{terminal.printable_name(rel)} was not restored and is as it was."
+        error = errors.GitError(f"{kept}\n{exc}", safe_message=f"{kept}\n{exc.safe_message}")
+        raise error from exc
+    finally:
+        if aside is not None and restored:
+            aside.unlink()
+        elif aside is not None:
+            aside.replace(target)
+
+
+def _set_aside(target: pathlib.Path) -> pathlib.Path | None:
+    """Move a file, or a symlink, to a fresh name in its own directory; return that name.
+
+    `mkstemp` creates the name exclusively, so it held nothing; git's restore names only its
+    literal path, so it never touches the copy.
+
+    Args:
+        target: The file a restore replaces.
+
+    Returns:
+        The copy's path; None when no file is there or it is a directory, which git keeps.
+    """
+    if not target.is_symlink() and (target.is_dir() or not target.exists()):
+        return None
+    fd, name = tempfile.mkstemp(prefix=".agent6-discard-", dir=target.parent)
+    os.close(fd)
+    return target.replace(name)
 
 
 def _check_required_filters(
