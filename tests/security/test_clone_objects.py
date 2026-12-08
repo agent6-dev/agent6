@@ -69,11 +69,30 @@ def test_a_clone_copies_objects_where_the_model_can_write_its_git(
         assert isolation == "none" or not writable
 
 
-def test_a_container_s_clone_follows_the_edit_tools() -> None:
-    """The container mounts the repository itself, so a copy keeps no command out of it."""
-    assert not child_repo.copies_objects(_config("auto", "agent6", "container"))
-    assert child_repo.copies_objects(_config("auto", "model", "container"))
-    assert child_repo.copies_objects(_config("off", "agent6", "container"))
+@pytest.mark.parametrize(
+    ("protect_git", "control"), [("auto", "agent6"), ("auto", "model"), ("off", "agent6")]
+)
+def test_a_container_s_clone_copies_its_objects(
+    tmp_path: pathlib.Path, protect_git: str, control: str
+) -> None:
+    """A clone of a linked worktree shared object files the container did not mount.
+
+    A container's commands write the clone's `.git`. The repository's object files sit outside
+    the mounted checkout when that checkout is a linked worktree, and a hard link reached them.
+    """
+    config = _config(protect_git, control, "container")
+    assert child_repo.copies_objects(config)
+    main = _repo(tmp_path / "main")
+    linked = tmp_path / "linked"
+    subprocess.run(
+        ["git", "-C", str(main), "worktree", "add", "-q", "-b", "side", str(linked)],
+        check=True,
+        capture_output=True,
+    )
+    clone = linked / ".agent6" / "worktrees" / "child"
+    clone.parent.mkdir(parents=True)
+    git_ops.clone_repo(linked, clone, copy_objects=child_repo.copies_objects(config))
+    assert not _hard_links(clone) and not _hard_links(main)
 
 
 def test_the_settings_the_table_leaves_out_refuse() -> None:

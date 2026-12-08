@@ -769,7 +769,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 
 A `git clone` on one filesystem shares each object file with its repository by hard link.
 A write to such a file in the clone rewrites the repository's stored object: the repository then shows the written content under the stored id, and only `git fsck` reports it.
-Where an edit tool or a jailed command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
+Where an edit tool, a jailed command or a container's command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
 Every other clone keeps the hard links.
 
 | `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files |
@@ -778,15 +778,18 @@ Every other clone keeps the hard links.
 | `full` | `auto` | `model` | writable | copied |
 | `full` | `off` | either | writable | copied |
 | `partial` | `auto` or `off` | either | writable to commands | copied |
-| `container` or `none` | `auto` | `agent6` | refused to the edit tools; commands reach the repository's `.git` too | hard links |
-| `container` or `none` | `auto` | `model` | writable | copied |
-| `container` or `none` | `off` | either | writable | copied |
+| `container` | `auto` or `off` | either | writable to the container's commands | copied |
+| `none` | `auto` | `agent6` | refused to the edit tools; commands reach the repository's `.git` too | hard links |
+| `none` | `auto` | `model` | writable | copied |
+| `none` | `off` | either | writable | copied |
 
 - The rows hold for every clone agent6 makes: a `run --worktree` run's, a fork's, a child's, a machine state's.
 - `sandbox.isolation = "auto"` takes the row of the level it resolves to.
 - `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.
-- Under `container` and `none` a command reaches the repository's `.git` whatever the clone holds: the container mounts it, and with no jail a command writes every file you can.
+- Under `none` a command reaches the repository's `.git` whatever the clone holds: with no jail it writes every file you can.
   A copy there keeps the edit tools inside the clone.
+- Under `container` the repository's object files can sit outside what the container mounts: a linked worktree keeps them in its main repository.
+  A copy keeps the container's commands away from them.
 - agent6 decides when it makes the clone.
   A clone made with hard links keeps them when a later session there can write its `.git`.
 - Measured on a 144 MB `.git`: a clone takes 0.42 to 0.48 s with hard links and 0.67 to 0.79 s copied, and a copied clone holds 134 MB more.
