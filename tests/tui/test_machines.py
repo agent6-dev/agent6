@@ -1069,7 +1069,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
             )
             assert ipc.read_question_draft(state, "question-1", 1) == ("postgres",)
             assert not ipc.question_answers_written(state, "question-1")
-            notes = [str(n.message) for n in app._notifications]
+            notes = [n.message for n in app._notifications]
             assert "question-1 left unanswered; draft saved\nMachine menu: Answer a question" in (
                 notes
             )

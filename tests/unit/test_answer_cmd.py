@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+from collections.abc import Callable
 
 import pytest
 
@@ -612,6 +613,19 @@ def test_answer_with_no_session_and_no_open_set_says_so(
     assert "--question needs a session" in capsys.readouterr().err
 
 
+def _typed(text: str) -> Callable[..., str]:
+    """Return a terminal prompt stub that reads `text`."""
+
+    def typed(*_args: object, **_kwargs: object) -> str:
+        return text
+
+    return typed
+
+
+def _left_unanswered(*_args: object, **_kwargs: object) -> None:
+    """Close a question dialog unanswered, as Ctrl-C does."""
+
+
 def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -622,7 +636,7 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
 
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_a, **_k: "2")
+    monkeypatch.setattr(steer_tty, "tty_prompt", _typed("2"))
     asked: list[tuple[str, pathlib.Path | None, str]] = []
 
     def questioner(
@@ -644,7 +658,7 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
         "  1. yes",
     ]
 
-    monkeypatch.setattr(interact, "default_stdin_questioner", lambda *_a, **_k: None)
-    monkeypatch.setattr(steer_tty, "tty_prompt", lambda *_a, **_k: "1")
+    monkeypatch.setattr(interact, "default_stdin_questioner", _left_unanswered)
+    monkeypatch.setattr(steer_tty, "tty_prompt", _typed("1"))
     assert cli_answer_cmd._cmd_answer_open(None) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "question-1 left unanswered"
