@@ -19,7 +19,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from typing import Any
 
 import httpx2
@@ -169,7 +169,7 @@ class HttpTransport:
                     on_message(message)
         return None
 
-    def _messages(self, payload: dict[str, Any], *, timeout_s: float) -> Iterator[dict[str, Any]]:
+    def _messages(self, payload: dict[str, Any], *, timeout_s: float) -> Generator[dict[str, Any]]:
         """POST one message and yield each message of the answer as it arrives.
 
         Args:

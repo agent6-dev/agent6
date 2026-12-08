@@ -159,7 +159,7 @@ def test_a_request_the_client_does_not_serve_is_refused_not_taken_as_the_answer(
 
     def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
         _start_stream(handler)
-        ask = {"jsonrpc": "2.0", "id": 9, "method": "sampling/createMessage", "params": {}}
+        ask: dict[str, Any] = {"jsonrpc": "2.0", "id": 9, "method": "sampling/createMessage"}
         handler.wfile.write(_event(ask))
         handler.wfile.write(_event(_result(request, "answered anyway")))
 
