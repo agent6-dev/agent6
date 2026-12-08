@@ -290,16 +290,6 @@ def test_compare_scrolls_its_head_row_into_view_once(
     assert not errors
 
 
-def _hold_graph_pages(page: Page) -> list[Route]:
-    held: list[Route] = []
-
-    def hold(route: Route) -> None:
-        held.append(route)
-
-    page.route("**/api/git/graph?*", hold)
-    return held
-
-
 def test_shift_click_during_a_refresh_compares_with_the_rows_own_commit(
     open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int
 ) -> None:
@@ -313,7 +303,12 @@ def test_shift_click_during_a_refresh_compares_with_the_rows_own_commit(
     page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
     root = page.locator(".gc-row", has_text="root commit")
     sync_api.expect(root).to_be_visible()
-    held = _hold_graph_pages(page)
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/api/git/graph?*", hold)
     page.get_by_role("button", name="refresh", exact=True).click()
     for _ in range(100):
         if held:
