@@ -250,7 +250,8 @@ def defer_git_backend(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...])
     """
     git_policy.defer_policy(
         lambda: git_policy.GitPolicy(
-            backend=layer.load_effective(cwd, config_paths).config.git.backend
+            # `pack` and `unpack` run git beside a pack; the pack rule is each command's own.
+            backend=layer.load_effective(cwd, config_paths, allow_pack=True).config.git.backend
         )
     )
 
