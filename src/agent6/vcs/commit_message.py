@@ -124,10 +124,7 @@ def _fit(text: str, limit: int = _SUBJECT_LIMIT) -> str:
         return text
     if (end := _clause_end(text, limit)) >= limit // 2:
         return text[:end]
-    head = text[:limit]
-    # A cut that lands on a space already ends on a whole word.
-    whole = head[: limit - 1] if text[limit - 1].isspace() else head[: limit - 1].rpartition(" ")[0]
-    return (whole.rstrip() or head[: limit - 1]) + "…"
+    return task_text.clip_title(text, limit)
 
 
 def first_prose_line(text: str, *, fallback: str) -> str:
