@@ -18,7 +18,7 @@ import shutil
 import tempfile
 from collections.abc import Collection, Sequence
 
-from agent6 import errors, kinds
+from agent6 import errors, kinds, terminal
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
@@ -400,16 +400,53 @@ def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
         GitError: The file's filter is marked required and agent6 does not run it, so git
             would delete the file and then fail on the filter; or git refused.
     """
-    # `check-attr -z` prints the path, the attribute and its value.
-    name = git_command.nul_fields(path, "check-attr", "-z", "filter", "--", rel)[2]
-    flag = f"filter.{name}.required"
-    required = git_command.run(path, "config", "--type=bool", "--get", flag, check=False)
-    flags = git_policy.git_hardening_flags(path)
-    if required.stdout.strip() == "true" and (note := git_policy.required_filter_note(flags, name)):
-        raise errors.GitError(
-            f"{rel} was not restored: git would delete it and then fail on its filter.\n{note}"
-        )
+    _check_required_filters(path, (rel,))
     git_command.run(path, "restore", "--worktree", "--", rel, env_extra=git_read.LITERAL_PATHSPECS)
+
+
+def _check_required_filters(
+    path: pathlib.Path, paths: Sequence[str], *, target: str | None = None
+) -> None:
+    """Refuse before git removes files it cannot check out.
+
+    Args:
+        path: The repository.
+        paths: The file to restore, or the paths that differ between two trees.
+        target: The incoming tree, whose attributes git can use during checkout.
+
+    Raises:
+        GitError: A path carries a required filter agent6 does not run.
+    """
+    if not paths:
+        return
+    flags = git_policy.git_hardening_flags(path)
+    # A checkout can take attributes from the incoming tree or the worktree.
+    sources = ((), (f"--source={target}",)) if target is not None else ((),)
+    stdin = "\0".join(paths)
+    names = [
+        git_command.nul_fields(
+            path, "check-attr", *source, "-z", "--stdin", "filter", stdin_text=stdin
+        )[2::3]
+        for source in sources
+    ]
+    checked: set[str] = set()
+    for rel, *filters in zip(paths, *names, strict=True):
+        for name in filters:
+            if name in checked:
+                continue
+            checked.add(name)
+            if not (note := git_policy.required_filter_note(flags, name)):
+                continue
+            required = git_command.run(
+                path, "config", "--type=bool", "--get", f"filter.{name}.required", check=False
+            )
+            if required.stdout.strip() == "true":
+                reason = (
+                    f"checkout refused at {terminal.printable_name(rel)}."
+                    if target is not None
+                    else f"{rel} was not restored: git would delete it and then fail on its filter."
+                )
+                raise errors.GitError(f"{reason}\n{note}")
 
 
 def commit_index(
@@ -444,6 +481,9 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
         path: The repository.
         name: The branch, validated by the caller.
     """
+    base = git_read.chain_tip(path, "HEAD") or git_read.empty_tree(path)
+    target = f"refs/heads/{name}"
+    _check_required_filters(path, git_read.tree_diff_paths(path, base, target), target=target)
     git_command.run(path, "switch", name)
 
 
@@ -813,6 +853,7 @@ def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
         from_rev: The tree the worktree holds.
         to_rev: The tree to move it to.
     """
+    _check_required_filters(path, git_read.tree_diff_paths(path, from_rev, to_rev), target=to_rev)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-"))
     env = {"GIT_INDEX_FILE": str(tmp / "index")}
     try:

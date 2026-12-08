@@ -29,6 +29,7 @@ from agent6.ui.web import git_model
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
@@ -323,3 +324,42 @@ def test_a_discard_git_would_turn_into_a_delete_is_refused(tmp_path: pathlib.Pat
     (root / ".gitattributes").write_text("*.txt filter=x\n# edited\n", encoding="utf-8")
     assert git_model.discard(root, ".gitattributes") == "restored .gitattributes"
     assert (root / ".gitattributes").read_text(encoding="utf-8") == "*.txt filter=x\n"
+
+
+@pytest.mark.parametrize("switch", [False, True], ids=["sync", "switch"])
+@pytest.mark.parametrize("attributes", ["destination", "worktree"])
+def test_a_checkout_refuses_a_required_filter_before_moving_files(
+    tmp_path: pathlib.Path, switch: bool, attributes: str
+) -> None:
+    """A failed smudge can leave even a clean worktree half checked out."""
+    root = tmp_path
+    _git(root, "init", "-q")
+    _git(root, "config", "filter.rig.required", "true")
+    _git(root, "config", "filter.rig.clean", "cat")
+    _git(root, "config", "filter.rig.smudge", "cat")
+    attrs = root / ".gitattributes"
+    if attributes == "destination":
+        attrs.write_text("*.bin filter=rig\n", encoding="utf-8")
+    asset = root / "asset.bin"
+    asset.write_bytes(b"old")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "old content")
+    _git(root, "branch", "previous")
+    asset.unlink()
+    attrs.unlink(missing_ok=True)
+    other = root / "other"
+    other.write_bytes(b"new")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "replace asset")
+    if attributes == "worktree":
+        attrs.write_text("*.bin filter=rig\n", encoding="utf-8")
+    with pytest.raises(git_model.GitRequestError if switch else errors.GitError) as caught:
+        if switch:
+            git_model.switch(root, "previous")
+        else:
+            git_ops.sync_worktree(root, "HEAD", "previous")
+    assert other.exists(), str(caught.value)
+    assert other.read_bytes() == b"new"
+    assert not asset.exists()
+    assert "filter 'rig' is marked required" in str(caught.value)
+    assert "asset.bin" in str(caught.value)

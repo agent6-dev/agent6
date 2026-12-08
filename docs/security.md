@@ -812,6 +812,7 @@ Every other clone keeps the hard links.
     - the clean filter runs on the auto-commit's `git add`, the merge driver on the chain merge's `merge-tree`: a cloned poisoned repo fires one without any model action
     - each override names its driver's key whole (`--config-env`), so a name that holds `=` is switched off too; it reads its empty value from `AGENT6_GIT_BLANK`, which every agent6 git call carries
     - `true` honors them, as Git LFS installed in the repository (`git lfs install --local`) needs; a global `git lfs install` works without it
+    - a worktree sync or a branch switch on the web Git page refuses before moving files if a changed path has a required filter agent6 blanks
 
 **A nested repository's own config**
 
