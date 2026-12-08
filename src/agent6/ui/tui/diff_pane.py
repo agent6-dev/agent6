@@ -281,7 +281,6 @@ class DiffPane(forms.ScrollPane):
             if len(out) > 2000:
                 dt.append("\n… (truncated)", style="dim")
         elif s.latest_diff:
-            dt.append("latest commit diff\n", style="bold")
             append_colored_diff(dt, s.latest_diff, cap=2000)
         elif verify is not None:
             dt.append(f"verify passed ({verify.duration_s:.1f}s)", style="bold green")

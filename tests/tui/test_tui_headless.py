@@ -161,6 +161,7 @@ def test_diff_colors_content_with_header_like_prefixes(tmp_path: pathlib.Path) -
             await pilot.pause()
             content = app._dash.query_one("#diff-body", widgets.Static).content
             assert isinstance(content, rich_text.Text)
+            assert content.plain.startswith("--- a/file\n")
             removed_style = content.get_style_at_offset(app.console, content.plain.index("----old"))
             added_style = content.get_style_at_offset(app.console, content.plain.index("++++new"))
             assert str(removed_style) == "red"
@@ -193,6 +194,23 @@ def test_modal_arrow_keys_move_focus() -> None:
             await pilot.press("left")  # and back
             await pilot.pause()
             assert modal.focused is first
+
+    asyncio.run(scenario())
+
+
+def test_only_the_question_button_names_the_send_key() -> None:
+    """Even a multi-question form shows its send shortcut just once."""
+
+    async def scenario() -> None:
+        modal = modals.QuestionModal(
+            "q", tuple(state_types.Question(question=q) for q in ("A?", "B?"))
+        )
+        app = _ModalHost(modal)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            rendered = "\n".join(line.text for line in app.screen._compositor.render_strips())
+            assert rendered.lower().count("ctrl+s") == 1
+            assert "Enter" in rendered and "Esc" in rendered
 
     asyncio.run(scenario())
 

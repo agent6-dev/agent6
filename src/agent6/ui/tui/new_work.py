@@ -30,10 +30,10 @@ from agent6.viewmodel import listing
 from agent6.viewmodel.session import status as session_status
 
 _INTRO = (
-    "Describe the task (or the question, for ask). Enter starts it; Ctrl-J adds a line.\n"
+    "Describe the task (or the question, for ask).\n"
     "Tab reaches the pickers below: mode, checkout, preset and model, then the plan to run"
     " from and a spend cap in USD.\n"
-    "A run from a plan needs no task: Enter on an empty line starts it.\n"
+    "A run from a plan needs no task.\n"
     "/parallel [SPEC --] TASK previews child attempts.\n"
     "SPEC is a count or a list of selectors. Repeat /parallel for another task."
 )

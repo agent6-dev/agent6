@@ -140,8 +140,7 @@ class SteerModal(screen.ModalScreen[str]):
         with containers.Container(id="steer-box"):
             body = rich_text.Text()
             body.append("Steer this run\n\n", style="bold")
-            # Split at the clause, so a narrow terminal never wraps mid-phrase.
-            body.append("Type an instruction (multi-line) then Send it,\nor Continue as-is.")
+            body.append("Type an instruction (multi-line).")
             yield widgets.Static(body)
             yield widgets.TextArea(id="steer-input", soft_wrap=True)
             with containers.Horizontal(id="steer-buttons"):
@@ -432,8 +431,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
     BINDINGS: ClassVar = [
         *_ARROW_NAV,
-        binding.Binding("ctrl+s", "submit", "Send", show=True),
-        binding.Binding("escape", "keep_draft", "Keep draft", show=True),
+        binding.Binding("ctrl+s", "submit", "Send", show=False),
+        binding.Binding("escape", "keep_draft", "Keep draft", show=False),
     ]
     # How long the fields rest before a change is saved as the draft.
     DRAFT_PAUSE_S: ClassVar = 0.5
@@ -510,7 +509,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                     if self.live
                     else f" ({questions.ENDED_NOTE})"
                 )
-            head.append(". Answer, then Send (ctrl+s):" if multi else ":")
+            head.append(":")
             yield widgets.Static(head)
             for qi, q in enumerate(self.questions):
                 body = rich_text.Text()
@@ -535,9 +534,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                     classes="q-ans",
                 )
             yield widgets.Button("Send (ctrl+s)", id="question-submit", compact=True)
-            yield widgets.Static(
-                "Enter next field · Ctrl+S send · Esc keep as draft", id="question-hint"
-            )
+            yield widgets.Static("Enter next field · Esc keep as draft", id="question-hint")
 
     def on_mount(self) -> None:
         """Focus the first answer field."""
