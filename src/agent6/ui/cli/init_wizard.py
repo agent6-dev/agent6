@@ -4,9 +4,9 @@
 
 Each step says what it will do, warns before overriding anything set, and can
 be skipped; nothing existing is overwritten. In order: the per-repo config
-file, `harness.verify.command` inferred from the repo, the secret and
-build-artifact `.gitignore` entries, and AGENTS.md or its verify section (a new
-AGENTS.md also states the setup command a lockfile makes obvious).
+file, `harness.verify.command` inferred from the repo, and AGENTS.md or its
+verify section (a new AGENTS.md also states the setup command a lockfile makes
+obvious).
 """
 
 from __future__ import annotations
@@ -99,16 +99,6 @@ to infer its verify command when one is not configured).
 ```
 """
 
-_GITIGNORE_ENTRIES = (".env", ".env.*", ".envrc", "secrets/", "*.pem", "*.key")
-
-# Build artifacts a verify run leaves, kept out of the per-turn commits.
-_ECOSYSTEM_GITIGNORE: dict[str, tuple[str, ...]] = {
-    "go": ("*.test",),
-    "node": ("node_modules/",),
-    "py": ("__pycache__/", "*.pyc", ".pytest_cache/"),
-    "rust": ("target/",),
-}
-
 _ECOSYSTEM_VERIFY_ADVICE = {
     "go": (
         "Use an installed Go toolchain and keep module dependencies available offline.\n"
@@ -166,49 +156,6 @@ def _ask(prompt: str, default: bool) -> bool:
 def _accept_default(_prompt: str, default: bool) -> bool:
     """Return the default without asking."""
     return default
-
-
-def _missing_gitignore_entries(root: pathlib.Path, *, ecosystem: str) -> list[str]:
-    """Return the secret and build-artifact entries `.gitignore` lacks.
-
-    Args:
-        root: The repository.
-        ecosystem: "go", "node", "py" or "rust" adds build artifacts; "" adds none.
-
-    Returns:
-        The entries, the secret ones first; empty when `.gitignore` has them all.
-
-    Raises:
-        OSError: The file cannot be read.
-        UnicodeDecodeError: The file is not UTF-8.
-    """
-    entries = (*_GITIGNORE_ENTRIES, *_ECOSYSTEM_GITIGNORE.get(ecosystem, ()))
-    gi = root / ".gitignore"
-    existing_text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    existing_lines = {line.strip() for line in existing_text.splitlines()}
-    return [e for e in entries if e not in existing_lines]
-
-
-def append_gitignore(root: pathlib.Path, missing: list[str]) -> str:
-    """Append the missing entries to `.gitignore` under an agent6 comment.
-
-    Args:
-        root: The repository.
-        missing: The entries to add, as `_missing_gitignore_entries` returns them.
-
-    Returns:
-        The line to print.
-    """
-    gi = root / ".gitignore"
-    existing_text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    verb = "appended to" if existing_text else "created"
-    block = ["", "# agent6", *missing, ""]
-    new_text = existing_text
-    if new_text and not new_text.endswith("\n"):
-        new_text += "\n"
-    new_text += "\n".join(block)
-    gi.write_text(new_text, encoding="utf-8")
-    return f".gitignore: {verb} {len(missing)} entries ({', '.join(missing)})"
 
 
 def _setup_verify_command(
@@ -331,19 +278,6 @@ def init_workspace(
     # 2. harness.verify.command (optional; inferred).
     _setup_verify_command(root, ask=ask, config_paths=config_paths)
 
-    # 3. .gitignore: the question names the entries it would add.
-    try:
-        missing = _missing_gitignore_entries(root, ecosystem=detected)
-    except (OSError, UnicodeDecodeError) as exc:
-        print(f"  .gitignore could not be read ({exc}); leaving it alone")
-    else:
-        if not missing:
-            print("  .gitignore already has all agent6 entries")
-        elif ask(f"Add {len(missing)} entries to .gitignore ({', '.join(missing)})?", True):
-            print("  " + append_gitignore(root, missing))
-        else:
-            print("  skipped .gitignore")
-
-    # 4. AGENTS.md.
+    # 3. AGENTS.md.
     _setup_agents_md(root, ecosystem=detected, ask=ask, config_paths=config_paths)
     return 0

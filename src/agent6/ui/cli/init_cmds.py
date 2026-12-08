@@ -27,9 +27,9 @@ def _workspace_rel_paths(root: pathlib.Path, created: tuple[pathlib.Path, ...]) 
 def _scaffold_rel_paths(root: pathlib.Path, created: tuple[pathlib.Path, ...]) -> tuple[str, ...]:
     """Return the repo-relative scaffold files git would record.
 
-    The per-repo config lives under the state dir, never here. `unignored` drops what the
-    just-written .gitignore covers, so nothing is ever `git add -f`; a path with nothing
-    pending is dropped too, so the commit line names what the commit holds.
+    The per-repo config lives under the state dir, never here. A path with nothing pending
+    is dropped, so the commit line names what the commit holds; git status skips an ignored
+    file, so nothing is ever `git add -f`.
 
     Args:
         root: The workspace.
@@ -38,7 +38,7 @@ def _scaffold_rel_paths(root: pathlib.Path, created: tuple[pathlib.Path, ...]) -
     Returns:
         The paths; empty when nothing is left to commit.
     """
-    candidates = git_read.unignored(root, _workspace_rel_paths(root, created))
+    candidates = _workspace_rel_paths(root, created)
     return tuple(rel for rel in candidates if git_read.paths_dirty(root, (rel,)))
 
 
@@ -81,7 +81,7 @@ def _offer_git_setup(
     print("  created: .git/  (git init)")
     rel = _scaffold_rel_paths(root, created)
     if not rel:
-        print("  (nothing to commit; the created files are all gitignored)")
+        print("  (nothing to commit)")
         return
     if not init_wizard._ask("Commit the files agent6 just created?", default=True):
         print(f"  Not committed. When ready: git add {' '.join(rel)} && git commit")
@@ -181,18 +181,16 @@ def _cmd_init(
         common.error("no input. stdin is not a TTY; re-run with --yes to accept every default.")
         return 2
     interactive = not assume_yes
-    # A scaffold path init leaves untouched is the operator's: excluded from the commit, reported.
-    scaffold_all = (cwd / "AGENTS.md", cwd / ".gitignore")
-    missing_before = tuple(p for p in scaffold_all if not p.exists())
+    # An AGENTS.md with uncommitted work is the operator's: left out of the commit, reported.
+    agents = cwd / "AGENTS.md"
+    missing_before = not agents.exists()
     try:
         try:
             # agent6's first git call reads the config, so it sits under the same handler.
             if git_read.is_git_repo(cwd):
-                theirs = tuple(
-                    p for p in scaffold_all if git_read.paths_dirty(cwd, (str(p.relative_to(cwd)),))
-                )
+                theirs = git_read.paths_dirty(cwd, (agents.name,))
             else:
-                theirs = tuple(p for p in scaffold_all if p.exists())
+                theirs = agents.exists()
             rc = init_wizard.init_workspace(
                 cwd,
                 ecosystem=ecosystem,
@@ -208,23 +206,14 @@ def _cmd_init(
             ) from exc
         if rc == 0:
             # Only the repo-tracked scaffold; the per-repo config lives under the state dir.
-            _offer_git_setup(
-                cwd, tuple(p for p in scaffold_all if p not in theirs), interactive=interactive
-            )
+            _offer_git_setup(cwd, () if theirs else (agents,), interactive=interactive)
             # Only where a scaffold commit was on the table: outside a repo nothing was left out.
-            dirty = (
-                tuple(p for p in theirs if git_read.paths_dirty(cwd, (str(p.relative_to(cwd)),)))
-                if git_read.is_git_repo(cwd)
-                else ()
-            )
-            if dirty:
-                names = ", ".join(sorted(p.name for p in dirty))
-                print(f"  left uncommitted (already edited): {names}")
+            if theirs and git_read.is_git_repo(cwd) and git_read.paths_dirty(cwd, (agents.name,)):
+                print("  left uncommitted (already edited): AGENTS.md")
             _print_next_steps(cwd, config_paths)
         return rc
     finally:
         # Under sudo, nothing root-owned stays in the real user's trees, even after a failed step.
         paths.chown_to_real_user(target.parent)
-        for path in missing_before:
-            if path.exists():
-                paths.chown_to_real_user(path)
+        if missing_before and agents.exists():
+            paths.chown_to_real_user(agents)

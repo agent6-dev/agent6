@@ -434,7 +434,7 @@ agent6 config show telemetry            # every key with its origin
 
 ```sh
 agent6 check [section]                               # sandbox (isolation, host program paths, boundaries, probes), config (provider keys), MCP, verify
-agent6 init [--yes] [--ecosystem E]                  # the setup wizard: per-repo config, verify command, .gitignore, AGENTS.md
+agent6 init [--yes] [--ecosystem E]                  # the setup wizard: per-repo config, verify command, AGENTS.md
 agent6 memory add|list|show|remove                   # the index renders each fact's first non-empty line
 agent6 memory list --json                           # prints a JSON array with name, first_line, written_by, written_at, edited_by, edited_at, reads and last_read_by (unknown provenance is null).
 agent6 memory show NAME --json                      # prints that fact's object from memory list --json.
@@ -452,7 +452,7 @@ agent6 completions [bash|zsh|fish|xonsh] [--print]
 agent6 config fill [--force]                         # write the defaults + global layers as one explicit global config
 ```
 
-`agent6 init` detects Go (`go.mod`), Node, Python and Rust manifests for its AGENTS.md advice and build-artifact ignores.
+`agent6 init` detects Go (`go.mod`), Node, Python and Rust manifests for its AGENTS.md advice.
 `--ecosystem go|node|py|rust` overrides that choice, not verify inference.
 
 See [repo memory](security.md#3-file-access) for the distinction between facts and rules.

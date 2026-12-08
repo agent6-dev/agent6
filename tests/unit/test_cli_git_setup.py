@@ -139,25 +139,19 @@ def test_offer_git_setup_interactive_inits_and_commits(
         monkeypatch.setenv(k, "Test")
     for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
         monkeypatch.setenv(k, "t@t.t")
-    (fresh_dir / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     (fresh_dir / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
     # The per-repo config lives outside the workspace; such a path is filtered and never committed.
     out_of_repo_cfg = fresh_dir.parent / "a6-state" / "config.toml"
     out_of_repo_cfg.parent.mkdir(parents=True, exist_ok=True)
     out_of_repo_cfg.write_text("# cfg\n", encoding="utf-8")
 
-    ic._offer_git_setup(
-        fresh_dir,
-        (out_of_repo_cfg, fresh_dir / "AGENTS.md", fresh_dir / ".gitignore"),
-        interactive=True,
-    )
+    ic._offer_git_setup(fresh_dir, (out_of_repo_cfg, fresh_dir / "AGENTS.md"), interactive=True)
 
     assert git_read.is_git_repo(fresh_dir) is True
     tracked = subprocess.run(
         ["git", "-C", str(fresh_dir), "ls-files"], capture_output=True, text=True, check=True
     ).stdout.split()
     assert "AGENTS.md" in tracked
-    assert ".gitignore" in tracked
     assert "config.toml" not in tracked  # out-of-repo config is never committed
 
 
@@ -188,10 +182,7 @@ def test_offer_git_setup_existing_repo_commits_scaffold_noninteractive(
     # Non-interactive means --yes; the scaffold is committed so `agent6 run` finds a clean tree.
     _existing_repo(tmp_path, monkeypatch)
     (tmp_path / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
-    (tmp_path / ".gitignore").write_text(".env\n", encoding="utf-8")
-    ic._offer_git_setup(
-        tmp_path, (tmp_path / "AGENTS.md", tmp_path / ".gitignore"), interactive=False
-    )
+    ic._offer_git_setup(tmp_path, (tmp_path / "AGENTS.md",), interactive=False)
     assert _porcelain(tmp_path) == ""  # scaffold committed, tree clean
 
 
@@ -216,9 +207,8 @@ def test_offer_git_setup_scaffold_committed_but_tree_dirty_elsewhere(
 ) -> None:
     # The scaffold is committed and the tree dirty for another reason: no path-limited commit.
     _existing_repo(tmp_path, monkeypatch)
-    scaffold = (tmp_path / "AGENTS.md", tmp_path / ".gitignore")
+    scaffold = (tmp_path / "AGENTS.md",)
     scaffold[0].write_text("# AGENTS\n", encoding="utf-8")
-    scaffold[1].write_text(".env\n", encoding="utf-8")
     ic._offer_git_setup(tmp_path, scaffold, interactive=False)  # first: commits scaffold
     (tmp_path / "README.md").write_text("wip edit\n", encoding="utf-8")  # unrelated dirt
 
@@ -273,7 +263,6 @@ def test_failed_init_hands_new_scaffold_back_to_the_sudo_user(
         target.parent.mkdir()
         target.write_text("", encoding="utf-8")
         (root / "AGENTS.md").write_text("new", encoding="utf-8")
-        (root / ".gitignore").write_text("new", encoding="utf-8")
         raise validation.ConfigError("broken")
 
     handed_back: list[pathlib.Path] = []
@@ -285,7 +274,7 @@ def test_failed_init_hands_new_scaffold_back_to_the_sudo_user(
     with pytest.raises(errors.OperatorError):
         ic._cmd_init(ecosystem="", assume_yes=True)
 
-    assert handed_back == [target.parent, tmp_path / "AGENTS.md", tmp_path / ".gitignore"]
+    assert handed_back == [target.parent, tmp_path / "AGENTS.md"]
 
 
 def test_an_unanswerable_run_creates_no_session(
@@ -347,7 +336,6 @@ def test_init_never_commits_the_operators_own_edits(
     repo.mkdir()
     git_ops.init_repo(repo)
     (repo / "AGENTS.md").write_text("theirs v1\n", encoding="utf-8")
-    (repo / ".gitignore").write_text("x\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(
         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "seed"],
@@ -361,46 +349,13 @@ def test_init_never_commits_the_operators_own_edits(
     assert entry.main(["init", "--yes"]) == 0
 
     out = capsys.readouterr().out
-    assert "committed the agent6 scaffold (.gitignore)" in out
+    assert "committed the agent6 scaffold" not in out
     assert "left uncommitted (already edited): AGENTS.md" in out
-    head = subprocess.run(
-        ["git", "show", "--name-only", "--format=", "HEAD"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    assert head == [".gitignore"], head
+    subject = subprocess.run(
+        ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert subject == "seed"
     assert (repo / "AGENTS.md").read_text(encoding="utf-8") == "theirs v2, still being written\n"
-
-
-def test_init_never_commits_a_gitignore_with_existing_edits(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _existing_repo(repo, monkeypatch)
-    (repo / "AGENTS.md").write_text("## Verify command\n\n```bash\ntrue\n```\n", encoding="utf-8")
-    (repo / ".gitignore").write_text("tracked-entry\n", encoding="utf-8")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-qm", "scaffold"], cwd=repo, check=True)
-    before = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-    ).stdout.strip()
-    (repo / ".gitignore").write_text("tracked-entry\noperator-wip\n", encoding="utf-8")
-
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
-    assert entry.main(["init", "--yes"]) == 0
-
-    after = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-    ).stdout.strip()
-    assert after == before
-    assert _porcelain(repo) == " M .gitignore\n"
-    assert "left uncommitted (already edited): .gitignore" in capsys.readouterr().out
-    text = (repo / ".gitignore").read_text(encoding="utf-8")
-    assert "operator-wip" in text and ".env" in text
 
 
 def test_init_in_a_fresh_repo_leaves_the_operators_files_out(
@@ -424,34 +379,6 @@ def test_init_in_a_fresh_repo_leaves_the_operators_files_out(
     assert entry.main(["init"]) == 0
 
     head = subprocess.run(
-        ["git", "show", "--name-only", "--format=", "HEAD"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    assert head == [".gitignore"], head
-    assert (repo / "AGENTS.md").read_text(encoding="utf-8").startswith("theirs\n")
-
-
-def test_init_leaves_a_modified_preexisting_file_out_of_a_fresh_repo_commit(
-    fresh_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = fresh_dir / "fresh"
-    repo.mkdir()
-    (repo / "AGENTS.md").write_text("## Verify command\n\n```bash\ntrue\n```\n", encoding="utf-8")
-    (repo / ".gitignore").write_text("operator-entry\n", encoding="utf-8")
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-
-    def _yes(*_a: object, **_k: object) -> bool:
-        return True
-
-    monkeypatch.setattr("agent6.ui.cli.init_wizard._ask", _yes)
-    monkeypatch.setattr("agent6.ui.cli.init_wizard._ask", _yes)
-    assert entry.main(["init"]) == 0
-
-    head = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
         cwd=repo,
         capture_output=True,
@@ -459,7 +386,8 @@ def test_init_leaves_a_modified_preexisting_file_out_of_a_fresh_repo_commit(
         check=False,
     )
     assert head.returncode != 0
-    assert "?? .gitignore" in _porcelain(repo)
+    assert "?? AGENTS.md" in _porcelain(repo)
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8").startswith("theirs\n")
 
 
 def test_init_does_not_call_a_committed_scaffold_uncommitted(
@@ -482,5 +410,5 @@ def test_init_does_not_call_a_committed_scaffold_uncommitted(
     assert entry.main(["init", "--yes"]) == 0
 
     out = capsys.readouterr().out
-    assert "committed the agent6 scaffold (.gitignore)" in out
+    assert "committed the agent6 scaffold" not in out
     assert "left uncommitted" not in out

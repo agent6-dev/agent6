@@ -473,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     init_p = common._sub(
         sub,
         "init",
-        help="Optional setup wizard: per-repo config, verify command, .gitignore, AGENTS.md.",
+        help="Optional setup wizard: per-repo config, verify command, AGENTS.md.",
     )
     init_p.add_argument(
         "-y",
@@ -489,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         choices=("go", "node", "py", "rust"),
         default="",
         help=(
-            "Ecosystem for the AGENTS.md advice and .gitignore build-artifact entries."
+            "Ecosystem for the AGENTS.md advice."
             " Auto-detected from the repo's manifests when omitted."
         ),
     )

@@ -12,6 +12,7 @@ from agent6 import paths
 from agent6.config import layer
 from agent6.tools import verify_infer
 from agent6.ui.cli import init_wizard
+from agent6.vcs.git import ops as git_ops
 
 
 @pytest.fixture(autouse=True)
@@ -34,9 +35,6 @@ def test_init_empty_dir_creates_scaffold(tmp_path: pathlib.Path) -> None:
     assert paths.repo_config_path(repo).is_file()  # config lives OUT of the workspace
     assert not (repo / ".agent6").exists()
     assert (repo / "AGENTS.md").is_file()
-    gi = (repo / ".gitignore").read_text(encoding="utf-8")
-    for entry in (".env", "secrets/", "*.pem", "*.key"):
-        assert entry in gi
 
 
 def test_cmd_init_reports_invalid_config_cleanly(
@@ -98,7 +96,7 @@ def test_init_infers_verify_for_python_repo(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.usefixtures("jail_bin")
 @pytest.mark.parametrize("flags", [[], ["--ecosystem", "go"]])
-def test_init_go_uses_go_advice_and_artifacts(
+def test_init_go_uses_go_advice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
 ) -> None:
     """A Go scaffold must not give Python advice or reject the explicit Go ecosystem."""
@@ -116,7 +114,6 @@ def test_init_go_uses_go_advice_and_artifacts(
     assert "go test ./..." in text
     assert "sandbox.home" in text
     assert "uv run" not in text and "python" not in text
-    assert "*.test" in (repo / ".gitignore").read_text(encoding="utf-8").splitlines()
 
 
 @pytest.mark.parametrize(
@@ -162,24 +159,6 @@ def test_init_saves_no_gate_the_sandbox_cannot_run(
     assert "no verify command could be inferred" in out
 
 
-def test_init_detects_ecosystem_for_gitignore(tmp_path: pathlib.Path) -> None:
-    py = _repo(tmp_path, "py")
-    (py / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
-    init_wizard.init_workspace(py)
-    assert "__pycache__/" in (py / ".gitignore").read_text(encoding="utf-8")
-
-    rust = _repo(tmp_path, "rust")
-    (rust / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
-    init_wizard.init_workspace(rust)
-    assert "target/" in (rust / ".gitignore").read_text(encoding="utf-8")
-
-    # No manifest, no guess: the secret entries only (`--ecosystem` picks).
-    bare = _repo(tmp_path, "bare")
-    init_wizard.init_workspace(bare)
-    ignored = (bare / ".gitignore").read_text(encoding="utf-8")
-    assert ".env" in ignored and "__pycache__/" not in ignored and "target/" not in ignored
-
-
 def test_init_never_overwrites_or_writes_suggested(tmp_path: pathlib.Path) -> None:
     repo = _repo(tmp_path)
     (repo / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
@@ -216,20 +195,23 @@ def test_init_yes_keeps_an_explicit_empty_verify_command(
     assert "harness.verify.command already set (repo): []" in capsys.readouterr().out
 
 
-def test_init_gitignore_is_idempotent(tmp_path: pathlib.Path) -> None:
-    repo = _repo(tmp_path)
-    init_wizard.init_workspace(repo)
-    first = (repo / ".gitignore").read_text(encoding="utf-8")
-    init_wizard.init_workspace(repo)
-    assert (repo / ".gitignore").read_text(encoding="utf-8") == first
+@pytest.mark.parametrize("before", [None, b"build/\n.env"])
+def test_init_never_touches_the_gitignore(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, before: bytes | None
+) -> None:
+    """`init --yes` appended agent6's entries to the repository's `.gitignore`, or created one."""
+    from agent6.ui.cli import entry as cli_entry
 
-
-def test_init_gitignore_preserves_existing(tmp_path: pathlib.Path) -> None:
     repo = _repo(tmp_path)
-    (repo / ".gitignore").write_text("# pre-existing\nmy-secret-file\n", encoding="utf-8")
-    init_wizard.init_workspace(repo)
-    gi = (repo / ".gitignore").read_text(encoding="utf-8")
-    assert "# pre-existing" in gi and "my-secret-file" in gi and "secrets/" in gi
+    git_ops.init_repo(repo)
+    gitignore = repo / ".gitignore"
+    if before is not None:
+        gitignore.write_bytes(before)
+    monkeypatch.chdir(repo)
+
+    assert cli_entry.main(["init", "--yes"]) == 0
+
+    assert (gitignore.read_bytes() if gitignore.exists() else None) == before
 
 
 def test_init_never_rewrites_an_agents_md_it_cannot_decode(tmp_path: pathlib.Path) -> None:
@@ -249,32 +231,6 @@ def test_init_still_appends_to_a_utf8_agents_md(tmp_path: pathlib.Path) -> None:
     text = p.read_text(encoding="utf-8")
     assert "Verify command" in text
     assert "Café" in text
-
-
-def test_init_asks_about_the_entries_it_would_add(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The .gitignore question names the entries; a repo already carrying them is told, unasked."""
-    from agent6.ui.cli import init_wizard
-
-    asked: list[str] = []
-
-    def record(prompt: str, default: bool) -> bool:
-        asked.append(prompt)
-        return default
-
-    monkeypatch.setattr(init_wizard, "_ask", record)
-    repo = _repo(tmp_path)
-    assert init_wizard.init_workspace(repo, interactive=True) == 0
-    (gitignore_q,) = [q for q in asked if ".gitignore" in q]
-    assert gitignore_q == (
-        "Add 6 entries to .gitignore (.env, .env.*, .envrc, secrets/, *.pem, *.key)?"
-    )
-    asked.clear()
-    capsys.readouterr()
-    assert init_wizard.init_workspace(repo, interactive=True) == 0
-    assert not [q for q in asked if ".gitignore" in q]
-    assert ".gitignore already has all agent6 entries" in capsys.readouterr().out
 
 
 def test_init_next_steps_name_only_what_is_still_missing(
