@@ -19,7 +19,7 @@ from typing import Literal
 
 import pydantic
 
-from agent6 import errors, pack_manifest, paths, portable
+from agent6 import errors, name_rule, pack_manifest, paths, portable
 from agent6.config import io, layer, layer_data, write
 from agent6.machine import schema as machine_schema
 from agent6.sessions import event_log, journal, layout, lock, process
@@ -307,15 +307,28 @@ def _sources(
         ("skills", paths.data_dir() / "skills"),
         ("repo", paths.state_dir(root, allow_pack=True)),
     ):
+        exclude = pack_manifest.REPO_LEFT_OUT if area == "repo" else _not_installed(source)
         sources.update(
             {
                 f"{area}/{file.relative_to(source).as_posix()}": file
-                for file in _files(
-                    source, exclude=pack_manifest.REPO_LEFT_OUT if area == "repo" else ()
-                )
+                for file in _files(source, exclude=exclude)
             }
         )
     return sources
+
+
+def _not_installed(store: pathlib.Path) -> tuple[str, ...]:
+    """Return the names in an install store that the name rule refuses, such as a staging folder.
+
+    Args:
+        store: The installed skills or machines folder.
+
+    Returns:
+        The names, which no install gives a folder.
+    """
+    if not store.is_dir():
+        return ()
+    return tuple(p.name for p in store.iterdir() if not name_rule.is_valid(p.name))
 
 
 def pack(

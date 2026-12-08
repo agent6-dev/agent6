@@ -96,7 +96,7 @@ def test_session_listing_survives_move(
 def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     """A pack carries global settings, installed skills and machines and repo payload.
 
-    It leaves out locks and transfer hashes.
+    It leaves out locks, transfer hashes and the staging folders a refused install left.
     """
     root = tmp_path / "project"
     root.mkdir()
@@ -106,6 +106,9 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     _write(paths.data_dir() / "skills/demo/run.sh", mode=0o750)
     _write(paths.data_dir() / "machines/demo/scripts/step.py", mode=0o750)
     _write(paths.data_dir() / "machines/demo/.origin.toml")
+    # A refused install's staging folder, which the name rule tells from an installed one.
+    _write(paths.data_dir() / "machines/.staging-x1/machine.asm.toml")
+    _write(paths.data_dir() / "skills/.staging-x2/SKILL.md")
     state = paths.state_dir(root)
     for name in ("config.toml", "sessions/runs/s1/journal.jsonl", "memory/a.md", "other"):
         _write(state / name)

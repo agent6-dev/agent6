@@ -516,3 +516,12 @@ def test_update_carries_a_script_that_became_executable(
     assert machine_install.cmd_update("say", config_paths=()) == 0
     assert "  say  updated\n" in capsys.readouterr().out
     assert os.access(_home("say") / "scripts" / "say.py", os.X_OK)
+
+
+def test_a_refused_install_leaves_no_staging_folder(tmp_path: pathlib.Path) -> None:
+    """A bundle that failed its check left its `.staging-*` copy in the store."""
+    machine = _bundle(tmp_path / "src")
+    (tmp_path / "src" / "scripts" / "say.py").unlink()
+    with pytest.raises(errors.OperatorError, match="is not a valid machine"):
+        machine_install.cmd_install(str(machine), force=False, config_paths=())
+    assert list(installed.root().iterdir()) == []

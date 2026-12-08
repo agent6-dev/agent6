@@ -283,11 +283,12 @@ def _install(
         raise errors.OperatorError(
             f"no machines found in {url} (expected *.asm.toml in it or in its machines/)"
         )
+    stagings: list[pathlib.Path] = []
     staged: list[tuple[schema.MachineSpec, pathlib.Path]] = []
     try:
         for f in files:
-            staging = _stage(f)
-            staged.append((_checked(staging, f, config_paths), staging))
+            stagings.append(_stage(f))
+            staged.append((_checked(stagings[-1], f, config_paths), stagings[-1]))
         by_name: dict[str, list[pathlib.Path]] = collections.defaultdict(list)
         for f, (spec, _) in zip(files, staged, strict=True):
             by_name[spec.machine].append(f)
@@ -308,8 +309,8 @@ def _install(
         for spec, staging in staged:
             _publish(staging, spec.machine, url=url, kind=kind, source_sha=source_sha)
     finally:
-        # A published folder was renamed away; this removes the rest.
-        for _, staging in staged:
+        # A published folder was renamed away; this removes the rest, refused ones too.
+        for staging in stagings:
             shutil.rmtree(staging, ignore_errors=True)
     return [spec for spec, _ in staged]
 
