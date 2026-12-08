@@ -187,7 +187,7 @@ Start a machine on the State machines page and watch the current state stream, a
 
 - the repository's commit graph, a commit's files and diffs, and a compare of any two revisions, over the repository `agent6 web` was started in
 - follow a graph column down to a commit's first parent; a side line leads to another parent of a merge
-- a graph row's copy button copies the full name of the first ref the row shows, such as `refs/heads/main`
+- each commit row shows its seven-character hash; its copy buttons copy the full hash and the full name of the first ref the row shows, such as `refs/heads/main`
 - **Compare** counts the commits between the base and head. If the histories diverge, it shows how many commits the head is ahead and behind.
   A working-tree head counts to `HEAD` and checks for uncommitted changes at the time of the comparison.
   An empty tree or recorded review tree has no commit count.

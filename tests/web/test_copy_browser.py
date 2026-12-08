@@ -106,7 +106,11 @@ def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
     ("route", "ready", "added"),
     [
         ("session/review-run", ".card-findings .finding", ["review-run"]),
-        ("git/commit/{head}", ".gd-sha", ["Copy ref name", "{head}", "Copy path"]),
+        (
+            "git/commit/{head}",
+            ".gd-sha",
+            ["Copy commit hash", "Copy ref name", "{head}", "Copy path"],
+        ),
         ("files/{head}/new.txt", ".src .sl", ["Copy file contents"]),
     ],
 )
@@ -460,3 +464,26 @@ def test_the_receipt_and_a_whole_check_output_copy_and_a_cut_one_has_no_button(
     folds.nth(0).get_by_role("button", name="Copy stdout", exact=True).click()
     assert clipboard(page) == "whole output\n"
     expect(folds.nth(1).get_by_role("button", name="Copy stdout")).to_have_count(0)
+
+
+def test_graph_rows_show_seven_digits_and_copy_the_whole_hash(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A graph row showed no hash; its seven digits line up, and the row still opens the commit."""
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, revs = evidence
+    page.goto(f"http://127.0.0.1:{port}/#/git")
+    for sha in (revs["head"], revs["base"]):
+        row = page.locator(f'.gc-row[data-sha="{sha}"]')
+        short = row.get_by_text(sha[:7], exact=True)
+        expect(short).to_be_visible()
+        row.locator("..").get_by_role("button", name="Copy commit hash", exact=True).click()
+        assert clipboard(page) == sha
+        short.click()
+        expect(page.locator(".gd-sha")).to_have_text(sha)
+    ends = page.locator(".gc-entry .gc-sha").evaluate_all(
+        "es => es.map(e => Math.round(e.getBoundingClientRect().right))"
+    )
+    assert len(ends) > 1 and len(set(ends)) == 1, ends

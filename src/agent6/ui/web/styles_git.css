@@ -76,11 +76,11 @@
 .gc-wt .gc-text { font-weight: 600; }
 .gc-subj { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-m); }
 .gc-author { flex: none; width: 6.875rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-s); }
-.gc-when { flex: none; font-size: var(--fs-s); white-space: nowrap; }
+.gc-when, .gc-sha { flex: none; font-size: var(--fs-s); white-space: nowrap; }
 /* A row and the copy buttons beside it share one line; the row gives up its subject's room first. */
-.gc-entry { display: flex; align-items: center; min-width: 0; }
-.gc-entry > .gc-row { flex: 1; min-width: 0; }
-.gc-entry > .copy-button { margin-inline: 0 0.25rem; }
+/* Both copy slots keep their width in every entry, so the rows' columns line up. */
+.gc-entry { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 1.375rem); column-gap: 0.25rem; align-items: center; min-width: 0; padding-inline-end: 0.25rem; }
+.gc-entry > .copy-button { margin: 0; }
 .git-more { display: block; margin: 0.75rem auto; }
 .gref {
   display: inline-block; font-size: var(--fs-s); line-height: 1rem; padding: 0 0.4375rem; margin-right: 0.3125rem;

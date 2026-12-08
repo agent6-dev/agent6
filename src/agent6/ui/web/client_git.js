@@ -604,11 +604,13 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(subj);
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
-      actionable(row, (e) => e.shiftKey ? pickRange(c.sha, c) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
+      row.appendChild(el('span', 'gc-sha muted mono', c.short));
+      actionable(row, (e) => e.shiftKey ? pickRange(c.sha, c) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when, c.short).join(', '));
       markCompared(row, c.sha, counted);
       // The row is a button, so its copy buttons sit beside it in one entry.
       const entry = graph.appendChild(el('div', 'gc-entry'));
       entry.appendChild(row);
+      copyButton(entry, 'commit hash', c.sha);
       if (named.length && fullRef(named[0])) copyButton(entry, 'ref name', fullRef(named[0]));
     });
     if (loadError) graph.appendChild(el('div', 'empty err', 'error: ' + loadError)).setAttribute('role', 'alert');
