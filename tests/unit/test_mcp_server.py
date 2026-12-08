@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import io
 import json
@@ -1156,7 +1157,11 @@ def test_serve_runs_git_under_the_config_it_started_with(
     )
     session_setup.defer_git_ops_policy(tmp_path, (cfg,))  # as `agent6` does for every command
     assert ui_mcp_server.run_server((cfg,)) == 0
-    assert seen == [git_policy.GitPolicy(honor_repo_drivers=True)]
+    # The policy also carries the config's git jails for a recorded checkout.
+    assert [dataclasses.replace(policy, jail=None) for policy in seen] == [
+        git_policy.GitPolicy(honor_repo_drivers=True)
+    ]
+    assert all(policy.jail is not None for policy in seen)
 
 
 def test_serve_refuses_while_pack_writes_the_checkout(

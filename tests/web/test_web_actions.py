@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import dataclasses
 import json
 import os
 import pathlib
@@ -152,7 +153,11 @@ def test_the_web_merge_runs_in_this_process_under_the_requests_git_policy(
     assert end == merge_plan.MergeEnd(0), message
     assert message.startswith("merged agent6/run-WEB111 into main (squash) -> ")
     assert merge_tests._git(repo, "show", "main:a.txt") == "a"
-    assert during == [git_policy.GitPolicy(honor_repo_hooks=True, honor_repo_drivers=False)]
+    # The policy also carries the config's git jails for a recorded checkout.
+    assert [dataclasses.replace(policy, jail=None) for policy in during] == [
+        git_policy.GitPolicy(honor_repo_hooks=True, honor_repo_drivers=False)
+    ]
+    assert all(policy.jail is not None for policy in during)
     assert git_policy.current_policy() == before == git_policy.GitPolicy()
 
 

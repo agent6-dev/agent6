@@ -8,6 +8,7 @@ much as the payloads: a flag-shaped rev or path, an unknown rev, a path in neith
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -1420,7 +1421,10 @@ def test_the_server_runs_its_other_git_under_the_config_it_started_with(
     started = web_cmds._cmd_web(
         "", config_paths=(), host=None, port=None, allow_non_loopback=False, secret=signin.SECRET
     )
-    assert (started, seen) == (0, [git_policy.GitPolicy(honor_repo_drivers=True)])
+    # The policy also carries the config's git jails for a recorded checkout.
+    unjailed = [dataclasses.replace(policy, jail=None) for policy in seen]
+    assert (started, unjailed) == (0, [git_policy.GitPolicy(honor_repo_drivers=True)])
+    assert all(policy.jail is not None for policy in seen)
 
 
 def test_a_git_route_answers_422_with_the_error_of_a_config_that_does_not_load(
