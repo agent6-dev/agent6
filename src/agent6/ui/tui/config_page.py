@@ -23,6 +23,7 @@ from textual.widget import Widget
 
 from agent6 import errors
 from agent6.app import confine
+from agent6.app.session import setup as session_setup
 from agent6.config import io, layer, layer_data, notices, validation, write
 from agent6.ui.tui import config_forms, config_model, menubar, modals, screen_chrome
 from agent6.viewmodel import config_view
@@ -282,8 +283,9 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         return write.selected_preset(self._eff) if self._eff is not None else ""
 
     def _rebuild_view(self) -> None:
-        """Load the effective config and build the view over it."""
+        """Load the effective config, run this process's git under it, and build the view."""
         eff = layer.load_effective(self.repo_root, self.config_paths)
+        session_setup.apply_git_ops_policy(eff.config)
         self._eff = eff
         self._view = config_view.build_config_view(
             eff, resolved=confine.resolved_config_values(eff.config, self.repo_root)

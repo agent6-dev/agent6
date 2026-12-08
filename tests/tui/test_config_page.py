@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import pathlib
 import re
+import subprocess
 from collections.abc import Callable
 
 import pytest
@@ -19,10 +20,13 @@ from textual import app as textual_app
 from textual import widgets
 
 from agent6 import paths
+from agent6.app.session import setup as session_setup
 from agent6.config import io, layer, provider_config
 from agent6.models import cache
 from agent6.models import choices as models_choices
 from agent6.ui.tui import config_forms, config_model, config_page, forms, menubar, modals
+from agent6.vcs.git import history as git_history
+from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import config_view
 
 _GLOBAL = """\
@@ -2264,3 +2268,27 @@ def test_the_page_shows_and_edits_the_selected_preset(repo: pathlib.Path) -> Non
             assert value_of(screen, "sandbox", "run_commands") == '"allow"'
 
     asyncio.run(scenario())
+
+
+def test_the_config_page_runs_the_tuis_git_under_the_config_it_loads(repo: pathlib.Path) -> None:
+    """A required filter still refused a worktree read once the page loaded a config trusting it."""
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    (repo / "f.txt").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write('[filter "x"]\n\tclean = cat\n\tsmudge = cat\n\trequired = true\n')
+    (repo / "f.txt").write_text("b\n", encoding="utf-8")  # same size: git reads it through x
+    session_setup.defer_git_ops_policy(repo, ())  # as `agent6` starts the TUI
+    assert not git_policy.current_policy().honor_repo_drivers  # its first git operation
+    trusted = paths.repo_config_path(repo)
+    trusted.parent.mkdir(parents=True, exist_ok=True)
+    trusted.write_text("[git]\nrun_repo_drivers = true\n", encoding="utf-8")
+
+    async def scenario() -> None:
+        async with _Host(repo).run_test(size=(120, 44)) as pilot:
+            await pilot.pause()
+
+    asyncio.run(scenario())
+    assert [entry.path for entry in git_history.worktree_files(repo, "HEAD")] == ["f.txt"]
