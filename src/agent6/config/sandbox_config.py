@@ -348,18 +348,30 @@ class SandboxConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: An extra read or write path resolves inside a private dir.
+            pydantic.ValidationError: An extra read or write path resolves inside a private
+                dir, refused at its list.
         """
-        for p in (*self.extra_read_paths, *self.extra_write_paths):
+        refusals: list[validation.Refusal] = []
+        for key, group in (
+            ("extra_read_paths", self.extra_read_paths),
+            ("extra_write_paths", self.extra_write_paths),
+        ):
             # Resolved on both sides: the launcher binds a symlink's target, as jail_home_refusal.
-            resolved = pathlib.Path(p).resolve()
-            for d in paths.private_dirs():
-                if resolved.is_relative_to(d.resolve()):
-                    raise ValueError(
-                        f"sandbox extra path {p!r} is inside the agent6-private dir"
-                        f" {str(d)!r} (secrets/state); it never enters the jail."
-                        " Grant a different directory."
-                    )
+            inside = (
+                (p, d)
+                for p in group
+                for d in paths.private_dirs()
+                if pathlib.Path(p).resolve().is_relative_to(d.resolve())
+            )
+            if found := next(inside, None):
+                p, d = found
+                why = (
+                    f"sandbox extra path {p!r} is inside the agent6-private dir"
+                    f" {str(d)!r} (secrets/state); it never enters the jail."
+                    " Grant a different directory."
+                )
+                refusals.append(((key,), group, why))
+        validation.refuse_at_keys(type(self).__name__, refusals)
         return self
 
 

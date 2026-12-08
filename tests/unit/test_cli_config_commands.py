@@ -1215,6 +1215,36 @@ def test_fix_drops_the_refused_key_of_a_table_and_keeps_its_siblings(
     assert _global_toml(iso) == kept
 
 
+@pytest.mark.parametrize(
+    ("before", "at", "kept"),
+    [
+        (
+            '[sandbox]\nrun_commands = "allow"\nextra_read_paths = ["{iso}/g/agent6"]\n',
+            ("sandbox.extra_read_paths",),
+            {"sandbox": {"run_commands": "allow"}},
+        ),
+    ],
+)
+def test_fix_drops_the_key_a_section_rule_refuses(
+    iso: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    before: str,
+    at: tuple[str, ...],
+    kept: dict[str, object],
+) -> None:
+    """A rule over a section's keys was refused at the section, so `config fix` dropped it whole."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(before.replace("{iso}", str(iso)), encoding="utf-8")
+    assert _refuse(["config", "show"]) == 2
+    err = capsys.readouterr().err
+    assert all(f"  - {key}: " in err for key in at), err
+    assert _run(["config", "fix"]) == 0
+    removed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Removed")]
+    assert sorted(line.split()[1].strip("[]") for line in removed) == sorted(at), removed
+    assert _global_toml(iso) == kept
+
+
 def test_fix_masks_a_removed_value_config_show_masks(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
