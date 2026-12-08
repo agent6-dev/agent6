@@ -65,10 +65,14 @@ def call_label(tool_name: str, tool_input: Any) -> str:
             continue
         hint = shlex.join(str(a) for a in value) if isinstance(value, (list, tuple)) else str(value)
         break
-    start_line = tool_input.get("start_line")
-    limit = tool_input.get("limit")
-    if tool_name in LINE_RANGE_TOOLS and (start_line or limit):
-        hint += f" (start_line={start_line}, limit={limit})"
+    if tool_name in LINE_RANGE_TOOLS:
+        page = ", ".join(
+            f"{key}={json.dumps(tool_input[key])}"
+            for key in ("start_line", "limit")
+            if key in tool_input
+        )
+        if page:
+            hint += f" ({page})"
     if len(hint) > ELISION_HINT_MAX_CHARS:
         hint = hint[:ELISION_HINT_MAX_CHARS] + "..."
     return f"{tool_name} {hint}".rstrip()

@@ -475,7 +475,7 @@ def test_elision_placeholder_names_the_call() -> None:
         "read_file", {"path": "src/x.py", "start_line": 10, "limit": 50}
     )
     assert p.startswith(compaction_elision.ELISION_PREFIX)
-    assert "read_file src/x.py" in p and "start_line=10" in p
+    assert "read_file src/x.py (start_line=10, limit=50)" in p
     g = compaction_elision.elision_placeholder("find_definition", {"symbol": "foo"})
     assert "find_definition foo" in g
     # Unknown pairing (orphan result) falls back to the generic marker.
@@ -492,10 +492,20 @@ def test_elision_placeholder_names_the_call() -> None:
     assert len(long) < 500
 
 
-def test_elision_placeholder_names_an_agent6_docs_page_and_a_range_retry() -> None:
-    """An elided docs page names its range and the retry by range, not a narrower scope."""
-    p = compaction_elision.elision_placeholder("agent6_docs", {"name": "CONFIG", "start_line": 382})
-    assert "agent6_docs CONFIG (start_line=382, limit=None)" in p
+@pytest.mark.parametrize(
+    ("args", "label"),
+    [
+        ({"name": "CONFIG", "limit": 10}, "limit=10"),
+        ({"name": "CONFIG", "start_line": 382}, "start_line=382"),
+        ({"name": "CONFIG", "limit": None}, "limit=null"),
+    ],
+)
+def test_elision_placeholder_names_an_agent6_docs_page_and_a_range_retry(
+    args: dict[str, Any], label: str
+) -> None:
+    """An elided docs page names only the range arguments sent and suggests a retry by range."""
+    p = compaction_elision.elision_placeholder("agent6_docs", args)
+    assert f"agent6_docs CONFIG ({label})" in p
     assert "(agent6_docs with a targeted start_line/limit)" in p
 
 
