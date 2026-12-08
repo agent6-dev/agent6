@@ -213,7 +213,7 @@ def envelope_status(err: object) -> int | None:
         code = None
     if isinstance(code, int):
         return code if 400 <= code <= 599 else None
-    if isinstance(code, str) and code.isdigit() and 400 <= int(code) <= 599:
+    if isinstance(code, str) and re.fullmatch(r"[45][0-9]{2}", code):
         return int(code)
     for label in (code, err.get("type")):
         if isinstance(label, str) and label in _ERROR_CODE_STATUS:

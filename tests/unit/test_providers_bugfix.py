@@ -22,6 +22,7 @@ Covers five independently-reported bugs:
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator
 from typing import Any, ClassVar
@@ -101,6 +102,16 @@ def test_an_error_body_python_cannot_hold_names_no_status_or_tier() -> None:
     """A deep error body escaped the 429 status and the tier check as RecursionError."""
     assert transport.error_status(429, _DEEP) == 429
     assert not provider_types.refuses_service_tier(_DEEP, 400)
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [("402", 402), ("9" * (sys.get_int_max_str_digits() + 1), 429), ("\u00b2", 429)],
+    ids=["a status", "past the int digit limit", "a digit int does not read"],
+)
+def test_an_error_code_only_a_status_names_a_status(code: str, status: int) -> None:
+    """A text code `isdigit` passed and `int` refused escaped a 429 as ValueError."""
+    assert transport.error_status(429, json.dumps({"error": {"code": code}})) == status
 
 
 def test_anthropic_redirect_status_is_preserved() -> None:
