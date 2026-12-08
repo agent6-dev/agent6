@@ -342,7 +342,7 @@ def _plan_fork(
             raise _ForkRefusedError(2) from exc
         # Ids are unique across buckets, so any bucket holding it refuses.
         if (held := id.session_id_bucket(state, new_session_id)) is not None:
-            reporter.error(
+            reporter.refuse(
                 f"--session-id {new_session_id!r} already names a session under {held}/;"
                 " ids are unique across every bucket. Pick another id."
             )

@@ -87,7 +87,8 @@ def test_run_refuses_an_explicit_id_held_by_another_bucket(
 
     assert rc == 2
     err = capsys.readouterr().err
-    assert "plans/" in err and "unique across every bucket" in err
+    assert "REFUSING: --session-id 'demo' already names a session under plans/" in err
+    assert "unique across every bucket" in err
     # Nothing was created under runs/: the refusal fired before any state.
     assert not (state / "sessions" / "runs" / "demo").exists()
 
@@ -146,7 +147,9 @@ def test_an_existing_finished_id_names_a_runnable_resume_command(
     )
 
     assert rc == 2
-    assert 'agent6 resume done-run --steer "<what to do next>"' in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "REFUSING: run 'done-run' already exists." in err
+    assert 'agent6 resume done-run --steer "<what to do next>"' in err
 
 
 def test_a_damaged_existing_id_does_not_name_an_unusable_resume_command(

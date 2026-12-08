@@ -198,7 +198,7 @@ def plan_merge(  # noqa: PLR0911
     run_branch = ref.head_ref
     target = into or manifest.base_branch
     if not target or target == run_branch:
-        reporter.error(
+        reporter.refuse(
             "no base branch (the run started on a detached HEAD); pass --into <existing-branch>."
             if not target
             else f"target {target!r} is the run branch itself; pass --into <other-branch>."
@@ -229,7 +229,7 @@ def plan_merge(  # noqa: PLR0911
         )
         return 2
     if not git_read.branch_exists(cwd, target):
-        reporter.error(f"target branch {target!r} does not exist; pass --into <existing-branch>.")
+        reporter.refuse(f"target branch {target!r} does not exist; pass --into <existing-branch>.")
         return 2
     identity = merge.commit_identity(cfg, layout.session_dir, manifest)
     try:

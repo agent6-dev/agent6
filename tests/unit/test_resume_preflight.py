@@ -17,7 +17,8 @@ import time
 import pytest
 
 from agent6 import operator_input, paths
-from agent6.app import confine, execution, preflight, role_providers, run
+from agent6.app import confine, execution, preflight, resume_record, role_providers, run
+from agent6.app import reporter as app_reporter
 from agent6.app import resume as resume_mod
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
@@ -26,6 +27,7 @@ from agent6.harness import loop_snapshot
 from agent6.sandbox import detect
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
+from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import resume as cli_resume
 from agent6.ui.cli import run as cli_run
 from agent6.vcs.git import read as git_read
@@ -1635,3 +1637,47 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
         assert f"{sid} cannot be resumed: a dispatch record is unreadable. Start a new run." in err
         assert str(record) in err
     ran.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("dot_git", "said"),
+    [
+        ("", "REFUSING: cannot resume wt-GONE11: worktree "),
+        ("gitdir: /nowhere\n", "REFUSING: cannot resume wt-GONE11: its manifest names a worktree"),
+    ],
+    ids=("gone", "no-git-dir"),
+)
+def test_a_resume_whose_worktree_cannot_serve_prints_a_refusal(
+    tmp_path: pathlib.Path, dot_git: str, said: str
+) -> None:
+    """A resume refused for its worktree printed `ERROR:`; undo's twin refusals are refusals."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    worktree = tmp_path / "wt"
+    if dot_git:
+        worktree.mkdir()
+        (worktree / ".git").write_text(dot_git, encoding="utf-8")
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path / "state", session_id="wt-GONE11")
+    layout.ensure()
+    layout.manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 0,
+                "session_id": "wt-GONE11",
+                "mode": "run",
+                "user_task": "t",
+                "worktree": str(worktree),
+            }
+        ),
+        encoding="utf-8",
+    )
+    lines: list[str] = []
+    out = app_reporter.Reporter(out=lines.append, err=lines.append)
+
+    with pytest.raises(preflight.SessionRefusedError):
+        resume_record.require_worktree(
+            repo, "wt-GONE11", sessions_manifest.read_manifest(layout.session_dir), reporter=out
+        )
+
+    assert lines[-1].startswith(said), lines

@@ -192,7 +192,7 @@ def session_slot(
     bucket = kinds.session_bucket(mode)
     # Same-bucket reuse is the resume or park flow below; another bucket's id is a collision.
     if session_id and (other := id.session_id_bucket(record, session_id)) not in (None, bucket):
-        reporter.error(
+        reporter.refuse(
             f"--session-id {session_id!r} already names a session under {other}/;"
             " ids are unique across every bucket. Pick another id."
         )
@@ -224,7 +224,7 @@ def session_slot(
         if resume
         else " Choose a different --session-id."
     )
-    reporter.error(f"run {session_id!r} already exists.{next_step}")
+    reporter.refuse(f"run {session_id!r} already exists.{next_step}")
     raise preflight.SessionRefusedError(2)
 
 

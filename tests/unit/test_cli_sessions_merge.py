@@ -421,7 +421,8 @@ def test_merge_of_a_run_cut_from_a_detached_head_says_head_is_detached(
 
     assert entry.main(["sessions", "merge", "run-DETA11"]) == 2
     err = capsys.readouterr().err
-    assert "detached HEAD" in err and "--into <existing-branch>" in err
+    assert "REFUSING: no base branch (the run started on a detached HEAD)" in err
+    assert "--into <existing-branch>" in err
     assert "does not exist" not in err
     assert entry.main(["sessions", "merge", "run-DETA11", "--into", "main"]) == 0
     assert "merged agent6/run-DETA11 into main" in capsys.readouterr().out

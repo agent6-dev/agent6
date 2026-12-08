@@ -168,7 +168,7 @@ def test_undo_of_a_model_controlled_run_refuses_before_committing(
         (), "model-AAAA11", cwd=repo, reporter=reporter.Reporter(out=said.append, err=said.append)
     )
     assert got is None
-    assert any("managed git itself" in s for s in said), said
+    assert said[-1].startswith("REFUSING: undo: run model-AAAA11 managed git itself"), said
     assert git_read.chain_tip(repo, git_read.chain_ref_for("model-AAAA11")) is None
 
 

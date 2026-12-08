@@ -261,7 +261,7 @@ def require_worktree(
             repository git dir for a linked one.
     """
     if missing := sessions_manifest.worktree_blocker(manifest.worktree):
-        reporter.error(
+        reporter.refuse(
             f"cannot resume {session_id}: {missing}; {commits_note(repo, manifest)};"
             f" `agent6 fork {session_id}` continues it in a new worktree."
         )
@@ -271,7 +271,7 @@ def require_worktree(
         and manifest.worktree_git_dir is None
         and not fork_worktrees.is_clone(manifest.worktree)
     ):
-        reporter.error(
+        reporter.refuse(
             f"cannot resume {session_id}: its manifest names a worktree but not the repository"
             f" git dir it points into, so its jail cannot grant one; `agent6 fork {session_id}`"
             " continues its commits in a new worktree."
@@ -404,7 +404,7 @@ def read_snapshot(
     if target.manifest.worktree is not None:
         reporter.note(f"working in the worktree {target.cwd}")
     if not target.snapshot_path.is_file():
-        reporter.error(
+        reporter.refuse(
             f"{session_id} never reached its first turn: no resume snapshot was written,"
             " so there is nothing to resume. Start the task again with a new run."
         )

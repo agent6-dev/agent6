@@ -169,7 +169,9 @@ def test_the_web_merge_reports_a_refusal_as_the_cli_words_it(tmp_path: pathlib.P
     end, message = actions.merge_run(tmp_path, "run-WEB222", "squash")
 
     assert end == merge_plan.MergeEnd(2)
-    assert message == "target branch 'main' does not exist; pass --into <existing-branch>."
+    assert message == (
+        "REFUSING: target branch 'main' does not exist; pass --into <existing-branch>."
+    )
     assert actions.merge_run(tmp_path, "run-NOPE00", "") == (
         merge_plan.MergeEnd(2),
         "no session 'run-NOPE00'",

@@ -329,7 +329,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         return None
     checkout = manifest.worktree or cwd
     if refusal := _manifest_refusal(cwd, checkout, undone.session_id, manifest):
-        reporter.error(refusal)
+        reporter.refuse(refusal)
         return None
     try:
         cfg = layer.load_effective(cwd, config_paths).config

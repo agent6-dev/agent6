@@ -1870,6 +1870,23 @@ def test_a_fork_of_a_run_that_managed_git_itself_prints_a_refusal(
     assert capsys.readouterr().err.startswith("REFUSING: fork: run src-MOD33 managed git itself")
 
 
+def test_a_fork_whose_session_id_is_taken_prints_a_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fork's `--session-id` that names another session printed `ERROR:`, unlike `run`'s."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    _seed_source_run(paths.state_dir(repo), "src-TAK55", head_sha=head, turns=(1,))
+
+    rc = fork._cmd_fork((), "src-TAK55", new_session_id="src-TAK55", no_run=True)
+
+    assert rc == 2
+    assert capsys.readouterr().err.startswith(
+        "REFUSING: --session-id 'src-TAK55' already names a session under runs/"
+    )
+
+
 @pytest.mark.parametrize("kind", ["linked", "clone"])
 def test_a_fork_under_model_git_refuses_only_in_a_linked_worktree(
     tmp_path: pathlib.Path,
