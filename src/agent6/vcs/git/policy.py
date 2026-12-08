@@ -54,7 +54,6 @@ def start(
     *,
     extra: dict[str, str] | None = None,
     stdin: bool = False,
-    own_group: bool = False,
     repo: pathlib.Path | None = None,
 ) -> Process:
     """Start one git process on pipes: the start of every git command agent6 runs.
@@ -66,7 +65,6 @@ def start(
         cwd: The directory git runs in.
         extra: Environment entries this call adds to `git_environment`'s.
         stdin: Give git a pipe to read; otherwise it reads /dev/null.
-        own_group: On the host, start git as the leader of a process group of its own.
         repo: The repository git works on; None means `cwd`.
 
     Returns:
@@ -88,7 +86,9 @@ def start(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=git_environment(extra),
-        process_group=0 if own_group else None,
+        # No controlling terminal: ssh cannot ask for a passphrase or a host key on the
+        # operator's terminal. git also leads a process group of its own.
+        start_new_session=True,
     )
 
 
@@ -140,6 +140,7 @@ def fixed_query(
         timeout=timeout,
         check=False,
         env=git_environment(),
+        start_new_session=True,
     )
 
 
@@ -168,14 +169,7 @@ def installed_version() -> tuple[int, ...] | None:
     """
     try:
         # No repository: it starts on the host, wherever this process runs.
-        proc = subprocess.run(
-            [git(), "--version"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-            env=git_environment(),
-        )
+        proc = fixed_query([git(), "--version"], timeout=10)
     except (errors.GitError, OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", proc.stdout)

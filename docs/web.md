@@ -214,6 +214,7 @@ Start a machine on the State machines page and watch the current state stream, a
   Fetch refuses overlapping remote names, such as `team` and `team/mirror`, because they share tracking refs.
 - **Fetch PR** brings one pull request into `<remote>/pr/<number>` (the remote's `refs/pull/<number>/head`, as GitHub, Gitea and Forgejo name it), left selected for **Review**; nothing is merged, and no branch, tag or checkout moves
     - the fetch goes to the URL shown beside the buttons, over https, ssh or a local path, and reads [none of the repository's own git config](security.md#7-git)
+    - agent6's git has no terminal to ask on: over ssh, load the key into an ssh agent (`ssh-add`) and connect to the host once yourself to accept its key
 - **blame** uses each line's own side: removed lines use the base, added and inline context lines use the head, split cells use their column, and old/new views use their selected side
 - recorded review comparisons preserve their tree identities and Files links; full context and commit blame are unavailable there
 - an open diff hides the repository toolbar, and the unselected graph has no empty details pane

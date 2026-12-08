@@ -356,7 +356,7 @@ def scratch_fetch(
             ) from exc
         if not fetched.ok:
             said = redact(fetched.stderr.strip()) or f"git fetch exited {fetched.returncode}"
-            raise errors.GitError(f"fetch from {source} failed: {said}")
+            raise errors.GitError(f"fetch from {source} failed: {_with_terminal_note(said)}")
         written = _ref_tips(scratch, env=env)
         try:
             _adopt_packs(scratch / "objects" / "pack", pathlib.Path(objects, "pack"))
@@ -392,9 +392,36 @@ def clone_shallow(url: str, dest: pathlib.Path) -> str:
         ) from None
     if not cloned.ok:
         note = git_policy.unsupported_note()
-        said = redact(cloned.stderr.strip()) or f"git clone exited {cloned.returncode}"
+        said = _with_terminal_note(
+            redact(cloned.stderr.strip()) or f"git clone exited {cloned.returncode}"
+        )
         raise errors.GitError(f"{note}\n{said}" if note else said)
     return git_command.run(dest, "rev-parse", "HEAD").stdout.strip()
+
+
+# What ssh and git print, with `LC_ALL=C`, when they would ask on a terminal and have none.
+_WANTED_A_TERMINAL = (
+    "Permission denied (",
+    "Host key verification failed.",
+    "terminal prompts disabled",
+)
+
+
+def _with_terminal_note(said: str) -> str:
+    """Return git's words, with a line naming the missing terminal when they say it was wanted.
+
+    Args:
+        said: git's error output.
+
+    Returns:
+        The words, and the line when one of `_WANTED_A_TERMINAL` is in them.
+    """
+    if not any(text in said for text in _WANTED_A_TERMINAL):
+        return said
+    return (
+        f"{said}\nagent6's git has no terminal to ask on. Load the key into an ssh agent"
+        " (`ssh-add`), or connect to the host once yourself to accept its key."
+    )
 
 
 def _copy_shallow(source: pathlib.Path, target: pathlib.Path, hashes: str) -> None:

@@ -92,30 +92,48 @@ def spawn(
     full_argv, extra = invocation(cwd, args, env_extra, repo)
     index_lock = (repo or cwd) / ".git" / "index.lock"
     lock_preexisted = index_lock.exists()
-    proc = git_policy.start(
-        full_argv, cwd, extra=extra, stdin=stdin_text is not None, own_group=own_group, repo=repo
-    )
+    proc = git_policy.start(full_argv, cwd, extra=extra, stdin=stdin_text is not None, repo=repo)
     try:
         # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
         stdin_bytes = os.fsencode(stdin_text) if stdin_text is not None else None
         out, err = proc.communicate(input=stdin_bytes, timeout=GIT_TIMEOUT_S)
-    except subprocess.TimeoutExpired as exc:
+    except errors.GitError:
+        raise  # the jail failed or its deadline fired: no git of this call runs
+    except BaseException as exc:
+        # git's session is its own, so Ctrl-C reaches agent6 alone: every way out ends git.
         # git's TERM handler unlinks its own lockfiles, so a lock left afterwards is another git's.
-        _stop(proc, kill=False, own_group=own_group)
-        try:
-            proc.communicate(timeout=GIT_TERM_GRACE_S)
-        except subprocess.TimeoutExpired:
-            # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
-            _stop(proc, kill=True, own_group=own_group)
-            proc.communicate()
-            if "GIT_INDEX_FILE" not in extra and not lock_preexisted:
-                with contextlib.suppress(OSError):
-                    index_lock.unlink(missing_ok=True)
-        raise errors.GitTimeoutError(
-            f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
-            " (a stuck filesystem or a held .git/index.lock?)"
-        ) from exc
+        killed = _end(proc, own_group=own_group)
+        # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
+        if killed and "GIT_INDEX_FILE" not in extra and not lock_preexisted:
+            with contextlib.suppress(OSError):
+                index_lock.unlink(missing_ok=True)
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise errors.GitTimeoutError(
+                f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
+                " (a stuck filesystem or a held .git/index.lock?)"
+            ) from exc
+        raise
     return full_argv, proc.wait(), out, err
+
+
+def _end(proc: git_policy.Process, *, own_group: bool) -> bool:
+    """Send git SIGTERM, then SIGKILL once `GIT_TERM_GRACE_S` passes, and wait for its end.
+
+    Args:
+        proc: The git process.
+        own_group: Signal the process group a host git leads.
+
+    Returns:
+        Whether SIGKILL was sent.
+    """
+    _stop(proc, kill=False, own_group=own_group)
+    try:
+        proc.communicate(timeout=GIT_TERM_GRACE_S)
+    except subprocess.TimeoutExpired:
+        _stop(proc, kill=True, own_group=own_group)
+        proc.communicate()
+        return True
+    return False
 
 
 def _stop(proc: git_policy.Process, *, kill: bool, own_group: bool) -> None:
