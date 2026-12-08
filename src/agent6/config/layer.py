@@ -194,7 +194,7 @@ def resolve_layers(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class InvalidEntry:
-    """One invalid config leaf that `config fix` can drop, and where it lives.
+    """One invalid config leaf in a file, and where it lives.
 
     Attributes:
         leaf: The dotted config leaf, or a table name.
@@ -205,6 +205,7 @@ class InvalidEntry:
             overlay.
         is_table: The whole `[leaf]` table is dropped, not one leaf.
         error_type: The pydantic error type, which tells an unknown table from a partial one.
+        message: The pydantic error message.
     """
 
     leaf: str
@@ -214,6 +215,7 @@ class InvalidEntry:
     file_key: str
     is_table: bool = False
     error_type: str = ""
+    message: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -222,11 +224,13 @@ class ConfigDiagnosis:
 
     Attributes:
         removable: The invalid leaves that map to a file and can be dropped.
-        blocked: A message for what fix cannot drop, or None; both empty means valid.
+        blocked: A message for what fix cannot drop, or None; all empty means valid.
+        held: The invalid leaves inside a provider entry: reported, never dropped.
     """
 
     removable: tuple[InvalidEntry, ...]
     blocked: str | None
+    held: tuple[InvalidEntry, ...] = ()
 
 
 def _fix_scope_layers(
@@ -308,9 +312,11 @@ def _diagnose_errors(
         only_layer: When set, an error in any other layer is reported, not dropped.
 
     Returns:
-        The diagnosis; an error from a default or a preset is blocked.
+        The diagnosis; an error from a default or a preset is blocked, and one inside a
+        provider entry is held.
     """
     removable: list[InvalidEntry] = []
+    held: list[InvalidEntry] = []
     blocked: list[str] = []
     seen: set[str] = set()
     for issue in exc.errors():
@@ -329,7 +335,7 @@ def _diagnose_errors(
             continue
         file_key = io.render_key(("config", *io.split_key(key))) if layer.name == "machine" else key
         value = io.read_toml_leaf(io.read_toml_file(layer.path), file_key)
-        removable.append(
+        (held if layer_data.in_provider_entry(key) else removable).append(
             InvalidEntry(
                 leaf=key,
                 value=value,
@@ -338,9 +344,10 @@ def _diagnose_errors(
                 file_key=file_key,
                 is_table=is_table,
                 error_type=issue["type"],
+                message=issue["msg"],
             )
         )
-    return ConfigDiagnosis(tuple(removable), "\n".join(blocked) if blocked else None)
+    return ConfigDiagnosis(tuple(removable), "\n".join(blocked) if blocked else None, tuple(held))
 
 
 def _diagnose_layers(layers: list[layer_data.Layer], *, only_layer: str | None) -> ConfigDiagnosis:
@@ -421,33 +428,37 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
     for name, layers in by_name.items():
         for end in range(1, len(layers) + 1):
             diagnosis = _diagnose_layers(layers[:end], only_layer=None)
-            leaves = [
-                entry
-                for entry in diagnosis.removable
-                if (not entry.is_table or entry.error_type == "extra_forbidden")
-                and _masked_or_last(entry, layers[end:])
-            ]
-            if not leaves:
-                continue
-            return ConfigDiagnosis(
+            leaves, held = (
                 tuple(
-                    InvalidEntry(
-                        leaf=io.render_key(("presets", name, *io.split_key(entry.leaf))),
-                        value=io.read_toml_leaf(
-                            io.read_toml_file(entry.path),
-                            io.render_key(("presets", name, *io.split_key(entry.file_key))),
-                        ),
-                        layer=entry.layer,
-                        path=entry.path,
-                        file_key=io.render_key(("presets", name, *io.split_key(entry.file_key))),
-                        is_table=entry.is_table,
-                        error_type=entry.error_type,
-                    )
-                    for entry in leaves
-                ),
-                diagnosis.blocked,
+                    _in_preset(name, entry)
+                    for entry in entries
+                    if (not entry.is_table or entry.error_type == "extra_forbidden")
+                    and _masked_or_last(entry, layers[end:])
+                )
+                for entries in (diagnosis.removable, diagnosis.held)
             )
+            if leaves or held:
+                return ConfigDiagnosis(leaves, diagnosis.blocked, held)
     return ConfigDiagnosis((), None)
+
+
+def _in_preset(name: str, entry: InvalidEntry) -> InvalidEntry:
+    """Return a preset body's invalid entry keyed as the file holds it.
+
+    Args:
+        name: The preset.
+        entry: The entry, keyed within the preset's body.
+
+    Returns:
+        The entry under `presets.<name>`.
+    """
+    file_key = io.render_key(("presets", name, *io.split_key(entry.file_key)))
+    return dataclasses.replace(
+        entry,
+        leaf=io.render_key(("presets", name, *io.split_key(entry.leaf))),
+        value=io.read_toml_leaf(io.read_toml_file(entry.path), file_key),
+        file_key=file_key,
+    )
 
 
 def find_invalid_entries(
@@ -469,19 +480,23 @@ def find_invalid_entries(
     """
     only = "machine" if machine is not None else None
     try:
-        if machine is None and (preset_diagnosis := _diagnose_presets(repo_root)).removable:
-            return preset_diagnosis
         if machine is None:
+            preset_diagnosis = _diagnose_presets(repo_root)
+            if preset_diagnosis.removable or preset_diagnosis.held:
+                return preset_diagnosis
             cleaned, _ = layer_presets.strip_presets(layer_data.discover_layers(repo_root, ()))
             for end in range(1, len(cleaned) + 1):
                 diagnosis = _diagnose_layers(cleaned[:end], only_layer=None)
-                leaves = tuple(
-                    entry
-                    for entry in diagnosis.removable
-                    if not entry.is_table and _masked_or_last(entry, cleaned[end:])
+                leaves, held = (
+                    tuple(
+                        entry
+                        for entry in entries
+                        if not entry.is_table and _masked_or_last(entry, cleaned[end:])
+                    )
+                    for entries in (diagnosis.removable, diagnosis.held)
                 )
-                if leaves:
-                    return ConfigDiagnosis(leaves, None)
+                if leaves or held:
+                    return ConfigDiagnosis(leaves, None, held)
         layers = _fix_scope_layers(repo_root, machine)
     except validation.ConfigError as exc:
         return ConfigDiagnosis((), str(exc))

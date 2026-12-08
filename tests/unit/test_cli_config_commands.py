@@ -1106,34 +1106,8 @@ def test_fix_removes_the_metric_from_a_machine_overlay(iso: pathlib.Path) -> Non
     assert "harness.metric" not in machine.read_text()
 
 
-_EXTRA_BODY = '[providers.p]\nbackend = "anthropic"\n\n[providers.p.extra_body]\n'
-
-
-@pytest.mark.parametrize(
-    ("backend", "bad", "removed"),
-    [
-        ("anthropic", "stream = false", "extra_body.stream"),
-        ("anthropic", "top_k = inf", "extra_body.top_k"),
-        ("anthropic", "when = 2026-01-01", "extra_body.when"),
-        ("openai", "service_tier = 'flex'", "extra_body.service_tier"),
-    ],
-)
-def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], backend: str, bad: str, removed: str
-) -> None:
-    """A refused `extra_body` key dropped the whole table, `temperature = 0.7` with it."""
-    gcfg = iso / "g" / "agent6" / "config.toml"
-    gcfg.parent.mkdir(parents=True)
-    entry = f'[providers.p]\nbackend = "{backend}"\n\n[providers.p.extra_body]\n'
-    gcfg.write_text(f"{entry}{bad}\ntemperature = 0.7\n", encoding="utf-8")
-    assert _run(["config", "fix"]) == 0
-    assert f'Removed providers.p.{removed} = "***"' in capsys.readouterr().out
-    assert _global_toml(iso)["providers"] == {
-        "p": {"backend": backend, "extra_body": {"temperature": 0.7}}
-    }
-
-
-_OAUTH = (
+_EXTRA_BODY = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_body]\n{}\ntemperature = 0.7\n'
+_CODE_FLOW = (
     '[providers.p]\nbackend = "openai"\n\n[providers.p.oauth]\nissuer = "https://id.example"\n'
     'client_id = "c"\nauthorization_endpoint = "https://id.example/auth"\n'
     'token_endpoint = "https://id.example/token"\n\n[providers.p.oauth.authorization_params]\n'
@@ -1144,42 +1118,6 @@ _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Go
 @pytest.mark.parametrize(
     ("before", "removed", "kept"),
     [
-        (
-            _HEADERS.format("openai", 'Authorization = "Bearer s3cret"\n'),
-            "providers.p.extra_headers.Authorization",
-            {"providers": {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}}},
-        ),
-        (
-            _HEADERS.format("openai", '"bad name" = "x"\n'),
-            'providers.p.extra_headers."bad name"',
-            {"providers": {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}}},
-        ),
-        (
-            _HEADERS.format("openai", 'x-good = "z"\n'),
-            "providers.p.extra_headers.X-Good",
-            {"providers": {"p": {"backend": "openai", "extra_headers": {"x-good": "z"}}}},
-        ),
-        (
-            _HEADERS.format("chatgpt", 'originator = "x"\n'),
-            "providers.p.extra_headers.originator",
-            {"providers": {"p": {"backend": "chatgpt", "extra_headers": {"X-Good": "y"}}}},
-        ),
-        (
-            _OAUTH + 'state = "x"\naudience = "api"\n',
-            "providers.p.oauth.authorization_params.state",
-            tomllib.loads(_OAUTH + 'audience = "api"\n'),
-        ),
-        (
-            '[providers."a b"]\nbackend = "openai"\n\n[providers.q]\nbackend = "anthropic"\n',
-            '[providers."a b"]',
-            {"providers": {"q": {"backend": "anthropic"}}},
-        ),
-        (
-            '[providers.p]\nbackend = "openai"\napi_format = "openai"\n\n'
-            '[providers.q]\nbackend = "anthropic"\n',
-            'providers.p.api_format = "openai"',
-            {"providers": {"p": {"backend": "openai"}, "q": {"backend": "anthropic"}}},
-        ),
         (
             '[notify]\non_complete = ["x"]\ntimeout_s = 5.0\n',
             'notify.on_complete = ["x"]',
@@ -1317,21 +1255,6 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {"telemetry": {"endpoint": "https://otel.example"}},
         ),
         (
-            '[providers.p]\nbackend = "openai"\nauth_style = "none"\napi_key_env = "P_KEY"\n',
-            ("providers.p.api_key_env",),
-            {"providers": {"p": {"backend": "openai", "auth_style": "none"}}},
-        ),
-        (
-            '[providers.p]\nbackend = "openai"\nweb_search = true\nhttp_timeout_s = 30\n',
-            ("providers.p.web_search",),
-            {"providers": {"p": {"backend": "openai", "http_timeout_s": 30}}},
-        ),
-        (
-            '[providers.c]\nbackend = "chatgpt"\napi_key_env = "C_KEY"\nhttp_timeout_s = 30\n',
-            ("providers.c.api_key_env",),
-            {"providers": {"c": {"backend": "chatgpt", "http_timeout_s": 30}}},
-        ),
-        (
             '[git]\ncontrol = "model"\nauto_merge = true\n\n[sandbox]\nprotect_git = "on"\n',
             ("git.control",),
             {"git": {"auto_merge": True}, "sandbox": {"protect_git": "on"}},
@@ -1427,37 +1350,73 @@ def test_fix_leaves_an_entry_whose_dropped_key_would_repoint_a_credential(
     assert gcfg.read_bytes() == before.encode()
 
 
-def test_fix_masks_a_removed_value_config_show_masks(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+_KEYED = '[providers.p]\nbackend = "openai"\napi_key_env = "CORP_KEY"\n'
+
+
+@pytest.mark.parametrize(
+    ("before", "key"),
+    [
+        (_KEYED + 'base_ulr = "https://corp.example/v1"\n', "providers.p.base_ulr"),
+        (_KEYED + 'base_url = "https://u:pw@corp.example/v1"\n', "providers.p.base_url"),
+        ('[providers.p]\nbackend = "openai"\napi_key_evn = "K"\n', "providers.p.api_key_evn"),
+        (_KEYED + "web_search = true\n", "providers.p.web_search"),
+        (_KEYED + "\n" + _OAUTH, "providers.p.api_key_env"),
+        (_KEYED.replace("backend", 'auth_style = "none"\nbackend'), "providers.p.api_key_env"),
+        ('[providers.c]\nbackend = "chatgpt"\napi_key_env = "K"\n', "providers.c.api_key_env"),
+        (_KEYED.replace("openai", "opnai"), "providers.p"),
+        ('[providers."a b"]\nbackend = "openai"\n', 'providers."a b"'),
+        ('[providers.p]\nbackend = "openai"\napi_format = "openai"\n', "providers.p.api_format"),
+        (
+            _HEADERS.format("openai", 'Authorization = "Bearer s3cret"\n'),
+            "providers.p.extra_headers.Authorization",
+        ),
+        (_HEADERS.format("openai", '"bad name" = "x"\n'), 'providers.p.extra_headers."bad name"'),
+        (_HEADERS.format("openai", 'x-good = "z"\n'), "providers.p.extra_headers.X-Good"),
+        (_HEADERS.format("chatgpt", 'originator = "x"\n'), "providers.p.extra_headers.originator"),
+        (_CODE_FLOW + 'state = "x"\n', "providers.p.oauth.authorization_params.state"),
+        (_EXTRA_BODY.format("anthropic", 'stream = "s3cret"'), "providers.p.extra_body.stream"),
+        (_EXTRA_BODY.format("anthropic", "top_k = inf"), "providers.p.extra_body.top_k"),
+        (_EXTRA_BODY.format("anthropic", "when = 2026-01-01"), "providers.p.extra_body.when"),
+        (
+            _EXTRA_BODY.format("openai", "service_tier = 'flex'"),
+            "providers.p.extra_body.service_tier",
+        ),
+    ],
+)
+def test_fix_drops_nothing_inside_a_provider_entry(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], before: str, key: str
 ) -> None:
-    """`config fix` printed a removed `extra_body` value that `config show` prints as `"***"`."""
+    """`config fix` dropped a key from a provider entry; what was left sent its key elsewhere."""
     gcfg = iso / "g" / "agent6" / "config.toml"
     gcfg.parent.mkdir(parents=True)
-    gcfg.write_text(f'{_EXTRA_BODY}stream = "s3cret"\n', encoding="utf-8")
-    assert _run(["config", "fix"]) == 0
-    out = capsys.readouterr().out
-    assert f'Removed providers.p.extra_body.stream = "***"  [global: {gcfg}]' in out
-    assert "s3cret" not in out
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "fix"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert (
+        "ERROR: config still invalid (a provider entry names a credential and where to send it,"
+        " so config fix drops nothing from it); edit the entry by hand:\n"
+        f"  - {key}: "
+    ) in captured.err
+    assert f"  [global: {gcfg}]" in captured.err
+    assert "s3cret" not in captured.err
+    assert gcfg.read_bytes() == before.encode()
 
 
 @pytest.mark.parametrize(
     "literal",
     ["2026-01-01", "07:32:00", "2026-01-01T07:32:00", "2026-01-01T07:32:00Z"],
 )
-@pytest.mark.parametrize(
-    ("table", "leaf"),
-    [("[harness]\n", "harness.bogus"), (_EXTRA_BODY, "providers.p.extra_body.bogus")],
-)
 def test_fix_prints_a_removed_date_or_time_as_its_toml_literal(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], literal: str, table: str, leaf: str
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], literal: str
 ) -> None:
     """`config fix` removed the date, then exited 2: `cannot serialize datetime.date(...)`."""
     gcfg = iso / "g" / "agent6" / "config.toml"
     gcfg.parent.mkdir(parents=True)
-    gcfg.write_text(f"{table}bogus = {literal}\n", encoding="utf-8")
+    gcfg.write_text(f"[harness]\nbogus = {literal}\n", encoding="utf-8")
     assert _run(["config", "fix"]) == 0
-    shown = '"***"' if table == _EXTRA_BODY else tomllib.loads(f"v = {literal}")["v"].isoformat()
-    assert f"Removed {leaf} = {shown}  [global: {gcfg}]" in capsys.readouterr().out
+    shown = tomllib.loads(f"v = {literal}")["v"].isoformat()
+    assert f"Removed harness.bogus = {shown}  [global: {gcfg}]" in capsys.readouterr().out
     assert "bogus" not in gcfg.read_text(encoding="utf-8")
 
 

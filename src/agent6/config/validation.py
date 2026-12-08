@@ -44,7 +44,7 @@ def _refusal_error(title: str, refusals: list[Refusal]) -> pydantic.ValidationEr
 
 
 def refuse_at_keys(title: str, refusals: Iterable[Refusal]) -> None:
-    """Raise each refusal at its own path, so `config fix` drops that key and keeps its siblings.
+    """Raise each refusal at its own path, so `config fix` names that key and keeps its siblings.
 
     Args:
         title: The model's name.
@@ -62,7 +62,7 @@ def refuse_at(model: pydantic.BaseModel, why: str, *keys: str) -> NoReturn:
     """Raise one refusal, in the same words, at each named key of a model.
 
     A rule over several keys sits at the key that asks for more than its default, so
-    `config fix` drops that key and the section's other keys stay.
+    `config fix` names that key and keeps the section's other keys.
 
     Args:
         model: The model being validated.

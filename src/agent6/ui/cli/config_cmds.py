@@ -651,6 +651,20 @@ def _equal_tolerating_nan(a: object, b: object) -> bool:
     return a == b
 
 
+def _report_by_hand(diag: layer.ConfigDiagnosis) -> None:
+    """Print the errors `config fix` leaves for the operator to edit."""
+    if diag.held:
+        notes = "\n".join(f"  - {e.leaf}: {e.message}  [{e.layer}: {e.path}]" for e in diag.held)
+        common.error(
+            "config still invalid (a provider entry names a credential and where to send it,"
+            f" so config fix drops nothing from it); edit the entry by hand:\n{notes}"
+        )
+    if diag.blocked:
+        common.error(
+            f"config still invalid (not an auto-removable entry); fix it by hand:\n{diag.blocked}"
+        )
+
+
 def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
     """Drop every invalid entry from the config, printing what it was and where it lived.
 
@@ -704,10 +718,8 @@ def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
             else f"{entry.leaf} = {config_view.format_leaf(entry.leaf, entry.value)}"
         )
         print(f"Removed {what}  [{entry.layer}: {entry.path}]")
-    if diag.blocked:
-        common.error(
-            f"config still invalid (not an auto-removable entry); fix it by hand:\n{diag.blocked}"
-        )
+    if diag.held or diag.blocked:
+        _report_by_hand(diag)
         return 2
     if stuck:
         names = "\n".join(
@@ -721,7 +733,7 @@ def _cmd_config_fix(*, machine: pathlib.Path | None) -> int:
         return 2
     # Measured before claimed: a no-progress break lands here with the config still refused.
     final = layer.find_invalid_entries(repo_root, machine=machine)
-    if final.removable or final.blocked:
+    if final.removable or final.held or final.blocked:
         common.error(
             "config still invalid (flagged entries changed under the lock"
             " this pass); re-run `agent6 config fix` or fix by hand."

@@ -331,7 +331,6 @@ class _ProviderBase(pydantic.BaseModel):
             return data
         fmt = data.get("backend")
         dep = data.get("deployment", "direct")
-        # At the entry: `deployment` picks endpoint and auth header; dropping it repoints the key.
         if fmt == "anthropic" and dep == "azure":
             raise ValueError("deployment 'azure' requires backend 'openai'")
         if fmt in ("chatgpt", "responses") and dep != "direct":
@@ -463,7 +462,6 @@ class _ProviderBase(pydantic.BaseModel):
             pydantic.ValidationError: `api_key_env` or `token_command` beside `oauth`, refused
                 at that key.
         """
-        # At the entry: dropping `oauth` or a header's targets would repoint a key or a header.
         if self.oauth is None:
             for name, value in self.extra_headers.items():
                 if isinstance(value, header_config.HeaderTemplate):

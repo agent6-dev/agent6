@@ -400,6 +400,22 @@ def source_text(leaf: str, key: str, layer: str) -> str:
     return f"{key} ({layer})" if key != leaf and layer != "default" else layer
 
 
+def in_provider_entry(leaf: str) -> bool:
+    """Return whether a dotted leaf lies in a provider entry, where `config fix` drops nothing.
+
+    The entry names a credential and where to send it: what a drop leaves can send the
+    credential to the default endpoint.
+
+    Args:
+        leaf: The dotted leaf, within a layer or a preset's body.
+
+    Returns:
+        True for `providers.<name>` and every key under it.
+    """
+    parts = io.split_key(leaf)
+    return len(parts) > 1 and parts[0] == "providers"
+
+
 def leaf_fix_hint(
     layers: list[Layer], source_of_leaf: dict[str, str]
 ) -> Callable[[str, str], str | None]:
@@ -412,7 +428,8 @@ def leaf_fix_hint(
     Returns:
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
         set it, with the file and the fix command when the layer has one (an unknown key
-        points at `agent6 config fix`); None for a built-in default or an unsaved edit.
+        points at `agent6 config fix`, or at the file inside a provider entry); None for a
+        built-in default or an unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
 
@@ -427,7 +444,7 @@ def leaf_fix_hint(
         if layer.name == "flag":
             fix = f"edit {layer.path}"
         elif error_type == "extra_forbidden":
-            fix = "agent6 config fix"
+            fix = f"edit {layer.path}" if in_provider_entry(leaf) else "agent6 config fix"
         elif layer.name == "repo":
             fix = f"agent6 config set --repo {leaf} <value>"
         else:

@@ -75,6 +75,16 @@ def test_an_unknown_key_points_at_config_fix(repo: pathlib.Path) -> None:
     assert "fix: agent6 config set sandbox.isolation <value>" in text
 
 
+def test_an_unknown_key_in_a_provider_entry_points_at_the_file(repo: pathlib.Path) -> None:
+    """An unknown provider key pointed at `config fix`, which drops nothing in a provider entry."""
+    gcfg = pathlib.Path(repo).parent / "g" / "agent6" / "config.toml"
+    gcfg.write_text('[providers.p]\nbackend = "openai"\nbase_ulr = "https://c"\n', encoding="utf-8")
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    assert "  - providers.p.base_ulr: Extra inputs are not permitted" in str(exc.value)
+    assert f"fix: edit {gcfg}\n" in f"{exc.value}\n"
+
+
 @pytest.mark.parametrize(
     ("key", "value", "why"),
     [

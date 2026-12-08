@@ -801,30 +801,58 @@ def test_config_fix_drops_the_settled_stop_key(
 
 
 @pytest.mark.parametrize("table", ["providers.p", "presets.demo.providers.p"])
-def test_config_fix_drops_a_refused_provider_leaf(
+def test_config_fix_names_a_refused_provider_leaf_and_keeps_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     table: str,
 ) -> None:
-    """Fix named `providers.p.openai.idle_compact_s`, a key no file holds, and dropped nothing."""
+    """Fix named `providers.p.openai.idle_compact_s`, a key no file holds, then dropped the key."""
     from agent6.ui.cli import entry
 
     gpath = paths.global_config_path()
     gpath.parent.mkdir(parents=True, exist_ok=True)
-    gpath.write_text(
+    text = (
         f'[models.default]\nmodel = "p/m"\n[{table}]\nbackend = "openai"\n'
-        'base_url = "http://127.0.0.1:1/v1"\napi_key_env = "K"\nidle_compact_s = 0\nbogus = 1\n',
-        encoding="utf-8",
+        'base_url = "http://127.0.0.1:1/v1"\napi_key_env = "K"\nidle_compact_s = 0\nbogus = 1\n'
     )
+    gpath.write_text(text, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    assert entry.main(["config", "fix"]) == 0
-    out = capsys.readouterr().out
-    assert f"Removed {table}.idle_compact_s = 0" in out and f"{table}.bogus" in out
-    text = gpath.read_text(encoding="utf-8")
-    assert "idle_compact_s" not in text and "bogus" not in text and 'backend = "openai"' in text
-    assert entry.main(["config", "show"]) == 0  # the config loads again
+    assert entry.main(["config", "fix"]) == 2
+    err = capsys.readouterr().err
+    assert f"  - {table}.idle_compact_s: " in err and f"  - {table}.bogus: " in err
+    assert gpath.read_text(encoding="utf-8") == text
+
+
+def test_config_fix_keeps_a_masked_global_provider_leaf(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fix dropped a global `base_url` the repo masks; in another repo the key went to OpenAI."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True)
+    global_text = (
+        '[providers.p]\nbackend = "openai"\napi_key_env = "CORP_KEY"\n'
+        'base_url = "https://u:pw@corp.example/v1"\n'
+    )
+    global_path.write_text(global_text, encoding="utf-8")
+    repo_path = paths.repo_config_path(repo)
+    repo_path.parent.mkdir(parents=True)
+    repo_text = '[providers.p]\nbackend = "openai"\nbase_url = "https://corp.example/v1"\n'
+    repo_path.write_text(repo_text, encoding="utf-8")
+
+    assert entry.main(["config", "fix"]) == 2
+    err = capsys.readouterr().err
+    assert "  - providers.p.base_url: " in err and f"[global: {global_path}]" in err
+    assert global_path.read_text(encoding="utf-8") == global_text
+    assert repo_path.read_text(encoding="utf-8") == repo_text
 
 
 def test_a_load_error_names_the_provider_key_the_file_holds(tmp_path: pathlib.Path) -> None:
