@@ -126,6 +126,7 @@ stateDiagram-v2
 
 The complete bundle, the definition with the two scripts it calls (`scripts/verify.py`, `scripts/bump.py`), is under [docs/screenshots/seed/machine-repo](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo).
 Copy it into a repository, review it and commit it: `machine run` reads a definition inside a repository, and the scripts it names, from the committed tree.
+Or [install it](#installed-machines) once and run it by name in any repository.
 
 ```sh
 agent6 machine check code-fixer.asm.toml    # the format, the names and the schemas
@@ -791,14 +792,18 @@ These [job states](architecture.md#jail-job-ownership) are separate from the wor
 | `agent6 machine graph <file> [--format mermaid\|dot]` | machine diagram; `--format mermaid` (default): `stateDiagram-v2`; `--format dot`: Graphviz DOT for `dot -Tsvg`/`dot -Tpng` and the Graphviz/`xdot` ecosystem; both pure renders of the same validated graph, reachability computed at load |
 | `agent6 machine run <file> [--exit-on-wait] [--restart] [--auto-approve\|--no-commands] [--disable-sandbox]` | machine start or resume; lock acquired, loop driven; an ended instance refused (exit 2); `--exit-on-wait`: next wake persisted, exit 0 (status `waiting`) at the first not-ready `wait`, resume by an external scheduler ([a systemd timer or cron](cli.md#scheduled-runs)); `--restart`: any stopped instance [archived](#persistence-layout) and a fresh run started; approval and sandbox flags: same purpose and refusals as the run flags |
 | `agent6 machine status <id>`              | current state, blackboard, spend, next wake; read-only |
-| `agent6 machine` (`machine list`)         | repo's machines: each instance's status and current state joined with its authored `.asm.toml`, then authored files with no instance run; spec validity per file; read-only |
+| `agent6 machine` (`machine list`)         | repo's machines: each instance's status and current state joined with its `.asm.toml`, then the repository's files and the [installed machines](#installed-machines) with no instance run; spec validity per file; read-only |
 | `agent6 attach <id>`                       | live instance watcher, same command as for a run; state overview and current state, transitions as they land, active agent state's reasoning from its per-state `logs.jsonl`; read-only, Ctrl-C to stop; `agent6 attach --tui <id>`: watch screen, steer (`s`) for a running agent state as on the web machine page |
 | `agent6 machine poke <id> [--data <json>\|--message <text>]` | wake signal for a waiting instance's next check; optional payload for the next `tool` at `$AGENT6_MACHINE_DATA_DIR/poke.json`; journaled, replay-safe |
 | `agent6 machine stop <id>`                | park at the next transition boundary through a durable marker; in-flight state completed, fact journaled; sleeping `wait` woken but left armed; no `MachineEnd` journaled, resume with `machine run`; ended/not-running: note and exit 0, no marker; unreadable journal refused; same answers on the web machine page and TUI watch screen (`x`) |
 | `agent6 machine replay <id>`              | deterministic journal replay, no world I/O |
+| `agent6 machine install <source> [--force]` | [installed machines](#installed-machines): bundles from a `.asm.toml`, a folder or a git repository URL copied to the data dir; nothing run |
+| `agent6 machine update [name]`             | installed machines fetched again from their recorded origins; `updated`, `unchanged` or `skipped` per machine |
+| `agent6 machine remove <name>`             | an installed machine's folder deleted; each instance keeps the bundle it recorded |
 | `agent6 config show/get/set/unset/add/remove/fix --machine-file FILE` | reads and writes of the machine's own `[config]` overlay through the config surfaces; same refusals as hand-edits |
 
 `check`, `test`, `graph` and `run` take the name `agent6 machine` lists or the file's path; an argument with a `/` or a `.` is a path.
+A name is looked up among the repository's machine files and the installed ones; a name two files declare refuses, naming both.
 Run instance commands from the repo where the instance was started.
 
 `machine run` prints cumulative dollars and input/output tokens when it ends, waits or stops, as `machine status` does.
@@ -844,6 +849,25 @@ It is an ordinary agent6 run handed this document's grammar, writing the `.asm.t
     - the CLI streams in the foreground; the TUI and web start detached and follow the dir
 - `create` publishes a draft for review; `machine run` checks for uncommitted bundle pieces inside the cwd's git work tree, including when started from a subdirectory
   Pieces outside that tree skip this review check; a git error warns and continues.
+
+### Installed machines
+
+An installed machine is a bundle in `$XDG_DATA_HOME/agent6/machines/<name>/`, by default `~/.local/share/agent6/machines/`: `machine.asm.toml`, the `scripts/` beside it, and the install record `.origin.toml`.
+Any repository runs it by name: `agent6 machine run <name>`.
+
+- `agent6 machine install <source> [--force]` takes a `.asm.toml` with the `scripts/` beside it, a folder, or a git repository URL
+    - a folder or a clone is read as a repository: the `.asm.toml` files in it and in its `machines/`
+    - install runs nothing from the machine: it copies each bundle without following a link, then checks that the copy parses, its types hold and its scripts exist; a link or a special file refuses
+    - it prints what each machine can do (its states, budget, tool commands, the variables it asks for, the sandbox keys it sets), then `Installed`
+    - a name installed already refuses without `--force`, and one refusal installs nothing
+- `agent6 machine update [name]` installs again from the recorded origin
+    - a copy edited since install is skipped; `install --force` replaces it
+    - a live instance of the old bundle refuses to continue and names `--restart`
+- `agent6 machine remove <name>` deletes the folder
+- the folder is named for the machine: a `machine` key that differs from its folder fails `machine check` and the run
+- a `tool` state's jail reads the machine's `scripts/`, read-only; an `agent` state's jail sees nothing of the folder
+    - under `none` `sandbox.isolation` no jail runs, so nothing holds
+- making one by hand: create the folder, copy the file in as `machine.asm.toml` and copy `scripts/` beside it; a folder with no install record works, and `update` skips it
 
 ---
 

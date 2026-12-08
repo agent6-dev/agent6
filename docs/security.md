@@ -992,11 +992,14 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
 
 **Bundle confinement**
 
+- An [installed machine](state-machines.md#installed-machines) is operator config, as an installed skill is: you choose the source, `machine install` runs nothing from it, checks the copy and prints what the machine can do
+    - its folder is outside every workspace and every default grant, so under `full` and `partial` `sandbox.isolation` no jailed command can change it
+    - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.fetch_approved_hosts` settings
 - By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing approved hosts
 - Scripts live in a reviewed `scripts/` beside the `.asm.toml`
     - `machine check` verifies `scripts/` resolves to a folder inside the bundle, and every entry and static reference resolves inside `scripts/` (escaping symlinks rejected)
-- Scripts are committed, never fetched or generated at run time
+- Scripts are committed, or installed by the operator; never fetched or generated at run time
     - the `.asm.toml` and `scripts/` are read-only in every jail during a run
     - for a bundle outside the workspace, a `tool` state's jail holds its `scripts/` alone, and an `agent` state's jail none of it
 - `machine check`, `machine test` and `machine create` run ruff, pyrefly and the mock tests through `run_in_jail` with no network
