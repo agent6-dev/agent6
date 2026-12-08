@@ -466,6 +466,10 @@ The agent works within the environment it is given:
     - readable files include root-only ones (`/etc/shadow` under `partial` `sandbox.isolation`; `full`'s rootfs hides it)
 - Under `sudo`, agent6 reads the real user's config and secrets (`SUDO_UID` / `SUDO_USER`) and chowns config and secrets writes back, plus the state dir at run teardown, not workspace files.
     - it does not drop privileges in-process; confinement comes from the jail
+- A run does not start from an agent6 installed inside its workspace: a jailed command can rewrite that install, and what it writes runs outside the jail when agent6 next starts
+    - the check covers the Python environment agent6 runs in and the agent6 package, which an editable install keeps apart from it
+    - `--allow-workspace-install` / `AGENT6_ALLOW_WORKSPACE_INSTALL=1` opts in, for work on agent6 from its own checkout; each start then warns with the path
+    - a `PYTHONPATH` entry inside the workspace is not checked
 
 #### Rust toolchains
 

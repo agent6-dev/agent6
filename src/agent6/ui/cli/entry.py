@@ -1230,6 +1230,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(cli_parser._inject_default_verb(raw))
     args.config = cli_parser.config_files(args)
+    if args.allow_workspace_install:
+        os.environ[host_path.ALLOW_INSTALL_ENV] = "1"
     from agent6.app.session import setup as session_setup
 
     session_setup.defer_git_ops_policy(pathlib.Path.cwd(), args.config)

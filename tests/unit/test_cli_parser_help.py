@@ -9,6 +9,7 @@ metavars on options, and plain punctuation.
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 from collections.abc import Iterator
 
@@ -62,6 +63,32 @@ def test_root_banner_names_only_the_writes_handed_back(
     assert "state dir at run teardown" in text
     assert "not workspace files" in text
     assert "files agent6 writes under the repo are chowned" not in text
+
+
+def test_the_workspace_install_flag_precedes_the_command_and_names_its_variable() -> None:
+    """`--allow-workspace-install` is a top-level flag, as `--allow-root` is."""
+    parser = cli_parser.build_parser()
+    text = _option(parser, "--allow-workspace-install").help or ""
+    assert "AGENT6_ALLOW_WORKSPACE_INSTALL=1" in text
+    args = parser.parse_args(
+        cli_parser._inject_default_verb(["--allow-workspace-install", "sessions", "list"])
+    )
+    assert args.allow_workspace_install is True and args.command == "sessions"
+
+
+def test_the_workspace_install_flag_sets_the_variable_child_sessions_inherit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child session is another agent6 process: it reads the opt-in from its environment."""
+    from agent6 import host_path
+    from agent6.ui.cli import entry
+
+    monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, "")
+    monkeypatch.chdir(tmp_path)
+    entry.main(["config", "path"])
+    assert os.environ[host_path.ALLOW_INSTALL_ENV] == ""
+    entry.main(["--allow-workspace-install", "config", "path"])
+    assert os.environ[host_path.ALLOW_INSTALL_ENV] == "1"
 
 
 def test_allow_root_help_names_only_the_writes_handed_back() -> None:

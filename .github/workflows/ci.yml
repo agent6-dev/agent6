@@ -267,6 +267,8 @@ jobs:
           ! grep -q '^SKIPPED' "$RUNNER_TEMP/container-tests.log"
 
       - name: agent6 check sandbox under container isolation
+        # agent6 runs from `.venv` inside this checkout, which a run refuses without the opt-in.
         run: |
           printf '[sandbox]\nisolation = "container"\n' > /tmp/container.toml
-          uv run --no-sync agent6 --config /tmp/container.toml check sandbox
+          uv run --no-sync agent6 --allow-workspace-install --config /tmp/container.toml \
+            check sandbox

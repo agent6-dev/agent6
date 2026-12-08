@@ -19,7 +19,7 @@ import sys
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import host_path, kinds, paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, landlock, tool_paths
@@ -210,6 +210,21 @@ def test_host_programs_show_the_git_the_command_started(
     used = fake.with_suffix(".used").read_text().strip()
     assert used == str(fake)
     assert re.search(rf"^    git +{re.escape(used)}(?:  \(|$)", capsys.readouterr().out, re.M)
+
+
+def test_check_sandbox_names_an_allowed_install_inside_the_workspace(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The report says what a run's start says: refused without the opt-in, warned with it."""
+    monkeypatch.chdir(tmp_path)
+    _force_profile(monkeypatch, "none")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / ".venv"))
+    told = f"agent6 runs from {tmp_path / '.venv'}, inside this workspace"
+    for value, word in (("", "a run would refuse"), ("1", "AGENT6_ALLOW_WORKSPACE_INSTALL=1")):
+        monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, value)
+        check_sandbox.check_sandbox_section(config_model.Config())
+        said = [line for line in capsys.readouterr().out.splitlines() if told in line]
+        assert len(said) == 1 and word in said[0], said
 
 
 def test_host_programs_name_the_helper_under_the_gitoxide_backend(

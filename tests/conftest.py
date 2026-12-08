@@ -232,6 +232,12 @@ def _release_workspace_leases() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _allow_this_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a test use this checkout as its workspace: the suite runs agent6 from inside it."""
+    monkeypatch.setenv("AGENT6_ALLOW_WORKSPACE_INSTALL", "1")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_state(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path_factory: pytest.TempPathFactory,

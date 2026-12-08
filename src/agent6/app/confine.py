@@ -113,10 +113,11 @@ def warn_sandbox_gaps(
     """Warn once per run about each way the isolation confines less than it promises.
 
     Every warning here is a degrade: a default the host cannot honor, an explicit widening
-    (root, a persistent HOME), a configured grant the run leaves out, or a PATH entry agent6
-    dropped from its own PATH. An explicit setting the host cannot honor refuses earlier and
-    never reaches here. The warnings are once per run rather than per spawn, since a stderr
-    line in every tool result would prompt the model to fight the sandbox.
+    (root, a persistent HOME, an agent6 installed in the workspace), a configured grant the
+    run leaves out, or a PATH entry agent6 dropped from its own PATH. An explicit setting the
+    host cannot honor refuses earlier and never reaches here. The warnings are once per run
+    rather than per spawn, since a stderr line in every tool result would prompt the model to
+    fight the sandbox.
 
     Args:
         isolation: The resolved isolation level.
@@ -134,8 +135,8 @@ def warn_sandbox_gaps(
                 f"sandbox.isolation = 'auto' resolved to '{isolation}', not 'full',"
                 f" because {reason}."
             )
-    both = (_confinement_warning(isolation, env, cfg), host_path.skipped_warning())
-    for warning in filter(None, both):
+    host = (host_path.skipped_warning(), host_path.install_warning(root))
+    for warning in filter(None, (_confinement_warning(isolation, env, cfg), *host)):
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
         # The container is not known yet; its commands write the workspace it mounts.
@@ -866,6 +867,7 @@ def config_refusal(
         lambda: check_hide_paths_support(cfg, isolation, workspace, worktree_git_dir),
         lambda: check_write_grants_outside_git_dir(cfg, workspace, worktree_git_dir),
         lambda: check_workspace_outside_private_dirs(workspace),
+        lambda: host_path.install_refusal(workspace),
         lambda: check_protect_git_support(cfg, isolation),
     )
     for check in checks:

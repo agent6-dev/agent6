@@ -95,7 +95,7 @@ _BARE_DEFAULT_GROUPS: frozenset[str] = frozenset(
 
 # Top-level options that may precede the subcommand; `--config` takes a value, the rest are flags.
 _GLOBAL_VALUE_OPTS = frozenset({"--config"})
-_GLOBAL_FLAG_OPTS = frozenset({"--allow-root"})
+_GLOBAL_FLAG_OPTS = frozenset({"--allow-root", "--allow-workspace-install"})
 
 
 def config_files(args: argparse.Namespace) -> tuple[pathlib.Path, ...]:
@@ -316,6 +316,16 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
             " running an LLM-driven agent as root is dangerous. Under sudo,"
             " agent6 reads your config and secrets. It chowns config and secrets writes"
             " back to you, and the state dir at run teardown, not workspace files."
+        ),
+    )
+    parser.add_argument(
+        "--allow-workspace-install",
+        action="store_true",
+        help=(
+            "Permit a run from an agent6 installed inside its workspace (also"
+            " AGENT6_ALLOW_WORKSPACE_INSTALL=1). Off by default: a jailed command can rewrite"
+            " that install, and what it writes runs outside the jail when agent6 next starts."
+            " For work on agent6 from its own checkout."
         ),
     )
     sub = parser.add_subparsers(

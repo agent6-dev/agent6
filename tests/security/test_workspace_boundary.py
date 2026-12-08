@@ -15,6 +15,7 @@ no jail) never widens it.
 from __future__ import annotations
 
 import pathlib
+import sys
 from typing import Any
 
 import pytest
@@ -212,6 +213,83 @@ def test_a_state_dir_inside_the_workspace_refuses_at_preflight(
 
     refusal = confine.check_workspace_outside_private_dirs(workspace)
     assert refusal is not None and "inside the workspace" in refusal
+
+
+def _install_at(
+    monkeypatch: pytest.MonkeyPatch, environment: pathlib.Path, package: pathlib.Path
+) -> None:
+    """Stand this process's agent6 at a Python environment and a package folder."""
+    from agent6 import host_path
+
+    monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, "")
+    monkeypatch.setattr(sys, "prefix", str(environment))
+    monkeypatch.setattr(host_path, "__file__", str(package / "host_path.py"))
+
+
+def test_a_run_refuses_an_agent6_installed_inside_the_workspace(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A jailed command writes the workspace, so it could rewrite an agent6 installed there.
+
+    What it writes runs outside the jail when agent6 next starts.
+    """
+    from agent6 import host_path
+    from agent6.app import confine
+
+    workspace, outside = tmp_path / "project", tmp_path / "tools" / "agent6"
+    (workspace / ".venv").mkdir(parents=True)
+    outside.mkdir(parents=True)
+
+    _install_at(monkeypatch, workspace / ".venv", workspace / ".venv" / "lib" / "agent6")
+    refusal = host_path.install_refusal(workspace)
+    assert refusal is not None and f"agent6 runs from {workspace / '.venv'}," in refusal
+    assert "agent6 --allow-workspace-install <command>" in refusal
+
+    # An editable install keeps the package apart from its environment.
+    _install_at(monkeypatch, outside, workspace / "src" / "agent6")
+    refusal = host_path.install_refusal(workspace)
+    assert refusal is not None and f"agent6 runs from {workspace / 'src' / 'agent6'}," in refusal
+
+    _install_at(monkeypatch, outside, outside / "lib" / "agent6")
+    assert host_path.install_refusal(workspace) is None
+    # A run started in a folder of the checkout writes the whole checkout.
+    (workspace / ".git").mkdir()
+    (workspace / "docs").mkdir()
+    _install_at(monkeypatch, workspace / ".venv", outside / "lib" / "agent6")
+    assert host_path.install_refusal(workspace / "docs") is not None
+    # The refusal is one of a run's startup checks.
+    _install_at(monkeypatch, workspace / ".venv", outside / "lib" / "agent6")
+    startup = confine.config_refusal(config_model.Config(), "none", workspace)
+    assert startup is not None and "--allow-workspace-install" in startup
+
+
+def test_an_install_reached_through_a_link_in_the_workspace_refuses(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link inside the workspace is workspace content: a command can point it anywhere."""
+    from agent6 import host_path
+
+    workspace, outside = tmp_path / "project", tmp_path / "tools" / "agent6"
+    workspace.mkdir()
+    outside.mkdir(parents=True)
+    (workspace / "env").symlink_to(outside)
+
+    _install_at(monkeypatch, workspace / "env", outside / "lib" / "agent6")
+    assert host_path.install_refusal(workspace) is not None
+
+
+def test_the_operator_allows_an_install_inside_the_workspace(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`AGENT6_ALLOW_WORKSPACE_INSTALL=1` is the opt-in, as `AGENT6_ALLOW_ROOT=1` is for root."""
+    from agent6 import host_path
+
+    workspace = tmp_path / "project"
+    (workspace / ".venv").mkdir(parents=True)
+    _install_at(monkeypatch, workspace / ".venv", workspace / ".venv" / "lib" / "agent6")
+    assert host_path.install_refusal(workspace) is not None
+    monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, "1")
+    assert host_path.install_refusal(workspace) is None
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])

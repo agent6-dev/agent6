@@ -1,36 +1,106 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Keep a run's workspace off the PATH agent6 starts its own programs from.
+"""Keep a run's workspace apart from what agent6 itself runs on the host.
 
 A jailed command writes the workspace, so a program found there could be one the model wrote.
 agent6 drops those entries from its own environment: `shutil.which`, a program started by name
 and every child process search what is left. A command's own PATH is the one its policy sets.
+An agent6 installed there is named here, and a run's startup checks refuse it.
 """
 
 from __future__ import annotations
 
 import os
 import pathlib
+import sys
 
 from agent6 import paths
 
 # The dropped entries, for each process that inherits this PATH: a run's start names them.
 SKIPPED_ENV = "AGENT6_SKIPPED_PATH"
+# `1` lets a run start from an agent6 installed inside its workspace; `--allow-workspace-install`
+# sets it, so every session the process starts inherits the opt-in.
+ALLOW_INSTALL_ENV = "AGENT6_ALLOW_WORKSPACE_INSTALL"
 
 
 def _visits(entry: pathlib.Path, workspace: pathlib.Path) -> bool:
-    """Return whether resolving a PATH entry passes through the workspace.
+    """Return whether resolving a path passes through the workspace.
 
     A link met there is workspace content, which a command can point anywhere.
 
     Args:
-        entry: The entry as an absolute path, spelled as PATH has it.
+        entry: The absolute path, spelled as PATH or the interpreter has it.
         workspace: The checkout's root, resolved.
 
     Returns:
-        True when the entry or one of its parent paths resolves at or under the workspace.
+        True when the path or one of its parent paths resolves at or under the workspace.
     """
     return any(part.resolve().is_relative_to(workspace) for part in (entry, *entry.parents))
+
+
+def install_inside(directory: pathlib.Path) -> pathlib.Path | None:
+    """Return the part of this agent6 install inside the checkout that holds a directory.
+
+    The parts are the Python environment agent6 runs in, which holds every package it
+    imports, and the agent6 package, which an editable install keeps apart from it.
+
+    Args:
+        directory: The directory a run works in.
+
+    Returns:
+        The environment when it lies inside, else the package when it does, else None.
+    """
+    root = paths.checkout_root(directory)
+    for part in (pathlib.Path(sys.prefix), pathlib.Path(__file__).parent):
+        if _visits(part, root):
+            return part
+    return None
+
+
+def _install_allowed() -> bool:
+    return os.environ.get(ALLOW_INSTALL_ENV) == "1"
+
+
+def install_refusal(workspace: pathlib.Path) -> str | None:
+    """Return the refusal for a run from an agent6 installed inside its workspace, else None.
+
+    A jailed command writes the workspace at every level, so it could rewrite the code agent6
+    runs on the host. `AGENT6_ALLOW_WORKSPACE_INSTALL=1` opts in, for work on agent6 from its
+    own checkout.
+
+    Args:
+        workspace: The workspace.
+
+    Returns:
+        The refusal naming the environment or the package, or None.
+    """
+    install = install_inside(workspace)
+    if install is None or _install_allowed():
+        return None
+    return (
+        f"agent6 runs from {install}, inside this workspace, where a command can rewrite it."
+        " Install agent6 outside the project (uv tool install agent6), or run"
+        " `agent6 --allow-workspace-install <command>`."
+    )
+
+
+def install_warning(workspace: pathlib.Path) -> str | None:
+    """Return the warning for a run the operator allowed from an install inside its workspace.
+
+    Args:
+        workspace: The workspace.
+
+    Returns:
+        The sentence naming the path and the cost; None without the opt-in, where the run
+        refuses (`install_refusal`), and when the install is outside.
+    """
+    install = install_inside(workspace)
+    if install is None or not _install_allowed():
+        return None
+    return (
+        f"agent6 runs from {install}, inside this workspace ({ALLOW_INSTALL_ENV}=1): a command"
+        " can rewrite it, and what it writes runs outside the jail when agent6 next starts."
+    )
 
 
 def drop_workspace(directory: pathlib.Path) -> None:

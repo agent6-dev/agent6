@@ -16,7 +16,8 @@ Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astr
     pipx install agent6
     ```
 
-Both put the `agent6` entry point in `~/.local/bin`.
+Both install agent6 outside your projects and put the `agent6` entry point in `~/.local/bin`.
+A run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#4-commands-and-environment)).
 If that directory is not on your `PATH`:
 
 === "uv"

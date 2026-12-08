@@ -216,5 +216,6 @@ uv run ruff check && uv run ruff format --check && \
   Loosening a security default gets the same scrutiny as adding a tool.
 - `agent6 connect` executes nothing a remote returns (OAuth/paste only).
 - Running as root takes an explicit opt-in (`--allow-root` / `AGENT6_ALLOW_ROOT=1`); the jail is the boundary.
+- A run from an agent6 installed inside its workspace takes an explicit opt-in (`--allow-workspace-install` / `AGENT6_ALLOW_WORKSPACE_INSTALL=1`): a jailed command can rewrite that install.
 - `sandbox.network` bounds what a jailed command reaches; the agent process's own egress is unbounded, and the docs say so.
 - The `agent6-jail` Rust binary is part of the security boundary: a change to `src/agent6/jail/src/main.rs` carries a review note covering mount points, Landlock rules, seccomp syscalls, and `/dev` nodes exposed.

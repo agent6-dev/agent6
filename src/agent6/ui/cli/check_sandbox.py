@@ -188,8 +188,9 @@ def _header(
         f"  memory:    {common.sgr(effective, '1')} ", f"(sandbox.memory_limit_mib = {mem})"
     )
     _git_exposure(target_policy.effective_controls(cfg, selected))
-    if (skipped := host_path.skipped_warning()) is not None:
-        check_render.line("  ", skipped, warning=True)
+    host = (host_path.skipped_warning(), host_path.install_warning(pathlib.Path.cwd()))
+    for warning in filter(None, host):
+        check_render.line("  ", warning, warning=True)
 
 
 def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None:

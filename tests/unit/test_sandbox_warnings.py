@@ -9,11 +9,12 @@ unconfined.
 from __future__ import annotations
 
 import pathlib
+import sys
 from typing import Literal
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import host_path, kinds, paths
 from agent6.app import confine
 from agent6.config import git_config, sandbox_config
 from agent6.config import model as config_model
@@ -60,6 +61,22 @@ def test_git_control_without_sandbox(
         "a commit the model makes goes on the checkout's branch."
     )
     assert err.count(warning) == (1 if control == "agent6" else 0)
+
+
+def test_an_allowed_install_inside_the_workspace_warns_at_every_start(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The opt-in runs with a warning that names the path and the cost; no opt-in, no warning."""
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / ".venv"))
+    monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, "1")
+    confine.warn_sandbox_gaps("full", _env(4), _cfg(), root=tmp_path)
+    err = capsys.readouterr().err
+    assert f"agent6 runs from {tmp_path / '.venv'}, inside this workspace" in err
+    assert "AGENT6_ALLOW_WORKSPACE_INSTALL" in err
+
+    monkeypatch.setenv(host_path.ALLOW_INSTALL_ENV, "")
+    confine.warn_sandbox_gaps("full", _env(4), _cfg(), root=tmp_path)
+    assert "agent6 runs from" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("isolation", ["partial", "none"])
