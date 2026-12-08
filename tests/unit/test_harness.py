@@ -7925,7 +7925,7 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
     assert dispatched and dispatched[0]["source"] == "model"
     assert wf.parallel.settle(conversation, 3)
     said = json.dumps(conversation.to_wire())
-    assert "[parallel] child run-p1-l1 ended without a result: no result (child failed)" in said
+    assert "[parallel] child run-p1-l1 ended without a result (child failed)" in said
     assert "[parallel] group run-p1 complete (1 child(ren))" in said
     assert "FAILED -- no result (child failed); nothing merged." in said
     (child,) = wf.parallel.record("run-p1").children

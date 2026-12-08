@@ -109,12 +109,16 @@ def stopped_words(end: child_records.ChildEnd) -> str:
     return f"{stop}, not merged; {held}; conversation at last call: {size}; {age}"
 
 
+def _failed_held(end: child_records.ChildEnd) -> str:
+    """Return what holds a failed child's commits."""
+    return _held(end) if end.ref else "no branch (the run made no commit)"
+
+
 def _unfinished(end: child_records.ChildEnd) -> str:
     """Return how a child with no result ended, and for a failed one what holds its commits."""
     if end.state != "failed":
         return end.words
-    held = _held(end) if end.ref else "no branch (the run made no commit)"
-    return f"{end.words}; {held}"
+    return f"{end.words}; {_failed_held(end)}"
 
 
 def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
@@ -203,8 +207,12 @@ def end_notice(res: child_records.ChildResult) -> str:
         its work.
     """
     sid, end = res.spec.session_id, res.end
-    if not end.has_result:
-        return f"[parallel] child {sid} ended without a result: {_unfinished(end)}"
+    if end.state == "never_started":
+        return f"[parallel] child {sid} ended without a result: {end.words}"
+    if end.state == "failed":
+        stop = f", {child_records.STOP_WORDS[end.stopped_by]}" if end.stopped_by else ""
+        why = f" ({end.error})" if end.error else ""
+        return f"[parallel] child {sid} ended without a result{stop}{why}; {_failed_held(end)}"
     how = "finished" if end.state == "finished" else stopped_words(end)
     head = f"[parallel] child {sid} {how}."
     if end.state == "finished" and end.ref and end.commits != 0:

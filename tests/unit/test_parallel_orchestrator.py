@@ -1100,7 +1100,7 @@ def test_a_child_with_no_commit_does_not_claim_a_branch_was_imported(
     shown = parallel_merge.end_notice(result)
     assert not git_read.branch_exists(origin, f"agent6/{spec.session_id}")
     assert (state / "sessions" / "runs" / spec.session_id / "logs.jsonl").exists()
-    assert "no result (failed · setup command failed)" in shown
+    assert "ended without a result (failed · setup command failed)" in shown
     assert "branch imported as" not in shown
     assert "no branch (the run made no commit)" in shown
 

@@ -873,7 +873,7 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
     assert any(item.kind == "marker" and "child boom" in item.body for item in transcript)
     texts = _user_texts(_final_messages(provider))
     assert (
-        "[parallel] child run-fl-p1-l1 ended without a result: no result (child boom);"
+        "[parallel] child run-fl-p1-l1 ended without a result (child boom);"
         " no branch (the run made no commit)" in texts
     )
     assert "FAILED -- no result (child boom); nothing merged." in _merges(provider)[0]
