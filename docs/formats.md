@@ -2840,7 +2840,7 @@ An `ask_user` draft: the operator's unsent answers, one entry per question, by i
 Source: `ui.web.server.DraftBody`.
 
 - `id` (`str`): The question prompt identifier.
-- `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted; an entry is capped at a question's length, `QUESTION_MAX_CHARS`.
+- `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted.
 
 ### MergeBody
 

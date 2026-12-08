@@ -743,13 +743,11 @@ def test_a_draft_with_a_lone_surrogate_saves_as_its_answer_would(
     assert json.loads(raw) == {"draft": ["a \ufffd"]}
 
 
-def test_a_draft_is_refused_where_an_answer_is_and_past_a_questions_length(
+def test_a_draft_is_refused_where_an_answer_is(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:
     """A draft takes the answer route's checks: its sign-in, a known set, one entry per question."""
     import http.client
-
-    from agent6.tools import schema
 
     _srv, port = server
     session_dir = _run_asking_one_question(tmp_path, "draft-run2")
@@ -769,12 +767,25 @@ def test_a_draft_is_refused_where_an_answer_is_and_past_a_questions_length(
     assert (status, body["error"]) == (422, "that prompt has 1 question(s)")
     status, body = _post(port, route, {"id": "q9", "draft": ["a"]})
     assert (status, body["error"]) == (422, "that question is no longer open")
-    status, body = _post(
-        port, route, {"id": "q1", "draft": ["x" * (schema.QUESTION_MAX_CHARS + 1)]}
-    )
-    assert status == 400
-    assert status == _post(port, route, {"id": "q1", "draft": "x"})[0]
+    assert _post(port, route, {"id": "q1", "draft": "x"})[0] == 400
     assert not (session_dir / "questions").exists()
+
+
+def test_a_draft_takes_what_a_send_takes(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """A draft entry past a question's 2,000 characters saves, as the same answer would send.
+
+    The draft route capped an entry at 2,000 characters, so a long answer typed in the form was
+    refused as a draft yet sent.
+    """
+    _srv, port = server
+    session_dir = _run_asking_one_question(tmp_path, "draft-run3")
+    long = "x" * 5_000
+    status, body = _post(port, "/api/session/draft-run3/draft", {"id": "q1", "draft": [long]})
+    assert (status, body["ok"]) == (200, True), body
+    draft = json.loads((session_dir / "questions" / "q1.draft").read_text(encoding="utf-8"))
+    assert draft == [long]
 
 
 def test_steer_writes_answer_and_request(

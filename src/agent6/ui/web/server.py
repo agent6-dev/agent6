@@ -22,17 +22,16 @@ import socket
 import sys
 import threading
 from collections.abc import Callable
-from typing import Annotated, Any, Literal, override
+from typing import Any, Literal, override
 from urllib import parse
 
 import pydantic
 
-from agent6 import __version__, errors, json_input, kinds, pack, unicode_text
+from agent6 import __version__, errors, json_input, kinds, pack
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
-from agent6.tools import schema as tools_schema
 from agent6.ui import operator_images, parallel_preview, spawn
 from agent6.ui.telemetry import export
 from agent6.ui.web import (
@@ -177,26 +176,16 @@ class AnswerBody(_Body):
     images: list[ImageBody] = []
 
 
-# A draft entry takes a question's length cap; an answer has no cap of its own. The cap reads
-# the text as Unicode, so a lone surrogate is made valid first, as the answer's store does.
-_DraftEntry = Annotated[
-    str,
-    pydantic.BeforeValidator(unicode_text.valid_unicode),
-    pydantic.StringConstraints(max_length=tools_schema.QUESTION_MAX_CHARS),
-]
-
-
 class DraftBody(_Body):
     """An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
 
     Attributes:
         id: The question prompt identifier.
-        draft: One entry per question in prompt order, "" for one not drafted; an entry is
-            capped at a question's length, `QUESTION_MAX_CHARS`.
+        draft: One entry per question in prompt order, "" for one not drafted.
     """
 
     id: str
-    draft: list[_DraftEntry]
+    draft: list[str]
 
 
 class MergeBody(_Body):
