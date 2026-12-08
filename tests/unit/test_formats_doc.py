@@ -63,6 +63,13 @@ def test_manifest_records_read_durable_but_private() -> None:
     assert "### MergeStamp\n\nThe record" in page
 
 
+def test_child_records_read_durable_but_private() -> None:
+    """The records agent6 keeps about its child sessions are not labelled public."""
+    page = _generator().build_markdown()
+    for name in ("ChildLaunch", "CompletionRecord", "DispatchRecord"):
+        assert f"### {name}\n\n**Support: durable but private.** " in page
+
+
 def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two events describing a field the same way name it; its meaning is written once."""
     from typing import ClassVar

@@ -2509,7 +2509,7 @@ Source: `ui.web.files_preview.PreviewKeyBody`.
 
 ### ChildLaunch
 
-What a child needs to start, and what it knows about itself that no config layer holds.
+**Support: durable but private.** What a child needs to start, and what it knows about itself that no config layer holds.
 
 Source: `app.parallel.launch.ChildLaunch`.
 
@@ -2539,7 +2539,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 
 ### CompletionRecord
 
-What a bounded conversation delivered, written once at its end.
+**Support: durable but private.** What a bounded conversation delivered, written once at its end.
 
 Source: `sessions.completion.CompletionRecord`.
 
@@ -2557,7 +2557,7 @@ Source: `sessions.completion.CompletionRecord`.
 
 ### DispatchRecord
 
-The record of one dispatch: one task's children, or one panel's reviewers.
+**Support: durable but private.** The record of one dispatch: one task's children, or one panel's reviewers.
 
 Source: `sessions.child_dispatch.DispatchRecord`.
 
@@ -3064,7 +3064,7 @@ Source: `ui.web.server.ConfigSetBody`.
 
 ### CloneReceipt
 
-The independent checkout and state the parent granted for this execution.
+**Support: durable but private.** The independent checkout and state the parent granted for this execution.
 
 Source: `app.parallel.launch.CloneReceipt`.
 
@@ -3074,7 +3074,7 @@ Source: `app.parallel.launch.CloneReceipt`.
 
 ### BudgetAllowance
 
-One allowance in the three currencies, each with the cap's meaning.
+**Support: durable but private.** One allowance in the three currencies, each with the cap's meaning.
 
 Source: `budget.BudgetAllowance`.
 
@@ -3084,7 +3084,7 @@ Source: `budget.BudgetAllowance`.
 
 ### ChildLimits
 
-The ceiling a child runs under.
+**Support: durable but private.** The ceiling a child runs under.
 
 Source: `child_records.ChildLimits`.
 
@@ -3093,7 +3093,7 @@ Source: `child_records.ChildLimits`.
 
 ### ConversationContract
 
-Bound one conversation the Harness drives in place of a worker's.
+**Support: durable but private.** Bound one conversation the Harness drives in place of a worker's.
 
 Source: `kinds.ConversationContract`.
 
@@ -3107,7 +3107,7 @@ Source: `kinds.ConversationContract`.
 
 ### ReviewBinding
 
-Bind a completion to the parent-assigned panel, reviewer and immutable target.
+**Support: durable but private.** Bind a completion to the parent-assigned panel, reviewer and immutable target.
 
 Source: `review_records.ReviewBinding`.
 
@@ -3117,7 +3117,7 @@ Source: `review_records.ReviewBinding`.
 
 ### RankRecord
 
-The ranking recorded before the first merge, so a resume never ranks twice.
+**Support: durable but private.** The ranking recorded before the first merge, so a resume never ranks twice.
 
 Source: `sessions.child_dispatch.RankRecord`.
 
@@ -3129,7 +3129,7 @@ Source: `sessions.child_dispatch.RankRecord`.
 
 ### ChildRecord
 
-One child of the dispatch.
+**Support: durable but private.** One child of the dispatch.
 
 Source: `sessions.child_dispatch.ChildRecord`.
 
@@ -3683,7 +3683,7 @@ Source: `review_records.ReviewTarget`.
 
 ### ContinuationRecord
 
-The latest continuation's instruction and accounting baseline.
+**Support: durable but private.** The latest continuation's instruction and accounting baseline.
 
 Source: `sessions.child_dispatch.ContinuationRecord`.
 
@@ -3694,7 +3694,7 @@ Source: `sessions.child_dispatch.ContinuationRecord`.
 
 ### UsageRecord
 
-What a child used, as settled against the parent.
+**Support: durable but private.** What a child used, as settled against the parent.
 
 Source: `sessions.child_dispatch.UsageRecord`.
 
@@ -3707,7 +3707,7 @@ Source: `sessions.child_dispatch.UsageRecord`.
 
 ### MergeRequest
 
-A child's requested merge and its delivery state.
+**Support: durable but private.** A child's requested merge and its delivery state.
 
 Source: `sessions.child_dispatch.MergeRequest`.
 

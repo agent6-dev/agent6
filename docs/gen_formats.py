@@ -486,9 +486,14 @@ MODELS = (
 )
 
 
-# Data contracts' support levels name `manifest.json` durable but private; a record it nests
-# stays public when a public root reaches it too.
-PRIVATE_MODELS = (("sessions.manifest", "SessionManifest"),)
+# Data contracts' support levels name `manifest.json` durable but private, and agent6 keeps the
+# three child records for itself; a record one nests stays public when a public root reaches it.
+PRIVATE_MODELS = (
+    ("app.parallel.launch", "ChildLaunch"),
+    ("sessions.child_dispatch", "DispatchRecord"),
+    ("sessions.completion", "CompletionRecord"),
+    ("sessions.manifest", "SessionManifest"),
+)
 
 
 def _roots(models: Iterable[tuple[str, str]]) -> list[type[Any]]:
