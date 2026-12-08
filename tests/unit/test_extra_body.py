@@ -202,6 +202,26 @@ def test_the_chatgpt_body(
 
 
 @pytest.mark.parametrize(
+    "extra_body",
+    [
+        {"reasoning": {}},
+        {"thinking": {}},
+        {"output_config": {}},
+        {"reasoning": {"x": {}}},
+        {"reasoning_effort": {}},
+        {"max_tokens": {}},
+        {"temperature": {}},
+    ],
+)
+def test_an_empty_extra_body_table_changes_no_request(
+    make_chatgpt: Callable[[dict[str, Any]], chatgpt.ChatGPTProvider], extra_body: dict[str, Any]
+) -> None:
+    """`extra_body.reasoning = {}` took the role's effort: the Responses body sent no effort."""
+    for make in (_anthropic, _openai, _responses, make_chatgpt):
+        assert _body(make(extra_body)) == _body(make({})), make
+
+
+@pytest.mark.parametrize(
     ("entry", "key"),
     [
         ({"backend": "anthropic"}, "stream"),

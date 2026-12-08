@@ -69,31 +69,33 @@ def taking_leaf(
 
 
 def merge_extra_body(body: dict[str, Any], extra_body: Mapping[str, object]) -> None:
-    """Merge a provider's `extra_body` into a request as a config layer merges.
+    """Merge a provider's `extra_body` into a request key by key at every depth.
 
-    A table merges key by key into agent6's table; any other value replaces agent6's.
+    A table merges into agent6's table, so an empty one changes nothing; any other value
+    replaces agent6's.
 
     Args:
         body: The request, updated in place.
         extra_body: The provider's extra request fields.
     """
     for key, value in extra_body.items():
-        current = body.get(key)
-        if isinstance(value, Mapping) and isinstance(current, dict):
-            merged = dict(cast("dict[str, Any]", current))
-            merge_extra_body(merged, cast("Mapping[str, object]", value))
-            body[key] = merged
-        else:
+        if not isinstance(value, Mapping):
             body[key] = value
+            continue
+        current = body.get(key)
+        merged = dict(cast("dict[str, Any]", current)) if isinstance(current, dict) else {}
+        merge_extra_body(merged, cast("Mapping[str, object]", value))
+        if merged or isinstance(current, dict):
+            body[key] = merged
 
 
 def _leaves(
     table: Mapping[str, object], prefix: tuple[str, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], object]]:
-    """Yield every leaf of a nested table with its path; an empty table is a leaf."""
+    """Yield every leaf of a nested table with its path; an empty table holds none."""
     for key, value in table.items():
         path = (*prefix, key)
-        if isinstance(value, Mapping) and value:
+        if isinstance(value, Mapping):
             yield from _leaves(cast("Mapping[str, object]", value), path)
         else:
             yield path, value
