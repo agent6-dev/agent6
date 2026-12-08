@@ -940,22 +940,30 @@ class _MCPServer:
             The tools/call result, bounded.
 
         Raises:
-            MCPError: The tool is not advertised, the server is not running, the call timed
-                out, the tool reported an error, or the server was restarted under the call
-                twice.
+            MCPError: The tool is not advertised, the server is not running, a restart gave the
+                name to another tool, the call timed out, the tool reported an error, or the
+                server was restarted under the call twice.
         """
+        tool_name = ""  # the server tool the name stood for when the call began
 
-        def advertised_name() -> str:
+        def same_tool() -> str:
             for tool in self._tools:
-                if tool.qualified_name == qualified_name:
-                    return tool.tool_name
+                if tool.qualified_name != qualified_name:
+                    continue
+                if tool_name and tool.tool_name != tool_name:
+                    raise MCPError(
+                        f"tool {qualified_name!r} stood for {tool_name!r} and stands for"
+                        f" {tool.tool_name!r} since server {self.name!r} restarted;"
+                        " the call was not sent"
+                    )
+                return tool.tool_name
             raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
 
         # Once more when another caller's timeout replaced the server under this call.
         started = False
         for _ in range(2):
             with self._restart_lock:
-                tool_name = advertised_name()
+                tool_name = same_tool()
                 if self._needs_start or (
                     self._proc is not None and self._proc.popen.poll() is not None
                 ):
@@ -965,7 +973,7 @@ class _MCPServer:
                     if self._needs_start:
                         raise MCPError(f"server {self.name!r}: {status}")
                     started = True
-                    tool_name = advertised_name()  # the replacement may list a different tool
+                    tool_name = same_tool()
                 if self._proc is None and self.http is None:
                     raise MCPError(f"server {self.name!r} is not running")
                 generation = self._generation

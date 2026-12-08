@@ -453,13 +453,13 @@ def test_a_passed_credential_in_a_skipped_tool_name_is_redacted(
     assert not [line for line in logs if secret in line]
 
 
-def test_a_call_retried_after_a_restart_sends_the_name_the_new_listing_registered(
+def test_a_call_cut_short_by_a_restart_does_not_follow_its_name_to_another_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A call cut short by another caller's restart resolves its tool again.
+    """A call cut short by another caller's restart is not resent to the tool its name now has.
 
-    It kept the name resolved before the restart: when the new listing gave `mcp__s__a_b` to
-    `a_b` instead of `a.b`, the retry still sent `a.b`, a tool the new listing skipped.
+    The retry resolved the name again: when the new listing gave `mcp__s__a_b` to `a_b` instead
+    of `a.b`, the model's arguments for `a.b` went to `a_b`.
     """
     mgr = _start([_tool("a.b"), _tool("a_b")])
     srv = mgr._servers["s"]
@@ -467,15 +467,72 @@ def test_a_call_retried_after_a_restart_sends_the_name_the_new_listing_registere
 
     def call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         sent.append(tool_name)
-        if len(sent) == 1:
-            # What the restart's handshake registers when the new process lists `a_b` first.
-            srv._tools = (mcp_client.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
-            raise mcp_client.MCPRestarted("replaced under the call")
-        return {"content": []}
+        # What the restart's handshake registers when the new process lists `a_b` first.
+        srv._tools = (mcp_client.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
+        raise mcp_client.MCPRestarted("replaced under the call")
 
     monkeypatch.setattr(srv, "_call", call)
     try:
-        mgr.call("mcp__s__a_b", {})
+        with pytest.raises(mcp_client.MCPError) as caught:
+            mgr.call("mcp__s__a_b", {})
     finally:
         mgr.close()
-    assert sent == ["a.b", "a_b"]
+    assert str(caught.value) == _MOVED
+    assert sent == ["a.b"]
+
+
+_MOVED = (
+    "tool 'mcp__s__a_b' stood for 'a.b' and stands for 'a_b' since server 's' restarted;"
+    " the call was not sent"
+)
+
+
+def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The replacement lists `a_b` before `a.b`, so `mcp__s__a_b` names another operation."""
+    starts = tmp_path / "starts"
+    calls = tmp_path / "calls"
+    script = tmp_path / "server.py"
+    script.write_text(
+        textwrap.dedent(f"""
+            import json, pathlib, sys
+            path = pathlib.Path({str(starts)!r})
+            n = int(path.read_text()) + 1 if path.exists() else 1
+            path.write_text(str(n))
+            listing = ["a.b", "a_b"] if n == 1 else ["a_b", "a.b"]
+            for line in sys.stdin:
+                msg = json.loads(line)
+                if "id" not in msg:
+                    continue
+                if msg["method"] == "initialize":
+                    result = {{"protocolVersion": msg["params"]["protocolVersion"]}}
+                elif msg["method"] == "tools/list":
+                    result = {{"tools": [{{"name": name}} for name in listing]}}
+                elif msg["method"] == "tools/call":
+                    with open({str(calls)!r}, "a") as log:
+                        log.write(msg["params"]["name"] + "\\n")
+                    result = {{"content": [{{"type": "text", "text": msg["params"]["name"]}}]}}
+                else:
+                    error = {{"code": -32601, "message": "Method not found"}}
+                    print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}))
+                    sys.stdout.flush()
+                    continue
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}))
+                sys.stdout.flush()
+                if msg["method"] == "tools/call":
+                    break
+            """),
+        encoding="utf-8",
+    )
+    spec = mcp_client.MCPServerSpec("s", (sys.executable, str(script)), 5, 5)
+    with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
+        assert mgr.call("mcp__s__a_b", {})["content"][0]["text"] == "a.b"
+        srv = mgr._servers["s"]
+        assert srv._proc is not None
+        srv._proc.popen.wait(timeout=5)
+        with pytest.raises(mcp_client.MCPError) as caught:
+            mgr.call("mcp__s__a_b", {})
+    assert str(caught.value) == _MOVED
+    assert starts.read_text() == "2"
+    assert calls.read_text().splitlines() == ["a.b"]
