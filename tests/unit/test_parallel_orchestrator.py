@@ -2742,7 +2742,10 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
     cause: child_records.StoppedBy,
     said: str,
 ) -> None:
-    """The line read `child X stopped: stopped by its parent`, the verb twice."""
+    """The line read `child X stopped: stopped by its parent`, the verb twice.
+
+    The stub's result reaches `_end_activity` through `_watch_child` as a watched child's does.
+    """
     state = paths.state_dir(origin)
     sink = event_log.EventSink(state / "sessions" / "runs" / "parent" / "logs.jsonl")
 

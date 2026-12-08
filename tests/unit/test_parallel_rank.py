@@ -669,6 +669,8 @@ def test_an_outranked_attempt_with_no_commits_reads_as_an_end_with_its_place(
     repo: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """The notice printed the place as the way it ended: `3 of 3 with no changes to merge`."""
+    # The import counts 0 only for a tip at the base: the third branch holds no commit of its own.
+    _git(repo, "branch", "-f", f"agent6/{THREE}", "main")
     run = _Run(repo, tmp_path / "state")
     run.commits = {3: 0}
     dispatcher = _dispatcher(repo, run, [])
