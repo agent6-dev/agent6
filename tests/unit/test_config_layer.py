@@ -147,43 +147,6 @@ def test_render_show_marks_overrides(repo: pathlib.Path) -> None:
     assert "* models.worker.model" in text
 
 
-def test_config_show_pins_the_default_settled_stop(repo: pathlib.Path) -> None:
-    """Config show exposes the measured 12-turn settled stop with its default origin."""
-    settings = _by_key(config_view.build_config_view(layer.load_effective(repo)))
-    setting = settings["harness.settled_stop_after"]
-    assert setting.value == 12 and setting.default == 12
-    assert setting.source == "default" and setting.py_type == "int"
-
-
-@pytest.mark.parametrize("stop_after", [-1, 6, 18])
-def test_config_load_and_show_accept_a_settled_stop_override(
-    repo: pathlib.Path, stop_after: int
-) -> None:
-    """A settled-stop override loads from TOML and shows its value and origin."""
-    paths_mod.repo_config_path(repo).write_text(
-        f"[harness]\nsettled_stop_after = {stop_after}\n", encoding="utf-8"
-    )
-    settings = _by_key(config_view.build_config_view(layer.load_effective(repo)))
-    setting = settings["harness.settled_stop_after"]
-    assert setting.value == stop_after and setting.default == 12
-    assert setting.source == "repo" and setting.modified is True
-
-
-@pytest.mark.parametrize("stop_after", [0, -2])
-def test_config_load_refuses_a_settled_stop_of_zero_or_below_minus_one(
-    repo: pathlib.Path, stop_after: int
-) -> None:
-    """Zero has no meaning as a threshold and -1 alone spells off: both loaders name the key."""
-    paths_mod.repo_config_path(repo).write_text(
-        f"[harness]\nsettled_stop_after = {stop_after}\n", encoding="utf-8"
-    )
-    with pytest.raises(validation.ConfigError) as exc:
-        layer.load_effective(repo)
-    text = str(exc.value)
-    assert "harness.settled_stop_after" in text
-    assert "must be 1 or more, or exactly -1 for no limit" in text
-
-
 @pytest.mark.parametrize(
     ("old", "new"),
     [
@@ -212,18 +175,19 @@ def test_loader_names_the_new_home_of_a_moved_key(repo: pathlib.Path, old: str, 
 
 
 @pytest.mark.parametrize("layered", [False, True])
-def test_loader_refuses_the_old_settled_stop_key(repo: pathlib.Path, layered: bool) -> None:
-    """Both loaders name the removed key and the key that replaces it."""
+@pytest.mark.parametrize("key", ["settled_stop_after", "verify_settled_stop_after"])
+def test_loader_refuses_a_settled_stop_key(repo: pathlib.Path, layered: bool, key: str) -> None:
+    """Both loaders name the removed key and how a run ends without it."""
     path = paths_mod.repo_config_path(repo)
-    path.write_text("[harness]\nverify_settled_stop_after = 3\n", encoding="utf-8")
+    path.write_text(f"[harness]\n{key} = 3\n", encoding="utf-8")
     with pytest.raises(validation.ConfigError) as exc:
         if layered:
             layer.load_effective(repo)
         else:
             config_model.load_config(path)
-    assert "harness.verify_settled_stop_after" in str(exc.value)
-    assert "harness.settled_stop_after" in str(exc.value)
-    assert "extra_forbidden" in str(exc.value)
+    text = str(exc.value)
+    assert f"harness.{key}" in text and "extra_forbidden" in text
+    assert "removed config key; a run ends when the model finishes" in text
 
 
 def test_render_show_json(repo: pathlib.Path) -> None:

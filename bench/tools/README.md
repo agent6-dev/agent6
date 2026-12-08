@@ -172,7 +172,7 @@ One numeric question cannot distinguish recall from a correct guess.
 Twelve evaluation questions each have one short answer in the docs: nine defaults, the budget-stop exit code, the root opt-in variable and the reviewer time limit.
 Each was asked with `agent6 ask` on `chatgpt/gpt-6.1-terra` at `medium`, three times per arm, in fresh empty repositories with `harness.max_turns = 8`.
 The `no-docs` arm is the patch above.
-The twelve `docs-*` tasks in [`run.py`](run.py) use the measured turn cap and `harness.settled_stop_after = -1`.
+The twelve `docs-*` tasks in [`run.py`](run.py) use the measured turn cap.
 To repeat the question set, use the launcher and profile from [Run sets](#run-sets):
 
 ```sh

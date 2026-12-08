@@ -250,7 +250,7 @@ def test_docs_ask_uses_the_registered_turn_and_budget_limits(
     assert row["passed"]
     trial = scripted_root / "out/docs-idle-1"
     cfg = layer.load_effective(trial / "repo", (trial / "run.toml",)).config
-    assert (cfg.harness.max_turns, cfg.harness.settled_stop_after) == (8, -1)
+    assert cfg.harness.max_turns == 8
     assert (cfg.budget.max_usd, cfg.budget.max_tokens_fallback) == (10, 2_000_000)
 
 

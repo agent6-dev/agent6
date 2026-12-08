@@ -222,10 +222,7 @@ def sample(
         shutil.copytree(fixture / "repo", repo, dirs_exist_ok=True)
     limits = "max_usd = 1.0\nmax_tokens_fallback = 100000\n"
     if name.startswith("docs-"):
-        limits = (
-            "max_usd = 10.0\nmax_tokens_fallback = 2000000\n"
-            "[harness]\nmax_turns = 8\nsettled_stop_after = -1\n"
-        )
+        limits = "max_usd = 10.0\nmax_tokens_fallback = 2000000\n[harness]\nmax_turns = 8\n"
     elif editing:
         limits += '[harness]\nverify.command = ["bash", "verify.sh"]\nparallel.tool = true\n'
     config = trial / "run.toml"

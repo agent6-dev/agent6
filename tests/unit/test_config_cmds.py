@@ -274,22 +274,21 @@ def test_config_get_suggests_a_key_from_the_layers_it_was_given(
 
 
 @pytest.mark.parametrize("verb", ["show", "get", "set"])
-def test_config_refuses_the_old_settled_stop_key(
+@pytest.mark.parametrize("key", ["harness.settled_stop_after", "harness.verify_settled_stop_after"])
+def test_config_refuses_a_settled_stop_key(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     verb: str,
+    key: str,
 ) -> None:
-    """The removed key is refused by name with its replacement, never mapped."""
+    """A removed key is refused by name, never mapped."""
     from agent6.ui.cli import entry
 
     monkeypatch.chdir(tmp_path)
-    key = "harness.verify_settled_stop_after"
     args = ["config", verb, key, *(["3"] if verb == "set" else [])]
     assert entry.main(args) == 2
-    err = capsys.readouterr().err
-    assert f"unknown config key '{key}'" in err
-    assert "'harness.settled_stop_after'" in err
+    assert f"unknown config key '{key}'" in capsys.readouterr().err
 
 
 def test_config_get_distinguishes_a_section_from_an_unknown_key(
@@ -733,6 +732,23 @@ def test_config_fix_drops_an_unknown_key(
     assert rc == 0
     assert "sandbox.protct_git" in out
     assert "protct_git" not in gpath.read_text(encoding="utf-8")
+
+
+def test_config_fix_drops_the_settled_stop_key(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A config holding the removed key loads again after `config fix` drops it."""
+    from agent6.ui.cli import entry
+
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    gpath.write_text("[harness]\nmax_turns = 9\nsettled_stop_after = 3\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert entry.main(["config", "fix"]) == 0
+    assert "Removed harness.settled_stop_after = 3" in capsys.readouterr().out
+    assert gpath.read_text(encoding="utf-8") == "[harness]\nmax_turns = 9\n"
+    assert entry.main(["config", "get", "harness.max_turns"]) == 0
 
 
 @pytest.mark.parametrize("table", ["providers.p", "presets.demo.providers.p"])

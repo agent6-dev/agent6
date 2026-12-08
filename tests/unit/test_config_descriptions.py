@@ -122,10 +122,7 @@ def test_commit_identity_docstring_names_environment_precedence() -> None:
     assert "`GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then" in text
 
 
-def test_settled_descriptions_arm_on_editing_progress() -> None:
-    description = harness_config.HarnessConfig.model_fields["settled_stop_after"].description
-    assert description is not None
-    assert "after a green verify or an editing step" in description
+def test_settled_nudge_prose_arms_on_editing_progress() -> None:
     for path in ("guards.py", "nudges.py"):
         text = " ".join((_ROOT / "src/agent6/harness" / path).read_text().split())
         assert "a green verify or an editing step" in text

@@ -418,19 +418,6 @@ class HarnessConfig(pydantic.BaseModel):
             "`harness.loop_guard_kill_threshold = -1`: the notice alone, no end."
         ),
     )
-    # Measured: six idle turns cut steered runs mid-work, twelve none (bench/coreagent/FINDINGS.md).
-    settled_stop_after: validation.NoLimitOrPositive = pydantic.Field(
-        default=12,
-        description=(
-            "consecutive turns with no edit, commit, memory write, task list change or "
-            "command and an unchanged tree "
-            "before a plain run ends after a green verify or an editing step; verify runs and "
-            "waits on a live background command neutral; streak reset by progress, a command "
-            "or operator steer; default 12, measured; "
-            "`harness.settled_stop_after = -1`: stop disabled, nudge at three idle turns "
-            "retained"
-        ),
-    )
     stagnation_notice_after_s: float = pydantic.Field(
         default=300.0,
         ge=0.0,
@@ -700,8 +687,8 @@ class ReviewConfig(pydantic.BaseModel):
         ge=1,
         default=4,
         description=(
-            "ends rejectable by a gating panel per run (`finish_session`, silent finish, "
-            "settled or plateau stop); count preserved across resumes, never reset; at the cap: "
+            "ends rejectable by a gating panel per run (`finish_session`, silent finish or "
+            "plateau stop); count preserved across resumes, never reset; at the cap: "
             "panels and findings retained, every end accepted, no indefinite panel stall"
         ),
     )
