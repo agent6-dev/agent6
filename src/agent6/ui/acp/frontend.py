@@ -118,24 +118,19 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
             request: operator_prompts.ApprovalRequest, /
         ) -> operator_prompts.ApprovalAnswer:
             if not capabilities.can_ask:
-                return operator_prompts.ApprovalAnswer(False, "headless")
+                return operator_prompts.ApprovalAnswer("no", "headless")
             answer = _answer(
                 request.prompt,
                 scope=request.scope,
                 call_id=request.call_id,
                 until=lambda: request.interrupted() or ipc.answer_written(session_dir, request.id),
             )
-            if answer is None:
-                filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
-                if filed is not None:
-                    return operator_prompts.ApprovalAnswer(
-                        ipc.record_answer(session_dir, filed, request.scope), "frontend"
-                    )
-                return operator_prompts.ApprovalAnswer(False, "acp")
-            # A session answer persists for the scope, as it does from every front-end.
-            return operator_prompts.ApprovalAnswer(
-                ipc.record_answer(session_dir, answer, request.scope), "acp"
-            )
+            if answer is not None:
+                return operator_prompts.ApprovalAnswer(answer, "acp")
+            filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
+            if filed is not None:
+                return operator_prompts.ApprovalAnswer(filed, "frontend")
+            return operator_prompts.ApprovalAnswer("no", "acp")
 
         return approve
 

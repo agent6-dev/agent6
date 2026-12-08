@@ -1101,7 +1101,7 @@ def test_run_command_denial_is_typed_and_names_the_knob(tmp_path: pathlib.Path) 
     cfg = _config_with_run_commands(tmp_path, "ask")
 
     def _no(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = dispatch.ToolDispatcher(
         root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_no)
@@ -2350,7 +2350,7 @@ def test_ask_prompts_before_the_verify_gate_runs(tmp_path: pathlib.Path) -> None
 
     def refuse(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         asked.append(request.prompt)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = dispatch.ToolDispatcher(
         root=tmp_path,

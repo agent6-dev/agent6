@@ -1856,7 +1856,7 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
             id="approval-1", prompt="Allow run_command: ls", scope="command", call_id=1
         )
     )
-    assert (verdict.approved, verdict.source) == (True, "frontend")
+    assert verdict == operator_prompts.ApprovalAnswer("yes", "frontend")
 
     ipc.write_question_answers(tmp_path, "question-1", ["9090"])
     questioner = front.build_questioner(tmp_path)

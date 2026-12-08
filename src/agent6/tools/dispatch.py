@@ -949,6 +949,9 @@ class ToolDispatcher:
     def _approve_command(self, name: str, argv: tuple[str, ...]) -> None:
         """Gate a command on the run's policy.
 
+        Under a configured `ask` every command goes through the gate, so the journal records
+        each verdict, the ones a standing "allow all" gives included.
+
         Args:
             name: What the prompt and the refusal call the command, such as `run_command`.
             argv: The command.
@@ -956,7 +959,7 @@ class ToolDispatcher:
         Raises:
             ToolDeniedError: The policy is "ask" and the operator did not approve.
         """
-        if self.command_policy() == "ask" and not self._approve(
+        if self._config.sandbox.run_commands == "ask" and not self._approve(
             f"Allow {name}: {shlex.join(argv)}", scope=ipc.COMMAND_SCOPE
         ):
             raise self._not_approved(name)

@@ -82,9 +82,7 @@ class _Parent:
     ) -> operator_prompts.ApprovalAnswer:
         self.asked.append(request)
         time.sleep(self.think_s)
-        # A front-end's literal answer sets the standing choice as it is recorded.
-        approved = ipc.record_answer(self.dir, self._answer, request.scope)
-        return operator_prompts.ApprovalAnswer(approved=approved, source="frontend")
+        return operator_prompts.ApprovalAnswer(answer=self._answer, source="frontend")
 
     def watch(self) -> child_watch.ChildWatch:
         return child_watch.ChildWatch(self.prompts, self.dir)
@@ -164,7 +162,7 @@ def test_polling_an_open_approval_reads_each_row_once(
             with log.open("a") as fh:
                 fh.write(note)
             assert not request.interrupted()
-        return operator_prompts.ApprovalAnswer(True, "frontend")
+        return operator_prompts.ApprovalAnswer("yes", "frontend")
 
     monkeypatch.setattr(session_fold, "apply_event", counted)
     watch = child_watch.ChildWatch(operator_prompts.OperatorPrompts(approver=approve), tmp_path)
@@ -219,7 +217,7 @@ def test_a_relay_writes_only_to_the_same_open_slot(tmp_path: pathlib.Path, chang
         assert request.interrupted()
         if change == "consumed":
             assert ipc.read_answer(child, "approval-1", timeout_s=0) == "no"
-        return operator_prompts.ApprovalAnswer(True, "frontend")
+        return operator_prompts.ApprovalAnswer("yes", "frontend")
 
     watch = child_watch.ChildWatch(operator_prompts.OperatorPrompts(approver=approve), tmp_path)
     watch(child, "child", "waiting")
@@ -235,7 +233,7 @@ def test_repairing_a_torn_tail_preserves_the_open_slot(tmp_path: pathlib.Path) -
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         event_log.EventSink(log).emit(journal.LoopNote(text="still waiting"))
         assert not request.interrupted()
-        return operator_prompts.ApprovalAnswer(True, "frontend")
+        return operator_prompts.ApprovalAnswer("yes", "frontend")
 
     watch = child_watch.ChildWatch(operator_prompts.OperatorPrompts(approver=approve), tmp_path)
     watch(child, "child", "waiting")

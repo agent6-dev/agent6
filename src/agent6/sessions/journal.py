@@ -71,7 +71,11 @@ class ApprovalAnswer(Event):
 
     TYPE: ClassVar[str] = "approval.answer"
     id: str = pydantic.Field(description="Approval prompt identifier.")
-    approved: bool = pydantic.Field(description="Whether the operator approved the request.")
+    approved: bool = pydantic.Field(description="Whether the request was approved.")
+    standing: bool = pydantic.Field(
+        default=False,
+        description='Whether the answer covers the scope\'s later calls ("allow all", "deny all").',
+    )
     source: str = pydantic.Field(description="Where the request or result came from.")
 
 

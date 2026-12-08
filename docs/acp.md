@@ -132,8 +132,9 @@ The prompt and its answer go through the same gate every front-end answers throu
 
 - an unanswered request denies after five minutes, and the run continues without it
 - a command or an MCP tool call offers the four answers every front-end shares: "allow" (`allow_once`) and "deny" (`reject_once`) answer the one call, "allow all" (`allow_always`) grants that scope's later calls for the session, "deny all" (`reject_always`) withdraws the scope's tools for the session
+- the answer journals `standing: true` for "allow all" and "deny all"
 - an off-list `fetch` host is offered as `allow_once` only, so an editor's "always allow" cannot cover a different host later
-- a standing "allow all", from the editor or an earlier front-end, answers that scope's later prompts without asking the editor (`source: "session"`)
+- a standing "allow all", from the editor or an earlier front-end, answers each later call in that scope without asking the editor, and journals it as `approved: true` with `source: "session"`
 
 ## Sessions
 

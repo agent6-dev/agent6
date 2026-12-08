@@ -137,7 +137,8 @@ The operator answered an approval request.
 
 Shared fields: `id`, `source`.
 
-- `approved` (`bool`): Whether the operator approved the request.
+- `approved` (`bool`): Whether the request was approved.
+- `standing` (`bool, optional`): Whether the answer covers the scope's later calls ("allow all", "deny all").
 
 ### approval.prompt
 

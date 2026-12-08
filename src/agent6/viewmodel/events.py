@@ -517,6 +517,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             return journal.ApprovalAnswer(
                 id=_text(raw, "id"),
                 approved=bool(raw.get("approved", False)),
+                standing=raw.get("standing") is True,
                 source=_text(raw, "source"),
             )
         case "question.prompt":

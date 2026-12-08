@@ -32,13 +32,13 @@ def _manager() -> mcp_client.MCPManager:
 def _recording(asked: list[tuple[str, str | None]]) -> operator_prompts.OperatorPrompts:
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         asked.append((request.prompt, request.scope))
-        return operator_prompts.ApprovalAnswer(True, "stdin")
+        return operator_prompts.ApprovalAnswer("yes", "stdin")
 
     return operator_prompts.OperatorPrompts(approver=approve)
 
 
 def _deny(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-    return operator_prompts.ApprovalAnswer(False, "stdin")
+    return operator_prompts.ApprovalAnswer("no", "stdin")
 
 
 def _cli_prompts(session_dir: pathlib.Path) -> operator_prompts.OperatorPrompts:
@@ -99,7 +99,7 @@ def test_the_prompt_carries_the_arguments_in_full(tmp_path: pathlib.Path) -> Non
     def _capture(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         seen.append(request.prompt)
         # Deny after the prompt is built; the server never sees it.
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     mgr = _manager()
     try:
@@ -343,7 +343,7 @@ def test_a_huge_payload_prompts_with_a_head_and_a_full_file(tmp_path: pathlib.Pa
 
     def _capture(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         seen.append(request.prompt)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     session_dir = tmp_path / "session"
     session_dir.mkdir()

@@ -116,7 +116,7 @@ def test_a_host_the_operator_never_named_is_asked_about(tmp_path: pathlib.Path) 
 
     def _deny(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         asked.append(request.prompt)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = dispatch.ToolDispatcher(
         root=tmp_path,
@@ -342,7 +342,7 @@ def test_a_denied_fetch_never_touches_the_resolver(
     monkeypatch.setattr(socket, "getaddrinfo", _spy)
 
     def _deny(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = dispatch.ToolDispatcher(
         root=tmp_path,

@@ -502,14 +502,14 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
     parent = directory.with_name("root")
     parent.mkdir()
     if owner == "other":
-        assert ipc.record_answer(parent, "session", "command")
+        assert ipc.record_answer(parent, "session", "command").approved
     asked: list[str] = []
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         asked.append(request.prompt)
         if owner == "changed":
             process.write_worker_pid(directory, os.getppid())
-        return operator_prompts.ApprovalAnswer(approved=True, source="frontend")
+        return operator_prompts.ApprovalAnswer(answer="yes", source="frontend")
 
     prompts = operator_prompts.OperatorPrompts(session_dir=parent, approver=approve)
 

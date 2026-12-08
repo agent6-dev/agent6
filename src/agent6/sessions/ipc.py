@@ -548,27 +548,41 @@ def session_deny_set(session_dir: pathlib.Path, scope: str) -> bool:
     return _marker_path(session_dir, SESSION_DENY_FILE, scope).exists()
 
 
-def record_answer(session_dir: pathlib.Path, answer: str, scope: str | None) -> bool:
-    """Apply the operator's literal answer and return the verdict for this call.
+@dataclasses.dataclass(frozen=True, slots=True)
+class Verdict:
+    """What one literal answer decided.
+
+    Attributes:
+        approved: The call it answers runs: `yes` or `session`.
+        standing: The answer stands for the scope's later calls this session: `session` or
+            `session-deny` on a scoped prompt, recorded as the scope's marker.
+    """
+
+    approved: bool
+    standing: bool
+
+
+def record_answer(session_dir: pathlib.Path | None, answer: str, scope: str | None) -> Verdict:
+    """Apply the operator's literal answer and return what it decided.
 
     The one place an answer's meaning is decided. Anything unrecognised is a deny, so a
     truncated or hand-written answer file cannot approve.
 
     Args:
-        session_dir: The session directory.
+        session_dir: The session directory; None holds no standing answer.
         answer: The literal choice.
         scope: The approval scope a session choice persists under; None for a gate with no
             standing answer (`fetch`), where "allow all" grants this call only.
 
     Returns:
-        True for `yes` or `session`.
+        The verdict.
     """
-    if scope:
-        if answer == "session":
-            set_session_allow(session_dir, scope)
-        elif answer == "session-deny":
-            set_session_deny(session_dir, scope)
-    return answer in {"yes", "session"}
+    standing = False
+    if scope and session_dir is not None and answer in {"session", "session-deny"}:
+        mark = set_session_allow if answer == "session" else set_session_deny
+        mark(session_dir, scope)
+        standing = True
+    return Verdict(approved=answer in {"yes", "session"}, standing=standing)
 
 
 def effective_run_commands(configured: str, session_dir: pathlib.Path) -> str:

@@ -14,9 +14,12 @@ from collections.abc import Callable
 
 import pytest
 
+from agent6 import kinds
 from agent6.app import frontend
+from agent6.config import model as config_model
+from agent6.sandbox import jail_session
 from agent6.sessions import event_log, ipc, journal
-from agent6.tools import operator_prompts, schema
+from agent6.tools import dispatch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
 # The answers a scoped approval offers, the ones every front-end shares.
@@ -93,6 +96,79 @@ def test_allow_all_from_the_editor_grants_the_scope_for_the_session(
     assert _journal(tmp_path / "logs.jsonl")[-1]["source"] == "session"
     # One scope's grant is never consent for another.
     assert not ipc.session_allow_set(tmp_path, "mcp.files")
+
+
+def _ask_commands(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
+    reply: str,
+) -> tuple[dispatch.ToolDispatcher, list[tuple[str, tuple[str, ...], bool | None]]]:
+    """A dispatcher under `run_commands = "ask"` whose prompts the editor answers with `reply`."""
+
+    def _ran(
+        _self: jail_session.JailSession, argv: tuple[str, ...], **_kw: object
+    ) -> kinds.CommandResult:
+        return kinds.CommandResult(argv=argv, returncode=0, stdout="", stderr="", duration_s=0.01)
+
+    monkeypatch.setattr(jail_session.JailSession, "run", _ran)
+    front, asked = _frontend(reply=reply)
+    cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
+    prompts = _prompts(front, tmp_path)
+    d = build_dispatcher(root=tmp_path, config=cfg, session_dir=tmp_path, prompts=prompts)
+    return d, asked
+
+
+def _answers(path: pathlib.Path) -> list[tuple[object, object, object]]:
+    return [
+        (row["approved"], row.get("standing", False), row["source"])
+        for row in _journal(path)
+        if row["type"] == "approval.answer"
+    ]
+
+
+def test_allow_all_journals_the_choice_and_each_later_command(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The editor's "allow all" read as a single allow, and the commands it covered left no row.
+
+    The grant switched the command policy, so later commands skipped the gate.
+    """
+    d, asked = _ask_commands(tmp_path, build_dispatcher, monkeypatch, "allow all")
+    d.dispatch("run_command", {"argv": ["ls"]})
+    d.dispatch("run_command", {"argv": ["make"]})
+    assert len(asked) == 1
+    assert _answers(tmp_path / "logs.jsonl") == [(True, True, "acp"), (True, False, "session")]
+
+
+def test_a_single_allow_journals_no_standing_choice(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    d, asked = _ask_commands(tmp_path, build_dispatcher, monkeypatch, "allow")
+    d.dispatch("run_command", {"argv": ["ls"]})
+    d.dispatch("run_command", {"argv": ["make"]})
+    assert len(asked) == 2
+    assert _answers(tmp_path / "logs.jsonl") == [(True, False, "acp"), (True, False, "acp")]
+
+
+def test_deny_all_journals_the_choice_and_withdraws_later_commands(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The editor's "deny all" read as a single deny."""
+    d, asked = _ask_commands(tmp_path, build_dispatcher, monkeypatch, "deny all")
+    with pytest.raises(tool_errors.ToolDeniedError):
+        d.dispatch("run_command", {"argv": ["ls"]})
+    assert "run_command" not in d.available_tool_names()
+    with pytest.raises(tool_errors.ToolError):
+        d.dispatch("run_command", {"argv": ["make"]})
+    assert len(asked) == 1
+    assert _answers(tmp_path / "logs.jsonl") == [(False, True, "acp")]
 
 
 def test_deny_all_from_the_editor_withdraws_the_scope(tmp_path: pathlib.Path) -> None:

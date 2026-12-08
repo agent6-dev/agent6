@@ -155,11 +155,12 @@ def build_approver(
             parked = True
 
         def answered(
-            approved: bool, source: operator_prompts.Source
+            answer: str, source: operator_prompts.Source
         ) -> operator_prompts.ApprovalAnswer:
             if parked or headless:
-                _note(f"{request.id} {'approved' if approved else 'denied'} ({source})")
-            return operator_prompts.ApprovalAnswer(approved, source)
+                verdict = ipc.record_answer(None, answer, request.scope)
+                _note(f"{request.id} {'approved' if verdict.approved else 'denied'} ({source})")
+            return operator_prompts.ApprovalAnswer(answer, source)
 
         # A live front-end is always asked; away-mode governs only when nothing is attached.
         if process.frontend_is_live(session_dir):
@@ -167,11 +168,11 @@ def build_approver(
                 park()
             answer = ipc.read_answer(session_dir, request.id, interrupted=request.interrupted)
             if answer is not None:
-                return answered(ipc.record_answer(session_dir, answer, request.scope), "frontend")
+                return answered(answer, "frontend")
         # Nothing attached: the detached run's away-mode governs.
         away = ipc.away_mode(session_dir)
         if away == "deny":
-            return answered(False, "away-deny")
+            return answered("no", "away-deny")
         if away == "wait" or headless:
             # Block until a front-end answers; a deny would discard the run's work.
             park()
@@ -186,8 +187,7 @@ def build_approver(
                 ),
                 interrupted=request.interrupted,
             )
-            approved = reply is not None and ipc.record_answer(session_dir, reply, request.scope)
-            return answered(approved, "await-frontend")
+            return answered(reply or "no", "await-frontend")
         steer = steer_cell[0] if steer_cell else None
         # The view is attached after the prompts are built, so it is read now.
         with _pause(console_cell[0] if console_cell else None):
@@ -206,11 +206,9 @@ def build_approver(
             else:
                 steer_tty.tty_message("[agent6] answered elsewhere.\n")
                 answer_s, source = filed, "frontend"
-        # A session choice persists across resumes; session-deny withdraws the scope's tools.
-        approved = ipc.record_answer(session_dir, answer_s, request.scope)
         if steer is not None and steer.armed():
             steer.prompt_now()
-        return operator_prompts.ApprovalAnswer(approved, source)
+        return operator_prompts.ApprovalAnswer(answer_s, source)
 
     return approve
 

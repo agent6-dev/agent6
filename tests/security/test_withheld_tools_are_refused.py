@@ -34,7 +34,7 @@ GUARD_WORDS = ("not available", "is disabled", "denied for this session", "Unkno
 def _always_approve(
     _request: operator_prompts.ApprovalRequest, /
 ) -> operator_prompts.ApprovalAnswer:
-    return operator_prompts.ApprovalAnswer(True, "stdin")
+    return operator_prompts.ApprovalAnswer("yes", "stdin")
 
 
 def _assert_withheld_are_refused(

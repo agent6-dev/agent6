@@ -124,7 +124,7 @@ def test_session_denial_keeps_command_output_but_not_command_stops(
     )
     session = tmp_path / "session"
     prompts = operator_prompts.OperatorPrompts(
-        approver=lambda _: operator_prompts.ApprovalAnswer(True, "stdin"), session_dir=session
+        approver=lambda _: operator_prompts.ApprovalAnswer("yes", "stdin"), session_dir=session
     )
     d = build_dispatcher(root=tmp_path, config=cfg, session_dir=session, prompts=prompts)
     children = mock.Mock(spec=child_tools.Children)
@@ -163,7 +163,7 @@ def test_a_single_no_refuses_one_call_and_withdraws_nothing(
     answers = iter(["no", "no", "yes"])
 
     def _answer(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-        return operator_prompts.ApprovalAnswer(next(answers) == "yes", "stdin")
+        return operator_prompts.ApprovalAnswer(next(answers), "stdin")
 
     prompts = operator_prompts.OperatorPrompts(approver=_answer, session_dir=tmp_path)
     d = build_dispatcher(root=tmp_path, config=cfg, session_dir=tmp_path, prompts=prompts)
@@ -204,7 +204,7 @@ def test_every_ask_command_tool_uses_the_command_scope(
 
     def refuse(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         seen.append(request)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     cfg = config_model.Config.model_validate(
         {
@@ -243,7 +243,7 @@ def test_a_stop_during_the_approval_wait_is_named_as_such(tmp_path: pathlib.Path
         _request: operator_prompts.ApprovalRequest, /
     ) -> operator_prompts.ApprovalAnswer:
         ipc.request_stop(tmp_path)  # the stop lands while the approval waits
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = operator_prompts.OperatorPrompts(approver=_wait_broken, session_dir=tmp_path)
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path, prompts=prompts)

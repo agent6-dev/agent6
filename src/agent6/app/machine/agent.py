@@ -289,9 +289,7 @@ def _build_machine_bridges(
         if process.frontend_is_live(instance_dir):
             answer = ipc.read_answer(agent_state, request.id, live_dir=instance_dir)
             if answer is not None:
-                return operator_prompts.ApprovalAnswer(
-                    ipc.record_answer(agent_state, answer, request.scope), "frontend"
-                )
+                return operator_prompts.ApprovalAnswer(answer, "frontend")
         if ipc.away_mode(instance_dir) == "wait":
             reply = ipc.await_frontend_reply(
                 instance_dir,
@@ -299,9 +297,8 @@ def _build_machine_bridges(
                     agent_state, request.id, timeout_s=20.0, dead_grace_s=8.0, live_dir=instance_dir
                 ),
             )
-            approved = reply is not None and ipc.record_answer(agent_state, reply, request.scope)
-            return operator_prompts.ApprovalAnswer(approved, "await-frontend")
-        return operator_prompts.ApprovalAnswer(False, "headless")  # no operator to ask
+            return operator_prompts.ApprovalAnswer(reply or "no", "await-frontend")
+        return operator_prompts.ApprovalAnswer("no", "headless")  # no operator to ask
 
     def ask(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
         empty = tuple("" for _ in request.questions)

@@ -175,7 +175,7 @@ def test_wait_delivers_its_result_after_the_callback(tmp_path: pathlib.Path, kin
 
     def approve(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         answer()
-        return operator_prompts.ApprovalAnswer(True, "frontend")
+        return operator_prompts.ApprovalAnswer("yes", "frontend")
 
     def ask(_request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
         answer()

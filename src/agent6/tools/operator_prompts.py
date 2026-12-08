@@ -3,9 +3,9 @@
 """The one gate every prompt to the operator goes through.
 
 `OperatorPrompts` mints the prompt ids, clears a prompt's answer slot, journals the prompt
-before asking and the answer after, and names the tool call a prompt gates. A front-end
-supplies only the two callables that answer (`Approver`, `Questioner`) and say which source
-answered; it never journals.
+before asking and the answer after, records a standing answer, and names the tool call a
+prompt gates. A front-end supplies only the two callables that answer (`Approver`,
+`Questioner`) and say which source answered; it never journals.
 """
 
 from __future__ import annotations
@@ -95,9 +95,15 @@ class QuestionRequest:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ApprovalAnswer:
-    """One approval's answer and who gave it."""
+    """One approval's answer and who gave it.
 
-    approved: bool
+    Attributes:
+        answer: The literal choice the gate applies: `yes`, `no`, `session` or
+            `session-deny`; anything else denies.
+        source: Who answered.
+    """
+
+    answer: str
     source: Source
 
 
@@ -163,8 +169,8 @@ def _default_approver(request: ApprovalRequest, /) -> ApprovalAnswer:  # pragma:
     try:
         ans = input(f"{request.prompt} [y/N] ").strip().lower()
     except EOFError:
-        return ApprovalAnswer(False, "stdin")
-    return ApprovalAnswer(ans in {"y", "yes"}, "stdin")
+        return ApprovalAnswer("no", "stdin")
+    return ApprovalAnswer("yes" if ans in {"y", "yes"} else "no", "stdin")
 
 
 def _default_questioner(request: QuestionRequest, /) -> QuestionAnswer:  # pragma: no cover
@@ -265,7 +271,8 @@ class OperatorPrompts:
 
         The answer slot is cleared before the prompt is journaled: ids are predictable
         counters, so an answer written ahead of its prompt must never be the one consumed.
-        The prompt's `standing` tells a front-end whether to offer an "allow all".
+        The prompt's `standing` tells a front-end whether to offer an "allow all"; the
+        answer's says whether one was chosen, which this gate records for the scope.
         The prompt carries text a model wrote (an argv, a URL, an MCP payload), so the journal
         row and the approver's request hold it with each non-printable character escaped.
 
@@ -310,12 +317,16 @@ class OperatorPrompts:
                 answer = self._approver(request)
             finally:
                 self.waited_s += time.monotonic() - started
+            verdict = ipc.record_answer(self._session_dir, answer.answer, scope)
             self._journal(
                 journal.ApprovalAnswer(
-                    id=request.id, approved=answer.approved, source=answer.source
+                    id=request.id,
+                    approved=verdict.approved,
+                    standing=verdict.standing,
+                    source=answer.source,
                 )
             )
-        return answer.approved
+        return verdict.approved
 
     def ask(
         self,

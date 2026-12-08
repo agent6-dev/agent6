@@ -68,14 +68,14 @@ def test_the_keymap_and_the_bridge_agree_on_the_four_values() -> None:
     assert values == ["yes", "session", "no", "session-deny"]
 
     # Which answers grant this call, and which persist for the scope.
-    grants = {v for v in values if ipc.record_answer(pathlib.Path(mkdtemp()), v, scope=None)}
+    grants = {v for v in values if ipc.record_answer(pathlib.Path(mkdtemp()), v, None).approved}
     assert grants == {"yes", "session"}
     assert {entry.answer for entry in keymap.APPROVAL_ANSWERS if entry.grants} == grants
     for entry in keymap.APPROVAL_ANSWERS:
         d = pathlib.Path(mkdtemp())
-        ipc.record_answer(d, entry.answer, scope="command")
+        verdict = ipc.record_answer(d, entry.answer, scope="command")
         persisted = ipc.session_allow_set(d, "command") or ipc.session_deny_set(d, "command")
-        assert persisted == entry.standing, entry.answer
+        assert persisted == verdict.standing == entry.standing, entry.answer
 
 
 def test_an_unrecognised_answer_denies_and_persists_nothing() -> None:
@@ -85,7 +85,7 @@ def test_an_unrecognised_answer_denies_and_persists_nothing() -> None:
     from agent6.sessions import ipc
 
     d = pathlib.Path(mkdtemp())
-    assert not ipc.record_answer(d, "truncated", scope="command")
+    assert ipc.record_answer(d, "truncated", scope="command") == ipc.Verdict(False, False)
     assert not ipc.session_allow_set(d, "command") and not ipc.session_deny_set(d, "command")
 
 

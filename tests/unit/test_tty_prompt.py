@@ -335,7 +335,7 @@ def test_a_headless_wait_previews_the_approval_payload(
         id="approval-1", prompt=prompt, scope=scope, call_id=1
     )
     assert sessions_ipc.write_answer(tmp_path, request.id, "no")
-    assert not interact.build_approver(tmp_path)(request).approved
+    assert interact.build_approver(tmp_path)(request).answer == "no"
     waiting, _answer = capsys.readouterr().err.splitlines()
     assert waiting == (
         f"[agent6] waiting on approval-1 ([session {tmp_path.name}] {label});"

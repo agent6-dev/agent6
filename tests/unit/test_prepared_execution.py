@@ -67,7 +67,7 @@ def _tools(
             approver=approver
             or (
                 lambda _request: operator_prompts.ApprovalAnswer(
-                    approved=False, source="headless-default"
+                    answer="no", source="headless-default"
                 )
             )
         ),
@@ -424,7 +424,7 @@ def test_prepared_session_asks_then_runs_an_approved_command(
         assert len(opened) == 1 and not marker.exists()
         order.append("approve")
         requests.append(request)
-        return operator_prompts.ApprovalAnswer(approved=True, source="frontend")
+        return operator_prompts.ApprovalAnswer(answer="yes", source="frontend")
 
     monkeypatch.setattr(jail_session.JailSession, "open", open_session)
     monkeypatch.setattr(jail_session.JailSession, "run", run)

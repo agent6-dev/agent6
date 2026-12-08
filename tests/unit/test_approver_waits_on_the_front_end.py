@@ -51,5 +51,5 @@ def test_the_terminal_is_not_read_while_a_front_end_is_live(
         id="approval-1", prompt="Allow run_command: ls", scope="command", call_id=1
     )
     assert interact.build_approver(session_dir)(request) == operator_prompts.ApprovalAnswer(
-        True, "frontend"
+        "yes", "frontend"
     )

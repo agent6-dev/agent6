@@ -35,7 +35,7 @@ def _of(session_dir: pathlib.Path, event_type: str) -> list[dict[str, Any]]:
 
 
 def _deny(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-    return operator_prompts.ApprovalAnswer(False, "stdin")
+    return operator_prompts.ApprovalAnswer("no", "stdin")
 
 
 def _sink(session_dir: pathlib.Path) -> event_log.EventSink:
@@ -125,7 +125,7 @@ def test_concurrent_reviewers_each_name_their_own_call(tmp_path: pathlib.Path) -
 
     def _record(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         named[request.prompt] = request.call_id
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = _dispatcher(session_dir, events, _prompts(session_dir, events, approver=_record))
     both_stamped = threading.Barrier(2)
@@ -179,7 +179,7 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
 
     def _record(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         seen.append(request.id)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_record)
     ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
@@ -189,6 +189,40 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
     assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", True, "session")
     prompts.approve("Allow fetch: evil.example /x")  # no scope: the grant covers nothing
     assert seen == ["approval-2"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "scope", "approved", "standing"),
+    [
+        ("yes", ipc.COMMAND_SCOPE, True, False),
+        ("session", ipc.COMMAND_SCOPE, True, True),
+        ("no", ipc.COMMAND_SCOPE, False, False),
+        ("session-deny", ipc.COMMAND_SCOPE, False, True),
+        ("session", None, True, False),
+    ],
+)
+def test_the_answer_row_says_whether_the_choice_stands(
+    tmp_path: pathlib.Path, answer: str, scope: str | None, approved: bool, standing: bool
+) -> None:
+    """An "allow all" journaled as a single allow, and a "deny all" as a single deny.
+
+    Every front-end hands the gate its literal answer; the gate records a standing one for the
+    scope and says so in the row. A gate with no scope (`fetch`) takes none.
+    """
+    session_dir = tmp_path / "run"
+    events = _sink(session_dir)
+    prompts = _prompts(
+        session_dir,
+        events,
+        approver=lambda _request: operator_prompts.ApprovalAnswer(answer, "frontend"),
+    )
+    assert prompts.approve("Allow run_command: ls", scope=scope) is approved
+    (row,) = _of(session_dir, "approval.answer")
+    assert (row["approved"], row["standing"], row["source"]) == (approved, standing, "frontend")
+    marked = ipc.session_allow_set(session_dir, "command") or ipc.session_deny_set(
+        session_dir, "command"
+    )
+    assert marked is standing
 
 
 def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
@@ -208,7 +242,7 @@ def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
 
     def _observe(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         observed.append((slot.exists(), [e["type"] for e in _journal(session_dir)]))
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_observe)
     assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE) is False
@@ -418,7 +452,7 @@ def test_an_approval_shows_hidden_characters_as_escapes(tmp_path: pathlib.Path) 
 
     def deny(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         asked.append(request.prompt)
-        return operator_prompts.ApprovalAnswer(False, "stdin")
+        return operator_prompts.ApprovalAnswer("no", "stdin")
 
     d = _dispatcher(session_dir, events, _prompts(session_dir, events, approver=deny))
     with pytest.raises(tool_errors.ToolDeniedError):
@@ -481,7 +515,7 @@ def test_a_second_prompt_waits_until_the_first_is_answered(tmp_path: pathlib.Pat
         first_open.set()
         assert release.wait(5.0)
         open_now.pop()
-        return operator_prompts.ApprovalAnswer(True, "stdin")
+        return operator_prompts.ApprovalAnswer("yes", "stdin")
 
     prompts = _prompts(session_dir, events, approver=approver)
     with futures.ThreadPoolExecutor(max_workers=2) as pool:
