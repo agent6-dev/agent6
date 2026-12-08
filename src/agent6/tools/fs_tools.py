@@ -9,6 +9,7 @@ virtualenv or installed-package tree, and the operator's `extra_protect_paths`.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import stat
@@ -34,14 +35,16 @@ MAX_READ_CHARS = 5_000_000
 
 
 def agent6_docs(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolResult:
-    """Return the index of agent6's bundled docs, or one doc capped at 60k characters.
+    """Return the index of agent6's bundled docs, or one page of a doc.
+
+    A page holds whole lines from `start_line`, at most `limit` of them and `DOCS_PAGE_BYTES`.
 
     Args:
         ctx: Unused for bundled docs.
         raw: The tool call's arguments.
 
     Returns:
-        The index when no name is given, else the doc's content.
+        The index when no name is given, else the page.
 
     Raises:
         ToolError: The name is not a bundled doc.
@@ -55,12 +58,23 @@ def agent6_docs(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
         raise tool_errors.ToolError(
             f"unknown agent6 doc {args.name!r}; available: {', '.join(available) or '(none)'}"
         )
-    cap = 60_000
+    lines = content.splitlines(keepends=True)
+    first = args.start_line - 1
+    end = len(lines) if args.limit is None else min(len(lines), first + args.limit)
+    last, used = first, 0
+    while last < end:
+        # The quotes json.dumps adds are not part of the line.
+        used += len(json.dumps(lines[last], ensure_ascii=False).encode()) - 2
+        # The first line always goes in, so every page moves on.
+        if last > first and used > schema.DOCS_PAGE_BYTES:
+            break
+        last += 1
     return results.DocsContentResult(
         name=args.name,
-        content=content[:cap],
-        size=len(content),
-        truncated=len(content) > cap,
+        content="".join(lines[first:last]),
+        start_line=args.start_line,
+        lines_returned=last - first,
+        lines_total=len(lines),
     )
 
 

@@ -94,28 +94,40 @@ class DocsIndexResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class DocsContentResult(ToolResult):
-    """agent6_docs for a named doc.
+    """One page of a named doc, counted in lines as read_file counts them.
 
     Attributes:
-        name: The doc's name.
-        content: The doc's text, capped.
-        size: The doc's full length in characters, so a cut content still names its size.
-        truncated: Whether the content was cut.
+        name: The doc's name as asked.
+        content: The page's text.
+        start_line: The page's first line, 1-based.
+        lines_returned: The number of lines on the page.
+        lines_total: The doc's line count.
     """
 
     name: str
     content: str
-    size: int
-    truncated: bool
+    start_line: int
+    lines_returned: int
+    lines_total: int
 
     def to_wire(self) -> dict[str, Any]:
-        """Return the wire dict."""
-        return {
+        """Return the wire dict, content last so a cut payload keeps the counts and `read_on`."""
+        wire: dict[str, Any] = {
             "name": self.name,
-            "content": self.content,
-            "size": self.size,
-            "truncated": self.truncated,
+            "start_line": self.start_line,
+            "lines_returned": self.lines_returned,
+            "lines_total": self.lines_total,
         }
+        next_line = self.start_line + self.lines_returned
+        if next_line <= self.lines_total:
+            wire["read_on"] = {"name": self.name, "start_line": next_line}
+        wire["content"] = self.content
+        return wire
+
+    @override
+    def summary(self) -> str:
+        """Return the one-line summary."""
+        return f"{self.lines_returned} of {self.lines_total} lines"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

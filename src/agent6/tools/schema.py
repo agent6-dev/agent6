@@ -16,6 +16,8 @@ from agent6.graph import models
 # Caps the tool descriptions quote, so the model and the handler read one number.
 LIST_DIR_CAP = 1_000
 ROSTER_MAX = 40
+# In bytes of the JSON-escaped text; a test pins a full page under the smallest tool-result cap.
+DOCS_PAGE_BYTES = 32_000
 
 # Derived from the NodeStatus Literal, in its order, so the vocabulary has one owner.
 _STATUS_PATTERN = f"^({'|'.join(get_args(models.NodeStatus))})$"
@@ -58,10 +60,16 @@ class Agent6DocsInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "agent6's own documentation (README, USAGE, CONFIG, SECURITY,"
         " STATE-MACHINES, ARCHITECTURE and the rest): an empty `name` lists the"
-        " docs; a name reads that one's markdown."
+        " docs; a name reads that one's markdown, whole lines up to"
+        f" {DOCS_PAGE_BYTES:,} bytes per call. `start_line` is 1-based and `limit`"
+        " caps the lines, as in read_file. The result gives `start_line`,"
+        " `lines_returned` and `lines_total`; while lines remain, `read_on` holds the"
+        " arguments of the call that reads on."
     )
 
     name: str = pydantic.Field(default="")
+    start_line: int = pydantic.Field(default=1, ge=1)
+    limit: int | None = pydantic.Field(default=None, gt=0)
 
 
 class ListDirInput(_ToolInput):

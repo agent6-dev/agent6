@@ -21,8 +21,18 @@ import pytest
 from agent6 import directive, kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
+from agent6.harness import loop_conversation, tool_effects
+from agent6.harness.compaction import elision as compaction_elision
 from agent6.sandbox import jail_session
-from agent6.tools import arguments, command_tools, dispatch, operator_prompts, schema, tool_errors
+from agent6.tools import (
+    arguments,
+    command_tools,
+    dispatch,
+    docs_bundle,
+    operator_prompts,
+    schema,
+    tool_errors,
+)
 from agent6.tools import results as tools_results
 
 _VALID_TOML = """
@@ -1582,22 +1592,76 @@ def test_agent6_docs_tool_lists_and_reads(tmp_path: pathlib.Path) -> None:
         d.dispatch("agent6_docs", {"name": "NOPE"})
 
 
-def test_agent6_docs_over_the_cap_names_the_size_it_was_cut_from(
+def _received_doc(d: dispatch.ToolDispatcher, name: str, cap: int) -> tuple[str, int]:
+    """Return a doc's text as the model receives it under the result cap, and its page count.
+
+    Each page goes through the loop's serialization and `bounded_result`; the next call is the
+    received `read_on`, so a cut page or a wrong position shows as missing or repeated text.
+    """
+    text, args, pages = "", {"name": name}, 0
+    while args is not None and pages < 50:
+        result = d.dispatch("agent6_docs", args)
+        call = loop_conversation.ToolUse(f"t{pages}", "agent6_docs", args)
+        payload = json.dumps(result.to_wire(), ensure_ascii=False)
+        received = json.loads(
+            tool_effects.bounded_result(call, payload, None, None, result, cap).content
+        )
+        text += received.get("content", "")
+        args = received.get("read_on")
+        pages += 1
+    return text, pages
+
+
+_ESCAPES = "".join(f'{i} "quoted" \\path\\ \u00e9\u00e9\t\n' for i in range(6_000))
+
+
+@pytest.mark.parametrize(
+    "cap",
+    [compaction_elision.TOOL_RESULT_CAP_BYTES, compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES],
+)
+@pytest.mark.parametrize(
+    ("name", "stub"), [("CONFIG", None), ("USAGE", None), ("CONFIG", _ESCAPES)], ids=str
+)
+def test_agent6_docs_reads_a_long_doc_whole_through_the_tool_result_cap(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, stub: str | None, cap: int
+) -> None:
+    """A long doc read on through `read_on` reaches the model whole, each character once.
+
+    The config page's end, `review.min_remaining_budget_fraction` among it, never reached the
+    model: the tool cut it and the result cap cut that again. Escapes grow a page on the wire.
+    """
+    if stub is not None:
+        monkeypatch.setattr("agent6.tools.docs_bundle.read_agent6_doc", {name: stub}.get)
+    doc = docs_bundle.read_agent6_doc(name)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    text, pages = _received_doc(d, name, cap)
+    assert pages > 1
+    assert text == doc
+
+
+def test_agent6_docs_start_line_and_limit_select_lines_as_in_read_file(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A doc over the 60k cap comes back with a signal of how much was cut."""
-    cfg = _config(tmp_path)
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    long_doc = "x" * 70_000
-
-    def _stub_doc(name: str) -> str:
-        return long_doc
-
-    monkeypatch.setattr("agent6.tools.docs_bundle.read_agent6_doc", _stub_doc)
-    doc = d.dispatch("agent6_docs", {"name": "CONFIG"}).to_wire()
-    assert doc["truncated"] is True
-    assert len(doc["content"]) == 60_000
-    assert doc["size"] == 70_000
+    """A doc takes read_file's `start_line` (1-based) and `limit` (lines), with its line counts."""
+    text = "a\nb\nc\nd\ne\n"
+    (tmp_path / "doc.md").write_text(text, encoding="utf-8")
+    monkeypatch.setattr("agent6.tools.docs_bundle.read_agent6_doc", {"CONFIG": text}.get)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    for args in ({"start_line": 2, "limit": 2}, {"start_line": 4}, {"start_line": 9}):
+        doc = d.dispatch("agent6_docs", {"name": "CONFIG", **args}).to_wire()
+        file = d.dispatch("read_file", {"path": "doc.md", **args}).to_wire()
+        for key in ("content", "start_line", "lines_returned", "lines_total"):
+            assert doc[key] == file[key], (args, key)
+    assert d.dispatch("agent6_docs", {"name": "CONFIG", "start_line": 2, "limit": 2}).to_wire() == {
+        "name": "CONFIG",
+        "start_line": 2,
+        "lines_returned": 2,
+        "lines_total": 5,
+        "read_on": {"name": "CONFIG", "start_line": 4},
+        "content": "b\nc\n",
+    }
+    past = d.dispatch("agent6_docs", {"name": "CONFIG", "start_line": 9}).to_wire()
+    assert "read_on" not in past
 
 
 # --- small-model edit ergonomics: kind default + closest-match diagnostics ---

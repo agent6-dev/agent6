@@ -54,8 +54,10 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
     ("docs_index", results_mod.DocsIndexResult(available=("architecture", "security")), "ok"),
     (
         "docs_content",
-        results_mod.DocsContentResult(name="security", content="body", size=4, truncated=False),
-        "ok",
+        results_mod.DocsContentResult(
+            name="security", content="b\n", start_line=2, lines_returned=1, lines_total=3
+        ),
+        "1 of 3 lines",
     ),
     ("read_file", results_mod.ReadFileResult(content="hi", size=2, lines_total=1), "2 bytes"),
     (

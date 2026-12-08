@@ -18,7 +18,9 @@
     "name": "agent6_docs",
     "required": [],
     "properties": {
-      "name": "string"
+      "limit": "anyOf[integer,null]",
+      "name": "string",
+      "start_line": "integer"
     }
   },
   {
