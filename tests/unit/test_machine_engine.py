@@ -1955,7 +1955,7 @@ def test_an_output_lone_surrogate_never_reaches_the_blackboard(tmp_path: pathlib
     blackboard = execution.reduce(spec, state, fact, {})
 
     stored = blackboard["scan"]["items"][0]
-    assert "emoji tail" in stored  # kept, not dropped
+    assert stored == "emoji tail \ufffd"  # kept, the lone half replaced
     _Payload(task=stored).model_dump_json()  # the sink that raised
 
 

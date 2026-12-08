@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 
 import pydantic
 
+from agent6 import unicode_text
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema
 
@@ -112,7 +113,7 @@ class AgentExecResult(pydantic.BaseModel):
         Returns:
             The scrubbed payload, or None.
         """
-        return value if value is None else machine_journal.scrub_lone_surrogates(value)
+        return value if value is None else unicode_text.valid_unicode(value)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -32,7 +32,7 @@ from typing import Annotated, Any, Literal
 import pydantic
 import pydantic_core
 
-from agent6 import journal_tail, json_input, paths, portable
+from agent6 import journal_tail, json_input, paths, portable, unicode_text
 from agent6.machine import schema
 
 __all__ = [
@@ -357,26 +357,6 @@ class PendingWait(pydantic.BaseModel):
         return wake.isoformat(timespec="seconds")
 
 
-def scrub_lone_surrogates(value: Any) -> Any:
-    """Return a parsed JSON value with every lone surrogate replaced.
-
-    Applied where they enter (a tool's stdout, a poke payload), so the blackboard never
-    holds one; the next agent request's `model_dump_json` would raise on it.
-
-    Args:
-        value: The parsed value.
-
-    Returns:
-        The value, scrubbed when it held one.
-    """
-    try:
-        json.dumps(value, ensure_ascii=False).encode("utf-8")
-    except UnicodeEncodeError:
-        clean = json.dumps(value, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")
-        return json.loads(clean)
-    return value
-
-
 def _poke_payload(raw: bytes) -> Any:
     """Return a poke file's payload: None for an empty file or one the journal cannot hold."""
     if not raw.strip():
@@ -385,7 +365,7 @@ def _poke_payload(raw: bytes) -> Any:
         value = json_input.loads(raw.decode("utf-8"))
     except ValueError:  # bad UTF-8 and a value past `json_input.MAX_DEPTH` too
         return None
-    return scrub_lone_surrogates(value)
+    return unicode_text.valid_unicode(value)
 
 
 def dump_json(model: pydantic.BaseModel, *, indent: int | None = None) -> str:

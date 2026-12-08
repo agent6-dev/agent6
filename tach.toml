@@ -317,6 +317,11 @@ path = "agent6.json_input"
 depends_on = []
 
 [[modules]]
+# Makes text that enters a run or a session valid Unicode.
+path = "agent6.unicode_text"
+depends_on = []
+
+[[modules]]
 path = "agent6.llm_json"
 depends_on = ["agent6.json_input"]
 
@@ -1167,7 +1172,7 @@ depends_on = ["agent6.machine.schema"]
 # JournalError subclasses MachineError (machine.schema), so a broken journal and
 # a broken machine file degrade through the same catch sites.
 path = "agent6.machine.journal"
-depends_on = ["agent6.journal_tail", "agent6.json_input", "agent6.machine.schema", "agent6.paths", "agent6.portable"]
+depends_on = ["agent6.journal_tail", "agent6.json_input", "agent6.machine.schema", "agent6.paths", "agent6.portable", "agent6.unicode_text"]
 
 [[modules]]
 path = "agent6.machine.engine"
@@ -1218,11 +1223,11 @@ depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_session", "
 
 [[modules]]
 path = "agent6.machine.contracts"
-depends_on = ["agent6.machine.journal", "agent6.machine.schema"]
+depends_on = ["agent6.machine.journal", "agent6.machine.schema", "agent6.unicode_text"]
 
 [[modules]]
 path = "agent6.machine.execution"
-depends_on = ["agent6.json_input", "agent6.machine.contracts", "agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.semantics", "agent6.machine.template", "agent6.sandbox.capture"]
+depends_on = ["agent6.json_input", "agent6.machine.contracts", "agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.semantics", "agent6.machine.template", "agent6.sandbox.capture", "agent6.unicode_text"]
 
 [[modules]]
 path = "agent6.config.layer_data"

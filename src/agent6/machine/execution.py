@@ -8,7 +8,7 @@ import datetime
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent6 import json_input
+from agent6 import json_input, unicode_text
 from agent6.machine import contracts, predicate, schema, semantics
 from agent6.machine import journal as machine_journal
 from agent6.machine import template as machine_template
@@ -103,7 +103,7 @@ def reduce(
             raise contracts.StateRuntimeError(
                 f"tool stdout is not valid JSON for {state.output!r}: {exc}{hint}"
             ) from exc
-        value = machine_journal.scrub_lone_surrogates(value)
+        value = unicode_text.valid_unicode(value)
         _store_output(spec, state.output, value, updated, where="tool stdout")
     elif (
         isinstance(state, schema.AgentState)
