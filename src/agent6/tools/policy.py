@@ -601,15 +601,15 @@ def _recorded(root: pathlib.Path) -> tuple[str, str]:
     return "full", "its commands ran under a level its record does not name, counted as 'full',"
 
 
-def workspace_jail(
-    root: pathlib.Path, config: config_model.Config, *, ran_under: str
-) -> kinds.JailPolicy:
-    """Return the policy a command gets in a workspace, at the level its config resolves to.
+def workspace_isolation(
+    root: pathlib.Path, config: config_model.Config, *, ran_under: str = ""
+) -> kinds.IsolationLevel:
+    """Return the level a caller about a workspace runs at, never weaker than its commands had.
 
-    For a caller that runs no command there itself: a parent, about a child's clone. The
-    workspace's own commands could write what the caller reads there, so a level weaker than
-    theirs would read it with more reach than they had. The floor is the stronger of
-    `ran_under` and the workspace's `.git` access record.
+    For a caller that runs no command there itself: a parent about a child's clone, or
+    agent6's own git. The workspace's own commands could write what the caller reads there,
+    so a level weaker than theirs would read it with more reach than they had. The floor is
+    the stronger of `ran_under` and the workspace's `.git` access record.
 
     Args:
         root: The workspace root.
@@ -619,12 +619,12 @@ def workspace_jail(
             the three levels (an empty record, `container`) sets no floor.
 
     Returns:
-        The policy, naming no command.
+        The level.
 
     Raises:
         IsolationUnavailableError: The host cannot provide the configured level.
-        JailUnavailableError: The launcher cannot be executed, `jail_policy` refused, or the
-            level resolved here is weaker than the floor.
+        JailUnavailableError: The launcher cannot be executed, or the level resolved here
+            is weaker than the floor.
     """
     requested = config.sandbox.isolation
     isolation = detect.resolve_isolation(
@@ -642,4 +642,25 @@ def workspace_jail(
             f"{said} and this command resolves {isolation!r}, which would read what they"
             f" wrote with more reach than they had. Run it again under {floor!r}: {remedy}."
         )
-    return jail_policy(root, config, isolation, ())
+    return isolation
+
+
+def workspace_jail(
+    root: pathlib.Path, config: config_model.Config, *, ran_under: str
+) -> kinds.JailPolicy:
+    """Return the policy a command gets in a workspace, at `workspace_isolation`'s level.
+
+    Args:
+        root: The workspace root.
+        config: The config the workspace's run loads.
+        ran_under: The level the workspace's own run recorded; see `workspace_isolation`.
+
+    Returns:
+        The policy, naming no command.
+
+    Raises:
+        IsolationUnavailableError: The host cannot provide the configured level.
+        JailUnavailableError: The launcher cannot be executed, `jail_policy` refused, or the
+            level is weaker than the floor.
+    """
+    return jail_policy(root, config, workspace_isolation(root, config, ran_under=ran_under), ())
