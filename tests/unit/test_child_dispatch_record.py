@@ -71,8 +71,25 @@ def test_a_recorded_ref_keeps_its_recorded_commit_count(tmp_path: pathlib.Path) 
     assert child_dispatch.read_commit_count(tmp_path, child) == 3
 
 
-def test_an_end_without_a_ref_reads_the_live_count(tmp_path: pathlib.Path) -> None:
-    """An end with no ref holds no count: an unmeasured child is unknown, not zero."""
+@pytest.mark.parametrize(
+    "end",
+    [
+        child_records.ChildEnd("failed", error="no result"),
+        child_records.ChildEnd("finished", ref="agent6/run-p1-l1", commits=None),
+    ],
+    ids=["no-ref", "uncounted-ref"],
+)
+def test_an_end_that_holds_no_count_reads_the_live_count(
+    tmp_path: pathlib.Path, end: child_records.ChildEnd
+) -> None:
+    """An end with no ref, or a ref it could not count, reads the parent's live observation."""
+    child = _record().child("run-p1-l1").model_copy(update={"end": end})
+    child_dispatch.write_commit_count(tmp_path, 4)
+    assert child_dispatch.read_commit_count(tmp_path, child) == 4
+
+
+def test_an_end_with_no_count_and_no_observation_is_unknown(tmp_path: pathlib.Path) -> None:
+    """An unmeasured child is unknown, not zero, unless its merge found nothing to merge."""
     end = child_records.ChildEnd("failed", error="no result")
     child = _record().child("run-p1-l1").model_copy(update={"end": end})
     assert child_dispatch.read_commit_count(tmp_path, child) is None

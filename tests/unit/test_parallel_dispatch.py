@@ -160,6 +160,18 @@ def test_child_note_wordings() -> None:
         == "child-1 finished; merge conflict; agent6/child-1 holds its work"
     )
     assert parallel_merge.child_note(_merge("failed")) == "child-1 finished; not merged: boom"
+    # A child that left no result: its end's words, and what holds its work if anything does.
+    failed = child_records.ChildEnd("failed", error="boom", ref="agent6/child-1", commits=1)
+    no_merge = child_records.ChildMerge("no_changes")
+    assert (
+        parallel_merge.child_note(child_records.ReturnedChild("child-1", failed, no_merge))
+        == "child-1 ended; agent6/child-1 not merged: no result (boom)"
+    )
+    unstarted = child_records.ChildEnd("never_started", error="no clone")
+    assert (
+        parallel_merge.child_note(child_records.ReturnedChild("child-1", unstarted, no_merge))
+        == "child-1 ended; no work imported: never started: no clone"
+    )
     assert parallel_merge.child_note(_merge("no_changes")) == "child-1 finished with no changes"
     assert (
         parallel_merge.child_note(_merge("no_changes"), "rank 2 of 3")
