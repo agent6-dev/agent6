@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, override
 from unittest import mock
 
 import httpx2
@@ -260,6 +260,7 @@ class _ErrorStream(_FakeStreamResponse):
         self.headers = {"content-type": content_type}
         self._body = body.encode("utf-8")
 
+    @override
     def iter_bytes(self) -> Iterator[bytes]:
         yield self._body
 
@@ -599,7 +600,12 @@ def test_raw_reasoning_counts_once_toward_the_context_estimate() -> None:
     from agent6.harness.compaction import window
 
     raw = "r" * 10_000
-    item = {"type": "reasoning", "id": "rs_1", "summary": [], "content": [{"text": raw}]}
+    item: dict[str, Any] = {
+        "type": "reasoning",
+        "id": "rs_1",
+        "summary": [],
+        "content": [{"text": raw}],
+    }
     parsed = responses_codec.parse_output_items(
         [item], usage={}, stop_reason="end_turn", label="Responses", route="r"
     )

@@ -277,7 +277,7 @@ def test_raw_only_reasoning_shows_and_its_replay_folds_once() -> None:
             "request": {
                 "body": {
                     "instructions": "S",
-                    "input": [user, {"type": "reasoning", "summary": []}, call, result],
+                    "input": [user, {"type": "reasoning", "summary": list[Any]()}, call, result],
                 }
             },
             "response": {"body": {"output": [done]}},

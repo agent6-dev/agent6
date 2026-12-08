@@ -125,7 +125,8 @@ def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
     """
     sent = {key: value for key, value in item.items() if key != "content"}
     if not isinstance(sent.get("summary"), list):
-        sent["summary"] = []
+        empty: list[Any] = []
+        sent["summary"] = empty
     return sent
 
 
