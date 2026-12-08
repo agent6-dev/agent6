@@ -269,6 +269,7 @@ def prepare(
     private: pathlib.Path,
     parent: str,
     record_state: pathlib.Path,
+    copy_objects: bool,
 ) -> Workspace:
     """Bind the kept clone or restore a new one before starting the worker.
 
@@ -279,6 +280,8 @@ def prepare(
         private: The group's private launch directory.
         parent: The parent session id.
         record_state: Where the parent and child keep their records.
+        copy_objects: Whether a new clone copies the repository's object files
+            (`harness.parallel.repo.copies_objects`).
 
     Returns:
         The receipt and the workspace notice for the parent.
@@ -319,7 +322,7 @@ def prepare(
         )
         spec.worktree.rename(archive)
         note += f"; earlier clone kept at {archive}"
-    child_repo.clone_worktree(origin, spec.worktree)
+    child_repo.clone_worktree(origin, spec.worktree, copy_objects=copy_objects)
     try:
         git_ops.checkout_detached(spec.worktree, end.tip)
         if end.record.git_control != "model" and end.tip != end.record.base_sha:

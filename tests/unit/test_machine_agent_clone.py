@@ -427,7 +427,7 @@ def test_tool_clone_host_failure_aborts_the_machine(
 
     origin = _origin(tmp_path)
 
-    def fail_clone(*args: object) -> None:
+    def fail_clone(*args: object, **kwargs: object) -> None:
         raise child_repo.ChildRepoError("clone unavailable")
 
     monkeypatch.setattr(agent, "clone_at_machine_chain", fail_clone)

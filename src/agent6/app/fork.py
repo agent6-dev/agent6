@@ -31,6 +31,7 @@ from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.graph import replay, storage
 from agent6.harness import loop_conversation, loop_snapshot
+from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import detect
 from agent6.sessions import attachments, event_log, id, journal, layout, retention
 from agent6.sessions import manifest as sessions_manifest
@@ -459,7 +460,12 @@ def create_fork(
         try:
             path = worktrees.place(plan.cfg, cwd, plan.dst.session_id)
             checkout = fork_worktrees.add_session_worktree(
-                cwd, path, plan.forked_from_sha, plan.cfg.git.worktree.kind, refs=plan.review_refs
+                cwd,
+                path,
+                plan.forked_from_sha,
+                plan.cfg.git.worktree.kind,
+                refs=plan.review_refs,
+                copy_objects=child_repo.copies_objects(plan.cfg),
             )
         except (errors.OperatorError, errors.GitError, OSError) as exc:
             if isinstance(exc, errors.OperatorError):

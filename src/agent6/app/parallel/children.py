@@ -243,9 +243,11 @@ def bridge_spawner(
                 )
             )
         else:
-            child_repo.clone_worktree(origin, spec.worktree)
+            child_repo.clone_worktree(
+                origin, spec.worktree, copy_objects=child_repo.copies_objects(cfg)
+            )
             if at is not None:
-                # A local clone hardlinks the whole odb, so the chain's commits are present.
+                # A local clone takes the whole odb, so the chain's commits are present.
                 git_ops.checkout_detached(spec.worktree, at)
             clone = child_launch.CloneReceipt.capture(spec.worktree)
     except (child_launch.LaunchError, child_repo.ChildRepoError, errors.GitError) as exc:
@@ -1209,6 +1211,7 @@ def build_child_spawner(
                         private=child_launch.launch_dir(paths.state_dir(origin), group_id),
                         parent=parent_session_id,
                         record_state=record_state,
+                        copy_objects=child_repo.copies_objects(cfg),
                     )
         except (
             child_launch.LaunchError,

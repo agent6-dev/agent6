@@ -742,8 +742,11 @@ def build_machine_agent_runner(
         chain = git_read.machine_chain_ref_for(machine_id) if machine_id is not None else None
         if chain is not None and clone_root is not None:
             clone = clone_root / f"state-{request.step_seq:04d}"
+            copy = child_repo.copies_objects(
+                config_model.Config.model_validate(resolved.overlay), resolved.isolation
+            )
             try:
-                clone_at_machine_chain(cwd, clone, chain)
+                clone_at_machine_chain(cwd, clone, chain, copy_objects=copy)
             except (child_repo.ChildRepoError, errors.GitError) as exc:
                 return salvaged(f"error: clone for machine {machine_id!r} failed: {exc}")
         workdir = clone or cwd
@@ -824,7 +827,9 @@ def build_machine_agent_runner(
     return run_agent
 
 
-def clone_at_machine_chain(origin: pathlib.Path, dest: pathlib.Path, chain_ref: str) -> None:
+def clone_at_machine_chain(
+    origin: pathlib.Path, dest: pathlib.Path, chain_ref: str, *, copy_objects: bool = True
+) -> None:
     """Make a fresh clone checked out at the machine chain's tip.
 
     A clone copies branches, not `refs/agent6/*`, so the chain ref is fetched in;
@@ -834,6 +839,8 @@ def clone_at_machine_chain(origin: pathlib.Path, dest: pathlib.Path, chain_ref: 
         origin: The repository to clone.
         dest: Where the clone goes; an existing one is replaced.
         chain_ref: The machine's chain ref.
+        copy_objects: Whether the clone copies the repository's object files
+            (`harness.parallel.repo.copies_objects`).
 
     Raises:
         ChildRepoError: The clone failed.
@@ -842,7 +849,7 @@ def clone_at_machine_chain(origin: pathlib.Path, dest: pathlib.Path, chain_ref: 
     if dest.exists():
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    child_repo.clone_worktree(origin, dest)
+    child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
     tip = git_read.chain_tip(origin, chain_ref)
     if tip is not None:
         # The checkout is the sender: the clone step above read it on the host already.

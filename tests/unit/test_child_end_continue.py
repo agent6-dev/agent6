@@ -177,8 +177,13 @@ def test_parent_resumes_then_steers_its_ended_child(
         if resumed:
             child_calls.append(body)
             if len(child_calls) == 1:
+                links = "find .git/objects -type f -links +1 -exec echo shared-object ';'"
                 return "run_command", {
-                    "argv": ["sh", "-c", "cat first; cat draft; git show :draft; cat environment"]
+                    "argv": [
+                        "sh",
+                        "-c",
+                        f"cat first; cat draft; git show :draft; cat environment; {links}",
+                    ]
                 }
             if len(child_calls) == 2:
                 return "apply_edit", {"path": "second", "new_string": "done"}
@@ -291,6 +296,8 @@ def test_parent_resumes_then_steers_its_ended_child(
     assert cli._turn(child_calls[0]) > 0
     read = cli._text(next(m for m in reversed(child_calls[1]["messages"]) if m["role"] == "tool"))
     assert "first commit" in read and "ready" in read
+    # The restored clone shares object files only where the edit tools refuse its `.git`.
+    assert ("shared-object" in read) is (control == "agent6")
     _check_draft(control, ending, read, answer, clones)
     assert setup_log.read_text().splitlines() == ["setup"] * (3 if ending == "ranked" else 2)
     assert not list(clones.rglob("child-*"))

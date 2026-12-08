@@ -161,7 +161,12 @@ def machine_tool_runner(
             raise contracts.EngineError(f"no config was resolved for state {state!r}")
         dest = clone_root / f"tool-{uuid.uuid4().hex[:12]}"
         try:
-            agent.clone_at_machine_chain(cwd, dest, git_read.machine_chain_ref_for(machine_id))
+            agent.clone_at_machine_chain(
+                cwd,
+                dest,
+                git_read.machine_chain_ref_for(machine_id),
+                copy_objects=child_repo.copies_objects(resolved.config, resolved.isolation),
+            )
         except (child_repo.ChildRepoError, errors.GitError) as exc:
             shutil.rmtree(dest, ignore_errors=True)
             raise jail.JailUnavailableError(f"machine tree clone failed: {exc}") from exc

@@ -153,9 +153,10 @@ class GitWorktreeConfig(pydantic.BaseModel):
         description=(
             "Worktree a fork or a `run --worktree` run works in; a clone runs at any path, in "
             "any container, and agent6 copies its commits into the repository as the run makes "
-            "them; a linked worktree is smaller for a large repository whose base is on "
-            "another filesystem, commits straight into the repository, and under a container "
-            "needs the workspace mounted at its host path; children and reviewers are clones."
+            "them; a linked worktree is smaller for a large repository where a clone copies "
+            "the object files (a base on another filesystem, or a `.git` the model can write), "
+            "commits straight into the repository, and under a container needs the workspace "
+            "mounted at its host path; children and reviewers are clones."
         ),
     )
     setup_command: validation.Argv | Literal["auto"] = pydantic.Field(

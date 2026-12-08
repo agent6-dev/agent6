@@ -23,6 +23,7 @@ from agent6.app.review import directive as review_directive
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -426,6 +427,7 @@ def add_worktree(
             start.base_sha,
             start.cfg.git.worktree.kind,
             refs=start.review_world.refs if start.review_world is not None else (),
+            copy_objects=child_repo.copies_objects(start.cfg),
         )
     except errors.OperatorError as exc:
         reporter.refuse(str(exc))

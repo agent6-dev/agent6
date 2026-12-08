@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import pathlib
 
-from agent6 import child_records, errors, kinds
+from agent6 import child_records, errors, evidence, kinds
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
 from agent6.sessions import lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
+from agent6.tools import target_policy
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -24,18 +25,53 @@ class ChildRepoError(Exception):
     """A child clone or import failed."""
 
 
-def clone_worktree(origin: pathlib.Path, dest: pathlib.Path) -> None:
+def copies_objects(
+    config: config_model.Config, isolation: kinds.IsolationLevel | None = None
+) -> bool:
+    """Return whether a clone for a session under this config holds its own object files.
+
+    A hard-linked object file is the repository's own file, so a write to it in the clone
+    changes the repository. The edit tools and a jailed command are confined to the clone.
+
+    Args:
+        config: The config the clone's session runs under.
+        isolation: The level its commands run under; None resolves the config's level on
+            this host.
+
+    Returns:
+        True where an edit tool or a jailed command can write the clone's `.git`, and where
+        the level cannot be resolved.
+    """
+    if not config.protects_git:
+        # The edit tools write `.git`, at every level.
+        return True
+    if isolation is None:
+        try:
+            isolation = detect.resolve_isolation(
+                config.sandbox.isolation, detect.probed_environment()
+            )
+        except (detect.IsolationUnavailableError, jail.JailUnavailableError):
+            # The session refuses at its start; until then the clone is the safe kind.
+            return True
+    # With no jail a command writes the repository itself, whatever the clone holds.
+    return isolation != "none" and evidence.git_writable(
+        target_policy.effective_controls(config, isolation)
+    )
+
+
+def clone_worktree(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
     """Clone the origin repo into a child's own worktree.
 
     Args:
         origin: The repo to clone.
         dest: The worktree's path, which must not exist.
+        copy_objects: Copy the object files; False shares them by hard link (`copies_objects`).
 
     Raises:
         ChildRepoError: When the clone fails.
     """
     try:
-        git_ops.clone_repo(origin, dest)
+        git_ops.clone_repo(origin, dest, copy_objects=copy_objects)
     except errors.GitError as exc:
         raise ChildRepoError(f"clone {origin} -> {dest} failed: {exc}") from exc
 

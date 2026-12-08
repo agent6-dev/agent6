@@ -46,6 +46,7 @@ def add_session_worktree(
     kind: Literal["clone", "linked"],
     *,
     refs: Sequence[tuple[str, str]] = (),
+    copy_objects: bool = True,
 ) -> Checkout:
     """Make a session's own worktree, detached at the sha.
 
@@ -56,6 +57,8 @@ def add_session_worktree(
         kind: `[git.worktree].kind`: a clone of the repository, or a linked worktree of it.
         refs: Refs a clone sets at the repository's objects, so the names the session was
             given resolve there; a linked worktree shares the repository's refs.
+        copy_objects: Whether a clone copies the repository's object files; False shares
+            them by hard link (`harness.parallel.repo.copies_objects`).
 
     Returns:
         The worktree, with the git dir the session's jail grants from when it is linked.
@@ -65,8 +68,8 @@ def add_session_worktree(
         OSError: The clone or its origin could not be recorded.
     """
     if kind == "clone":
-        # A local clone copies the whole object store, so a commit only a hidden ref holds is there.
-        git_ops.clone_repo(repo, path)
+        # A local clone takes the whole object store, so a commit only a hidden ref holds is there.
+        git_ops.clone_repo(repo, path, copy_objects=copy_objects)
         # Until the origin record is complete, nothing else owns cleanup of this clone.
         with contextlib.ExitStack() as rollback:
             rollback.callback(shutil.rmtree, path)

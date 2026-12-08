@@ -463,6 +463,7 @@ All of them share `parse_spec` in `directive.py`, a stdlib leaf both `harness` a
 
 - `child_records.py` holds the `ChildSpawner` and `GroupChildSpawner` protocols, and `app/parallel/children.py` implements them over the front-end's `ChildRuntime`.
 - `harness/parallel/repo.py` is the git plumbing: `clone_worktree` and `import_run`, with no LLM and no process spawning.
+  Its `copies_objects` decides whether a clone copies its repository's object files ([Git](security.md#7-git)).
 - `ParallelDispatcher` in `harness/parallel/dispatch.py` starts a task's children and settles them at turn boundaries.
 - `harness/parallel/rank.py` ranks a task's attempts: a judge is a reviewer child whose verdict is an order.
 - `harness/parallel/recovery.py` settles the dispatches an earlier execution left behind, before a resumed one's first provider call.

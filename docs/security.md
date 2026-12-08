@@ -744,8 +744,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
     - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
-    - a clone shares its repository's object files by hard link, so a command that can write the clone's `.git` can rewrite a stored object.
-      The repository then shows the written content under the stored id, and only `git fsck` reports it
+    - a clone holds its own copy of the repository's object files where an edit tool or a jailed command can write its `.git` (the table below)
     - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
       Dropping a machine state's clone removes its record.
       The sentence every surface prints is: "A model's commands could write this checkout's .git: treat .git there like any file the model wrote."
@@ -754,6 +753,32 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
         - a container run of a child's clone or a linked worktree mounts the outermost checkout, whose `.git` its commands can then write: the session's own checkout and the mounted one each get a record
 - The protected scope is the project's own `.git` at every isolation level (the in-process edit tools refuse writes under it; [File access](#3-file-access))
     - a nested `.git` (a vendored repo's, a submodule's) is workspace content, writable like any other file
+
+**A clone's object files**
+
+A `git clone` on one filesystem shares each object file with its repository by hard link.
+A write to such a file in the clone rewrites the repository's stored object: the repository then shows the written content under the stored id, and only `git fsck` reports it.
+Where an edit tool or a jailed command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
+Every other clone keeps the hard links.
+
+| `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files |
+|---|---|---|---|---|
+| `full` | `auto` or `on` | `agent6` | read-only to commands, refused to the edit tools | hard links |
+| `full` | `auto` | `model` | writable | copied |
+| `full` | `off` | either | writable | copied |
+| `partial` | `auto` or `off` | either | writable to commands | copied |
+| `container` or `none` | `auto` | `agent6` | refused to the edit tools; commands reach the repository's `.git` too | hard links |
+| `container` or `none` | `auto` | `model` | writable | copied |
+| `container` or `none` | `off` | either | writable | copied |
+
+- The rows hold for every clone agent6 makes: a `run --worktree` run's, a fork's, a child's, a machine state's.
+- `sandbox.isolation = "auto"` takes the row of the level it resolves to.
+- `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.
+- Under `container` and `none` a command reaches the repository's `.git` whatever the clone holds: the container mounts it, and with no jail a command writes every file you can.
+  A copy there keeps the edit tools inside the clone.
+- agent6 decides when it makes the clone.
+  A clone made with hard links keeps them when a later session there can write its `.git`.
+- Measured on a 144 MB `.git`: a clone takes 0.42 to 0.48 s with hard links and 0.67 to 0.79 s copied, and a copied clone holds 134 MB more.
 
 **Repo-controlled host code in a poisoned `.git/config`**
 

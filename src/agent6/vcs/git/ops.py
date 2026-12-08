@@ -305,17 +305,25 @@ def init_repo(path: pathlib.Path) -> None:
     git_command.run(path, "init")
 
 
-def clone_repo(origin: pathlib.Path, dest: pathlib.Path) -> None:
+def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
     """Clone one local repository into a destination.
 
-    Both are plain paths, so git hardlinks on the same filesystem and copies across
-    devices. Run from "/", so a missing origin fails as a GitError from git itself.
+    Both are plain paths, so git takes the origin's object files as they are, unreachable
+    objects included. Run from "/", so a missing origin fails as a GitError from git itself.
 
     Args:
         origin: The repository to clone.
         dest: Where the clone goes.
+        copy_objects: Copy the object files. False lets git share them by hard link on one
+            filesystem, and a write to a shared file changes the origin's stored object.
     """
-    git_command.run(pathlib.Path("/"), "clone", str(origin.absolute()), str(dest.absolute()))
+    git_command.run(
+        pathlib.Path("/"),
+        "clone",
+        *(("--no-hardlinks",) if copy_objects else ()),
+        str(origin.absolute()),
+        str(dest.absolute()),
+    )
 
 
 def commit_paths(

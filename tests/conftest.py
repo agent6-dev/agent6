@@ -179,8 +179,9 @@ def linked_worktrees(monkeypatch: pytest.MonkeyPatch) -> None:
         _kind: str,
         *,
         refs: Sequence[tuple[str, str]] = (),
+        copy_objects: bool = True,
     ) -> fork_worktrees.Checkout:
-        return make(repo, path, sha, "linked", refs=refs)
+        return make(repo, path, sha, "linked", refs=refs, copy_objects=copy_objects)
 
     monkeypatch.setattr(fork_worktrees, "add_session_worktree", linked)
 
