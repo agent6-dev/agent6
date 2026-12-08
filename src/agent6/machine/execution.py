@@ -5,11 +5,11 @@
 from __future__ import annotations
 
 import datetime
-import json
 import re
 from collections.abc import Mapping
 from typing import Any, Literal, NoReturn
 
+from agent6 import json_input
 from agent6.machine import contracts, predicate, schema, semantics
 from agent6.machine import journal as machine_journal
 from agent6.machine import template as machine_template
@@ -99,8 +99,8 @@ def reduce(
                 f" {gap.group(1)} bytes omitted"
             )
         try:
-            value: Any = json.loads(fact.stdout, parse_constant=_refuse_constant)
-        except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
+            value: Any = json_input.loads(fact.stdout, parse_constant=_refuse_constant)
+        except ValueError as exc:
             hint = ""
             if schema.var_type(spec, state.output) == "str":
                 hint = '; a `str` output prints a JSON string, with the quotes: "text"'

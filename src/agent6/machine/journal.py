@@ -32,7 +32,7 @@ from typing import Annotated, Any, Literal, cast
 import pydantic
 import pydantic_core
 
-from agent6 import journal_tail, paths, portable
+from agent6 import journal_tail, json_input, paths, portable
 from agent6.machine import schema
 
 __all__ = [
@@ -413,8 +413,8 @@ def _poke_payload(raw: bytes) -> Any:
     if not raw.strip():
         return None
     try:
-        value = json.loads(raw.decode("utf-8"))
-    except (ValueError, RecursionError):  # ValueError: bad UTF-8, an int past 4,300 digits too
+        value = json_input.loads(raw.decode("utf-8"))
+    except ValueError:  # bad UTF-8 too
         return None
     return None if nesting_problem(value) else scrub_lone_surrogates(value)
 

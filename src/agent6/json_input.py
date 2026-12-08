@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Parse JSON that agent6 did not write, refusing what Python cannot hold as malformed JSON.
+
+`json.loads` raises a plain `ValueError` for an integer past `sys.get_int_max_str_digits()`
+digits and `RecursionError` for deep nesting. A site that catches `json.JSONDecodeError` for
+bad syntax crashes on either; through `loads` both arrive as a `json.JSONDecodeError`.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable
+from typing import Any
+
+
+class JSONLimitError(json.JSONDecodeError):
+    """The text is JSON, but it nests too deeply or holds an integer too long for Python.
+
+    A `json.JSONDecodeError`, so every site takes the path bad syntax takes.
+    """
+
+    def __init__(self, msg: str, doc: str | bytes) -> None:
+        super().__init__(msg, doc if isinstance(doc, str) else "", 0)
+        self.args = (msg,)  # no line and column: the limit is not at a position
+
+
+class _LongIntegerError(Exception):
+    """An integer `int` refuses to convert, carrying its digit count."""
+
+    def __init__(self, digits: int) -> None:
+        super().__init__(digits)
+        self.digits = digits
+
+
+def _parse_int(text: str) -> int:
+    """Return a JSON integer.
+
+    Raises:
+        _LongIntegerError: The integer has more digits than `int` converts.
+    """
+    try:
+        return int(text)
+    except ValueError as exc:
+        raise _LongIntegerError(len(text.lstrip("-"))) from exc
+
+
+def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = None) -> Any:
+    """Parse JSON as `json.loads` does.
+
+    Args:
+        text: The JSON text.
+        parse_constant: Called for `NaN`, `Infinity` and `-Infinity`, as `json.loads` calls it.
+
+    Returns:
+        The value.
+
+    Raises:
+        JSONDecodeError: The text is not JSON, as `json.loads` raises it.
+        JSONLimitError: The text nests too deeply or holds an integer too long for Python.
+    """
+    try:
+        return json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
+    except RecursionError as exc:
+        raise JSONLimitError("the value nests too deeply to parse", text) from exc
+    except _LongIntegerError as exc:
+        limit = sys.get_int_max_str_digits()
+        raise JSONLimitError(
+            f"an integer has {exc.digits} digits; the limit is {limit}", text
+        ) from exc

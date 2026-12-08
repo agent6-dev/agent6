@@ -1119,6 +1119,30 @@ def test_poke_rejects_invalid_json_data(
     assert "not valid JSON" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),
+        ("[" * 100_000 + "]" * 100_000, "the value nests too deeply to parse"),
+    ],
+    ids=["5000-digit-int", "deep-nesting"],
+)
+def test_poke_refuses_data_json_loads_cannot_hold(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    data: str,
+    why: str,
+) -> None:
+    """`json.loads` raised ValueError or RecursionError past the handler, so the poke crashed."""
+    monkeypatch.chdir(tmp_path)
+    f = _write_machine(tmp_path)
+    assert entry.main(["machine", "run", str(f), "--exit-on-wait"]) == 0
+    capsys.readouterr()
+    assert entry.main(["machine", "poke", "waiter-delayed", "--data", data]) == 2
+    assert f"--data is not valid JSON: {why}" in capsys.readouterr().err
+
+
 def test_poke_refuses_data_nested_past_the_limit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

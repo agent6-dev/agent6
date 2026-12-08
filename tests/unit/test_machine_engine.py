@@ -519,19 +519,22 @@ def test_a_tool_output_that_does_not_fit_its_variable_halts(
 
 
 @pytest.mark.parametrize(
-    "stdout",
-    ["1" * 5000, "[" * 100_000 + "]" * 100_000],
+    ("stdout", "why"),
+    [
+        ("1" * 5000, "an integer has 5000 digits; the limit is 4300"),
+        ("[" * 100_000 + "]" * 100_000, "the value nests too deeply to parse"),
+    ],
     ids=["5000-digit-int", "deep-nesting"],
 )
 def test_a_tool_output_json_loads_refuses_halts_and_replays(
-    tmp_path: pathlib.Path, stdout: str
+    tmp_path: pathlib.Path, stdout: str, why: str
 ) -> None:
-    """`json.loads` raises ValueError past 4,300 digits and RecursionError on deep nesting."""
+    """`json.loads` raises ValueError past 4,300 digits, advising `sys.set_int_max_str_digits()`."""
     journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="json", default="{}"))
     spec = semantics.load_machine(f)
     result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
     assert result.status == "failed"
-    assert "tool stdout is not valid JSON for 'out'" in result.reason, result.reason
+    assert f"tool stdout is not valid JSON for 'out': {why}" in result.reason, result.reason
     assert isinstance(journal.read()[-1], machine_journal.MachineEnd)
     assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
 

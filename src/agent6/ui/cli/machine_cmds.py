@@ -17,7 +17,7 @@ import sys
 import time
 from typing import Any
 
-from agent6 import budget, paths
+from agent6 import budget, json_input, paths
 from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
@@ -335,7 +335,7 @@ def _cmd_machine_poke(
         payload: Any = message
     elif data is not None:
         try:
-            payload = json.loads(data)
+            payload = json_input.loads(data)
         except json.JSONDecodeError as exc:
             common.error(f"--data is not valid JSON: {exc}")
             return 2
