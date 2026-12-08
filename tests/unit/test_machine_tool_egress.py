@@ -598,6 +598,8 @@ def test_a_bundle_in_the_jails_home_is_refused(
 
     repo = scratch / "repo"
     repo.mkdir()
+    # The suite's cache home is under /tmp, which `partial` grants whole and refuses first.
+    monkeypatch.setenv("XDG_CACHE_HOME", str(scratch / "xdg-cache"))
     jail_home = paths.jail_cache_home(paths.checkout_root(repo))
     jail_home.mkdir(mode=0o700, parents=True)
     machine = _bundle_at(jail_home / "bundle")
@@ -617,6 +619,8 @@ def test_a_bundle_in_the_instances_data_folder_is_refused(
 
     repo = scratch / "repo"
     repo.mkdir()
+    # The suite's state home is under /tmp, which `partial` grants whole and refuses first.
+    monkeypatch.setenv("XDG_STATE_HOME", str(scratch / "xdg-state"))
     data = layout.machines_root(paths.state_dir(repo)) / "say" / "data"
     machine = _bundle_at(data / "bundle")
     config = _write(scratch, '[sandbox]\nisolation = "partial"\n', "operator.toml")
