@@ -855,6 +855,18 @@ def test_a_link_swapped_in_at_the_read_is_not_followed(
     assert victim.is_symlink()  # the swap landed at the read
 
 
+def test_a_store_the_operator_linked_elsewhere_still_reads(tmp_path: pathlib.Path) -> None:
+    """A linked memory folder keeps its index: only a link at a fact itself is refused."""
+    state = tmp_path / "state"
+    elsewhere = tmp_path / "elsewhere"
+    state.mkdir()
+    elsewhere.mkdir()
+    (elsewhere / "kept.md").write_text("Kept.\n", encoding="utf-8")
+    (elsewhere / "linked.md").symlink_to(elsewhere / "kept.md")
+    memory.memory_dir(state).symlink_to(elsewhere, target_is_directory=True)
+    assert memory.index_entries(state) == (("kept", "Kept."),)
+
+
 def test_a_store_that_cannot_be_listed_reads_as_empty(tmp_path: pathlib.Path) -> None:
     """A store path that is not a directory lists nothing rather than failing the prompt build."""
     memory.memory_dir(tmp_path).write_text("not a directory\n", encoding="utf-8")

@@ -157,7 +157,8 @@ def test_facts_show_the_best_line_and_last_write_without_recording_a_read(
     assert reader.dispatch("read_session", {}).to_wire() == {"sessions": []}
     store.rename(state / "outside")
     store.symlink_to(state / "outside", target_is_directory=True)
-    assert reader.dispatch("read_session", {"query": "red"}).to_wire() == {"sessions": []}
+    linked = reader.dispatch("read_session", {"query": "red"}).to_wire()["memory"]
+    assert [line.split(" ", 1)[0] for line in linked] == ["both.md", "split.md", "plain.md"]
 
 
 def test_fact_count_and_page_budget(tmp_path: pathlib.Path) -> None:

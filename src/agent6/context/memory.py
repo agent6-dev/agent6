@@ -132,12 +132,8 @@ def read_use(state_dir: pathlib.Path) -> dict[str, MemoryUse]:
         gate.
     """
     try:
-        raw: Any = json.loads(
-            path_safety.read_bytes_contained(path_safety.contain(state_dir, USE_NAME)).decode(
-                "utf-8"
-            )
-        )
-    except (OSError, ValueError, path_safety.ContainmentError):
+        raw: Any = json.loads(use_path(state_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
     if not isinstance(raw, dict):
         return {}
@@ -650,7 +646,10 @@ def _is_fact_file(path: pathlib.Path) -> bool:
 
 @contextlib.contextmanager
 def open_fact(path: pathlib.Path) -> Generator[BinaryIO | None]:
-    """Open a fact below the state directory without following links.
+    """Open a store entry without following a link at the entry.
+
+    The entry is model-written, so the file opened is the file judged and read.
+    The store's own path is the operator's and may be a link.
 
     Args:
         path: The store entry.
@@ -665,10 +664,7 @@ def open_fact(path: pathlib.Path) -> Generator[BinaryIO | None]:
         yield None
         return
     try:
-        state = path.parent.parent
-        fd = path_safety.open_contained(
-            path_safety.contain(state, path.relative_to(state)), os.O_RDONLY
-        )
+        fd = path_safety.open_contained(path_safety.contain(path.parent, path.name), os.O_RDONLY)
     except (FileNotFoundError, path_safety.ContainmentError):
         yield None
         return
@@ -685,16 +681,8 @@ def _read_fact(path: pathlib.Path) -> bytes | None:
 def store_entries(state_dir: pathlib.Path) -> list[pathlib.Path]:
     """Return the store's entries, sorted; a store that cannot be listed reads as empty."""
     try:
-        store = memory_dir(state_dir)
-        fd = path_safety.open_contained(
-            path_safety.contain(state_dir, store.name), os.O_RDONLY | os.O_DIRECTORY
-        )
-        try:
-            with os.scandir(fd) as entries:
-                return sorted(store / entry.name for entry in entries)
-        finally:
-            os.close(fd)
-    except (OSError, path_safety.ContainmentError):
+        return sorted(memory_dir(state_dir).iterdir())
+    except OSError:
         return []
 
 
