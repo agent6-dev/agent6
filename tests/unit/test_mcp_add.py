@@ -483,6 +483,25 @@ def test_a_passed_secret_is_redacted_from_a_server_failure(
     assert "<REDACTED>" in msg
 
 
+@pytest.mark.parametrize("machine", [False, True])
+def test_pass_env_refuses_the_web_sign_in_secret_at_config_load(*, machine: bool) -> None:
+    """The name is reserved even when no provider uses it and the variable is unset."""
+    import pydantic
+
+    from agent6.config import model as config_model
+
+    env = ["AGENT6_WEB_SECRET"]
+    raw = (
+        {"machine": {"pass_env": env}}
+        if machine
+        else {"mcp": {"servers": {"s": {"command": ["srv"], "pass_env": env}}}}
+    )
+    with pytest.raises(
+        pydantic.ValidationError, match="AGENT6_WEB_SECRET holds the web sign-in secret"
+    ):
+        config_model.Config.model_validate(raw)
+
+
 def test_direct_config_also_refuses_a_provider_key_in_pass_env() -> None:
     """The invariant lives in Config, not only `mcp add`.
 

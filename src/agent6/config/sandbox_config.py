@@ -490,12 +490,12 @@ class MCPServerEntry(pydantic.BaseModel):
             "`false` withholds this server's tools from the model without deleting the entry."
         ),
     )
-    # A provider key reaches a server only when named here.
-    pass_env: validation.StrTuple = pydantic.Field(
+    pass_env: validation.PassEnv = pydantic.Field(
         default=(),
         description=(
             "Environment variables a spawned server needs, by name; everything else is agent6's "
-            "curated base environment."
+            "curated base environment. Provider `api_key_env` names and "
+            "`AGENT6_WEB_SECRET` are refused."
         ),
     )
     sandbox: MCPSandbox | None = pydantic.Field(

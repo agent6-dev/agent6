@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import pydantic
 import pydantic.fields
 
-from agent6 import errors, kinds
+from agent6 import child_env, errors, kinds
 
 
 class ConfigError(errors.OperatorError):
@@ -58,6 +58,28 @@ MODEL_CONFIG = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True, all
 
 # The list-to-tuple conversion is the only one strict mode keeps; items stay uncoerced.
 StrTuple = Annotated[tuple[str, ...], pydantic.Field(strict=False)]
+
+
+def _pass_env(names: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the names a child may request.
+
+    Args:
+        names: A `pass_env` list.
+
+    Returns:
+        The names, unchanged.
+
+    Raises:
+        ValueError: The list names the web sign-in secret.
+    """
+    if child_env.WEB_SECRET_ENV in names:
+        raise ValueError(
+            f"{child_env.WEB_SECRET_ENV} holds the web sign-in secret; remove it from pass_env"
+        )
+    return names
+
+
+PassEnv = Annotated[StrTuple, pydantic.AfterValidator(_pass_env)]
 
 
 def _no_limit_or_positive(value: int) -> int:

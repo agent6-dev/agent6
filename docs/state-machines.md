@@ -511,7 +511,7 @@ A secret is never an output and never printed.
     - `pass_env = ["X_TOKEN"]` names the environment variables its jailed command receives from the operator's environment
     - only names the operator lists in `[machine].pass_env` reach a jail (global/repo config or `--config FILE`, never the machine overlay)
     - a state naming one not listed refuses the run at startup, naming the variable
-    - a provider's `api_key_env` is never allowed there, as for an MCP server's `pass_env`
+    - a provider's `api_key_env` and `AGENT6_WEB_SECRET` are never allowed there, as for an MCP server's `pass_env`
 
 ### Templating and list-splicing
 

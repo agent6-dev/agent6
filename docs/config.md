@@ -677,7 +677,7 @@ At startup, a missing or mismatched binding triggers a listing refresh even if t
 |---|---|---|
 | `keep_snapshots` | `5` | blackboard snapshots kept per machine instance; latest read by `machine status`, journal folded for recovery and `machine replay`; `machine.keep_snapshots = -1`: all snapshots |
 | `keep_state_logs` | `50` | per-state log dirs kept under `<instance>/states/`, watchable logs of each state's execution; full transition history in the journal regardless; `machine.keep_state_logs = -1`: all logs |
-| `pass_env` | `[]` | operator environment variable names allowed in a machine `tool` state's own `pass_env`; startup refused for a state naming an unlisted variable; global/repo config or a `--config FILE` layer; machine `[config]` overlay refused; provider `api_key_env` variables never allowed |
+| `pass_env` | `[]` | operator environment variable names allowed in a machine `tool` state's own `pass_env`; startup refused for a state naming an unlisted variable; global/repo config or a `--config FILE` layer; machine `[config]` overlay refused; provider `api_key_env` variables and `AGENT6_WEB_SECRET` never allowed |
 
 ## `[notify]` (optional)
 
@@ -789,7 +789,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |
 | `servers.<name>.token_env` | `""` | bearer-token environment variable for a `url` server, named rather than inlined, never logged; token readable on the wire over plaintext `http://` to a non-loopback host; approval in `mcp add`, warning on every run starting it |
 | `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
-| `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment. |
+| `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment. Provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused. |
 | `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
 | `servers.<name>.approve` | `"ask"` | Approval policy for this server's tools; prompts show the model's arguments; session answer "allow all": this server only for the run, not command tools or sibling servers; "deny all": tools withdrawn from the next turn; `--auto-approve`: `approve = "allow"` for the run; no deny mode, tools withheld with `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |

@@ -83,13 +83,13 @@ class MachineConfig(pydantic.BaseModel):
             "`machine.keep_state_logs = -1`: all logs"
         ),
     )
-    pass_env: validation.StrTuple = pydantic.Field(
+    pass_env: validation.PassEnv = pydantic.Field(
         default=(),
         description=(
             "operator environment variable names allowed in a machine `tool` state's own "
             "`pass_env`; startup refused for a state naming an unlisted variable; global/repo "
             "config or a `--config FILE` layer; machine `[config]` overlay refused; "
-            "provider `api_key_env` variables "
+            "provider `api_key_env` variables and `AGENT6_WEB_SECRET` "
             "never allowed"
         ),
     )
