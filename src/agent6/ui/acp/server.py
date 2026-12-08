@@ -291,12 +291,15 @@ class ACPServer:
         Args:
             method: The request's method.
             params: Its params.
-            timeout_s: How long to wait before answering with nothing.
+            timeout_s: How long after sending to wait for the answer.
             until: Polled every 0.2 s and checked when a reply arrives; True discards the
                 answer because the prompt was cancelled or answered by another route.
 
         Returns:
             The client's result object, or empty.
+
+        Raises:
+            TimeoutError: No answer came within `timeout_s` of sending.
         """
         if until is not None and until():
             return {}
@@ -308,13 +311,16 @@ class ACPServer:
         self.notify_raw({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
         deadline = time.monotonic() + timeout_s
         while not slot.arrived.wait(timeout=min(0.2, max(0.0, deadline - time.monotonic()))):
-            if time.monotonic() >= deadline or (until is not None and until()):
+            timed_out = time.monotonic() >= deadline
+            if timed_out or (until is not None and until()):
                 with self._pending_lock:
                     self._pending.pop(req_id, None)
                 if self.protocol_version >= 2:
                     # The wait is over: a v2 editor dismisses the prompt it still shows.
                     cancel = {"jsonrpc": "2.0", "method": "$/cancel_request"}
                     self.notify_raw({**cancel, "params": {"requestId": req_id}})
+                if timed_out:
+                    raise TimeoutError(f"{method}: no answer within {timeout_s:g} s")
                 return {}
         if until is not None and until():
             return {}
@@ -338,27 +344,33 @@ class ACPServer:
         Args:
             acp_session_id: The conversation the request addresses.
             request: The prompt, the call it gates and its answers.
-            timeout_s: How long to wait before answering with nothing.
+            timeout_s: How long after sending to wait for the answer.
             until: Polled while the answer is pending; True ends the wait.
 
         Returns:
             The place of the chosen option, or None for no usable answer.
+
+        Raises:
+            TimeoutError: No answer came within `timeout_s` of sending.
         """
         call_id = request.tool_call_id
         if not call_id and self.protocol_version == 1:
             with self._pending_lock:
                 self._asks += 1
                 call_id = f"ask-{acp_session_id}-{self._asks}"
-        answer = self.request(
-            "session/request_permission",
-            wire.permission_request(self.protocol_version, acp_session_id, request, call_id),
-            timeout_s=timeout_s,
-            until=until,
-        )
-        chosen = wire.selected_option(answer, len(request.options))
-        if call_id != request.tool_call_id:
-            closed = "failed" if chosen is None else "completed"
-            self.update(acp_session_id, model.ToolCallUpdate(call_id, closed))
+        chosen: int | None = None
+        try:
+            answer = self.request(
+                "session/request_permission",
+                wire.permission_request(self.protocol_version, acp_session_id, request, call_id),
+                timeout_s=timeout_s,
+                until=until,
+            )
+            chosen = wire.selected_option(answer, len(request.options))
+        finally:
+            if call_id != request.tool_call_id:
+                closed = "failed" if chosen is None else "completed"
+                self.update(acp_session_id, model.ToolCallUpdate(call_id, closed))
         return chosen
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:

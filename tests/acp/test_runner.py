@@ -1320,6 +1320,49 @@ def test_a_request_waits_for_the_announcement_only_while_the_tail_reads() -> Non
     assert not quitter.is_alive(), "a cancelled execution must release the wait"
 
 
+def test_an_answer_from_another_route_ends_the_wait_for_the_announcement() -> None:
+    """The wait for the gated call's announcement ignored an answer filed by another surface."""
+    bridge = _bridge({})
+    session = session_mod.Session(acp_id="s", cwd=pathlib.Path("/x"))
+    asked: list[str | None] = []
+    asking = threading.Thread(
+        target=lambda: asked.append(
+            bridge.ask(
+                session,
+                runner.Announced(execution_id="1"),
+                "Allow run_command: ls",
+                ("allow", "deny"),
+                True,
+                7,
+                lambda: True,
+            )
+        ),
+        daemon=True,
+    )
+    asking.start()
+    asking.join(timeout=5.0)
+    assert asked == [None]
+
+
+def test_a_request_nobody_answered_hands_the_session_back_to_the_run() -> None:
+    """The editor's state stays `running` after a timeout, not `requires_action`."""
+    bridge = runner.RunBridge(server=acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO()))
+    states: list[str] = []
+
+    def _silent(*_a: object, **_kw: object) -> dict[str, Any]:
+        raise TimeoutError
+
+    def _update(_acp_id: str, update: object) -> None:
+        states.append(getattr(update, "state", ""))
+
+    bridge.server.request = _silent  # pyrefly: ignore[method-assign]
+    bridge.server.update = _update  # pyrefly: ignore[method-assign]
+    session = session_mod.Session(acp_id="s", cwd=pathlib.Path("/x"))
+    with pytest.raises(TimeoutError):
+        bridge.ask(session, runner.Announced(execution_id="1"), "Go?", ("yes", "no"), None, None)
+    assert [s for s in states if s] == ["requires_action", "running"]
+
+
 def test_a_tool_call_id_is_unique_across_a_runs_executions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

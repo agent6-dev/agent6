@@ -250,19 +250,23 @@ class RunBridge:
 
         Returns:
             The chosen option, or None for no answer.
+
+        Raises:
+            TimeoutError: The editor gave no answer within the wait, counted from the request.
         """
         if not options:
             return None
-        gated = ""
-        if call_id is not None:
-            announced.wait_for(str(call_id), abandoned=lambda: session.cancelled)
-            if session.cancelled or str(call_id) not in announced:
-                return None
-            gated = updates.wire_call_id(session.session_id, announced.execution_id, str(call_id))
 
         def _done() -> bool:
             return session.cancelled or (until is not None and until())
 
+        gated = ""
+        if call_id is not None:
+            # The answer clock starts at the request, so this wait has none of its own.
+            announced.wait_for(str(call_id), abandoned=_done)
+            if _done() or str(call_id) not in announced:
+                return None
+            gated = updates.wire_call_id(session.session_id, announced.execution_id, str(call_id))
         request = model.PermissionRequest(
             updates.printable(prompt),
             gated,
@@ -272,11 +276,13 @@ class RunBridge:
             ),
         )
         self.server.update(session.acp_id, model.StateUpdate("requires_action"))
-        chosen = self.server.request_permission(
-            session.acp_id, request, timeout_s=acp_frontend.PERMISSION_TIMEOUT_S, until=_done
-        )
-        if not session.cancelled:  # a cancelled execution reports `idle` as it ends
-            self.server.update(session.acp_id, model.StateUpdate("running"))
+        try:
+            chosen = self.server.request_permission(
+                session.acp_id, request, timeout_s=acp_frontend.PERMISSION_TIMEOUT_S, until=_done
+            )
+        finally:
+            if not session.cancelled:  # a cancelled execution reports `idle` as it ends
+                self.server.update(session.acp_id, model.StateUpdate("running"))
         return None if chosen is None else options[chosen]
 
     def _frontend(

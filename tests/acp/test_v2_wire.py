@@ -451,7 +451,8 @@ def test_an_abandoned_v2_permission_request_is_cancelled_by_id() -> None:
         out = io.BytesIO()
         server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=out, protocol_version=version)
         request = model.PermissionRequest("Go?", "", (model.PermissionOption("yes", "allow_once"),))
-        assert server.request_permission("s", request, timeout_s=0.3, until=lambda: False) is None
+        with pytest.raises(TimeoutError):
+            server.request_permission("s", request, timeout_s=0.3, until=lambda: False)
         frames = [json.loads(line) for line in out.getvalue().splitlines()]
         if expected is None:
             assert [f["method"] for f in frames] == ["session/request_permission", "session/update"]

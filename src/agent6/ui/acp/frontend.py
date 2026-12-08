@@ -45,6 +45,9 @@ class Asker(Protocol):
 
     Returns:
         The chosen option, or None for no answer.
+
+    Raises:
+        TimeoutError: No answer came within `PERMISSION_TIMEOUT_S` of sending the request.
     """
 
     def __call__(  # noqa: D102  # the protocol's docstring documents the call
@@ -56,6 +59,14 @@ class Asker(Protocol):
         until: Callable[[], bool] | None = None,
         /,
     ) -> str | None: ...
+
+
+def _said_yes(answer: Callable[[str], str | None], prompt: str) -> bool:
+    """Return whether the editor answered yes; silence past the wait is a no."""
+    try:
+        return answer(prompt) == "yes"
+    except TimeoutError:
+        return False
 
 
 def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one place
@@ -87,7 +98,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         call_id: int | None = None,
         until: Callable[[], bool] | None = None,
     ) -> str | None:
-        """Return the editor's answer as the bridge spells it, or None when it gave none in time.
+        """Return the editor's answer as the bridge spells it; None when another route answered.
 
         A scoped prompt offers the four answers every front-end shares (`yes`, `session`,
         `no`, `session-deny`). One with no scope offers one call or a deny, so an "always
@@ -101,6 +112,9 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
 
         Returns:
             The answer; `no` when the client cannot be asked.
+
+        Raises:
+            TimeoutError: The editor gave no answer within the wait.
         """
         if not capabilities.can_ask:
             return "no"
@@ -119,25 +133,24 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         ) -> operator_prompts.ApprovalAnswer:
             if not capabilities.can_ask:
                 return operator_prompts.ApprovalAnswer("no", "headless")
-            deadline = time.monotonic() + PERMISSION_TIMEOUT_S
-            answer = _answer(
-                request.prompt,
-                scope=request.scope,
-                call_id=request.call_id,
-                until=lambda: (
-                    request.interrupted()
-                    or ipc.answer_written(session_dir, request.id)
-                    or time.monotonic() >= deadline
-                ),
-            )
+            timed_out = False
+            try:
+                answer = _answer(
+                    request.prompt,
+                    scope=request.scope,
+                    call_id=request.call_id,
+                    until=lambda: (
+                        request.interrupted() or ipc.answer_written(session_dir, request.id)
+                    ),
+                )
+            except TimeoutError:
+                answer, timed_out = None, True
             if answer is not None:
                 return operator_prompts.ApprovalAnswer(answer, "acp")
             filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is not None:
                 return operator_prompts.ApprovalAnswer(filed, "frontend")
-            if time.monotonic() >= deadline:
-                return operator_prompts.ApprovalAnswer("no", "timeout")
-            return operator_prompts.ApprovalAnswer("no", "acp")
+            return operator_prompts.ApprovalAnswer("no", "timeout" if timed_out else "acp")
 
         return approve
 
@@ -169,17 +182,20 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
             deadline = time.monotonic() + PERMISSION_TIMEOUT_S
             answers: list[str] = []
             for question in request.questions:
-                answer = ask(
-                    question.question,
-                    question.options,
-                    None,
-                    request.call_id,
-                    lambda: (
-                        request.interrupted()
-                        or ipc.question_answers_written(session_dir, request.id)
-                        or time.monotonic() >= deadline
-                    ),
-                )
+                try:
+                    answer = ask(
+                        question.question,
+                        question.options,
+                        None,
+                        request.call_id,
+                        lambda: (
+                            request.interrupted()
+                            or ipc.question_answers_written(session_dir, request.id)
+                            or time.monotonic() >= deadline
+                        ),
+                    )
+                except TimeoutError:
+                    answer = None
                 if answer is None:
                     filed = ipc.read_question_answers(session_dir, request.id, timeout_s=0.0)
                     if filed is not None:
@@ -202,8 +218,9 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         if isolation != "none" or cfg.sandbox.run_commands != "allow":
             return True
         # No scope: docs/security.md makes this a one-time gate, never an "always".
-        asked = "Run commands UNSANDBOXED on this host, with no per-command prompt?"
-        return _answer(asked) == "yes"
+        return _said_yes(
+            _answer, "Run commands UNSANDBOXED on this host, with no per-command prompt?"
+        )
 
     def _steer(
         _events: event_log.EventSink,
@@ -254,8 +271,8 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         build_questioner=_build_questioner,
         make_steer_state=_steer,
         confirm_unconfined_autorun=_confirm_unconfined,
-        confirm_run_on_run_branch=lambda branch: (
-            _answer(f"Continue this run on {branch!r}, which is already a run branch?") == "yes"
+        confirm_run_on_run_branch=lambda branch: _said_yes(
+            _answer, f"Continue this run on {branch!r}, which is already a run branch?"
         ),
         prompt_detach_away_mode=lambda _session_dir, _scopes: None,
         build_repl_hook=_no_repl,

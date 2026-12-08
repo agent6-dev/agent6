@@ -465,24 +465,17 @@ def test_the_editor_is_the_attached_front_end_while_the_run_executes(
     assert not process.frontend_is_live(session_dir)
 
 
-def test_an_unanswered_approval_journals_a_timeout(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_unanswered_approval_journals_a_timeout(tmp_path: pathlib.Path) -> None:
     """An approval nobody answered within the wait was journaled as the editor's deny."""
-    monkeypatch.setattr(acp_frontend, "PERMISSION_TIMEOUT_S", 0.2)
 
     def _silent(
         _prompt: str,
         _options: tuple[str, ...],
         _standing: bool | None,
         _call_id: int | None,
-        until: Callable[[], bool] | None = None,
+        _until: Callable[[], bool] | None = None,
     ) -> str | None:
-        # The server's own wait: it ends at the timeout, or when `until` holds.
-        deadline = time.monotonic() + acp_frontend.PERMISSION_TIMEOUT_S
-        while time.monotonic() < deadline and not (until is not None and until()):
-            time.sleep(0.02)
-        return None
+        raise TimeoutError  # the server's wait ran out with no answer
 
     front = acp_frontend.acp_frontend(
         say=lambda _line: None,
@@ -491,10 +484,59 @@ def test_an_unanswered_approval_journals_a_timeout(
         agent6_exe=lambda: "agent6",
         spawn_detached_resume=lambda _cwd, _rid, _flags: "",
     )
-    assert (
-        _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command").approved
-        is False
-    )
+    assert not _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command").approved
     answer = _journal(tmp_path / "logs.jsonl")[-1]
     assert (answer["approved"], answer["source"]) == (False, "timeout")
     assert not ipc.session_deny_set(tmp_path, "command")
+
+
+def test_the_answer_clock_starts_when_the_request_is_sent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait for the call's announcement used up the clock, so the editor was never asked."""
+    monkeypatch.setattr(acp_frontend, "PERMISSION_TIMEOUT_S", 0.2)
+
+    def _announced_late(
+        _prompt: str,
+        options: tuple[str, ...],
+        _standing: bool | None,
+        _call_id: int | None,
+        until: Callable[[], bool] | None = None,
+    ) -> str | None:
+        time.sleep(0.4)  # the call is announced only now
+        if until is not None and until():
+            return None  # the server sends no request once the wait is over
+        return options[0]
+
+    front = acp_frontend.acp_frontend(
+        say=lambda _line: None,
+        ask=_announced_late,
+        capabilities=frontend.FrontendCapabilities(can_ask=True),
+        agent6_exe=lambda: "agent6",
+        spawn_detached_resume=lambda _cwd, _rid, _flags: "",
+    )
+    assert _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command").approved
+    answer = _journal(tmp_path / "logs.jsonl")[-1]
+    assert answer["source"] == "acp"
+
+
+def test_an_unanswered_pre_run_confirmation_is_a_no() -> None:
+    """A confirmation the editor left past the wait does not start the run."""
+
+    def _silent(
+        _prompt: str,
+        _options: tuple[str, ...],
+        _standing: bool | None,
+        _call_id: int | None,
+        _until: Callable[[], bool] | None = None,
+    ) -> str | None:
+        raise TimeoutError
+
+    front = acp_frontend.acp_frontend(
+        say=lambda _line: None,
+        ask=_silent,
+        capabilities=frontend.FrontendCapabilities(can_ask=True),
+        agent6_exe=lambda: "agent6",
+        spawn_detached_resume=lambda _cwd, _rid, _flags: "",
+    )
+    assert not front.confirm_run_on_run_branch("agent6/r-1")
