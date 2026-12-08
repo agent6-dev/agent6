@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -323,7 +324,10 @@ def main() -> int:
             f"{' ...' if len(pull_failed) > 8 else ''}. Re-run to fill them.",
             flush=True,
         )
-    print(f"predictions in {args.out / 'preds'}. Score with bench/swebench/score.py")
+    score_command = shlex.join(
+        ["python3", str(HERE / "score.py"), "--out", str(args.out.resolve())]
+    )
+    print(f"predictions in {args.out / 'preds'}. Score with {score_command}")
     return 0
 
 
