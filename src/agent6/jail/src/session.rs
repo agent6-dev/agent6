@@ -15,7 +15,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::{default_memory_limit_mib, default_timeout, ChildSpec};
+use crate::{default_timeout, ChildSpec};
 
 pub const PROTOCOL_VERSION: u32 = 5;
 pub const FRAME_LIMIT: usize = 1024 * 1024;
@@ -36,7 +36,7 @@ struct ChildRequest {
     env: Vec<(String, String)>,
     #[serde(default = "default_timeout")]
     timeout_s: f64,
-    #[serde(default = "default_memory_limit_mib")]
+    /// Required, as in `Policy`: a request without it is refused, not run without a cap.
     memory_limit_mib: u64,
     #[serde(default)]
     checkin_s: f64,
@@ -442,9 +442,10 @@ mod tests {
 
     #[test]
     fn run_requests_carry_an_id() {
-        assert!(
-            serde_json::from_str::<Request>(r#"{"kind":"run","id":1,"argv":["true"]}"#).is_ok()
-        );
+        assert!(serde_json::from_str::<Request>(
+            r#"{"kind":"run","id":1,"argv":["true"],"memory_limit_mib":0}"#
+        )
+        .is_ok());
     }
 
     #[test]

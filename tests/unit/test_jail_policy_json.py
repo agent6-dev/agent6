@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Contract test for the policy JSON the Python side sends the launcher.
 
-The launcher serde-defaults a missing `memory_limit_mib`, so a Python side that stops sending it
-would not fail there; the field is always present, the 0 opt-out included.
+The launcher refuses a policy without `memory_limit_mib`, so the field is always present, the 0
+opt-out included.
 """
 
 from __future__ import annotations

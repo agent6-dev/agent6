@@ -176,6 +176,7 @@ def test_installed_launcher_refuses_a_substituted_entry(
                     "cwd": str(tmp_path),
                     "isolation": "none",
                     "network": "host",
+                    "memory_limit_mib": 0,
                 }
             )
             + "\n",

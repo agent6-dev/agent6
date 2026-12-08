@@ -788,7 +788,12 @@ def test_serve_launcher_refuses_a_request_with_an_unknown_field(tmp_path: pathli
         policy.jail_policy(tmp_path, config_model.Config(), "full", ("/bin/true",), network="none")
     )
     spec["mode"] = "serve"
-    req = {"kind": "background", "argv": ["/bin/true"], "a_field_from_a_newer_agent6": 1}
+    req = {
+        "kind": "background",
+        "argv": ["/bin/true"],
+        "memory_limit_mib": 0,
+        "a_field_from_a_newer_agent6": 1,
+    }
     proc = subprocess.run(
         [str(jail.require_jail_binary())],
         input=(json.dumps(spec) + "\n" + json.dumps(req) + "\n").encode(),

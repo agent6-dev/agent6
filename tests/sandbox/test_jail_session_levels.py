@@ -441,7 +441,13 @@ def _serve_raw(cwd: pathlib.Path) -> subprocess.Popen[bytes]:
         start_new_session=True,
     )
     assert proc.stdin is not None and proc.stdout is not None
-    spec = {"cwd": str(cwd), "argv": ["true"], "isolation": "none", "mode": "serve"}
+    spec = {
+        "cwd": str(cwd),
+        "argv": ["true"],
+        "isolation": "none",
+        "mode": "serve",
+        "memory_limit_mib": 0,
+    }
     proc.stdin.write((json.dumps(spec) + "\n").encode())
     proc.stdin.flush()
     ready = json.loads(proc.stdout.readline())
@@ -487,6 +493,7 @@ def test_a_command_outliving_the_checkin_is_handed_back_not_killed(tmp_path: pat
                 ],
                 "timeout_s": 0,
                 "checkin_s": 1.0,
+                "memory_limit_mib": 0,
             },
         )
         assert answer["backgrounded"] is True
@@ -512,7 +519,15 @@ def test_a_command_outliving_the_checkin_is_handed_back_not_killed(tmp_path: pat
 
         # The launcher keeps serving, and the handed-back handle is pollable.
         assert (
-            _ask(proc, {"kind": "run", "argv": ["/bin/echo", "next"], "timeout_s": 10})["stdout"]
+            _ask(
+                proc,
+                {
+                    "kind": "run",
+                    "argv": ["/bin/echo", "next"],
+                    "timeout_s": 10,
+                    "memory_limit_mib": 0,
+                },
+            )["stdout"]
             == "next\n"
         )
         assert _ask(proc, {"kind": "status", "handle": handle})["running"] is True
@@ -532,12 +547,23 @@ def test_a_non_positive_timeout_never_kills(tmp_path: pathlib.Path) -> None:
     try:
         unbounded = _ask(
             proc,
-            {"kind": "run", "argv": ["/bin/sh", "-c", "sleep 1; echo survived"], "timeout_s": 0},
+            {
+                "kind": "run",
+                "argv": ["/bin/sh", "-c", "sleep 1; echo survived"],
+                "timeout_s": 0,
+                "memory_limit_mib": 0,
+            },
         )
         assert unbounded["returncode"] == 0
         assert unbounded["stdout"] == "survived\n"
         killed = _ask(
-            proc, {"kind": "run", "argv": ["/bin/sh", "-c", "sleep 10"], "timeout_s": 0.5}
+            proc,
+            {
+                "kind": "run",
+                "argv": ["/bin/sh", "-c", "sleep 10"],
+                "timeout_s": 0.5,
+                "memory_limit_mib": 0,
+            },
         )
         assert killed["returncode"] == 124
     finally:
@@ -577,3 +603,40 @@ def test_the_memory_limit_reads_back_on_every_path(
         assert proc.communicate(timeout=30) == (b"65536\n", b"")
     finally:
         spawner.close()
+
+
+@pytest.mark.parametrize("mode", ["once", "serve"])
+def test_a_policy_without_the_memory_limit_is_refused(tmp_path: pathlib.Path, mode: str) -> None:
+    """A policy that omits `memory_limit_mib` is refused; a default would mean no cap unsaid."""
+    spec = jail.policy_spec(
+        kinds.JailPolicy(cwd=tmp_path, argv=("/bin/touch", "ran"), isolation="none", network="none")
+    )
+    del spec["memory_limit_mib"]
+    result = subprocess.run(
+        [str(jail.require_jail_binary())],
+        input=(json.dumps({**spec, "mode": mode}) + "\n").encode(),
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 2, result
+    assert b"missing field `memory_limit_mib`" in result.stderr
+    assert not result.stdout
+    assert not (tmp_path / "ran").exists()
+
+
+def test_a_run_request_without_the_memory_limit_ends_the_session(tmp_path: pathlib.Path) -> None:
+    """A run request that omits `memory_limit_mib` is refused, and the supervisor exits with it."""
+    proc = _serve_raw(tmp_path)
+    assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+    try:
+        request = {"kind": "run", "id": next(_REQUEST_IDS), "argv": ["/bin/touch", "ran"]}
+        proc.stdin.write((json.dumps(request) + "\n").encode())
+        proc.stdin.flush()
+        assert proc.stdout.readline() == b""
+        assert proc.wait(timeout=10) == 2
+        assert b"serve: missing field `memory_limit_mib`" in proc.stderr.read()
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+    assert not (tmp_path / "ran").exists()

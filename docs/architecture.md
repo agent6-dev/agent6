@@ -408,7 +408,7 @@ The table routes `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_defini
 
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
-- The initial policy selects `mode = "serve"`.
+- The initial policy selects `mode = "serve"` and, like a `run` or `background` request, must carry `memory_limit_mib` (0 is no cap).
 - After confinement setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
 - Python refuses malformed readiness or another protocol version before it sends a command.
 - `spawn` says whether the launcher holds a spawn socket: one end of a datagram socket pair, passed as `--spawn-fd N`.

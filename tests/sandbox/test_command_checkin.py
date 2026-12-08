@@ -436,7 +436,16 @@ def _supervisor(
         start_new_session=True,
     )
     try:
-        _send(proc, {"cwd": str(cwd), "argv": [], "isolation": isolation, "mode": "serve"})
+        _send(
+            proc,
+            {
+                "cwd": str(cwd),
+                "argv": [],
+                "isolation": isolation,
+                "mode": "serve",
+                "memory_limit_mib": 0,
+            },
+        )
         _answer(proc)  # Readiness is pinned separately; cancellation must fail on its own.
         yield proc
     finally:
@@ -504,6 +513,7 @@ def test_command_channel_cancel_precedes_the_checkin(
                 "argv": ["sleep", "30"],
                 "timeout_s": 20,
                 "checkin_s": 900 if handback else 0,
+                "memory_limit_mib": 0,
             },
         )
         started = time.monotonic()
@@ -525,13 +535,29 @@ def test_completion_racing_cancel_cannot_cancel_the_next_request(
 ) -> None:
     """An old ID is harmless whether cancellation or completion wins."""
     with _supervisor(tmp_path) as proc:
-        _send(proc, {"kind": "run", "id": 1, "argv": ["sh", "-c", "sleep 0.08; exit 7"]})
+        _send(
+            proc,
+            {
+                "kind": "run",
+                "id": 1,
+                "argv": ["sh", "-c", "sleep 0.08; exit 7"],
+                "memory_limit_mib": 0,
+            },
+        )
         time.sleep(delay)
         _send(proc, {"kind": "cancel", "id": 1})
         answer = _answer(proc)
         assert answer["id"] == 1 and answer["returncode"] in (7, 137)
         _send(proc, {"kind": "cancel", "id": 1})
-        _send(proc, {"kind": "run", "id": 2, "argv": ["sh", "-c", "sleep 0.3; echo next"]})
+        _send(
+            proc,
+            {
+                "kind": "run",
+                "id": 2,
+                "argv": ["sh", "-c", "sleep 0.3; echo next"],
+                "memory_limit_mib": 0,
+            },
+        )
         _send(proc, {"kind": "cancel", "id": 1})
         after = _answer(proc)
         assert after["id"] == 2 and after["returncode"] == 0
@@ -544,7 +570,13 @@ def test_incomplete_cancellation_does_not_block_command_polling(
 ) -> None:
     """An unfinished frame preserves the command's timeout and the next request's framing."""
     with _supervisor(tmp_path, isolation) as proc:
-        run = {"kind": "run", "id": 1, "argv": ["sleep", "30"], "timeout_s": 1}
+        run = {
+            "kind": "run",
+            "id": 1,
+            "argv": ["sleep", "30"],
+            "timeout_s": 1,
+            "memory_limit_mib": 0,
+        }
         assert proc.stdin is not None
         # The partial frame must already be on the channel when the command times out.
         proc.stdin.write(json.dumps(run).encode() + b'\n{"kind":"cancel","id":')
@@ -552,7 +584,7 @@ def test_incomplete_cancellation_does_not_block_command_polling(
         answer = _answer(proc)
         assert answer["id"] == 1 and answer["timed_out"] and answer["returncode"] == 124
         proc.stdin.write(b"1}\n")
-        _send(proc, {"kind": "run", "id": 2, "argv": ["echo", "next"]})
+        _send(proc, {"kind": "run", "id": 2, "argv": ["echo", "next"], "memory_limit_mib": 0})
         after = _answer(proc)
         assert after["id"] == 2 and after["returncode"] == 0 and after["stdout"] == "next\n"
 
@@ -578,7 +610,12 @@ def test_invalid_input_stops_a_foreground_command_without_waiting_for_its_deadli
     with _supervisor(tmp_path, isolation) as proc:
         _send(
             proc,
-            {"kind": "run", "id": 1, "argv": ["sh", "-c", f"echo $$ > {marker}; exec sleep 30"]},
+            {
+                "kind": "run",
+                "id": 1,
+                "argv": ["sh", "-c", f"echo $$ > {marker}; exec sleep 30"],
+                "memory_limit_mib": 0,
+            },
         )
         deadline = time.monotonic() + 3
         while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
@@ -609,7 +646,10 @@ def test_output_flooding_does_not_block_cancellation(tmp_path: pathlib.Path) -> 
         "    pathlib.Path('streaming').touch()\n"
     )
     with _supervisor(tmp_path) as proc:
-        _send(proc, {"kind": "run", "id": 1, "argv": [sys.executable, "-c", flood]})
+        _send(
+            proc,
+            {"kind": "run", "id": 1, "argv": [sys.executable, "-c", flood], "memory_limit_mib": 0},
+        )
         deadline = time.monotonic() + 5
         while not (tmp_path / "streaming").exists():
             assert proc.poll() is None and time.monotonic() < deadline, "no output on both streams"
@@ -641,7 +681,10 @@ def test_supervisor_bounds_request_frames(tmp_path: pathlib.Path) -> None:
     """The launcher rejects an oversized frame before parsing or executing it."""
     with _supervisor(tmp_path) as proc:
         with contextlib.suppress(BrokenPipeError):
-            _send(proc, {"kind": "run", "id": 1, "argv": ["echo", "x" * 1048576]})
+            _send(
+                proc,
+                {"kind": "run", "id": 1, "argv": ["echo", "x" * 1048576], "memory_limit_mib": 0},
+            )
         proc.wait(timeout=5)
         assert proc.stderr is not None
         assert b"frame exceeds" in proc.stderr.read()

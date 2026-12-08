@@ -274,7 +274,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
     - EOF on the run's command channel stops the foreground job without waiting for its deadline or handing it back.
       The supervisor stops its owned jobs and descendants at every isolation level, without scanning the shared PID namespace
     - a launcher that cannot start refuses execution with its preparation error; it never falls back to another runner
-- The policy arrives as JSON on a pipe from agent6, validated against a strict schema; unknown fields are refused.
+- The policy arrives as JSON on a pipe from agent6, validated against a strict schema; unknown fields are refused, as is a missing `memory_limit_mib`.
 - The [supervisor protocol](architecture.md#jail-supervisor-protocol) uses stdin for requests and request-correlated cancellation, stdout for responses, and stderr for launcher diagnostics.
   One nonblocking reader owns stdin even while a foreground command runs, and only the serve loop writes responses.
     - foreground and background commands receive `/dev/null` on stdin and separate stdout/stderr pipes

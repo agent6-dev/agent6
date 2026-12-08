@@ -33,7 +33,15 @@ class Peer:
             start_new_session=True,
         )
         self.seq = 0
-        self.send({"cwd": str(cwd), "argv": [], "isolation": isolation, "mode": "serve"})
+        self.send(
+            {
+                "cwd": str(cwd),
+                "argv": [],
+                "isolation": isolation,
+                "mode": "serve",
+                "memory_limit_mib": 0,
+            }
+        )
         assert self.read()["ready"]
 
     def send(self, value: dict[str, Any]) -> None:
@@ -121,7 +129,9 @@ def test_foreground_completion_reaps_detached_descendants(
     peer: Peer, tmp_path: pathlib.Path, double_fork: bool
 ) -> None:
     marker = tmp_path / "fg.pid"
-    answer = peer.ask("run", argv=daemon(marker, hold=False, double_fork=double_fork))
+    answer = peer.ask(
+        "run", memory_limit_mib=0, argv=daemon(marker, hold=False, double_fork=double_fork)
+    )
     assert answer["returncode"] == 23
     pid = wait_file(marker)
     assert not pathlib.Path(f"/proc/{pid}").exists(), (
@@ -134,7 +144,9 @@ def test_background_stop_reaps_detached_descendants(
     peer: Peer, tmp_path: pathlib.Path, double_fork: bool
 ) -> None:
     marker = tmp_path / "bg.pid"
-    job = peer.ask("background", argv=daemon(marker, hold=True, double_fork=double_fork))
+    job = peer.ask(
+        "background", memory_limit_mib=0, argv=daemon(marker, hold=True, double_fork=double_fork)
+    )
     pid = wait_file(marker)
     assert alive(pid)
     assert peer.ask("stop", **job_field(job))["stopped"]
@@ -153,9 +165,10 @@ def test_cleanup_does_not_kill_a_sibling_that_joined_the_group(
         "while not group.exists() or not group.read_text().strip(): time.sleep(.01)\n"
         "os.setpgid(0,int(group.read_text())); joined.write_text(str(os.getpid())); time.sleep(60)"
     )
-    sibling = peer.ask("background", argv=["/usr/bin/python3", "-c", joiner])
+    sibling = peer.ask("background", memory_limit_mib=0, argv=["/usr/bin/python3", "-c", joiner])
     leader = peer.ask(
         "run" if foreground else "background",
+        memory_limit_mib=0,
         argv=[
             "/bin/sh",
             "-c",
@@ -170,14 +183,14 @@ def test_cleanup_does_not_kill_a_sibling_that_joined_the_group(
 
 
 def test_repeated_stop_retains_the_stop_outcome(peer: Peer) -> None:
-    job = peer.ask("background", argv=["/bin/sleep", "60"])
+    job = peer.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
     first = peer.ask("stop", **job_field(job))
     assert first["returncode"] == 137
     assert peer.ask("stop", **job_field(job)) == first
 
 
 def test_status_then_repeated_stop_retains_the_observed_outcome(peer: Peer) -> None:
-    job = peer.ask("background", argv=["/bin/sh", "-c", "exit 23"])
+    job = peer.ask("background", memory_limit_mib=0, argv=["/bin/sh", "-c", "exit 23"])
     deadline = time.monotonic() + 5
     status = peer.ask("status", **job_field(job))
     while status["running"] and time.monotonic() < deadline:
@@ -195,8 +208,8 @@ def test_handles_are_instance_scoped_and_reject_foreign_or_stale_values(
 ) -> None:
     other = Peer(tmp_path)
     try:
-        a = peer.ask("background", argv=["/bin/sleep", "60"])
-        b = other.ask("background", argv=["/bin/sleep", "60"])
+        a = peer.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
+        b = other.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
         assert isinstance(a.get("handle"), str), "a public pid is not a job handle"
         assert a["handle"] != b["handle"]
         for handle in (a["handle"], "stale:1", str(os.getpid()), "-1"):
@@ -214,10 +227,14 @@ def test_two_launchers_do_not_reap_each_others_late_orphans(
     other = Peer(tmp_path)
     try:
         first = peer.ask(
-            "background", argv=daemon(tmp_path / "first.pid", hold=True, double_fork=True)
+            "background",
+            memory_limit_mib=0,
+            argv=daemon(tmp_path / "first.pid", hold=True, double_fork=True),
         )
         second = other.ask(
-            "background", argv=daemon(tmp_path / "second.pid", hold=True, double_fork=True)
+            "background",
+            memory_limit_mib=0,
+            argv=daemon(tmp_path / "second.pid", hold=True, double_fork=True),
         )
         a, b = wait_file(tmp_path / "first.pid"), wait_file(tmp_path / "second.pid")
         assert peer.ask("stop", **job_field(first))["stopped"]
@@ -233,8 +250,8 @@ def test_a_late_double_fork_stays_with_its_job(peer: Peer, tmp_path: pathlib.Pat
     marker = tmp_path / "late.pid"
     argv = daemon(marker, hold=True, double_fork=True)
     argv[-1] = f"while [ ! -e '{gate}' ]; do sleep 0.01; done; " + argv[-1]
-    older = peer.ask("background", argv=argv)
-    younger = peer.ask("background", argv=["/bin/sleep", "60"])
+    older = peer.ask("background", memory_limit_mib=0, argv=argv)
+    younger = peer.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
     gate.touch()
     pid = wait_file(marker)
     assert peer.ask("stop", **job_field(younger))["stopped"]
@@ -247,7 +264,7 @@ def test_job_reaper_cleans_up_after_session_supervisor_loss(
     peer: Peer, tmp_path: pathlib.Path
 ) -> None:
     marker = tmp_path / "loss.pid"
-    peer.ask("background", argv=daemon(marker, hold=True, double_fork=True))
+    peer.ask("background", memory_limit_mib=0, argv=daemon(marker, hold=True, double_fork=True))
     pid = wait_file(marker)
     peer.proc.kill()
     peer.proc.wait(timeout=5)
@@ -262,7 +279,9 @@ def test_eof_cleans_owned_descendants_without_being_pid_one(tmp_path: pathlib.Pa
     marker = tmp_path / "eof.pid"
     pid = 0
     try:
-        owner.ask("background", argv=daemon(marker, hold=False, double_fork=True))
+        owner.ask(
+            "background", memory_limit_mib=0, argv=daemon(marker, hold=False, double_fork=True)
+        )
         pid = wait_file(marker)
         assert owner.proc.pid != 1 and alive(pid)
         owner.close()
@@ -285,12 +304,13 @@ def test_full_isolation_uses_the_same_descendant_lifecycle(
     try:
         job = owner.ask(
             "background" if backgrounded else "run",
+            memory_limit_mib=0,
             argv=daemon(marker, hold=backgrounded, double_fork=True),
         )
         pid = wait_file(marker)
         if backgrounded:
             owner.ask("stop", **job_field(job))
-        probe = owner.ask("run", argv=["/bin/test", "!", "-e", f"/proc/{pid}"])
+        probe = owner.ask("run", memory_limit_mib=0, argv=["/bin/test", "!", "-e", f"/proc/{pid}"])
         assert probe["returncode"] == 0, "completion or stop left an unreaped descendant"
     finally:
         owner.close()

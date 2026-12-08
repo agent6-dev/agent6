@@ -115,10 +115,10 @@ struct Policy {
     #[serde(default = "default_timeout")]
     timeout_s: f64,
     /// Per-process memory cap in MiB, applied via RLIMIT_DATA in the child
-    /// before exec and inherited by every descendant. 0 disables, and is the
-    /// default on both sides: the kernel already handles a memory bomb, and a
-    /// cap costs real builds more than it buys.
-    #[serde(default = "default_memory_limit_mib")]
+    /// before exec and inherited by every descendant. 0 disables it, as the
+    /// Python side's default does: the kernel already handles a memory bomb, and
+    /// a cap costs real builds more than it buys. Required, so a writer that
+    /// drops the key is refused rather than run without a cap.
     memory_limit_mib: u64,
     /// "once" (default): run `argv` and exit. "serve": after the same setup,
     /// read newline-delimited JSON requests from stdin and run each in THESE
@@ -146,10 +146,6 @@ fn default_network() -> String {
 
 fn default_timeout() -> f64 {
     600.0
-}
-
-fn default_memory_limit_mib() -> u64 {
-    0
 }
 
 fn die(msg: impl AsRef<str>) -> ! {

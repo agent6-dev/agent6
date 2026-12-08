@@ -338,7 +338,12 @@ def test_a_run_answer_keeps_its_shape(tmp_path: pathlib.Path) -> None:
     spec = jail.policy_spec(
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="partial", network="none")
     )
-    run = {"kind": "run", "id": 1, "argv": ["/bin/sh", "-c", "kill -TERM $$"]}
+    run = {
+        "kind": "run",
+        "id": 1,
+        "argv": ["/bin/sh", "-c", "kill -TERM $$"],
+        "memory_limit_mib": 0,
+    }
     with subprocess.Popen(
         [str(jail.require_jail_binary())],
         stdin=subprocess.PIPE,
