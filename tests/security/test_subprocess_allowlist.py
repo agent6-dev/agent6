@@ -40,7 +40,6 @@ _PATTERN = re.compile(
 # completer, which runs in the operator's shell, not in agent6).
 ALLOWED = {
     "app/notify_hook.py",
-    "installs.py",
     "app/machine/agent.py",
     "providers/claude_code_session.py",
     "providers/claude_code.py",
@@ -52,7 +51,6 @@ ALLOWED = {
     "sandbox/jail_session.py",
     "sessions/process.py",
     "ui/btw.py",
-    "ui/cli/ask.py",
     "ui/cli/live.py",
     "ui/cli/connect_oauth.py",
     "ui/cli/completions_cmd.py",

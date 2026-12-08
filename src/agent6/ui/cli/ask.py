@@ -7,7 +7,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
-import subprocess
 import sys
 from typing import Any
 
@@ -19,7 +18,6 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import media_files, tool_errors
 from agent6.ui.cli import common, steer_tty
-from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import events, listing
 from agent6.viewmodel.session import log as session_log
@@ -78,38 +76,20 @@ def fmt_run_event(e: dict[str, Any]) -> str:
     return t
 
 
-def _git_diff_text(cwd: pathlib.Path, range_spec: str) -> tuple[int, str, str]:
-    """Return the rc, stdout and stderr of a hardened `git diff <range>`.
-
-    Bytes are decoded lossily, since a valid diff can be non-UTF-8. Fixed argv from
-    operator input; the hardening flags keep a poisoned `.git/config` from running
-    `diff.external` or a textconv on the host.
+def _git_diff_text(cwd: pathlib.Path, range_spec: str) -> tuple[bool, str, str]:
+    """Return whether a revision range's diff was read, the diff, and why it was not.
 
     Args:
         cwd: The repo.
         range_spec: The revision range, such as `base..tip`.
 
     Returns:
-        The exit code, stdout and stderr.
+        True with the diff and "", or False with "" and the reason.
     """
-    proc = subprocess.run(
-        [
-            "git",
-            *git_policy.git_hardening_flags(cwd),
-            "diff",
-            *git_policy.DIFF_SAFETY_FLAGS,
-            range_spec,
-        ],
-        cwd=cwd,
-        capture_output=True,
-        check=False,
-        env=git_policy.git_environment(),
-    )
-    return (
-        proc.returncode,
-        proc.stdout.decode(errors="replace"),
-        proc.stderr.decode(errors="replace"),
-    )
+    try:
+        return True, git_read.revision_diff(cwd, range_spec), ""
+    except errors.GitError as exc:
+        return False, "", str(exc)
 
 
 def _diff_via_merge_stamp(
@@ -117,7 +97,7 @@ def _diff_via_merge_stamp(
     manifest: sessions_manifest.SessionManifest,
     base_sha: str,
     run_branch: str | None,
-) -> tuple[str, int, str, str] | None:
+) -> tuple[str, bool, str, str] | None:
     """Return the diff through the manifest's merge stamp when the primary range is unreachable.
 
     Args:
@@ -127,7 +107,7 @@ def _diff_via_merge_stamp(
         run_branch: The run's branch, when it had one.
 
     Returns:
-        `(label, rc, diff, err)`, the label naming the range and why; None without a stamp.
+        `(label, read, diff, err)`, the label naming the range and why; None without a stamp.
     """
     merged = manifest.merged
     if merged is None or not run_branch or not merged.sha:
@@ -145,9 +125,9 @@ def _diff_via_merge_stamp(
     if is_ff:
         # Fast-forwarded: the full run is base..merged, both in the base branch's history.
         label = f"{base_sha[:12]}..{merged_sha[:12]} ({why}; fast-forward merge)"
-        rc, diff, err = _git_diff_text(cwd, f"{base_sha}..{merged_sha}")
-        if rc == 0:
-            return label, rc, diff, err
+        read, diff, err = _git_diff_text(cwd, f"{base_sha}..{merged_sha}")
+        if read:
+            return label, read, diff, err
     partial = "; last run commit only" if is_ff else ""
     label = f"{merged_sha[:12]}^..{merged_sha[:12]} ({why}; merge commit{partial})"
     return label, *_git_diff_text(cwd, f"{merged_sha}^..{merged_sha}")
@@ -207,21 +187,21 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
         diff_label = "(none)"
         diff_body = "(no diff: this session wrote no code)"
     elif base_sha:
-        rc, diff, err = _git_diff_text(cwd, f"{base_sha}..{run_branch}")
-        if rc != 0:
+        read, diff, err = _git_diff_text(cwd, f"{base_sha}..{run_branch}")
+        if not read:
             fallback = _diff_via_merge_stamp(cwd, manifest, base_sha, run_branch)
             if fallback is not None:
-                diff_label, rc, diff, err = fallback
+                diff_label, read, diff, err = fallback
         if (
-            rc != 0
+            not read
             and not git_read.branch_exists(cwd, run_branch)
             and not session_log.scan_session_log(layout.logs_path).finished
         ):
             # The branch is cut by the first commit; before it there is nothing to diff.
             diff_body = "(no diff: the run has made no commit yet)"
-        elif rc != 0:
+        elif not read:
             # Loud: an empty diff block reads as "no changes".
-            diff_body = f"(diff unavailable: git diff exited {rc}: {err.strip()[:300]})"
+            diff_body = f"(diff unavailable: {err.strip()[:300]})"
         else:
             cap = 8000
             tail = "\n... (diff truncated; read more with git)" if len(diff) > cap else ""

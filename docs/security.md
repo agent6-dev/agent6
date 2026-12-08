@@ -1187,13 +1187,11 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `ui/cli/` helpers:
     - `connect_oauth.py`: the platform's URL opener (`xdg-open`, `open`) for a sign-in URL built from the operator's configuration, with the curated environment; never `$BROWSER`'s command template
     - `plan_watch.py`: `$EDITOR` for plan editing
-    - `sessions_cmds.py` and `ask.py`: `git diff` / `log` for the `sessions` / `ask` diff views, with argv from the run manifest the CLI wrote outside the jail
+    - `sessions_cmds.py`: `git diff` for the `sessions diff` view, with argv from the run manifest the CLI wrote outside the jail
     - `history_cmds.py`: `rg` for history search
     - `live.py`: the fixed-argv `python -m agent6.ui.tui` co-process behind `run --tui`
     - `system_cmds.py`: `cp` / `rm` / `apparmor_parser` via sudo with fixed argv for `agent6 system apparmor`
     - `completions_cmd.py`: runs nothing itself; its one `subprocess.run` is text inside the xonsh completer script it emits, which the operator's xonsh runs at tab time to ask `agent6` for candidates
-- `installs.py`: `git clone --depth 1 -- <url>` with fixed argv for `agent6 skills install`, `skills update`, `machine install` and `machine update`.
-  The URL is operator-supplied and nothing fetched is executed.
 - `app/notify_hook.py`: the operator notify hook (`run_notify_hook`): `[notify].on_event` at a session's end and, from `machine run`, on a machine's notify and end (built by `app/machine/host_preflight.build_machine_notify_hook`).
   Argv from config, env from `hook_env` (a minimal base plus `AGENT6_NOTIFY_*` and `AGENT6_SESSION_*` or `AGENT6_MACHINE_*`, never the provider keys in the operator environment).
 - `app/machine/agent.py`: spawns each agent state as a fixed-argv `python -m agent6.ui.cli.machine_agent` subprocess whose request travels in a temp file.

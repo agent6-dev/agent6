@@ -1394,6 +1394,23 @@ def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
 
 
 @backend.routed
+def revision_diff(path: pathlib.Path, revisions: str) -> str:
+    """Return `git diff <revisions>`: a range's changes, or the working tree's against a commit.
+
+    Args:
+        path: The repository.
+        revisions: A range such as `base..tip`, or one revision.
+
+    Returns:
+        The diff, decoded lossily; "" when nothing changed.
+
+    Raises:
+        GitError: git could not read the revisions.
+    """
+    return git_command.run(path, "diff", revisions).stdout
+
+
+@backend.routed
 def commit_diff(path: pathlib.Path, sha: str, *, max_chars: int = 16384) -> str:
     """Return the patch one commit introduced, without its message.
 

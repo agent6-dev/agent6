@@ -93,7 +93,7 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
     if paths:
         probe_args.extend(["--", *paths])
     probe = subprocess.run(
-        ["git", *git_policy.git_hardening_flags(cwd), *probe_args],
+        [git_policy.git(), *git_policy.git_hardening_flags(cwd), *probe_args],
         env=git_policy.git_environment(),
         cwd=cwd,
         check=False,
@@ -106,7 +106,7 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
         return 0
     pager = () if paginate else ("--no-pager",)
     proc = subprocess.run(
-        ["git", *pager, *git_policy.git_hardening_flags(cwd), *args],
+        [git_policy.git(), *pager, *git_policy.git_hardening_flags(cwd), *args],
         cwd=cwd,
         check=False,
         env=git_policy.git_environment(),

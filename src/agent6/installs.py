@@ -16,11 +16,10 @@ import datetime
 import pathlib
 import re
 import shutil
-import subprocess
 import tomllib
 
 from agent6 import errors, paths, portable
-from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import fetch as git_fetch
 
 ORIGIN_DIR = ".origin"
 
@@ -187,28 +186,10 @@ def git_clone(url: str, dest: pathlib.Path) -> str:
         The clone's HEAD sha.
 
     Raises:
-        OperatorError: git is missing or the clone failed.
+        OperatorError: The clone failed.
     """
     try:
-        subprocess.run(
-            ["git", "clone", "--depth", "1", "--quiet", "--", url, str(dest)],
-            env=git_policy.git_environment(),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        head = subprocess.run(
-            ["git", "-C", str(dest), "rev-parse", "HEAD"],
-            env=git_policy.git_environment(),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError as exc:
-        raise errors.OperatorError("git not found on PATH") from exc
-    except subprocess.CalledProcessError as exc:
-        note = git_policy.unsupported_note()
-        lead = f"{note}\n" if note else ""
-        message = f"{lead}git clone of {without_credential(url)} failed: {exc.stderr.strip()}"
-        raise errors.OperatorError(message) from exc
-    return head.stdout.strip()
+        return git_fetch.clone_shallow(url, dest)
+    except errors.GitError as exc:
+        error = errors.OperatorError(f"git clone of {without_credential(url)} failed: {exc}")
+        raise error from exc

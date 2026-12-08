@@ -25,6 +25,7 @@ import tempfile
 from agent6 import errors, kinds, paths, terminal
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import upload_pack
 
 # The transports a fetch may use; `ext::`, `fd::`, `git://`, plain http and every remote
@@ -364,6 +365,34 @@ def scratch_fetch(
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return written
+
+
+@backend.routed
+def clone_shallow(url: str, dest: pathlib.Path) -> str:
+    """Clone a URL's default branch at depth one into a new directory; nothing in it runs.
+
+    git runs in the directory's parent, which the caller made, so no checkout's config applies.
+
+    Args:
+        url: The repository URL as the operator gave it.
+        dest: The clone's directory; it must not exist.
+
+    Returns:
+        The clone's HEAD sha.
+
+    Raises:
+        GitError: The clone failed, with git's own message, or got no answer.
+    """
+    args = ("clone", "--depth", "1", "--quiet", "--", url, str(dest))
+    try:
+        cloned = git_command.run(dest.parent, *args, check=False)
+    except errors.GitError as exc:  # the runner's reason quotes the URL, credential and all
+        raise errors.GitError(str(exc).replace(url, "<url>")) from None
+    if not cloned.ok:
+        note = git_policy.unsupported_note()
+        said = cloned.stderr.strip() or f"git clone exited {cloned.returncode}"
+        raise errors.GitError(f"{note}\n{said}" if note else said)
+    return git_command.run(dest, "rev-parse", "HEAD").stdout.strip()
 
 
 def _copy_shallow(source: pathlib.Path, target: pathlib.Path, hashes: str) -> None:
