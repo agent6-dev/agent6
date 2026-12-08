@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 import re
 import string
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Literal
 
 import pydantic
@@ -204,32 +204,35 @@ class HeaderTemplate(pydantic.BaseModel):
         return frozenset(seg.value for seg in parse_template(self.template) if seg.kind == "fact")
 
 
-def extra_headers_refusal(
+def extra_headers_refusals(
     headers: Mapping[str, str | HeaderTemplate], *, reserved: frozenset[str] = frozenset()
-) -> str:
-    """Return why a header map cannot be sent, or "".
+) -> Iterator[validation.Refusal]:
+    """Yield each header the map cannot send, at its own key.
 
     Args:
         headers: The configured map.
         reserved: Headers the entry's profile owns beyond `PROTECTED_HEADERS`.
 
-    Returns:
-        The refusal: an invalid name, a protected or reserved header, two spellings of one
-        header, or a literal value that cannot ride a header; "" when the map is acceptable.
+    Yields:
+        The refusal: an invalid name, a protected or reserved header, the later spelling of
+        a header named twice, or a literal value that cannot ride a header.
     """
     seen: dict[str, str] = {}
     for name, value in headers.items():
         low = name.lower()
         if not _TOKEN.fullmatch(name):
-            return f"extra_headers: {name!r} is not a valid header name"
-        if low in PROTECTED_HEADERS or low in reserved:
-            return f"extra_headers may not set {name}: the transport owns that header"
-        if low in seen:
-            return f"extra_headers names {seen[low]!r} and {name!r}, the same header twice"
-        seen[low] = name
-        if isinstance(value, str) and not VALUE_OK.fullmatch(value):
-            return (
-                f"extra_headers.{name}: the value holds a control character, newline or"
-                " non-ASCII byte"
-            )
-    return ""
+            yield (name,), value, f"extra_headers: {name!r} is not a valid header name"
+        elif low in PROTECTED_HEADERS or low in reserved:
+            why = f"extra_headers may not set {name}: the transport owns that header"
+            yield (name,), value, why
+        elif low in seen:
+            why = f"extra_headers names {seen[low]!r} and {name!r}, the same header twice"
+            yield (name,), value, why
+        else:
+            seen[low] = name
+            if isinstance(value, str) and not VALUE_OK.fullmatch(value):
+                why = (
+                    f"extra_headers.{name}: the value holds a control character, newline or"
+                    " non-ASCII byte"
+                )
+                yield (name,), value, why

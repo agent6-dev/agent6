@@ -1133,6 +1133,52 @@ def test_fix_drops_the_refused_extra_body_key_and_keeps_its_siblings(
     }
 
 
+_HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Good = "y"\n'
+
+
+@pytest.mark.parametrize(
+    ("before", "removed", "kept"),
+    [
+        (
+            _HEADERS.format("openai", 'Authorization = "Bearer s3cret"\n'),
+            "providers.p.extra_headers.Authorization",
+            {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}},
+        ),
+        (
+            _HEADERS.format("openai", '"bad name" = "x"\n'),
+            'providers.p.extra_headers."bad name"',
+            {"p": {"backend": "openai", "extra_headers": {"X-Good": "y"}}},
+        ),
+        (
+            _HEADERS.format("openai", 'x-good = "z"\n'),
+            "providers.p.extra_headers.X-Good",
+            {"p": {"backend": "openai", "extra_headers": {"x-good": "z"}}},
+        ),
+        (
+            _HEADERS.format("chatgpt", 'originator = "x"\n'),
+            "providers.p.extra_headers.originator",
+            {"p": {"backend": "chatgpt", "extra_headers": {"X-Good": "y"}}},
+        ),
+    ],
+)
+def test_fix_drops_the_refused_key_of_a_table_and_keeps_its_siblings(
+    iso: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    before: str,
+    removed: str,
+    kept: dict[str, object],
+) -> None:
+    """One refused key of a table-valued setting dropped the whole table, valid keys with it."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "fix"]) == 0
+    out = capsys.readouterr().out
+    assert f"Removed {removed} = " in out
+    assert "s3cret" not in out
+    assert _global_toml(iso)["providers"] == kept
+
+
 def test_fix_masks_a_removed_value_config_show_masks(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

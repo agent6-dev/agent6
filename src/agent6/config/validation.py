@@ -6,16 +6,43 @@ from __future__ import annotations
 
 import json
 import pathlib
+from collections.abc import Iterable
 from typing import Annotated, Any
 
 import pydantic
 import pydantic.fields
+import pydantic_core
 
 from agent6 import child_env, errors, kinds
 
 
 class ConfigError(errors.OperatorError):
     """The config file is missing, malformed or invalid: the operator's file, so a refusal."""
+
+
+# A refused value: its key path inside the validated field, the value and why.
+Refusal = tuple[tuple[str | int, ...], Any, str]
+
+
+def refuse_at_keys(title: str, refusals: Iterable[Refusal]) -> None:
+    """Raise each refusal at its own path, so `config fix` drops that key and keeps its siblings.
+
+    Args:
+        title: The model's name.
+        refusals: The refused values.
+
+    Raises:
+        pydantic.ValidationError: One error per refusal, when there is one.
+    """
+    errors = [
+        pydantic_core.InitErrorDetails(
+            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
+        )
+        for path, value, why in refusals
+    ]
+    if errors:
+        error = pydantic.ValidationError.from_exception_data(title, errors)
+        raise error
 
 
 def model_route(spec: str) -> kinds.ModelRoute:

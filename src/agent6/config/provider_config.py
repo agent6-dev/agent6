@@ -11,7 +11,6 @@ from typing import Annotated, Any, Literal, get_args
 from urllib import parse
 
 import pydantic
-import pydantic_core
 
 from agent6 import kinds
 from agent6.config import header_config, oauth_config, sandbox_config, validation
@@ -129,31 +128,7 @@ _BACKEND_DESCRIPTION = (
 
 
 # A refused value under `extra_body`: its path in the table, the value, and why.
-_Refusal = tuple[tuple[str | int, ...], Any, str]
-
-
-def _refuse_at_keys(title: str, refusals: Iterable[_Refusal]) -> None:
-    """Raise each refusal at its own path, so `config fix` drops that key and keeps its siblings.
-
-    Args:
-        title: The model's name.
-        refusals: The refused values.
-
-    Raises:
-        pydantic.ValidationError: One error per refusal, when there is one.
-    """
-    errors = [
-        pydantic_core.InitErrorDetails(
-            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
-        )
-        for path, value, why in refusals
-    ]
-    if errors:
-        error = pydantic.ValidationError.from_exception_data(title, errors)
-        raise error
-
-
-def _unjsonable(value: Any, path: tuple[str | int, ...]) -> Iterator[_Refusal]:
+def _unjsonable(value: Any, path: tuple[str | int, ...]) -> Iterator[validation.Refusal]:
     """Yield each value JSON cannot carry, recursively.
 
     Args:
@@ -408,7 +383,7 @@ class _ProviderBase(pydantic.BaseModel):
             pydantic.ValidationError: A value is non-finite or has a non-JSON type, such as a
                 TOML date or time.
         """
-        _refuse_at_keys(cls.__name__, _unjsonable(v, ()))
+        validation.refuse_at_keys(cls.__name__, _unjsonable(v, ()))
         return v
 
     @pydantic.field_validator("extra_body")
@@ -428,7 +403,7 @@ class _ProviderBase(pydantic.BaseModel):
         """
         owned = kinds.EXTRA_BODY_OWNED.get(str(info.data.get("backend", "")), frozenset())
         why = "agent6 controls {} on this backend; remove it from extra_body"
-        _refuse_at_keys(
+        validation.refuse_at_keys(
             cls.__name__, (((key,), v[key], why.format(key)) for key in sorted(owned & v.keys()))
         )
         return v
@@ -465,10 +440,9 @@ class _ProviderBase(pydantic.BaseModel):
             The headers unchanged.
 
         Raises:
-            ValueError: The refusal `extra_headers_refusal` names.
+            pydantic.ValidationError: Each header `extra_headers_refusals` names, at its key.
         """
-        if refusal := header_config.extra_headers_refusal(v):
-            raise ValueError(refusal)
+        validation.refuse_at_keys(cls.__name__, header_config.extra_headers_refusals(v))
         return v
 
     @pydantic.model_validator(mode="after")
@@ -641,7 +615,7 @@ class _TieredProviderEntry(PricedProviderEntry):
         """
         if "service_tier" in v:
             why = "set this entry's service_tier, not extra_body.service_tier"
-            _refuse_at_keys(cls.__name__, [(("service_tier",), v["service_tier"], why)])
+            validation.refuse_at_keys(cls.__name__, [(("service_tier",), v["service_tier"], why)])
         return v
 
     @pydantic.model_validator(mode="after")
@@ -722,12 +696,12 @@ class ChatGPTProviderEntry(_ProviderBase):
             The headers unchanged.
 
         Raises:
-            ValueError: A header names chatgpt-account-id, originator or session-id in any
-                case, or fails the shared `extra_headers_refusal`.
+            pydantic.ValidationError: Each header naming chatgpt-account-id, originator or
+                session-id in any case, or failing the shared `extra_headers_refusals`, at its key.
         """
         reserved = frozenset({"chatgpt-account-id", "originator", "session-id"})
-        if refusal := header_config.extra_headers_refusal(v, reserved=reserved):
-            raise ValueError(refusal)
+        refusals = header_config.extra_headers_refusals(v, reserved=reserved)
+        validation.refuse_at_keys(cls.__name__, refusals)
         return v
 
     @pydantic.model_validator(mode="after")
