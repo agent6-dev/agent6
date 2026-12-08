@@ -19,6 +19,7 @@ from urllib import parse
 
 import httpx2
 
+from agent6 import json_input
 from agent6.providers import oauth_guard, oauth_protocol, provider_types, transport
 
 # Where the browser returns the code: a fixed port, so a hand registration can name it.
@@ -152,7 +153,7 @@ def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, 
     if status >= 500:
         raise provider_types.ProviderError(f"{url} answered HTTP {status}")
     try:
-        data: Any = json.loads(resp.content)
+        data: Any = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(f"{url} did not answer JSON") from exc
     if not isinstance(data, dict):
@@ -456,7 +457,7 @@ def _register_dynamically(server: AuthServer, guard: oauth_guard.Guard) -> Regis
             f" {oauth_protocol.printable(excerpt)}"
         )
     try:
-        data: Any = json.loads(resp.content)
+        data: Any = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(
             f"{where} answered the registration with no JSON"

@@ -784,6 +784,37 @@ def test_a_bad_port_in_a_remote_named_address_is_a_refusal_naming_its_field(
         oauth_discovery.find_auth_server(resource.issuer, guard)
 
 
+_DEEP = b"[" * 100_000 + b"]" * 100_000
+
+
+def test_metadata_nested_past_the_json_limit_is_not_json() -> None:
+    """A remote's answer is read through `json_input`, so deep nesting is bad JSON, not a crash."""
+    guard = oauth_guard.Guard(
+        resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(200, content=_DEEP))
+    )
+    with pytest.raises(provider_types.ProviderError, match="did not answer JSON"):
+        oauth_discovery.find_auth_server("https://auth.example.com", guard)
+
+
+def test_a_registration_nested_past_the_json_limit_is_not_json() -> None:
+    found = oauth_discovery.AuthServer(
+        issuer="https://auth.example.com",
+        authorization_endpoint="https://auth.example.com/authorize",
+        token_endpoint="https://auth.example.com/token",
+        registration_endpoint="https://auth.example.com/register",
+        revocation_endpoint="",
+        iss_supported=True,
+        cimd_supported=False,
+        auth_methods=(),
+        scopes_supported=None,
+    )
+    guard = oauth_guard.Guard(
+        resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(201, content=_DEEP))
+    )
+    with pytest.raises(provider_types.ProviderError, match="registration with no JSON"):
+        oauth_discovery.register(found, guard)
+
+
 # `send` against a loopback server: the transport's own rules.
 
 
