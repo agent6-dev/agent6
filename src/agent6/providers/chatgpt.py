@@ -184,7 +184,7 @@ class ChatGPTProvider:
         account_id: The `chatgpt-account-id` header.
         base_url: The backend's base URL.
         extra_headers: The entry's extra headers, rendered per request.
-        extra_body: Operator body keys merged last; the structural keys are reserved.
+        extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
         timeout_s: The read budget in seconds.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
@@ -330,14 +330,11 @@ class ChatGPTProvider:
         if entries := responses_codec.tools_to_responses(tools or [], web_search=web_search):
             body["tools"] = entries
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
-        providers_wire.check_effort_source(effort, self.extra_body)
-        if effort:
+        if effort and "effort" not in providers_wire.taken_settings("chatgpt", self.extra_body):
             # Omitting the field leaves the model's default on; "off" needs the explicit "none".
             wire = "none" if effort == "off" else effort
             body["reasoning"] = {"effort": wire, "summary": "auto"}
-        if self.extra_body:
-            reserved = responses_codec.RESERVED_BODY | {"prompt_cache_key"}
-            body.update({k: v for k, v in self.extra_body.items() if k not in reserved})
+        providers_wire.merge_extra_body(body, self.extra_body)
 
         return transport.ProviderCall(
             api_label="ChatGPT",

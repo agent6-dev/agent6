@@ -280,11 +280,12 @@ class _ProviderBase(pydantic.BaseModel):
     extra_body: dict[str, Any] = pydantic.Field(
         default_factory=dict,
         description=(
-            "provider-specific JSON merged last into every request body; precedence for tuning "
-            "keys (`max_tokens`, `temperature`); agent6-owned structural keys "
-            "filtered out (messages, model, stream, tools, tool choice, response shape); "
-            "JSON-shaped values only, non-finite floats and TOML dates and times refused; "
-            "OpenRouter routing options here"
+            "provider-specific JSON merged last into every request body: a table key by key, "
+            "any other value in place of agent6's; a key on a request path a role setting "
+            "writes (`temperature`, `reasoning.effort`) replaces that setting for this "
+            "provider; a key agent6 controls (messages, model, stream, tools, tool choice, "
+            "response shape) refused at load; JSON-shaped values only, non-finite floats and "
+            "TOML dates and times refused; OpenRouter routing options here"
         ),
     )
     extra_query: dict[str, str] = pydantic.Field(
@@ -382,6 +383,29 @@ class _ProviderBase(pydantic.BaseModel):
         """
         for key, value in v.items():
             _require_json_shaped(value, f".{key}")
+        return v
+
+    @pydantic.field_validator("extra_body")
+    @classmethod
+    def _refuse_owned_keys(cls, v: dict[str, Any], info: pydantic.ValidationInfo) -> dict[str, Any]:
+        """Refuse a request key agent6 writes for the call to work, which `extra_body` cannot set.
+
+        Args:
+            v: The table.
+            info: The entry's fields validated so far, `backend` first.
+
+        Returns:
+            The table unchanged.
+
+        Raises:
+            ValueError: The table names a key agent6 owns on this backend.
+        """
+        owned = kinds.EXTRA_BODY_OWNED.get(str(info.data.get("backend", "")), frozenset())
+        if named := sorted(owned & v.keys()):
+            it = "it" if len(named) == 1 else "them"
+            raise ValueError(
+                f"agent6 controls {', '.join(named)} on this backend; remove {it} from extra_body"
+            )
         return v
 
     @pydantic.model_validator(mode="after")

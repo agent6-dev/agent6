@@ -158,7 +158,7 @@ class OpenAIProvider:
         deployment: The URL profile.
         auth_style: The auth header style: `bearer`, `api_key_header` (Azure) or `none`.
         extra_headers: The entry's extra headers, rendered per request.
-        extra_body: Operator body keys merged last; the structural keys are reserved.
+        extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters (Azure's `api-version`).
         timeout_s: The read budget in seconds.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
@@ -231,7 +231,7 @@ class OpenAIProvider:
         headers.update(self.extra_headers.render(facts))
         return headers
 
-    def call(  # noqa: PLR0912
+    def call(
         self,
         *,
         system: str,
@@ -300,17 +300,16 @@ class OpenAIProvider:
         is_openai_direct_reasoning = is_openai_direct and _is_openai_direct_reasoning_model(
             self.model
         )
+        taken = wire.taken_settings("openai", self.extra_body)
         body: dict[str, Any] = {"messages": oai_messages}
-        if is_openai_direct_reasoning or self._use_max_completion_tokens[0]:
-            body["max_completion_tokens"] = effective_max_tokens
-        else:
-            body["max_tokens"] = effective_max_tokens
+        if "output_cap" not in taken:
+            completion = is_openai_direct_reasoning or self._use_max_completion_tokens[0]
+            body["max_completion_tokens" if completion else "max_tokens"] = effective_max_tokens
         if model_in_body:
             body["model"] = self.model
         configured = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
-        wire.check_effort_source(configured, self.extra_body)
         effort = sent_reasoning_effort(self.model, configured, direct_openai=is_openai_direct)
-        if effort is not None:
+        if effort is not None and "effort" not in taken:
             if is_openai_direct_reasoning or (
                 configured is not None and (is_openai_direct or self.deployment == "azure")
             ):
@@ -321,6 +320,7 @@ class OpenAIProvider:
                 body["reasoning"] = {"effort": effort}
         if (
             temperature is not None
+            and "temperature" not in taken
             and not is_openai_direct_reasoning
             and not self._omit_temperature[0]
         ):
@@ -331,19 +331,7 @@ class OpenAIProvider:
             body["tool_choice"] = tool_choice
         if self.service_tier is not None:
             body["service_tier"] = self.service_tier
-        if self.extra_body:
-            # The structural keys stay agent6's; tuning keys merge last and win.
-            reserved = {
-                "messages",
-                "model",
-                "stream",
-                "stream_options",
-                "tools",
-                "tool_choice",
-                "response_format",
-                "n",
-            }
-            body.update({k: v for k, v in self.extra_body.items() if k not in reserved})
+        wire.merge_extra_body(body, self.extra_body)
         # When calls are forbidden, a reply can quote visible tools without calling them.
         tool_schemas = (
             {t.name: t.input_schema for t in tools} if tools and tool_choice == "auto" else {}

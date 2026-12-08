@@ -268,45 +268,6 @@ def shape_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, A
     return shaped
 
 
-def _merge_tuning(body: dict[str, Any], tuning: dict[str, Any], level: str | None) -> None:
-    """Merge the provider's tuning fields.
-
-    Args:
-        body: The request, updated in place.
-        tuning: The extra body from config.
-        level: The explicit effort, or None for the default.
-
-    Raises:
-        ProviderError: A tuning field would replace the requested effort.
-    """
-    reserved = {
-        "system",
-        "messages",
-        "model",
-        "stream",
-        "anthropic_version",
-        "tools",
-        "tool_choice",
-    }
-    if level is not None:
-        for key in ("thinking", "output_config"):
-            if key not in tuning:
-                continue
-            required = body.get(key, {})
-            extra = tuning[key]
-            if (
-                not isinstance(extra, dict)
-                or any(extra.get(k, v) != v for k, v in required.items() if k != "display")
-                or (key == "output_config" and "effort" in extra and "effort" not in required)
-            ):
-                raise provider_types.ProviderError(
-                    f"effort = {level!r} conflicts with extra_body.{key}; set only one", fatal=True
-                )
-            body[key] = {**required, **extra}
-            reserved.add(key)
-    body.update({k: v for k, v in tuning.items() if k not in reserved})
-
-
 def _check_budget(body: dict[str, Any], thinking_budget: int | None, level: str | None) -> None:
     """Refuse a configured output cap that leaves no room after thinking.
 
@@ -382,7 +343,7 @@ class AnthropicProvider:
         effort: The reasoning level; anything but "off" enables extended thinking
             and drops `temperature`, which the wire rejects while thinking.
         extra_headers: The entry's extra headers, rendered per request.
-        extra_body: Operator body keys merged last; the structural keys are reserved.
+        extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
         credential: A short-lived bearer source; a 401 or 403 re-mints it once.
     """
@@ -524,7 +485,10 @@ class AnthropicProvider:
 
         tool_payload = _tool_payload(tools or [], self.prompt_caching, web_search)
 
+        taken = wire.taken_settings("anthropic", self.extra_body)
         level = self.effort if reasoning_effort is None else reasoning_effort
+        if "effort" in taken:
+            level = None
         adaptive_thinking = level not in (None, "off") and _is_adaptive_thinking(self.model)
         thinking_budget = None if adaptive_thinking else _THINKING_BUDGET_TOKENS.get(level or "")
         if level not in (None, "off") and not adaptive_thinking and thinking_budget is None:
@@ -539,10 +503,11 @@ class AnthropicProvider:
             max_tokens = max(max_tokens, reserve + DEFAULT_MAX_TOKENS)
 
         body: dict[str, Any] = {
-            "max_tokens": max_tokens,
             "system": system_blocks,
             "messages": shape_anthropic_messages(messages),
         }
+        if "output_cap" not in taken:
+            body["max_tokens"] = max_tokens
         if model_in_body:
             body["model"] = self.model
         if version_placement == "body":
@@ -558,13 +523,17 @@ class AnthropicProvider:
         else:
             if level == "off":
                 body["thinking"] = {"type": "disabled"}
-            if temperature is not None and not self._omit_temperature[0]:
+            if (
+                temperature is not None
+                and "temperature" not in taken
+                and not self._omit_temperature[0]
+            ):
                 body["temperature"] = temperature
         if tool_payload:
             body["tools"] = tool_payload
         if tool_choice == "none":
             body["tool_choice"] = {"type": tool_choice}
-        _merge_tuning(body, self.extra_body, level)
+        wire.merge_extra_body(body, self.extra_body)
         _check_budget(body, thinking_budget, level)
         betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
         return transport.ProviderCall(

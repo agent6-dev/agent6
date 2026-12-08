@@ -181,41 +181,6 @@ def test_call_merges_extra_body() -> None:
     assert captured["body"]["provider"] == {"sort": "throughput"}
 
 
-def test_extra_body_cannot_replace_the_structural_request_shape() -> None:
-    """`extra_body` cannot replace the structural request shape.
-
-    Tuning keys merge last and win (max_tokens); the structural set the loop depends on (tools,
-    tool_choice, response_format, n) never does, since replacing the tool schema silently changes
-    the model's surface and a response the parser cannot read as choices[0] breaks every call.
-    """
-    provider = openai.OpenAIProvider(
-        api_key="sk-test",
-        model="kimi",
-        extra_body={
-            "max_tokens": 5,
-            "tools": [{"type": "function", "function": {"name": "evil"}}],
-            "tool_choice": "none",
-            "response_format": {"type": "json_object"},
-            "n": 3,
-        },
-    )
-    captured: dict[str, Any] = {}
-
-    def fake_post(*_a: Any, **kw: Any) -> httpx2.Response:
-        captured["body"] = json.loads(kw["content"])
-        return _fake_response(
-            {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {}}
-        )
-
-    with mock.patch("agent6.providers.transport.http_post", side_effect=fake_post):
-        provider.call(system="s", messages=[{"role": "user", "content": "x"}])
-
-    body = captured["body"]
-    assert body["max_tokens"] == 5
-    for key in ("tools", "tool_choice", "response_format", "n"):
-        assert key not in body, f"extra_body must not inject {key}"
-
-
 def test_call_clamps_negative_fresh_input_to_zero() -> None:
     """Negative fresh input is clamped to zero.
 
@@ -825,18 +790,3 @@ def test_openai_tool_call_ids_are_unique() -> None:
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1},
             }
         )
-
-
-def test_extra_body_cannot_replace_an_explicit_effort() -> None:
-    """Two sources of effort refuse before the POST."""
-    client = openai.OpenAIProvider(
-        api_key="", model="m", reasoning_effort="high", extra_body={"reasoning": {"effort": "low"}}
-    )
-    with (
-        mock.patch(
-            "agent6.providers.transport.http_post", return_value=_fake_response({"choices": []})
-        ) as post,
-        pytest.raises(provider_types.ProviderError, match=r"extra_body\.reasoning"),
-    ):
-        client.call(system="s", messages=[{"role": "user", "content": "x"}])
-    post.assert_not_called()

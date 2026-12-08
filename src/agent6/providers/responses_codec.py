@@ -43,27 +43,6 @@ _REASONING_DELTAS = frozenset(
     }
 )
 MAX_OUTPUT_TOKENS_FIELD = "max_output_tokens"
-# Body keys the adapter or the harness owns; `extra_body` never reaches them: retention,
-# remote continuation, the output cap and the output format stay agent6's.
-RESERVED_BODY = frozenset(
-    {
-        "background",
-        "conversation",
-        "include",
-        "input",
-        "instructions",
-        MAX_OUTPUT_TOKENS_FIELD,
-        "model",
-        "parallel_tool_calls",
-        "previous_response_id",
-        "response_format",
-        "store",
-        "stream",
-        "text",
-        "tool_choice",
-        "tools",
-    }
-)
 
 
 def replay_route(backend: str, base_url: str, model: str) -> str:

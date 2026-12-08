@@ -69,7 +69,7 @@ class ResponsesProvider:
         base_url: The endpoint's base URL; `/responses` is appended.
         auth_style: The auth header style: `bearer`, `api_key_header` or `none`.
         extra_headers: The entry's extra headers, rendered per request.
-        extra_body: Operator body keys merged last; `RESERVED_BODY` is filtered out.
+        extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
         timeout_s: The read budget in seconds.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
@@ -228,19 +228,16 @@ class ResponsesProvider:
         }
         if entries := responses_codec.tools_to_responses(tools or [], web_search=web_search):
             body["tools"] = entries
+        taken = wire.taken_settings("responses", self.extra_body)
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
-        wire.check_effort_source(effort, self.extra_body)
-        if effort:
+        if effort and "effort" not in taken:
             # Omitting the field leaves the model's default on; "off" needs the explicit "none".
             body["reasoning"] = {"effort": "none" if effort == "off" else effort, "summary": "auto"}
-        if temperature is not None and not self._omit_temperature[0]:
+        if temperature is not None and "temperature" not in taken and not self._omit_temperature[0]:
             body["temperature"] = temperature
         if self.service_tier is not None:
             body["service_tier"] = self.service_tier
-        if self.extra_body:
-            body.update(
-                {k: v for k, v in self.extra_body.items() if k not in responses_codec.RESERVED_BODY}
-            )
+        wire.merge_extra_body(body, self.extra_body)
         streaming = text_delta_callback is not None or thinking_delta_callback is not None
         return transport.ProviderCall(
             api_label=_LABEL,

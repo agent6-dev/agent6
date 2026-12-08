@@ -132,7 +132,7 @@ def test_a_json_call_sends_the_contract_and_parses_the_response_object() -> None
 
     provider = _provider(
         reasoning_effort="off",
-        extra_body={"store": True, "previous_response_id": "resp_0", "metadata": {"k": "v"}},
+        extra_body={"metadata": {"k": "v"}},
     )
     tools = [
         provider_types.ToolDefinition(
@@ -150,7 +150,7 @@ def test_a_json_call_sends_the_contract_and_parses_the_response_object() -> None
     body = captured["body"]
     assert captured["headers"]["authorization"] == "Bearer sk-test"
     assert body["instructions"] == "be brief" and body["max_output_tokens"] == 777
-    assert body["store"] is False and "previous_response_id" not in body
+    assert body["store"] is False
     assert body["metadata"] == {"k": "v"} and body["temperature"] == 0.2
     assert body["reasoning"] == {"effort": "none", "summary": "auto"}
     assert body["include"] == ["reasoning.encrypted_content"] and "stream" not in body

@@ -122,7 +122,7 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
 | `<name>.token_command_ttl_s` | `300.0` | Seconds a `token_command` token is reused before the command runs again. |
 | `<name>.extra_headers` | `{}` | extra HTTP headers: a literal string rides every API request; a template table (`template`, `targets`, `when`) renders from request facts for the request classes it names; no secrets, config file not `0600` |
-| `<name>.extra_body` | `{}` | provider-specific JSON merged last into every request body; precedence for tuning keys (`max_tokens`, `temperature`); agent6-owned structural keys filtered out (messages, model, stream, tools, tool choice, response shape); JSON-shaped values only, non-finite floats and TOML dates and times refused; OpenRouter routing options here |
+| `<name>.extra_body` | `{}` | provider-specific JSON merged last into every request body: a table key by key, any other value in place of agent6's; a key on a request path a role setting writes (`temperature`, `reasoning.effort`) replaces that setting for this provider; a key agent6 controls (messages, model, stream, tools, tool choice, response shape) refused at load; JSON-shaped values only, non-finite floats and TOML dates and times refused; OpenRouter routing options here |
 | `<name>.extra_query` | `{}` | Extra URL query parameters on every request (Azure's `api-version`). |
 | `<name>.oauth` | none | a configured OAuth issuer and public-client registration: `agent6 connect <name>` signs in there and stores the grant in `secrets.toml`; requires `auth_style = "bearer"`, replaces `api_key_env` and `token_command`; a stored grant is bound to these settings and the entry's transport settings |
 | `<name>.http_timeout_s` | `600.0` | Seconds one HTTP call may take to read or write; the connect phase is capped at 20 s. |
@@ -265,7 +265,7 @@ model = "work/reasoning-model"
 - The system prompt goes as `instructions`, tools as flat function tools, tool results as `function_call_output`, the output cap as `max_output_tokens`; `store = false` always, and reasoning items are replayed to this endpoint and model only, without their raw reasoning text.
 - Reasoning shows its summary, else its raw text; a server that streams both shows both live, and the saved reply keeps the summary.
 - The role's `effort` goes as `reasoning.effort` (`off` sends `none`; unset sends nothing); a `temperature` the endpoint refuses is dropped for the rest of the run.
-- `extra_body` never sets `store`, `previous_response_id`, `conversation`, `background`, `max_output_tokens`, `parallel_tool_calls`, `text`, `response_format` or the structural fields.
+- An `extra_body` that sets `store`, `previous_response_id`, `conversation`, `background`, `max_output_tokens`, `parallel_tool_calls`, `text`, `response_format` or a structural field stops the config from loading.
 - Streaming runs when a surface watches the call; a JSON response serves the rest.
 
 ### ChatGPT subscription (`backend = "chatgpt"`)

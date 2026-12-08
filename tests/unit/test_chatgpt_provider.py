@@ -225,7 +225,7 @@ def test_calls_use_the_context_conversation_id(
     signed_in: oauth.OAuthCredential,
 ) -> None:
     """Both wire fields follow the call's context, not the adapter instance."""
-    provider = _provider(signed_in, extra_body={"prompt_cache_key": "operator-key"})
+    provider = _provider(signed_in)
     context = request_headers.RequestContext(
         conversation_id="conversation-1", is_first_turn=True, is_subagent=False, initiator="user"
     )
@@ -282,7 +282,7 @@ def test_a_call_without_a_conversation_sends_neither_wire_id(
     signed_in: oauth.OAuthCredential, context: request_headers.RequestContext | None
 ) -> None:
     """Missing and initiator-only contexts send no session header or cache key."""
-    provider = _provider(signed_in, extra_body={"prompt_cache_key": "operator-key"})
+    provider = _provider(signed_in)
     with mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())) as stream:
         provider.call(system="s", messages=[{"role": "user", "content": "x"}], context=context)
 
@@ -1632,23 +1632,3 @@ def test_a_reasoning_item_replays_only_to_its_own_route() -> None:
         "reasoning",
         "message",
     ]
-
-
-def test_the_chatgpt_profile_keeps_the_shared_reserved_body_keys(
-    signed_in: oauth.OAuthCredential,
-) -> None:
-    """The continuation and cap keys stay agent6's on the subscription path too."""
-    seen: dict[str, Any] = {}
-
-    def stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
-        seen["body"] = json.loads(kwargs["content"])
-        return _FakeStreamResponse(status_code=200, lines=_happy_stream())
-
-    provider = _provider(
-        signed_in,
-        extra_body={"previous_response_id": "r0", "max_output_tokens": 5, "metadata": {"a": 1}},
-    )
-    with mock.patch("agent6.providers.stream_lifecycle.http_stream", side_effect=stream):
-        provider.call(system="s", messages=[{"role": "user", "content": "x"}])
-    assert "previous_response_id" not in seen["body"] and "max_output_tokens" not in seen["body"]
-    assert seen["body"]["metadata"] == {"a": 1} and seen["body"]["store"] is False

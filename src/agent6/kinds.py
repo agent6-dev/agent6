@@ -37,6 +37,63 @@ TIER_WIRE: dict[ServiceTier, str] = {
     "fast": "priority",
     "auto": "auto",
 }
+# Per backend, the request paths each agent6 setting writes. A provider's `extra_body` that
+# names one of a setting's paths takes that setting over for the provider's calls.
+SETTING_WIRE_PATHS: dict[str, dict[str, tuple[str, ...]]] = {
+    "anthropic": {
+        "effort": ("output_config.effort", "thinking.budget_tokens", "thinking.type"),
+        "output_cap": ("max_tokens",),
+        "temperature": ("temperature",),
+    },
+    "chatgpt": {"effort": ("reasoning.effort",)},
+    "openai": {
+        "effort": ("reasoning.effort", "reasoning.enabled", "reasoning_effort"),
+        "output_cap": ("max_completion_tokens", "max_tokens"),
+        "temperature": ("temperature",),
+    },
+    "responses": {"effort": ("reasoning.effort",), "temperature": ("temperature",)},
+}
+# Per backend, the request keys agent6 owns: a provider's `extra_body` naming one does not load.
+# Another value there would change the model's tools, the response shape the parser reads,
+# or what the endpoint keeps.
+_RESPONSES_OWNED = frozenset(
+    {
+        "background",
+        "conversation",
+        "include",
+        "input",
+        "instructions",
+        "max_output_tokens",
+        "model",
+        "parallel_tool_calls",
+        "previous_response_id",
+        "response_format",
+        "store",
+        "stream",
+        "text",
+        "tool_choice",
+        "tools",
+    }
+)
+EXTRA_BODY_OWNED: dict[str, frozenset[str]] = {
+    "anthropic": frozenset(
+        {"anthropic_version", "messages", "model", "stream", "system", "tool_choice", "tools"}
+    ),
+    "chatgpt": _RESPONSES_OWNED | {"prompt_cache_key"},
+    "openai": frozenset(
+        {
+            "messages",
+            "model",
+            "n",
+            "response_format",
+            "stream",
+            "stream_options",
+            "tool_choice",
+            "tools",
+        }
+    ),
+    "responses": _RESPONSES_OWNED,
+}
 # The modes `agent6 resume` accepts; `session_kind` answers the wider "is this a known mode".
 ResumableMode = Literal["run", "plan", "ask"]
 # The modes `run_task` starts and the Harness drives; `machine` is driven by the machine agent.

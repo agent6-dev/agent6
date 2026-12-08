@@ -13,10 +13,11 @@ set stay honest.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import Literal
+from collections.abc import Iterator, Mapping
+from typing import Any, Literal, cast
 from urllib import parse
 
+from agent6 import kinds
 from agent6.providers import provider_types
 
 Backend = Literal["anthropic", "openai", "chatgpt", "responses"]
@@ -27,22 +28,81 @@ AuthStyle = Literal["x_api_key", "bearer", "api_key_header", "none"]
 _HEADER_SAFE_VALUE = re.compile(r"[\t\x20-\x7e]*")
 
 
-def check_effort_source(effort: str | None, extra_body: Mapping[str, object]) -> None:
-    """Refuse two sources for the request's reasoning field.
+def taken_settings(backend: str, extra_body: Mapping[str, object]) -> frozenset[str]:
+    """Return the settings a provider's `extra_body` takes over for its calls.
 
     Args:
-        effort: The requested level, or None for the default.
-        extra_body: The provider's tuning fields.
+        backend: The provider's wire dialect.
+        extra_body: The provider's extra request fields.
 
-    Raises:
-        ProviderError: Both settings would write the reasoning knob.
+    Returns:
+        The setting names, `effort`, `output_cap` or `temperature`, that agent6 then leaves out.
     """
-    if effort is not None:
-        for key in ("reasoning", "reasoning_effort"):
-            if key in extra_body:
-                raise provider_types.ProviderError(
-                    f"effort = {effort!r} conflicts with extra_body.{key}; set only one", fatal=True
-                )
+    return frozenset(
+        setting
+        for setting in kinds.SETTING_WIRE_PATHS.get(backend, {})
+        if taking_leaf(backend, extra_body, setting) is not None
+    )
+
+
+def taking_leaf(
+    backend: str, extra_body: Mapping[str, object], setting: str
+) -> tuple[tuple[str, ...], object] | None:
+    """Return the `extra_body` leaf that takes a setting over, with its value.
+
+    A leaf takes a setting when it lies on one of the setting's request paths
+    (`kinds.SETTING_WIRE_PATHS`): the path itself, a table above it, or a key below it.
+
+    Args:
+        backend: The provider's wire dialect.
+        extra_body: The provider's extra request fields.
+        setting: `effort`, `output_cap` or `temperature`.
+
+    Returns:
+        The leaf's path and value, or None when `extra_body` leaves the setting to agent6.
+    """
+    paths = kinds.SETTING_WIRE_PATHS.get(backend, {}).get(setting, ())
+    for leaf, value in _leaves(extra_body):
+        if any(_on_one_path(leaf, tuple(path.split("."))) for path in paths):
+            return leaf, value
+    return None
+
+
+def merge_extra_body(body: dict[str, Any], extra_body: Mapping[str, object]) -> None:
+    """Merge a provider's `extra_body` into a request as a config layer merges.
+
+    A table merges key by key into agent6's table; any other value replaces agent6's.
+
+    Args:
+        body: The request, updated in place.
+        extra_body: The provider's extra request fields.
+    """
+    for key, value in extra_body.items():
+        current = body.get(key)
+        if isinstance(value, Mapping) and isinstance(current, dict):
+            merged = dict(cast("dict[str, Any]", current))
+            merge_extra_body(merged, cast("Mapping[str, object]", value))
+            body[key] = merged
+        else:
+            body[key] = value
+
+
+def _leaves(
+    table: Mapping[str, object], prefix: tuple[str, ...] = ()
+) -> Iterator[tuple[tuple[str, ...], object]]:
+    """Yield every leaf of a nested table with its path; an empty table is a leaf."""
+    for key, value in table.items():
+        path = (*prefix, key)
+        if isinstance(value, Mapping) and value:
+            yield from _leaves(cast("Mapping[str, object]", value), path)
+        else:
+            yield path, value
+
+
+def _on_one_path(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
+    """Return whether one path lies on the other: equal, or one a prefix of the other."""
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
 
 
 def auth_header(style: AuthStyle, token: str) -> tuple[str, str] | None:
