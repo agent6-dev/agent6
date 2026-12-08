@@ -1850,6 +1850,26 @@ def test_a_refused_fork_leaves_no_chain_ref_behind(
     assert git_read.chain_tip(repo, git_read.chain_ref_for("brave-yak-BBBB22")) == anchor
 
 
+def test_a_fork_of_a_run_that_managed_git_itself_prints_a_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fork's refusals printed `ERROR:`, where `run --worktree`'s print `REFUSING:`."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    source = _seed_source_run(state, "src-MOD33", head_sha=head, turns=(1,))
+    manifest = json.loads(source.manifest_path.read_text(encoding="utf-8"))
+    source.manifest_path.write_text(
+        json.dumps({**manifest, "git_control": "model"}), encoding="utf-8"
+    )
+
+    rc = fork._cmd_fork((), "src-MOD33", new_session_id="child-MOD44", no_run=True)
+
+    assert rc == 2
+    assert capsys.readouterr().err.startswith("REFUSING: fork: run src-MOD33 managed git itself")
+
+
 @pytest.mark.parametrize("kind", ["linked", "clone"])
 def test_a_fork_under_model_git_refuses_only_in_a_linked_worktree(
     tmp_path: pathlib.Path,
@@ -1882,6 +1902,7 @@ def test_a_fork_under_model_git_refuses_only_in_a_linked_worktree(
     err = capsys.readouterr().err
     if kind == "linked":
         assert (rc, made) == (2, False)
+        assert err.startswith("REFUSING: a fork runs in a linked worktree"), err
         assert 'control = "model"' in err and 'git.worktree.kind = "clone"' in err
     else:
         assert (rc, made) == (0, True)

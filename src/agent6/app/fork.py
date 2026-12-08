@@ -301,7 +301,7 @@ def _plan_fork(
         raise _ForkRefusedError(2) from exc
     refusal = sessions_manifest.model_git_refusal(sm, "fork")
     if refusal is not None:
-        reporter.error(refusal)
+        reporter.refuse(refusal)
         raise _ForkRefusedError(2)
 
     forked_from_sha = checkpoint.head_sha
@@ -441,7 +441,7 @@ def create_fork(
         return "", refused.rc
     added = worktree and plan.mode == "run"
     if added and plan.cfg.git.control == "model" and plan.cfg.git.worktree.kind == "linked":
-        reporter.error(
+        reporter.refuse(
             'a fork runs in a linked worktree (git.worktree.kind = "linked") whose .git is'
             ' read-only in the jail; under [git].control = "model" the model could not commit'
             ' there. Set git.worktree.kind = "clone" or [git].control = "agent6" for the fork,'
