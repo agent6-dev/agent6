@@ -10,7 +10,7 @@ from agent6.ui.web import git_model
 from tests.web import test_review_evidence, test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
 pytestmark = pytest.mark.browser
 evidence = test_review_evidence.evidence
@@ -83,6 +83,43 @@ def test_pre_existing_badge_opens_base_lines_and_blame_without_changing_severity
     page.goto(url)
     expect(older).to_contain_text("block · open")
     expect(changed).to_contain_text("block · open")
+    assert not errors
+
+
+def test_back_from_blame_while_the_graph_loads_keeps_the_session_address(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """A graph that finished loading after Back opened its commit and put that address back."""
+    from playwright.sync_api import expect
+
+    port, revs = evidence
+    page, errors = open_page(port)
+    url = f"http://127.0.0.1:{port}/#/session/review-run"
+    page.goto(url)
+    older = page.locator('.card-findings [data-finding="rename"]')
+    graph: list[Route] = []
+
+    def hold_graph(route: Route) -> None:
+        graph.append(route)
+
+    page.route("**/api/git/graph?*", hold_graph)
+    with page.expect_request("**/api/git/graph?*"):
+        older.get_by_role("link", name="Blame " + revs["base"][:7], exact=True).click()
+    # The session's answer waits until the graph's has painted, so the Git page is still shown.
+    session: list[Route] = []
+
+    def hold_session(route: Route) -> None:
+        session.append(route)
+
+    page.route("**/api/session/review-run", hold_session)
+    with page.expect_request("**/api/session/review-run"):
+        page.go_back()
+    expect(page.locator(".git-app")).to_have_attribute("aria-busy", "true")
+    graph[0].continue_()
+    expect(page.locator(".git-graph")).to_have_attribute("aria-busy", "false")
+    session[0].continue_()
+    expect(older).to_be_visible()
+    assert page.url == url
     assert not errors
 
 
