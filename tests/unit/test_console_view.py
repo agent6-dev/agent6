@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime
 import io
 import time
+import types
 from collections.abc import Callable
 from typing import Any, override
 
@@ -305,17 +306,26 @@ def test_the_heartbeat_flushes_a_partial_line_while_output_flows() -> None:
         view.close()
 
 
-def test_cli_heartbeat_does_not_split_a_streaming_block_at_short_gaps() -> None:
+def test_cli_heartbeat_does_not_split_a_streaming_block_at_short_gaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A few-seconds gap in a flowing prose block draws no spinner.
 
     A spinner there closes the block and splits a streamed word in two.
     """
-    out = _FakeTTY()
+    now = 1.0
+    monkeypatch.setattr(
+        console_render, "time", types.SimpleNamespace(monotonic=lambda: now, time=time.time)
+    )
+    out = _CountingTTY()
     view = console_render.ConsoleView(out, color=False)  # pyrefly: ignore[bad-argument-type]
     try:
         view.feed({"type": "model.call", "actor": "worker", "model": "m"})
         view.feed({"type": "model.text_delta", "text": "writing to tests/test"})
-        time.sleep(0.1)  # past the between-blocks threshold, below the mid-block threshold
+        with view._lock:
+            now += 0.1  # past the between-blocks threshold, below the mid-block threshold
+            before = out.flushes
+        _wait_until(lambda: out.flushes > before)
         view.feed({"type": "model.text_delta", "text": "_calc.py now"})
         got = out.getvalue()
         assert "working…" not in got  # no spinner mid-block at a short gap
