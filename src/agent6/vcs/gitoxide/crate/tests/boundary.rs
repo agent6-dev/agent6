@@ -67,7 +67,11 @@ fn a_failure_after_two_results_keeps_them() {
 
 #[test]
 fn a_directory_in_no_checkout_is_not_a_repository() {
-    let s = Scratch::new("no-repo");
+    // The build's own temp folder sits in a checkout when the target folder does: the system's
+    // temp folder sits in none.
+    let name = format!("gitoxide-no-repo-{}", std::process::id());
+    let s = Scratch(std::env::temp_dir().join(name));
+    std::fs::create_dir_all(s.path()).unwrap();
     let answer = reply(&request(Some(s.path()), json!([{"op": "head"}])));
     assert_eq!(
         answer["error"]["kind"],
