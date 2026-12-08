@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""Dial an address a remote named during an MCP server's sign-in, or refuse it.
+
+The rules are `fetch`'s: https, every address the name resolves to public, the request sent to
+the address checked so no second lookup can move it, and no redirect followed. A server whose
+configured `url` is on this machine may name this machine too, over plain http.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+from collections.abc import Mapping
+from typing import Any, Protocol
+from urllib import parse
+
+import httpx2
+
+from agent6 import net_safety
+from agent6.config import oauth_config, surface_config
+from agent6.providers import oauth_protocol, provider_types, transport
+
+ACCEPT_JSON = {"accept": "application/json"}
+
+
+class Sender(Protocol):
+    """Sends one sign-in request and returns the answer with its body read."""
+
+    def __call__(
+        self,
+        method: str,
+        url: httpx2.URL,
+        *,
+        address: str | None,
+        headers: Mapping[str, str],
+        content: bytes | None = None,
+        timeout_s: float = oauth_protocol.TOKEN_TIMEOUT_S,
+    ) -> httpx2.Response:
+        """Return the answer to one request, sent to `address` when it is given."""
+        ...
+
+
+def send(
+    method: str,
+    url: httpx2.URL,
+    *,
+    address: str | None,
+    headers: Mapping[str, str],
+    content: bytes | None = None,
+    timeout_s: float = oauth_protocol.TOKEN_TIMEOUT_S,
+) -> httpx2.Response:
+    """Send one request that follows no redirect, and read its answer whole: a `Sender`.
+
+    No proxy, `.netrc` or certificate file from the environment applies, as for a `url` MCP
+    server at its default `http_trust_env = false`.
+
+    Args:
+        method: The HTTP method.
+        url: The address as named.
+        address: The checked address to dial, the URL's host kept in `Host` and TLS; None
+            dials the URL's host by name.
+        headers: The request headers.
+        content: The request body.
+        timeout_s: The bound on the whole answer.
+
+    Returns:
+        The response with its body read.
+
+    Raises:
+        ProviderError: The answer exceeded `CREDENTIAL_BODY_BYTES` or `timeout_s`.
+    """
+    sent = dict(headers)
+    extensions: dict[str, Any] = {}
+    target = url
+    if address is not None:
+        target = url.copy_with(host=address)
+        sent["host"] = url.netloc.decode("ascii")
+        extensions["sni_hostname"] = url.raw_host.decode("ascii")
+    deadline = time.monotonic() + timeout_s
+    cap = transport.CREDENTIAL_BODY_BYTES
+    with (
+        httpx2.Client(
+            follow_redirects=False,
+            trust_env=False,
+            timeout=transport.granular_timeout(timeout_s),
+        ) as client,
+        client.stream(method, target, headers=sent, content=content, extensions=extensions) as resp,
+    ):
+        body = bytearray()
+        for chunk in resp.iter_bytes():
+            body.extend(chunk)
+            if len(body) > cap:
+                raise provider_types.ProviderError(f"{url} answered more than {cap} bytes")
+            if time.monotonic() > deadline:
+                raise provider_types.ProviderError(f"{url} took more than {timeout_s:g} s")
+        # The body is decoded, so the wire's representation headers no longer describe it.
+        kept = [
+            (k, v)
+            for k, v in resp.headers.multi_items()
+            if k.lower() not in ("content-encoding", "content-length")
+        ]
+        return httpx2.Response(resp.status_code, headers=kept, content=bytes(body))
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Guard:
+    """The rules for every address a remote names during one server's sign-in.
+
+    Attributes:
+        loopback: The server's configured `url` is on this machine, so a remote may name this
+            machine too, over plain http: a server under development.
+        resolve: The resolver.
+        sender: Sends each request.
+    """
+
+    loopback: bool = False
+    resolve: net_safety.Resolver = net_safety.lookup
+    sender: Sender = send
+
+    @classmethod
+    def for_server(cls, url: str) -> Guard:
+        """Return the guard for a server's configured `url`.
+
+        Args:
+            url: The server's configured `url`.
+
+        Returns:
+            The guard, with the loopback exception when the `url`'s host is this machine.
+        """
+        return cls(loopback=surface_config.is_loopback_host(parse.urlsplit(url).hostname or ""))
+
+    def _excepted(self, parts: parse.SplitResult) -> bool:
+        """Return whether the loopback exception covers the address's host."""
+        return self.loopback and surface_config.is_loopback_host(parts.hostname or "")
+
+    def refusal(self, url: str) -> str:
+        """Return why a remote-named address may not be dialled or opened, or "".
+
+        Args:
+            url: The address.
+
+        Returns:
+            `credential_url_refusal`'s answer: not https, no host, userinfo, a fragment or a
+            bad port. The loopback exception allows plain http to this machine.
+        """
+        parts = parse.urlsplit(url)
+        if parts.scheme != "http" or not self._excepted(parts):
+            return oauth_config.credential_url_refusal(url, field="address")
+        https = parse.urlunsplit(parts._replace(scheme="https"))
+        refusal = oauth_config.credential_url_refusal(https, field="address")
+        return refusal.replace(repr(https), repr(url), 1)
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: Mapping[str, str] = ACCEPT_JSON,
+        content: bytes | None = None,
+        timeout_s: float = oauth_protocol.TOKEN_TIMEOUT_S,
+    ) -> httpx2.Response:
+        """Send one request to a remote-named address, at the address checked.
+
+        The host resolves once, every address it resolves to must be public, and the request
+        dials the first. Under the loopback exception, this machine is dialled by name.
+
+        Args:
+            method: The HTTP method.
+            url: The address.
+            headers: The request headers.
+            content: The request body.
+            timeout_s: The bound on the whole answer.
+
+        Returns:
+            The response, a redirect included: none is followed.
+
+        Raises:
+            ProviderError: The address is refused or does not resolve, or the answer exceeded
+                its bounds.
+        """
+        refusal = self.refusal(url)
+        if refusal:
+            raise provider_types.ProviderError(refusal)
+        try:
+            parsed = httpx2.URL(url)
+        except httpx2.InvalidURL as exc:
+            raise provider_types.ProviderError(f"address {url!r} cannot be sent: {exc}") from exc
+        address = None
+        if not self._excepted(parse.urlsplit(url)):
+            host = parsed.raw_host.decode("ascii")
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            try:
+                address = net_safety.resolve_public(host, port, self.resolve)[0]
+            except net_safety.AddressRefusedError as exc:
+                # A refused answer carries no cause; a failed lookup carries the resolver's error.
+                if exc.__cause__ is not None:
+                    raise provider_types.ProviderError(f"could not reach {url}: {exc}") from exc
+                raise provider_types.ProviderError(
+                    f"refused {url}: {exc}; a sign-in service at a private address is not supported"
+                ) from exc
+        return self.sender(
+            method, parsed, address=address, headers=headers, content=content, timeout_s=timeout_s
+        )
+
+    def post_form(
+        self,
+        url: str,
+        data: dict[str, str],
+        timeout_s: float,
+        headers: Mapping[str, str] | None = None,
+    ) -> httpx2.Response:
+        """Post a form to a remote-named token endpoint: an `oauth_protocol.Poster`.
+
+        Args:
+            url: The endpoint.
+            data: The fields.
+            timeout_s: The bound on the whole answer.
+            headers: More headers, such as the client's Basic authentication.
+
+        Returns:
+            The response.
+        """
+        sent = {
+            **(headers or {}),
+            "content-type": "application/x-www-form-urlencoded",
+            **ACCEPT_JSON,
+        }
+        content = parse.urlencode(data).encode("ascii")
+        return self.request("POST", url, headers=sent, content=content, timeout_s=timeout_s)
