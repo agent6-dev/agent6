@@ -27,11 +27,7 @@ _GITLINK = 0o160000
 
 
 def read_blob(path: pathlib.Path, sha: str, *, max_bytes: int) -> git_files.Blob:
-    """Read a blob by object ID under a byte cap.
-
-    Returns:
-        The blob's size, and its bytes when the size is within the cap.
-    """
+    """Return a blob read by object ID under a byte cap."""
     blob = helper.run(path, "read_blob", _BLOB, sha=sha, max_bytes=max_bytes)
     return git_files.Blob(blob.size, blob.data)
 
@@ -56,6 +52,15 @@ def blame_rows(
     hide: tuple[str, ...],
 ) -> tuple[git_files.BlameLine, ...]:
     """Return git's attribution of a line range from one helper read.
+
+    Args:
+        path: The repository.
+        rev: A resolved commit, or WORKTREE for the checked bytes over HEAD.
+        name: The checked repository path.
+        data: The bytes the regular-file reader returned, never reopened by blame.
+        start_line: The first line to attribute, counted from one.
+        end_line: The last line to attribute.
+        hide: `[sandbox].hide_paths`; unused while ignore-revs inputs are refused.
 
     Returns:
         Attribution in displayed line order, each date at its author's offset.
@@ -109,10 +114,7 @@ def tree_files(path: pathlib.Path, rev: str) -> tuple[git_files.TreeFile, ...]:
 
 
 def ignored_paths(path: pathlib.Path) -> frozenset[pathlib.Path]:
-    """Return the ignored files and directories, as `ls-files --ignored --directory` lists them.
-
-    A directory that holds no tracked and no untracked file counts as ignored with its files.
-    """
+    """Return the ignored files and directories, as `ls-files --ignored --directory` lists them."""
     entries = gitoxide_read.porcelain_entries(path, ignored=True)
     kept = [*gitoxide_read.tracked_files(path), *(n for code, n in entries if code == "??")]
     busy = {parent for name in kept for parent in pathlib.PurePosixPath(name).parents}
@@ -132,6 +134,13 @@ def _files_under(path: pathlib.Path, directory: str) -> list[str]:
     """Return the files and links under an ignored directory, as `ls-files --others` lists them.
 
     A nested repository is one entry of its own, which `ls-files` names and nothing reads.
+
+    Args:
+        path: The repository root.
+        directory: The ignored directory, from the root, ending in `/`.
+
+    Returns:
+        Each file's path from the root.
     """
     found: list[str] = []
     for top, dirs, names in os.walk(path / directory):

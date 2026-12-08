@@ -113,22 +113,14 @@ def resolve_commit(path: pathlib.Path, rev: str) -> str:
 
 
 def ahead_behind(path: pathlib.Path, base: str, head: str) -> tuple[int, int]:
-    """Count commits unique to the head and to the base.
-
-    Returns:
-        The head's ahead and behind counts, in that order.
-    """
+    """Return the head's counts of commits ahead of and behind the base."""
     return len(_log(path, [head], [base])), len(_log(path, [base], [head]))
 
 
 def log_commits(
     path: pathlib.Path, revs: Sequence[str], *, limit: int, skip: int = 0
 ) -> tuple[git_history.LogCommit, ...]:
-    """Walk the given revisions, newest first in topological order.
-
-    Returns:
-        The commits; empty when a rev does not resolve or the branch is unborn.
-    """
+    """Return the given revisions' commits, newest first in topological order."""
     try:
         commits = _log(path, revs, limit=limit + skip, topo=True)
     except (helper.NoAnswer, helper.NotARepository):
@@ -266,6 +258,16 @@ def worktree_patch(
     full_context: bool = False,
 ) -> tuple[str, bool]:
     """Return one working-tree file's unified diff against a tree, cut at a cap.
+
+    Args:
+        path: The repository.
+        base: The commit or tree to diff against.
+        name: The file's path in the working tree (the tree's for a deletion).
+        old_name: The tree's path when renamed, so the rename shows as one.
+        untracked: The file is not in the index: it diffs against `/dev/null`.
+        max_bytes: Where the patch is cut, at the last line boundary before it; None keeps
+            every byte.
+        full_context: Include every unchanged line in the hunks.
 
     Returns:
         The patch text and whether it was cut.

@@ -151,11 +151,7 @@ def classify_line_origin(
     *,
     hide: tuple[str, ...],
 ) -> review_records.LineOrigin:
-    """Classify a cited range against immutable blobs and bounded base blame.
-
-    Returns:
-        Evidence with a base range and commits, or a changed or unknown reason.
-    """
+    """Return a cited range's origin from immutable blobs and base blame."""
     try:
         return _classify(root, target, location, hide)
     except errors.GitError as exc:
@@ -171,6 +167,11 @@ def has_parent(root: pathlib.Path, commit: str) -> bool:
 
 def merge_base_of(root: pathlib.Path, one: str, two: str) -> str:
     """Return a best common ancestor of two commits, as `git merge-base` prints it.
+
+    Args:
+        root: The repository.
+        one: A commit.
+        two: Another commit.
 
     Returns:
         The ancestor's sha.
@@ -201,6 +202,16 @@ def selection(
     workspace: path_safety.Workspace,
 ) -> review.Selection:
     """List a review's paths, and build a working-tree review's head tree without an index.
+
+    Args:
+        root: Unused: the whole repository is listed from its root.
+        repo: The repository root.
+        specs: The pathspecs; anything but the whole repository refuses.
+        base_commit: The base commit, or None for none.
+        base_tree: The base's tree.
+        head_commit: The head commit, or None to review the working tree.
+        head_tree: The head commit's tree, or the base's for a working-tree review.
+        workspace: The review's hidden-path policy.
 
     Returns:
         The selection.
@@ -256,6 +267,14 @@ def comparison_diff(
     workspace: path_safety.Workspace,
 ) -> tuple[str, str]:
     """Return a review's diff and its stat, the hidden paths left out.
+
+    Args:
+        root: Unused: the whole repository is diffed from its root.
+        repo: The repository root.
+        target: The comparison's trees.
+        specs: The pathspecs; anything but the whole repository refuses.
+        exclusions: One pathspec per hidden path inside the repository.
+        workspace: The review's hidden-path policy.
 
     Returns:
         The patch and its `diff --stat` text; both empty when the trees match.

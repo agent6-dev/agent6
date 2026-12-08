@@ -28,6 +28,13 @@ def snapshot_commit(
 ) -> str:
     """Retain an exact tree and its evidence parents without changing a checkout or run chain.
 
+    Args:
+        path: The repository.
+        tree: The immutable tree, never re-read from the worktree.
+        parents: Commits retaining the comparison's base and head history.
+        ref: A hidden review ref, created once and never rewritten.
+        identity: The snapshot identity; None uses agent6's evidence identity.
+
     Returns:
         The commit the ref retains.
 

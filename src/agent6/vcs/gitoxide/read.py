@@ -139,6 +139,10 @@ def request_identity(
 
     The helper takes none from a config file, so it is `verify_git_identity`'s, as bytes.
 
+    Args:
+        path: The repository.
+        identity: The configured overrides; None has none.
+
     Returns:
         The name and email.
     """
@@ -401,8 +405,17 @@ def add_to_index(
 ) -> None:
     """Stage the pathspecs, recording a nested repository as its gitlink.
 
+    Args:
+        path: Any directory of the checkout.
+        *flags: The flags of `git add`.
+        specs: The pathspecs to add; the whole tree by default.
+        exclude: Paths from the repository root left as the index has them, each with
+            everything under it.
+        env_extra: Refused when it names a variable: the helper stages into the shared index
+            only.
+
     Raises:
-        GitError: `env_extra` names a variable; the helper stages into the shared index only.
+        GitError: `env_extra` names a variable.
     """
     if env_extra:
         raise errors.GitError(

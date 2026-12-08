@@ -17,11 +17,7 @@ _SEARCH = pydantic.TypeAdapter(helper.Search)
 
 
 def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[git_grep.Hit], bool]:
-    """Search nonbinary files of a commit or the working tree; the helper applies the limits.
-
-    Returns:
-        Complete hits and whether a limit cut the search.
-    """
+    """Return the hits of a fixed-string search of a commit or the working tree."""
     found = helper.run(
         repo,
         "search",

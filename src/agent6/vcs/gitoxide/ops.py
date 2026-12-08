@@ -79,11 +79,7 @@ def _commit_tree(
 def _bring_index_forward(
     path: pathlib.Path, target: str, old_tip: str, new_tip: str
 ) -> tuple[str, ...]:
-    """Bring a checked-out branch's index and worktree forward after its ref moved.
-
-    Returns:
-        The paths whose local edits were left as they were.
-    """
+    """Return the paths whose edits stay after a checked-out branch moves forward."""
     checkout = gitoxide_read.worktree_of_branch(path, target)
     if checkout is None or not checkout.is_dir():
         return ()
@@ -157,11 +153,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
 
 
 def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
-    """Apply the stash back onto the working tree by sha, dropping it on a clean apply.
-
-    Returns:
-        Whether it applied cleanly; a stash that did not stays.
-    """
+    """Return whether the stash applied cleanly by sha; a clean apply drops it."""
     if not helper.run(path, "stash_apply", _FLAG, sha=stash.sha):
         return False
     helper.run(
@@ -176,11 +168,7 @@ def exclude_file(path: pathlib.Path) -> pathlib.Path:
 
 
 def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:
-    """Delete the branch with the safe delete, which git refuses unless it is reachable-merged.
-
-    Returns:
-        Whether the branch went.
-    """
+    """Return whether the safe delete removed the branch."""
     try:
         return helper.run(path, "delete_branch_if_merged", _FLAG, branch=os.fsencode(branch))
     except helper.NoAnswer:
@@ -188,11 +176,7 @@ def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:
 
 
 def force_delete_squash_merged_branch(path: pathlib.Path, branch: str) -> bool:
-    """Force-delete a squash-merged run branch, the one sanctioned force-delete.
-
-    Returns:
-        Whether the branch went.
-    """
+    """Return whether a squash-merged run branch was force-deleted."""
     try:
         return helper.run(path, "force_delete_branch", _FLAG, branch=os.fsencode(branch))
     except helper.NoAnswer:
@@ -249,11 +233,7 @@ def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
 
 
 def remove_worktree(path: pathlib.Path, dest: pathlib.Path) -> bool:
-    """Delete a linked worktree of the repository and git's record of it.
-
-    Returns:
-        False for a locked or unknown worktree, or one that cannot be removed.
-    """
+    """Return whether a linked worktree and git's record of it were deleted."""
     return helper.run(path, "remove_worktree", _FLAG, dest=dest.resolve())
 
 
@@ -278,9 +258,14 @@ def init_repo(path: pathlib.Path) -> None:
 
 
 def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
-    """Clone one local repository into a destination; the helper always copies its objects.
+    """Clone one local repository into a destination.
 
     The clone's reflogs take the identity in force in the origin.
+
+    Args:
+        origin: The repository to clone.
+        dest: Where the clone goes.
+        copy_objects: Unused: the helper always copies the object files.
     """
     del copy_objects
     helper.run(
@@ -303,6 +288,13 @@ def commit_paths(
     identity: git_read.CommitIdentity | None = None,
 ) -> str:
     """Stage and commit only these repo-relative paths.
+
+    Args:
+        path: The repository.
+        message: The commit message.
+        paths: The repo-relative paths to record.
+        trailers: Trailer lines appended to the message.
+        identity: The author and committer overrides; None uses the repo's config.
 
     Returns:
         The new commit's sha.
@@ -335,11 +327,7 @@ def restore_worktree_file(path: pathlib.Path, rel: str) -> None:
 def commit_index(
     path: pathlib.Path, message: str, *, identity: git_read.CommitIdentity | None = None
 ) -> str:
-    """Commit what the index holds, nothing more.
-
-    Returns:
-        The new commit's sha.
-    """
+    """Return the sha of a new commit of what the index holds, nothing more."""
     return helper.run(
         path,
         "commit_index",
@@ -371,11 +359,7 @@ def chain_commit(
     also_branch: str | None = None,
     exclude: Collection[str] = (),
 ) -> str | None:
-    """Record the worktree's content on the run's commit chain, touching no checkout.
-
-    Returns:
-        The new commit's sha, or None when the tree equals the parent's.
-    """
+    """Return the chain's commit of the worktree, or None when the parent holds its tree."""
     parent = gitoxide_read.chain_tip(path, ref) or fallback_parent
     who = gitoxide_read.request_identity(path, identity)
     made = helper.run(
@@ -439,11 +423,7 @@ def chain_merge(
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
 ) -> str | None:
-    """Merge a rev into the chain without touching HEAD, and sync the worktree to it.
-
-    Returns:
-        The chain's new sha, or None on a conflict.
-    """
+    """Return the chain's sha after a rev merges into it, or None on a conflict."""
     merged = _chain_merge(
         path,
         merge_rev,
@@ -472,14 +452,7 @@ def chain_merge_with_markers(
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
 ) -> git_ops.ChainMerge:
-    """Merge a rev into the chain, committing a conflict's markers for the run to resolve.
-
-    Returns:
-        The merge, its conflicts committed as markers.
-
-    Raises:
-        GitError: The chain ref is missing and no fallback parent was given.
-    """
+    """Return a rev's merge into the chain, a conflict's markers committed."""
     merged = _chain_merge(
         path,
         merge_rev,
@@ -504,11 +477,7 @@ def chain_continue_from(
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
 ) -> str:
-    """Make the chain continue from a commit that already holds its merged work.
-
-    Returns:
-        The chain's new sha.
-    """
+    """Return the chain's sha, continued from a commit holding its merged work."""
     who = gitoxide_read.request_identity(path, identity)
     if gitoxide_read.is_ancestor(path, head, tip):
         sha = tip
@@ -561,6 +530,13 @@ def _fetch_local(
     update_head_ok: bool = False,
 ) -> None:
     """Fetch from a repository on this machine, which the helper reads on the host.
+
+    Args:
+        path: The repository fetched into.
+        source: The repository fetched from.
+        refspecs: What to fetch; a refspec with no destination brings objects alone.
+        sender: The source's jail policy, as `fetch_branch` takes it.
+        update_head_ok: Move a branch that is checked out.
 
     Raises:
         OperatorError: git would run the sending side under a confining jail.
@@ -636,6 +612,17 @@ def plumb_merge(
 ) -> git_ops.MergeResult:
     """Merge a rev into a branch with plumbing only: no checkout, no clean-tree requirement.
 
+    Args:
+        path: The repository.
+        target: The target branch.
+        merge_rev: The commit to merge.
+        method: "merge" (a two-parent commit), "squash" (a single-parent commit) or
+            "ff_only" (the ref moves to the rev).
+        message: The merge commit's message.
+        identity: The author and committer overrides.
+        merge_base: The base instead of the one git would find: a run squash-merged
+            earlier is content the target holds under a commit unrelated to the chain.
+
     Returns:
         The merge, or the conflicted paths.
 
@@ -680,11 +667,7 @@ def merge_commit(
     identity: git_read.CommitIdentity | None = None,
     merge_base: str | None = None,
 ) -> git_ops.MergeResult:
-    """Make a squash or two-parent merge commit without moving any ref.
-
-    Returns:
-        The commit, or the conflicted paths.
-    """
+    """Return a squash or two-parent merge commit made without moving a ref."""
     merged = _merged_tree(path, ours, theirs, merge_base)
     if merged.conflicted:
         return git_ops.MergeResult("", True, merged.paths)

@@ -71,6 +71,10 @@ def _matches(pattern: str, ref: str) -> bool:
 def refs(path: pathlib.Path, *patterns: str) -> dict[str, str]:
     """Return each ref with its tip, as `for-each-ref` lists the patterns.
 
+    Args:
+        path: The repository.
+        *patterns: Ref names or namespaces, as `git for-each-ref` matches them; none lists all.
+
     Returns:
         The refs' full names and shas.
 

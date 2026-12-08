@@ -36,6 +36,11 @@ def dirty_paths(
 ) -> tuple[str, ...]:
     """Find selected submodules with unreviewed worktree content without writing their indexes.
 
+    Args:
+        root: The superproject root.
+        selected: The repository-relative paths selected for review.
+        workspace: The review's hidden-path policy.
+
     Returns:
         The selected, non-hidden dirty gitlink paths in the superproject.
 
