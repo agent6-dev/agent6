@@ -1191,6 +1191,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - `skills install <url>` is an operator-initiated CLI fetch; what it installs enters the system prompt and tool results verbatim
     - an install copies the skill's folder without any `.git`, whose config holds the remote's address
     - the install record (`.origin.toml`) stores a URL without its password, and an http(s) URL without its user, as every line that names the source prints it, a refusal included: a credential typed into the address serves that one fetch
+    - a token in the address's query (`?token=…`) is part of the address: the record and those lines keep it
 - Nothing in a skill runs at install or load
     - its scripts run only through the jailed command path, subject to `run_commands`
 - `use_skill` is read-only and path-contained: the skill's own dir through a component-walked descriptor (any symlink hop or `..` inside it refused)
