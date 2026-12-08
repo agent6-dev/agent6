@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from agent6 import child_records, directive, kinds
+from agent6 import child_records, directive, kinds, task_text
 from agent6.harness import operator_bridge
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import merge as parallel_merge
@@ -142,7 +142,7 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                     sid,
                     child.number,
                     state,
-                    title[:80],
+                    task_text.clip_title(title, 80),
                     running,
                     mergeable,
                     commits,

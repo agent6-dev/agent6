@@ -12,13 +12,26 @@ from __future__ import annotations
 import re
 
 TASK_DISPLAY_CHARS = 200
+# The longest start that ends a word: the text up to its last whitespace.
+_WORD_END = re.compile(r"(.*\S)\s", re.DOTALL)
 
 
-def clip_title(text: str) -> str:
-    """Return the text as a task-graph title: at most TASK_DISPLAY_CHARS, `…` marking a cut."""
-    if len(text) <= TASK_DISPLAY_CHARS:
+def clip_title(text: str, limit: int = TASK_DISPLAY_CHARS) -> str:
+    """Return the text in at most `limit` characters, a cut ending a word and marked `…`.
+
+    A first word longer than the limit is cut inside it.
+
+    Args:
+        text: The title.
+        limit: The most characters returned, the `…` included.
+
+    Returns:
+        The text, or its cut.
+    """
+    if len(text) <= limit:
         return text
-    return text[: TASK_DISPLAY_CHARS - 1] + "…"
+    found = _WORD_END.match(text[:limit])
+    return (found.group(1) if found else text[: limit - 1]) + "…"
 
 
 _BLOCK_RE = re.compile(r"<(prior-run|file|skill|plan)\b[^>]*>.*?</\1>\s*", re.DOTALL)

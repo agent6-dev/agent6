@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from agent6 import task_text
 from agent6.graph import models
 from agent6.harness import advice
 from agent6.viewmodel import log_line, transcript
@@ -82,6 +83,20 @@ def test_an_end_over_an_operator_task_names_it_as_theirs() -> None:
     assert "add a --json flag (queued by you)" in summary
     assert "refactor the parser" in summary
     assert "refactor the parser (queued by you)" not in summary
+
+
+def test_an_end_over_a_long_task_cuts_its_title_at_a_word_and_marks_the_cut() -> None:
+    """The end line cut a task title mid-word with no mark, as in `… tests/t)`."""
+    title = "add a flag " + "and cover it in tests/test_cli.py " * 4
+    nodes = {"long": _node(created_by="worker", title=title)}
+
+    summary = advice.with_open_tasks("stopped", advice.open_subtasks(nodes))
+
+    kept = "add a flag " + "and cover it in tests/test_cli.py " * 3 + "and…"
+    assert f"1 open task(s): {kept}" in summary
+    assert task_text.clip_title("one " + "x" * 10, 8) == "one…"
+    assert task_text.clip_title("x" * 10, 8) == "x" * 7 + "…"
+    assert task_text.clip_title("one two", 8) == "one two"
 
 
 def test_every_surface_reads_one_owner_note() -> None:

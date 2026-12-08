@@ -16,6 +16,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 
 from agent6 import directive as agent6_directive
+from agent6 import task_text
 from agent6.graph import order, storage
 from agent6.sessions import ipc, layout
 from agent6.ui import btw, operator_images
@@ -125,13 +126,13 @@ def _retire(
         if not nodes:
             return False, "this run has no tasks yet"
         shown = "  ".join(
-            f"{format.short_task_id(nid)} {nodes[nid].title[:30]}"
+            f"{format.short_task_id(nid)} {task_text.clip_title(nodes[nid].title, 30)}"
             for nid in sorted(nodes, key=order.id_order)
         )
         return False, f"no task {named!r} here. This run has: {shown}"
     task_id = matches[0]
     ipc.queue_request(session_dir, "retire", task_id)
-    return True, f"retiring {nodes[task_id].title[:60]!r} at the next step"
+    return True, f"retiring {task_text.clip_title(nodes[task_id].title, 60)!r} at the next step"
 
 
 def _compact(

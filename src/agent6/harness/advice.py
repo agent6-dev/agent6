@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent6 import kinds
+from agent6 import kinds, task_text
 from agent6.graph import models, order
 from agent6.harness import loop_snapshot
 from agent6.sessions import journal
@@ -141,7 +141,7 @@ def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]
         nodes: The task graph's nodes by id.
 
     Returns:
-        The open subtasks in graph order, titles clipped to 120 characters.
+        The open subtasks in graph order, titles cut at a word to 120 characters.
     """
     out: list[tuple[str, str]] = []
     for nid, node in nodes.items():
@@ -150,7 +150,8 @@ def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]
         note = models.owner_note(
             created_by=node.created_by, parent_id=node.parent_id, standing=False
         )
-        out.append((nid, node.title[:120] + (f" ({note})" if note else "")))
+        title = task_text.clip_title(node.title, 120)
+        out.append((nid, title + (f" ({note})" if note else "")))
     return out
 
 

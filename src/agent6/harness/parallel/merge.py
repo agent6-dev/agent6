@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 
 import pydantic
 
-from agent6 import child_records, errors, terminal
+from agent6 import child_records, errors, task_text, terminal
 from agent6.graph import curator as graph_curator
 from agent6.graph import models as graph_models
 from agent6.harness.tasks import focus as dag_focus
@@ -369,7 +369,7 @@ def add_parallel_node(
     """
     if curator is None:
         return None
-    title = next((ln.strip() for ln in task.splitlines() if ln.strip()), "")[:200]
+    title = task_text.clip_title(next((ln.strip() for ln in task.splitlines() if ln.strip()), ""))
     try:
         node = curator.add_subtask(
             graph_models.AddSubtaskIntent(

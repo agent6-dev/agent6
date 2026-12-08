@@ -13,6 +13,7 @@ import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from agent6 import task_text
 from agent6.graph import curator as graph_curator
 from agent6.graph import order
 from agent6.harness import nudges
@@ -47,7 +48,7 @@ class Standing:
         nodes = self.curator.nodes()
         for nid, node in nodes.items():
             if node.standing and order.ready_subtask(nodes, node):
-                return nid, node.title[:120]
+                return nid, task_text.clip_title(node.title, 120)
         return None
 
     def absorb(self, state: loop_state.LoopState, *, reason: str, turn: int) -> str | None:
