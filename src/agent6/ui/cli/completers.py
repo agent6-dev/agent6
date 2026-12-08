@@ -529,5 +529,5 @@ def _complete_machine_targets(prefix: str, **_kw: object) -> list[str]:
     from agent6.app.machine import listing  # noqa: PLC0415
 
     cwd = pathlib.Path.cwd()
-    names = {name for _path, name in listing.declared_names(cwd) if name != "-"}
+    names = {name for _path, name, _problem in listing.declared_names(cwd) if name != "-"}
     return sorted({*_complete_machine_files(prefix), *(n for n in names if n.startswith(prefix))})

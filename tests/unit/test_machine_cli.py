@@ -18,6 +18,7 @@ import pytest
 
 from agent6 import errors, paths
 from agent6.app.machine import agent
+from agent6.machine import installed
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
 from agent6.sessions import ipc, process
@@ -2430,6 +2431,47 @@ def test_a_name_no_machine_declares_lists_the_names(
         errors.OperatorError, match=r"no machine is named 'nope' \(machines: waiter-delayed\)"
     ):
         entry.main(["machine", "run", "nope"])
+
+
+OLD_KEYS = """
+machine = "inst"
+version = 1
+initial = "emit"
+
+[budget]
+max_transitions = 5
+
+[vars.code]
+v = { type = "json", default = {} }
+
+[states.emit]
+kind = "tool"
+command = ["true"]
+capture = { stdout_json = "v" }
+timeout_s = 5
+on = { ok = "done", nonzero = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+def test_a_name_no_machine_declares_names_the_files_that_do_not_load(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An installed machine whose file names `capture` read as `(machines: none)`."""
+    monkeypatch.chdir(tmp_path)
+    folder = installed.root() / "inst"
+    folder.mkdir(parents=True)
+    (folder / installed.FILE).write_text(OLD_KEYS, encoding="utf-8")
+    with pytest.raises(errors.OperatorError) as raised:
+        entry.main(["machine", "run", "inst"])
+    message = str(raised.value)
+    assert "no machine is named 'inst' (machines: none)" in message, message
+    want = "inst/machine.asm.toml does not load: states.emit: `capture` is not a state key"
+    assert want in message, message
 
 
 def test_a_name_two_files_declare_is_refused_with_both(

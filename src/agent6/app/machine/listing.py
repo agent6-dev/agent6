@@ -55,14 +55,19 @@ def listed_files(cwd: pathlib.Path) -> list[pathlib.Path]:
     return [*machine_state.machine_files(cwd), *installed.machine_files()]
 
 
-def declared_names(cwd: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """Return each listed machine file and the name it declares, "-" for one that does not parse."""
-    declared: list[tuple[pathlib.Path, str]] = []
+def declared_names(cwd: pathlib.Path) -> list[tuple[pathlib.Path, str, str]]:
+    """Return each listed machine file, the name it declares and why it does not load.
+
+    A file that does not load declares "-" and keeps its first problem; one that loads keeps "".
+    """
+    declared: list[tuple[pathlib.Path, str, str]] = []
     for path in listed_files(cwd):
         try:
-            declared.append((path, semantics.load_machine(path).machine))
-        except (schema.MachineError, OSError):
-            declared.append((path, "-"))
+            declared.append((path, semantics.load_machine(path).machine, ""))
+        except schema.MachineError as exc:
+            declared.append((path, "-", (exc.problems or [str(exc)])[0]))
+        except OSError as exc:
+            declared.append((path, "-", str(exc)))
     return declared
 
 
@@ -99,21 +104,28 @@ def machine_file(arg: str, cwd: pathlib.Path) -> pathlib.Path:
         The path, or the one file that declares the name.
 
     Raises:
-        OperatorError: No listed file declares the name, or several do.
+        OperatorError: No listed file declares the name (each file that does not load named
+            with its first problem), or several do.
     """
     if "/" in arg or "." in arg:
         return pathlib.Path(arg)
     declared = declared_names(cwd)
-    files = [p for p, name in declared if name == arg]
+    files = [p for p, name, _ in declared if name == arg]
     if len(files) > 1:
         raise errors.OperatorError(
             f"{arg}: {len(files)} machine files declare this name"
             f" ({', '.join(display_path(f, cwd) for f in files)}); name the file."
         )
     if not files:
-        names = ", ".join(sorted({name for _, name in declared if name != "-"})) or "none"
+        names = ", ".join(sorted({name for _, name, _ in declared if name != "-"})) or "none"
+        broken = "".join(
+            f"\n  {display_path(p, cwd)} does not load: {problem}"
+            for p, _, problem in declared
+            if problem
+        )
         raise errors.OperatorError(
             f"no machine is named {arg!r} (machines: {names}); a file path holds a `/` or a `.`"
+            + broken
         )
     return files[0]
 
