@@ -1228,6 +1228,29 @@ def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathli
     asyncio.run(hub_viewer())
 
 
+def test_detach_prints_only_the_session_and_reattach_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import functools
+
+    async def detach(pilot: Any) -> None:
+        await pilot.pause()
+        await pilot.press("ctrl+z")
+
+    process.write_worker_pid(tmp_path, os.getpid())
+    (tmp_path / "logs.jsonl").touch()
+    monkeypatch.setattr(
+        tui_app.Agent6TUI,
+        "run",
+        functools.partialmethod(tui_app.Agent6TUI.run, headless=True, auto_pilot=detach),
+    )
+    tui_app.run_tui(tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        f"[agent6] detached: {tmp_path.name} keeps running.",
+        f"          reattach:  agent6 attach {tmp_path.name}",
+    ]
+
+
 @pytest.mark.parametrize("exit_on_end", [False, True])
 def test_ctrl_z_leaves_an_ended_run_without_a_detach(
     tmp_path: pathlib.Path, exit_on_end: bool

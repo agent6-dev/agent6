@@ -976,5 +976,4 @@ def run_tui(
         else:
             print(f"[agent6] detached: {sid} keeps running.")
             print(f"          reattach:  agent6 attach {sid}")
-        print("          (Ctrl+_ undoes typing in the composer)")
     return result
