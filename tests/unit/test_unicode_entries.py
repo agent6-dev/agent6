@@ -176,6 +176,12 @@ def test_an_answer_holds_valid_text(tmp_path: pathlib.Path) -> None:
     assert ipc.peek_question_answers(tmp_path, "q1") == ("yes \ufffd",)
 
 
+def test_a_draft_holds_valid_text(tmp_path: pathlib.Path) -> None:
+    """A draft stored its lone surrogate as an escape, and `agent6 answer` crashed printing it."""
+    ipc.write_question_draft(tmp_path, "q1", ["half \ud800 way"])
+    assert ipc.read_question_draft(tmp_path, "q1", 1) == ("half \ufffd way",)
+
+
 def test_a_run_task_enters_the_session_valid(monkeypatch: pytest.MonkeyPatch) -> None:
     """A task argv byte not in UTF-8 crashed `agent6 run` at the manifest write."""
     seen: list[tuple[str, str]] = []

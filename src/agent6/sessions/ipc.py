@@ -958,7 +958,8 @@ def write_question_draft(session_dir: pathlib.Path, question_id: str, draft: Seq
     if all(entry == "" for entry in draft):
         target.unlink(missing_ok=True)
         return
-    portable.atomic_write(target, json.dumps(list(draft)), mode=0o600)
+    draft_json = json.dumps(unicode_text.valid_unicode(list(draft)))
+    portable.atomic_write(target, draft_json, mode=0o600)
 
 
 def read_question_draft(
