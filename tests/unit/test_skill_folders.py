@@ -48,6 +48,16 @@ def _reach(
 
 
 @pytest.fixture
+def home_outside_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """Stand the host's /tmp apart from the test's folders, as a real home is.
+
+    Pytest's default temp folder is inside /tmp, which commands write under `partial`.
+    """
+    monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
+    monkeypatch.setattr(confine, "PARTIAL_SYSTEM_RW", ())
+
+
+@pytest.fixture
 def root(tmp_path: pathlib.Path) -> pathlib.Path:
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -244,6 +254,7 @@ def _mcp_writes(
     )
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("isolation", ["full", "partial"])
 def test_an_mcp_servers_write_grant_over_the_store_warns_at_start(
     tmp_path: pathlib.Path,
@@ -271,6 +282,7 @@ def test_an_mcp_servers_write_grant_over_the_store_warns_at_start(
     )
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("isolation", ["full", "partial"])
 def test_the_skills_and_exposure_warnings_count_the_same_write_grants(
     tmp_path: pathlib.Path,
@@ -313,6 +325,7 @@ def _warnings(
     return [line for _noun, line in skill_folders.write_warnings(config, root, regions)]
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("isolation", ["full", "partial"])
 def test_a_skill_linked_into_the_workspace_warns(
     tmp_path: pathlib.Path,

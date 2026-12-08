@@ -353,6 +353,8 @@ def _private_dirs_under(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(ws)
     monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    # A host keeps its home outside /tmp; pytest's default temp folder is inside it.
+    monkeypatch.setattr(confine, "PARTIAL_SYSTEM_RW", ())
     return ws, home, paths.global_config_dir()
 
 
