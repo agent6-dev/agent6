@@ -405,8 +405,8 @@ def read_snapshot(
         reporter.note(f"working in the worktree {target.cwd}")
     if not target.snapshot_path.is_file():
         reporter.refuse(
-            f"{session_id} never reached its first turn: no resume snapshot was written,"
-            " so there is nothing to resume. Start the task again with a new run."
+            f"{session_id} has no resume snapshot, so there is nothing to resume."
+            " Start the task again with a new run."
         )
         raise preflight.SessionRefusedError(2)
     # An ask is read-only and may run outside a git repo, so it skips the git preflight.

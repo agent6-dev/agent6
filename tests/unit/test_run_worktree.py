@@ -1137,7 +1137,7 @@ def test_a_failed_setup_command_ends_the_session_before_any_turn(
     # A resume of it says what happened in the reader's terms, with no internal path.
     assert cli_entry.cli_main(["resume", "wt-SETU02"]) == 2
     refused = capsys.readouterr().err
-    assert "REFUSING: wt-SETU02 never reached its first turn" in refused
+    assert "REFUSING: wt-SETU02 has no resume snapshot, so there is nothing to resume." in refused
     assert "loop_state.json" not in refused
 
 
