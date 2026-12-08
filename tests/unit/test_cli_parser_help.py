@@ -103,6 +103,7 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
 @pytest.mark.parametrize(
     ("command", "phrases"),
     [
+        (("config", "fix"), ("Keep removals even if other errors remain (exit 2).",)),
         (("connect",), ("How ChatGPT or a provider", "a configured issuer needs a fixed port")),
         (("connect",), ("newly saved key or configured-issuer sign-in",)),
         (("mcp", "add"), ("If no jail is in force, or a run would refuse the config",)),
@@ -119,6 +120,7 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         ),
     ],
     ids=[
+        "config-fix-partial",
         "connect-flow",
         "connect-verify",
         "mcp-probe",
