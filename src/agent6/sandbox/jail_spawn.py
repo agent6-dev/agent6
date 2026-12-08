@@ -30,6 +30,7 @@ type _Text = str | bytes | os.PathLike[str]
 class _End(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
     returncode: int | None = None
+    signal: int | None = None
     timed_out: bool = False
     survivors: list[int] = []
     error: str | None = None
@@ -58,9 +59,9 @@ class SpawnedProcess:
         stdin: The command's stdin, to write.
         stdout: The command's stdout, to read.
         stderr: The command's stderr, to read.
-        returncode: The exit code once the end frame arrived; 128 plus the signal for a
-            command a signal ended, as a shell reports it.
-        timed_out: The policy's deadline killed the command (`returncode` 124).
+        returncode: The exit code once the end frame arrived; minus the signal for a
+            command a signal ended, as the standard library's `Popen` reports it.
+        timed_out: The policy's deadline killed the command; `returncode` is then -9.
     """
 
     def __init__(
@@ -245,7 +246,7 @@ class SpawnedProcess:
         elif end.returncode is None:
             self._fail("the command's end frame holds no exit code")
         else:
-            self.returncode = end.returncode
+            self.returncode = end.returncode if end.signal is None else -end.signal
             self.timed_out = end.timed_out
             self._finish()
 

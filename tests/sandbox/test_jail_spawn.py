@@ -162,7 +162,7 @@ def test_a_spawned_command_reads_and_writes_the_passed_pipes(
         os.write(call.stdin, data)
         os.close(call.stdin)
         assert _read_to_end(call.stdout) == data
-        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": []}
+        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": [], "signal": None}
         _close(call)
 
 
@@ -229,7 +229,7 @@ def test_the_command_holds_its_three_streams_and_not_the_channel(
         call = _spawn(spawn, _request(tmp_path, argv))
         os.close(call.stdin)
         assert _read_to_end(call.stdout).split() == [b"0", b"1", b"2"]
-        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": []}
+        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": [], "signal": None}
         _close(call)
 
 
@@ -242,27 +242,28 @@ def test_a_grandchild_holding_stdout_does_not_hold_the_end(
         start = time.monotonic()
         argv = [b"/bin/sh", b"-c", b"setsid sleep 30 & echo started"]
         call = _spawn(spawn, _request(tmp_path, argv))
-        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": []}
+        assert _end(call) == {"returncode": 0, "timed_out": False, "survivors": [], "signal": None}
         assert _read_to_end(call.stdout) == b"started\n"
         assert time.monotonic() - start < 10
         _close(call)
 
 
 @pytest.mark.parametrize(
-    ("control", "returncode"), [(b"t", 128 + 15), (b"c", 128 + 9)], ids=["term", "kill"]
+    ("control", "signum"), [(b"t", signal.SIGTERM), (b"c", signal.SIGKILL)], ids=["term", "kill"]
 )
 @pytest.mark.parametrize("isolation", _LEVELS)
 def test_a_control_byte_ends_the_command(
-    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, control: bytes, returncode: int
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, control: bytes, signum: int
 ) -> None:
     with _launcher(tmp_path, isolation) as spawn:
         call = _spawn(spawn, _request(tmp_path, [b"/bin/sh", b"-c", b"echo up; exec sleep 30"]))
         assert os.read(call.stdout, 3) == b"up\n"
         call.channel.sendall(control)
         assert _end(call, timeout=10) == {
-            "returncode": returncode,
+            "returncode": 128 + signum,
             "timed_out": False,
             "survivors": [],
+            "signal": signum,
         }
         _close(call)
 
@@ -285,7 +286,12 @@ def test_the_deadline_kills_the_command(
 ) -> None:
     with _launcher(tmp_path, isolation) as spawn:
         call = _spawn(spawn, _request(tmp_path, [b"/bin/sleep", b"30"], timeout_s=0.5))
-        assert _end(call, timeout=10) == {"returncode": 124, "timed_out": True, "survivors": []}
+        assert _end(call, timeout=10) == {
+            "returncode": 124,
+            "timed_out": True,
+            "survivors": [],
+            "signal": signal.SIGKILL,
+        }
         _close(call)
 
 
@@ -314,6 +320,38 @@ def test_a_request_the_worker_cannot_run_ends_with_its_reason(
         _close(call)
 
 
+def test_a_run_answer_keeps_its_shape(tmp_path: pathlib.Path) -> None:
+    """Only a spawn's end frame names the signal; a run's answer has no `signal`."""
+    spec = jail.policy_spec(
+        kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="partial", network="none")
+    )
+    run = {"kind": "run", "id": 1, "argv": ["/bin/sh", "-c", "kill -TERM $$"]}
+    with subprocess.Popen(
+        [str(jail.require_jail_binary())],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    ) as proc:
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write((json.dumps({**spec, "mode": "serve"}) + "\n").encode())
+        proc.stdin.write((json.dumps(run) + "\n").encode())
+        proc.stdin.flush()
+        assert json.loads(proc.stdout.readline())["ready"] is True
+        answer = json.loads(proc.stdout.readline())
+        proc.stdin.close()
+        assert proc.wait(timeout=15) == 0
+    assert sorted(answer) == [
+        "id",
+        "instance",
+        "returncode",
+        "stderr",
+        "stdout",
+        "survivors",
+        "timed_out",
+    ]
+    assert answer["returncode"] == 128 + signal.SIGTERM
+
+
 def test_a_spawn_socket_needs_a_serving_launcher(tmp_path: pathlib.Path) -> None:
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
     with ours, theirs:
@@ -331,8 +369,12 @@ def test_a_spawn_socket_needs_a_serving_launcher(tmp_path: pathlib.Path) -> None
 
 
 @contextlib.contextmanager
-def _spawner(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Generator[jail_spawn.Spawner]:
-    policy = kinds.JailPolicy(cwd=root, argv=(), isolation=isolation, network="none")
+def _spawner(
+    root: pathlib.Path, isolation: kinds.IsolationLevel, timeout_s: float = 600.0
+) -> Generator[jail_spawn.Spawner]:
+    policy = kinds.JailPolicy(
+        cwd=root, argv=(), isolation=isolation, network="none", timeout_s=timeout_s
+    )
     spawner = jail_spawn.Spawner.open(policy)
     try:
         yield spawner
@@ -382,11 +424,11 @@ def test_a_reader_that_closes_early_ends_the_command(
         proc = spawner.spawn(["/usr/bin/yes"], env=(), cwd=tmp_path)
         assert proc.stdout.read(4) == b"y\ny\n"
         proc.stdout.close()
-        assert proc.wait(timeout=10) == 128 + signal.SIGPIPE
+        assert proc.wait(timeout=10) == -signal.SIGPIPE
 
 
 @pytest.mark.parametrize(
-    ("method", "returncode"), [("terminate", 128 + 15), ("kill", 128 + 9)], ids=["term", "kill"]
+    ("method", "returncode"), [("terminate", -15), ("kill", -9)], ids=["term", "kill"]
 )
 @pytest.mark.parametrize("isolation", _LEVELS)
 def test_terminate_and_kill_end_the_command(
@@ -400,6 +442,25 @@ def test_terminate_and_kill_end_the_command(
 
 
 @pytest.mark.parametrize("isolation", _LEVELS)
+def test_an_exit_code_is_not_a_signal(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _spawner(tmp_path, isolation) as spawner:
+        proc = spawner.spawn(["/bin/sh", "-c", "exit 137"], env=(), cwd=tmp_path)
+        assert proc.wait(timeout=10) == 137
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_the_deadline_reads_as_timed_out_and_the_kill(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    with _spawner(tmp_path, isolation, timeout_s=0.5) as spawner:
+        proc = spawner.spawn(["/bin/sleep", "30"], env=(), cwd=tmp_path)
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+        assert proc.timed_out
+
+
+@pytest.mark.parametrize("isolation", _LEVELS)
 def test_a_timed_out_communicate_goes_on_after_a_kill(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -410,7 +471,7 @@ def test_a_timed_out_communicate_goes_on_after_a_kill(
             proc.communicate(timeout=1)
         proc.kill()
         assert proc.communicate(timeout=10) == (b"up\n", b"")
-    assert proc.returncode == 128 + 9
+    assert proc.returncode == -9
 
 
 @pytest.mark.parametrize("isolation", _LEVELS)

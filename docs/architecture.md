@@ -429,8 +429,10 @@ A spawn starts one command on the caller's own descriptors.
 - The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` and `memory_limit_mb`.
   Each string is a byte string, one character per byte from U+0000 to U+00FF.
 - On the channel, `t` sends the command SIGTERM, and `c` or the channel's end kills it.
-- The worker answers with one end frame: `returncode`, `timed_out` and `survivors`, or `error` and `survivors`.
+- The worker answers with one end frame: `returncode`, `signal`, `timed_out` and `survivors`, or `error` and `survivors`.
+  `signal` names the signal that ended the command, or is null.
 - `sandbox/jail_spawn.py` is the client: a `Spawner` takes calls from many threads and returns an object shaped like `subprocess.Popen` for each.
+  Its `returncode` is minus the signal when the end frame names one, as `subprocess.Popen` gives it.
 
 ## Jail job ownership
 

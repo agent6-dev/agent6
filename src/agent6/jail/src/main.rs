@@ -2502,6 +2502,9 @@ fn run_child(
         }
         result["stdout"] = captured.render(capture::Stream::Out).into();
         result["stderr"] = stderr.into();
+    } else {
+        // A spawn's caller tells a signal from an exit code that equals 128 plus it.
+        result["signal"] = serde_json::json!(status.signal());
     }
     Ok(result)
 }
