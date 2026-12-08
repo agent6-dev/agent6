@@ -69,3 +69,18 @@ def test_a_runs_dashboard_holds_the_git_policy_of_the_runs_config(
     assert tui_entry.main(argv[argv.index("agent6.ui.tui") + 1 :]) == 0
     assert run_policy == git_policy.GitPolicy(honor_repo_drivers=True)
     assert seen == [run_policy]
+
+
+def test_missing_tui_prints_the_recovery_sentence(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The installation advice stands on its own below the import error."""
+    import sys
+
+    from agent6.ui.cli import plan_watch
+
+    monkeypatch.setitem(sys.modules, "agent6.ui.tui", None)
+    assert plan_watch._cmd_tui() == 3
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "The TUI needs 'textual' (part of the base install)."
+    )

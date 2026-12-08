@@ -83,7 +83,7 @@ def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
         from agent6.ui.tui import machines  # noqa: PLC0415
     except ImportError as e:
         common.error(f"{e}")
-        print("HINT: drop --tui for the plain text follow.", file=sys.stderr)
+        print("Drop --tui for the plain text follow.", file=sys.stderr)
         return 3
     return machines.run_machine_watch_tui(machine_dir, spec)
 

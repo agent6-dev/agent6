@@ -182,7 +182,7 @@ def _cmd_watch(
     except ImportError as e:
         common.error(f"{e}")
         print(
-            "HINT: drop --tui for the conversation view, or pass --raw for the line tail.",
+            "Drop --tui for the conversation view, or pass --raw for the line tail.",
             file=sys.stderr,
         )
         return 3
@@ -209,7 +209,7 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         )
     except ImportError as e:
         common.error(f"{e}")
-        print("HINT: the TUI needs 'textual' (part of the base install).", file=sys.stderr)
+        print("The TUI needs 'textual' (part of the base install).", file=sys.stderr)
         return 3
     cwd = pathlib.Path.cwd()
     # Every bucket lookup goes through `bucket_dir`, which appends `sessions/` itself.
