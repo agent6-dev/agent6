@@ -67,11 +67,7 @@ def load_effective(
     layers = layer_data.discover_layers(
         repo_root, explicit_paths, allow_pack=allow_pack, candidate=candidate
     )
-    presets = layer_presets.preset_names(layers)
-    layers = layer_presets.apply_preset(layers, preset)
-    return layer_data.effective_from_layers(
-        layers, source="(merged config layers)", presets=presets
-    )
+    return resolve_layers(layers, preset=preset)
 
 
 def shadowing_layer(
@@ -152,7 +148,34 @@ def load_effective_with_overlay(
         ConfigError: A layer is unreadable, an overlay selects a preset, or the merged
             config is invalid.
     """
-    layers = layer_data.discover_layers(repo_root, explicit_paths)
+    return resolve_layers(
+        layer_data.discover_layers(repo_root, explicit_paths),
+        overlay=overlay,
+        state_overlay=state_overlay,
+    )
+
+
+def resolve_layers(
+    layers: list[layer_data.Layer],
+    *,
+    preset: str = "",
+    overlay: dict[str, Any] | None = None,
+    state_overlay: dict[str, Any] | None = None,
+) -> layer_data.EffectiveConfig:
+    """Resolve already-read layers with the selected preset and optional machine overlays.
+
+    Args:
+        layers: The operator's file layers in precedence order.
+        preset: The `--preset` flag, or "".
+        overlay: The machine's `[config]` table, or None without a machine.
+        state_overlay: One state's `config` table above the machine's.
+
+    Returns:
+        The validated config and its leaf sources.
+
+    Raises:
+        ConfigError: A layer, preset or overlay is invalid.
+    """
     if overlay:
         layer_data.forbid_layer_preset("machine overlay", overlay)
         layers = [*layers, layer_data.Layer("machine", None, overlay)]
@@ -160,10 +183,13 @@ def load_effective_with_overlay(
         layer_data.forbid_layer_preset("state overlay", state_overlay)
         layers = [*layers, layer_data.Layer("state", None, state_overlay)]
     presets = layer_presets.preset_names(layers)
-    layers = layer_presets.apply_preset(layers, "")
-    return layer_data.effective_from_layers(
-        layers, source="(merged config layers + machine overlay)", presets=presets
+    layers = layer_presets.apply_preset(layers, preset)
+    source = (
+        "(merged config layers + machine overlay)"
+        if overlay is not None
+        else "(merged config layers)"
     )
+    return layer_data.effective_from_layers(layers, source=source, presets=presets)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+from collections.abc import Callable
 
 from agent6.app.machine import state_configs
 from agent6.config import validation
@@ -181,6 +182,8 @@ def summarize_machine_file(
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
     host: detect.Environment | jail.JailBinaryError,
+    load_operator: Callable[[], state_configs.OperatorLayers | validation.ConfigError]
+    | None = None,
 ) -> MachineFileSummary:
     """Summarize whether a machine file parses, its bundle holds and a start accepts its config.
 
@@ -192,6 +195,7 @@ def summarize_machine_file(
         cwd: The repository whose config layers apply.
         config_paths: The `--config FILE` layers.
         host: The probed host, or why the probe failed, which a start would report.
+        load_operator: The listing's shared config read, if checking several files.
 
     Returns:
         The file's listing columns.
@@ -203,9 +207,13 @@ def summarize_machine_file(
     problems = validate_bundle(spec, path)
     if isinstance(host, jail.JailBinaryError):
         problems.append(str(host))
+    elif isinstance(layers := load_operator() if load_operator else None, validation.ConfigError):
+        problems.append(str(layers))
     else:
         try:
-            state_configs.resolve_configs(spec, cwd, host, config_paths=config_paths)
+            state_configs.resolve_configs(
+                spec, cwd, host, config_paths=config_paths, operator_layers=layers
+            )
         except state_configs.ConfigWidenedError as exc:
             problems.extend(exc.problems)
         except (validation.ConfigError, detect.IsolationUnavailableError) as exc:

@@ -10,10 +10,12 @@ finds a name among the same files.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
 
 from agent6 import errors, installs, paths
-from agent6.app.machine import bundle
+from agent6.app.machine import bundle, state_configs
+from agent6.config import validation
 from agent6.machine import installed, schema, semantics
 from agent6.sandbox import detect, jail
 from agent6.viewmodel.machine import state as machine_state
@@ -182,8 +184,17 @@ def join_machine_rows(
         host: detect.Environment | jail.JailBinaryError = detect.probed_environment()
     except jail.JailBinaryError as exc:
         host = exc
+
+    @functools.cache
+    def load_operator() -> state_configs.OperatorLayers | validation.ConfigError:
+        try:
+            return state_configs.OperatorLayers.load(cwd, config_paths)
+        except validation.ConfigError as exc:
+            return exc
+
     files = [
-        (p, bundle.summarize_machine_file(p, cwd, config_paths, host)) for p in listed_files(cwd)
+        (p, bundle.summarize_machine_file(p, cwd, config_paths, host, load_operator))
+        for p in listed_files(cwd)
     ]
     rows: list[MachineRow] = []
     joined: set[pathlib.Path] = set()

@@ -7,10 +7,13 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
+from typing import Any
 
 import pytest
 
 from agent6 import errors, installs, paths
+from agent6.app.machine import listing
+from agent6.config import layer_data
 from agent6.machine import installed
 from agent6.sessions import process
 from agent6.ui.cli import completers, entry, machine_install
@@ -537,6 +540,35 @@ def test_a_machine_wider_than_the_operators_config_lists_with_an_issue(
     assert entry.main(["machine", "check", "say"]) == 1
     out = capsys.readouterr()
     assert "[states.speak.config] sets sandbox.network" in out.out + out.err
+
+
+def test_listing_reads_the_operator_config_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checking machine and state overlays reloaded the operator's config for each file."""
+    repo = _repo(tmp_path, monkeypatch)
+    for name in ("one", "two", "three"):
+        _bundle(repo, name)
+    operator = tmp_path / "operator.toml"
+    operator.write_text('[sandbox]\nnetwork = "host"\n', encoding="utf-8")
+    reads = 0
+    read_toml = layer_data.read_toml
+
+    def read(path: pathlib.Path) -> dict[str, Any]:
+        nonlocal reads
+        if path == operator:
+            reads += 1
+        return read_toml(path)
+
+    monkeypatch.setattr(layer_data, "read_toml", read)
+    rows = listing.join_machine_rows(repo, [], (operator,))
+    assert [r.spec for r in rows] == ["valid"] * 3
+    assert reads == 1
+
+    operator.write_text("not TOML\n", encoding="utf-8")
+    rows = listing.join_machine_rows(repo, [], (operator,))
+    assert [r.spec for r in rows] == ["1 issue(s)"] * 3
+    assert reads == 2
 
 
 def test_a_name_in_the_repository_and_installed_is_refused_with_both(

@@ -74,6 +74,28 @@ class MachineConfigs:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class OperatorLayers:
+    """The file layers overlays merge over and the ceiling those files set alone."""
+
+    layers: list[layer_data.Layer]
+    effective: layer_data.EffectiveConfig
+
+    @classmethod
+    def load(cls, cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> OperatorLayers:
+        """Read the operator's layers for one listing.
+
+        Args:
+            cwd: The repository whose config applies.
+            config_paths: The `--config FILE` layers in order.
+
+        Returns:
+            The operator's layers and the config they resolve to.
+        """
+        layers = layer_data.discover_layers(cwd, config_paths)
+        return cls(layers, layer.resolve_layers(layers))
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class _Side:
     """One side of a bound: a config and the isolation level it resolves to."""
 
@@ -266,6 +288,7 @@ def _load_overlay(
     config_paths: tuple[pathlib.Path, ...],
     state_overlay: dict[str, object] | None,
     where: str,
+    operator_layers: OperatorLayers | None = None,
 ) -> layer_data.EffectiveConfig:
     """Merge the machine's `[config]`, and a state's table if given, over the layers and validate.
 
@@ -275,6 +298,7 @@ def _load_overlay(
         config_paths: The `--config FILE` layers.
         state_overlay: One state's `config` table, or None for the machine's alone.
         where: The table's label, which starts the message of a refusal.
+        operator_layers: The operator's layers if already read.
 
     Returns:
         The effective config.
@@ -283,8 +307,14 @@ def _load_overlay(
         ConfigError: A layer or an overlay is invalid.
     """
     try:
-        return layer.load_effective_with_overlay(
-            cwd, spec.config, explicit_paths=config_paths, state_overlay=state_overlay
+        if operator_layers is None:
+            return layer.load_effective_with_overlay(
+                cwd, spec.config, explicit_paths=config_paths, state_overlay=state_overlay
+            )
+        if not spec.config and not state_overlay:
+            return operator_layers.effective
+        return layer.resolve_layers(
+            operator_layers.layers, overlay=spec.config, state_overlay=state_overlay
         )
     except validation.ConfigError as exc:
         raise validation.ConfigError(f"{where}: {exc}") from exc
@@ -327,6 +357,7 @@ def resolve_configs(
     env: detect.Environment,
     *,
     config_paths: tuple[pathlib.Path, ...] = (),
+    operator_layers: OperatorLayers | None = None,
     disable_sandbox: bool = False,
     auto_approve: bool = False,
     no_commands: bool = False,
@@ -341,6 +372,7 @@ def resolve_configs(
         cwd: The repository whose config layers apply.
         env: The detected host environment.
         config_paths: The `--config FILE` layers, part of the operator's ceiling.
+        operator_layers: The layers and ceiling shared by files in one listing.
         disable_sandbox: The invocation's `--disable-sandbox`.
         auto_approve: The invocation's `--auto-approve`.
         no_commands: The invocation's `--no-commands`.
@@ -360,14 +392,18 @@ def resolve_configs(
             disable_sandbox=disable_sandbox, auto_approve=auto_approve, no_commands=no_commands
         )
 
-    operator_eff = layer.load_effective(cwd, config_paths)
+    operator_eff = (
+        operator_layers.effective
+        if operator_layers is not None
+        else layer.load_effective(cwd, config_paths)
+    )
     operator = operator_eff.config
     operator_isolation = detect.resolve_isolation(with_flags(operator).sandbox.isolation, env)
 
     def one(
         state_overlay: dict[str, object] | None, where: str
     ) -> tuple[StateConfig, dict[str, str]]:
-        eff = _load_overlay(spec, cwd, config_paths, state_overlay, where)
+        eff = _load_overlay(spec, cwd, config_paths, state_overlay, where, operator_layers)
         cfg = with_flags(eff.config)
         isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
         resolved = StateConfig(cfg, isolation, eff)
