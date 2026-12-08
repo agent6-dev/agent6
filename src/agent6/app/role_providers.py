@@ -54,8 +54,9 @@ def resolve_compaction_thresholds(
     Returns:
         The `(drop_at_chars, summarize_at_chars, keep_recent_chars)` triple.
     """
-    drop_override = cfg.compaction.drop_at_chars
-    summarize_override = cfg.compaction.summarize_at_chars
+    drop, summarize = cfg.compaction.drop_at_chars, cfg.compaction.summarize_at_chars
+    drop_override = None if drop == "auto" else drop
+    summarize_override = None if summarize == "auto" else summarize
     provider = rm.provider if rm is not None else ""
     model = rm.model if rm is not None else ""
     drop, summarize = models_registry.compaction_thresholds(

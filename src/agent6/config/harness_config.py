@@ -531,26 +531,24 @@ class CompactionConfig(pydantic.BaseModel):
         ),
     )
 
-    # Unset thresholds are sized in models.registry.compaction_thresholds.
-    drop_at_chars: int | None = pydantic.Field(
-        default=None,
-        gt=0,
+    # `auto` thresholds are sized in models.registry.compaction_thresholds.
+    drop_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
+        default="auto",
         description=(
             "Accumulated tool-result characters before the endpoint clears old results or "
             "agent6 replaces them with short, re-fetchable placeholders down to half "
-            "the threshold where result protections allow; unset: about 45% "
-            "of the model's context window; explicit thresholds: both `compaction.drop_at_chars` "
-            "and `compaction.summarize_at_chars` required"
+            "the threshold where result protections allow; `auto`: about 45% "
+            "of the model's context window; a number here needs a number in "
+            "`compaction.summarize_at_chars`"
         ),
     )
-    summarize_at_chars: int | None = pydantic.Field(
-        default=None,
-        gt=0,
+    summarize_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
+        default="auto",
         description=(
             "Whole-context character threshold for a summary by the endpoint or agent6; "
             "an accepted summary restarts the conversation and preserves the task DAG; "
-            "unset: model's window "
-            "minus a 16k-token reserve; explicit value must exceed `compaction.drop_at_chars` "
+            "`auto`: model's window "
+            "minus a 16k-token reserve; a number must exceed `compaction.drop_at_chars` "
             "and `compaction.keep_recent_chars`"
         ),
     )
@@ -578,7 +576,7 @@ class CompactionConfig(pydantic.BaseModel):
         description=(
             "Local restart: shared character cap on reserved messages and recent "
             "turns; the newest optional turn stays whole even if it exceeds the space left; "
-            "0: keep nothing optional; adaptive thresholds limit the cap to half of "
+            "0: keep nothing optional; `auto` thresholds limit the cap to half of "
             "`compaction.summarize_at_chars`"
         ),
     )
@@ -619,26 +617,25 @@ class CompactionConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: One threshold set without the other, tier 2 at or below tier 1, or tier 2
-                at or below the verbatim tail.
+            ValueError: One threshold a number and the other `auto`, tier 2 at or below tier 1,
+                or tier 2 at or below the verbatim tail.
         """
         drop, summarize = self.drop_at_chars, self.summarize_at_chars
-        if (drop is None) != (summarize is None):
+        if (drop == "auto") != (summarize == "auto"):
             raise ValueError(
-                "set both compaction.drop_at_chars and"
-                " summarize_at_chars, or NEITHER (neither == adaptive,"
-                " sized from the worker model's context window). Both at once:"
-                " agent6 config set compaction"
+                "set compaction.drop_at_chars and summarize_at_chars both to numbers,"
+                ' or both to "auto" (sized from the worker model\'s context window).'
+                " Both at once: agent6 config set compaction"
                 " '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'"
             )
-        if drop is not None and summarize is not None and summarize <= drop:
+        if drop != "auto" and summarize != "auto" and summarize <= drop:
             raise ValueError(
                 "compaction.summarize_at_chars"
                 f" ({summarize}) must be greater than"
                 f" drop_at_chars ({drop}): tier-2"
                 " summarize must escalate above tier-1 elision."
             )
-        if summarize is not None and summarize <= self.keep_recent_chars:
+        if summarize != "auto" and summarize <= self.keep_recent_chars:
             raise ValueError(
                 f"compaction.summarize_at_chars ({summarize}) must be greater than"
                 f" keep_recent_chars ({self.keep_recent_chars}): the verbatim tail"

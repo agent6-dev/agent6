@@ -265,10 +265,36 @@ def test_build_config_view_keeps_the_written_value_beside_the_used_one(
         layer.load_effective(repo), resolved={"compaction.drop_at_chars": 999_999}
     )
     s = _by_key(view)["compaction.drop_at_chars"]
-    assert s.value is None
+    assert s.value == "auto"
     assert s.effective_value == 999_999
     assert config_view.used_value(s) == "999999"
+    assert s.py_type == "int"
     assert s.modified is False  # a worked-out default is not a user modification
+
+
+def test_a_repo_layer_returns_the_compaction_thresholds_to_auto(repo: pathlib.Path) -> None:
+    """A repo could not undo global compaction numbers: `"auto"` was refused as not an integer."""
+    assert (
+        write.set_config_value(
+            repo, "compaction", "{ drop_at_chars = 200000, summarize_at_chars = 400000 }"
+        )
+        is None
+    )
+    assert (
+        write.set_config_value(
+            repo,
+            "compaction",
+            '{ drop_at_chars = "auto", summarize_at_chars = "auto" }',
+            to_repo=True,
+        )
+        is None
+    )
+    eff = layer.load_effective(repo)
+    assert (eff.config.compaction.drop_at_chars, eff.config.compaction.summarize_at_chars) == (
+        "auto",
+        "auto",
+    )
+    assert eff.sources["compaction.drop_at_chars"] == "repo"
 
 
 def test_render_show_json_is_full_view(repo: pathlib.Path) -> None:
@@ -293,7 +319,7 @@ def test_render_show_text_prints_the_used_value(repo: pathlib.Path) -> None:
     text = config_view.render_show(
         layer.load_effective(repo), resolved={"compaction.drop_at_chars": 471859}
     )
-    assert "(unset)  (471859)" in text
+    assert '"auto"  (471859)' in text
 
 
 # --- shared edit path (the CLI + TUI/web editors write through this) ---

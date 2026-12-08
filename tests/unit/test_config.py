@@ -628,10 +628,10 @@ max_tokens_fallback = 100000
 
 
 def test_compaction_defaults(tmp_path: pathlib.Path) -> None:
-    # The default None means adaptive, sized from the worker model's context window.
+    # `auto` is sized from the worker model's context window.
     cfg = config_model.load_config(_write(tmp_path, _VALID_TOML))
-    assert cfg.compaction.drop_at_chars is None
-    assert cfg.compaction.summarize_at_chars is None
+    assert cfg.compaction.drop_at_chars == "auto"
+    assert cfg.compaction.summarize_at_chars == "auto"
     assert cfg.compaction.summary_max_tokens == 2048
 
 
@@ -640,7 +640,7 @@ def test_compaction_both_or_neither(tmp_path: pathlib.Path) -> None:
     body = _VALID_TOML + "\n[compaction]\ndrop_at_chars = 100000\n"
     with pytest.raises(validation.ConfigError) as exc:
         config_model.load_config(_write(tmp_path, body))
-    assert "BOTH" in str(exc.value) or "NEITHER" in str(exc.value)
+    assert 'both to "auto"' in str(exc.value)
 
 
 def test_compaction_thresholds_overridable(tmp_path: pathlib.Path) -> None:

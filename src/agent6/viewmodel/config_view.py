@@ -97,11 +97,11 @@ class ConfigView:
 
 
 def _unwrap_optional(ann: Any) -> Any:
-    """Return `X` for `X | None`, leaving a multi-member union untouched."""
+    """Return `X` for `X | None` or `X | Literal["auto"]`, leaving a wider union untouched."""
     if get_origin(ann) in (Union, types.UnionType):
-        non_none = [a for a in get_args(ann) if a is not type(None)]
-        if len(non_none) == 1:
-            return non_none[0]
+        rest = [a for a in get_args(ann) if a is not type(None) and a != Literal["auto"]]
+        if len(rest) == 1:
+            return rest[0]
     return ann
 
 
@@ -186,6 +186,8 @@ def _merge_field_schema(
 def _type_label(ann: Any) -> str:
     """Return the `py_type` word for an annotation."""
     ann = _unwrap_optional(ann)
+    if get_origin(ann) is Annotated:
+        ann = get_args(ann)[0]
     origin = get_origin(ann) or ann
     if origin is Literal:
         return "choice"
