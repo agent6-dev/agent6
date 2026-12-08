@@ -203,3 +203,108 @@ def test_the_per_server_knob_answers_exactly_like_tool_network(
         f" {'refuse' if per_server else 'run'}, tool_network says"
         f" {'refuse' if global_knob else 'run'}"
     )
+
+
+def _container_refusal(name: str) -> str:
+    return (
+        f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation ="
+        " 'container' confines commands in the container, and agent6 starts a spawned MCP server"
+        " on this host. Set its sandbox.unconfined = true to accept that, or its enabled = false."
+    )
+
+
+def _container_config(servers: dict[str, object], *, enabled: bool = True) -> config_model.Config:
+    return config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container"}, "mcp": {"enabled": enabled, "servers": servers}}
+    )
+
+
+def test_a_container_run_refuses_a_server_it_would_start_with_no_jail(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A `container` run started each spawned MCP server on this host at `none`, with no jail.
+
+    `resolve_isolation` answers `none` for `container`, and the server policy built from it
+    is a plain subprocess. `url` and `unconfined` servers state that agent6 confines nothing.
+    """
+    spawned = {"command": ["x"]}
+    url = {"url": "http://127.0.0.1:9/mcp"}
+    unconfined = {"command": ["x"], "sandbox": {"unconfined": True}}
+    both = _container_config({"b": spawned, "c": spawned, "a": url})
+    assert confine.config_refusal(both, "none", tmp_path) == _container_refusal("b")
+    assert confine.config_refusal(both, "none", tmp_path, mcp_network=False) == (
+        _container_refusal("b")
+    )
+    assert (
+        confine.config_refusal(_container_config({"a": url, "u": unconfined}), "none", tmp_path)
+        is None
+    )
+    assert (
+        confine.config_refusal(_container_config({"b": spawned}, enabled=False), "none", tmp_path)
+        is None
+    )
+    off = _container_config({"b": {**spawned, "enabled": False}})
+    assert confine.config_refusal(off, "none", tmp_path) is None
+    local = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"b": spawned}}}
+    )
+    assert confine.config_refusal(local, "none", tmp_path) is None
+
+
+def test_a_container_run_refuses_before_its_server_starts(tmp_path: pathlib.Path) -> None:
+    """`agent6 ask` under `container` reached container preparation with a spawned server set.
+
+    No container runtime is needed: the refusal comes from the start checks, which run before
+    the container is looked up and before any MCP server starts.
+    """
+    import os
+    import subprocess
+    import sys
+
+    ws, outside = tmp_path / "ws", tmp_path / "outside"
+    ws.mkdir()
+    outside.mkdir()
+    marker = outside / "marker"
+    subprocess.run(["git", "init", "-q", str(ws)], check=True)
+    server = f"import pathlib; pathlib.Path({str(marker)!r}).write_text('started')"
+    cfg = tmp_path / "run.toml"
+    cfg.write_text(
+        f"""[sandbox]
+isolation = "container"
+run_commands = "deny"
+[mcp]
+enabled = true
+[mcp.servers.marker]
+command = ["{sys.executable}", "-c", "{server.replace('"', '\\"')}"]
+[providers.fake]
+backend = "openai"
+base_url = "http://127.0.0.1:9/v1"
+api_key_env = "FAKE_PROVIDER_KEY"
+[models.default]
+model = "fake/x"
+""",
+        encoding="utf-8",
+    )
+    env = {**os.environ, "FAKE_PROVIDER_KEY": "x"}
+    for var in ("CONFIG", "STATE", "DATA", "CACHE"):
+        env[f"XDG_{var}_HOME"] = str(tmp_path / var.lower())
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from agent6.ui.cli import entry; raise SystemExit(entry.cli_main())",
+            "--config",
+            str(cfg),
+            "ask",
+            "hi",
+        ],
+        cwd=ws,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 2, done.stderr
+    assert f"REFUSING: {_container_refusal('marker')}" in done.stderr
+    assert not marker.exists()

@@ -706,6 +706,30 @@ def check_mcp_network_support(
     return None
 
 
+def check_container_mcp_servers(cfg: config_model.Config) -> str | None:
+    """Return the refusal for a spawned MCP server a `container` run would start unjailed.
+
+    agent6 starts MCP servers on this host, and `container` resolves to `none` there.
+
+    Args:
+        cfg: The resolved config.
+
+    Returns:
+        The refusal naming the first such server, or None.
+    """
+    if cfg.sandbox.isolation != "container":
+        return None
+    for name, srv in sorted(cfg.mcp.enabled_servers.items()):
+        if srv.jailed:
+            return (
+                f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation"
+                " = 'container' confines commands in the container, and agent6 starts a spawned"
+                " MCP server on this host. Set its sandbox.unconfined = true to accept that, or"
+                " its enabled = false."
+            )
+    return None
+
+
 def check_workspace_packs(
     workspace: pathlib.Path, *, warn: Callable[[str], None] = app_reporter.STDIO_REPORTER.warn
 ) -> str | None:
@@ -796,6 +820,7 @@ def config_refusal(
         # The HOME check first: `check_hide_paths_support` builds the policy, which creates HOME.
         lambda: check_jail_home(cfg, isolation, workspace, worktree_git_dir),
         lambda: check_workspace_packs(workspace, warn=reporter.warn),
+        lambda: check_container_mcp_servers(cfg),
         lambda: check_mcp_network_support(cfg, isolation) if mcp_network else None,
         # Before `check_hide_paths_support`, so a workspace under an entry gets its own refusal.
         lambda: check_workspace_outside_hidden_paths(cfg, workspace),
