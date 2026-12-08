@@ -23,6 +23,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
     - `sandbox.extra_write_paths` widens it, visible in `agent6 config show`
     - the per-repo memory dir (file tools only) and the jail's persistent `HOME` (below) widen it, visible in `agent6 check sandbox`
     - where `sandbox.isolation = "auto"` resolves to `partial` on Landlock ABI 1-2, truncation outside write grants is unconfined (warned)
+    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
 - No reads outside the workspace and a read-only system set for installed toolchains
     - `full` `sandbox.isolation`: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` bound read-only into an otherwise empty rootfs, plus a curated `/dev`: the nodes `null`, `zero`, `urandom`, `random` and `full`, a private `/dev/shm`, and a private devpts (`/dev/pts`, `/dev/ptmx`) so a command can allocate a pseudo-terminal that reaches no host terminal
     - `partial` `sandbox.isolation`: Landlock grants `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc` and the `/dev` nodes `null`, `zero`, `urandom`, `random` and `full`
@@ -30,6 +31,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
     - the operator's tool dirs ([Sandbox](#2-sandbox)) and `sandbox.extra_read_paths` add more; `agent6 check sandbox` prints the resolved set
     - a child on the host network (`network = "host"`, or any `sandbox.isolation` but `full`) also reads what name resolution and TLS verification need, where the host has them: `/etc/resolv.conf` and the file it points to, `/etc/hosts`, `/etc/nsswitch.conf`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`).
       File permissions still apply: the root-only private keys beside the certificates stay unreadable to a run that is not root
+    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
 - `/tmp` is writable at every level
     - `full` `sandbox.isolation`: a private tmpfs discarded with the run
     - `partial` `sandbox.isolation`: the host's `/tmp`
@@ -60,11 +62,13 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 - Under `none` `sandbox.isolation`, a command runs with the operator's own access: the filesystem and persistence bounds above do not apply ([Sandbox](#2-sandbox))
 - The agent process's own egress is unbounded
     - agent6 reaches the configured providers (each `[providers.*].base_url` host, plus the fixed ChatGPT OAuth authority and each `[providers.*].oauth` issuer for token grants); nothing stops the process reaching elsewhere
-    - a jailed command's egress is bounded under `full` `sandbox.isolation` unless `sandbox.network = "host"` ([Network](#5-network))
+    - a jailed command's egress is bounded under `full` `sandbox.isolation` unless `sandbox.network = "host"` ([Network](#5-network)).
+      On the host network a command reaches services on `127.0.0.1` and the cloud metadata address `169.254.169.254`, and can listen on this machine's ports
     - with `providers.<name>.web_search` set, the model sends search queries of its choosing through the provider ([Network](#5-network))
-- Under `partial` `sandbox.isolation`, a command can hand work to a user daemon already running (tmux, `systemd --user`): pathname unix sockets have no Landlock hook and stay nameable without a mount namespace.
+- `partial` `sandbox.isolation` confines the content of files and nothing else: a command runs as your user, beside your processes, on your network.
+  It can hand work to a daemon of yours (tmux, `systemd --user`, an ssh agent), signal your processes, change the mode and timestamps of files you own, and reach every address this machine reaches.
   Abstract unix sockets are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves them reachable, and the run warns
-    - the environment carries no address for one.
+    - the environment carries no address for one, and the usual socket paths are fixed.
       A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host, plus `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` set by agent6 (a machine tool also `AGENT6_MACHINE_DATA_DIR`), and the `[git.commit]` name and email as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` when the config sets them.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
     - `full` `sandbox.isolation` does not expose them; under `sandbox.network = "host"` a daemon on an abstract unix socket (an X server) is scoped out on Landlock ABI 6 and reachable below it, warned
@@ -313,7 +317,7 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
   Losing the channel before receiving completion leaves the command outcome unknown; a previously received exit code remains known.
 
 Cleanup is not a guarantee against uninterruptible kernel sleep, lost signal permission, or destruction of every owning supervisor outside a private PID namespace.
-`partial` and `none` do not stop same-user commands from signalling their supervisors; `none` also provides no filesystem or privilege boundary.
+`partial` and `none` do not stop a command from signalling any process of the same user, its supervisors included; `none` also provides no filesystem or privilege boundary.
 A lost transport leaves cleanup unconfirmed even if the remaining subreaper succeeds.
 Under `full`, destruction of the namespace's init additionally makes the kernel kill its remaining processes.
 
@@ -327,6 +331,8 @@ It exits 1 when a check fails, 0 otherwise.
 |---|---|
 | `landlock_abi` | the kernel reports Landlock ABI >= 1 |
 | `jail_true` | `/usr/bin/true` runs in the jail, rc=0 |
+| `jail_setup` | the launcher prints nothing as it starts `jail_true`; otherwise `WARN`, quoting it (a refused `/proc` mount, a hostname it could not set) |
+| `jail_proc` | a jailed `cat /proc/self/status` succeeds. n/a under `partial` `sandbox.isolation`, which grants no `/proc` |
 | `jail_blocks_network` | a jailed `getent hosts example.com` fails. n/a under `partial` `sandbox.isolation`, which has no network namespace |
 | `jail_blocks_etc_write` | a jailed write to `/etc/agent6-escape` leaves no file on the host |
 
@@ -416,6 +422,8 @@ Only the operator can set a run's metric: neither a machine config nor a child l
 `run_metric_command` takes no arguments and executes the same approved argv as an automatic reading; a metric widens no file or network grant.
 `run_commands = "deny"` withholds the verify gate too.
 Under `ask`, a denied gate is withheld the same way for the rest of the run (no retry loop can discharge a refusal), and the run ends unverified.
+The verify gate runs in the run's own jail, so it trusts what the run's commands left in the jail's `HOME` and `/tmp`.
+Under `partial` `sandbox.isolation`, or with `[sandbox].home = "cache"`, that `HOME` persists to the next run.
 
 The agent works within the environment it is given:
 
@@ -728,6 +736,7 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
     - a sender that gives no answer in 120 s ends with its fetch, and the import fails
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs on the host, outside the container
     - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
+    - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
     - a clone shares its repository's object files by hard link, so a command that can write the clone's `.git` can rewrite a stored object.
       The repository then shows the written content under the stored id, and only `git fsck` reports it

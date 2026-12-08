@@ -233,6 +233,7 @@ The verify command is the success gate.
 - The red-gate end block reads the session's first recorded baseline, including earlier executions before a resume: a green base attributes the red gate to this run's edits, a red base says the gate was red there too.
 - A fork starts its own log without the parent's baseline; its base is the commit it forked from.
 - [`[harness]`](config.md#harness) has the inference order and `harness.verify.when`.
+- [Commands and environment](security.md#4-commands-and-environment) has what the gate trusts in the run's jail.
 - An inferred `cargo test --quiet` still needs a toolchain and dependencies inside the jail; see [Rust toolchains](security.md#rust-toolchains).
 
 ## Session findings
