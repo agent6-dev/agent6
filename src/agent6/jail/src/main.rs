@@ -18,7 +18,7 @@
 use std::ffi::{CString, OsStr};
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -39,6 +39,7 @@ use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, TargetArch};
 use serde::Deserialize;
 
 mod capture;
+mod fdpass;
 mod jobs;
 mod probe;
 mod session;
@@ -218,6 +219,14 @@ fn main() {
     let userns_fd = fd_arg(&args, "--userns-fd");
     let netns_fd = fd_arg(&args, "--netns-fd");
     let policy_fd = fd_arg(&args, "--policy-fd");
+    // `--spawn-fd N`: one end of a datagram socket pair, on which a serving launcher receives
+    // the descriptors of each command to start. Close-on-exec at once: no command inherits it.
+    let spawn = fd_arg(&args, "--spawn-fd").map(|fd| {
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            die(format!("--spawn-fd {fd}: {}", io::Error::last_os_error()));
+        }
+        unsafe { OwnedFd::from_raw_fd(fd) }
+    });
     let read_ok = match policy_fd {
         // from_raw_fd owns the fd and closes it at end of scope, so the child
         // never inherits the policy channel.
@@ -244,6 +253,9 @@ fn main() {
         Ok(p) => p,
         Err(e) => die(format!("invalid policy JSON: {e}")),
     };
+    if spawn.is_some() && policy.mode != "serve" {
+        die("--spawn-fd needs mode = \"serve\"");
+    }
     // The workspace is mounted, granted and entered at its real path: under a
     // symlinked name, a grant on its real parent shows the same tree without
     // the read-only protect binds.
@@ -301,9 +313,9 @@ fn main() {
         _ => None,
     };
     match policy.isolation.as_str() {
-        "full" => run_full(&policy, join),
-        "partial" => run_partial(&policy),
-        "none" => run_unconfined(&policy),
+        "full" => run_full(&policy, join, spawn),
+        "partial" => run_partial(&policy, spawn),
+        "none" => run_unconfined(&policy, spawn),
         other => die(format!("unknown sandbox isolation: {other}")),
     }
 }
@@ -326,7 +338,7 @@ fn refuse_whole_filesystem(policy: &Policy) {
     }
 }
 
-fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> ! {
+fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>, spawn: Option<OwnedFd>) -> ! {
     if let Err(e) = setup_namespaces(&policy.network, join) {
         die(format!("namespace setup failed: {e}"));
     }
@@ -384,7 +396,7 @@ fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> ! {
                 die(format!("PR_SET_DUMPABLE failed: {e}"));
             }
             if policy.mode == "serve" {
-                session::serve(&policy.cwd, ruleset, false);
+                session::serve(&policy.cwd, ruleset, false, spawn);
             }
             if let Err(e) = jobs::restrict(&ruleset, false) {
                 die(format!("landlock failed: {e}"));
@@ -399,7 +411,7 @@ fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> ! {
                     &policy.cwd,
                     None,
                     None,
-                    &capture::Capture::new(None),
+                    Streams::Captured(&capture::Capture::new(None)),
                     false,
                 )
                 .and_then(|answer| session::write_answer(&answer))
@@ -413,7 +425,7 @@ fn run_full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> ! {
     }
 }
 
-fn run_unconfined(policy: &Policy) -> ! {
+fn run_unconfined(policy: &Policy, spawn: Option<OwnedFd>) -> ! {
     // `isolation = "none"`: the operator's explicit opt-out, or a host with no
     // confinement mechanism at all. NOTHING here confines the child -- no
     // namespaces, no Landlock, no seccomp -- so this branch must stay reachable
@@ -438,7 +450,7 @@ fn run_unconfined(policy: &Policy) -> ! {
         die(format!("PR_SET_DUMPABLE failed: {e}"));
     }
     if policy.mode == "serve" {
-        session::serve(&policy.cwd, None, false);
+        session::serve(&policy.cwd, None, false, spawn);
     }
     // A one-shot launcher never hands a command back (its spec sets no
     // check-in), so there is no pid to carry out of here.
@@ -450,7 +462,7 @@ fn run_unconfined(policy: &Policy) -> ! {
             &policy.cwd,
             None,
             None,
-            &capture::Capture::new(None),
+            Streams::Captured(&capture::Capture::new(None)),
             false,
         )
         .and_then(|answer| session::write_answer(&answer))
@@ -461,7 +473,7 @@ fn run_unconfined(policy: &Policy) -> ! {
     std::process::exit(0);
 }
 
-fn run_partial(policy: &Policy) -> ! {
+fn run_partial(policy: &Policy, spawn: Option<OwnedFd>) -> ! {
     // No namespaces, no pivot_root. Landlock confines the FS; seccomp +
     // NO_NEW_PRIVS bound the syscall surface; we still operate on the real cwd
     // and inherit the original /proc, /tmp, network namespace from the parent.
@@ -480,7 +492,7 @@ fn run_partial(policy: &Policy) -> ! {
         die(format!("PR_SET_DUMPABLE failed: {e}"));
     }
     if policy.mode == "serve" {
-        session::serve(&policy.cwd, ruleset, true);
+        session::serve(&policy.cwd, ruleset, true, spawn);
     }
     if let Err(e) = jobs::restrict(&ruleset, true) {
         die(format!("landlock failed: {e}"));
@@ -495,7 +507,7 @@ fn run_partial(policy: &Policy) -> ! {
             &policy.cwd,
             None,
             None,
-            &capture::Capture::new(None),
+            Streams::Captured(&capture::Capture::new(None)),
             false,
         )
         .and_then(|answer| session::write_answer(&answer))
@@ -2114,8 +2126,8 @@ fn apply_seccomp() -> io::Result<()> {
 /// Separate from `Policy` because the setup happens once per launcher while a
 /// command is a single request against it.
 struct ChildSpec<'a> {
-    argv: &'a [String],
-    env: &'a [(String, String)],
+    argv: Vec<&'a OsStr>,
+    env: Vec<(&'a OsStr, &'a OsStr)>,
     memory_limit_mb: u64,
     /// Wall-clock kill. <= 0 disables it: a command is bounded by the model or
     /// the operator stopping it, not by a number that cannot know whether a
@@ -2137,8 +2149,12 @@ impl Policy {
 
     fn child_spec(&self) -> ChildSpec<'_> {
         ChildSpec {
-            argv: &self.argv,
-            env: &self.env,
+            argv: self.argv.iter().map(OsStr::new).collect(),
+            env: self
+                .env
+                .iter()
+                .map(|(k, v)| (OsStr::new(k), OsStr::new(v)))
+                .collect(),
             memory_limit_mb: self.memory_limit_mb,
             timeout_s: self.timeout_s,
             // A one-shot launcher exits with its command, so there would be
@@ -2155,21 +2171,21 @@ impl Policy {
 ///
 /// PR_SET_PDEATHSIG(SIGKILL) ties the direct child to its owning launcher.
 fn build_command(spec: &ChildSpec<'_>, cwd: &Path) -> Command {
-    let mut cmd = Command::new(&spec.argv[0]);
+    let mut cmd = Command::new(spec.argv[0]);
     cmd.args(&spec.argv[1..]);
     cmd.env_clear();
-    for (k, v) in spec.env {
+    for (k, v) in &spec.env {
         cmd.env(k, v);
     }
     // Minimal PATH so basic tools work inside the jail; the policy may extend it so
     // operator-installed tools outside /usr/bin (e.g. /usr/local/bin, ~/.local/bin)
     // resolve. Policy env is operator-side input.
-    if !spec.env.iter().any(|(k, _)| k == "PATH") {
+    if !spec.env.iter().any(|(k, _)| *k == "PATH") {
         cmd.env("PATH", "/usr/bin:/bin");
     }
     // HOME default; the policy may override it (e.g. a writable /tmp path so
     // toolchain caches like go-build work). Policy env is operator-side input.
-    if !spec.env.iter().any(|(k, _)| k == "HOME") {
+    if !spec.env.iter().any(|(k, _)| *k == "HOME") {
         cmd.env("HOME", "/home");
     }
     cmd.current_dir(cwd);
@@ -2320,44 +2336,67 @@ fn take_terminal_foreground(cmd: &mut Command) {
     }
 }
 
+/// Where a command's standard streams go.
+enum Streams<'a> {
+    /// `/dev/null` on stdin; stdout and stderr drained into the launcher's capture.
+    Captured(&'a capture::Capture),
+    /// The caller's stdin, stdout and stderr, given to the command as they are.
+    Given([OwnedFd; 3]),
+}
+
 fn run_child(
     spec: &ChildSpec<'_>,
     cwd: &Path,
     mut channel: Option<&mut UnixStream>,
     children: Option<&mut jobs::Children>,
-    captured: &capture::Capture,
+    streams: Streams<'_>,
     background: bool,
 ) -> io::Result<serde_json::Value> {
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
     }
-    let _ = CString::new(spec.argv[0].as_bytes());
+    let _ = CString::new(spec.argv[0].as_encoded_bytes());
     let _ = OsStr::new(""); // silence unused import on some targets
 
     let mut cmd = build_command(spec, cwd);
     apply_child_limits(&mut cmd, spec.memory_limit_mb);
-    cmd.stdin(Stdio::null());
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::piped());
+    let captured = match streams {
+        Streams::Captured(captured) => {
+            cmd.stdin(Stdio::null());
+            cmd.stdout(Stdio::piped());
+            cmd.stderr(Stdio::piped());
+            Some(captured)
+        }
+        Streams::Given([stdin, stdout, stderr]) => {
+            cmd.stdin(stdin);
+            cmd.stdout(stdout);
+            cmd.stderr(stderr);
+            None
+        }
+    };
 
     let mut child = cmd.spawn()?;
+    // `Command` keeps given descriptors open; with no copy left here, a pipe ends with the command.
+    drop(cmd);
     let child_pid = child.id() as i32; // == pgid, since process_group(0)
     let timeout = Duration::from_secs_f64(spec.timeout_s.max(0.0));
     let checkin = Duration::from_secs_f64(spec.checkin_s.max(0.0));
     let converts = spec.checkin_s > 0.0;
     let start = std::time::Instant::now();
 
-    captured.drain(
-        child.stdout.take().expect("stdout piped"),
-        capture::Stream::Out,
-    );
-    captured.drain(
-        child.stderr.take().expect("stderr piped"),
-        capture::Stream::Err,
-    );
-    if background {
-        captured.detach();
-        return Ok(serde_json::json!({"pid": child_pid}));
+    if let Some(captured) = captured {
+        captured.drain(
+            child.stdout.take().expect("stdout piped"),
+            capture::Stream::Out,
+        );
+        captured.drain(
+            child.stderr.take().expect("stderr piped"),
+            capture::Stream::Err,
+        );
+        if background {
+            captured.detach();
+            return Ok(serde_json::json!({"pid": child_pid}));
+        }
     }
 
     // Poll the direct child WITHOUT reaping it (WNOWAIT leaves the zombie), so
@@ -2392,6 +2431,10 @@ fn run_child(
         let control = channel
             .as_deref_mut()
             .map_or(session::Control::Continue, jobs::control);
+        if control == session::Control::Terminate {
+            // Held unreaped, so the pid still names this command.
+            unsafe { libc::kill(child_pid, libc::SIGTERM) };
+        }
         if control == session::Control::Closed || (control == session::Control::Cancel && !converts)
         {
             break;
@@ -2400,7 +2443,9 @@ fn run_child(
             timed_out = true;
             break;
         }
-        if converts && (start.elapsed() > checkin || control == session::Control::Cancel) {
+        let hand_back =
+            converts && (start.elapsed() > checkin || control == session::Control::Cancel);
+        if let (true, Some(captured)) = (hand_back, captured) {
             let answer = serde_json::json!({
                 "backgrounded": true,
                 "pid": child_pid,
@@ -2410,7 +2455,7 @@ fn run_child(
             captured.detach();
             return Ok(answer);
         }
-        if let Err(e) = wait::until([ended.as_raw_fd(), control_fd], wake_at) {
+        if let Err(e) = wait::until(&[ended.as_raw_fd(), control_fd], wake_at) {
             failure = Some(e);
             break;
         }
@@ -2440,24 +2485,24 @@ fn run_child(
             .code()
             .unwrap_or_else(|| status.signal().map(|s| 128 + s).unwrap_or(-1))
     };
-    captured.finish();
-    let stdout = captured.render(capture::Stream::Out);
-    let mut stderr = captured.render(capture::Stream::Err);
-    let capture_error = captured.error();
-    if !capture_error.is_empty() {
-        stderr.push_str(&format!("\n[agent6-jail] {capture_error}"));
-    }
-    if timed_out {
-        stderr.push_str("\n[agent6-jail] timeout");
-    }
-
-    let result = serde_json::json!({
+    let mut result = serde_json::json!({
         "returncode": returncode,
-        "stdout": stdout,
-        "stderr": stderr,
         "timed_out": timed_out,
         "survivors": survivors,
     });
+    if let Some(captured) = captured {
+        captured.finish();
+        let mut stderr = captured.render(capture::Stream::Err);
+        let capture_error = captured.error();
+        if !capture_error.is_empty() {
+            stderr.push_str(&format!("\n[agent6-jail] {capture_error}"));
+        }
+        if timed_out {
+            stderr.push_str("\n[agent6-jail] timeout");
+        }
+        result["stdout"] = captured.render(capture::Stream::Out).into();
+        result["stderr"] = stderr.into();
+    }
     Ok(result)
 }
 

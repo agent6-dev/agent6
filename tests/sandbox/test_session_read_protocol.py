@@ -47,7 +47,8 @@ def test_invalid_read_response_abandons_the_peer(
     peer.write_text(
         "#!/usr/bin/python3\nimport json, signal, sys\nsignal.alarm(10)\n"
         "sys.stdin.readline()\n"
-        "print(json.dumps({'ready': True, 'protocol': 4, 'instance': 'a'*32}), flush=True)\n"
+        "print(json.dumps({'ready': True, 'protocol': 5, 'instance': 'a'*32, 'spawn': False}),"
+        " flush=True)\n"
         "request = json.loads(sys.stdin.readline())\nassert request['kind'] == 'read'\n"
         f"sys.stdout.write(json.dumps({answer!r}) + ' ' * {padding} + '\\n')\n"
         "sys.stdout.flush()\nsys.stdin.read()\n"
@@ -77,7 +78,8 @@ def test_invalid_read_keeps_its_reason_after_status_and_stop_fail(
     peer.write_text(
         "#!/usr/bin/python3\nimport json, signal, sys\nsignal.alarm(10)\n"
         "sys.stdin.readline()\n"
-        "print(json.dumps({'ready': True, 'protocol': 4, 'instance': 'a'*32}), flush=True)\n"
+        "print(json.dumps({'ready': True, 'protocol': 5, 'instance': 'a'*32, 'spawn': False}),"
+        " flush=True)\n"
         "reads = 0\n"
         "for line in sys.stdin:\n"
         " request = json.loads(line)\n"

@@ -408,8 +408,9 @@ The table routes `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_defini
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
 - The initial policy selects `mode = "serve"`.
-- After confinement setup the launcher sends `{"ready":true,"protocol":4,"instance":"<32 hex digits>"}`.
+- After confinement setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
 - Python refuses malformed readiness or another protocol version before it sends a command.
+- `spawn` says whether the launcher holds a spawn socket: one end of a datagram socket pair, passed as `--spawn-fd N`.
 - Each `run`, `background`, `status`, `read`, `stop`, `probe` or `mapping` request carries a positive, increasing `id`.
 - Its one response carries the same `id` and the readiness `instance`.
 - Only one request is active at a time.
@@ -419,11 +420,24 @@ The table routes `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_defini
 - Startup writes and readiness share a 10-second deadline.
 - `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr, keeping its last 64 KiB.
 
+A spawn starts one command on the caller's own descriptors.
+
+- Each message on the spawn socket carries exactly four descriptors, each a pipe or a socket: the command's stdin, stdout and stderr, then the call's channel.
+  `jail/src/fdpass.rs` receives them close-on-exec.
+- The supervisor drops any other message and closes its descriptors.
+  It parses nothing of a message, writes nothing on stdout for it, and reaps the worker it forks.
+- The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` and `memory_limit_mb`.
+  Each string is a byte string, one character per byte from U+0000 to U+00FF.
+- On the channel, `t` sends the command SIGTERM, and `c` or the channel's end kills it.
+- The worker answers with one end frame: `returncode`, `timed_out` and `survivors`, or `error` and `survivors`.
+
 ## Jail job ownership
 
 - `jail/src/session.rs` resolves opaque handles in its own job table.
 - `status`, `read` and `stop` accept no command pid.
 - `jail/src/jobs.rs` owns each job's private subreaper, so jobs and launchers sharing a PID namespace cannot claim each other's children.
+- A spawned command gets a private subreaper too, which kills what the command left before it writes the end frame.
+  The worker receives the channel close-on-exec, so the command never holds it.
 - `jail/src/capture.rs` drains stdout and stderr into an anonymous launcher-owned file.
 - A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65536.
 - `sandbox/jail_jobs.py` copies the capture into the host log and persists the last terminal response.

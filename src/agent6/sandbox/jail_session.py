@@ -18,7 +18,7 @@ import pydantic
 from agent6 import kinds
 from agent6.sandbox import jail, jail_protocol
 
-_PROTOCOL_VERSION = 4
+_PROTOCOL_VERSION = 5
 READ_LIMIT = 65536
 _READY_LIMIT = 4096
 _ANSWER_LIMIT = 128 * 1024 * 1024
@@ -53,6 +53,8 @@ class _Ready(pydantic.BaseModel):
     ready: bool
     protocol: int
     instance: str = pydantic.Field(pattern=r"^[0-9a-f]{32}$")
+    # Whether the launcher holds a spawn socket (`--spawn-fd`).
+    spawn: bool
 
 
 class _Answer(pydantic.BaseModel):

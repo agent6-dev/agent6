@@ -422,7 +422,7 @@ def _serve_raw(cwd: pathlib.Path) -> subprocess.Popen[bytes]:
     proc.stdin.write((json.dumps(spec) + "\n").encode())
     proc.stdin.flush()
     ready = json.loads(proc.stdout.readline())
-    assert ready["ready"] and ready["protocol"] == 4
+    assert ready["ready"] and ready["protocol"] == 5 and ready["spawn"] is False
     assert len(ready["instance"]) == 32
     return proc
 

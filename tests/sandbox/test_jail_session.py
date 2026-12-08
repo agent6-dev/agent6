@@ -460,10 +460,10 @@ def _peer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, body: str) ->
         "not json",
         "[]",
         '{"ready":true}',
-        '{"ready":false,"protocol":4,"instance":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}',
+        '{"ready":false,"protocol":5,"instance":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spawn":false}',
         '{"ready":true,"protocol":1}',
         '{"ready":true,"protocol":true}',
-        '{"ready":true,"protocol":4,"instance":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extra":0}',
+        '{"ready":true,"protocol":5,"instance":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spawn":false,"extra":0}',
         pytest.param("x" * 4097, id="oversized"),
     ],
 )
@@ -494,7 +494,8 @@ def test_session_rejects_an_uncorrelated_answer(
     _peer(
         tmp_path,
         monkeypatch,
-        "print(json.dumps({'ready':True,'protocol':4,'instance':'a'*32}), flush=True)\n"
+        "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),"
+        " flush=True)\n"
         "sys.stdin.readline()\n"
         f"print({json.dumps({'instance': 'a' * 32, **answer})!r}, flush=True)\n",
     )
@@ -514,7 +515,10 @@ def test_session_drains_runtime_stderr_independently(
 ) -> None:
     """A transport's stderr cannot fill its pipe while Python waits for protocol stdout."""
     flood = "sys.stderr.write('x' * 1048576 + 'diagnostic tail\\n'); sys.stderr.flush()\n"
-    ready = "print(json.dumps({'ready':True,'protocol':4,'instance':'a'*32}), flush=True)\n"
+    ready = (
+        "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),"
+        " flush=True)\n"
+    )
     request = "request = json.loads(sys.stdin.readline())\n"
     _peer(
         tmp_path,
@@ -545,7 +549,10 @@ def test_a_failed_session_reports_what_followed_startup_and_repeats_its_cause(
     of every later error it read as if the sandbox had failed open, and the next command's
     error was "write to closed file".
     """
-    ready = "print(json.dumps({'ready':True,'protocol':4,'instance':'a'*32}), flush=True)\n"
+    ready = (
+        "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),"
+        " flush=True)\n"
+    )
     _peer(
         tmp_path,
         monkeypatch,
@@ -591,7 +598,8 @@ def test_session_bounds_response_frames(
     _peer(
         tmp_path,
         monkeypatch,
-        "print(json.dumps({'ready':True,'protocol':4,'instance':'a'*32}), flush=True)\n"
+        "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),"
+        " flush=True)\n"
         "sys.stdin.readline()\n"
         'sys.stdout.write(\'{"id":1,"stdout":"\' + \'x\' * (128 * 1024 * 1024) '
         '+ \'","returncode":0}\\n\'); sys.stdout.flush()\n',

@@ -2,9 +2,11 @@
 // Copyright 2026 Eric Lesiuta
 //! Private per-job subreapers. Only unreaped children are signal targets.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -13,6 +15,7 @@ use std::time::{Duration, Instant};
 use landlock::RulesetCreated;
 use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
 use nix::unistd::{fork, ForkResult, Pid};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{capture, session, wait, ChildSpec};
@@ -155,17 +158,7 @@ impl Job {
             }
             ForkResult::Child => {
                 drop(parent);
-                // No sibling or host channel may keep another job alive or expose responses.
-                for fd in sibling_fds {
-                    unsafe { libc::close(*fd) };
-                }
-                unsafe {
-                    let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
-                    if null < 0 || libc::dup2(null, 0) < 0 || libc::dup2(null, 1) < 0 {
-                        std::process::exit(1);
-                    }
-                    libc::close(null);
-                }
+                leave_supervisor(sibling_fds);
                 let result = worker(child, spec, cwd, background, ruleset, required, log);
                 if let Err(e) = result {
                     eprintln!("agent6-jail: job supervisor: {e}");
@@ -205,7 +198,7 @@ impl Job {
         loop {
             let control = active.poll();
             match control {
-                session::Control::Continue => {}
+                session::Control::Continue | session::Control::Terminate => {}
                 session::Control::Cancel => self.channel()?.get_mut().write_all(b"c")?,
                 session::Control::Closed => self.channel()?.get_mut().write_all(b"s")?,
             }
@@ -215,7 +208,7 @@ impl Job {
                 session::Control::Closed => (-1, None),
                 _ => (0, active.buffered().then(Instant::now)),
             };
-            if wait::until([channel_fd, stdin], wake_at)?[0] {
+            if wait::until(&[channel_fd, stdin], wake_at)?[0] {
                 return self.receive();
             }
         }
@@ -289,6 +282,15 @@ impl Job {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_byte_string_is_one_character_per_byte() {
+        let bytes: Bytes = serde_json::from_str(r#""\u0000a\u00ff""#).unwrap();
+        assert_eq!(bytes.0, [0, b'a', 0xff]);
+        assert!(serde_json::from_str::<Bytes>(r#""\u0100""#).is_err());
+        assert!(serde_json::from_str::<Bytes>(r#""é""#).is_ok());
+        assert!(serde_json::from_str::<Bytes>(r#""€""#).is_err());
+    }
+
     /// A channel lost to ECONNRESET keeps that cause when a later write fails with EPIPE.
     #[test]
     fn a_lost_job_keeps_the_first_cause() {
@@ -326,7 +328,7 @@ impl Drop for Process {
             Ok(WaitStatus::StillAlive)
         ) {
             if Instant::now() >= deadline
-                || wait::until([self.ended.as_raw_fd()], Some(deadline)).is_err()
+                || wait::until(&[self.ended.as_raw_fd()], Some(deadline)).is_err()
             {
                 break;
             }
@@ -344,6 +346,7 @@ pub fn control(channel: &mut UnixStream) -> session::Control {
     let mut byte = [0];
     match channel.read(&mut byte) {
         Ok(1) if byte[0] == b'c' => session::Control::Cancel,
+        Ok(1) if byte[0] == b't' => session::Control::Terminate,
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => session::Control::Continue,
         _ => session::Control::Closed,
     }
@@ -364,7 +367,7 @@ fn worker(
         channel.set_nonblocking(true)?;
         let captured = capture::Capture::new(Some(log));
         let mut answer = crate::run_child(spec, cwd, Some(&mut channel),
-            Some(&mut children), &captured, background)
+            Some(&mut children), crate::Streams::Captured(&captured), background)
             .unwrap_or_else(|e| json!({"returncode": 127, "stdout": "", "stderr": format!("child execution failed: {e}"), "exec_failed": true}));
         channel.set_nonblocking(false)?;
         let Some(pid) = answer.get("pid").and_then(Value::as_i64) else {
@@ -415,4 +418,164 @@ fn worker(
         }
     }
     result.and(cleanup.map(|_| ()))
+}
+
+/// In a forked worker: drop the supervisor's descriptors a worker must not hold.
+fn leave_supervisor(inherited: &[RawFd]) {
+    // No sibling or host channel may keep another job alive or expose responses.
+    for fd in inherited {
+        unsafe { libc::close(*fd) };
+    }
+    unsafe {
+        let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
+        if null < 0 || libc::dup2(null, 0) < 0 || libc::dup2(null, 1) < 0 {
+            std::process::exit(1);
+        }
+        libc::close(null);
+    }
+}
+
+/// A spawned command, as its caller asks for it on the channel.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpawnRequest {
+    argv: Vec<Bytes>,
+    env: Vec<(Bytes, Bytes)>,
+    cwd: Bytes,
+    timeout_s: f64,
+    memory_limit_mb: u64,
+}
+
+/// A byte string: a JSON string of one character per byte, U+0000 to U+00FF.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+struct Bytes(Vec<u8>);
+
+impl TryFrom<String> for Bytes {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.chars()
+            .map(u8::try_from)
+            .collect::<Result<_, _>>()
+            .map(Self)
+            .map_err(|_| "a byte string holds only the characters U+0000 to U+00FF")
+    }
+}
+
+impl Bytes {
+    fn os(&self) -> &OsStr {
+        OsStr::from_bytes(&self.0)
+    }
+}
+
+/// Fork the worker of one spawned command; the caller's copies of `fds` close on return.
+pub fn start_spawned(
+    fds: [OwnedFd; 4],
+    ruleset: &Option<RulesetCreated>,
+    required: bool,
+    inherited: &[RawFd],
+) -> io::Result<(Pid, wait::Pidfd)> {
+    match unsafe { fork() }.map_err(crate::io_err)? {
+        ForkResult::Parent { child } => Ok((child, wait::Pidfd::open(child.as_raw())?)),
+        ForkResult::Child => {
+            leave_supervisor(inherited);
+            if let Err(e) = spawned(fds, ruleset, required) {
+                eprintln!("agent6-jail: spawn worker: {e}");
+            }
+            std::process::exit(0);
+        }
+    }
+}
+
+/// Run one command on its caller's stdin, stdout and stderr, and send its end on the channel.
+///
+/// The channel is close-on-exec: the command never holds it.
+fn spawned(fds: [OwnedFd; 4], ruleset: &Option<RulesetCreated>, required: bool) -> io::Result<()> {
+    let [stdin, stdout, stderr, channel] = fds;
+    let mut channel = UnixStream::from(channel);
+    let mut children = Children::own()?;
+    let outcome = (|| {
+        restrict(ruleset, required)?;
+        channel.set_nonblocking(false)?;
+        let request: SpawnRequest =
+            serde_json::from_slice(&read_request(&channel)?).map_err(crate::io_err)?;
+        let cwd = Path::new(request.cwd.os());
+        if !cwd.is_absolute() {
+            return Err(io::Error::other("spawn cwd must be an absolute path"));
+        }
+        let spec = ChildSpec {
+            argv: request.argv.iter().map(Bytes::os).collect(),
+            env: request.env.iter().map(|(k, v)| (k.os(), v.os())).collect(),
+            memory_limit_mb: request.memory_limit_mb,
+            timeout_s: request.timeout_s,
+            checkin_s: 0.0,
+        };
+        channel.set_nonblocking(true)?;
+        let given = crate::Streams::Given([stdin, stdout, stderr]);
+        crate::run_child(
+            &spec,
+            cwd,
+            Some(&mut channel),
+            Some(&mut children),
+            given,
+            false,
+        )
+    })();
+    let end = outcome.unwrap_or_else(|e| match children.stop() {
+        Ok(survivors) => json!({"error": e.to_string(), "survivors": survivors}),
+        Err(cleanup) => json!({"error": format!("{e}; owned-process cleanup failed: {cleanup}")}),
+    });
+    channel.set_nonblocking(false)?;
+    match send(&mut channel, &end) {
+        // A closed channel is the caller's kill: nobody reads the end frame then.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+/// Read one newline-ended frame from a socket, leaving the control bytes after it unread.
+fn read_request(channel: &UnixStream) -> io::Result<Vec<u8>> {
+    let mut frame = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let peeked = unsafe {
+            libc::recv(
+                channel.as_raw_fd(),
+                chunk.as_mut_ptr().cast(),
+                chunk.len(),
+                libc::MSG_PEEK,
+            )
+        };
+        if peeked < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        if peeked == 0 {
+            return Err(io::Error::other("spawn channel closed before a request"));
+        }
+        let peeked = peeked as usize;
+        let take = chunk[..peeked]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(peeked, |i| i + 1);
+        if frame.len() + take > session::FRAME_LIMIT {
+            return Err(io::Error::other("spawn request exceeds 1048576 bytes"));
+        }
+        (&*channel).read_exact(&mut chunk[..take])?;
+        frame.extend_from_slice(&chunk[..take]);
+        if frame.ends_with(b"\n") {
+            return Ok(frame);
+        }
+    }
 }

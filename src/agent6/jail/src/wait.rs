@@ -30,26 +30,29 @@ impl AsRawFd for Pidfd {
 ///
 /// A negative descriptor is left out. A signal ends the wait early with none ready, so every
 /// caller rechecks its own state after a wake.
-pub fn until<const N: usize>(fds: [RawFd; N], deadline: Option<Instant>) -> io::Result<[bool; N]> {
-    let mut polled = fds.map(|fd| libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    });
+pub fn until(fds: &[RawFd], deadline: Option<Instant>) -> io::Result<Vec<bool>> {
+    let mut polled: Vec<_> = fds
+        .iter()
+        .map(|&fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
     // Rounded up: a wake a fraction of a millisecond early would poll again at once.
     let timeout = deadline.map_or(-1, |at| {
         let left = at.saturating_duration_since(Instant::now()).as_nanos();
         left.div_ceil(1_000_000).min(i32::MAX as u128) as i32
     });
-    if unsafe { libc::poll(polled.as_mut_ptr(), N as libc::nfds_t, timeout) } < 0 {
+    if unsafe { libc::poll(polled.as_mut_ptr(), polled.len() as libc::nfds_t, timeout) } < 0 {
         let e = io::Error::last_os_error();
         return match e.kind() {
-            io::ErrorKind::Interrupted => Ok([false; N]),
+            io::ErrorKind::Interrupted => Ok(vec![false; fds.len()]),
             _ => Err(e),
         };
     }
     if polled.iter().any(|p| p.revents & libc::POLLNVAL != 0) {
         return Err(io::Error::other("waited on a descriptor that is not open"));
     }
-    Ok(polled.map(|p| p.revents != 0))
+    Ok(polled.iter().map(|p| p.revents != 0).collect())
 }

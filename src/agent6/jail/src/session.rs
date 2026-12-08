@@ -2,18 +2,22 @@
 // Copyright 2026 Eric Lesiuta
 //! Versioned, request-correlated supervisor protocol over standard streams.
 
-use crate::jobs;
+use crate::{fdpass, jobs, wait};
 use landlock::RulesetCreated;
+use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
+use nix::unistd::Pid;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::num::NonZeroU64;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::{default_memory_limit_mb, default_timeout, ChildSpec};
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const FRAME_LIMIT: usize = 1024 * 1024;
 // Two 8 MiB captures, each byte escaped to at most six JSON bytes, plus metadata.
 pub const ANSWER_LIMIT: usize = 128 * 1024 * 1024;
@@ -41,8 +45,12 @@ struct ChildRequest {
 impl ChildRequest {
     fn child_spec(&self) -> ChildSpec<'_> {
         ChildSpec {
-            argv: &self.argv,
-            env: &self.env,
+            argv: self.argv.iter().map(OsStr::new).collect(),
+            env: self
+                .env
+                .iter()
+                .map(|(k, v)| (OsStr::new(k), OsStr::new(v)))
+                .collect(),
             memory_limit_mb: self.memory_limit_mb,
             timeout_s: self.timeout_s,
             checkin_s: self.checkin_s,
@@ -161,6 +169,8 @@ pub enum Control {
     Continue,
     Cancel,
     Closed,
+    /// SIGTERM to the command, which keeps running until it ends.
+    Terminate,
 }
 
 /// Borrow the only stdin reader while a foreground request owns execution.
@@ -215,12 +225,83 @@ pub fn write_answer(answer: &serde_json::Value) -> io::Result<()> {
     out.flush()
 }
 
+/// The spawn socket and the workers started from its messages.
+struct Spawns {
+    socket: OwnedFd,
+    workers: Vec<(Pid, wait::Pidfd)>,
+}
+
+impl Spawns {
+    /// Wait for stdin, a spawn message or a worker's end; reap ended workers and start new ones.
+    fn wait(
+        &mut self,
+        jobs: &HashMap<String, jobs::Job>,
+        ruleset: &Option<RulesetCreated>,
+        required: bool,
+    ) -> io::Result<()> {
+        let mut fds = vec![0, self.socket.as_raw_fd()];
+        fds.extend(self.workers.iter().map(|(_, ended)| ended.as_raw_fd()));
+        let ready = wait::until(&fds, None)?;
+        self.workers.retain(|(pid, _)| {
+            matches!(
+                waitpid(*pid, Some(WaitPidFlag::WNOHANG)),
+                Ok(WaitStatus::StillAlive)
+            )
+        });
+        if ready[1] {
+            self.take(jobs, ruleset, required)?;
+        }
+        Ok(())
+    }
+
+    /// Start a worker for each message of exactly four pipes or sockets; drop any other.
+    fn take(
+        &mut self,
+        jobs: &HashMap<String, jobs::Job>,
+        ruleset: &Option<RulesetCreated>,
+        required: bool,
+    ) -> io::Result<()> {
+        while let Some(fds) = fdpass::receive(self.socket.as_raw_fd(), 4)? {
+            let Ok(fds) = <[OwnedFd; 4]>::try_from(fds) else {
+                continue;
+            };
+            // A directory or a file handed into a `full` jail could reach outside its root.
+            if !fds.iter().all(pipe_or_socket) {
+                continue;
+            }
+            let mut inherited: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
+            inherited.push(self.socket.as_raw_fd());
+            let worker = jobs::start_spawned(fds, ruleset, required, &inherited)?;
+            self.workers.push(worker);
+        }
+        Ok(())
+    }
+}
+
+fn pipe_or_socket(fd: &OwnedFd) -> bool {
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let known = unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } == 0;
+    known && matches!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO | libc::S_IFSOCK)
+}
+
 /// Only this loop writes answers; command capture never writes the protocol fd.
-pub fn serve(cwd: &Path, ruleset: Option<RulesetCreated>, required: bool) -> ! {
+///
+/// With `spawn`, the loop also starts a command per message on that socket. It parses nothing of
+/// a message, writes nothing on stdout for it, and its worker answers on the passed channel.
+pub fn serve(
+    cwd: &Path,
+    ruleset: Option<RulesetCreated>,
+    required: bool,
+    spawn: Option<OwnedFd>,
+) -> ! {
     let mut children = jobs::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
+    let mut spawns = spawn.map(|socket| Spawns {
+        socket,
+        workers: Vec::new(),
+    });
     let outcome = jobs::validate(&ruleset, required)
-        .and_then(|_| serve_requests(cwd, &ruleset, required, &mut jobs));
+        .and_then(|_| serve_requests(cwd, &ruleset, required, &mut jobs, spawns.as_mut()));
     for job in jobs.values_mut() {
         job.stop();
     }
@@ -241,6 +322,7 @@ fn serve_requests(
     ruleset: &Option<RulesetCreated>,
     required: bool,
     jobs: &mut HashMap<String, jobs::Job>,
+    mut spawns: Option<&mut Spawns>,
 ) -> io::Result<()> {
     // No second descriptor or reader: the active command polls this same stream.
     unsafe {
@@ -256,9 +338,12 @@ fn serve_requests(
         error: None,
     };
     let instance = crate::probe::random_hex(16)?;
-    write_answer(
-        &serde_json::json!({"ready": true, "protocol": PROTOCOL_VERSION, "instance": instance}),
-    )?;
+    write_answer(&serde_json::json!({
+        "ready": true,
+        "protocol": PROTOCOL_VERSION,
+        "instance": instance,
+        "spawn": spawns.is_some(),
+    }))?;
     let mut last_id = 0;
     loop {
         let Some(request) = input.next()? else {
@@ -266,7 +351,12 @@ fn serve_requests(
                 return Ok(());
             }
             // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
-            crate::wait::until([0], None)?;
+            match spawns.as_deref_mut() {
+                Some(spawns) => spawns.wait(jobs, ruleset, required)?,
+                None => {
+                    wait::until(&[0], None)?;
+                }
+            }
             continue;
         };
         if matches!(request, Request::Cancel { .. }) {
@@ -280,7 +370,8 @@ fn serve_requests(
         let mut answer = match request {
             Request::Run(ref child) | Request::Background(ref child) => {
                 let background = matches!(request, Request::Background(_));
-                let fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
+                let mut fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
+                fds.extend(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
                 let mut job = jobs::Job::spawn(
                     &child.child_spec(),
                     cwd,
@@ -347,12 +438,28 @@ fn serve_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::FromRawFd;
 
     #[test]
     fn run_requests_carry_an_id() {
         assert!(
             serde_json::from_str::<Request>(r#"{"kind":"run","id":1,"argv":["true"]}"#).is_ok()
         );
+    }
+
+    #[test]
+    fn only_a_pipe_or_a_socket_is_a_spawn_stream() {
+        let open = |path: &str| OwnedFd::from(std::fs::File::open(path).unwrap());
+        let (socket, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut pipe = [0; 2];
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        let [read, write] = pipe.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
+        assert!(pipe_or_socket(&read) && pipe_or_socket(&write));
+        assert!(pipe_or_socket(&socket.into()));
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        for refused in [open("/"), open(file), open("/dev/null")] {
+            assert!(!pipe_or_socket(&refused));
+        }
     }
 
     #[test]

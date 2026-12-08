@@ -494,7 +494,7 @@ def test_bootstrap_runs_once_and_never_receives_model_argv(target: conftest.Targ
     assert "MODEL-ARGV" not in str(rows)
 
 
-@pytest.mark.parametrize("protocol,changed", [(999, False), (4, True)])
+@pytest.mark.parametrize("protocol,changed", [(999, False), (5, True)])
 def test_protocol_and_instance_changes_refuse(
     tmp_path: pathlib.Path, protocol: int, changed: bool
 ) -> None:
@@ -502,7 +502,7 @@ def test_protocol_and_instance_changes_refuse(
     script = (
         "import json,sys\n"
         "sys.stdin.buffer.readline()\n"
-        f"print(json.dumps({{'ready':True,'protocol':{protocol},'instance':'a'*32}}),flush=True)\n"
+        f"print(json.dumps({{'ready':True,'protocol':{protocol},'instance':'a'*32,'spawn':False}}),flush=True)\n"
         "request=json.loads(sys.stdin.buffer.readline())\n"
         "print(json.dumps({'id':request['id'],'instance':'b'*32,'returncode':0}),flush=True)\n"
     )
@@ -560,7 +560,7 @@ def test_invalid_probe_does_not_expose_environment_values(
     script = (
         "import json,sys\n"
         "sys.stdin.readline()\n"
-        "print(json.dumps({'ready':True,'protocol':4,'instance':'a'*32}),flush=True)\n"
+        "print(json.dumps({'ready':True,'protocol':5,'instance':'a'*32,'spawn':False}),flush=True)\n"
         "request=json.loads(sys.stdin.readline())\n"
         f"print(json.dumps({{'{'missing_id' if envelope else 'id'}':request['id'],"
         "'instance':'a'*32,'probe':{"
