@@ -47,9 +47,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+from hatchling.builders.wheel import WheelBuilderConfig
 
 _BIN_NAME = "agent6-jail"
 # Destination inside the package tree. Must match the lookup in
@@ -57,9 +58,10 @@ _BIN_NAME = "agent6-jail"
 _BUNDLE_REL = Path("src") / "agent6" / "sandbox" / "_bin" / _BIN_NAME
 
 
-class JailBuildHook(BuildHookInterface):
+class JailBuildHook(BuildHookInterface[WheelBuilderConfig]):
     PLUGIN_NAME = "custom"
 
+    @override
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
         root = Path(self.root)
         dest = root / _BUNDLE_REL

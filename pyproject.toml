@@ -94,7 +94,9 @@ exclude = [
 
 [dependency-groups]
 dev = [
+    "hatchling>=1.33.0",
     "jsonschema>=4",
+    "pillow>=13.0.0",
     "playwright>=1.64.0",
     "pyan3>=2.9.0",
     "pytest-cov>=7.1.0",
@@ -243,8 +245,6 @@ python-version = "3.13"
 # `src` comes first, so its modules are `agent6.*`; the tree root resolves `tests.*` and `bench.*`.
 # `bench` and `docs/screenshots` resolve the sibling imports of the scripts run from them.
 search-path = ["src", ".", "bench", "docs/screenshots"]
-# Not in the dev environment: hatchling runs only in the wheel build, Pillow only for make_cover.py.
-replace-imports-with-any = ["PIL.*", "hatchling.*"]
 preset = "strict"
 
 [tool.pyrefly.errors]
@@ -307,11 +307,6 @@ errors = { protected-access = "ignore" }
 [[tool.pyrefly.sub-config]]
 matches = "tests/**"
 errors = { protected-access = "ignore" }
-
-# Every Pillow value make_cover.py draws with comes from the import replaced with `Any`.
-[[tool.pyrefly.sub-config]]
-matches = "docs/screenshots/make_cover.py"
-errors = { unknown-from-error = "ignore" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

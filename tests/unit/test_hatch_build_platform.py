@@ -27,17 +27,6 @@ def test_sdist_includes_name_files_at_the_project_root() -> None:
 
 
 def _load_hook_module() -> types.ModuleType:
-    # hatchling is absent from the dev venv; the subject is the hook's gate, so a bare base does.
-    iface = types.ModuleType("hatchling.builders.hooks.plugin.interface")
-    iface.BuildHookInterface = object  # pyrefly: ignore[missing-attribute]
-    for name in (
-        "hatchling",
-        "hatchling.builders",
-        "hatchling.builders.hooks",
-        "hatchling.builders.hooks.plugin",
-    ):
-        sys.modules.setdefault(name, types.ModuleType(name))
-    sys.modules["hatchling.builders.hooks.plugin.interface"] = iface
     spec = importlib.util.spec_from_file_location("hatch_build", _ROOT / "hatch_build.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -58,8 +47,7 @@ def test_missing_cargo_warning_points_to_source_install_instructions(
     monkeypatch.setattr(mod.shutil, "which", no_cargo)
     monkeypatch.delenv("AGENT6_SKIP_JAIL_BUILD", raising=False)
     monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
-    hook = mod.JailBuildHook.__new__(mod.JailBuildHook)
-    hook.__dict__["root"] = str(_ROOT)
+    hook = mod.JailBuildHook(str(_ROOT), {}, None, None, "", "wheel")
     hook.initialize("standard", {})
     text = capsys.readouterr().err
     assert "install a Rust toolchain and rebuild, or set AGENT6_JAIL_BIN" in text
@@ -82,8 +70,7 @@ def test_a_non_linux_host_never_invokes_cargo(
 
     monkeypatch.setattr(mod.shutil, "which", _cargo_present)
     monkeypatch.delenv("AGENT6_SKIP_JAIL_BUILD", raising=False)
-    hook = mod.JailBuildHook.__new__(mod.JailBuildHook)
-    hook.__dict__["root"] = str(_ROOT)
+    hook = mod.JailBuildHook(str(_ROOT), {}, None, None, "", "wheel")
     build_data: dict[str, Any] = {}
     hook.initialize("standard", build_data)  # returns without touching cargo
 
@@ -98,8 +85,7 @@ def test_arch_named_launchers_alone_leave_the_wheel_pure(
     for arch in ("x86_64", "aarch64"):
         (bundle / f"agent6-jail-{arch}").write_bytes(b"\x7fELF")
     monkeypatch.setenv("AGENT6_SKIP_JAIL_BUILD", "1")
-    hook = mod.JailBuildHook.__new__(mod.JailBuildHook)
-    hook.__dict__["root"] = str(tmp_path)
+    hook = mod.JailBuildHook(str(tmp_path), {}, None, None, "", "wheel")
     build_data: dict[str, Any] = {}
     hook.initialize("standard", build_data)
     assert build_data == {}

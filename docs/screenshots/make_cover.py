@@ -87,7 +87,9 @@ def _cover_fit(img: Image.Image, top_crop: int = 0, x_shift: int = 0) -> Image.I
     *x_shift* slides the layer sideways (positive = rightward) so its panel's
     slice lands on the layer's densest columns. Background pads any overhang."""
     scale = max(W / img.width, (H + top_crop) / img.height)
-    scaled = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+    scaled = img.resize(
+        (round(img.width * scale), round(img.height * scale)), Image.Resampling.LANCZOS
+    )
     out = Image.new("RGB", (W, H), BG)
     x0 = (W - scaled.width) // 2 + x_shift
     out.paste(scaled, (x0, -top_crop))
@@ -163,7 +165,7 @@ def main() -> None:
     odraw.rounded_rectangle(
         (0, 0, W * SS - 1, H * SS - 1), radius=RADIUS * SS, outline=BORDER, width=2 * SS
     )
-    overlay = overlay.resize((W, H), Image.LANCZOS)
+    overlay = overlay.resize((W, H), Image.Resampling.LANCZOS)
     out = Image.alpha_composite(canvas.convert("RGBA"), overlay)
 
     # Rounded corners: transparent outside the border, so the cover sits as a
@@ -172,7 +174,7 @@ def main() -> None:
     ImageDraw.Draw(mask).rounded_rectangle(
         (0, 0, W * SS - 1, H * SS - 1), radius=RADIUS * SS, fill=255
     )
-    out.putalpha(mask.resize((W, H), Image.LANCZOS))
+    out.putalpha(mask.resize((W, H), Image.Resampling.LANCZOS))
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out.save(args.out)
