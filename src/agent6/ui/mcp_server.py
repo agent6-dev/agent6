@@ -49,7 +49,8 @@ _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 # `resolve_isolation` answers `none` for `container`: a run wraps each command, this server cannot.
 _CONTAINER_REFUSAL = (
     "sandbox.isolation = 'container' is for runs: `agent6 mcp serve` runs its commands on this"
-    " host. Set sandbox.isolation to a local level to serve."
+    " host. Set sandbox.isolation to a local level to serve, or serve from inside the container,"
+    " such as `docker exec -i <container> agent6 mcp serve`."
 )
 
 

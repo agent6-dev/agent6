@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from agent6 import kinds
+from agent6.app import confine
 from agent6.config import io, layer, layer_data, sandbox_config, validation
 from agent6.config import model as config_model
 from agent6.machine import schema
@@ -441,7 +442,8 @@ def resolve_configs(
     if any(sc.config.sandbox.isolation == "container" for sc in (machine, *states.values())):
         raise detect.IsolationUnavailableError(
             "sandbox.isolation = 'container' is for runs: a machine's states run their commands"
-            " on this host. Set sandbox.isolation to a local level for machines."
+            " on this host. Set sandbox.isolation to a local level for machines, or"
+            f" {confine.RUN_INSIDE_CONTAINER}."
         )
     for name, resolved in states.items():
         state = spec.states[name]

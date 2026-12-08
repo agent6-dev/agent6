@@ -209,7 +209,8 @@ def _container_refusal(name: str) -> str:
     return (
         f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation ="
         " 'container' confines commands in the container, and agent6 starts a spawned MCP server"
-        " on this host. Set its sandbox.unconfined = true to accept that, or its enabled = false."
+        " on this host. Set its sandbox.unconfined = true to accept that, or its enabled = false,"
+        " or run agent6 inside the container."
     )
 
 

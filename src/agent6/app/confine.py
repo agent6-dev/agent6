@@ -724,6 +724,10 @@ def check_mcp_network_support(
     return None
 
 
+# The way out a `container` refusal names besides a local level: agent6 installed in the container.
+RUN_INSIDE_CONTAINER = "run agent6 inside the container"
+
+
 def container_mcp_refusal(
     cfg: config_model.Config, name: str, srv: sandbox_config.MCPServerEntry
 ) -> str | None:
@@ -745,7 +749,7 @@ def container_mcp_refusal(
         f"MCP server {name!r} would run on this host with no sandbox: sandbox.isolation ="
         " 'container' confines commands in the container, and agent6 starts a spawned MCP"
         " server on this host. Set its sandbox.unconfined = true to accept that, or its"
-        " enabled = false."
+        f" enabled = false, or {RUN_INSIDE_CONTAINER}."
     )
 
 

@@ -512,6 +512,18 @@ def test_check_sandbox_inspects_the_container_and_starts_nothing(
     assert calls == ["ps", "inspect"]
 
 
+_MACHINE_REFUSAL = (
+    "sandbox.isolation = 'container' is for runs: a machine's states run their commands"
+    " on this host. Set sandbox.isolation to a local level for machines, or run agent6"
+    " inside the container."
+)
+_CREATE_REFUSAL = (
+    "sandbox.isolation = 'container' is for runs: `agent6 machine create` runs its"
+    " commands on this host. Set sandbox.isolation to a local level for machines, or run"
+    " agent6 inside the container."
+)
+
+
 def test_a_machine_refuses_under_container_isolation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -543,7 +555,7 @@ def test_a_machine_refuses_under_container_isolation(
     refused: list[str] = []
     reporter = app_reporter.Reporter(out=lambda _msg: None, err=refused.append)
     assert machine_run.run_machine(mfile, reporter, config_paths=(explicit,)) == 2
-    assert any("is for runs" in line for line in refused), refused
+    assert any(_MACHINE_REFUSAL in line for line in refused), refused
     assert json.dumps(refused)  # the reporter received text, not objects
 
 
@@ -566,7 +578,7 @@ def test_machine_check_and_list_report_the_refusal_a_run_gives_under_container_i
     with pytest.raises(machine_check.CheckError) as caught:
         machine_check.check_bundle(mfile, repo, config_paths=(explicit,))
     assert caught.value.label == "config"
-    assert "is for runs" in caught.value.problems[0]
+    assert _MACHINE_REFUSAL in caught.value.problems[0]
     summary = machine_bundle.summarize_machine_file(
         mfile, repo, (explicit,), detect.probed_environment()
     )
@@ -606,4 +618,4 @@ def test_machine_create_refuses_under_container_isolation(
         config_paths=(explicit,),
     )
     assert code == 2
-    assert any("is for runs" in line and "machine create" in line for line in refused), refused
+    assert any(_CREATE_REFUSAL in line for line in refused), refused

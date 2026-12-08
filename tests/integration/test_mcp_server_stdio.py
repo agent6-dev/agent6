@@ -282,7 +282,8 @@ def test_mcp_serve_refuses_container_isolation_before_any_command(tmp_path: path
     assert done.stdout == b""
     assert done.stderr.decode("utf-8") == (
         "REFUSING: sandbox.isolation = 'container' is for runs: `agent6 mcp serve` runs its"
-        " commands on this host. Set sandbox.isolation to a local level to serve.\n"
+        " commands on this host. Set sandbox.isolation to a local level to serve, or serve from"
+        " inside the container, such as `docker exec -i <container> agent6 mcp serve`.\n"
     )
     assert not marker.exists()
 
