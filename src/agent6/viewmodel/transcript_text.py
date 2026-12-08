@@ -303,23 +303,20 @@ def mcp_tools_skipped_body(event: dict[str, Any]) -> str:
         event: The `mcp.tools_skipped` event.
 
     Returns:
-        A line per named tool with why, any listing notice, then one counting the tools the
-        event does not name.
+        A line per named tool with why, then one counting the tools the event does not name.
     """
     server = str(event.get("server", ""))
     tools = [t for t in event.get("tools") or () if isinstance(t, dict)]
     lines = [
         f"tool {str(t.get('tool', ''))!r} of MCP server {server!r} is not offered to the model:"
         f" {str(t.get('reason', '')).strip()}"
-        if t.get("tool") is not None
-        else str(t.get("reason", ""))
         for t in tools
     ]
     count = event.get("count")
-    named = sum(t.get("tool") is not None for t in tools)
-    if isinstance(count, int) and count > named:
+    if isinstance(count, int) and count > len(tools):
         lines.append(
-            f"and {count - named} more tools of MCP server {server!r} are not offered to the model"
+            f"and {count - len(tools)} more tools of MCP server {server!r}"
+            " are not offered to the model"
         )
     return "\n".join(lines)
 

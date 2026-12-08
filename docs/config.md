@@ -756,8 +756,8 @@ During a run, a server that does not start is skipped with an `mcp.server_unavai
 A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
 A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
 Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
-agent6 inspects at most 1,000 tool entries per server, including entries it skips.
-A run journals one `mcp.tools_skipped` event per affected server; the notices name the first 20 skipped tools, count the other inspected skips and say when the listing was cut short.
+A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
+A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
 `agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
 
 ```

@@ -29,7 +29,7 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from typing import IO, Any
 
 from agent6 import child_env, json_input, kinds, portable
@@ -153,6 +153,7 @@ _VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _MAX_QUALIFIED_TOOL_NAME_LEN = 64
 # A server minting fresh cursors forever would otherwise hold the handshake.
 _MAX_TOOL_PAGES = 64
+# Duplicate and invalid entries count too.
 _MAX_LISTED_TOOLS = 1000
 _MAX_STATE_RETRIES = 4
 # Under `json_input.MAX_DEPTH`, so a deep schema skips its tool where the ceiling drops the listing.
@@ -232,23 +233,21 @@ class MCPToolDescriptor:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MCPToolSkip:
-    """A skipped tool, or the notice that the listing was cut short.
+    """A tool a server listed that agent6 does not offer the model.
 
     Attributes:
         server_name: The server's name in config.
-        tool_name: The name the server listed, bounded; "" when unnamed, None for a listing notice.
+        tool_name: The name the server listed, bounded; "" when it listed none.
         reason: Why the tool is not offered.
     """
 
     server_name: str
-    tool_name: str | None
+    tool_name: str
     reason: str
 
     @property
     def notice(self) -> str:
         """The line every surface shows."""
-        if self.tool_name is None:
-            return self.reason
         return (
             f"tool {self.tool_name!r} of MCP server {self.server_name!r} is not offered to the"
             f" model: {self.reason}"
@@ -257,14 +256,6 @@ class MCPToolSkip:
 
 # How many skipped tools of one server a surface names; the rest are counted.
 SKIPS_SHOWN = 20
-
-
-def shown_skips(skips: tuple[MCPToolSkip, ...]) -> tuple[MCPToolSkip, ...]:
-    """Return the first skips and always include the listing notice, which comes last."""
-    shown = skips[:SKIPS_SHOWN]
-    if len(skips) > len(shown) and skips[-1].tool_name is None:
-        return (*shown, skips[-1])
-    return shown
 
 
 def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
@@ -278,18 +269,17 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
     Returns:
         The lines to show.
     """
-    shown = shown_skips(skips)
-    lines = [skip.notice for skip in shown]
-    if len(skips) > len(shown):
+    lines = [skip.notice for skip in skips[:SKIPS_SHOWN]]
+    if len(skips) > SKIPS_SHOWN:
         lines.append(
-            f"and {len(skips) - len(shown)} more tools of MCP server {skips[0].server_name!r}"
+            f"and {len(skips) - SKIPS_SHOWN} more tools of MCP server {skips[0].server_name!r}"
             " are not offered to the model"
         )
     return lines
 
 
 def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing order
-    server_name: str, listed: Iterable[Any], redact: Callable[[str], str], *, mirror_headers: bool
+    server_name: str, listed: list[Any], redact: Callable[[str], str], *, mirror_headers: bool
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -300,7 +290,7 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
 
     Args:
         server_name: The server's name in config.
-        listed: Unvalidated tool entries and a final notice if the listing was cut short.
+        listed: Every page's tool entries, unvalidated.
         mirror_headers: Validate header marks for stateless HTTP.
         redact: Strips the server's credentials from a skipped tool's name and reason, which
             reach stderr and the journal; before the bound, which could cut a credential short.
@@ -311,9 +301,6 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
     offered: dict[str, MCPToolDescriptor] = {}
     skipped: list[MCPToolSkip] = []
     for entry in listed:
-        if isinstance(entry, MCPToolSkip):
-            skipped.append(entry)
-            continue
         raw_name = entry.get("name") if isinstance(entry, dict) else None
         name = raw_name if isinstance(raw_name, str) else ""
         if not isinstance(entry, dict) or not name:
@@ -727,20 +714,21 @@ class _MCPServer:
             mirror_headers=self.http is not None and protocol.stateless(self.protocol_version),
         )
 
-    def _list_tools(self, deadline: float) -> Iterator[Any]:
-        """Read `tools/list` a page at a time, counting invalid entries toward the limit.
+    def _list_tools(self, deadline: float) -> list[Any]:
+        """Return every page of `tools/list`, followed through `nextCursor`.
 
         Args:
             deadline: The `time.monotonic()` reading the listing must end by; each page also
                 gets at most `startup_timeout_s`.
 
-        Yields:
-            The tool entries in order, then a skip notice if the listing was cut short.
+        Returns:
+            Every page's tool entries in order, unvalidated.
 
         Raises:
-            MCPError: A page has no tools array, an invalid cursor, or the pages exceed the cap.
+            MCPError: A page has no tools array or an invalid cursor, or the listing exceeds the
+                page or entry cap.
         """
-        remaining = _MAX_LISTED_TOOLS
+        tools_raw: list[Any] = []
         cursor = ""
         seen_cursors: set[str] = set()
         while True:
@@ -752,19 +740,14 @@ class _MCPServer:
             page = listed.get("tools") if isinstance(listed, dict) else None
             if not isinstance(page, list):
                 raise MCPError(f"server {self.name!r} tools/list returned no tools array")
-            next_cursor = listed.get("nextCursor")
-            yield from page[:remaining]
-            remaining -= len(page)
-            if remaining < 0 or (remaining == 0 and next_cursor is not None):
-                yield MCPToolSkip(
-                    self.name,
-                    None,
-                    f"MCP server {self.name!r} listing was cut at {_MAX_LISTED_TOOLS:,} tools;"
-                    " the server may list more",
+            tools_raw.extend(page)
+            if len(tools_raw) > _MAX_LISTED_TOOLS:
+                raise MCPError(
+                    f"server {self.name!r} tools/list listed more than {_MAX_LISTED_TOOLS:,} tools"
                 )
-                return
+            next_cursor = listed.get("nextCursor")
             if next_cursor is None:
-                return
+                return tools_raw
             if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
                 raise MCPError(f"server {self.name!r} tools/list returned an invalid nextCursor")
             if len(seen_cursors) + 1 >= _MAX_TOOL_PAGES:

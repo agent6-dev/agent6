@@ -242,15 +242,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = f"{event.get('server')} unavailable: {_cut(str(event.get('error', '')), 120)}"
         case "mcp.tools_skipped":
             named = [t for t in event.get("tools") or () if isinstance(t, dict)]
-            notice = (
-                str(named.pop().get("reason", ""))
-                if named and named[-1].get("tool") is None
-                else ""
-            )
             tools = ", ".join(repr(str(t.get("tool", ""))) for t in named)
-            salient = notice or _cut(
-                f"{event.get('server')}: {event.get('count')} not offered: {tools}", 160
-            )
+            salient = _cut(f"{event.get('server')}: {event.get('count')} not offered: {tools}", 160)
         case "model.web_search":
             salient = transcript_text.web_search_body(event)
         case "skills.warning" | "pack.quarantined":
