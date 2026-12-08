@@ -408,8 +408,12 @@ def summarize_machine_dir(machine_dir: pathlib.Path) -> MachineSummary:
         spec = semantics.load_machine(machine_dir / "machine.asm.toml")
         ms = fold_machine(spec, journal.MachineJournal(machine_dir).read())
     except schema.OldOutputKeysError:
-        refusal = journal.old_keys_refusal(machine_dir)
-        return MachineSummary(machine_dir.name, "", "", "unreadable", refusal, mtime)
+        # One short line; `machine status` prints the refusal with its two commands.
+        reason = (
+            "recorded with `capture` or `output_schema`;"
+            f" see `agent6 machine status {machine_dir.name}`"
+        )
+        return MachineSummary(machine_dir.name, "", "", "unreadable", reason, mtime)
     except (schema.MachineError, OSError) as exc:
         first_line = str(exc).split("\n", 1)[0]
         return MachineSummary(machine_dir.name, "", "", "unreadable", first_line, mtime)

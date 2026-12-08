@@ -856,8 +856,13 @@ def test_an_instance_recorded_with_old_output_keys_names_archive_and_restart(
         assert entry.main(argv) == 2, argv
         err = capsys.readouterr().err
         assert lead in err and f"`mv -- {root} " in err and restart in err, (argv, err)
+    # The listing row stays one short line: the row carried both paths of the `mv` command.
+    short = "recorded with `capture` or `output_schema`; see `agent6 machine status waiter-delayed`"
     row = machine_state.summarize_machine_dir(root)
-    assert row.status == "unreadable" and row.reason.startswith(lead), row
+    assert (row.status, row.reason) == ("unreadable", short), row
+    assert entry.main(["machine", "list"]) == 0
+    out = capsys.readouterr().out
+    assert short in out and "mv --" not in out, out
     assert entry.main(["machine", "run", "waiter-delayed", "--restart", "--exit-on-wait"]) == 0
     assert "WAITING" in capsys.readouterr().out
 
