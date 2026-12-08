@@ -14,7 +14,7 @@ import tempfile
 from collections.abc import Collection, Sequence
 
 from agent6 import errors, paths
-from agent6.vcs import commit_message
+from agent6.vcs import backend, commit_message
 from agent6.vcs.git import command as git_command
 
 # A name handed to git as a pathspec is the file, never a glob: `a*.txt` matches only itself.
@@ -57,6 +57,7 @@ class CommitIdentity:
     trailer: str | None = None
 
 
+@backend.routed
 def verify_git_identity(path: pathlib.Path, identity: CommitIdentity) -> tuple[str, str]:
     """Resolve the author identity future commits use.
 
@@ -100,6 +101,7 @@ def verify_git_identity(path: pathlib.Path, identity: CommitIdentity) -> tuple[s
     return name, email
 
 
+@backend.routed
 def is_git_repo(path: pathlib.Path) -> bool:
     """Return whether the path is inside a git work tree that git can read."""
     try:
@@ -121,7 +123,7 @@ def pack_exclusion_error(path: pathlib.Path) -> str | None:
     Raises:
         GitError: Git cannot inspect the repository.
     """
-    if git_command.run(path, "ls-files", "-z", "--", ".agent6").stdout:
+    if tracked_under(path, ".agent6"):
         return f"{path / '.agent6'}: tracked paths must be removed from git's index before packing."
     if not pack_is_ignored(path):
         return (
@@ -130,6 +132,23 @@ def pack_exclusion_error(path: pathlib.Path) -> str | None:
             " names the rule; remove it to pack."
         )
     return None
+
+
+@backend.routed
+def tracked_under(path: pathlib.Path, pathspec: str) -> bool:
+    """Return whether the index tracks a path under the pathspec.
+
+    Args:
+        path: The repository.
+        pathspec: What `git ls-files` matches.
+
+    Returns:
+        True when git lists at least one tracked path.
+
+    Raises:
+        GitError: git could not list the index.
+    """
+    return bool(git_command.run(path, "ls-files", "-z", "--", pathspec).stdout)
 
 
 def pack_is_ignored(path: pathlib.Path) -> bool:
@@ -148,6 +167,7 @@ def pack_is_ignored(path: pathlib.Path) -> bool:
     return is_ignored(path, ".agent6/pack.json")
 
 
+@backend.routed
 def is_ignored(path: pathlib.Path, name: str) -> bool:
     """Return whether git would ignore an untracked path of the repository.
 
@@ -172,6 +192,7 @@ def is_ignored(path: pathlib.Path, name: str) -> bool:
     return result.ok
 
 
+@backend.routed
 def toplevel(path: pathlib.Path) -> pathlib.Path | None:
     """Return the enclosing work tree's root; None outside a readable repo or inside `.git`."""
     try:
@@ -184,6 +205,7 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(text) if text else None
 
 
+@backend.routed
 def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
     """Return whether a path-limited commit of these paths would record something.
 
@@ -205,6 +227,7 @@ def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
     return bool(res.stdout.strip())
 
 
+@backend.routed
 def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tuple[str, str]]:
     """Return the status code and repo-relative path of every changed or untracked file.
 
@@ -312,6 +335,7 @@ def untracked_paths(path: pathlib.Path) -> frozenset[str]:
     return frozenset(rel for code, rel in porcelain_entries(path) if code == "??")
 
 
+@backend.routed
 def head_commit(path: pathlib.Path) -> tuple[str, str]:
     """Return HEAD's sha and branch, reading no file of the worktree.
 
@@ -397,15 +421,32 @@ def find_stash(path: pathlib.Path, message: str) -> StashEntry | None:
     Returns:
         The entry, or None.
     """
+    return next(
+        (entry for entry, subject in stash_subjects(path) if subject.endswith(f": {message}")),
+        None,
+    )
+
+
+@backend.routed
+def stash_subjects(path: pathlib.Path) -> tuple[tuple[StashEntry, str], ...]:
+    """Return every stash, newest first, with its subject.
+
+    Args:
+        path: The repository.
+
+    Returns:
+        Each entry and its subject; empty when git lists none.
+    """
     res = git_command.run(path, "stash", "list", "--format=%gd%x09%H%x09%gs", check=False)
+    listed: list[tuple[StashEntry, str]] = []
     for line in res.stdout.splitlines():
         ref, _, rest = line.partition("\t")
         sha, _, subject = rest.partition("\t")
-        if subject.endswith(f": {message}"):
-            return StashEntry(ref=ref, sha=sha)
-    return None
+        listed.append((StashEntry(ref=ref, sha=sha), subject))
+    return tuple(listed)
 
 
+@backend.routed
 def branch_exists(path: pathlib.Path, name: str) -> bool:
     """Return whether the local branch exists."""
     return git_command.run(
@@ -428,6 +469,7 @@ class NamedRev:
     suffix: str
 
 
+@backend.routed
 def named_ref(path: pathlib.Path, rev: str) -> NamedRev | None:
     """Return the ref a revision starts from, read once.
 
@@ -459,6 +501,7 @@ def named_ref(path: pathlib.Path, rev: str) -> NamedRev | None:
     return NamedRev(ref, target.stdout.strip(), suffix) if target.ok else None
 
 
+@backend.routed
 def valid_branch_name(name: str) -> bool:
     """Return whether the name passes `git check-ref-format --branch`.
 
@@ -474,6 +517,7 @@ def valid_branch_name(name: str) -> bool:
     return git_command.run(pathlib.Path("/"), "check-ref-format", "--branch", name, check=False).ok
 
 
+@backend.routed
 def list_run_branches(path: pathlib.Path) -> tuple[str, ...]:
     """Return the local branches under `agent6/`, sorted."""
     res = git_command.run(
@@ -482,6 +526,7 @@ def list_run_branches(path: pathlib.Path) -> tuple[str, ...]:
     return tuple(b for b in res.stdout.splitlines() if b.strip())
 
 
+@backend.routed
 def run_ref_tips(path: pathlib.Path) -> dict[str, str]:
     """Return the tip sha of every run branch and chain ref, in one git call.
 
@@ -511,6 +556,7 @@ def run_ref_tips(path: pathlib.Path) -> dict[str, str]:
     return out
 
 
+@backend.routed
 def merge_commit_for(path: pathlib.Path, ref: str, tip: str) -> str | None:
     """Return the merge commit on `ref` whose second parent is `tip`, or None.
 
@@ -532,11 +578,13 @@ def merge_commit_for(path: pathlib.Path, ref: str, tip: str) -> str | None:
     return None
 
 
+@backend.routed
 def is_ancestor(path: pathlib.Path, maybe_ancestor: str, ref: str) -> bool:
     """Return whether the first commit is reachable from the second."""
     return git_command.run(path, "merge-base", "--is-ancestor", maybe_ancestor, ref, check=False).ok
 
 
+@backend.routed
 def branch_tip_sha(path: pathlib.Path, branch: str) -> str | None:
     """Return the sha the branch points at, or None when it does not resolve."""
     res = git_command.run(
@@ -619,6 +667,7 @@ def chain_ref_for(session_id: str) -> str:
     return f"{CHAIN_NS}/{session_id}/{CHAIN_KIND}"
 
 
+@backend.routed
 def list_chain_refs(path: pathlib.Path) -> tuple[tuple[str, str], ...]:
     """Return the session id and sha of every chain ref, sorted by id.
 
@@ -647,6 +696,7 @@ def review_snapshot_ref_for(session_id: str, base_tree: str, head_tree: str) -> 
     return f"{CHAIN_NS}/{session_id}/review/{base_tree}-{head_tree}"
 
 
+@backend.routed
 def session_refs(path: pathlib.Path, session_id: str) -> tuple[str, ...]:
     """Return every hidden ref owned by this session, for record cleanup."""
     prefix = f"{CHAIN_NS}/{session_id}/"
@@ -654,6 +704,7 @@ def session_refs(path: pathlib.Path, session_id: str) -> tuple[str, ...]:
     return tuple(sorted(ref for ref in out.splitlines() if ref.startswith(prefix)))
 
 
+@backend.routed
 def git_common_dir(path: pathlib.Path) -> pathlib.Path:
     """Return the repository's shared `.git` directory, absolute: the main checkout's."""
     out = git_command.run(
@@ -662,6 +713,7 @@ def git_common_dir(path: pathlib.Path) -> pathlib.Path:
     return pathlib.Path(out).resolve()
 
 
+@backend.routed
 def worktree_of_branch(path: pathlib.Path, branch: str) -> pathlib.Path | None:
     """Return the checkout that has the branch checked out, or None when none does."""
     out = git_command.run(path, "worktree", "list", "--porcelain").stdout
@@ -674,6 +726,7 @@ def worktree_of_branch(path: pathlib.Path, branch: str) -> pathlib.Path | None:
     return None
 
 
+@backend.routed
 def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...]:
     """Return the repo-relative candidates git does not ignore.
 
@@ -710,6 +763,7 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
 TASK_TRAILER = "Agent6-Task"
 
 
+@backend.routed
 def chain_task_ranges(path: pathlib.Path, base: str | None, tip: str) -> list[tuple[str, str]]:
     """Return the chain's commits grouped into consecutive runs of one task, oldest first.
 
@@ -746,6 +800,7 @@ def chain_task_ranges(path: pathlib.Path, base: str | None, tip: str) -> list[tu
     return ranges
 
 
+@backend.routed
 def chain_tip(path: pathlib.Path, ref: str) -> str | None:
     """Return the commit sha the ref resolves to, or None when it does not exist."""
     res = git_command.run(
@@ -755,6 +810,7 @@ def chain_tip(path: pathlib.Path, ref: str) -> str | None:
     return sha if res.returncode == 0 and sha else None
 
 
+@backend.routed
 def object_exists(path: pathlib.Path, sha: str) -> bool:
     """Return whether the repository holds the object (a commit, tree or blob id).
 
@@ -768,6 +824,7 @@ def object_exists(path: pathlib.Path, sha: str) -> bool:
     return git_command.run(path, "cat-file", "-e", sha, check=False).returncode == 0
 
 
+@backend.routed
 def commit_tips(path: pathlib.Path) -> tuple[str, ...]:
     """Return the commits at HEAD and every ref, for clone cleanup.
 
@@ -784,6 +841,7 @@ def commit_tips(path: pathlib.Path) -> tuple[str, ...]:
     return tuple(result.stdout.splitlines())
 
 
+@backend.routed
 def commit_is_reachable(path: pathlib.Path, sha: str) -> bool:
     """Return whether any ref reaches the commit.
 
@@ -803,14 +861,31 @@ def commit_is_reachable(path: pathlib.Path, sha: str) -> bool:
     return res.ok and bool(res.stdout.strip())
 
 
-def gitlinks(
-    path: pathlib.Path, specs: Sequence[str] = (":/",), *, env_extra: dict[str, str] | None = None
-) -> tuple[str, ...]:
+@backend.routed
+def gitlinks(path: pathlib.Path, specs: Sequence[str] = (":/",)) -> tuple[str, ...]:
     """Return the nested repositories the index records under the pathspecs.
 
     Args:
         path: Any directory of the checkout.
         specs: The pathspecs; the whole tree by default.
+
+    Returns:
+        The gitlinks' paths from the repository root, sorted.
+
+    Raises:
+        GitError: git could not list the index.
+    """
+    return _gitlinks(path, specs)
+
+
+def _gitlinks(
+    path: pathlib.Path, specs: Sequence[str], env_extra: dict[str, str] | None = None
+) -> tuple[str, ...]:
+    """Return the gitlinks an index records under the pathspecs.
+
+    Args:
+        path: Any directory of the checkout.
+        specs: The pathspecs.
         env_extra: Environment entries, the index to read among them.
 
     Returns:
@@ -829,6 +904,7 @@ def gitlinks(
 _IGNORED_NOTICE = "The following paths are ignored by one of your .gitignore files:\n"
 
 
+@backend.routed
 def add_to_index(
     path: pathlib.Path,
     *flags: str,
@@ -858,7 +934,7 @@ def add_to_index(
     """
     if not specs:
         return  # exclude pathspecs alone would select the whole tree
-    links = gitlinks(path, specs, env_extra=env_extra)
+    links = _gitlinks(path, specs, env_extra)
     left_out = (*exclude, *links)
     # Unwarned: git's warning for a repository it adds would follow the notice compared below.
     unwarned = "--no-warn-embedded-repo"
@@ -903,6 +979,7 @@ def add_to_index(
 _ADD_ATTEMPTS = 3
 
 
+@backend.routed
 def worktree_tree(path: pathlib.Path, seed: str | None, exclude: Collection[str]) -> str:
     """Return the tree sha of the worktree's content, staged into a temp index.
 
@@ -945,6 +1022,7 @@ def worktree_tree(path: pathlib.Path, seed: str | None, exclude: Collection[str]
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@backend.routed
 def empty_tree(path: pathlib.Path) -> str:
     """Return the id of the repository's empty tree, the diff base where no commit exists yet.
 
@@ -959,6 +1037,7 @@ def empty_tree(path: pathlib.Path) -> str:
     return git_command.run(path, "hash-object", "-t", "tree", "/dev/null").stdout.strip()
 
 
+@backend.routed
 def worktree_matches(path: pathlib.Path, ref: str, paths: Collection[str]) -> bool:
     """Return whether the worktree's content of the paths equals the ref's, ignoring the index.
 
@@ -982,6 +1061,7 @@ def worktree_matches(path: pathlib.Path, ref: str, paths: Collection[str]) -> bo
     return res.returncode == 0
 
 
+@backend.routed
 def tree_sha(path: pathlib.Path, rev: str) -> str:
     """Return the tree sha of a commit-ish."""
     return git_command.run(path, "rev-parse", f"{rev}^{{tree}}").stdout.strip()
@@ -1034,6 +1114,7 @@ def chain_dirty_paths(
     return tree_diff_paths(path, base_tree, worktree_tree(path, base, exclude))[:limit]
 
 
+@backend.routed
 def tree_gitlinks(path: pathlib.Path, tree: str) -> dict[str, str]:
     """Return the commit the tree names for each nested repository, by its path."""
     entries = git_command.nul_fields(path, "ls-tree", "-r", "-z", "--end-of-options", tree)
@@ -1045,6 +1126,7 @@ def tree_gitlinks(path: pathlib.Path, tree: str) -> dict[str, str]:
     return links
 
 
+@backend.routed
 def tree_paths(path: pathlib.Path, ref: str) -> frozenset[str]:
     """Return every path in the ref's tree, spelled as `status -z` spells it.
 
@@ -1068,11 +1150,13 @@ def tree_paths(path: pathlib.Path, ref: str) -> frozenset[str]:
     )
 
 
+@backend.routed
 def index_tree(path: pathlib.Path) -> str:
     """Return the tree id of the staged content without staging the working copy."""
     return git_command.run(path, "write-tree").stdout.strip()
 
 
+@backend.routed
 def tree_diff_paths(path: pathlib.Path, old_tree: str, new_tree: str) -> list[str]:
     """Return the paths whose content differs between two trees, unquoted.
 
@@ -1096,6 +1180,7 @@ def tree_diff_paths(path: pathlib.Path, old_tree: str, new_tree: str) -> list[st
     )
 
 
+@backend.routed
 def commit_count(path: pathlib.Path, base: str, tip: str) -> int | None:
     """Return the number of commits reachable from the tip but not the base.
 
@@ -1113,6 +1198,7 @@ def commit_count(path: pathlib.Path, base: str, tip: str) -> int | None:
     return int(result.stdout) if result.ok else None
 
 
+@backend.routed
 def list_run_commits(
     path: pathlib.Path, base_sha: str, run_branch: str
 ) -> tuple[commit_message.CommitRow, ...]:
@@ -1138,6 +1224,7 @@ def list_run_commits(
     return tuple(rows)
 
 
+@backend.routed
 def tree_name_status(
     path: pathlib.Path, old_tree: str, new_tree: str
 ) -> tuple[tuple[str, str], ...]:
@@ -1167,6 +1254,7 @@ def tree_name_status(
     return tuple(pairs)
 
 
+@backend.routed
 def range_name_status(path: pathlib.Path, base: str, head: str) -> tuple[tuple[str, str], ...]:
     """Return the status letter and path of every change in a range, the deriver's squash input."""
     res = git_command.run(path, "diff", "--name-status", f"{base}..{head}", check=False)
@@ -1178,12 +1266,14 @@ def range_name_status(path: pathlib.Path, base: str, head: str) -> tuple[tuple[s
     return tuple(pairs)
 
 
+@backend.routed
 def recent_log(path: pathlib.Path, n: int = 20) -> str:
     """Return the last commits as one-line log text; "" when the log cannot be read."""
     res = git_command.run(path, "log", f"-n{n}", "--oneline", check=False)
     return res.stdout if res.ok else ""
 
 
+@backend.routed
 def read_file_at(path: pathlib.Path, ref: str, name: str) -> str:
     """Return a regular file's text at a git ref, or "" when the tree has no such file.
 
@@ -1204,6 +1294,7 @@ def read_file_at(path: pathlib.Path, ref: str, name: str) -> str:
     return ""
 
 
+@backend.routed
 def tree_entry(path: pathlib.Path, rev: str, name: str) -> str:
     """Return the `<mode> <type> <sha>` of a tree entry, or "" when the tree has no such entry.
 
@@ -1228,6 +1319,7 @@ def tree_entry(path: pathlib.Path, rev: str, name: str) -> str:
     return ""
 
 
+@backend.routed
 def tracked_files(path: pathlib.Path) -> tuple[str, ...]:
     """Return the tracked files in git's own order.
 
@@ -1242,6 +1334,7 @@ def tracked_files(path: pathlib.Path) -> tuple[str, ...]:
     return tuple(filter(None, git_command.nul_fields(path, "ls-files", "-z", check=False)))
 
 
+@backend.routed
 def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = ()) -> str:
     """Return the worktree's diff against a base, untracked files included as additions.
 
@@ -1282,6 +1375,7 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@backend.routed
 def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
     """Return the diff a committed range introduces.
 
@@ -1299,6 +1393,7 @@ def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
     return git_command.run(path, "diff", f"{base_sha}..{ref}").stdout
 
 
+@backend.routed
 def commit_diff(path: pathlib.Path, sha: str, *, max_chars: int = 16384) -> str:
     """Return the patch one commit introduced, without its message.
 
