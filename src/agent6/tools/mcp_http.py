@@ -134,13 +134,14 @@ class HttpTransport:
         payload: dict[str, Any],
         *,
         timeout_s: float,
-        on_message: Callable[[dict[str, Any]], None] | None = None,
+        on_message: Callable[[dict[str, Any], float], None] | None = None,
     ) -> dict[str, Any] | None:
         """POST one JSON-RPC message and return the response the server answers it with.
 
         A server may send its own requests and notifications before the response; each goes to
         `on_message` as it arrives, so a request the server waits on can be answered while its
-        stream is still open. Reading stops at the response.
+        stream is still open. Answering shares `timeout_s` with the request. Reading stops at
+        the response.
 
         `trust_env` is off by default: an ambient `HTTP_PROXY` would otherwise capture this
         connection, loopback included, sending the bearer token to the proxy.
@@ -149,8 +150,8 @@ class HttpTransport:
         Args:
             payload: The JSON-RPC message.
             timeout_s: The total deadline for the request and its body.
-            on_message: Takes each request or notification the server sends first; None drops
-                them.
+            on_message: Takes each request or notification the server sends first, with the
+                seconds left of `timeout_s`; None drops them.
 
         Returns:
             The first message that is neither a request nor a notification, or None when the
@@ -158,15 +159,20 @@ class HttpTransport:
 
         Raises:
             MCPSessionExpiredError: The server answered the session id with 404.
-            MCPHttpError: The server is unreachable, answered outside 2xx, or sent a body that
-                is compressed, too large, too slow or not JSON-RPC.
+            MCPHttpError: The server is unreachable, answered outside 2xx, sent a body that is
+                compressed, too large, too slow or not JSON-RPC, or reached the deadline with
+                requests of its own.
         """
+        deadline = time.monotonic() + timeout_s
         with contextlib.closing(self._messages(payload, timeout_s=timeout_s)) as messages:
             for message in messages:
                 if "method" not in message:
                     return message
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise MCPHttpError(f"server {self.name!r} did not answer within {timeout_s:g}s")
                 if on_message is not None:
-                    on_message(message)
+                    on_message(message, left)
         return None
 
     def _messages(self, payload: dict[str, Any], *, timeout_s: float) -> Generator[dict[str, Any]]:

@@ -742,7 +742,10 @@ class _MCPServer:
             )
         if self.http is not None:
             self.http.protocol_version = version
-        self._send_one_way({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self._send_one_way(
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            timeout_s=self.startup_timeout_s,
+        )
 
     def _request(
         self,
@@ -834,34 +837,37 @@ class _MCPServer:
                 self._pending.pop(req_id, None)
         return _result_of(response, name=self.name, method=method, redact=self._redact_secrets)
 
-    def _send_one_way(self, message: dict[str, Any]) -> None:
+    def _send_one_way(self, message: dict[str, Any], *, timeout_s: float) -> None:
         """Send a message that gets no response: a notification, or an answer to the server.
 
         Args:
             message: The JSON-RPC message.
+            timeout_s: How long an HTTP send may take.
 
         Raises:
             MCPError: The transport failed.
         """
         if self.http is not None:
             try:
-                self.http.send(message, timeout_s=self.startup_timeout_s)
+                self.http.send(message, timeout_s=timeout_s)
             except mcp_http.MCPHttpError as exc:
                 raise self._http_error(exc) from exc
             return
         self._write_line(message)
 
-    def _answer_server(self, message: dict[str, Any]) -> None:
-        """Answer a request the server sent; drop a notification.
+    def _answer_server(self, message: dict[str, Any], timeout_s: float) -> None:
+        """Answer a request an HTTP server sent before its response; drop a notification.
 
         Args:
             message: A JSON-RPC message carrying a `method`.
+            timeout_s: What is left of the request that carried it, so answers never stretch a
+                call past its timeout.
 
         Raises:
             MCPError: The answer could not be sent.
         """
         if "id" in message:
-            self._send_one_way(_reply_to(message))
+            self._send_one_way(_reply_to(message), timeout_s=timeout_s)
 
     def _http_error(self, exc: mcp_http.MCPHttpError) -> MCPError:
         """Return a transport failure as the MCPError every caller handles, its text redacted."""

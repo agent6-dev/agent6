@@ -32,11 +32,14 @@ def _start_stream(handler: server.BaseHTTPRequestHandler) -> None:
 
 
 @pytest.fixture
-def http_server() -> Iterator[Callable[[_Answer], tuple[str, list[dict[str, Any]]]]]:
-    """Yield a starter for a loopback MCP server whose `tools/call` answer the test writes."""
+def http_server() -> Iterator[Callable[..., tuple[str, list[dict[str, Any]]]]]:
+    """Yield a starter for a loopback MCP server whose `tools/call` answer the test writes.
+
+    `ack_delay_s` holds the acknowledgement of each answer the client posts to a server request.
+    """
     servers: list[server.ThreadingHTTPServer] = []
 
-    def start(answer_call: _Answer) -> tuple[str, list[dict[str, Any]]]:
+    def start(answer_call: _Answer, ack_delay_s: float = 0.0) -> tuple[str, list[dict[str, Any]]]:
         posted: list[dict[str, Any]] = []
 
         class _Handler(server.BaseHTTPRequestHandler):
@@ -45,6 +48,8 @@ def http_server() -> Iterator[Callable[[_Answer], tuple[str, list[dict[str, Any]
                 posted.append(request)
                 method = request.get("method")
                 if "method" not in request or "id" not in request:
+                    if "result" in request or "error" in request:
+                        time.sleep(ack_delay_s)
                     self.send_response(202)
                     self.end_headers()
                     return
@@ -213,6 +218,41 @@ def test_the_call_returns_at_the_answer_while_the_stream_stays_open(http_server:
         assert time.monotonic() - started < 4.0
     finally:
         release.set()
+        mgr.close()
+
+
+def test_answering_server_requests_cannot_stretch_a_call_past_its_timeout(
+    http_server: Any,
+) -> None:
+    """Answers to the server's requests share the call's deadline.
+
+    Each answer got a fresh `startup_timeout_s`, and pings arriving together were each answered
+    without a deadline check, so three slow acknowledgements held a 3 s call for 12 s.
+    """
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        pings = b"".join(
+            _event({"jsonrpc": "2.0", "id": f"ping-{i}", "method": "ping"}) for i in range(3)
+        )
+        handler.wfile.write(pings)
+        handler.wfile.write(_event(_result(request, "late")))
+
+    url, _posted = http_server(answer, ack_delay_s=4.0)
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(),
+        startup_timeout_s=10.0,
+        call_timeout_s=3.0,
+        http=mcp_http.HttpTransport(name="s", url=url),
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        started = time.monotonic()
+        with pytest.raises(mcp_client.MCPError):
+            mgr.call("mcp__s__t", {})
+        assert time.monotonic() - started < 8.0
+    finally:
         mgr.close()
 
 
