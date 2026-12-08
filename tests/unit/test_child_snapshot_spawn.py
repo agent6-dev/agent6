@@ -17,7 +17,9 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.sessions import manifest, process
+from agent6.tools import git_jail
 from agent6.ui.cli import parallel
+from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel.session import log as session_log
 from tests import launch_env
 
@@ -64,6 +66,9 @@ def test_detached_child_loads_snapshot_and_records_notes(
             )
         }
     )
+    # The child records that its commands can write its `.git`; a dispatcher's git reads it
+    # under the run's policy.
+    git_policy.set_policy(git_policy.GitPolicy(jail=git_jail.opener(cfg)))
     spec = child_records.ChildSpec(
         number=1,
         session_id="detached-l1",
