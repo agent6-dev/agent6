@@ -814,8 +814,8 @@ class BudgetConfig(pydantic.BaseModel):
             "every response's headers, or from every claude_code round's rate-limit event; "
             "with `budget.allow_plan_overage = false`, exhausted window and credits present: "
             "stop at the next boundary, in-flight call "
-            "still completed; `budget.allow_plan_overage = true`: chatgpt credit-balance drop "
-            "read as dollars against `budget.max_usd`; no claude_code credit-balance reading, "
+            "still completed; a chatgpt credit-balance drop read as dollars against "
+            "`budget.max_usd` under either value; no claude_code credit-balance reading, "
             "extra usage not metered by `budget.max_usd`; included-plan usage unaffected"
         ),
     )
