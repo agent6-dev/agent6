@@ -303,7 +303,10 @@ class RunChain:
         `.git/config` (fsmonitor, diff.external, hooks) runs nothing on the host.
 
         Returns:
-            The unified diff; "" with no base or on a git failure.
+            The unified diff; "" with no base.
+
+        Raises:
+            GitError: git could not read the base or the worktree.
         """
         if not self.base_sha:
             return ""

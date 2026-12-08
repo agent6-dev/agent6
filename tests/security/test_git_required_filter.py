@@ -13,13 +13,19 @@ from __future__ import annotations
 import pathlib
 import subprocess
 from collections.abc import Iterator
+from unittest import mock
 
 import pytest
 
 from agent6 import errors
+from agent6.config import model as config_model
+from agent6.harness import loop, run_chain
+from agent6.harness.verify import verdict as verify_verdict
+from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
 
 
 @pytest.fixture(autouse=True)
@@ -114,3 +120,73 @@ def test_each_remedy_the_note_names_lets_the_read_run(
         git_history.worktree_files(root, "HEAD")
     _git(root, "config", "--remove-section", "filter.x")
     assert [f.path for f in git_history.worktree_files(root, "HEAD")] == ["f.txt"]
+
+
+def test_the_worktree_status_fails_instead_of_reading_clean(tmp_path: pathlib.Path) -> None:
+    """`git status` exited 128 and its empty output read as a clean worktree.
+
+    The run's start gate, its dirty-tree question and the Files tab all read it: an edited
+    file read unchanged.
+    """
+    root = _rigged(tmp_path / "r")
+    reads = (
+        lambda: git_read.status(root),
+        lambda: git_read.modified_paths(root),
+        lambda: git_read.untracked_paths(root),
+        lambda: git_read.paths_dirty(root, ("f.txt",)),
+        lambda: git_files.worktree_tree_files(root),
+    )
+    for read in reads:
+        with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
+            read()
+
+
+def test_the_run_diff_fails_instead_of_reading_empty(tmp_path: pathlib.Path) -> None:
+    """The run's diff since its base read "" when git failed, as if nothing changed."""
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
+        git_read.diff_since(root, head)
+    with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
+        run_chain.RunChain(root, base_sha=head).diff_since_base()
+
+
+def test_a_worktree_comparison_git_cannot_make_raises(tmp_path: pathlib.Path) -> None:
+    """`diff --quiet` exited 128 and read as "differs", the same answer as an edit."""
+    root = _rigged(tmp_path / "r")
+    with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
+        git_read.worktree_matches(root, "HEAD", ["f.txt"])
+    # A file the filter does not cover still compares.
+    assert git_read.worktree_matches(root, "HEAD", [".gitattributes"])
+
+
+def test_an_ignore_check_git_refuses_raises(tmp_path: pathlib.Path) -> None:
+    """`check-ignore` exited 128 and every candidate read as not ignored."""
+    root = _rigged(tmp_path / "r")
+    (root / "d").mkdir()
+    (root / "link").symlink_to("d")
+    with pytest.raises(errors.GitError, match="beyond a symbolic link"):
+        git_read.unignored(root, ("link/x",))
+    assert git_read.unignored(root, ("d/x",)) == ("d/x",)
+
+
+def test_a_scoped_gate_over_an_unreadable_diff_says_why(tmp_path: pathlib.Path) -> None:
+    """The run's diff read empty when git failed, and the gate went unscoped without a word."""
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    logged: list[str] = []
+    dispatcher = mock.MagicMock(last_verification=None, verify_withheld=False)
+    dispatcher.command_policy.return_value = "allow"
+    harness = loop.Harness(
+        chain=run_chain.RunChain(root, base_sha=head),
+        config=config_model.Config.model_validate({"harness": {"verify": {"command": ["pytest"]}}}),
+        provider=mock.MagicMock(),
+        dispatcher=dispatcher,
+        logger=logged.append,
+        mode="run",
+    )
+    assert harness.gate.scope_paths(verify_verdict.VerifyVerdict()) == ()
+    assert any(
+        "git could not read the run's diff" in line and "filter 'x' is marked required" in line
+        for line in logged
+    )

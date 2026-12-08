@@ -193,11 +193,14 @@ def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
 
     Returns:
         True when any path is untracked, modified or staged; dirt elsewhere is ignored.
+
+    Raises:
+        GitError: git could not read the paths.
     """
     if not rel_paths:
         return False
     res = git_command.run(
-        path, "status", "--porcelain", "--", *rel_paths, check=False, env_extra=LITERAL_PATHSPECS
+        path, "status", "--porcelain", "--", *rel_paths, env_extra=LITERAL_PATHSPECS
     )
     return bool(res.stdout.strip())
 
@@ -212,18 +215,31 @@ def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tupl
         ignored: Include Git's matching ignored entries, from every exclude source.
 
     Returns:
-        The (code, path) pairs, including ignored directories when requested.
+        The (code, path) pairs, including ignored directories when requested; none outside
+        a repository.
+
+    Raises:
+        GitError: git could not read the worktree.
     """
-    fields = git_command.nul_fields(
-        path,
+    args = (
         "status",
         "--porcelain=v1",
         "-z",
         "--untracked-files=all",
         *(("--ignored=matching",) if ignored else ()),
-        check=False,
-        env_extra={"GIT_OPTIONAL_LOCKS": "0"},
     )
+    argv, returncode, stdout, stderr = git_command.spawn(
+        path, args, {"GIT_OPTIONAL_LOCKS": "0"}, None
+    )
+    said = stderr.decode(errors="replace")
+    if returncode == 128 and "\nfatal: not a git repository" in f"\n{said}":
+        return []
+    if returncode != 0:
+        error = git_command.failure(
+            args, returncode, stdout.decode(errors="replace"), said, argv=argv
+        )
+        raise error
+    fields = os.fsdecode(stdout).split("\0")
     out: list[tuple[str, str]] = []
     i = 0
     while i < len(fields):
@@ -308,12 +324,12 @@ def status(path: pathlib.Path, *, exclude: Collection[str] = ()) -> GitStatus:
         The status.
 
     Raises:
-        GitError: The path is not a git repository.
+        GitError: The path is not a git repository, or git could not read the worktree.
     """
     if not is_git_repo(path):
         raise errors.GitError(f"Not a git repository: {path}")
     # `branch --show-current` names an unborn branch and prints nothing on a detached HEAD.
-    branch = git_command.run(path, "branch", "--show-current", check=False).stdout.strip()
+    branch = git_command.run(path, "branch", "--show-current").stdout.strip()
     head_res = git_command.run(path, "rev-parse", "HEAD", check=False)
     head_sha = head_res.stdout.strip() if head_res.ok else ""
     untracked = 0
@@ -647,16 +663,26 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
 
     Returns:
         The candidates not matched by an ignore rule, in their given order.
+
+    Raises:
+        GitError: git could not read the ignore rules.
     """
     if not candidates:
         return ()
-    # check-ignore prints the ignored inputs and exits 1 when none match; only stdout is read.
+    # check-ignore prints the ignored inputs and exits 1 when none match.
     # The names go in on stdin, so one a model wrote never reaches the argv.
-    ignored = set(
-        git_command.nul_fields(
-            path, "check-ignore", "-z", "--stdin", stdin_text="\0".join(candidates), check=False
+    args = ("check-ignore", "-z", "--stdin")
+    argv, returncode, stdout, stderr = git_command.spawn(path, args, None, "\0".join(candidates))
+    if returncode not in (0, 1):
+        error = git_command.failure(
+            args,
+            returncode,
+            stdout.decode(errors="replace"),
+            stderr.decode(errors="replace"),
+            argv=argv,
         )
-    )
+        raise error
+    ignored = set(os.fsdecode(stdout).split("\0"))
     return tuple(c for c in candidates if c not in ignored)
 
 
@@ -789,7 +815,6 @@ def add_to_index(
     specs: Sequence[str] = (":/",),
     exclude: Collection[str] = (),
     env_extra: dict[str, str] | None = None,
-    check: bool = True,
 ) -> None:
     """Run `git add` over the pathspecs, running nothing inside a nested repository.
 
@@ -807,10 +832,9 @@ def add_to_index(
             everything under it.
         env_extra: Environment entries, the index to write among them; None writes the
             shared index.
-        check: Raise when the add or the recording fails.
 
     Raises:
-        GitError: git could not list the index, or failed with check set.
+        GitError: git could not list the index, add or record.
     """
     if not specs:
         return  # exclude pathspecs alone would select the whole tree
@@ -834,7 +858,7 @@ def add_to_index(
         and bool(named)
         and all(any(f"{rel}/".startswith(f"{name}/") for rel in left_out) for name in named)
     )
-    if check and not done:
+    if not done:
         error = git_command.failure(
             args, added.returncode, added.stdout, added.stderr, argv=added.argv
         )
@@ -850,7 +874,6 @@ def add_to_index(
             "--ignore-skip-worktree-entries",
             "-z",
             "--stdin",
-            check=check,
             env_extra=env_extra,
             stdin_text="".join(f"{rel}\0" for rel in recorded),
         )
@@ -925,10 +948,17 @@ def worktree_matches(path: pathlib.Path, ref: str, paths: Collection[str]) -> bo
         paths: Repo-relative paths, whichever directory `path` is.
 
     Returns:
-        True when the contents are equal; False also on a bad ref.
+        True when the contents are equal.
+
+    Raises:
+        GitError: git could not compare them: a bad ref, or a file it could not read.
     """
-    specs = (f":(top,literal){p}" for p in sorted(paths))
-    res = git_command.run(path, "diff", "--quiet", ref, "--", *specs, check=False)
+    args = ("diff", "--quiet", ref, "--", *(f":(top,literal){p}" for p in sorted(paths)))
+    res = git_command.run(path, *args, check=False)
+    # `diff --quiet` exits 1 when the contents differ.
+    if res.returncode not in (0, 1):
+        error = git_command.failure(args, res.returncode, res.stdout, res.stderr, argv=res.argv)
+        raise error
     return res.returncode == 0
 
 
@@ -1207,7 +1237,10 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
             run's additions would have a panel order their removal.
 
     Returns:
-        The diff text; "" when the diff fails.
+        The diff text.
+
+    Raises:
+        GitError: git could not read the base or the worktree.
     """
     specs = [f":(top,exclude,literal){rel}" for rel in sorted(exclude)]
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-review-diff-"))
@@ -1223,9 +1256,8 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
         if real_index.is_file():
             shutil.copy2(real_index, index_copy)
         env = {"GIT_INDEX_FILE": str(index_copy)}
-        add_to_index(path, "-N", specs=(".",), exclude=sorted(exclude), check=False, env_extra=env)
-        res = git_command.run(path, "diff", base_sha, "--", ".", *specs, check=False, env_extra=env)
-        return res.stdout if res.ok else ""
+        add_to_index(path, "-N", specs=(".",), exclude=sorted(exclude), env_extra=env)
+        return git_command.run(path, "diff", base_sha, "--", ".", *specs, env_extra=env).stdout
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -558,14 +558,18 @@ class VerifyGate:
             verdict: The run's verify bookkeeping.
 
         Returns:
-            The test paths; () unless the gate is a bare pytest argv, or when nothing is near.
+            The test paths; () unless the gate is a bare pytest argv, when nothing is near, or
+            when git cannot read the diff, which the log names.
         """
         if not verify_scope.is_bare_pytest(self.command(verdict)):
             return ()
+        try:
+            diff = self.chain.diff_since_base()
+        except (errors.GitError, OSError) as exc:
+            self.log(f"LOOP: the gate cannot be scoped: git could not read the run's diff: {exc}")
+            return ()
         return verify_scope.nearest_test_paths(
-            self.chain.root,
-            verify_scope.diff_changed_paths(self.chain.diff_since_base()),
-            hide=self.hide,
+            self.chain.root, verify_scope.diff_changed_paths(diff), hide=self.hide
         )
 
     def scoped_followup(
