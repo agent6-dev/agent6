@@ -67,13 +67,14 @@ def test_the_operator_allowlist_is_never_a_machine_overlay_or_a_provider_key(
         semantics.load_machine(
             _write(tmp_path, MACHINE + '\n[config.machine]\npass_env = ["X_TOKEN"]\n')
         )
-    with pytest.raises(ValueError, match="never passes a provider key to a machine's tool"):
+    with pytest.raises(ValueError, match="never passes a provider key to a machine's tool") as exc:
         config_model.Config.model_validate(
             {
                 "providers": {"anthropic": {"backend": "anthropic", "api_key_env": "MY_KEY"}},
                 "machine": {"pass_env": ["MY_KEY"]},
             }
         )
+    assert "[machine].pass_env names 1 provider API key env var MY_KEY;" in str(exc.value)
 
 
 def test_a_variable_the_operator_has_not_allowed_refuses_the_run(tmp_path: pathlib.Path) -> None:
