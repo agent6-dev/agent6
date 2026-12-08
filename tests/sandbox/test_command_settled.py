@@ -40,22 +40,22 @@ def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatch
 
 
 @pytest.mark.parametrize(
-    ("action", "neutral"),
+    ("action", "idle"),
     [
-        ("completed", True),
-        ("failed", True),
-        ("roster", False),
-        ("stopped", False),
-        ("exited_during_read", False),
-        ("live_poll", True),
-        ("handback", True),
-        ("detached", True),
+        ("completed", 0),
+        ("failed", 0),
+        ("roster", 2),
+        ("stopped", 2),
+        ("exited_during_read", 2),
+        ("live_poll", 1),
+        ("handback", 0),
+        ("detached", 0),
     ],
 )
 def test_settled_accounting_follows_the_actual_command_result(
-    tmp_path: pathlib.Path, action: str, neutral: bool
+    tmp_path: pathlib.Path, action: str, idle: int
 ) -> None:
-    """A command holds the streak; a read of the roster or of an ended job counts."""
+    """A command restarts the streak, a live poll holds it, a roster or ended-job read counts."""
     d = _dispatcher(tmp_path, checkin=0.1 if action == "handback" else 30.0)
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path / "repo"),
@@ -93,7 +93,7 @@ def test_settled_accounting_follows_the_actual_command_result(
         outcome = d.dispatch(name, raw)
         tool_effects.note(wf, state, turn, name, outcome, raw)
         guards.verify_settled(turn, state, turn_context(tree_sha=lambda: "tree"))
-        assert state.settled.idle == (1 if neutral else 2)
+        assert state.settled.idle == idle
     finally:
         d.close()
     roster = d.dispatch("read_background", {}).to_wire()["shells"]
@@ -117,10 +117,10 @@ class _Scripted:
             name, raw = "finish_session", {"summary": "done"}
         elif self.poll:
             name, raw = "read_background", {"id": "bg1", "wait_s": 0}
-        elif self.calls % 2:
-            name, raw = "read_file", {"path": "seed.txt"}
-        else:
+        elif self.calls == 4:
             name, raw = "run_command", {"argv": ["git", "diff"]}
+        else:
+            name, raw = "read_file", {"path": "seed.txt"}
         tools = ({"type": "tool_use", "id": str(self.calls), "name": name, "input": raw},)
         return provider_types.ProviderResponse(
             text="",
@@ -143,9 +143,9 @@ def _git(repo: pathlib.Path, *args: str) -> str:
 @pytest.mark.parametrize(
     ("poll", "turns", "reason"),
     [(False, 7, "settled"), (True, 8, "finish_session")],
-    ids=["reads-between-commands", "selected-live-polls"],
+    ids=["reads-after-a-command", "selected-live-polls"],
 )
-def test_cli_settles_on_command_free_turns_only(
+def test_cli_settles_on_command_free_turns_in_a_row(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -153,7 +153,7 @@ def test_cli_settles_on_command_free_turns_only(
     turns: int,
     reason: str,
 ) -> None:
-    """Commands and selected zero-wait polls hold the streak; the reads between commands count."""
+    """A command restarts the streak, selected zero-wait polls hold it, and three reads settle."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -203,9 +203,9 @@ def test_cli_settles_on_command_free_turns_only(
         ]
         assert all(event["summary"].startswith("[bg1] running:") for event in tool_results[2:-1])
     else:
-        assert [event["name"] for event in tool_results[2:]] == ["read_file", "run_command"] * 2 + [
+        assert [event["name"] for event in tool_results[2:]] == ["read_file", "run_command"] + [
             "read_file"
-        ]
+        ] * 3
         assert tool_results[3]["summary"].startswith("exit=0 ")
         assert "the worker settled; the verify never passed" in out
     assert (repo / "new.txt").read_text() == "work\n"

@@ -431,12 +431,11 @@ class HarnessConfig(pydantic.BaseModel):
     settled_stop_after: validation.NoLimitOrPositive = pydantic.Field(
         default=12,
         description=(
-            "turns with no edit, commit, memory write or task list change and an "
-            "unchanged tree "
-            "before a plain run ends after a green verify or an editing step; a turn that ran "
-            "a command or a verify, or waited on a live background command, is neutral; "
-            "streak reset by progress or "
-            "operator steer; default 12, measured; "
+            "consecutive turns with no edit, commit, memory write, task list change or "
+            "command and an unchanged tree "
+            "before a plain run ends after a green verify or an editing step; verify runs and "
+            "waits on a live background command neutral; streak reset by progress, a command "
+            "or operator steer; default 12, measured; "
             "`harness.settled_stop_after = -1`: stop disabled, nudge at three idle turns "
             "retained"
         ),

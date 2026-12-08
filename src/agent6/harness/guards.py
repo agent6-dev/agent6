@@ -149,7 +149,8 @@ class SettledGuard:
             re-measures on its first turn.
         head: The last HEAD seen; a commit the model makes under its own git control
             moves it without touching the tree.
-        idle: Turns since the last progress that ran no command, no verify and no wait.
+        idle: Consecutive turns with no progress and no command; a verify or a wait holds
+            the count.
         nudged: The one settled nudge went out.
         gateless_ever_edited: An editing step did not end with a green verify. Persisted.
     """
@@ -166,10 +167,9 @@ class SettledGuard:
         Args:
             tree: The tree sha after the turn.
             head: The HEAD sha after the turn.
-            progress: An edit, a commit, a memory write, a task list change, a tree change
-                or a HEAD move happened.
-            neutral: A command or a verify ran, or the worker waited on work of its own
-                still running.
+            progress: An edit, a commit, a memory write, a task list change, a command
+                result, a tree change or a HEAD move happened.
+            neutral: A verify ran, or the worker waited on work of its own still running.
         """
         self.tree = tree
         self.head = head
@@ -258,9 +258,9 @@ def verify_settled(
     """Nudge once, then stop, a plain run that settled after a good state.
 
     The stop is an ending the end gates judge and a standing task may absorb.
-    A finish call this turn disarms both. A turn that ran a command or a verify, or waited
-    on a command the worker started, is neutral. A metric run's end belongs to its plateau
-    and ceiling rules, and its read-only turns are work.
+    A finish call this turn disarms both. A command result restarts the streak, as an edit
+    does; a verify run and a wait on a command the worker started are neutral. A metric run's
+    end belongs to its plateau and ceiling rules, and its read-only turns are work.
 
     Args:
         turn: The turn whose tools ran.
@@ -283,12 +283,10 @@ def verify_settled(
         or turn.edited
         or turn.wrote_memory
         or turn.dag_mutated
+        or turn.ran_command
         or tree != guard.tree
         or head != guard.head,
-        neutral=turn.verify_just_passed
-        or turn.verify_just_failed
-        or turn.ran_command
-        or turn.waited_on_background,
+        neutral=turn.verify_just_passed or turn.verify_just_failed or turn.waited_on_background,
     )
     if turn.finish is not None:
         return None

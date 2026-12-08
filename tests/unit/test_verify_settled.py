@@ -59,7 +59,7 @@ def test_idle_turns_draw_one_nudge_then_a_soft_declared_stop() -> None:
     stops = [a for a in answers if isinstance(a, advice.Stop)]
     assert [a.text for a in nudge_answers] == [
         "[harness settled] The last three turns changed nothing; finish_session ends the run,"
-        " and at 12 unchanged turns without a command the run ends on its own."
+        " and at 12 unchanged turns in a row without a command the run ends on its own."
     ]
     assert nudge_answers[0].event == journal.NudgeVerifySettled(
         turn=nudges.VERIFY_SETTLED_NUDGE_AFTER + 1, idle=3
@@ -209,10 +209,10 @@ def test_the_settled_nudge_names_the_configured_threshold(
     ("returncode", "handle", "operator_stop"),
     [(0, "", False), (1, "", False), (-15, "", True), (None, "bg1", False)],
 )
-def test_a_turn_that_ran_a_command_holds_the_settled_streak(
+def test_a_turn_that_ran_a_command_restarts_the_settled_streak(
     tmp_path: pathlib.Path, returncode: int | None, handle: str, operator_stop: bool
 ) -> None:
-    """A finished, failed, stopped or background command holds the streak; no stop comes."""
+    """A finished, failed, stopped or background command restarts the streak and the nudge."""
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path),
         config=config_model.Config.model_validate({"harness": {"settled_stop_after": 3}}),
@@ -223,7 +223,7 @@ def test_a_turn_that_ran_a_command_holds_the_settled_streak(
         logger=lambda _line: None,
     )
     state = _green_state()
-    state.settled = guards.SettledGuard(tree="tree")
+    state.settled = guards.SettledGuard(tree="tree", idle=2, nudged=True)
     ctx = dataclasses.replace(
         wf._turn_context(state, turn=1, execution_start=1), tree_sha=lambda: "tree"
     )
@@ -236,13 +236,10 @@ def test_a_turn_that_ran_a_command_holds_the_settled_streak(
         background_id=handle,
         stopped_by_operator=operator_stop,
     )
-    decisions: list[advice.Nudge | advice.Stop | None] = []
-    for number in range(1, 4):
-        turn = _turn(number)
-        tool_effects.note(wf, state, turn, "run_command", outcome, {})
-        decisions.append(guards.verify_settled(turn, state, ctx))
-    assert state.settled.idle == 0
-    assert decisions == [None] * 3
+    turn = _turn(3)
+    tool_effects.note(wf, state, turn, "run_command", outcome, {})
+    assert guards.verify_settled(turn, state, ctx) is None
+    assert (state.settled.idle, state.settled.nudged) == (0, False)
 
 
 @pytest.mark.parametrize("selected_state", [None, "running", "exited", "stopped"])
@@ -309,17 +306,14 @@ def test_waits_accumulate_within_a_turn_but_progress_restarts_the_streak(
     state = _green_state()
     state.settled = guards.SettledGuard(tree="tree", idle=2)
     turn = _turn(4)
-    live = results.ExecResult(
-        returncode=None,
-        stdout="",
-        stderr="",
-        duration_s=0.0,
-        exec_failed=False,
-        background_id="bg1",
+    live = results.BackgroundReadResult(
+        job=background.ShellView("bg1", "sleep 60", "running", None, "", 1.0, True), output=""
     )
-    ended = dataclasses.replace(live, returncode=0, background_id="")
+    ended = results.BackgroundReadResult(
+        job=background.ShellView("bg2", "sleep 1", "exited", 0, "", 1.0, False), output=""
+    )
     for outcome in [live, ended] if wait_first else [ended, live]:
-        tool_effects.note(wf, state, turn, "run_command", outcome, {})
+        tool_effects.note(wf, state, turn, "read_background", outcome, {})
     if edited:
         tool_effects.note(
             wf,
@@ -520,10 +514,10 @@ def test_a_commit_the_model_makes_under_its_own_git_control_is_progress() -> Non
     assert state.settled.idle == 8
 
 
-def test_command_turns_hold_the_streak_and_command_free_turns_still_count(
+def test_only_command_free_turns_in_a_row_reach_the_settled_stop(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A command does not restart the streak: the command-free idle turns around it add up."""
+    """Idle turns before a command do not add to the idle turns after it."""
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path),
         config=config_model.Config.model_validate({"harness": {"settled_stop_after": 3}}),
@@ -540,13 +534,13 @@ def test_command_turns_hold_the_streak_and_command_free_turns_still_count(
     )
     ran = results.ExecResult(returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False)
     decisions: list[advice.Nudge | advice.Stop | None] = []
-    for number in range(1, 6):
+    for number in range(1, 7):
         turn = _turn(number)
-        if number % 2 == 0:
+        if number == 3:
             tool_effects.note(wf, state, turn, "run_command", ran, {})
         decisions.append(guards.verify_settled(turn, state, ctx))
     assert state.settled.idle == 3
-    assert decisions[:-1] == [None] * 4 and isinstance(decisions[-1], advice.Stop)
+    assert decisions[:-1] == [None] * 5 and isinstance(decisions[-1], advice.Stop)
 
 
 def test_a_turn_waiting_on_a_live_background_command_holds_the_streak() -> None:
