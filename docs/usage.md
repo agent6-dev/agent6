@@ -204,6 +204,7 @@ What you pick or type for a question set is a draft until you send it, and the r
     - the TUI dialog saves after a short pause; Esc keeps the draft and closes, and **Answer a question…** reopens it
     - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
     - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question
+- In a terminal dialog an empty line keeps the drafted answer; the terminal has no key that clears it.
 - **Send** writes the answer: the web and TUI **Send**, the last Enter of a terminal dialog, or `agent6 answer <id> TEXT...`, whose answers replace the draft.
 - A **Send** with every answer empty asks first:
     - the web and TUI open a dialog on **Cancel**, and the TUI's Enter does nothing with every field empty
