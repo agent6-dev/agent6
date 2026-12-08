@@ -20,7 +20,7 @@ import httpx2
 import jsonschema  # pyrefly: ignore [untyped-import]
 import pytest
 
-from agent6.providers import provider_types, responses
+from agent6.providers import provider_types, responses, responses_codec
 
 _SCHEMA = json.loads(
     (pathlib.Path(__file__).parent / "data" / "open_responses_request_schema.json").read_text(
@@ -119,4 +119,45 @@ def test_a_turn_with_tool_results_and_media_matches_the_schema() -> None:
     )
     sent = json.dumps(body["input"])
     assert "input_image" in sent and "input_file" in sent
+    assert _errors(body) == []
+
+
+def test_a_replayed_reasoning_item_matches_the_schema() -> None:
+    """A reasoning item replayed with its raw `content` broke the input item's schema."""
+    route = responses_codec.replay_route("responses", _BASE, "m")
+    reasoning = {
+        "type": "reasoning",
+        "id": "rs_1",
+        "status": "completed",
+        "summary": [{"type": "summary_text", "text": "Read the file."}],
+        "content": [{"type": "reasoning_text", "text": "The user wants a.txt."}],
+        "encrypted_content": None,
+    }
+    body = _sent_body(
+        [
+            {"role": "user", "content": "Read a.txt."},
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "thinking",
+                        "thinking": "The user wants a.txt.",
+                        responses_codec.REPLAY_KEY: {
+                            "wire": "responses",
+                            "route": route,
+                            "item": reasoning,
+                        },
+                    },
+                    {"type": "tool_use", "id": "c1", "name": "read_file", "input": {"path": "a"}},
+                ],
+            },
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "a's text"}],
+            },
+        ],
+        reasoning_effort="low",
+    )
+    replayed = [item for item in body["input"] if item["type"] == "reasoning"]
+    assert replayed == [{k: v for k, v in reasoning.items() if k != "content"}]
     assert _errors(body) == []

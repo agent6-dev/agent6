@@ -4,8 +4,8 @@
 
 Authorised by the OAuth credential from `agent6 connect` plus the account id
 header. The backend is stream-only, so every call runs over SSE. With
-`store=false` the model's encrypted reasoning items replay verbatim, so its chain
-of thought survives across tool calls. Usage draws on the plan's limits, so
+`store=false` the model's encrypted reasoning items replay, so its chain of thought
+survives across tool calls. Usage draws on the plan's limits, so
 `cost_usd` stays None; plan readings meter the calls. The rating endpoints are never
 called: a rating would opt the turn into provider-side training.
 """

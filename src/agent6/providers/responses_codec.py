@@ -117,12 +117,18 @@ def responses_input(messages: list[dict[str, Any]], *, route: str) -> list[dict[
 
 
 def replay_item(block: dict[str, Any], route: str) -> dict[str, Any] | None:
-    """Return the reasoning item a thinking block replays on this route, else None."""
+    """Return the reasoning item a thinking block replays on this route, else None.
+
+    The item goes back without its raw `content`: Open Responses takes a reasoning input
+    item's `content` only as null or absent.
+    """
     replay = block.get(REPLAY_KEY)
     if not isinstance(replay, dict) or replay.get("route") != route:
         return None
     item = replay.get("item")
-    return item if isinstance(item, dict) and item.get("type") == "reasoning" else None
+    if not isinstance(item, dict) or item.get("type") != "reasoning":
+        return None
+    return {key: value for key, value in item.items() if key != "content"}
 
 
 def _content_items(
