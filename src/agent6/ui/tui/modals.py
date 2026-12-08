@@ -16,6 +16,7 @@ from rich import text as rich_text
 from textual import app, binding, containers, events, screen, widgets
 from textual import timer as textual_timer
 
+from agent6 import terminal
 from agent6.ui.tui import forms
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import records as state_types
@@ -515,14 +516,16 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 body = rich_text.Text()
                 if multi:
                     body.append(f"{qi + 1}. ", style="bold")
-                body.append(q.question)  # never parsed as markup
+                body.append(terminal.escape_unprintable(q.question))  # never parsed as markup
                 yield widgets.Static(body, classes="q-text")
                 if q.options:
                     # Text labels, so an option holding brackets is not parsed as markup.
                     with containers.VerticalGroup(classes="q-opts"):
                         for oi, opt in enumerate(q.options):
                             yield widgets.Button(
-                                rich_text.Text(opt), id=f"opt-{qi}-{oi}", compact=True
+                                rich_text.Text(terminal.escape_unprintable(opt)),
+                                id=f"opt-{qi}-{oi}",
+                                compact=True,
                             )
                 pick = "pick above or " if q.options else ""
                 yield widgets.Input(
@@ -547,9 +550,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             self.action_submit()
         elif bid.startswith("opt-"):
             _, qi, oi = bid.split("-")
-            self.query_one(f"#ans-{qi}", widgets.Input).value = self.questions[int(qi)].options[
-                int(oi)
-            ]
+            option = self.questions[int(qi)].options[int(oi)]
+            # The field takes the option as its button shows it, so it draws no control character.
+            self.query_one(f"#ans-{qi}", widgets.Input).value = terminal.escape_unprintable(option)
 
     def on_input_changed(self, _event: widgets.Input.Changed) -> None:
         """Save the fields as the draft once they rest for `DRAFT_PAUSE_S`."""

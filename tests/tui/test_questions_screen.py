@@ -165,6 +165,43 @@ def test_the_status_column_shows_whole_words_at_80_columns(
     }
 
 
+def test_a_questions_control_characters_show_escaped_in_the_list_and_the_dialog(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ESC `[2J` and U+009B in a question or an option reached the terminal raw.
+
+    A picked option filled its answer field raw as well.
+    """
+    monkeypatch.chdir(tmp_path)
+    ask = {"question": "AA\x1b[2JBB CC\rDD EE\x9bFF", "options": ["o1\x1b[2Jx", "o3\x9bz"]}
+    _run(tmp_path, "ctrl-run-AAAAAA", {"ts": 100.0, "questions": [ask]}, live=True)
+
+    def drawn(app: _Host) -> str:
+        return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+
+    async def scenario() -> tuple[str, str, str]:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await pilot.pause()
+            listed = drawn(app)
+            await pilot.press("enter")
+            await waits.wait_for(
+                pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
+            )
+            app.screen.query_one("#opt-0-0", widgets.Button).press()
+            await pilot.pause()
+            return listed, drawn(app), app.screen.query_one("#ans-0", widgets.Input).value
+
+    listed, dialog, picked = asyncio.run(scenario())
+    assert not {"\x1b", "\r", "\x9b"} & set(listed)
+    assert not {"\x1b", "\r", "\x9b"} & set(dialog)
+    assert r"AA\x1b[2JBB CC\rDD EE\x9bFF" in listed
+    assert r"AA\x1b[2JBB CC\rDD EE\x9bFF" in dialog
+    assert r"o1\x1b[2Jx" in dialog and r"o3\x9bz" in dialog
+    assert picked == r"o1\x1b[2Jx"
+
+
 def test_a_set_answered_elsewhere_closes_its_open_dialog(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

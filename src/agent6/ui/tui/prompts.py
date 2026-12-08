@@ -19,6 +19,7 @@ from typing import Any
 
 from textual import app as textual_app
 
+from agent6 import terminal
 from agent6.sessions import ipc
 from agent6.ui.tui import modals
 from agent6.viewmodel.session import records as state_types
@@ -83,7 +84,11 @@ class PromptDispatcher:
                     closed.close_answered_elsewhere(on_top=self._app.screen is closed)
             elif not qp.blocking or not self._answerable():
                 if self.claim(session_dir, qp.id):
-                    first = qp.questions[0].question if qp.questions else ""
+                    first = (
+                        terminal.escape_unprintable(qp.questions[0].question)
+                        if qp.questions
+                        else ""
+                    )
                     drafted = (
                         f"; {ipc.DRAFT_SAVED}"
                         if ipc.read_question_draft(session_dir, qp.id, len(qp.questions))

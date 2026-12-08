@@ -26,7 +26,7 @@ class _App(tui_app.Agent6TUI):
         super().notify(message, **kwargs)
 
 
-def _question(repo: pathlib.Path, *, alive: bool) -> pathlib.Path:
+def _question(repo: pathlib.Path, *, alive: bool, question: str = "Which DB?") -> pathlib.Path:
     saved = paths.state_dir(repo) / "sessions" / "runs" / "question-run-AAAAAA"
     saved.mkdir(parents=True)
     rows = [
@@ -34,7 +34,7 @@ def _question(repo: pathlib.Path, *, alive: bool) -> pathlib.Path:
         {
             "type": "question.prompt",
             "id": "question-1",
-            "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}],
+            "questions": [{"question": question, "options": ["pg", "sqlite"]}],
             "wait": not alive,
         },
     ]
@@ -62,6 +62,25 @@ def test_run_view_announces_a_dead_workers_question(
             assert [n for n in app.notices if "Run menu: Answer a question" in n] == [
                 "question-1 waiting: Which DB?\nRun menu: Answer a question"
             ]
+
+    asyncio.run(scenario())
+
+
+def test_a_queued_questions_notice_shows_its_control_characters_escaped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The notice for a queued question carried ESC `[2J` and U+009B raw to the terminal."""
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=True, question="AA\x1b[2JBB EE\x9bFF")
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(
+                pilot, lambda: any("question-1" in n for n in app.notices), "the notice"
+            )
+        notice = next(n for n in app.notices if "question-1" in n)
+        assert notice.startswith(r"question-1 queued: AA\x1b[2JBB EE\x9bFF"), notice
 
     asyncio.run(scenario())
 

@@ -22,6 +22,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
+from agent6 import terminal
 from agent6.sessions import ipc
 from agent6.ui import keymap
 from agent6.ui.tui import menubar, screen_chrome, theme
@@ -165,7 +166,11 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def _cells(s: questions.OpenSet, now: float) -> tuple[rich_text.Text, ...]:
         """Return a set's row: its age, status, asker and first question, cut with an ellipsis."""
         status = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
-        first = s.prompt.questions[0].question if s.prompt.questions else ""
+        first = (
+            terminal.escape_unprintable(s.prompt.questions[0].question)
+            if s.prompt.questions
+            else ""
+        )
         more = len(s.prompt.questions) - 1
         cells = (
             rich_text.Text(s.age(now)),

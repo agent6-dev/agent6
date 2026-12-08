@@ -115,7 +115,8 @@ It drops a control sequence inside text the model influenced (a file name, a com
     - `str.isprintable` decides, so a blank character Unicode classes as a letter or a symbol (U+3164, U+2800) still prints, and right-to-left letters still draw right to left
     - conversation text keeps its format characters, so a joined emoji renders
 - the spinners and the interactive composer write their own erase and cursor sequences under the wrapper, the composer with its rows scrubbed
-- the ACP and MCP stdio transports write protocol bytes to their peer, not a terminal; the TUI and the web render text as text
+- the ACP and MCP stdio transports write protocol bytes to their peer, not a terminal; the web renders text as text
+- Textual writes an ESC or a C1 character in text to the terminal as it is, so the TUI shows a question's text and options with each non-printable character as its escape
 - `agent6 exec` is the exception: the operator's own command writes the terminal unscrubbed, so `agent6 exec cat FILE` prints whatever sequences a model-written file holds
     - with stdin and stdout on a terminal the command runs on a pty of its own and agent6 relays the bytes, so it never holds the operator's terminal device.
       The pty is the controlling terminal of the command's session, and the launcher puts the command's process group in its foreground before the command starts.
