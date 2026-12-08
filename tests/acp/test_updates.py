@@ -190,6 +190,20 @@ def test_an_approval_wait_reads_pending_then_in_progress() -> None:
     assert len({u["params"]["update"]["toolCallId"] for u in updates}) == 1
 
 
+def test_a_denied_call_stays_pending_until_its_failed_result() -> None:
+    """A denied call never runs: it keeps `pending`, never `in_progress`, then fails."""
+    call = {"type": "tool.call", "name": "run_command", "args_preview": {"argv": ["ls"]}}
+    prompt = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow", "call_id": 1}
+    answer = {"type": "approval.answer", "id": "approval-1", "approved": False}
+    result = {"type": "tool.result", "name": "run_command", "ok": False, "call_id": 1}
+    updates = updates_for_events(
+        [{**call, "call_id": 1}, prompt, answer, result], acp_session_id="s"
+    )
+    statuses = [u["params"]["update"]["status"] for u in updates]
+    assert statuses == ["in_progress", "pending", "pending", "failed"]
+    assert updates[2]["params"]["update"]["content"][0]["content"]["text"] == "denied"
+
+
 def test_a_failed_tool_says_so() -> None:
     (outcome,) = v1.updates_for(
         transcript_items.TranscriptItem("tool", name="run_command", arg="ls", ok=False),

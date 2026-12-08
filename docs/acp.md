@@ -37,7 +37,9 @@ ACP v1 carries a tool call as two messages.
 
 - `tool_call` (`in_progress`) when the run dispatches it, `tool_call_update` (`completed` or `failed`, with the output) when its result lands
 - a call names its tool (`name`) beside the call's title; built-in calls carry their ACP kind, and an edit result carries each written or deleted path as an absolute follow-along location, without a line
-- a call waiting on an approval or an `ask_user` answer is updated to `pending` while its prompt is open, and back to `in_progress` once answered
+- a call waiting on an approval or an `ask_user` answer is updated to `pending` while its prompt is open
+  - once approved or answered, it goes back to `in_progress`
+  - once denied, it stays `pending` with the text `denied`, and its result follows as `failed` with the refusal
 - a long verify shows as in progress while it runs; a call the run never returned from settles as `failed` when the run's `session.stop` is written, or when the tail ends without one (a worker killed mid-call)
 - `toolCallId` is `<run id>:<execution id>:<call>`, unique for the life of the session; the dispatcher numbers each execution's calls from 1
 
@@ -220,7 +222,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
   A message from the journal is named by its row, and a prompt's message by the id its reply carried, so a replay names both as the live run did.
   The model's streamed text and thinking are chunks of one message per model call; every other message arrives whole.
 - a tool call is created by its first `tool_call_update`, which carries its `title`, `name` and `kind`; there is no `tool_call`
-- a call waiting on an approval or an answer reads `paused`, and a call the operator's stop cut short reads `cancelled`
+- a call waiting on an approval or an answer reads `paused`, a denied one stays `paused` until its `failed` result, and a call the operator's stop cut short reads `cancelled`
 - an edit's diff is one entry: `changes` names each file's `operation` (`add`, `delete`, `modify`) and absolute `path`, and `patch` holds a `git_patch` of them all.
   The patch gives an added or deleted file mode `100644`, since the stored change holds its text alone.
 - the task list is a `plan_update` with `planId: "tasks"`
