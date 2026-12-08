@@ -45,7 +45,7 @@ The composer takes [slash commands](slash-commands.md).
 Tab accepts a [path completion](usage.md#path-completion) in the session and new-session composers.
 On an ended child, and on an ended run whose worktree is gone or whose manifest cannot be read, the composer says why, as `agent6 sessions show` does; Enter resumes nothing and **Run > Resume this session** is dimmed.
 **Run > Fork this session** continues a child in a worktree of its own.
-When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected run** for it.
+When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected run…** for it.
 
 - `Ctrl+C` copies the selection, or the whole transcript when nothing is selected
 - `Ctrl+Z` leaves the view.
@@ -115,14 +115,14 @@ Editing a role's model opens one `provider/model` field with live suggestions; u
 
 In a named-entry form, a blank field keeps an existing value or uses the schema default.
 
-**Remove entry** (`x`) confirms the selected entry's name and config layer before removing the whole entry, including its subtables; on the reviewer roster it picks a reviewer by position.
+**Remove entry…** (`x`) confirms the selected entry's name and config layer before removing the whole entry, including its subtables; on the reviewer roster it picks a reviewer by position.
 With no preset selected, it removes from the highest layer holding the entry, and accepts only global or repo config.
 With a preset selected, it targets repo config if that file defines the preset, otherwise global config.
 If the named entry is absent there, it leaves the other layer alone.
 Values from lower layers may become visible.
 The edit popup of an entry's row offers the same Add and Remove for its table.
 
-**Preset…** (`p`) opens the `agent6.preset` setting: the rows show the config under the selected preset, and a save, an unset or an entry change writes `[presets.<name>]` in the chosen layer; **Add preset…** (`P`) creates a table and selects it; **Remove preset** removes the selected table and resets `preset` ([Presets](config.md#presets)).
+**Preset…** (`p`) opens the `agent6.preset` setting: the rows show the config under the selected preset, and a save, an unset or an entry change writes `[presets.<name>]` in the chosen layer; **Add preset…** (`P`) creates a table and selects it; **Remove preset…** removes the selected table and resets `preset` ([Presets](config.md#presets)).
 With `none` picked, edits go directly to the chosen global or repo config.
 
 ![The config page](screenshots/out/03-config.png)

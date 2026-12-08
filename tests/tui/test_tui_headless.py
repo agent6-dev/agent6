@@ -1127,7 +1127,7 @@ def _no_kill(_session_dir: pathlib.Path, _worker: object, _grace_s: float) -> tu
 def test_stop_now_aborts_via_bridge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run > Stop now on a live run confirms, then lands the abort steer and the stop marker."""
+    """Run > Stop now… on a live run confirms, then lands the abort steer and the stop marker."""
     import os
 
     from agent6.app import stop as stop_mod
@@ -1272,7 +1272,7 @@ def test_a_typed_stop_is_the_one_stop(
 
 
 def test_stop_after_turn_drops_the_marker(tmp_path: pathlib.Path) -> None:
-    """Run > Stop after this turn on a live run confirms, then drops the stop.request marker."""
+    """Run > Stop after this turn… on a live run confirms, then drops the stop.request marker."""
     import os
 
     async def scenario() -> None:

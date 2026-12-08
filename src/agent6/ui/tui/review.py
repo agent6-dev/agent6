@@ -118,10 +118,12 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         menubar.Menu(
             keymap.FINDINGS,
             (
+                # These four open a dialog before they act.
                 *(
-                    menubar.MenuItem(keymap.REVIEW_TEXT[a], a)
-                    for a in ("fix", "fix_all", "resolve", "reopen", "receipt", "refresh")
+                    menubar.MenuItem(keymap.REVIEW_TEXT[a] + "…", a)
+                    for a in ("fix", "fix_all", "resolve", "reopen")
                 ),
+                *(menubar.MenuItem(keymap.REVIEW_TEXT[a], a) for a in ("receipt", "refresh")),
                 menubar.MenuItem(keymap.REVIEW_TEXT["back"], "close"),
             ),
         ),

@@ -110,10 +110,10 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         menubar.Menu(
             "Machine",
             (
-                menubar.MenuItem("Steer the running state", "steer"),
-                menubar.MenuItem("Message a waiting machine", "poke"),
+                menubar.MenuItem("Steer the running state…", "steer"),
+                menubar.MenuItem("Message a waiting machine…", "poke"),
                 menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
-                menubar.MenuItem("Stop at the next transition", "stop"),
+                menubar.MenuItem("Stop at the next transition…", "stop"),
             ),
         ),
         menubar.Menu(
@@ -673,9 +673,9 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             "Machines",
             (
                 menubar.MenuItem("View", "view"),
-                menubar.MenuItem("Run", "run"),
-                menubar.MenuItem("Resume", "resume"),
-                menubar.MenuItem("Restart", "restart"),
+                menubar.MenuItem("Run…", "run"),
+                menubar.MenuItem("Resume…", "resume"),
+                menubar.MenuItem("Restart…", "restart"),
                 menubar.MenuItem("Watch", "watch"),
                 menubar.MenuItem("Create…", "create"),
                 menubar.MenuItem("Refresh", "refresh"),

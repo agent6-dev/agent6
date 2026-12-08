@@ -68,17 +68,17 @@ CONFIG_ACTIONS: tuple[Action, ...] = (
     Action("add_preset", "Add preset…", "Create an empty [presets.<name>] table and select it"),
     Action(
         "remove_preset",
-        "Remove preset",
+        "Remove preset…",
         "Remove the selected preset's table from both layers and reset preset",
     ),
     Action("choose_preset", "Preset…", "Set preset; the page shows and edits the selected preset"),
     Action(
         "remove_entry",
-        "Remove entry",
+        "Remove entry…",
         "Remove the selected provider, MCP server or skill entry, or a reviewer of the roster",
     ),
     # The labels match the home and run footers.
-    Action("reset", "Unset override", "Unset the selected setting in its source config layer"),
+    Action("reset", "Unset override…", "Unset the selected setting in its source config layer"),
     Action("reload", "Refresh", "Re-read config from disk"),
     # Menu and palette only; the built-in "Theme" is filtered out app-wide.
     Action("choose_theme", "Theme…", "Choose a colour theme"),
@@ -190,9 +190,9 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                     for a in CONFIG_ACTIONS
                     if a.id.startswith("add_")
                 ),
-                menubar.MenuItem("Remove entry", "remove_entry"),
-                menubar.MenuItem("Remove preset", "remove_preset"),
-                menubar.MenuItem("Unset override", "reset"),
+                menubar.MenuItem("Remove entry…", "remove_entry"),
+                menubar.MenuItem("Remove preset…", "remove_preset"),
+                menubar.MenuItem("Unset override…", "reset"),
             ),
         ),
         menubar.Menu(

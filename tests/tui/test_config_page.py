@@ -1000,8 +1000,8 @@ def test_config_actions_in_command_palette(repo: pathlib.Path) -> None:
                 "Add provider…",
                 "Add MCP server…",
                 "Add skill…",
-                "Remove entry",
-                "Unset override",
+                "Remove entry…",
+                "Unset override…",
                 "Refresh",
                 "Keys & actions",
             ):
@@ -2134,7 +2134,7 @@ def test_the_setting_column_fits_the_longest_key(repo: pathlib.Path) -> None:
 def test_reset_action_label_matches_the_menu() -> None:
     """The reset action has the same name in its registry and the menu."""
     action = next(action for action in config_page.CONFIG_ACTIONS if action.id == "reset")
-    assert action.label == "Unset override"
+    assert action.label == "Unset override…"
 
 
 @pytest.mark.parametrize("role", ["default", "helper"])

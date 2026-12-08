@@ -134,7 +134,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             (
                 menubar.MenuItem("New session", "new_work"),
                 menubar.MenuItem("Open selected", "open_selected"),
-                menubar.MenuItem("Merge selected run", "merge_selected"),
+                menubar.MenuItem("Merge selected run…", "merge_selected"),
                 menubar.MenuItem("Review selected run's branch", "review_selected"),
                 menubar.MenuItem("Delete selected run…", "delete_selected"),
                 menubar.MenuItem("Prune merged runs…", "prune"),

@@ -19,7 +19,7 @@ from rich import text
 from textual import app as textual_app
 
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import config_page, dashboard, home, menubar
+from agent6.ui.tui import config_page, conversation, dashboard, home, machines, menubar, review
 
 
 def _resolve(host: object, action: str) -> Callable[..., object] | None:
@@ -259,3 +259,27 @@ def test_model_git_or_a_torn_manifest_disables_fork_and_merge(
             assert not dd.get_option("delete_selected").disabled
 
     asyncio.run(scenario())
+
+
+# Per screen, the menu actions that open a dialog before they act.
+_DIALOG_FIRST = {
+    home.HomeScreen: ("merge_selected", "delete_selected", "prune", "prune_squashed", "clear_asks"),
+    conversation.ConversationScreen: ("answer_question", "stop_turn", "stop_now", "delete_session"),
+    dashboard.DashboardScreen: ("message_child", "stop_child", "retire_task", "stop_now"),
+    config_page.ConfigScreen: ("edit", "remove_entry", "remove_preset", "reset", "choose_preset"),
+    review.FindingsScreen: ("fix", "fix_all", "resolve", "reopen"),
+    machines.MachineWatchScreen: ("steer", "poke", "answer_question", "stop"),
+    machines.MachinesScreen: ("run", "resume", "restart", "create"),
+}
+
+
+def test_a_menu_item_that_opens_a_dialog_ends_with_an_ellipsis() -> None:
+    """Merge selected run and Unset override asked first, and their labels did not say so."""
+    plain = [
+        (screen.__name__, label)
+        for screen, actions in _DIALOG_FIRST.items()
+        for action in actions
+        for label in [next(i.label for m in screen.MENUS for i in m.items if i.action == action)]
+        if not label.endswith("…")
+    ]
+    assert plain == []
