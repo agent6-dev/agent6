@@ -220,7 +220,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - closing the preview ends the grant
 - a working-tree HTML form can submit answers with `<form method="post">` and no `action`
 - **Save form answers?** shows the sibling file, byte count and whether Save creates or replaces it
-- Save writes `<page name>.answers.json` instead of editing the HTML; Cancel writes nothing
+- Save writes `<page name>.answers.json` instead of editing the HTML, and the tree lists it; Cancel writes nothing
 - one field value becomes a string; repeated names become lists in submission order
 - **Source**, another file, navigation away and tab exit close the preview; an abandoned preview expires after 30 seconds without the UI's renewal
 - markdown remote images, video and audio stay blocked until allowed for that open file; the bar inside the frame lists every full address, and **Load** opens a signed-in confirmation ([browser network limits](security.md#5-network))

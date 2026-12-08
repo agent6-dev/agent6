@@ -61,3 +61,28 @@ def test_only_the_confirmed_form_answers_are_written(
     dialog.get_by_role("button", name="Save", exact=True).click()
     sync_api.expect(dialog.locator(".err[role=status]")).to_contain_text("file changed on disk")
     assert answers.read_text() == "changed after submit"
+
+
+def test_a_saved_answers_file_shows_in_the_tree_at_once(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """The tree listed a saved answers file only after Refresh; the preview stays open."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "plans").mkdir()
+    (repo / "plans" / "tree.html").write_text(
+        '<form method="post"><input type="checkbox" name="t" value="1" checked>'
+        "<button>Send</button></form>"
+    )
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/plans/tree.html")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    iframe = page.locator(".files-preview iframe")
+    iframe.content_frame.get_by_role("button", name="Send").click()
+    page.get_by_role("dialog", name="Save form answers?").get_by_role(
+        "button", name="Save", exact=True
+    ).click()
+    sync_api.expect(page.locator(".gf[data-path='plans/tree.answers.json']")).to_be_visible()
+    assert json.loads((repo / "plans" / "tree.answers.json").read_text()) == {"t": "1"}
+    sync_api.expect(iframe.content_frame.get_by_role("button", name="Send")).to_be_visible()

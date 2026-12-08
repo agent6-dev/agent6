@@ -75,7 +75,7 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         if (closed) return;
         dialog.close();
         if (form) toast('Saved ' + proposal.path);
-        else if (proposal) await afterSave(); else frame.src = opened.url;
+        if (proposal) await afterSave(); else frame.src = opened.url;
       } catch (e) { error.textContent = e.message; accept.disabled = false; }
     };
   };
@@ -380,6 +380,15 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     paintTree();
     if (file) await showFile(file, false, true); else closeFile();
   };
+  // A save beside the open file lists the new file and leaves the open one as it is.
+  const relistTree = async () => {
+    const n = loading;
+    try {
+      const d = await readFileTree(filesState.rev.rev, showIgnored);
+      if (n !== loading || !app.isConnected) return;
+      entries = d.files; truncated = d.truncated; paintTree();
+    } catch (e) { if (n === loading && app.isConnected) toast(e.message, true); }
+  };
   filter.oninput = paintTree;
   // The listed path a symlink names, or null: a target outside the repository or not listed.
   const targetPath = (f) => {
@@ -561,7 +570,8 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
           const selected = button.dataset.mode === mode;
           button.classList.toggle('active', selected); button.setAttribute('aria-pressed', String(selected));
         }
-        if (active) openFilePreview(preview, rev, f.path, ignored); else closeFilePreview();
+        if (active) openFilePreview(preview, rev, f.path, ignored, {afterSave: () => current() && relistTree()});
+        else closeFilePreview();
       };
       for (const [mode, label] of [['source', 'Source'], ['preview', 'Preview']]) {
         const button = el('button', 'mini', label); button.dataset.mode = mode;
