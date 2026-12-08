@@ -536,6 +536,19 @@ def test_a_tool_output_json_loads_refuses_halts_and_replays(
     assert machine_engine.drive(spec, journal, None, live=False).status == "failed"
 
 
+def test_a_tool_output_the_jail_cut_says_it_was_cut(tmp_path: pathlib.Path) -> None:
+    """Past 8 MiB the jail drops the middle, and the reason was a parse error at a byte offset."""
+    journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="json", default="{}"))
+    spec = semantics.load_machine(f)
+    gap = "\n[agent6-jail] output over the retained cap; 12648448 bytes omitted here\n"
+    stdout = '{"k": "' + "a" * 10 + gap + "b" * 10 + '"}'
+    result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
+    assert result.status == "failed"
+    want = "for 'out' passed the 8 MiB capture limit and was cut: 12648448 bytes omitted"
+    assert want in result.reason, result.reason
+    assert "not valid JSON" not in result.reason
+
+
 def test_a_str_output_given_bare_text_says_to_print_a_json_string(tmp_path: pathlib.Path) -> None:
     """Bare text into a `str` output failed with only the parser's byte offset."""
     journal, f = _load(tmp_path, TYPED_OUTPUT.format(type="str", default='""'))

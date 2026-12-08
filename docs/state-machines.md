@@ -731,7 +731,7 @@ A normal end records zeros because the steps already booked the spend.
 Sizing for long-running machines:
 
 - the journal grows one line per transition; a 10-minute-interval machine makes ~150k transitions a year (3 per idle tick)
-    - a `wait` or `branch` line is ~200 B; a `tool` line carries the command's full stdout and stderr; an `agent` line carries its payload
+    - a `wait` or `branch` line is ~200 B; a `tool` line carries the command's stdout and stderr, each cut to its first and last 4 MiB past 8 MiB; an `agent` line carries its payload
 - snapshots keep only the most recent `[machine] keep_snapshots` (default 5, `-1` = all)
     - `machine status` reads the newest readable one, falling back through the retained tail when the newest is corrupt
     - replay and recovery fold the whole journal and never read a snapshot

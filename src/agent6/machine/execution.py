@@ -6,12 +6,18 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from collections.abc import Mapping
 from typing import Any, Literal, NoReturn
 
 from agent6.machine import contracts, predicate, schema, semantics
 from agent6.machine import journal as machine_journal
 from agent6.machine import template as machine_template
+
+# The jail's marker where it drops the middle of a stream past 8 MiB (jail/src/capture.rs).
+_CAPTURE_GAP = re.compile(
+    r"^\[agent6-jail] output over the retained cap; (\d+) bytes omitted here$", re.MULTILINE
+)
 
 # A data-driven state failure ends the machine cleanly, never as a poison StepEvent.
 STATE_RUNTIME_ERRORS = (
@@ -77,7 +83,7 @@ def reduce(
         A new blackboard.
 
     Raises:
-        StateRuntimeError: The output is not JSON or does not fit its variable's type.
+        StateRuntimeError: The output was cut, is not JSON, or does not fit its variable's type.
     """
     updated = dict(blackboard)
     if (
@@ -86,6 +92,12 @@ def reduce(
         and state.output is not None
         and tool_outcome(fact) == "ok"
     ):
+        gap = _CAPTURE_GAP.search(fact.stdout)
+        if gap is not None:
+            raise contracts.StateRuntimeError(
+                f"tool stdout for {state.output!r} passed the 8 MiB capture limit and was cut:"
+                f" {gap.group(1)} bytes omitted"
+            )
         try:
             value: Any = json.loads(fact.stdout, parse_constant=_refuse_constant)
         except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
