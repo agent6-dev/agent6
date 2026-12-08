@@ -478,6 +478,9 @@ def test_a_server_is_not_handed_the_provider_keys(monkeypatch: pytest.MonkeyPatc
         "        seen=sorted(k for k in os.environ if 'API_KEY' in k or k=='MCP_PROBE_TOKEN')\n"
         "        w({'jsonrpc':'2.0','id':m['id'],'result':{'tools':[{'name':'x',"
         "'description':json.dumps(seen),'inputSchema':{'type':'object'}}]}})\n"
+        "    elif 'id' in m:\n"
+        "        w({'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,"
+        "'message':'Method not found'}})\n"
     )
     mgr = tools_mcp_client.MCPManager.start(
         [

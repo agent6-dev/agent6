@@ -26,7 +26,7 @@ _JAIL_PYTHON = "/usr/bin/python3"
 def _server_argv(
     *, tools: bool = True, description: str = "Read a page.", name: str = "read_page"
 ) -> list[str]:
-    """A minimal stdio MCP server: handshake, then one tool (or none)."""
+    """A minimal stdio MCP server: handshake, then one tool (or none); -32601 for the rest."""
     tool = {"name": name, "description": description, "inputSchema": {"type": "object"}}
     listed = json.dumps([tool]) if tools else "[]"
     script = (
@@ -39,6 +39,9 @@ def _server_argv(
         "'capabilities':{},'serverInfo':{'name':'t','version':'1'}}})\n"
         "    elif m.get('method')=='tools/list':\n"
         f"        w({{'jsonrpc':'2.0','id':m['id'],'result':{{'tools':{listed}}}}})\n"
+        "    elif 'id' in m:\n"
+        "        w({'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,"
+        "'message':'Method not found'}})\n"
     )
     return [_JAIL_PYTHON, "-c", script]
 

@@ -560,10 +560,14 @@ def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -
                 result = {{"protocolVersion": "2025-11-25", "capabilities": {{}}}}
             elif msg["method"] == "tools/list":
                 result = {{"tools": [{{"name": "echo", "inputSchema": {{"type": "object"}}}}]}}
-            else:
+            elif msg["method"] == "tools/call":
                 head = '{{"jsonrpc": "2.0", "id": ' + json.dumps(msg["id"]) + ', "result": '
                 sys.stdout.write(head + {nested}.rstrip() + "}}\\n")
                 sys.stdout.flush()
+                continue
+            else:
+                error = {{"code": -32601, "message": "Method not found"}}
+                print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "error": error}}), flush=True)
                 continue
             sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}))
             sys.stdout.write("\\n")

@@ -30,6 +30,9 @@ _SERVER = (
     "    elif m.get('method')=='tools/list':\n"
     "        w({'jsonrpc':'2.0','id':m['id'],'result':{'tools':[{'name':'ping',"
     "'inputSchema':{'type':'object'}}]}})\n"
+    "    elif 'id' in m:\n"
+    "        w({'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,"
+    "'message':'Method not found'}})\n"
 )
 
 

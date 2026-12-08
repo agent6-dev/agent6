@@ -575,6 +575,9 @@ def test_a_call_too_large_for_a_server_that_stopped_reading_ends_within_its_time
                 send({"jsonrpc": "2.0", "id": msg["id"],
                       "result": {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}})
                 time.sleep(3600)
+            elif "id" in msg:
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "error": {"code": -32601, "message": "Method not found"}})
         """
     )
     spec = mcp_client.MCPServerSpec(
