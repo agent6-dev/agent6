@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6.ui.web import git_model
+from tests.unit.test_git_history import _git
 from tests.web import test_files_preview_browser, test_review_evidence, test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Locator, Page, Route
 
 pytestmark = pytest.mark.browser
 browser = test_files_preview_browser.browser
@@ -126,6 +127,81 @@ def test_compare_keeps_the_whole_graph_and_highlights_what_it_counts(
     sync_api.expect(more).to_have_count(0)
     sync_api.expect(base).to_contain_text("root commit")
     sync_api.expect(base).to_have_accessible_description("compare base")
+    assert not errors
+
+
+def test_shift_click_compares_the_opened_commit_with_another_row(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """Shift+click on a second graph row opened it instead of comparing the two.
+
+    The ancestor is the base though its author date is newer, and of two unrelated commits the
+    older is, though its row is higher. The opened commit stays the anchor for the next pick.
+    """
+    from playwright import sync_api
+
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "backdated", "--date=2000-01-01T00:00Z")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    base = page.get_by_role("combobox", name="Base")
+    head = page.get_by_role("combobox", name="Head")
+    summary = page.locator(".gcmp-sum")
+
+    def row(subject: str) -> Locator:
+        return page.locator(".gc-row", has_text=subject)
+
+    row("merge feature").click()
+    row("backdated").click(modifiers=["Shift"])
+    sync_api.expect(base).to_have_value(re.compile(r"^\w{7} merge feature$"))
+    sync_api.expect(head).to_have_value(re.compile(r"^\w{7} backdated$"))
+    sync_api.expect(summary).to_contain_text("1 commit")
+    sync_api.expect(row("backdated")).to_be_focused()
+    assert page.evaluate("getSelection().toString()") == ""
+    row("root commit").click(modifiers=["Shift"])
+    sync_api.expect(base).to_have_value(re.compile(r"root commit$"))
+    sync_api.expect(head).to_have_value(re.compile(r"merge feature$"))
+    sync_api.expect(summary).to_contain_text("3 commits")
+    row("main: drop").click()
+    sync_api.expect(page.get_by_role("heading", name="Commit")).to_be_visible()
+    row("feature: rename").click(modifiers=["Shift"])
+    sync_api.expect(base).to_have_value(re.compile(r"feature: rename a.txt and grow it$"))
+    sync_api.expect(head).to_have_value(re.compile(r"main: drop d.txt, add dir/f.txt$"))
+    sync_api.expect(summary).to_contain_text("1 ahead, 1 behind")
+    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(2)
+    sync_api.expect(row("feature: rename").locator(".gc-end")).to_have_text("base")
+    sync_api.expect(row("main: drop").locator(".gc-end")).to_have_text("head")
+    assert not errors
+
+
+def test_shift_enter_on_a_focused_row_compares_from_the_keyboard(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
+) -> None:
+    """Shift+Enter on a graph row did what Enter does, so no key picked a range.
+
+    With no commit opened it opens the row; after one, it compares, and the row keeps a visible
+    focus.
+    """
+    from playwright import sync_api
+
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    rows = page.locator(".gc-row")
+    rows.first.focus()
+    page.keyboard.press("Shift+Enter")
+    sync_api.expect(page.get_by_role("heading", name="Commit")).to_be_visible()
+    sync_api.expect(rows.first).to_have_attribute("aria-current", "true")
+    page.keyboard.press("End")
+    page.keyboard.press("Shift+Enter")
+    sync_api.expect(page.get_by_role("combobox", name="Base")).to_have_value(
+        re.compile(r"root commit$")
+    )
+    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(3)
+    sync_api.expect(rows.last).to_have_accessible_description("compare base")
+    sync_api.expect(rows.first).to_have_accessible_description(
+        "compare head, in the compared range"
+    )
+    sync_api.expect(rows.last).to_be_focused()
+    assert rows.last.evaluate("r => r.matches(':focus-visible')")
     assert not errors
 
 

@@ -77,13 +77,14 @@ function setCrumb(t, statePill) {
 
 function pill(level, label) { return el('span', 'pill ' + esc(level || 'neutral'), esc(label)); }
 
+// `activate` gets the click or the Enter or Space keydown, so it can read the Shift key.
 function actionable(elem, activate, label) {
   elem.setAttribute('role', 'button');
   elem.tabIndex = 0;
   if (label) elem.setAttribute('aria-label', label);
   elem.onclick = activate;
   elem.onkeydown = (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); }
   };
 }
 

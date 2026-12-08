@@ -482,7 +482,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // -- the graph -------------------------------------------------------------------
   // A commit's refs as its row and its panel badge them; a detached HEAD's commit reads HEAD.
   const commitRefs = (c) => orderedRefs((c.sha === head.sha && !head.branch ? [{ name: 'HEAD', kind: 'head', head: true }] : []).concat(c.refs));
-  let commits = [], tips = null, hasMore = false, selected = null, loadError = '';
+  // `selected` reads current; `anchor` is the commit opened last, the start of a Shift+click range.
+  let commits = [], tips = null, hasMore = false, selected = null, anchor = null, loadError = '';
   let compared = null, compareTips = [], graphPage = null; // see showCompared
   const settle = rovingRows(graph, '.gc-row');
   // The selected row reads current, and Tab enters the graph there.
@@ -528,6 +529,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     };
   };
   const paintGraph = () => {
+    // A repaint keeps the focus on the row that held it.
+    const focused = graph.contains(document.activeElement) ? document.activeElement.dataset.sha : '';
     graph.innerHTML = '';
     // The working tree tops the graph as a commit whose parent is HEAD.
     const dirty = wt.files.length > 0;
@@ -544,7 +547,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       const subj = el('div', 'gc-subj');
       subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n + (wt.files.length === 1 && !wt.truncated ? ' uncommitted file' : ' uncommitted files')));
       row.appendChild(subj);
-      actionable(row, showWorktree, 'working tree, ' + n + ' uncommitted files');
+      actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n + ' uncommitted files');
       mark(row, GIT_WORKTREE);
       graph.appendChild(row);
     }
@@ -564,7 +567,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(subj);
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
-      actionable(row, () => showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
+      actionable(row, (e) => e.shiftKey ? pickRange(c.sha) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
       mark(row, c.sha);
       graph.appendChild(row);
     });
@@ -582,6 +585,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       graph.appendChild(more);
     }
     if (!markRow(selected)) settle(graph.querySelector('.gc-row'));
+    if (focused) graph.querySelector('.gc-row[data-sha="' + focused + '"]')?.focus({ preventScroll: true });
     const count = commits.length + (hasMore ? '+' : '') + (commits.length === 1 && !hasMore ? ' commit' : ' commits');
     counts.textContent = (loadError ? '' : count + ' · ') + selectedRefs().length + ' of ' + refs.length + ' refs';
   };
@@ -727,7 +731,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // repaints it, and the focus goes to the row of the file the write acted on.
   const showWorktree = () => {
     closeDiff();
-    selected = GIT_WORKTREE;
+    selected = anchor = GIT_WORKTREE;
     setViewHash('#/git/worktree');
     markRow(GIT_WORKTREE);
     const path = focusInSide()?.closest('.gf')?.dataset.path;
@@ -784,7 +788,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   };
   const showCommit = async (sha, selection = new URLSearchParams()) => {
     closeDiff();
-    selected = sha;
+    selected = anchor = sha;
     const gen = routeGen; // a response landing after a route change paints and publishes nothing
     const suffix = selection.size ? '?' + selection : '';
     setViewHash('#/git/commit/' + encodeURIComponent(sha) + suffix);
@@ -799,7 +803,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     try { c = await getJSON('/api/git/commit/' + encodeURIComponent(sha)); }
     catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(el('div', 'err page-pad gd-status', e.message)); } return; }
     if (selected !== sha || !wait.isConnected || gen !== routeGen) return;
-    selected = c.sha;
+    selected = anchor = c.sha;
     setViewHash('#/git/commit/' + encodeURIComponent(c.sha) + suffix, true);
     markRow(c.sha)?.scrollIntoView({ block: 'nearest' });
     wait.remove();
@@ -921,6 +925,32 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     return run();
   };
   compareBtn.onclick = () => side.querySelector('.gcmp') ? closeCompare() : showCompare();
+
+  // Shift+click or Shift+Enter on a row compares it with the anchor, which stays for the next
+  // pick. On the anchor itself, or with no anchor in the graph, the row opens.
+  const pickRange = (sha) => {
+    const bySha = new Map(commits.map(c => [c.sha, c]));
+    const shown = (s) => s === GIT_WORKTREE ? wt.files.length > 0 : bySha.has(s);
+    if (!anchor || anchor === sha || !shown(anchor)) return sha === GIT_WORKTREE ? showWorktree() : showCommit(sha);
+    const pick = (s) => s === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: s, label: shortLabel(bySha.get(s)) };
+    const [base, tip] = rangeEnds(anchor, sha, bySha);
+    query = new URLSearchParams();
+    gitState.compare = { base: pick(base), head: pick(tip) };
+    return showCompare();
+  };
+  // Two rows as [base, head]: the working tree is the head, an ancestor is the base, and of two
+  // unrelated commits the older by author date is.
+  const rangeEnds = (a, b, bySha) => {
+    if (a === GIT_WORKTREE || b === GIT_WORKTREE) return a === GIT_WORKTREE ? [b, a] : [a, b];
+    if (reachable(a, bySha).has(b)) return [b, a];
+    if (reachable(b, bySha).has(a)) return [a, b];
+    return Date.parse(bySha.get(a).date) <= Date.parse(bySha.get(b).date) ? [a, b] : [b, a];
+  };
+  // A Shift+click selects no text, and the row takes the focus as a plain click's does.
+  graph.addEventListener('mousedown', (e) => {
+    const row = e.shiftKey && e.target.closest('.gc-row');
+    if (row) { e.preventDefault(); row.focus({ preventScroll: true }); }
+  });
 
   // -- the ref filter: group toggles and one checkbox per ref, a popover under Refs ---
   // The browser closes it on Escape (focus back on Refs) or a click outside.
