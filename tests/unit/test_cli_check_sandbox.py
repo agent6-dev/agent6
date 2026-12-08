@@ -559,6 +559,31 @@ def test_check_sandbox_warns_for_each_skills_folder_commands_write(
         assert f"  ! {warn.detail}" in out
 
 
+def test_check_sandbox_warns_for_a_workspace_inside_a_skills_folder(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check said nothing of a workspace inside a skills folder, whose skills commands write."""
+    _force_profile(monkeypatch, "full")
+    folder = tmp_path / "skills"
+    repo = folder / "demo" / "work"
+    repo.mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    cfg = config_model.Config.model_validate({"skills": {"extra_dirs": [str(folder)]}})
+    checks = check_sandbox.check_sandbox_section(cfg)
+    out = capsys.readouterr().out
+    warn = _row(checks, "sandbox.skills")
+    assert warn.status == "WARN"
+    assert warn.detail == (
+        f"commands can write part of the skills in {folder} (the workspace lies inside it): a"
+        f" command can rewrite a skill there, and every later run that lists `{folder}` in"
+        " `skills.extra_dirs` loads it."
+    )
+    assert f"  ! {warn.detail}" in out
+
+
 def test_check_sandbox_probes_the_isolation_the_config_selects(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],

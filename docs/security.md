@@ -1206,7 +1206,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder stays out of reach
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`
     - a folder inside the workspace, a write grant or (outside `full`) `/tmp` gets no grant: commands hold it as part of that region, writes and dot entries included, and every later run that finds the skill there loads what they wrote
-    - every jailed run, resume, machine and exec starts with a warning for each folder skills are found in (the installed store, each `skills.extra_dirs` entry) that sits in such a region or behind a link in one, and `agent6 check sandbox` shows the same warning
+    - every jailed run, resume, machine and exec starts with a warning for each folder skills are found in (the installed store, each `skills.extra_dirs` entry) that sits in such a region or behind a link in one, or holds one, and `agent6 check sandbox` shows the same warning
     - a folder reached through a link in such a region, or inside a region another machine state writes, gets no grant: a command could change what the grant names
     - a folder that holds one of those regions is granted around it: the region keeps its own rule
     - a folder holding more than 4,096 files and folders, or split by its withheld entries into more than 64 grants, gets no grant

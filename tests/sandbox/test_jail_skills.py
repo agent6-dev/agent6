@@ -213,6 +213,7 @@ def test_a_session_without_use_skill_gets_no_grant(
 
 _CLI = (sys.executable, "-c", "from agent6.ui.cli import entry; raise SystemExit(entry.cli_main())")
 _WRITES = "commands can write the skills in"
+_WRITES_PART = "commands can write part of the skills in"
 
 
 def _start_warnings(repo: pathlib.Path, isolation: str, toml: str = "") -> str:
@@ -288,3 +289,38 @@ def test_no_jail_has_no_skills_folder_warning(scratch: pathlib.Path) -> None:
     err = _start_warnings(repo, "none", f'[skills]\nextra_dirs = ["{folder}"]\n')
     assert "running UNSANDBOXED" in err
     assert _WRITES not in err
+
+
+@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+def test_a_workspace_inside_a_skills_folder_warns_at_start(
+    scratch: pathlib.Path, isolation: str
+) -> None:
+    """A command rewrote a skill beside its workspace silently, and later runs loaded it."""
+    folder = _demo_skill(scratch).parent
+    repo = folder / "demo" / "work"
+    repo.mkdir()
+    err = _start_warnings(repo, isolation, f'[skills]\nextra_dirs = ["{folder}"]\n')
+    assert (
+        f"[agent6] WARNING: {_WRITES_PART} {folder} (the workspace lies inside it): a command"
+        " can rewrite a skill there, and every later run that lists"
+        f" `{folder}` in `skills.extra_dirs` loads it.\n" in err
+    )
+
+
+@pytest.mark.needs_namespaces
+def test_a_write_grant_on_one_installed_skill_warns_at_start(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command could rewrite the one installed skill granted for writes, with no warning."""
+    data = scratch / "data"
+    store = data / "agent6" / "skills"
+    (store / "one").mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    repo = scratch / "repo"
+    repo.mkdir()
+    err = _start_warnings(repo, "full", f'extra_write_paths = ["{store / "one"}"]\n')
+    assert (
+        f"[agent6] WARNING: {_WRITES_PART} {store} (`sandbox.extra_write_paths` entry"
+        f" {store / 'one'} lies inside it): a command can rewrite a skill there, and every"
+        " later run loads it.\n" in err
+    )

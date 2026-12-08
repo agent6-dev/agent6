@@ -127,12 +127,17 @@ def _utf8(text: str) -> bool:
     return True
 
 
+def _inside(folder: pathlib.Path, trees: Sequence[pathlib.Path]) -> list[pathlib.Path]:
+    """Return the trees at or inside a resolved folder, in order."""
+    return [tree for tree in trees if path_safety.path_within(tree, folder)]
+
+
 def _granted(folder: pathlib.Path, skipped: Sequence[pathlib.Path]) -> Reach:
     """Return the grants that cover a folder no command writes, or why it gets none."""
     if not _utf8(str(folder)):
         return Reach(note=f"{_NO_REACH}its path is not UTF-8, which the jail's policy cannot hold")
     left = [MAX_ENTRIES]
-    inside = [tree for tree in skipped if path_safety.path_within(tree, folder)]
+    inside = _inside(folder, skipped)
     try:
         whole, inner = _cover(folder, inside, left)
     except OSError as exc:
@@ -248,9 +253,8 @@ def write_warnings(
 ) -> tuple[str, ...]:
     """Return one warning per folder skills are found in that a session's commands can write.
 
-    The folders are each `skills.extra_dirs` entry and the installed store. One counts by the
-    test `_reach` puts to a skill's folder: inside a region commands write, or behind a link in
-    one. Every later run that searches the folder loads what a command wrote there.
+    The folders are each `skills.extra_dirs` entry and the installed store. Every later run
+    that searches such a folder loads what a command wrote there.
 
     Args:
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
@@ -271,30 +275,64 @@ def write_warnings(
         folder = pathlib.Path(spelled).expanduser()
         if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
             continue
-        drop = policy.dropped_by(folder, False, regions, root)
-        if drop is None:
+        if (reason := _written(folder, regions, written, root)) is None:
             continue
-        if drop.via_link:
-            why = f"a link on its way sits inside {drop.region}"
-        elif drop.region in written:
-            why = "`sandbox.extra_write_paths` covers it"
-        elif drop.region == regions[0]:
-            why = "it is inside the workspace"
-        else:
-            why = (
-                f"it is inside {drop.region}, which commands write under `partial`"
-                " `sandbox.isolation`"
-            )
+        whole, why = reason
+        part, there = ("", "") if whole else ("part of ", " there")
         later = (
             "every later run loads it"
             if spelled == store
             else f"every later run that lists `{spelled}` in `skills.extra_dirs` loads it"
         )
         out.append(
-            f"commands can write the skills in {spelled} ({why}): a command can rewrite a"
-            f" skill, and {later}."
+            f"commands can write {part}the skills in {spelled} ({why}): a command can rewrite"
+            f" a skill{there}, and {later}."
         )
     return tuple(out)
+
+
+def _written(
+    folder: pathlib.Path,
+    regions: tuple[pathlib.Path, ...],
+    written: set[pathlib.Path],
+    root: pathlib.Path,
+) -> tuple[bool, str] | None:
+    """Return whether commands write a skills folder whole, and why; None when they write none.
+
+    A folder is written whole by the test `_reach` puts to a skill's folder: inside a region
+    commands write, or behind a link in one. Else it is written in part where such a region
+    lies inside it, as `_granted` finds the regions it leaves out.
+
+    Args:
+        folder: The folder as configured, `~` expanded.
+        regions: The resolved writable regions, the workspace first.
+        written: The resolved write grants among them.
+        root: The workspace root.
+
+    Returns:
+        True with the reason for a folder written whole, False with it for one written in part.
+    """
+    drop = policy.dropped_by(folder, False, regions, root)
+    held = [drop.region] if drop is not None else _inside(folder.resolve(), regions)
+    if not held:
+        return None
+    whole, region = drop is not None, held[0]
+    partial = "which commands write under `partial` `sandbox.isolation`"
+    if drop is not None and drop.via_link:
+        why = f"a link on its way sits inside {region}"
+    elif region == regions[0]:
+        why = "it is inside the workspace" if whole else "the workspace lies inside it"
+    elif region in written:
+        why = (
+            "`sandbox.extra_write_paths` covers it"
+            if whole
+            else f"`sandbox.extra_write_paths` entry {region} lies inside it"
+        )
+    else:
+        why = (
+            f"it is inside {region}, {partial}" if whole else f"{region}, {partial}, lies inside it"
+        )
+    return whole, why
 
 
 def in_container(listed: Sequence[skills.Skill]) -> SessionReach:
