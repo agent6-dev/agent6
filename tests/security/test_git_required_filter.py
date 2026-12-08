@@ -22,7 +22,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import errors, paths
+from agent6 import errors, kinds, paths
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, loop_state, run_chain, run_checkpoint
@@ -606,7 +606,7 @@ def test_a_restore_that_cannot_put_the_file_back_says_where_it_is(
     root = _edited_sub(tmp_path)
     run = git_command.run
 
-    def failing(repo: pathlib.Path, *args: str, **kwargs: Any) -> str:
+    def failing(repo: pathlib.Path, *args: str, **kwargs: Any) -> kinds.CommandResult:
         if args[:1] != ("restore",):
             return run(repo, *args, **kwargs)
         (root / "sub").chmod(0o555)
