@@ -24,26 +24,23 @@ _COMMIT_COUNT = "commits_beyond_start"
 DispatchState = Literal["prepared", "running", "settling", "ranking", "merging", "complete"]
 
 
-def read_commit_count(
-    child_dir: pathlib.Path, merge: MergeRecord | None = None, *, version: int = RECORD_VERSION
-) -> int | None:
+def read_commit_count(child_dir: pathlib.Path, child: ChildRecord | None = None) -> int | None:
     """Return a work child's measured count beyond start.
 
     Args:
         child_dir: The child's session directory.
-        merge: Its recorded outcome, when settled.
-        version: The dispatch format. Ranked rows first recorded a count in version 11.
+        child: Its dispatch entry, when one records it.
 
     Returns:
-        The observed count, or None without a measurement.
+        The count its recorded end holds once that names a ref, else the live observation;
+        None without a measurement.
     """
-    if merge is not None and (
-        merge.status in ("stopped", "retained") or (merge.status == "ranked" and version >= 11)
-    ):
-        return merge.commits
+    if child is not None and child.end is not None and child.end.ref:
+        return child.end.commits
     try:
         count = int((child_dir / _COMMIT_COUNT).read_text(encoding="ascii"))
     except (OSError, ValueError):
+        merge = child.merge if child is not None else None
         return 0 if merge is not None and merge.status == "no_changes" else None
     return count if count >= 0 else None
 
@@ -55,32 +52,16 @@ def write_commit_count(child_dir: pathlib.Path, count: int) -> None:
 
 
 class DispatchRecordError(Exception):
-    """A dispatch record cannot be read or reconciled."""
-
-
-class MergeRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
-    """How one child's work merged, with the chain tip on either side of the merge.
+    """A dispatch record cannot be read or reconciled.
 
     Attributes:
-        branch: The child's branch.
-        status: The merge's outcome.
-        sha: The merge commit, "" when none.
-        detail: The failure's reason, a conflict's files, a ranked child's place, or what
-            stopped a stopped child; "" when none.
-        commits: The commits beyond the base on the retained ref, or 0 without a count.
-        context: The child's last measured conversation size and activity.
-        target_before: The chain tip before the merge.
-        target_after: The chain tip after it; equal to `target_before` when nothing merged.
+        field: The first field a record of another shape fails on; "" for any other fault.
     """
 
-    branch: str = ""
-    status: child_records.MergeStatus
-    sha: str = ""
-    detail: str = ""
-    commits: int = 0
-    context: child_records.ChildContext = child_records.ChildContext()
-    target_before: str = ""
-    target_after: str = ""
+    def __init__(self, message: str, *, field: str = "") -> None:
+        """Keep the message and the field it names."""
+        super().__init__(message)
+        self.field = field
 
 
 class MergeRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
@@ -91,7 +72,7 @@ class MergeRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
         delivered: Whether the parent's conversation holds the outcome.
     """
 
-    result: MergeRecord | None = None
+    result: child_records.ChildMerge | None = None
     delivered: bool = False
 
 
@@ -158,15 +139,16 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
         task: Its task text.
         model: Its selector, None for the worker's own settings.
         limits: Its turn cap and deadline, None for the config's own.
-        merge: The merge outcome, or None until recorded.
-        report: What it said at its end, its finish summary; "" until its end was reported
+        continuation: The latest continuation, or None for the initial execution.
+        detached: Whether this child's follow-up leaves the dispatch's final task alone.
+        end: How its latest execution ended, as the parent recorded it; None until it ended.
+        report: What it said at its end, its finish summary; "" until its end was recorded
             or when it gave none.
         reported: Whether its parent's conversation holds the notice of its end.
         usage: What it used, None until settled with known usage.
         settled: Whether its usage was charged; False while it is unknown.
+        merge: What the parent did with its work; None until the merge step handled it.
         merge_request: The explicit request to merge retained work; None before one.
-        continuation: The latest continuation, or None for the initial execution.
-        detached: Whether this child's follow-up leaves the dispatch's final task alone.
     """
 
     session_id: str
@@ -174,20 +156,32 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     task: str
     model: str | None = None
     limits: child_records.ChildLimits | None = None
-    merge: MergeRecord | None = None
+    continuation: ContinuationRecord | None = None
+    detached: bool = False
+    end: child_records.ChildEnd | None = None
     report: str = ""
     reported: bool = False
     usage: UsageRecord | None = None
     settled: bool = False
+    merge: child_records.ChildMerge | None = None
     merge_request: MergeRequest | None = None
-    continuation: ContinuationRecord | None = None
-    detached: bool = False
 
     @property
     def account_id(self) -> str:
         """The settlement key, unique to this child's execution."""
         suffix = f":{self.continuation.sequence}" if self.continuation is not None else ""
         return self.session_id + suffix
+
+    @property
+    def stopped_unmerged(self) -> bool:
+        """Whether the child was stopped and its work has not merged since."""
+        stopped = self.end is not None and self.end.state == "stopped"
+        return stopped and (self.merge is None or self.merge.status != "merged")
+
+    @property
+    def returned(self) -> child_records.ReturnedChild:
+        """Return its end and merge, as a dispatch returns them."""
+        return child_records.ReturnedChild(self.session_id, self.end, self.merge)
 
 
 class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
@@ -349,8 +343,15 @@ def read_record(path: pathlib.Path) -> DispatchRecord:
     """
     try:
         record = DispatchRecord.model_validate_json(path.read_bytes())
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise DispatchRecordError(f"invalid dispatch record {path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        first, *rest = exc.errors(include_input=False, include_url=False)
+        field = ".".join(str(part) for part in first["loc"]) or "record"
+        more = f" (and {len(rest)} more)" if rest else ""
+        raise DispatchRecordError(
+            f"invalid dispatch record {path}: {field}: {first['msg']}{more}", field=field
+        ) from exc
     if record.version > RECORD_VERSION:
         raise DispatchRecordError(
             f"dispatch record {path} is version {record.version}; this agent6 reads"

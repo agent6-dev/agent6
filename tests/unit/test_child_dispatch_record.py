@@ -29,7 +29,22 @@ def _record(identity: str = "run-p1") -> child_dispatch.DispatchRecord:
                 task="audit",
                 limits=child_records.ChildLimits(max_turns=200, deadline_at=1.0e9),
             ),
-            child_dispatch.ChildRecord(session_id=f"{identity}-l2", number=2, task="audit"),
+            child_dispatch.ChildRecord(
+                session_id=f"{identity}-l2",
+                number=2,
+                task="audit",
+                end=child_records.ChildEnd(
+                    "stopped",
+                    stopped_by="parent",
+                    ref=f"agent6/run/{identity}-l2",
+                    commits=2,
+                    context=child_records.ChildContext(tokens=5, last_run_at=1.0),
+                ),
+                merge=child_records.ChildMerge("conflict", conflicts=("a.py", "b.py")),
+                merge_request=child_dispatch.MergeRequest(
+                    result=child_records.ChildMerge("failed", error="the work ref is missing")
+                ),
+            ),
         ),
     )
 
@@ -49,16 +64,20 @@ def test_a_session_without_records_reads_as_none(tmp_path: pathlib.Path) -> None
     assert child_dispatch.read_records(tmp_path) == ()
 
 
-def test_a_retained_ref_keeps_its_recorded_commit_count(tmp_path: pathlib.Path) -> None:
-    """A retained ref reports its recorded count without a live count file."""
-    merge = child_dispatch.MergeRecord(status="retained", commits=3)
-    assert child_dispatch.read_commit_count(tmp_path, merge) == 3
+def test_a_recorded_ref_keeps_its_recorded_commit_count(tmp_path: pathlib.Path) -> None:
+    """A child whose end names a ref reports its recorded count without a live count file."""
+    end = child_records.ChildEnd("finished", ref="agent6/run/x", commits=3)
+    child = _record().child("run-p1-l1").model_copy(update={"end": end})
+    assert child_dispatch.read_commit_count(tmp_path, child) == 3
 
 
-def test_a_rank_without_a_count_does_not_report_zero(tmp_path: pathlib.Path) -> None:
-    merge = child_dispatch.MergeRecord(status="ranked", commits=0)
-    assert child_dispatch.read_commit_count(tmp_path, merge, version=10) is None
-    assert child_dispatch.read_commit_count(tmp_path, merge, version=12) == 0
+def test_an_end_without_a_ref_reads_the_live_count(tmp_path: pathlib.Path) -> None:
+    """An end with no ref holds no count: an unmeasured child is unknown, not zero."""
+    end = child_records.ChildEnd("failed", error="no result")
+    child = _record().child("run-p1-l1").model_copy(update={"end": end})
+    assert child_dispatch.read_commit_count(tmp_path, child) is None
+    unchanged = child.model_copy(update={"merge": child_records.ChildMerge("no_changes")})
+    assert child_dispatch.read_commit_count(tmp_path, unchanged) == 0
 
 
 def test_records_read_in_dispatch_order(tmp_path: pathlib.Path) -> None:
@@ -97,14 +116,45 @@ def test_a_record_of_the_older_shape_refuses(tmp_path: pathlib.Path) -> None:
         child_dispatch.read_records(tmp_path)
 
 
+def test_a_record_of_another_shape_names_its_first_field_on_one_line(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A child saved as a merge with `detail` and a `ranked` status failed with pydantic's lines."""
+    child_dispatch.write_record(tmp_path, _record(), now=1.0)
+    path = child_dispatch.record_path(tmp_path, "run-p1")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["children"][0]["merge"] = {"branch": "agent6/run/x", "status": "ranked", "detail": "2 of 3"}
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(child_dispatch.DispatchRecordError) as caught:
+        child_dispatch.read_records(tmp_path)
+    message = str(caught.value)
+    assert "\n" not in message
+    assert message.startswith(f"invalid dispatch record {path}: children.0.merge.status: ")
+    assert message.endswith(" (and 2 more)")
+    assert caught.value.field == "children.0.merge.status"
+
+
+def test_a_closed_value_outside_its_set_refuses(tmp_path: pathlib.Path) -> None:
+    """The end's state and stop are closed sets in the saved record."""
+    end = child_records.ChildEnd("stopped", stopped_by="deadline", ref="r", commits=1)
+    record = _record().with_child(_record().child("run-p1-l1").model_copy(update={"end": end}))
+    child_dispatch.write_record(tmp_path, record, now=1.0)
+    assert child_dispatch.read_records(tmp_path)[0].child("run-p1-l1").end == end
+    path = child_dispatch.record_path(tmp_path, "run-p1")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["children"][0]["end"]["stopped_by"] = "operator"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(child_dispatch.DispatchRecordError, match=r"children\.0\.end\.stopped_by"):
+        child_dispatch.read_records(tmp_path)
+
+
 def test_advancing_returns_new_records_and_keeps_the_rest(tmp_path: pathlib.Path) -> None:
     record = _record()
     merged = record.with_child(
         record.child("run-p1-l1").model_copy(
             update={
-                "merge": child_dispatch.MergeRecord(
-                    status="merged", sha="b" * 40, target_before="a" * 40, target_after="b" * 40
-                ),
+                "end": child_records.ChildEnd("finished", ref="agent6/run/run-p1-l1", commits=1),
+                "merge": child_records.ChildMerge("merged", sha="b" * 40),
                 "usage": child_dispatch.UsageRecord(usd=1.25),
                 "settled": True,
             }

@@ -22,8 +22,19 @@ DispatchSource = Literal["operator", "model", "panel"]
 # How a dispatch merges its children: each merged in order, none (a panel's records), or the
 # best-ranked one alone.
 MergePolicy = Literal["merge", "record_only", "rank"]
-# How one child's work merged into the parent's chain.
-MergeStatus = Literal["merged", "no_changes", "conflict", "failed", "ranked", "stopped", "retained"]
+# How one execution of a child ended.
+EndState = Literal["never_started", "finished", "stopped", "failed"]
+# What on the parent's side stopped a child; "" when nothing there did.
+StoppedBy = Literal["", "parent", "deadline", "budget"]
+# What the parent did with one child's work.
+MergeStatus = Literal["merged", "no_changes", "conflict", "failed", "retained"]
+# The words every surface uses for what stopped a child.
+STOP_WORDS: dict[StoppedBy, str] = {
+    "": "stopped",
+    "parent": "stopped by its parent",
+    "deadline": "ended at its deadline",
+    "budget": "stopped at the run's budget",
+}
 
 
 def number_label(number: int, *, reviewer: bool) -> str:
@@ -180,6 +191,83 @@ class ChildContext:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ChildEnd:
+    """How one execution of a child ended, and what it left.
+
+    Attributes:
+        state: `never_started` (its worker never reported a start; it used nothing),
+            `finished` (it ended by itself and left a result), `stopped` (it was stopped and
+            left a result up to the stop; agent6 never merges it by itself) or `failed` (it
+            ended and the parent holds no result).
+        stopped_by: What on the parent's side stopped it: its parent, its deadline or the
+            run's budget; "" when nothing there did. A `stopped` child with "" was stopped
+            directly (`agent6 stop`, the Stop control, a signal).
+        error: Why it never started or left no result; "" otherwise.
+        ref: The ref in the parent's repository that holds its commits; "" when the import
+            brought none.
+        commits: The commits on `ref` beyond the child's base; 0 when none or uncounted.
+        context: Its last measured conversation size and activity.
+    """
+
+    state: EndState
+    stopped_by: StoppedBy = ""
+    error: str = ""
+    ref: str = ""
+    commits: int = 0
+    context: ChildContext = ChildContext()
+
+    @property
+    def words(self) -> str:
+        """Return how it ended, as every surface says it."""
+        stop = STOP_WORDS[self.stopped_by] if self.stopped_by else ""
+        if self.state == "finished":
+            return "finished"
+        if self.state == "stopped":
+            return stop or STOP_WORDS[""]
+        if self.state == "never_started":
+            # A launch's error already says what stopped it.
+            why = self.error or stop
+            return f"never started: {why}" if why else "never started"
+        head = f"{stop}: no result" if stop else "no result"
+        return f"{head} ({self.error})" if self.error else head
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ChildMerge:
+    """What the parent did with a child's work.
+
+    Attributes:
+        status: `merged` (the work is in the parent's chain), `no_changes` (the parent holds
+            nothing to merge), `conflict` (the merge stopped on conflicts; the end's ref keeps
+            the work), `failed` (the merge could not run or was refused) or `retained`
+            (agent6 merged nothing, by rule; the end's ref holds the work).
+        sha: The merge commit; "" unless merged.
+        conflicts: The files in conflict; empty unless the git could name them.
+        error: Why the merge failed or was refused; "" otherwise.
+    """
+
+    status: MergeStatus
+    sha: str = ""
+    conflicts: tuple[str, ...] = ()
+    error: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReturnedChild:
+    """One child of a completed dispatch: how it ended and what its parent did with its work.
+
+    Attributes:
+        session_id: The child's session id.
+        end: How its execution ended; None when the parent holds no end.
+        merge: What the parent did with its work; None before the merge step handled it.
+    """
+
+    session_id: str
+    end: ChildEnd | None
+    merge: ChildMerge | None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ChildResult:
     """Record the outcome of one child.
 
@@ -187,51 +275,46 @@ class ChildResult:
         spec: The child run.
         session_dir: Where its run state lives.
         branch: The branch the child was given; a name, not proof that work was imported.
-        ok: Whether it ended with a result and its record was imported.
-        error: Why it failed, "" on success.
-        imported_ref: The ref the import stored the child's work in; "" when none.
-        imported_tip: That ref's commit; "" when none.
-        has_commits: Whether the imported tip holds commits beyond the child's base.
-        commits: How many it holds; 0 when none, or when the base is unrecorded.
+        end: How it ended, and the ref and commits its import brought.
+        imported_tip: The commit the import fetched its work at; "" when none.
         verification: Its own gate's word at its end; None when it never said.
-        pid: The child process the spawn started, 0 when none did; a child that never
-            reported its session dir is stopped through it.
-        usage: What the child used, read from its imported record; None when no record
-            came back.
+        usage: What the child used, read from its imported record; None when it is unknown.
         report: What the child said at its end, its finish summary; "" when it ended another
             way.
-        context: Its last measured conversation size and activity.
-        stopped_by: What ended the child short of its own finish: its deadline, the run's
-            budget, its parent's stop, or `stopped` for the operator's and for the end of the
-            execution that started it; "" when it ended by itself. A stopped child's work
-            never merges by itself.
-        started: Whether its worker reported the start of this execution; False when the
-            launch failed or was stopped first.
     """
 
     spec: ChildSpec
     session_dir: pathlib.Path
     branch: str
-    ok: bool
-    error: str
-    imported_ref: str = ""
+    end: ChildEnd
     imported_tip: str = ""
-    has_commits: bool = False
-    commits: int = 0
     verification: kinds.Verification | None = None
-    pid: int = 0
     usage: budget.UsageSettlement | None = None
     report: str = ""
-    stopped_by: str = ""
-    context: ChildContext = ChildContext()
-    started: bool = True
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Launched:
+    """A child its spawner started, before it has ended.
+
+    Attributes:
+        spec: The child run.
+        session_dir: Where its run state lives.
+        branch: The branch the child was given.
+        pid: The child process; 0 when the spawner started none of its own.
+    """
+
+    spec: ChildSpec
+    session_dir: pathlib.Path
+    branch: str
+    pid: int = 0
 
 
 class ChildSpawner(Protocol):
-    """Run one child to its end."""
+    """Start one child."""
 
-    def __call__(self, spec: ChildSpec, task: str) -> ChildResult:
-        """Run the child on the task and return its result."""
+    def __call__(self, spec: ChildSpec, task: str) -> Launched | ChildResult:
+        """Start the child on the task: launched, or the result of one that never started."""
         ...
 
 
@@ -263,8 +346,8 @@ class GroupChildSpawner(Protocol):
 
     One call returns at once; `app.parallel.children` clones, spawns, awaits and imports every child
     behind it, and the parent supplies the tasks and the group id (`p<seq>`). A child that
-    failed to start, outlived the teardown or was refused at import has `ok` False and
-    leaves the parent's repo untouched.
+    failed to start, outlived the teardown or was refused at import leaves the parent's repo
+    untouched, and its end says so.
     """
 
     def __call__(
@@ -368,38 +451,6 @@ class ChildRecoverer(Protocol):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ChildMerge:
-    """One child's outcome in a dispatch.
-
-    Attributes:
-        session_id: The child's session.
-        branch: The child's branch.
-        status: `merged` (on the parent chain, `sha` set), `no_changes` (ended with a result
-            and no commit beyond its base), `conflict` (the merge conflicted,
-            the ref exists locally), `failed` (no result or nothing importable),
-            `ranked` (the ranking placed the child but it did not merge: another child merged,
-            or the run has no chain to merge onto; the branch holds this one's work) or
-            `stopped` (the child was stopped, so nothing merged; the branch holds its work),
-            or `retained` (finished under model-owned git; the imported ref holds its work).
-        sha: The merge commit, or "".
-        detail: The failure's reason; a conflict's files; a ranked child's place (`2 of 3`);
-            what stopped a stopped child (`stopped by its parent`); else "".
-        report: What the child said at its end, its finish summary; "" when it gave none.
-        context: Its last measured conversation size and activity.
-        commits: The commits on the retained ref beyond the child's base, or 0 without a count.
-    """
-
-    session_id: str
-    branch: str
-    status: MergeStatus
-    sha: str
-    detail: str
-    report: str = ""
-    commits: int = 0
-    context: ChildContext = ChildContext()
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
 class Started:
     """What a work dispatch started in the background, or why it started nothing.
 
@@ -422,13 +473,14 @@ class DispatchResult:
     Attributes:
         group: The group id the children were stamped with; "" when nothing was dispatched.
         dispatched: Whether children ran; False for a refusal before any clone.
-        children: Each child's outcome in roster order, or None for a reviewer without a result.
+        children: Each child's end and merge in roster order, or None for a reviewer without
+            a result.
         message: The one notice summarizing the outcome, or the refusal.
         base: The commit the children were cut from; "" when none ran.
     """
 
     group: str
     dispatched: bool
-    children: tuple[ChildMerge | None, ...]
+    children: tuple[ReturnedChild | None, ...]
     message: str
     base: str = ""
