@@ -85,6 +85,18 @@ def test_a_stateless_server_never_grows_the_header(server: _Server) -> None:
     assert t.session_id == ""
 
 
+@pytest.mark.parametrize("initial", ["", "from-initialize"])
+def test_only_initialize_assigns_the_session_id(server: _Server, initial: str) -> None:
+    """A later response cannot replace an assigned id or turn a stateless session stateful."""
+    server.issue_session = initial
+    t = _transport(server)
+    t.send({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, timeout_s=5)
+    server.issue_session = "from-list"
+    t.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, timeout_s=5)
+    t.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call"}, timeout_s=5)
+    assert server.seen_headers == ["", initial, initial]
+
+
 def test_expiry_404_drops_the_session_and_raises_its_own_type(server: _Server) -> None:
     server.issue_session = "sess-1"
     server.expire_after = 2

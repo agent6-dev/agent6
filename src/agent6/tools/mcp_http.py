@@ -291,10 +291,9 @@ class HttpTransport:
                         status=response.status_code,
                         rpc_error=error,
                     )
-                # A stateless server sends no id, so this leaves session_id "".
-                assigned = _clean_session_id(response.headers.get("mcp-session-id", ""))
-                if assigned and not protocol.stateless(version):
-                    self.session_id = assigned
+                # The stateless revision sends no initialize, so its session_id stays "".
+                if payload.get("method") == "initialize":
+                    self.session_id = _clean_session_id(response.headers.get("mcp-session-id", ""))
                 content_type = response.headers.get("content-type", "").lower()
                 if content_type.startswith("text/event-stream"):
                     for data in _sse_data(chunks):
