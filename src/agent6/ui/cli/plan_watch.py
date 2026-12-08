@@ -430,11 +430,21 @@ class _CliFrontEnd:
                 for q in (raw_questions if isinstance(raw_questions, list) else [])
             )
             with self._view.pause():
-                answers = interact.default_stdin_questioner(questions, until=watch.closed)
-            if not watch.closed() and not ipc.write_question_answers(
-                self._session_dir,
-                prompt_id,
-                answers if answers is not None else tuple("" for _ in questions),
+                answers = interact.default_stdin_questioner(
+                    questions,
+                    until=watch.closed,
+                    session_dir=self._session_dir,
+                    question_id=prompt_id,
+                )
+            if answers is None and not watch.closed():
+                # Left early: nothing is sent, and the set stays pending with its draft.
+                drafted = ipc.read_question_draft(self._session_dir, prompt_id, len(questions))
+                left = f"[agent6] {prompt_id} left unanswered"
+                self._view.notice(left if drafted is None else f"{left}; {ipc.DRAFT_SAVED}")
+            elif (
+                answers is not None
+                and not watch.closed()
+                and not ipc.write_question_answers(self._session_dir, prompt_id, answers)
             ):
                 watch.closed_by = ipc.ANSWERED_ELSEWHERE
         if watch.closed_by:

@@ -168,7 +168,9 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         lines = [f"[agent6] {len(prompts)} pending; `/answer ID` asks one here:"]
         for prompt in prompts:
             asked = " | ".join(q.question for q in prompt.questions)
-            lines.append(f"  {prompt.id} ({prompt.kind()}): {asked}")
+            drafted = ipc.read_question_draft(session_dir, prompt.id, len(prompt.questions))
+            mark = f"; {ipc.DRAFT_SAVED}" if drafted is not None else ""
+            lines.append(f"  {prompt.id} ({prompt.kind()}{mark}): {asked}")
         return "\n".join(lines)
     prompt = next((p for p in prompts if p.id == question_id), None)
     if prompt is None:
@@ -177,9 +179,14 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
     questions = tuple(
         schema.UserQuestion(question=q.question, options=q.options) for q in prompt.questions
     )
-    answers = interact.default_stdin_questioner(questions)
+    answers = interact.default_stdin_questioner(
+        questions, session_dir=session_dir, question_id=prompt.id
+    )
     if answers is None:
-        return f"[agent6] {prompt.id} left unanswered"
+        drafted = ipc.read_question_draft(session_dir, prompt.id, len(questions))
+        return f"[agent6] {prompt.id} left unanswered" + (
+            f"; {ipc.DRAFT_SAVED}" if drafted is not None else ""
+        )
     if not ipc.write_question_answers(session_dir, prompt.id, answers):
         return f"[agent6] {prompt.id}: {ipc.ANSWERED_ELSEWHERE}"
     return format.answered_lines(

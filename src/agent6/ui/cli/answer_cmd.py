@@ -30,7 +30,7 @@ def _print_pending(
         else:
             kind = "the run has ended; a resume reads the answer"
         if draft is not None:
-            kind += "; draft saved"
+            kind += f"; {ipc.DRAFT_SAVED}"
         print(f"{session_id} {prompt.id} ({kind}): {len(prompt.questions)} question(s)")
         for i, q in enumerate(prompt.questions, start=1):
             print(f"  {i}. {q.question}")

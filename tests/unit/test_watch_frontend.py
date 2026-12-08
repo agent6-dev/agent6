@@ -178,7 +178,7 @@ def test_already_answered_prompt_is_not_reasked(tmp_path: pathlib.Path, monkeypa
 
 
 def test_react_answers_a_new_live_question(tmp_path: pathlib.Path, monkeypatch: Any) -> None:
-    def _beta(_qs: object, until: object = None) -> tuple[str, ...]:
+    def _beta(_qs: object, until: object = None, **_k: object) -> tuple[str, ...]:
         return ("beta",)
 
     monkeypatch.setattr(interact, "default_stdin_questioner", _beta)
@@ -197,6 +197,30 @@ def test_react_answers_a_new_live_question(tmp_path: pathlib.Path, monkeypatch: 
     }
     fe.react(event)
     assert json.loads((ipc.questions_dir(tmp_path) / "question-1.answer").read_text()) == ["beta"]
+
+
+def test_a_question_left_early_on_attach_sends_nothing_and_keeps_its_draft(
+    tmp_path: pathlib.Path, monkeypatch: Any
+) -> None:
+    """A dialog left at end of input sent "" for every question, which the run took as answers."""
+
+    def _left(_qs: object, until: object = None, **draft: Any) -> None:
+        ipc.write_question_draft(draft["session_dir"], draft["question_id"], ["half"])
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", _left)
+    process.write_worker_pid(tmp_path, os.getpid())
+    log = tmp_path / "logs.jsonl"
+    history: list[dict[str, Any]] = [{"type": "session.start"}]
+    _write_log(log, history)
+    view = _view()
+    fe = plan_watch._CliFrontEnd(tmp_path, view)
+    fe.open_prompts_at_attach(log)
+    for ev in history:
+        fe.react(ev)
+    fe.react({"type": "question.prompt", "id": "question-1", "questions": [{"question": "q?"}]})
+    assert not ipc.question_answers_written(tmp_path, "question-1")
+    assert ipc.read_question_draft(tmp_path, "question-1", 1) == ("half",)
+    assert view.notices == ["[agent6] question-1 left unanswered; draft saved"]
 
 
 def test_attach_replay_does_not_reask_an_answered_prompt(
@@ -242,7 +266,7 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
         asked.append(prompt)
         return "yes"
 
-    def _answer(_qs: Any, until: object = None) -> tuple[str, ...]:
+    def _answer(_qs: Any, until: object = None, **_k: object) -> tuple[str, ...]:
         asked.append("question")
         return ("a",)
 

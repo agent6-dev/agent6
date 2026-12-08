@@ -915,6 +915,8 @@ def question_answers_written(session_dir: pathlib.Path, question_id: str) -> boo
 
 
 _DRAFT_SUFFIX = ".draft"
+# Every surface's mark for a question set with a draft on disk.
+DRAFT_SAVED = "draft saved"
 
 
 def _draft_path(directory: pathlib.Path, question_id: str) -> pathlib.Path:

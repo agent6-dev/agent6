@@ -340,6 +340,8 @@ def build_questioner(
                 until=lambda: (
                     request.interrupted() or ipc.question_answers_written(session_dir, request.id)
                 ),
+                session_dir=session_dir,
+                question_id=request.id,
             )
         if stdin_answers is None:
             filed = ipc.read_question_reply(session_dir, request.id, timeout_s=0.0)
@@ -359,7 +361,10 @@ def build_questioner(
 
 
 def ask_one_stdin(
-    q: schema.UserQuestion, prefix: str = "", until: Callable[[], bool] | None = None
+    q: schema.UserQuestion,
+    prefix: str = "",
+    until: Callable[[], bool] | None = None,
+    drafted: str = "",
 ) -> str | None:
     """Ask one question on /dev/tty; a digit picks an option, else the text is the answer.
 
@@ -367,6 +372,7 @@ def ask_one_stdin(
         q: The question.
         prefix: The number in a series.
         until: Ends the wait early once it holds.
+        drafted: The operator's drafted answer, which an empty line keeps.
 
     Returns:
         The answer; None without a terminal or once `until` held.
@@ -374,50 +380,101 @@ def ask_one_stdin(
     lines = [
         f"{prefix}{q.question}",
         *(f"  {i}) {opt}" for i, opt in enumerate(q.options, start=1)),
+        *([f"  draft: {drafted} (Enter keeps it)"] if drafted else []),
     ]
     ans = steer_tty.tty_prompt("\n".join(lines) + "\n> ", fall_back_to_stdin=False, until=until)
     if ans is None:
         return None
-    ans = ans.strip()
+    ans = ans.strip() or drafted
     if ans.isdigit() and 1 <= int(ans) <= len(q.options):
         return q.options[int(ans) - 1]
     return ans
 
 
 def default_stdin_questioner(
-    questions: tuple[schema.UserQuestion, ...], until: Callable[[], bool] | None = None
+    questions: tuple[schema.UserQuestion, ...],
+    until: Callable[[], bool] | None = None,
+    *,
+    session_dir: pathlib.Path | None = None,
+    question_id: str = "",
 ) -> tuple[str, ...] | None:
     """Ask each question on /dev/tty, then let the operator revise any answer in a series.
+
+    Given the set's session dir and id, each question offers its drafted answer and every
+    answer given saves the draft, so a dialog left early keeps what was entered.
 
     Args:
         questions: The questions.
         until: Ends the wait early once it holds.
+        session_dir: The session the set's draft lives in; None keeps no draft.
+        question_id: The set's id.
 
     Returns:
-        The answers; None without a controlling terminal or once `until` held.
+        The answers; None without a controlling terminal, at end of input, or once `until`
+        held.
+
+    Raises:
+        KeyboardInterrupt: Ctrl-C, after saying the draft was saved.
+    """
+    saved = (
+        ipc.read_question_draft(session_dir, question_id, len(questions))
+        if session_dir is not None
+        else None
+    )
+    drafted = list(saved or ("",) * len(questions))
+
+    def keep(entered: list[str]) -> None:
+        """Save what was entered over the draft, unless another route closed the set."""
+        if session_dir is not None and not (until is not None and until()):
+            drafted[: len(entered)] = entered
+            ipc.write_question_draft(session_dir, question_id, drafted)
+
+    try:
+        return _ask_series(questions, until, drafted, keep)
+    except KeyboardInterrupt:
+        if session_dir is not None and any(drafted):
+            steer_tty.tty_message(f"\n[agent6] {question_id}: {ipc.DRAFT_SAVED}\n")
+        raise
+
+
+def _ask_series(
+    questions: tuple[schema.UserQuestion, ...],
+    until: Callable[[], bool] | None,
+    drafted: Sequence[str],
+    keep: Callable[[list[str]], None],
+) -> tuple[str, ...] | None:
+    """Ask the questions, then the review.
+
+    Args:
+        questions: The questions.
+        until: Ends the wait early once it holds.
+        drafted: The drafted answer per question, offered as its default.
+        keep: Saves the answers entered so far as the draft.
+
+    Returns:
+        The answers; None at end of input or once `until` held.
     """
     answers: list[str] = []
     multi = len(questions) > 1
     for i, q in enumerate(questions, start=1):
         prefix = f"[{i}/{len(questions)}] " if multi else ""
-        ans = ask_one_stdin(q, prefix, until)
+        ans = ask_one_stdin(q, prefix, until, drafted[i - 1])
         if ans is None:
             return None
         answers.append(ans)
-    while multi:  # blank submits
+        keep(answers)
+    while multi:  # blank sends
         summary = "\n".join(
             f"  {n}) {q.question} -> {a or '(empty)'}"
             for n, (q, a) in enumerate(zip(questions, answers, strict=True), start=1)
         )
         pick = steer_tty.tty_prompt(
-            f"Review:\n{summary}\nEnter to submit, or a number to change that answer: ",
+            f"Review:\n{summary}\nEnter to send, or a number to change that answer: ",
             fall_back_to_stdin=False,
             until=until,
         )
         if pick is None:
-            if until is not None and until():
-                return None
-            break
+            return None
         if not pick.strip():
             break
         if pick.strip().isdigit() and 1 <= int(pick.strip()) <= len(questions):
@@ -426,4 +483,5 @@ def default_stdin_questioner(
             if revised is None:
                 return None
             answers[j] = revised
+            keep(answers)
     return tuple(answers)

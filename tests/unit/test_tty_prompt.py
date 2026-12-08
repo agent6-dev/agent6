@@ -15,6 +15,7 @@ import os
 import pathlib
 import pty
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -120,6 +121,85 @@ def test_ask_one_stdin_prompts_and_maps_a_digit_to_its_option() -> None:
         return 0 if ans == "beta" else 13
 
     assert _drive_pty(child, b"2) beta", b"2\n") == 0
+
+
+def _reap(pid: int, deadline: float) -> int | None:
+    """Return the child's exit code, or kill it at the deadline and return None."""
+    while time.monotonic() < deadline:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            return os.waitstatus_to_exitcode(status)
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+    return None
+
+
+def _read_until(master: int, marker: bytes, buf: bytes, deadline: float) -> bytes:
+    """Read the pty until the marker shows or the deadline passes; return everything read."""
+    while marker not in buf and time.monotonic() < deadline:
+        if select.select([master], [], [], 0.5)[0]:
+            try:
+                buf += os.read(master, 4096)
+            except OSError:
+                break
+    return buf
+
+
+@pytest.mark.needs_dev_tty
+def test_the_terminal_dialog_offers_the_draft_and_enter_keeps_it(tmp_path: pathlib.Path) -> None:
+    """A question with a drafted answer shows it, and an empty line answers with it."""
+    sessions_ipc.write_question_draft(tmp_path, "question-1", ["drafted"])
+
+    def child() -> int:
+        answers = interact.default_stdin_questioner(
+            (schema.UserQuestion(question="Which port?"),),
+            session_dir=tmp_path,
+            question_id="question-1",
+        )
+        return 0 if answers == ("drafted",) else 13
+
+    assert _drive_pty(child, b"draft: drafted (Enter keeps it)", b"\n") == 0
+
+
+@pytest.mark.needs_dev_tty
+def test_ctrl_c_in_the_terminal_dialog_keeps_what_was_entered(tmp_path: pathlib.Path) -> None:
+    """Ctrl-C midway keeps the answers given as the draft, says so, and still interrupts."""
+    sessions_ipc.write_question_draft(tmp_path, "question-1", ["", "kept"])
+
+    def child() -> int:
+        # tach's pytest plugin holds a native SIGINT handler that swallows Ctrl-C.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        questions = (
+            schema.UserQuestion(question="first?"),
+            schema.UserQuestion(question="second?"),
+        )
+        try:
+            interact.default_stdin_questioner(
+                questions, session_dir=tmp_path, question_id="question-1"
+            )
+        except KeyboardInterrupt:
+            drafted = sessions_ipc.read_question_draft(tmp_path, "question-1", 2)
+            return 0 if drafted == ("typed", "kept") else 14
+        return 13
+
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        os._exit(child())
+    deadline = time.monotonic() + 15
+    try:
+        buf = _read_until(master, b"first?", b"", deadline)
+        assert b"first?" in buf, f"the dialog never asked: {buf[-500:]!r}"
+        os.write(master, b"typed\n")
+        buf = _read_until(master, b"draft: kept", buf, deadline)
+        assert b"draft: kept" in buf, f"the second question showed no draft: {buf[-500:]!r}"
+        os.write(master, b"\x03")
+        buf = _read_until(master, b"draft saved", buf, deadline)
+        assert b"[agent6] question-1: draft saved" in buf, buf[-800:]
+    finally:
+        code = _reap(pid, deadline)
+        os.close(master)
+    assert code == 0, buf[-800:]
 
 
 def test_stdin_questioner_returns_none_without_a_terminal() -> None:

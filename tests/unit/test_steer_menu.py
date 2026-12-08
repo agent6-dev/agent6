@@ -808,3 +808,41 @@ def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     assert asked == [("Which DB?",)]
     assert ipc.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
     assert "answered question-2; the run reads it at its next turn\n  1. pg\n" in printed
+
+
+def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`/answer` marks a set with a draft; a dialog left early keeps it and says so."""
+    from agent6.sessions import ipc
+    from agent6.ui.cli import interact
+
+    (tmp_path / "logs.jsonl").write_text(
+        "".join(
+            json.dumps(e) + "\n"
+            for e in (
+                {"type": "session.start", "mode": "run", "user_task": "t"},
+                {
+                    "type": "question.prompt",
+                    "id": "question-2",
+                    "questions": [{"question": "Which DB?"}],
+                    "wait": False,
+                },
+            )
+        ),
+        encoding="utf-8",
+    )
+    ipc.write_question_draft(tmp_path, "question-2", ["pg"])
+    given: list[dict[str, Any]] = []
+
+    def _left(_questions: tuple[Any, ...], **kw: Any) -> None:
+        given.append(kw)
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", _left)
+    out = steer_menu.pause_menu(tmp_path, input_fn=_feed(["/answer", "/answer question-2", ""]))
+    assert out == ""
+    printed = capsys.readouterr().out
+    assert "  question-2 (queued; draft saved): Which DB?" in printed
+    assert "[agent6] question-2 left unanswered; draft saved" in printed
+    assert given == [{"session_dir": tmp_path, "question_id": "question-2"}]
+    assert not ipc.question_answers_written(tmp_path, "question-2")
