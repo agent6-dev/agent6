@@ -24,6 +24,8 @@ from agent6.tools import mcp_client
 from agent6.viewmodel import log_line, transcript_text
 from tests import mcp_peer
 
+_TEXT = {"type": "text", "text": "ok"}
+
 
 def _server_script(tools: list[Any]) -> str:
     """Return a stdio server listing `tools` whose every call answers with the name it got.
@@ -215,7 +217,7 @@ def test_the_listing_a_header_mismatch_refreshes_skips_an_oversized_schema_too()
 
         def mismatch(_: mcp_peer.Message) -> mcp_peer.Reply:
             peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool, big]}})
-            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": []}})
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [_TEXT]}})
             return mcp_peer.error(-32020, "changed schema")
 
         peer.answers["tools/call"] = mismatch
@@ -348,7 +350,7 @@ def test_the_listing_a_header_mismatch_refreshes_is_cut_too() -> None:
         def mismatch(_: mcp_peer.Message) -> mcp_peer.Reply:
             fillers = [_tool(f"n{i}") for i in range(1000)]
             peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": [tool, *fillers]}})
-            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": []}})
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [_TEXT]}})
             return mcp_peer.error(-32020, "changed schema")
 
         peer.answers["tools/call"] = mismatch
