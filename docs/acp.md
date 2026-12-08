@@ -168,7 +168,8 @@ A session is one conversation in one directory.
   It also refuses a run this connection has open for another directory or with a prompt in flight.
 - `session/load` opens the recorded run like `session/resume`, replays its journal as ordered `session/update` notifications, then returns.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
-  A run that fails or never starts answers with a JSON-RPC error (`-32603`, or `-32602` for a prompt agent6 refuses); the reason arrives first as a message.
+  Invalid prompt parameters answer `-32602`.
+  A failed execution, including a startup refusal such as `/compact` on an idle session, answers `-32603`; the reason arrives first as a message.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
 - `session/cancel` cuts a model call in flight and ends a running foreground command at once, without waiting for or signalling the worker (the ACP server itself).
   The prompt answers `cancelled` (ACP's word) and the run's record reads `stopped`, as every operator stop does; what it had not yet committed stays in the tree for the next prompt, which resumes it.
@@ -221,7 +222,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 ### Retrying a prompt
 
-- a prompt may carry an `idempotencyKey` of 1 to 255 characters; anything else answers `-32602`
+- an omitted or null `idempotencyKey` means no key; otherwise it must be a string of 1 to 255 characters or the prompt answers `-32602`
 - the message's id is derived from the session and the key, and the run's journal keeps that id with the message; the key itself is not stored
 - a prompt whose key names a message the conversation holds answers that `messageId` and adds nothing, after a restart too
 - a retry that arrives before the first request is answered shares its answer
