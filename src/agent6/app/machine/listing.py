@@ -58,7 +58,12 @@ def listed_files(cwd: pathlib.Path) -> list[pathlib.Path]:
 def declared_names(cwd: pathlib.Path) -> list[tuple[pathlib.Path, str, str]]:
     """Return each listed machine file, the name it declares and why it does not load.
 
-    A file that does not load declares "-" and keeps its first problem; one that loads keeps "".
+    Args:
+        cwd: Where the listing starts.
+
+    Returns:
+        One row per file; one that does not load declares "-" and keeps its first problem,
+        one that loads keeps "".
     """
     declared: list[tuple[pathlib.Path, str, str]] = []
     for path in listed_files(cwd):

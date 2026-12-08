@@ -106,6 +106,12 @@ class _LongIntegerError(Exception):
 def _parse_int(text: str) -> int:
     """Return a JSON integer.
 
+    Args:
+        text: The integer's digits, as `json.loads` passes them.
+
+    Returns:
+        The integer.
+
     Raises:
         _LongIntegerError: The integer has more digits than `int` converts.
     """
@@ -120,6 +126,9 @@ def refuse_constant(constant: str) -> NoReturn:
 
     Pass it as `parse_constant`.
 
+    Args:
+        constant: The name `json.loads` read.
+
     Raises:
         ValueError: Always.
     """
@@ -129,6 +138,12 @@ def refuse_constant(constant: str) -> NoReturn:
 @contextlib.contextmanager
 def _limits_as_malformed(text: str | bytes) -> Generator[None]:
     """Raise Python's nesting and integer limits as `JSONLimitError`.
+
+    Args:
+        text: The text being parsed, kept on the error.
+
+    Yields:
+        Nothing; the parse runs inside.
 
     Raises:
         JSONLimitError: The text nests too deeply or holds an integer too long for Python.
