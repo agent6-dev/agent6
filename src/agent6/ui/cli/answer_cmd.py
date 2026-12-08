@@ -19,20 +19,25 @@ from agent6.viewmodel.session import state as session_state
 def _print_pending(
     layout: sessions_layout.SessionLayout, prompts: tuple[state_types.QuestionPrompt, ...]
 ) -> None:
-    """Print each pending question set and the command that answers it."""
+    """Print each pending question set, its draft, and the command that answers it."""
     session_id = layout.session_id
     for prompt in prompts:
+        draft = ipc.read_question_draft(layout.session_dir, prompt.id, len(prompt.questions))
         if ipc.question_answers_written(layout.session_dir, prompt.id):
             kind = "answer saved"
         elif listing.session_is_live(layout.session_dir):
             kind = prompt.kind()
         else:
             kind = "the run has ended; a resume reads the answer"
+        if draft is not None:
+            kind += "; draft saved"
         print(f"{session_id} {prompt.id} ({kind}): {len(prompt.questions)} question(s)")
         for i, q in enumerate(prompt.questions, start=1):
             print(f"  {i}. {q.question}")
             if q.options:
                 print(f"     options: {', '.join(q.options)}")
+            if draft is not None and draft[i - 1]:
+                print(f"     draft: {draft[i - 1]}")
         pick = f" --question {prompt.id}"
         texts = " ".join(["TEXT"] * len(prompt.questions))
         print(f"  answer with: agent6 answer {session_id}{pick} {texts}")

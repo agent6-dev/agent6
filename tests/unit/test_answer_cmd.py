@@ -168,6 +168,42 @@ def test_a_listing_on_an_ended_run_says_a_resume_delivers_the_answer(
     )
 
 
+def test_a_listing_shows_a_sets_draft_under_its_questions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare call marks a set with a draft and prints each drafted answer under its question."""
+    layout = _run_with_question(
+        tmp_path,
+        monkeypatch,
+        questions=[{"question": "Which port?", "options": ["8080", "9090"]}, {"question": "Why?"}],
+    )
+    ipc.write_question_draft(layout.session_dir, "question-1", ["9090", ""])
+
+    assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
+
+    assert capsys.readouterr().out.splitlines()[:5] == [
+        "curious-fox-AAAA11 question-1 (waiting; draft saved): 2 question(s)",
+        "  1. Which port?",
+        "     options: 8080, 9090",
+        "     draft: 9090",
+        "  2. Why?",
+    ]
+
+
+def test_answers_on_the_command_line_are_sent_in_place_of_the_draft(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TEXT given is a Send: the answer is written and the draft removed."""
+    layout = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
+    ipc.write_question_draft(layout.session_dir, "question-1", ["8080"])
+
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 0
+
+    assert not (layout.session_dir / "questions" / "question-1.draft").exists()
+    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    capsys.readouterr()
+
+
 def test_answer_refuses_a_question_another_surface_answered(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

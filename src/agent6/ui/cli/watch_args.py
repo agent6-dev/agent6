@@ -219,8 +219,9 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "answer",
         help=(
             "Answer a run's question or approval without a terminal, through the answer file the"
-            " TUI, the web and attach write. With no TEXT, list what is pending with its options;"
-            " else give one TEXT per question, in order. An approval takes one of the options it"
+            " TUI, the web and attach write. With no TEXT, list what is pending with its options"
+            " and any saved draft; else give one TEXT per question, in order: they are sent as"
+            " the answer and replace the draft. An approval takes one of the options it"
             " lists (yes, no, session, session-deny, deny-unlisted), and is answered first unless"
             " --question is given. A queued question's answer reaches the run at its next turn;"
             " an ended run's at its resume."
