@@ -235,7 +235,8 @@ Each `--security-opt` flag on this page turns off a protection of the container 
     - a hidden path inside the tree a symlinked grant resolves to is masked under the grant's spelled name too, where the jail shows that tree
     - a hidden directory reads as an empty directory and a hidden file as an empty file; a write to either fails with `Read-only file system`
     - a grant at or inside a private dir is refused at config load
-    - `partial` `sandbox.isolation` cannot mask: a grant containing a private dir warns, an unmaskable `hide_paths` entry refuses
+    - `partial` `sandbox.isolation` cannot mask: a grant containing a private dir warns, an unmaskable `hide_paths` entry refuses.
+      When commands write that grant (the workspace, `/tmp`, a `sandbox.extra_write_paths` entry), the warning says they can change the dir; for the config dir, that is the config every later run loads
     - a `sandbox.extra_read_paths` or `extra_write_paths` entry inside a `hide_paths` entry refuses at every jailed level: the launcher binds a grant through the mask above it
     - every run, resume, machine and exec holds the checkout's workspace lease (shared) for its lifetime, and `pack` and `unpack` take it alone before they write, so neither starts under the other; a session and a pack of a nested checkout hold the leases of the checkouts above it too, since a worktree under `.agent6/worktrees` sits inside the workspace
     - a present `.agent6/pack.json` refuses startup at every isolation level, including `partial`.

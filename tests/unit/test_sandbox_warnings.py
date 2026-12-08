@@ -341,6 +341,95 @@ def test_partial_warns_loudly_when_a_grant_exposes_the_private_dirs(
     assert str(cfg_dir) not in capsys.readouterr().err
 
 
+def _private_dirs_under(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Return the workspace, a home holding the config dir, and the config dir."""
+    ws = tmp_path / "ws"
+    home = tmp_path / "home"
+    (home / ".config" / "agent6").mkdir(parents=True)
+    ws.mkdir()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.chdir(ws)
+    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    return ws, home, paths.global_config_dir()
+
+
+def _exposures(
+    cfg: config_model.Config, root: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> list[str]:
+    confine.warn_sandbox_gaps("partial", _env(4), cfg, root=root)
+    return [
+        line.removeprefix("[agent6] WARNING: ")
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("[agent6] WARNING: jailed commands can read")
+    ]
+
+
+def test_a_read_grant_over_the_config_dir_keeps_its_warning(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A read grant holding the config dir warns that commands can read it, and no more."""
+    ws, home, cfg_dir = _private_dirs_under(tmp_path, monkeypatch)
+    cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(extra_read_paths=(str(home),)))
+    assert _exposures(cfg, ws, capsys) == [
+        f"jailed commands can read {cfg_dir}, because it sits inside {home}"
+        " (sandbox.extra_read_paths). Every command this run starts can read what agent6 keeps"
+        " there (provider keys, transcripts, notes, run history). Hiding it under that grant"
+        " requires sandbox.isolation = 'full', but this run resolved to 'partial'."
+    ]
+
+
+@pytest.mark.parametrize("also_read", [False, True])
+def test_a_write_grant_over_the_config_dir_says_commands_can_change_it(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    also_read: bool,
+) -> None:
+    """Under `partial` a write grant holding the config dir warned only that commands could read it.
+
+    A command could rewrite `config.toml`, which every later run loads. A read grant over the
+    same folder, listed before the write grant, hid the write too.
+    """
+    ws, home, cfg_dir = _private_dirs_under(tmp_path, monkeypatch)
+    reads = (str(home),) if also_read else ()
+    cfg = config_model.Config(
+        sandbox=sandbox_config.SandboxConfig(
+            extra_read_paths=reads, extra_write_paths=(str(home / ".config"),)
+        )
+    )
+    assert _exposures(cfg, ws, capsys) == [
+        f"jailed commands can read and write {cfg_dir}, because it sits inside {home / '.config'}"
+        " (sandbox.extra_write_paths). Every command this run starts can read and change what"
+        " agent6 keeps there (provider keys, transcripts, notes, run history). A command can"
+        " change agent6's config, which every later run loads, hooks and MCP servers included."
+        " Hiding it under that grant requires sandbox.isolation = 'full', but this run resolved"
+        " to 'partial'."
+    ]
+
+
+def test_a_write_grant_over_the_state_base_says_commands_can_change_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A write grant holding the state base says commands can write it, without the config cost."""
+    ws, _home, _cfg_dir = _private_dirs_under(tmp_path, monkeypatch)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(shared / "state"))
+    base = paths.state_base()
+    cfg = config_model.Config(
+        sandbox=sandbox_config.SandboxConfig(extra_write_paths=(str(shared),))
+    )
+    assert _exposures(cfg, ws, capsys) == [
+        f"jailed commands can read and write {base}, because it sits inside {shared}"
+        " (sandbox.extra_write_paths). Every command this run starts can read and change what"
+        " agent6 keeps there (provider keys, transcripts, notes, run history). Hiding it under"
+        " that grant requires sandbox.isolation = 'full', but this run resolved to 'partial'."
+    ]
+
+
 def test_the_workspace_itself_counts_as_a_granted_region(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -473,9 +562,10 @@ def test_partial_warns_when_private_state_sits_in_a_granted_region(
     err = capsys.readouterr().err
     for private in (config_dir, state_dir):
         assert (
-            f"jailed commands can read {private}, because it sits inside /tmp"
+            f"jailed commands can read and write {private}, because it sits inside /tmp"
             " (the host's shared /tmp)."
         ) in err
+    assert err.count("A command can change agent6's config") == 1
 
 
 def test_partial_names_the_workspace_when_it_sits_inside_a_private_dir(
@@ -497,10 +587,11 @@ def test_partial_names_the_workspace_when_it_sits_inside_a_private_dir(
     confine.warn_sandbox_gaps("partial", _env(4), cfg, root=ws)
     err = capsys.readouterr().err
     expected = (
-        f"jailed commands can read {ws}, which sits inside {paths.state_base()} (the workspace)."
+        f"jailed commands can read and write {ws}, which sits inside {paths.state_base()}"
+        " (the workspace)."
     )
     assert expected in err, err
-    assert f"can read {paths.state_base()}," not in err
+    assert f"write {paths.state_base()}," not in err
 
 
 def test_the_unsandboxed_warning_names_the_variable_that_disabled_the_jail(

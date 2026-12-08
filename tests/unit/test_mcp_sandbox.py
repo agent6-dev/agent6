@@ -428,4 +428,4 @@ def test_a_url_server_adds_no_partial_grant_region(tmp_path: pathlib.Path) -> No
         {"mcp": {"enabled": True, "servers": {"remote": {"url": "http://127.0.0.1:9/mcp"}}}}
     )
     regions = confine._grant_regions(cfg, tmp_path, "partial")
-    assert not [source for _, source in regions if "mcp.servers.remote" in source]
+    assert not [source for _, source, _ in regions if "mcp.servers.remote" in source]

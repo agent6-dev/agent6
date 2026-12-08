@@ -50,7 +50,12 @@ def test_the_recorded_git_dir_is_granted_read_only(tmp_path: pathlib.Path) -> No
         worktree, config_model.Config(), "full", ("true",), worktree_git_dir=git_dir
     )
     assert git_dir in policy.extra_ro_paths and git_dir not in policy.extra_rw_paths
-    regions = dict(confine._grant_regions(config_model.Config(), worktree, "partial", git_dir))
+    regions = {
+        region: source
+        for region, source, _writes in confine._grant_regions(
+            config_model.Config(), worktree, "partial", git_dir
+        )
+    }
     assert regions[git_dir].startswith("the repository's .git")
 
 
@@ -103,6 +108,9 @@ def test_a_linked_worktree_agent6_did_not_record_gets_no_grant(tmp_path: pathlib
     # `partial` shares the host network, whose resolver and CA store reads are the only grants.
     partial = tools_policy.jail_policy(worktree, config_model.Config(), "partial", ("true",))
     assert partial.extra_ro_paths == tools_policy.host_network_reads()
-    assert (repo / ".git").resolve() not in dict(
-        confine._grant_regions(config_model.Config(), repo, "partial")
-    )
+    assert (repo / ".git").resolve() not in {
+        region
+        for region, _source, _writes in confine._grant_regions(
+            config_model.Config(), repo, "partial"
+        )
+    }

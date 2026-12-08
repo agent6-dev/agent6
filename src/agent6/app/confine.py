@@ -173,8 +173,10 @@ def warn_sandbox_gaps(
             " sandbox.isolation = 'full'."
         )
     _warn_grants(cfg, root, isolation, reporter)
-    for hidden, region, source in unmaskable_exposures(cfg, isolation, root, worktree_git_dir):
-        reporter.warn(exposure_warning(hidden, region, source))
+    for hidden, region, source, writes in unmaskable_exposures(
+        cfg, isolation, root, worktree_git_dir
+    ):
+        reporter.warn(exposure_warning(hidden, region, source, writes=writes))
     if isolation in ("full", "partial"):
         notes = tool_paths.tool_mount_notes()
         for tool in notes.unreachable:
@@ -219,22 +221,26 @@ def warn_unscoped(
     )
 
 
-def exposure_warning(hidden: pathlib.Path, region: pathlib.Path, source: str) -> str:
+def exposure_warning(
+    hidden: pathlib.Path, region: pathlib.Path, source: str, *, writes: bool
+) -> str:
     """Return the warning for a private dir a granted region exposes.
 
     Args:
         hidden: The private dir.
         region: The granted region that overlaps it.
         source: The phrase naming where the grant comes from.
+        writes: Whether commands write the region.
 
     Returns:
-        The warning: what jailed commands can read, which of the two holds the other, and the
-        way out.
+        The warning: what jailed commands can read or write, which of the two holds the other,
+        what a write to the config dir costs, and the way out.
     """
     kept = "there (provider keys, transcripts, notes, run history)"
-    if region.resolve() == hidden.resolve():
+    hr, rr = hidden.resolve(), region.resolve()
+    if rr == hr:
         exposed, remedy = f"{hidden} itself ({source})", f"Move it outside {hidden}."
-    elif region.resolve().is_relative_to(hidden.resolve()):
+    elif rr.is_relative_to(hr):
         exposed = f"{region}, which sits inside {hidden} ({source})"
         kept, remedy = "under it", f"Move it outside {hidden}."
     else:
@@ -243,9 +249,20 @@ def exposure_warning(hidden: pathlib.Path, region: pathlib.Path, source: str) ->
             "Hiding it under that grant requires sandbox.isolation = 'full', but this run"
             " resolved to 'partial'."
         )
+    if not writes:
+        return (
+            f"jailed commands can read {exposed}. Every command this run starts can read what"
+            f" agent6 keeps {kept}. {remedy}"
+        )
+    cost = ""
+    if hr == paths.global_config_dir().resolve() and hr.is_relative_to(rr):
+        cost = (
+            " A command can change agent6's config, which every later run loads, hooks and MCP"
+            " servers included."
+        )
     return (
-        f"jailed commands can read {exposed}. Every command this run starts can read what"
-        f" agent6 keeps {kept}. {remedy}"
+        f"jailed commands can read and write {exposed}. Every command this run starts can read"
+        f" and change what agent6 keeps {kept}.{cost} {remedy}"
     )
 
 
@@ -487,7 +504,7 @@ def _grant_regions(
     isolation: kinds.IsolationLevel,
     worktree_git_dir: pathlib.Path | None = None,
     extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
-) -> tuple[tuple[pathlib.Path, str], ...]:
+) -> tuple[tuple[pathlib.Path, str, bool], ...]:
     """Return every region a jailed command is granted at this level, labeled by its source.
 
     Derived from the builders the run uses, so preflight and enforcement cannot drift. Under
@@ -503,55 +520,58 @@ def _grant_regions(
         extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
-        The (region, source) pairs; a source is the phrase a warning or refusal quotes.
+        The (region, source, writes) triples; a source is the phrase a warning or refusal
+        quotes, and writes says whether commands write the region.
     """
     policy = tools_policy.jail_policy(
         root, cfg, isolation, ("true",), worktree_git_dir=worktree_git_dir
     )
-    regions: list[tuple[pathlib.Path, str]] = []
+    regions: list[tuple[pathlib.Path, str, bool]] = []
     if isolation == "partial":
-        regions.append((root, "the workspace"))
-        regions += [(pathlib.Path(p), f"the host's shared {p}") for p in PARTIAL_SYSTEM_RW]
+        regions.append((root, "the workspace", True))
+        regions += [(pathlib.Path(p), f"the host's shared {p}", True) for p in PARTIAL_SYSTEM_RW]
         regions += [
-            (pathlib.Path(p), "a system dir every command is granted") for p in PARTIAL_SYSTEM_RO
+            (pathlib.Path(p), "a system dir every command is granted", False)
+            for p in PARTIAL_SYSTEM_RO
         ]
         regions += [
-            (pathlib.Path(p), "a device node every command is granted")
+            (pathlib.Path(p), "a device node every command is granted", False)
             for p in PARTIAL_DEVICE_NODES
         ]
-        regions += [(p, "sandbox.extra_device_paths") for p in policy.extra_device_paths]
+        regions += [(p, "sandbox.extra_device_paths", False) for p in policy.extra_device_paths]
     network_reads = tools_policy.host_network_reads()
     for p in policy.extra_ro_paths:
         if pathlib.Path(p) == worktree_git_dir:
-            regions.append(
-                (pathlib.Path(p), "the repository's .git, which this linked worktree points into")
-            )
+            source = "the repository's .git, which this linked worktree points into"
         elif p in network_reads:
-            regions.append((p, "what name resolution and TLS verification read"))
+            source = "what name resolution and TLS verification read"
         else:
-            regions.append((pathlib.Path(p), "sandbox.extra_read_paths"))
+            source = "sandbox.extra_read_paths"
+        regions.append((pathlib.Path(p), source, False))
     home = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
     regions += [
-        (pathlib.Path(p), "the jail's HOME" if p == home else "sandbox.extra_write_paths")
+        (pathlib.Path(p), "the jail's HOME" if p == home else "sandbox.extra_write_paths", True)
         for p in policy.extra_rw_paths
     ]
     if isolation == "partial":
         regions += [
-            (pathlib.Path(p), "an operator tool dir (PATH mount)") for p in policy.tool_paths
+            (pathlib.Path(p), "an operator tool dir (PATH mount)", False) for p in policy.tool_paths
         ]
     for name, srv in cfg.mcp.enabled_servers.items():
         spol = session_setup.mcp_server_policy(cfg, root, isolation, srv)
         if spol is None:
             continue  # not jailed: a `url` or `unconfined` server
         regions += [
-            (pathlib.Path(p), f"[mcp.servers.{name}] extra_read_paths") for p in spol.extra_ro_paths
+            (pathlib.Path(p), f"[mcp.servers.{name}] extra_read_paths", False)
+            for p in spol.extra_ro_paths
         ]
         regions += [
-            (pathlib.Path(p), f"[mcp.servers.{name}] extra_write_paths")
+            (pathlib.Path(p), f"[mcp.servers.{name}] extra_write_paths", True)
             for p in spol.extra_rw_paths
         ]
-        regions.append((pathlib.Path(spol.cwd), f"[mcp.servers.{name}]'s working dir"))
-    return (*regions, *extra_reads)
+        # The server's working dir is the workspace, which its jail writes.
+        regions.append((pathlib.Path(spol.cwd), f"[mcp.servers.{name}]'s working dir", True))
+    return (*regions, *((p, source, False) for p, source in extra_reads))
 
 
 def unmaskable_exposures(
@@ -560,8 +580,8 @@ def unmaskable_exposures(
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
     extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
-) -> tuple[tuple[pathlib.Path, pathlib.Path, str], ...]:
-    """Return the (hidden path, granted region, region source) triples the isolation cannot mask.
+) -> tuple[tuple[pathlib.Path, pathlib.Path, str, bool], ...]:
+    """Return the (hidden path, granted region, source, writes) the isolation cannot mask.
 
     A grant inside a hidden path is bound through the mask at every jailed level. Under
     `partial`, which masks nothing, a hidden path inside a granted region is exposed too.
@@ -575,19 +595,24 @@ def unmaskable_exposures(
         extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
-        At most one triple per hidden path; empty under `none`.
+        At most one exposure per hidden path, a region commands write first; empty under
+        `none`.
     """
     if isolation == "none":
         return ()
     regions = _grant_regions(cfg, root, isolation, worktree_git_dir, extra_reads)
-    out: list[tuple[pathlib.Path, pathlib.Path, str]] = []
+    out: list[tuple[pathlib.Path, pathlib.Path, str, bool]] = []
     for h in paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths):
         hr = h.resolve()
-        for region, source in regions:
-            rr = region.resolve()
-            if rr.is_relative_to(hr) or (isolation == "partial" and hr.is_relative_to(rr)):
-                out.append((h, region, source))
-                break  # one exposing region per hidden path carries the point
+        exposing = [
+            (h, region, source, writes)
+            for region, source, writes in regions
+            if (rr := region.resolve()).is_relative_to(hr)
+            or (isolation == "partial" and hr.is_relative_to(rr))
+        ]
+        # One exposing region per hidden path carries the point; a written one costs most.
+        if exposing:
+            out.append(next((e for e in exposing if e[3]), exposing[0]))
     return tuple(out)
 
 
@@ -618,7 +643,7 @@ def check_hide_paths_support(
         return None  # no jail masks anything; the file tools refuse alone
     listed = {pathlib.Path(p) for p in cfg.sandbox.hide_paths}
     exposures = unmaskable_exposures(cfg, isolation, root, worktree_git_dir, extra_reads)
-    for hidden, region, source in exposures:
+    for hidden, region, source, _writes in exposures:
         if hidden not in listed:
             continue
         if region.resolve().is_relative_to(hidden.resolve()):
