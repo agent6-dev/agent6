@@ -55,11 +55,11 @@ def _print_notes(checked: check.CheckedBundle) -> None:
         ):
             print(f"[states.{name}] sets its own sandbox: {_leaves(sandbox)}")
         if isinstance(state, schema.ToolState) and state.pass_env:
-            variables = grammar.plural(len(state.pass_env), "environment variable")
-            pronoun = "it" if len(state.pass_env) == 1 else "them"
+            one = len(state.pass_env) == 1
+            variables, them = ("variable", "it") if one else ("variables", "them")
             print(
-                f"[states.{name}] receives the {variables}"
-                f" {', '.join(state.pass_env)} when [machine].pass_env allows {pronoun}"
+                f"[states.{name}] receives the environment {variables}"
+                f" {', '.join(state.pass_env)} when [machine].pass_env allows {them}"
             )
 
 

@@ -363,7 +363,7 @@ def test_a_parallel_spec_no_cache_can_check_warns_and_proceeds(
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))  # empty: no snapshot
 
     assert parallel_cmd.spec_refusal(_provider_cfg(), "o/made-up/model") is None
-    assert "WARNING: 1 unvalidated model o/made-up/model:" in capsys.readouterr().err
+    assert "WARNING: unvalidated model o/made-up/model:" in capsys.readouterr().err
 
 
 def test_a_parallel_spec_over_the_child_cap_is_refused() -> None:

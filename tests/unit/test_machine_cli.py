@@ -2186,7 +2186,7 @@ def test_offline_validation_prints_sandbox_and_pass_env_notes(
     out = capsys.readouterr().out
     assert "[config] sets the sandbox of every state: run_commands = 'deny'" in out
     assert "[states.lint] sets its own sandbox: run_commands = 'ask'" in out
-    assert "receives the 1 environment variable TOKEN when [machine].pass_env allows it" in out
+    assert "receives the environment variable TOKEN when [machine].pass_env allows it" in out
 
 
 @pytest.mark.needs_namespaces

@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal, override
 
 import pydantic
 
-from agent6 import child_env, grammar, kinds
+from agent6 import child_env, kinds
 from agent6.config import (
     container_config,
     git_config,
@@ -362,9 +362,9 @@ class Config(pydantic.BaseModel):
         for path, names, who in lists:
             where = f"[{'.'.join(path[:-1])}].pass_env"
             if leaked := sorted(keys.intersection(names)):
-                variables = grammar.plural(len(leaked), "provider API key env var")
+                variables = "env var" if len(leaked) == 1 else "env vars"
                 why = (
-                    f"{where} names {variables} {', '.join(leaked)};"
+                    f"{where} names provider API key {variables} {', '.join(leaked)};"
                     f" agent6 never passes a provider key to {who}."
                 )
                 refusals.append((path, names, why))

@@ -355,6 +355,24 @@ def test_mcp_lists_a_running_server_that_exposes_no_tools(
     assert not out.err
 
 
+def test_mcp_counts_one_tool_as_one_tool(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The `/mcp` heading read `1 tools`."""
+    from agent6.tools import mcp_client
+
+    manager = mcp_client.MCPManager(networks={"files": "full"})
+    one = (mcp_client.MCPToolDescriptor("files", "read", "", {}),)
+    monkeypatch.setattr(manager, "descriptors", lambda: one)
+    repl.repl_list_mcp(manager)
+
+    assert capsys.readouterr().out.splitlines() == [
+        "[agent6] /mcp: 1 tool across 1 server",
+        "  files: 1 tool",
+        "    - read",
+    ]
+
+
 def test_mcp_lists_a_server_that_failed_to_start(capsys: pytest.CaptureFixture[str]) -> None:
     """The MCP listing names every configured server, a failed start included."""
     from agent6.tools import mcp_client

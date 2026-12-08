@@ -170,7 +170,7 @@ class MachineFileSummary:
     Attributes:
         name: The declared `machine` name; "-" when the file does not parse.
         states: The state count; "-" when the file does not parse.
-        spec: "valid", "N issue(s)", or "invalid" (does not parse).
+        spec: "valid", "N issues", or "invalid" (does not parse).
     """
 
     name: str

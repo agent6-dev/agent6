@@ -74,7 +74,17 @@ def test_the_operator_allowlist_is_never_a_machine_overlay_or_a_provider_key(
                 "machine": {"pass_env": ["MY_KEY"]},
             }
         )
-    assert "[machine].pass_env names 1 provider API key env var MY_KEY;" in str(exc.value)
+    assert "[machine].pass_env names provider API key env var MY_KEY;" in str(exc.value)
+    with pytest.raises(ValueError, match="names provider API key env vars A_KEY, B_KEY;"):
+        config_model.Config.model_validate(
+            {
+                "providers": {
+                    "anthropic": {"backend": "anthropic", "api_key_env": "A_KEY"},
+                    "second": {"backend": "anthropic", "api_key_env": "B_KEY"},
+                },
+                "machine": {"pass_env": ["B_KEY", "A_KEY"]},
+            }
+        )
 
 
 def test_a_variable_the_operator_has_not_allowed_refuses_the_run(tmp_path: pathlib.Path) -> None:
@@ -124,4 +134,4 @@ def test_machine_check_names_every_declared_variable(
 ) -> None:
     assert machine_check._cmd_machine_check(_write(tmp_path, MACHINE)) == 0
     out = capsys.readouterr().out
-    assert "[states.fetch] receives the 2 environment variables X_TOKEN, X_REGION" in out
+    assert "[states.fetch] receives the environment variables X_TOKEN, X_REGION when" in out

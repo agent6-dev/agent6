@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 
@@ -129,7 +130,9 @@ def test_unknown_no_cache_warns_and_proceeds(cache_home: pathlib.Path) -> None:
     v = validate.validate_spec_models([_r("totally-made-up")], _cfg())
     assert v.warned and not v.refused
     assert not v.can_validate
-    assert "1 unvalidated model o/totally-made-up:" in validate.warning_message(v)
+    assert "unvalidated model o/totally-made-up:" in validate.warning_message(v)
+    two = dataclasses.replace(v, unknown=("o/a", "o/b"))
+    assert validate.warning_message(two).startswith("unvalidated models o/a, o/b: no fresh")
 
 
 def test_none_children_skipped(cache_home: pathlib.Path) -> None:

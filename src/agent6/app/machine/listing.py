@@ -31,7 +31,7 @@ class MachineRow:
         file_label: The file column: the path under the repository, `installed` and the
             origin it records, or "-" without a file.
         states: The file's state count, or "-".
-        spec: The file's validity ("valid", "N issue(s)", "invalid"), or "-" without a file.
+        spec: The file's validity ("valid", "N issues", "invalid"), or "-" without a file.
         status: The instance's status word; "" for a file no instance ran.
         reason: A failed instance's reason, else "".
         current: The instance's current state; "" without an instance.

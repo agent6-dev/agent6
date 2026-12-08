@@ -19,13 +19,7 @@ from agent6.sessions import id, ipc, layout
 from agent6.tools import mcp_client
 from agent6.ui import parallel_preview
 from agent6.ui import steer as ui_steer
-from agent6.ui.cli import (
-    init_wizard,
-    interact,
-    plan_watch,
-    sessions_cmds,
-    steer_tty,
-)
+from agent6.ui.cli import init_wizard, interact, plan_watch, sessions_cmds, steer_tty
 from agent6.viewmodel import events
 from agent6.viewmodel.session import state
 
@@ -227,8 +221,11 @@ def repl_list_mcp(mcp_manager: mcp_client.MCPManager | None) -> None:
     by_server: dict[str, list[str]] = {server: [] for server in mcp_manager.networks}
     for d in descriptors:
         by_server.setdefault(d.server_name, []).append(d.tool_name)
-    servers = grammar.plural(len(by_server), "server")
-    print(f"[agent6] /mcp: {len(descriptors)} tools across {servers}")
+    tools, servers = (
+        grammar.plural(len(descriptors), "tool"),
+        grammar.plural(len(by_server), "server"),
+    )
+    print(f"[agent6] /mcp: {tools} across {servers}")
     for server, tools in sorted(by_server.items()):
         print(f"  {server}: {grammar.plural(len(tools), 'tool')}")
         for t in sorted(tools):
