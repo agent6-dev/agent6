@@ -140,7 +140,7 @@ These keys ask before they act:
 - Findings: `f` fixes the selected finding and `F` every open one, by a steer to a live run or a resume of an ended one.
 - Configuration: `x` removes an entry and `d` unsets a setting.
 - Machines: `R` runs, `u` resumes and `S` restarts a machine.
-- A question: `Esc`, or a submit with every answer empty, sends the agent empty answers; on a queued question, `Esc` leaves it pending without asking.
+- A question: a Send (`Ctrl+S`) with every answer empty gives the agent empty answers.
 
 Each dialog opens on **Cancel**: `Enter` cancels and `y` confirms.
 
