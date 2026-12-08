@@ -23,7 +23,7 @@ from agent6.viewmodel.session import status as session_status
 
 def _candidate_diff(
     cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest
-) -> tuple[str, bool]:
+) -> tuple[str, str, bool]:
     """Return the diff a run introduced, read-only, without checking out its branch.
 
     A pruned branch reads from the recorded merge: its merged tip while the objects exist,
@@ -34,24 +34,28 @@ def _candidate_diff(
         manifest: The run's manifest.
 
     Returns:
-        `(diff, from_merge)`; the diff is "" when nothing records the change, which never
-        blocks the comparison.
+        `(diff, error, from_merge)`; the diff is "" when nothing records the change, and the
+        error says why git could not read a recorded one. Neither blocks the comparison.
     """
     base_sha = manifest.base_sha
     if not base_sha:
-        return "", False
+        return "", "", False
     if ref := wire.commits_ref(manifest, cwd):
-        return git_read.diff_range(cwd, base_sha, ref), False
+        try:
+            return git_read.diff_range(cwd, base_sha, ref, check=True), "", False
+        except errors.GitError as exc:
+            return "", exc.safe_message, False
     merged = manifest.merged
     if merged is None:
-        return "", False
+        return "", "", False
+    error = ""
     for ref in (merged.tip, merged.sha):
         if ref and ref != sessions_manifest.NO_MERGE_COMMIT:
             try:
-                return git_read.diff_range(cwd, base_sha, ref), True
-            except errors.GitError:
-                continue
-    return "", False
+                return git_read.diff_range(cwd, base_sha, ref, check=True), "", True
+            except errors.GitError as exc:
+                error = exc.safe_message
+    return "", error, False
 
 
 def _screen_candidates(
@@ -88,7 +92,7 @@ def _screen_candidates(
                 " excluded from the ranking"
             )
             continue
-        diff, from_merge = _candidate_diff(cwd, manifest)
+        diff, error, from_merge = _candidate_diff(cwd, manifest)
         if from_merge:
             notes.append(
                 f"note: {layout.session_id}'s branch is pruned; its change is read from"
@@ -103,9 +107,10 @@ def _screen_candidates(
                 task=compare.manifest_task(layout.session_dir, fallback=layout.session_id),
                 diff=diff,
                 verification=summary.verification,
-                cost_usd=summary.cost_usd,
+                cost=child_records.Cost(summary.cost_usd, lower_bound=summary.usd_partial),
                 ref=branch,
                 tip=(git_read.branch_tip_sha(cwd, branch) or "") if branch else "",
+                diff_error=error,
             )
         )
     return candidates, rows, notes

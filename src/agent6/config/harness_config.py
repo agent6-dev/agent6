@@ -199,7 +199,7 @@ class ParallelConfig(pydantic.BaseModel):
             "the judges start together, so their total must fit `harness.parallel.max_children`; "
             "each reviewer child reads and runs the attempts under `review.max_turns` and answers "
             "with an order; the lowest sum of ranks wins, a tie going to the "
-            "mechanical order (a passed gate first, then the lower cost); a role with no "
+            "mechanical order (a passed gate first, then the lower known cost); a role with no "
             "model route judges nothing; `[]`, or no usable order: the mechanical order alone"
         ),
     )

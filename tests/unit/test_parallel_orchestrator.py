@@ -956,7 +956,7 @@ def test_compare_stamp_records_judge_rationale_truncated(
                 task="t",
                 diff="",
                 verification="passed",
-                cost_usd=0.05,
+                cost=child_records.Cost(0.05),
             )
             for res in results
         ],
@@ -1059,7 +1059,7 @@ def test_the_ranked_table_spells_a_children_cost_and_outcome_as_the_listing_does
                 task="t",
                 diff="",
                 verification=row.verification,
-                cost_usd=row.cost_usd,
+                cost=child_records.Cost(row.cost_usd, lower_bound=row.usd_partial),
             )
             for sid, row in summaries.items()
         ],
@@ -1132,7 +1132,7 @@ def test_stamp_failures_are_reported_for_every_child_and_parent(
                 task="t",
                 diff="",
                 verification="passed",
-                cost_usd=0.05,
+                cost=child_records.Cost(0.05),
             )
             for res in results
         ],

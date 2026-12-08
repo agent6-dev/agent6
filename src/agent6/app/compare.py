@@ -212,9 +212,9 @@ def print_ranked_candidates(
             merge_note = f"merge with: agent6 sessions merge {rid}"
         reporter.out(f"  {rnk}. {rid}  {labels[rid]:<{width}}  {cost}   {merge_note}")
     if len(candidates) > 1:
-        cand_total = sum(c.cost_usd for c in candidates)
+        cand_total = sum(c.cost.usd for c in candidates if c.cost is not None)
         cand_rows = [rows[c.session_id] for c in candidates if c.session_id in rows]
-        cand_partial = any(row.usd_partial for row in cand_rows)
+        cand_partial = any(c.cost is None or c.cost.lower_bound for c in candidates)
         plan_total = sum(row.plan_observed_points for row in cand_rows)
         plan_read = max((row.plan_used_percent for row in cand_rows), default=0.0)
         candidates_cell = session_status.usage_cell(

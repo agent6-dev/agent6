@@ -65,11 +65,18 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _brief(
-    sid: str, verification: kinds.Verification | None = "passed", cost: float = 0.0, **kw: Any
+    sid: str,
+    verification: kinds.Verification | None = "passed",
+    cost: float | child_records.Cost | None = 0.0,
+    **kw: Any,
 ) -> child_records.CandidateBrief:
     kw.setdefault("diff", "")
     return child_records.CandidateBrief(
-        session_id=sid, task="rewrite a.txt", verification=verification, cost_usd=cost, **kw
+        session_id=sid,
+        task="rewrite a.txt",
+        verification=verification,
+        cost=child_records.Cost(cost) if isinstance(cost, float) else cost,
+        **kw,
     )
 
 
@@ -97,6 +104,27 @@ def test_the_mechanical_order_is_verify_pass_first_then_the_cheaper_stable_in_ti
     )
     tied = [_brief("first"), _brief("second"), _brief("third")]
     assert parallel_rank.mechanical_ranking(tied) == ("first", "second", "third")
+
+
+def test_a_cost_that_is_unknown_or_a_lower_bound_follows_the_known_costs_in_start_order() -> None:
+    """An unknown cost ranked as $0 and a lower bound as exact, ahead of known dearer costs."""
+    at_least = child_records.Cost(0.001, lower_bound=True)
+    briefs = [
+        _brief("unknown", cost=None),
+        _brief("at-least", cost=at_least),
+        _brief("dear", cost=0.5),
+        _brief("failed-unknown", "failed", None),
+        _brief("cheap", cost=0.1),
+        _brief("failed-cheap", "failed", 0.2),
+    ]
+    assert parallel_rank.mechanical_ranking(briefs) == (
+        "cheap",
+        "dear",
+        "unknown",
+        "at-least",
+        "failed-cheap",
+        "failed-unknown",
+    )
 
 
 def test_a_judges_reply_is_an_order_of_every_attempt_with_its_reason() -> None:
@@ -320,6 +348,8 @@ class _Run:
         self.stopped: list[str] = []
         self.gates: dict[int, kinds.Verification | None] = {}
         self.stopped_by: dict[int, str] = {}
+        self.usage: dict[int, budget.UsageSettlement | None] = {}
+        self.tips: dict[int, str] = {}
 
     def __call__(
         self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -348,11 +378,13 @@ class _Run:
             ok=True,
             error="",
             imported_ref=branch,
-            imported_tip=_git(self.repo, "rev-parse", branch),
+            imported_tip=self.tips.get(number) or _git(self.repo, "rev-parse", branch),
             has_commits=True,
             commits=1,
             verification=self.gates.get(number, "passed"),
-            usage=budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0),
+            usage=self.usage.get(
+                number, budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
+            ),
             report=f"child {number} finished",
             stopped_by=self.stopped_by.get(number, ""),
         )
@@ -621,6 +653,36 @@ def test_without_a_judge_or_with_one_candidate_the_mechanical_order_ranks_at_onc
     assert [group for group, _children in alone.calls] == ["p1"], "one candidate needs no judge"
     ranking = _records(alone)["root-p1"].ranking
     assert ranking is not None and (ranking.order, ranking.fallback) == ((ONE,), "one candidate")
+
+
+def test_an_unknown_or_lower_bound_cost_follows_the_known_costs_and_the_judge_reads_it(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A missing usage record ranked as $0 and a lower bound as exact, so either ranked first.
+
+    The judge read `cost: $0.0000` for both, and `DIFF: none` for a diff git could not read.
+    """
+    run = _Run(repo, tmp_path / "state")
+    run.usage = {1: None, 2: budget.UsageSettlement(usd=0.001, usd_partial=True, tokens=0)}
+    dispatcher = _dispatcher(repo, run, [])
+    assert dispatcher.settle(_start(dispatcher), 2)
+    ranking = _records(run)["root-p1"].ranking
+    assert ranking is not None and ranking.order == (THREE, ONE, TWO)
+
+    judged = _Run(repo, tmp_path / "judged")
+    judged.usage = run.usage
+    judged.tips = {3: "0" * 40}
+    with_judge = _dispatcher(repo, judged, [], judges=(_judge(),))
+    with_judge.settle(_start(with_judge), 2)
+    (_attempts, (_group, (judge,))) = judged.calls
+    assert judge.contract is not None
+    opening = judge.contract.opening
+    assert f"ATTEMPT {ONE}\nbranch: origin/agent6/{ONE} at " in opening
+    assert "verify: passed\ncost: unknown\n" in opening
+    assert "verify: passed\ncost: at least $0.0010\n" in opening
+    assert "verify: passed\ncost: $0.2500\n" in opening
+    assert "DIFF: could not be read: git diff failed (exit 128);" in opening
+    assert "DIFF: none" not in opening
 
 
 def test_the_executions_end_stops_its_judges_and_a_resume_ranks_from_what_they_left(

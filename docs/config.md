@@ -478,7 +478,7 @@ Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-A judge takes at most `review.max_turns` replies; with no usable order from any judge, the order is verify-pass first, then the cheaper.
+A judge takes at most `review.max_turns` replies; with no usable order from any judge, the order is verify-pass first, then the cheaper of the known costs.
 Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
 With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
 `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
@@ -491,7 +491,7 @@ Headless surfaces without a dispatcher answer "not available".
 |---|---|---|
 | `tool` | `false` | offer a run's model the `parallel` tool, which starts one task in isolated children (fresh clones of the committed tree, each an ordinary run that may edit) and returns their results at turn boundaries (`git.control` decides who merges), and `steer_child`, which instructs a running child or continues a stopped one; a child runs under the run's own config and its remaining budget, which the children share; `harness.parallel.tool = false`: no run is offered either; neither value changes `run --parallel`, the `/parallel` steer or the review panel |
 | `max_children` | `4` | The most children a run has running at once, `1` to `1024`; a dispatch asking for more is refused before anything is cloned; `review.reviewers` runs in batches limited by both this setting and `review.concurrency`, with no reviewer dropped. |
-| `judges` | `["reviewer"]` | who ranks the attempts at one task and the candidates of `sessions compare`: one role, `provider/model`, or positive reviewer count (such as `"2"`) per entry; the judges start together, so their total must fit `harness.parallel.max_children`; each reviewer child reads and runs the attempts under `review.max_turns` and answers with an order; the lowest sum of ranks wins, a tie going to the mechanical order (a passed gate first, then the lower cost); a role with no model route judges nothing; `[]`, or no usable order: the mechanical order alone |
+| `judges` | `["reviewer"]` | who ranks the attempts at one task and the candidates of `sessions compare`: one role, `provider/model`, or positive reviewer count (such as `"2"`) per entry; the judges start together, so their total must fit `harness.parallel.max_children`; each reviewer child reads and runs the attempts under `review.max_turns` and answers with an order; the lowest sum of ranks wins, a tie going to the mechanical order (a passed gate first, then the lower known cost); a role with no model route judges nothing; `[]`, or no usable order: the mechanical order alone |
 
 ### `[harness.prompt]`
 

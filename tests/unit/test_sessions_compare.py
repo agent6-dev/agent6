@@ -29,10 +29,12 @@ from agent6.app import compare as app_compare
 from agent6.app.parallel import children as app_children
 from agent6.config import layer_data
 from agent6.config import model as config_model
+from agent6.harness.parallel import rank as parallel_rank
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import completion
 from agent6.sessions import layout as sessions_layout
-from agent6.ui.cli import compare_ranking, entry
+from agent6.sessions import manifest as sessions_manifest
+from agent6.ui.cli import compare_ranking, entry, sessions_compare
 from agent6.viewmodel import format
 
 
@@ -907,10 +909,18 @@ def _reviewer_cfg() -> config_model.Config:
 def _two_candidates() -> list[child_records.CandidateBrief]:
     return [
         child_records.CandidateBrief(
-            session_id="run-AAAA11", task="t", diff="", verification="passed", cost_usd=0.1
+            session_id="run-AAAA11",
+            task="t",
+            diff="",
+            verification="passed",
+            cost=child_records.Cost(0.1),
         ),
         child_records.CandidateBrief(
-            session_id="run-BBBB22", task="t", diff="", verification="passed", cost_usd=0.2
+            session_id="run-BBBB22",
+            task="t",
+            diff="",
+            verification="passed",
+            cost=child_records.Cost(0.2),
         ),
     ]
 
@@ -1031,7 +1041,11 @@ def _three_candidates() -> list[child_records.CandidateBrief]:
     )
     return [
         child_records.CandidateBrief(
-            session_id=f"run-{name}", task="t", diff="", verification=gate, cost_usd=cost
+            session_id=f"run-{name}",
+            task="t",
+            diff="",
+            verification=gate,
+            cost=child_records.Cost(cost),
         )
         for name, gate, cost in children
     ]
@@ -1160,6 +1174,24 @@ def test_compare_reads_a_pruned_runs_change_from_the_recorded_merge(
     out = capsys.readouterr().out
     assert "read from the recorded merge" in out
     assert "empty diff" not in out.lower()
+
+
+def test_a_diff_git_cannot_read_reaches_the_judge_as_unread_not_as_no_change(
+    repo: pathlib.Path,
+) -> None:
+    """A candidate whose recorded base git cannot find reached the judge as `DIFF: none`."""
+    base = _init_repo(repo)
+    _setup_run(repo, "run-AAAA11", base_sha=base, commits=[("a.txt", "a\n", "add a")])
+    layout = sessions_layout.SessionLayout(
+        state_dir=paths.state_dir(repo), session_id="run-AAAA11", subdir="runs"
+    )
+    manifest = sessions_manifest.read_manifest(layout.session_dir)
+    lost = manifest.model_copy(update={"base_sha": "0" * 40})
+    ((brief,), _rows, _notes) = sessions_compare._screen_candidates(repo, [(layout, lost)])
+    assert (brief.diff, brief.cost) == ("", child_records.Cost(0.05))
+    assert brief.diff_error.startswith("git diff failed (exit 128)")
+    opening = parallel_rank.opening([brief], base="")
+    assert "DIFF: could not be read: git diff failed (exit 128)" in opening
 
 
 def _stamped_group(repo: pathlib.Path) -> None:

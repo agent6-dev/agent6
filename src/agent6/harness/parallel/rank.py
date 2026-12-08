@@ -78,9 +78,23 @@ class Judging:
 
 
 def mechanical_ranking(candidates: Sequence[child_records.CandidateBrief]) -> tuple[str, ...]:
-    """Return the candidates ranked verify-pass first, then by lower cost, stable within ties."""
-    ranked = sorted(candidates, key=lambda c: (c.verification != "passed", c.cost_usd))
-    return tuple(c.session_id for c in ranked)
+    """Return the candidates ranked verify-pass first, then by the lower known cost.
+
+    A cost that is unknown or only a lower bound compares with none: within its verify result
+    such a candidate follows the known costs, in the order given (the order they started).
+
+    Args:
+        candidates: The candidates, in the order they started.
+
+    Returns:
+        Their session ids, best first.
+    """
+
+    def key(c: child_records.CandidateBrief) -> tuple[bool, bool, float]:
+        known = c.cost.usd if c.cost is not None and not c.cost.lower_bound else None
+        return (c.verification != "passed", known is None, known or 0.0)
+
+    return tuple(c.session_id for c in sorted(candidates, key=key))
 
 
 def configured_judges(cfg: config_model.Config, *, log: Callable[[str], None]) -> tuple[Judge, ...]:
@@ -120,26 +134,27 @@ def candidates(
         task: The task they were given.
 
     Returns:
-        One brief per attempt, in child order; a diff that cannot be read is "".
+        One brief per attempt, in child order, with why git could not read a diff.
     """
     briefs: list[child_records.CandidateBrief] = []
     for res in results:
-        diff = ""
+        diff, error = "", ""
         if res.imported_tip and base:
             try:
-                diff = git_read.diff_range(root, base, res.imported_tip)
-            except errors.GitError:
-                diff = ""
+                diff = git_read.diff_range(root, base, res.imported_tip, check=True)
+            except errors.GitError as exc:
+                error = exc.safe_message
         briefs.append(
             child_records.CandidateBrief(
                 session_id=res.spec.session_id,
                 task=task,
                 diff=diff,
                 verification=res.verification,
-                cost_usd=res.usage.usd if res.usage is not None else 0.0,
+                cost=child_records.Cost.of(res.usage),
                 ref=res.imported_ref,
                 tip=res.imported_tip,
                 summary=res.report,
+                diff_error=error,
             )
         )
     return briefs
@@ -170,14 +185,20 @@ def opening(attempts: Sequence[child_records.CandidateBrief], *, base: str) -> s
             held = f"origin/{a.ref} at " if a.ref and not a.ref.startswith("refs/") else ""
             lines.append(f"branch: {held}{a.tip[:12]}")
         lines.append(f"verify: {a.verification or 'unknown'}")
-        lines.append(f"cost: ${a.cost_usd:.4f}")
+        if a.cost is None:
+            lines.append("cost: unknown")
+        else:
+            lines.append(f"cost: {'at least ' if a.cost.lower_bound else ''}${a.cost.usd:.4f}")
         if a.summary.strip():
             lines.append("summary: " + a.summary.strip()[:2000].replace("\n", "\n  "))
         diff = a.diff[:DIFF_CAP]
         if len(a.diff) > DIFF_CAP:
             shown = f"; `git diff {base[:12]} {a.tip[:12]}` shows all of it"
             diff += f"\n[diff cut at {DIFF_CAP:,} characters{shown if base and a.tip else ''}]"
-        lines.append(f"DIFF:\n{diff}" if diff.strip() else "DIFF: none")
+        if a.diff_error:
+            lines.append(f"DIFF: could not be read: {a.diff_error}")
+        else:
+            lines.append(f"DIFF:\n{diff}" if diff.strip() else "DIFF: none")
         parts.append("\n".join(lines))
     return "\n\n".join(parts)
 

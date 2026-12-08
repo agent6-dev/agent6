@@ -275,28 +275,49 @@ class GroupChildSpawner(Protocol):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Cost:
+    """What a candidate spent, as far as its usage record shows.
+
+    Attributes:
+        usd: The dollars its priced calls cost.
+        lower_bound: Some of its calls had no price, so it spent at least `usd`.
+    """
+
+    usd: float
+    lower_bound: bool = False
+
+    @classmethod
+    def of(cls, usage: budget.UsageSettlement | None) -> Cost | None:
+        """Return a child's cost from its settled usage; None when no usage record came back."""
+        return None if usage is None else cls(usage.usd, lower_bound=usage.usd_partial)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class CandidateBrief:
     """One attempt at a task, as its judges and the mechanical order read it.
 
     Attributes:
         session_id: The attempt's session id.
         task: The task it was given.
-        diff: Its change from the commit it started at.
+        diff: Its change from the commit it started at; "" when there is none or git could
+            not read it.
         verification: Its own gate's word; None when it never said.
-        cost_usd: What it spent.
+        cost: What it spent; None when no usage record came back, so the cost is unknown.
         ref: The branch or ref that holds its work; "" when none does.
         tip: That ref's commit; "" when none.
         summary: What it said at its end; "" when it gave none.
+        diff_error: Why git could not read its diff, safe for a model to read; "" when it did.
     """
 
     session_id: str
     task: str
     diff: str
     verification: kinds.Verification | None
-    cost_usd: float
+    cost: Cost | None
     ref: str = ""
     tip: str = ""
     summary: str = ""
+    diff_error: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

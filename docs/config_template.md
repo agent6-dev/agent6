@@ -365,7 +365,7 @@ Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-A judge takes at most `review.max_turns` replies; with no usable order from any judge, the order is verify-pass first, then the cheaper.
+A judge takes at most `review.max_turns` replies; with no usable order from any judge, the order is verify-pass first, then the cheaper of the known costs.
 Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
 With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
 `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
