@@ -61,7 +61,11 @@ def tool_definitions(
             cls is tools_schema.MergeChildInput and not dispatcher.merge_child_available()
         ):
             continue
-        description = cls.TOOL_DESCRIPTION.replace(
+        description = (
+            tools_schema.ReadSessionInput.FAMILY_DESCRIPTION
+            if cls is tools_schema.ReadSessionInput and dispatcher.config.harness.memory == "off"
+            else cls.TOOL_DESCRIPTION
+        ).replace(
             "the run's configured check-in interval",
             f"`harness.command_checkin_s` ({dispatcher.config.harness.command_checkin_s:g}s)",
         )

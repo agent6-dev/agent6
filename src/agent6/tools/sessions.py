@@ -166,19 +166,36 @@ def resolve_reader_id(
     return matches[0] if len(matches) == 1 else None
 
 
-def session_briefs(state_dir: pathlib.Path) -> list[SessionBrief]:
-    """Return every session in this project, newest first."""
+def _visible_manifest(
+    layout: sessions_layout.SessionLayout, family: sessions_layout.SessionLayout | None
+) -> manifest.SessionManifest | None:
+    """Return a readable manifest in scope, using recorded lineage rather than the id's shape."""
+    try:
+        with (
+            _state_fd(layout.state_dir, layout.manifest_path) as fd,
+            os.fdopen(fd, "rb", closefd=False) as record,
+        ):
+            m = manifest.SessionManifest.model_validate_json(record.read())
+    except (OSError, path_safety.ContainmentError, pydantic.ValidationError):
+        return None
+    if m.version > manifest.MANIFEST_VERSION:
+        return None
+    if (
+        family is not None
+        and layout != family
+        and (not m.parallel or m.parallel.parent != family.session_id)
+    ):
+        return None
+    return m
+
+
+def session_briefs(
+    state_dir: pathlib.Path, *, family: sessions_layout.SessionLayout | None = None
+) -> list[SessionBrief]:
+    """Return visible sessions in this project, newest first."""
     found: list[tuple[float, SessionBrief]] = []
     for layout, mtime in _directories(state_dir):
-        try:
-            with (
-                _state_fd(state_dir, layout.manifest_path) as fd,
-                os.fdopen(fd, "rb", closefd=False) as record,
-            ):
-                m = manifest.SessionManifest.model_validate_json(record.read())
-        except (OSError, path_safety.ContainmentError, pydantic.ValidationError):
-            continue
-        if m.version > manifest.MANIFEST_VERSION:
+        if (m := _visible_manifest(layout, family)) is None:
             continue
         found.append(
             (
@@ -405,17 +422,20 @@ def read_entries(
     return results.SessionEntriesResult(text, next_start)
 
 
-def roster(state_dir: pathlib.Path, query: str) -> Roster:
+def roster(
+    state_dir: pathlib.Path, query: str, *, family: sessions_layout.SessionLayout | None = None
+) -> Roster:
     """Return the sessions to show, newest first: every one, or those matching a query.
 
     Args:
         state_dir: The project's state dir.
         query: Words matched against the task or one visible entry.
+        family: Limit the roster to this session and its direct children.
 
     Returns:
         The roster, cut at `ROSTER_MAX`.
     """
-    briefs = session_briefs(state_dir)
+    briefs = session_briefs(state_dir, family=family)
     words = query.casefold().split()
     if not words:
         return Roster(
@@ -474,6 +494,37 @@ def _journal_matches(
     return tuple(lines), incomplete
 
 
+def _family_page(
+    bound: sessions_layout.SessionLayout | None,
+    args: schema.ReadSessionInput,
+    *,
+    local: pathlib.Path,
+) -> results.SessionsResult | results.SessionEntriesResult:
+    """Read records in the same store as this run's bound journal.
+
+    Returns:
+        The family roster or one member's page.
+
+    Raises:
+        ToolError: The id names no readable member of the family.
+    """
+    if not args.id:
+        if bound is None:
+            return results.SessionsResult((), 0)
+        return roster(bound.state_dir, args.query, family=bound).page(args.max_chars)
+    if bound is not None:
+        target = resolve_reader_id(bound.state_dir, args.id)
+        if (
+            target
+            and (local == bound.state_dir or target.session_id == args.id)
+            and (target == bound or _visible_manifest(target, bound) is not None)
+        ):
+            return read_entries(target, args)
+    raise tool_errors.ToolError(
+        f'session {args.id!r} is not readable in this run (harness.memory = "off")'
+    )
+
+
 def read_session(
     ctx: dispatch.ToolContext, raw: dict[str, Any]
 ) -> results.SessionsResult | results.SessionEntriesResult:
@@ -492,19 +543,21 @@ def read_session(
     args = schema.ReadSessionInput.model_validate(raw)
     if ctx.state_dir is None:
         raise tool_errors.ToolError("read_session needs the project state dir; none was wired")
+    bound = sessions_layout.layout_of(ctx.session_dir) if ctx.session_dir is not None else None
+    if bound and (bound.session_dir != ctx.session_dir or bound.session_id != ctx.session_id):
+        bound = None
+    if args.id and bound and args.id == bound.session_id:
+        return read_entries(bound, args)
+    if ctx.config.harness.memory == "off":
+        return _family_page(bound, args, local=ctx.state_dir)
     if not args.id:
         return roster(ctx.state_dir, args.query).page(
             args.max_chars, facts=session_search.memory_matches(ctx.state_dir, args.query)
         )
-    if ctx.session_dir is not None:
-        bound = sessions_layout.layout_of(ctx.session_dir)
-        if bound.session_dir == ctx.session_dir and bound.session_id == ctx.session_id:
-            if args.id == ctx.session_id:
-                return read_entries(bound, args)
-            if bound.state_dir != ctx.state_dir:
-                origin = resolve_reader_id(bound.state_dir, args.id)
-                if origin is not None and origin.session_id == args.id:
-                    return read_entries(origin, args)
+    if bound and bound.state_dir != ctx.state_dir:
+        origin = resolve_reader_id(bound.state_dir, args.id)
+        if origin is not None and origin.session_id == args.id:
+            return read_entries(origin, args)
     layout = resolve_reader_id(ctx.state_dir, args.id)
     if layout is None:
         raise tool_errors.ToolError(f"no session {args.id!r} in this project")

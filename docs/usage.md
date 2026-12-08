@@ -847,6 +847,7 @@ After compaction the restart notice names the session id when the model can use 
 
 With `harness.memory = "write"` (the default), modes can read facts and a run can edit them.
 `"read"` keeps the index and operator rulings but grants no fact writes; `"off"` skips both facts and rulings, including when seeding children.
+`read_session` under `"off"` lists and searches only the current session and its direct children, without memory facts.
 The setting does not change the operator's `agent6 memory` or `agent6 sessions review` commands.
 
 ### Web search

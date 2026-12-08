@@ -300,16 +300,22 @@ class ReadSessionInput(_ToolInput):
     """The `read_session` tool's arguments."""
 
     TOOL_NAME: ClassVar[str] = "read_session"
-    TOOL_DESCRIPTION: ClassVar[str] = (
+    ENTRIES_DESCRIPTION: ClassVar[str] = (
         "Read numbered journal entries by session id, oldest first. `start` is the first"
         " eligible entry number; `limit` caps matches. `kinds` selects speakers or tools;"
         " `query` matches an entry that holds every one of its words, in any order, ignoring case."
         " Tool entries show recorded"
         " arguments and result summaries, up to 200 characters per value. `max_chars` bounds"
         " the page; `next_start` names the next match."
+    )
+    TOOL_DESCRIPTION: ClassVar[str] = ENTRIES_DESCRIPTION + (
         f" Without an id, list the {ROSTER_MAX} newest sessions. With `query` the list holds the"
         " sessions that match, each with its first three matching entries by number, then the"
         " memory facts that match, each with the session that wrote it last."
+    )
+    FAMILY_DESCRIPTION: ClassVar[str] = ENTRIES_DESCRIPTION + (
+        " Without an id, list this session and its children. Other sessions and memory"
+        ' facts are not readable in this run (`harness.memory = "off"`).'
     )
 
     id: str = ""

@@ -96,11 +96,13 @@ The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus the tool
 - adding a tool needs a security review note ([AGENTS.md](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md))
 
 `read_session` reads numbered entries from a project journal.
-A child can also read a session in its parent's project by full id. Listing and prefix searches stay in the clone.
+By default a child can also read a session in its parent's project by full id. Listing and prefix searches stay in the clone.
 Tool entries show the journal's argument preview and result summary, up to 200 characters per value.
 Only visible text is searchable.
 The reader skips its own calls and results.
 A search also lists matching facts from the run's own memory store, which the prompt's index already names.
+Under `harness.memory = "off"`, only the bound session and its direct children are readable, by the parent recorded in each child manifest.
+This restriction applies to lists, searches and reads by id, including origin ids; a search reads no memory facts.
 Keep credentials out of arguments, summaries and session speech.
 Other sessions in the project can read them.
 
@@ -1119,7 +1121,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state
     - a child clone must have its own Git common directory; a `commondir` pointer is refused without following it
-    - the parent hands down the ids, task titles and end states of the child's siblings; `read_session` accepts exact origin ids without granting writes, and memory stays in the clone
+    - the parent hands down the ids, task titles and end states of the child's siblings; `read_session` accepts exact origin ids unless `harness.memory = "off"` restricts the reader to its own family, and memory stays in the clone
     - a continuation charges only the usage beyond its recorded baseline
     - the parent's model cannot end the run over a child: `finish_session` is refused until every task has completed and every requested merge has been reported
 - A child's config carries key references, never secret values

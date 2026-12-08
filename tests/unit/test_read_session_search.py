@@ -8,19 +8,36 @@ import json
 import os
 import pathlib
 
+import pytest
+
 from agent6 import paths
 from agent6.config import model as config_model
 from agent6.context import memory
+from agent6.harness import toolset
 from agent6.sessions import layout
-from agent6.tools import dispatch
+from agent6.tools import dispatch, schema, tool_errors
 
 
 def _session(
-    state: pathlib.Path, sid: str, task: str, rows: list[dict[str, str]]
+    state: pathlib.Path,
+    sid: str,
+    task: str,
+    rows: list[dict[str, str]],
+    *,
+    parent: str = "",
+    bucket: str = "runs",
 ) -> layout.SessionLayout:
-    session = layout.SessionLayout(state, sid)
+    session = layout.SessionLayout(state, sid, subdir=bucket)
     session.session_dir.mkdir(parents=True)
-    session.manifest_path.write_text(json.dumps({"mode": "run", "user_task": task}))
+    session.manifest_path.write_text(
+        json.dumps(
+            {
+                "mode": "reviewer" if bucket == "reviewers" else "run",
+                "user_task": task,
+                "parallel": {"parent": parent} if parent else None,
+            }
+        )
+    )
     session.logs_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     return session
 
@@ -162,3 +179,95 @@ def test_fact_count_and_page_budget(tmp_path: pathlib.Path) -> None:
     assert len("\n".join(wire["memory"] + wire["sessions"])) <= 500
     assert result.summary() == "1 session, 1 memory fact"
     assert wire["sessions"][-1] == "(only the 1 newest are shown; narrow with `query`)"
+
+
+@pytest.mark.parametrize("clone", [False, True])
+def test_off_lists_and_opens_only_the_bound_session_and_its_children(
+    tmp_path: pathlib.Path, clone: bool
+) -> None:
+    record_state = paths.state_dir(tmp_path / "origin")
+    work = tmp_path / ("clone" if clone else "origin")
+    work.mkdir()
+    local = paths.state_dir(work)
+    me = _session(
+        record_state, "worker", "scan", [{"type": "model.result", "text": "a note"}], parent="older"
+    )
+    child = _session(
+        record_state,
+        "check",
+        "review",
+        [{"type": "steer.injected", "text": "other note"}],
+        parent="worker",
+        bucket="reviewers",
+    )
+    for sid, parent in (("older", ""), ("worker-p1-l1", "older"), ("nested", "check")):
+        _session(
+            record_state,
+            sid,
+            "note",
+            [{"type": "model.result", "text": "private note"}],
+            parent=parent,
+        )
+    linked = _session(record_state, "linked", "note", [])
+    linked.manifest_path.unlink()
+    linked.manifest_path.symlink_to(child.manifest_path)
+    memory.add(local, "hidden", "a note")
+    reader = dispatch.ToolDispatcher(
+        root=work,
+        state_dir=local,
+        session_dir=me.session_dir,
+        config=config_model.Config.model_validate({"harness": {"memory": "off"}}),
+    )
+    os.utime(me.session_dir, (1, 1))
+    assert reader.dispatch("read_session", {}).to_wire() == {
+        "sessions": ["[check] reviewer: review", "[worker] run: scan"]
+    }
+    assert reader.dispatch("read_session", {"query": "note"}).to_wire() == {
+        "sessions": [
+            "[check] reviewer: review",
+            "  #1 --:-- operator: other note",
+            "[worker] run: scan",
+            "  #1 --:-- model: a note",
+        ]
+    }
+    for sid in (me.session_id, child.session_id):
+        assert "note" in reader.dispatch("read_session", {"id": sid}).to_wire()["conversation"]
+    for sid in ("older", "worker-p1-l1", "nested", "linked", "absent", "../worker"):
+        with pytest.raises(tool_errors.ToolError) as error:
+            reader.dispatch("read_session", {"id": sid})
+        assert (
+            str(error.value)
+            == f'session {sid!r} is not readable in this run (harness.memory = "off")'
+        )
+
+
+def test_off_without_a_bound_session_lists_nothing(tmp_path: pathlib.Path) -> None:
+    state = paths.state_dir(tmp_path)
+    _session(state, "unrelated", "task", [])
+    reader = dispatch.ToolDispatcher(
+        root=tmp_path,
+        state_dir=state,
+        config=config_model.Config.model_validate({"harness": {"memory": "off"}}),
+    )
+    assert reader.dispatch("read_session", {}).to_wire() == {"sessions": []}
+    with pytest.raises(tool_errors.ToolError, match="not readable in this run"):
+        reader.dispatch("read_session", {"id": "unrelated"})
+
+
+@pytest.mark.parametrize("value", ["write", "read", "off"])
+def test_read_session_description_follows_its_scope(tmp_path: pathlib.Path, value: str) -> None:
+    reader = dispatch.ToolDispatcher(
+        root=tmp_path,
+        state_dir=paths.state_dir(tmp_path),
+        config=config_model.Config.model_validate({"harness": {"memory": value}}),
+    )
+    actual = next(
+        t.description for t in toolset.tool_definitions(reader) if t.name == "read_session"
+    )
+    expected = schema.ReadSessionInput.TOOL_DESCRIPTION
+    if value == "off":
+        expected = expected.split("Without an id,")[0] + (
+            "Without an id, list this session and its children. Other sessions and memory facts"
+            ' are not readable in this run (`harness.memory = "off"`).'
+        )
+    assert actual == expected
