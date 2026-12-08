@@ -7,6 +7,7 @@ The force-include list is the one source of what ships, so it is held to the adv
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import tomllib
@@ -25,6 +26,15 @@ def test_every_bundled_doc_source_exists() -> None:
     for src, dest in _bundled().items():
         assert (_ROOT / src).is_file(), f"{src} is force-included but missing"
         assert dest.startswith("agent6/_docs/"), f"{src} bundles outside _docs: {dest}"
+
+
+def test_every_bundled_doc_line_fits_a_page() -> None:
+    """A start_line cannot recover the tail of a single oversized line."""
+    for src in _bundled():
+        text = (_ROOT / src).read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(keepends=True), 1):
+            size = len(json.dumps(line, ensure_ascii=False).encode()) - 2
+            assert size <= schema.DOCS_PAGE_BYTES, f"{src}:{number}: {size} JSON-escaped bytes"
 
 
 def test_the_sdist_carries_every_file_the_wheel_force_includes() -> None:
