@@ -8,7 +8,7 @@
   --bg: light-dark(#f6f8fa, #0e1116); --surface: light-dark(#ffffff, #161b22);
   --surface2: light-dark(#eef1f5, #1c2230); --border: light-dark(#d5dae1, #2a3140);
   --text: light-dark(#1b2028, #d7dde5); --muted: light-dark(#5a6472, #8b95a5);
-  --accent: light-dark(#1b5bc9, #6ea8fe); --accent2: light-dark(#7036da, #b48ead);
+  --accent: light-dark(#1b5bc9, #6ea8fe); --accent2: light-dark(#a3246f, #e58bbd);
   --ok: light-dark(#156b4f, #4ec9a5); --warn: light-dark(#7d5800, #e2c08d); --err: light-dark(#af2a36, #f07178);
   --on-accent: light-dark(#ffffff, #05121f); /* text on an accent fill */
   --border-strong: light-dark(#b9c0ca, #3a4354); /* hovered buttons and links, keycaps, the refs count chip, a missing image's box */
