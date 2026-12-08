@@ -156,9 +156,9 @@ def test_read_takes_an_image_the_operator_names_by_path(tmp_path: pathlib.Path) 
 @pytest.mark.parametrize(
     ("content", "refusal"),
     [
-        (b"plain words\n", "is not a static PNG, JPEG, GIF or WebP image of at most 2 MiB"),
+        (b"plain words\n", "is not a static PNG, JPEG, GIF or WebP image of at most 2MiB"),
         (b"%PDF-1.7\n", "is a PDF"),
-        (png() + bytes(2 * 1024 * 1024), "is over the 2 MiB limit"),
+        (png() + bytes(2 * 1024 * 1024), "is over the 2MiB limit"),
         (None, "cannot read"),
     ],
     ids=["text", "pdf", "oversized", "missing"],

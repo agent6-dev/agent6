@@ -573,7 +573,7 @@ def test_a_tool_output_the_jail_cut_says_it_was_cut(tmp_path: pathlib.Path) -> N
     stdout = '{"k": "' + "a" * 10 + gap + "b" * 10 + '"}'
     result = machine_engine.drive(spec, journal, FakeWorld({"emit": _ok(stdout)}), live=True)
     assert result.status == "failed"
-    want = "for 'out' passed the 8 MiB capture limit and was cut: 12648448 bytes omitted"
+    want = "for 'out' passed the 8MiB capture limit and was cut: 12648448 bytes omitted"
     assert want in result.reason, result.reason
     assert "not valid JSON" not in result.reason
 

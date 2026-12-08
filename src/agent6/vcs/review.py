@@ -130,7 +130,7 @@ def _blob_lines(root: pathlib.Path, tree: str, name: str) -> list[bytes]:
     if blob is None:
         raise LineOriginError("The cited file is not a regular file on both present sides.")
     if blob.data is None:
-        raise LineOriginError("The file exceeds the 4 MiB line-origin evidence limit.")
+        raise LineOriginError("The file exceeds the 4MiB line-origin evidence limit.")
     if git_history.looks_binary(blob.data):
         raise LineOriginError("Binary files have no line-origin evidence.")
     parts = blob.data.split(b"\n")
@@ -266,7 +266,7 @@ def _classify(
         max_bytes=_EVIDENCE_MAX_BYTES,
     )
     if truncated:
-        raise LineOriginError("The patch exceeds the 4 MiB line-origin evidence limit.")
+        raise LineOriginError("The patch exceeds the 4MiB line-origin evidence limit.")
     spans = _unchanged_spans(patch, len(before), len(after))
     mapped = _mapped_range(spans, start, end, location.side)
     if mapped is None:

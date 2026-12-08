@@ -124,7 +124,7 @@ def add_image_flag(parser: argparse.ArgumentParser, message: str) -> None:
         metavar="PATH",
         help=(
             f"Send the image at PATH with the {message}: a static PNG, JPEG, GIF or WebP of at"
-            " most 2 MiB. Repeat for up to four images, 4 MiB together."
+            " most 2MiB. Repeat for up to four images, 4MiB together."
         ),
     )
 

@@ -82,7 +82,7 @@ def _read(fd: int) -> bytes:
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise FileEditError("only regular files with one hard link can be edited")
     if info.st_size > git_model.BLOB_MAX_BYTES:
-        raise FileEditError("the file exceeds the 20 MiB limit", 413)
+        raise FileEditError("the file exceeds the 20MiB limit", 413)
     with os.fdopen(os.dup(fd), "rb") as stream:
         data = stream.read(git_model.BLOB_MAX_BYTES + 1)
     _text(data)
@@ -91,7 +91,7 @@ def _read(fd: int) -> bytes:
 
 def _text(data: bytes) -> str:
     if len(data) > git_model.BLOB_MAX_BYTES:
-        raise FileEditError("the file exceeds the 20 MiB limit", 413)
+        raise FileEditError("the file exceeds the 20MiB limit", 413)
     if b"\x00" in data:
         raise FileEditError("a binary file cannot be edited as text")
     try:

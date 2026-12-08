@@ -321,7 +321,7 @@ def test_panel_classifies_immutable_bytes_before_its_single_record(
         if refusal == "hidden":
             assert "sandbox.hide_paths" in reason
         else:
-            assert ("1 MiB" if refusal == "oversize" else "regular file") in reason
+            assert ("1MiB" if refusal == "oversize" else "regular file") in reason
     assert all(f.finding.severity == "block" for f in record.findings)
     assert not any(row["type"] == "review.line_origin" for row in rows)
     assert (tmp_path / ".git" / "index").read_bytes() == index

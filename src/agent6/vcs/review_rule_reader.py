@@ -94,7 +94,7 @@ def rule_blob(
     if blob is None:
         raise errors.GitError("rule blob is unavailable")
     if blob.data is None:
-        raise errors.GitError("combined rules exceed 64 KiB; reduce the base-tree rule files")
+        raise errors.GitError("combined rules exceed 64KiB; reduce the base-tree rule files")
     text = blob.data.decode("utf-8")
     if "\x00" in text:
         raise errors.GitError("rule blob contains NUL bytes")

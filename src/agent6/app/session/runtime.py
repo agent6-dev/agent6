@@ -178,9 +178,9 @@ def note_state_disk_space(state_dir: pathlib.Path, *, reporter: app_reporter.Rep
     if usage.free * 10 < usage.total:
         percent = 100 * usage.free / usage.total
         free_space = (
-            f"{usage.free / 1024**3:.1f} GiB"
+            f"{usage.free / 1024**3:.1f}GiB"
             if usage.free >= 1024**3
-            else f"{usage.free / 1024**2:.0f} MiB"
+            else f"{usage.free / 1024**2:.0f}MiB"
         )
         reporter.note(f"low disk space: {free_space} free ({percent:.1f}%) at {state_dir}")
 

@@ -144,7 +144,7 @@ function attachImages(ta, root, onChange = () => {}) {
       const thumb = el('img'); thumb.src = 'data:' + item.media_type + ';base64,' + item.data; thumb.alt = '';
       const remove = closeButton('Remove ' + item.name, () => { items.splice(i, 1); paint(); });
       remove.type = 'button';
-      chip.append(thumb, el('span', null, item.name + ' · ' + Math.ceil(item.size / 1024) + ' KiB'), remove);
+      chip.append(thumb, el('span', null, item.name + ' · ' + Math.ceil(item.size / 1024) + 'KiB'), remove);
       return chip;
     }));
     tray.hidden = !items.length;
@@ -160,7 +160,7 @@ function attachImages(ta, root, onChange = () => {}) {
     for (const file of files) {
       const name = file.name || 'image';
       if (!IMAGE_TYPES.includes(file.type)) { toast(name + ' is not a PNG, JPEG, GIF or WebP image', true); continue; }
-      if (file.size > IMAGE_MAX_BYTES) { toast(name + ' is over the 2 MiB limit', true); continue; }
+      if (file.size > IMAGE_MAX_BYTES) { toast(name + ' is over the 2MiB limit', true); continue; }
       if (items.length >= IMAGE_MAX_COUNT) { toast('a message carries at most four images', true); break; }
       try { items.push({ media_type: file.type, data: await base64(file), name, size: file.size }); }
       catch (e) { toast(name + ' could not be read: ' + e.message, true); }

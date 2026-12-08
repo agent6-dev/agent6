@@ -201,7 +201,7 @@ def test_a_schema_fits_at_64_kib_of_compact_json_but_not_one_byte_more(
     try:
         assert [t.tool_name for t in mgr.descriptors()] == ["fits"]
         assert [(s.tool_name, s.reason) for s in mgr.skipped()["s"]] == [
-            ("too_big", "its input schema exceeds 64 KiB of compact JSON")
+            ("too_big", "its input schema exceeds 64KiB of compact JSON")
         ]
     finally:
         mgr.close()
@@ -223,7 +223,7 @@ def test_the_listing_a_header_mismatch_refreshes_skips_an_oversized_schema_too()
         with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
             manager.call("mcp__s__t", {})
             assert [(s.tool_name, s.reason) for s in manager.skipped()["s"]] == [
-                ("too_big", "its input schema exceeds 64 KiB of compact JSON")
+                ("too_big", "its input schema exceeds 64KiB of compact JSON")
             ]
 
 

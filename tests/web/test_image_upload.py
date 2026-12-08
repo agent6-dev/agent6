@@ -81,7 +81,7 @@ def test_a_steer_stores_its_image_and_queues_the_reference(
         ([{"media_type": "image/png", "data": "@@not base64@@"}], "image 1 is not valid base64"),
         (
             [{"media_type": "image/svg+xml", "data": base64.b64encode(b"<svg/>").decode()}],
-            "image 1 is not a static PNG, JPEG, GIF or WebP image of at most 2 MiB",
+            "image 1 is not a static PNG, JPEG, GIF or WebP image of at most 2MiB",
         ),
         (
             [{"media_type": "application/pdf", "data": base64.b64encode(b"%PDF-1.7").decode()}],
@@ -117,7 +117,7 @@ def test_an_oversized_image_is_refused_before_it_is_decoded(
     monkeypatch.setattr(base64, "b64decode", spy)
     oversized = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(media.IMAGE_MAX_BYTES)).decode()
 
-    with pytest.raises(operator_images.ImageRefusedError, match="image 1 is over the 2 MiB limit"):
+    with pytest.raises(operator_images.ImageRefusedError, match="image 1 is over the 2MiB limit"):
         operator_images.decode([("image/png", oversized)])
 
     assert decoded == []

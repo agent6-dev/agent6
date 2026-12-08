@@ -87,7 +87,7 @@ def reduce(
         gap = capture.GAP.search(fact.stdout)
         if gap is not None:
             raise contracts.StateRuntimeError(
-                f"tool stdout for {state.output!r} passed the 8 MiB capture limit and was cut:"
+                f"tool stdout for {state.output!r} passed the 8MiB capture limit and was cut:"
                 f" {gap.group(1)} bytes omitted"
             )
         try:

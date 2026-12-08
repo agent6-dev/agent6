@@ -50,7 +50,7 @@ def decode(encoded: Sequence[EncodedImage]) -> tuple[kinds.MediaAttachment, ...]
     for number, (declared, data) in enumerate(encoded, start=1):
         name = f"image {number}"
         if len(data) > _ENCODED_MAX:
-            raise ImageRefusedError(f"{name} is over the 2 MiB limit")
+            raise ImageRefusedError(f"{name} is over the 2MiB limit")
         try:
             raw = base64.b64decode(data, validate=True)
         except ValueError:
@@ -102,12 +102,12 @@ def _inspect(raw: bytes, name: str) -> kinds.MediaAttachment:
         ImageRefusedError: The bytes are over 2 MiB, a PDF, or no static image.
     """
     if len(raw) > media.IMAGE_MAX_BYTES:
-        raise ImageRefusedError(f"{name} is over the 2 MiB limit")
+        raise ImageRefusedError(f"{name} is over the 2MiB limit")
     try:
         image = media_files.inspect_media(raw, name)
     except tool_errors.ToolError:
         raise ImageRefusedError(
-            f"{name} is not a static PNG, JPEG, GIF or WebP image of at most 2 MiB"
+            f"{name} is not a static PNG, JPEG, GIF or WebP image of at most 2MiB"
         ) from None
     if image.modality != "image":
         raise ImageRefusedError(
@@ -129,7 +129,7 @@ def _check_total(images: list[kinds.MediaAttachment]) -> tuple[kinds.MediaAttach
         ImageRefusedError: Together they are over 4 MiB.
     """
     if sum(image.byte_size for image in images) > media.IMAGE_TOTAL_BYTES:
-        raise ImageRefusedError("the images of a message total at most 4 MiB")
+        raise ImageRefusedError("the images of a message total at most 4MiB")
     return tuple(images)
 
 

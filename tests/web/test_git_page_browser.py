@@ -1407,7 +1407,7 @@ def test_an_svgs_caption_leaves_out_a_pixel_size_it_lacks(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/git/commit/main?path=logo.svg")
     page.wait_for_selector(".git-img img")
-    expect(page.locator(".git-img figcaption")).to_have_text(f"after · {len(svg)} B")
+    expect(page.locator(".git-img figcaption")).to_have_text(f"after · {len(svg)}B")
     assert errors == [], errors
 
 

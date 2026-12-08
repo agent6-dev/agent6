@@ -351,7 +351,7 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
                 )
                 > _MAX_SCHEMA_BYTES
             ):
-                reason = f"its input schema exceeds {_MAX_SCHEMA_BYTES >> 10} KiB of compact JSON"
+                reason = f"its input schema exceeds {_MAX_SCHEMA_BYTES >> 10}KiB of compact JSON"
             else:
                 try:
                     marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()

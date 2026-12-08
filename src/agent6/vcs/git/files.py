@@ -257,7 +257,7 @@ def _ignore_revs_copies(path: pathlib.Path, into: pathlib.Path, hide: tuple[str,
         except OSError:
             return refusal
         if len(data) > _IGNORE_REVS_MAX_BYTES:
-            return "blame refused: blame.ignoreRevsFile exceeds 1 MiB"
+            return "blame refused: blame.ignoreRevsFile exceeds 1MiB"
         copy = into.joinpath(*parts)
         # Only this loop makes folders here: no jail can write blame's work tree.
         copy.parent.mkdir(parents=True, exist_ok=True)

@@ -156,13 +156,13 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 @pytest.mark.parametrize(
     ("total", "free", "free_note"),
     [
-        (1000, 90, "0 MiB free (9.0%)"),
+        (1000, 90, "0MiB free (9.0%)"),
         (1000, 100, None),
         (1000, 110, None),
-        (82_000_000_000, 5_492_600_832, "5.1 GiB free (6.7%)"),
-        (20 * 1024**3, 1024**3, "1.0 GiB free (5.0%)"),
-        (20 * 1024**3, 1024**3 - 1, "1024 MiB free (5.0%)"),
-        (20 * 1024**3, 550_000_000, "525 MiB free (2.6%)"),
+        (82_000_000_000, 5_492_600_832, "5.1GiB free (6.7%)"),
+        (20 * 1024**3, 1024**3, "1.0GiB free (5.0%)"),
+        (20 * 1024**3, 1024**3 - 1, "1024MiB free (5.0%)"),
+        (20 * 1024**3, 550_000_000, "525MiB free (2.6%)"),
     ],
 )
 def test_launch_reports_low_state_disk_space_without_refusing(

@@ -611,7 +611,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     facts.push(plural(t.lines, 'line'));
     note.textContent = facts.join(' · ');
     if (t.truncated) {
-      const cut = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + ' KiB ');
+      const cut = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole file'); all.onclick = () => showFile(f, true, linked);
       cut.appendChild(all); box.appendChild(cut);
     }

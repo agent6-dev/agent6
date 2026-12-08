@@ -924,7 +924,7 @@ def _read(repo: pathlib.Path, rev: str, path: str, *, ignored: bool = False) -> 
     if blob.data is None:
         raise BlobTooLargeError(
             f"{path!r} is {blob.size} bytes; the most served is {BLOB_MAX_BYTES} bytes"
-            f" ({BLOB_MAX_BYTES >> 20} MiB)"
+            f" ({BLOB_MAX_BYTES >> 20}MiB)"
         )
     return sha, blob.data
 

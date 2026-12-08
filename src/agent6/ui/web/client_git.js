@@ -172,7 +172,7 @@ function commitBody(body) {
   }
   return box;
 }
-function fmtBytes(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB'; }
+function fmtBytes(n) { return n < 1024 ? n + 'B' : n < 1048576 ? (n / 1024).toFixed(1) + 'KiB' : (n / 1048576).toFixed(1) + 'MiB'; }
 
 // An image's diff shows the file before and after, above git's "Binary files differ"
 // line. The server types a blob by these extensions and sandboxes every blob response.

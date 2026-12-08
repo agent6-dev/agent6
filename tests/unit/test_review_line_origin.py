@@ -209,12 +209,12 @@ def test_oversized_evidence_is_unknown_without_blame(
     if limit == "blob":
         before = b"context\n" + b"a" * size + b"\n"
         after = b"context\nchanged\n"
-        expected = "The file exceeds the 4 MiB line-origin evidence limit."
+        expected = "The file exceeds the 4MiB line-origin evidence limit."
     else:
         before = b"context\n" + b"a" * (size // 2) + b"\n"
         after = b"context\n" + b"b" * (size // 2) + b"\n"
         assert len(before) < size and len(after) < size
-        expected = "The patch exceeds the 4 MiB line-origin evidence limit."
+        expected = "The patch exceeds the 4MiB line-origin evidence limit."
     base = _commit(tmp_path, before)
     head = _commit(tmp_path, after)
     if limit == "patch":

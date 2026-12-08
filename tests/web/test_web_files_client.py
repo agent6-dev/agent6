@@ -356,6 +356,14 @@ assert.ok(!view.textContent.includes('stale blame error'));
     )
 
 
+def test_file_sizes_attach_the_unit_at_each_scale() -> None:
+    """File sizes keep their precision when the unit changes."""
+    _run("""
+assert.deepEqual([1023, 1024, 1536, 1048576].map(fmtBytes),
+  ['1023B', '1.0KiB', '1.5KiB', '1.0MiB']);
+""")
+
+
 def test_files_tree_controls_resize_collapse_and_restore() -> None:
     """The Files controls change and retain width and visibility through a render."""
     _run("""

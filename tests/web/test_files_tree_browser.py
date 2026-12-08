@@ -767,7 +767,7 @@ def test_an_image_states_its_facts_once(
     page, errors = open_page(big_tree)
     page.goto(f"http://127.0.0.1:{big_tree}/#/files/HEAD/logo.png")
     page.wait_for_selector(".files-view img")
-    expect(page.locator(".files-head .files-note")).to_have_text("69 B · 1\u00d71")
+    expect(page.locator(".files-head .files-note")).to_have_text("69B · 1\u00d71")
     expect(page.locator(".files-view figcaption")).to_have_count(0)
     assert not errors
 
@@ -785,7 +785,7 @@ def test_an_svg_states_no_pixel_size_it_does_not_have(
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/files/HEAD/mark.svg")
     page.wait_for_selector(".files-view img")
-    expect(page.locator(".files-head .files-note")).to_have_text(f"{len(svg)} B")
+    expect(page.locator(".files-head .files-note")).to_have_text(f"{len(svg)}B")
     assert not errors
 
 
@@ -804,7 +804,7 @@ def test_an_image_the_browser_cannot_show_says_so_in_a_note(
     text = page.locator(".files-text")
     expect(text.locator(".gf-note")).to_have_text("the browser cannot show this image")
     expect(text.locator("img, figure")).to_have_count(0)
-    expect(page.locator(".files-head .files-note")).to_have_text("69 B")
+    expect(page.locator(".files-head .files-note")).to_have_text("69B")
     assert not errors
 
 

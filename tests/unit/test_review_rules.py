@@ -216,7 +216,7 @@ def test_combined_limit_counts_utf8_bytes(repo: pathlib.Path, size: int, complet
     if complete:
         assert sum(s.supplied_bytes for s in rules.sources) == size
     else:
-        assert rules.reason and "64 KiB" in rules.reason and "reduce" in rules.reason
+        assert rules.reason and "64KiB" in rules.reason and "reduce" in rules.reason
         assert rules.sources == () and rules.text == ""
 
 
@@ -339,7 +339,7 @@ def test_incomplete_rules_skip_the_in_loop_panel(repo: pathlib.Path, directory: 
     skipped = next(row for row in rows if row["type"] == "review.skipped")
     assert start["rules_complete"] is False
     assert skipped["reason"] == start["rules_reason"]
-    assert "64 KiB" in skipped["reason"]
+    assert "64KiB" in skipped["reason"]
     assert all("\x1b" not in line and "\x07" not in line for line in logged), logged
     if directory:
         assert any(r"dir\u001b]52;c;c2VjcmV0\u0007/AGENTS.md" in line for line in logged)

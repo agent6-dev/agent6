@@ -212,7 +212,7 @@ def test_large_text_shows_only_the_first_mib(repo: pathlib.Path) -> None:
             await _open_files(pilot)
             await _select(pilot, "large.txt")
             text = "\n".join(str(w.content) for w in app.screen.query(widgets.Static))
-            assert "first 1 MiB" in text
+            assert "first 1MiB" in text
             source = app.screen.query_one(widgets.RichLog)
             assert source.is_on_screen
             shown = _source_text(source)

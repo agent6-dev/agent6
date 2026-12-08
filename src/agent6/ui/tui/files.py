@@ -160,7 +160,7 @@ class FilesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         # A file is untrusted text: an escape sequence in it would reach the terminal as is.
         body = terminal.scrub_terminal_controls(body)
         if truncated:
-            note.update(f"Showing first 1 MiB of {info.st_size:,} bytes.")
+            note.update(f"Showing first 1MiB of {info.st_size:,} bytes.")
             note.display = True
         source = self.query_one(widgets.RichLog)
         source.clear()

@@ -146,7 +146,7 @@ function gitDiffViewer(body) {
     if (isImagePath(f.path)) box.appendChild(imagePair(ctx, f));
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
     if (d.truncated) {
-      const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + ' KiB ');
+      const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => showDiff(ctx, i, true, fullContext);
       note.appendChild(all); box.appendChild(note);
     }
@@ -248,7 +248,7 @@ function gitDiffViewer(body) {
     host.innerHTML = '';
     if (t.binary) { host.appendChild(el('div', 'muted gf-note', 'binary file: no text')); return; }
     if (t.truncated) {
-      const note = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + ' KiB ');
+      const note = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole file'); all.onclick = openWhole;
       note.appendChild(all); host.appendChild(note);
     }
