@@ -1356,6 +1356,44 @@ def test_the_hub_folds_a_groups_children_and_space_expands_them(tmp_path: pathli
     asyncio.run(scenario())
 
 
+def test_the_new_work_pickers_leave_room_for_the_model_and_cap(tmp_path: pathlib.Path) -> None:
+    """Long picks must not push the last control off either row."""
+    import asyncio
+
+    from textual import widgets
+
+    from agent6.ui.tui import home as tui_home
+    from agent6.ui.tui import new_work
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.push_screen(
+                new_work.NewWorkScreen(
+                    tmp_path,
+                    presets=["a-preset-with-a-long-name"],
+                    routes=["local/tool"],
+                    plans=[("saved-plan · Write a test covering every case in the guide", "plan")],
+                    seed_from="plan",
+                )
+            )
+            await pilot.pause()
+            app.screen.query_one(
+                "#draft-preset", widgets.Select
+            ).value = "a-preset-with-a-long-name"
+            await pilot.pause()
+            app.screen.query_one("#draft-model", widgets.Select).value = "local/tool"
+            await pilot.pause()
+            lines = [line.text for line in app.screen._compositor.render_strips()]
+            assert any("model" in line and "local/tool" in line for line in lines)
+            assert any(
+                "from plan" in line and "max USD" in line and "config" in line for line in lines
+            )
+
+    asyncio.run(scenario())
+
+
 def test_new_task_view_model_box_follows_the_mode_and_preset(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

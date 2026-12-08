@@ -104,6 +104,10 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     #draft-scroll { height: 1fr; }
     #draft-notice { height: auto; padding: 0 1; pointer: text; }
     #draft-options, #draft-advanced { padding: 0 1; }
+    #draft-options Picker { margin-right: 1; }
+    #draft-model { margin-right: 0; }
+    #draft-checkout, #draft-preset { max-width: 17%; }
+    #draft-seed { max-width: 60%; }
     #draft-advanced .picker-input { height: 1; width: 12; border: none; padding: 0 1; }
     """
 
