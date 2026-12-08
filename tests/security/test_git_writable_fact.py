@@ -14,7 +14,8 @@ from agent6 import evidence, kinds, paths
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import container, jail_session
+from agent6.sandbox import container, detect, jail, jail_session
+from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
 from agent6.ui.cli import check_sandbox
 from tests.unit import test_environment_lease as lease
@@ -159,3 +160,89 @@ def test_a_container_run_of_a_clone_records_the_checkout_the_container_mounts(
     that repository's `.git` too, and `agent6 check sandbox` there said nothing.
     """
     assert _recorded_when_a_clones_container_is_prepared(tmp_path, monkeypatch)["workspace"]
+
+
+def _record(checkout: pathlib.Path) -> str:
+    return paths.git_exposure_record(checkout).read_text(encoding="utf-8")
+
+
+def test_each_start_records_the_level_its_commands_run_under(tmp_path: pathlib.Path) -> None:
+    """The record held the time of the first start only.
+
+    A reader could not tell the level the commands last ran under, so agent6's git had no
+    floor to keep to. A start that protects `.git` leaves the level its commands could last
+    write it under.
+    """
+    checkout = tmp_path / "repo"
+    (checkout / ".git").mkdir(parents=True)
+
+    session_runtime.record_git_exposure(checkout, _controls({}, "partial"))
+    assert _record(checkout) == "partial\n"
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
+    assert _record(checkout) == "none\n"
+    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
+    assert _record(checkout) == "full\n"
+    session_runtime.record_git_exposure(checkout, _controls({}, "full"))
+    assert _record(checkout) == "full\n"
+    container_run = _controls({"sandbox": {"isolation": "container"}}, "container")
+    session_runtime.record_git_exposure(checkout, container_run)
+    assert _record(checkout) == "container\n"
+
+
+_UNCONFINED = {"sandbox": {"isolation": "none"}}
+
+
+@pytest.mark.parametrize(
+    ("recorded", "refusal"),
+    [
+        ("partial\n", r"ran under sandbox\.isolation = 'partial' and this command resolves 'none'"),
+        ("full\n", r"ran under sandbox\.isolation = 'full' and this command resolves 'none'"),
+        ("2026-11-30T10:00:00+00:00\n", r"its record does not name, counted as 'full',"),
+    ],
+)
+def test_a_weaker_level_than_the_record_names_is_refused(
+    tmp_path: pathlib.Path, recorded: str, refusal: str
+) -> None:
+    """A reader of a recorded checkout took its level from its own config alone.
+
+    Under a weaker one it read what the checkout's commands wrote with more reach than they
+    had. A record an older agent6 wrote names no level, and counts as the strongest.
+    """
+    checkout = tmp_path / "repo"
+    (checkout / ".git").mkdir(parents=True)
+    record = paths.git_exposure_record(checkout)
+    record.parent.mkdir(parents=True)
+    record.write_text(recorded, encoding="utf-8")
+
+    with pytest.raises(jail.JailUnavailableError, match=refusal):
+        tools_policy.workspace_jail(
+            checkout, config_model.Config.model_validate(_UNCONFINED), ran_under=""
+        )
+
+
+@pytest.mark.parametrize("recorded", ["none\n", "container\n", None])
+def test_a_record_of_no_jail_sets_no_floor(tmp_path: pathlib.Path, recorded: str | None) -> None:
+    """A checkout whose commands ran unconfined, in a container or never reads as today."""
+    checkout = tmp_path / "repo"
+    (checkout / ".git").mkdir(parents=True)
+    if recorded is not None:
+        record = paths.git_exposure_record(checkout)
+        record.parent.mkdir(parents=True)
+        record.write_text(recorded, encoding="utf-8")
+
+    config = config_model.Config.model_validate(_UNCONFINED)
+    assert tools_policy.workspace_jail(checkout, config, ran_under="").isolation == "none"
+
+
+def test_a_container_checkout_is_read_in_the_hosts_jail(tmp_path: pathlib.Path) -> None:
+    """Under `container`, agent6's side of a checkout ran on the host with no jail at all.
+
+    The container bounds the model's commands; agent6's own reads of what they wrote run on
+    the host, where only the host's jail bounds them.
+    """
+    checkout = tmp_path / "repo"
+    (checkout / ".git").mkdir(parents=True)
+    config = config_model.Config.model_validate({"sandbox": {"isolation": "container"}})
+    auto = detect.resolve_isolation("auto", detect.probed_environment())
+
+    assert tools_policy.workspace_jail(checkout, config, ran_under="").isolation == auto

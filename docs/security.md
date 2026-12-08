@@ -736,15 +736,15 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
     - an import copies a clone's commits into its repository: a child's, a fork's, a `run --worktree` run's, a machine state's.
       The clone's `git upload-pack` runs through `spawn_in_jail` under the policy a command in that clone gets; under `full` its network is its own and empty
     - an import that resolves a weaker `sandbox.isolation` than the clone's commands last ran under refuses and names both levels: a later `sessions prune` under another config, or with `AGENT6_DISABLE_SANDBOX=1`, would read the clone with more reach than they had.
-      The clone's session manifest records the level; a `container` run and a session that records no level set no floor
+      The clone's session manifest and its `.git` access record (below) each name a level, and the stronger is the floor; a `container` level and a session that records no level set no floor, and a record that names no level counts as `full`
     - a sender that gives no answer in 120 s ends with its fetch, and the import fails
-    - under `none` `sandbox.isolation` nothing confines it; under `container` it runs on the host, outside the container
+    - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
     - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
     - a clone shares its repository's object files by hard link, so a command that can write the clone's `.git` can rewrite a stored object.
       The repository then shows the written content under the stored id, and only `git fsck` reports it
-    - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`); a later config that protects `.git` leaves the record.
+    - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
       Dropping a machine state's clone removes its record.
       The sentence every surface prints is: "A model's commands could write this checkout's .git: treat .git there like any file the model wrote."
         - `agent6 check sandbox` reads the stored record of the checkout it runs in, and the controls a run there would get now

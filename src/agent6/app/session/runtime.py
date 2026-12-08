@@ -8,7 +8,6 @@ The lifecycles keep their own workspace steps and Harness wiring.
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import functools
 import pathlib
 import shlex
@@ -323,17 +322,20 @@ def record_git_exposure(
 ) -> None:
     """Record that commands in a checkout could write its `.git`, before they get the access.
 
-    The record is the checkout's, in agent6's state: a later config change leaves it.
+    The record is the checkout's, in agent6's state, and names the `sandbox.isolation` the
+    commands run under. Each start that leaves `.git` writable writes it again; a later
+    config that protects `.git` leaves it as it is.
 
     Args:
         checkout: The workspace the commands run in.
         controls: The effective controls the commands run under.
     """
+    if not evidence.git_writable(controls):
+        return
+    level = {c.leaf: c.effective for c in controls}["sandbox.isolation"]
     record = paths.git_exposure_record(checkout)
-    if evidence.git_writable(controls) and not record.exists():
-        paths.mkdir_for_real_user(record.parent)
-        now = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-        record.write_text(f"{now}\n", encoding="utf-8")
+    paths.mkdir_for_real_user(record.parent)
+    record.write_text(f"{level}\n", encoding="utf-8")
 
 
 def prepare_local_execution(

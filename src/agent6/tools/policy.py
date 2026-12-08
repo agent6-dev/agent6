@@ -580,6 +580,27 @@ def jail_policy(
 _LEVELS: tuple[kinds.IsolationLevel, ...] = ("none", "partial", "full")
 
 
+def _ran_under(level: str) -> tuple[str, str]:
+    """Return a recorded level and the words that name it in a refusal."""
+    return level, f"its commands ran under sandbox.isolation = {level!r}"
+
+
+def _recorded(root: pathlib.Path) -> tuple[str, str]:
+    """Return the level the workspace's `.git` access record names, and its refusal words.
+
+    A record that names no level (an older agent6 wrote a time) counts as the strongest.
+    """
+    try:
+        word = paths.git_exposure_record(root).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return "", ""
+    except (OSError, UnicodeDecodeError):
+        word = ""
+    if word in (*_LEVELS, "container"):
+        return _ran_under(word)
+    return "full", "its commands ran under a level its record does not name, counted as 'full',"
+
+
 def workspace_jail(
     root: pathlib.Path, config: config_model.Config, *, ran_under: str
 ) -> kinds.JailPolicy:
@@ -587,11 +608,13 @@ def workspace_jail(
 
     For a caller that runs no command there itself: a parent, about a child's clone. The
     workspace's own commands could write what the caller reads there, so a level weaker than
-    theirs would read it with more reach than they had.
+    theirs would read it with more reach than they had. The floor is the stronger of
+    `ran_under` and the workspace's `.git` access record.
 
     Args:
         root: The workspace root.
-        config: The config the workspace's run loads.
+        config: The config the workspace's run loads; `container` resolves as `auto` does,
+            since the caller runs on the host.
         ran_under: The level the workspace's own run recorded; any word that names none of
             the three levels (an empty record, `container`) sets no floor.
 
@@ -601,18 +624,22 @@ def workspace_jail(
     Raises:
         IsolationUnavailableError: The host cannot provide the configured level.
         JailUnavailableError: The launcher cannot be executed, `jail_policy` refused, or the
-            level resolved here is weaker than `ran_under`.
+            level resolved here is weaker than the floor.
     """
-    isolation = detect.resolve_isolation(config.sandbox.isolation, detect.probed_environment())
-    if ran_under in _LEVELS and _LEVELS.index(isolation) < _LEVELS.index(ran_under):
+    requested = config.sandbox.isolation
+    isolation = detect.resolve_isolation(
+        "auto" if requested == "container" else requested, detect.probed_environment()
+    )
+    floors = [f for f in (_ran_under(ran_under), _recorded(root)) if f[0] in _LEVELS]
+    floor, said = max(floors, key=lambda f: _LEVELS.index(f[0]), default=("none", ""))
+    if _LEVELS.index(isolation) < _LEVELS.index(floor):
         remedy = (
             "unset AGENT6_DISABLE_SANDBOX"
             if detect.sandbox_disabled_by_env()
-            else f"set sandbox.isolation = {ran_under!r}"
+            else f"set sandbox.isolation = {floor!r}"
         )
         raise jail.JailUnavailableError(
-            f"its commands ran under sandbox.isolation = {ran_under!r} and this command"
-            f" resolves {isolation!r}, which would read what they wrote with more reach than"
-            f" they had. Run it again under {ran_under!r}: {remedy}."
+            f"{said} and this command resolves {isolation!r}, which would read what they"
+            f" wrote with more reach than they had. Run it again under {floor!r}: {remedy}."
         )
     return jail_policy(root, config, isolation, ())
