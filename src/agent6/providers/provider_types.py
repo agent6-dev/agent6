@@ -21,7 +21,7 @@ from collections.abc import Callable, Generator, Mapping
 from email import utils
 from typing import Any, Literal, Protocol
 
-from agent6 import json_input, kinds, media, paths, portable
+from agent6 import json_input, kinds, media, paths, portable, unicode_text
 from agent6.sessions import objects, retention
 
 
@@ -719,7 +719,7 @@ class ProviderResponse:
         cache_write_tokens: Prompt tokens written to the cache.
         cost_usd: The gateway-reported cost of this call (OpenRouter's `usage.cost`);
             None means unreported, so the price table estimates instead; zero means a free call.
-        raw: The response body as received.
+        raw: The response body as received, its text valid Unicode.
         serving: The serving facts the backend reported.
         summary_block: The block to replay verbatim after an endpoint summary.
         thinking_blocks_dropped: The number of thinking blocks the endpoint dropped.
@@ -747,6 +747,11 @@ class ProviderResponse:
     serving: kinds.Serving = kinds.UNREPORTED
     web_searches: tuple[WebSearch, ...] = ()
     web_searches_billed: int = 0
+
+    def __post_init__(self) -> None:
+        # The reply enters the run here: a lone surrogate the model wrote fails every writer after.
+        for name in ("text", "tool_uses", "raw", "refused", "summary_block"):
+            object.__setattr__(self, name, unicode_text.valid_unicode(getattr(self, name)))
 
     @property
     def usage(self) -> ProviderUsage:

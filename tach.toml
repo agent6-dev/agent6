@@ -266,6 +266,7 @@ depends_on = [
   "agent6.tools.schema",
   "agent6.tools.target_policy",
   "agent6.tools.verify_infer",  # gateless runs adopt a verify mid-run (deterministic tiers)
+  "agent6.unicode_text",
   "agent6.vcs.commit_message",
   "agent6.vcs.git.files",
   "agent6.vcs.git.ops",
@@ -305,6 +306,7 @@ depends_on = [
   "agent6.sandbox",  # die_with_parent ties the claude_code child to the agent
   "agent6.sessions.objects",
   "agent6.sessions.retention",
+  "agent6.unicode_text",
 ]
 
 [[modules]]

@@ -33,7 +33,7 @@ import json
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
-from agent6 import kinds, media, operator_input
+from agent6 import kinds, media, operator_input, unicode_text
 from agent6.harness import nudges
 
 TaskSource = Literal["harness", "operator", "model", "panel"]
@@ -141,6 +141,11 @@ class Notice:
     operator_words: tuple[str, ...] = ()
     result_index: int | None = None
     images: tuple[kinds.MediaAttachment, ...] = ()
+
+    def __post_init__(self) -> None:
+        # Harness and operator text enters the conversation here, valid for every writer after.
+        object.__setattr__(self, "text", unicode_text.valid_unicode(self.text))
+        object.__setattr__(self, "operator_words", unicode_text.valid_unicode(self.operator_words))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
