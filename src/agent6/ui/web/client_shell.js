@@ -4,9 +4,11 @@ const crumb = document.getElementById('crumb');
 
 const el = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const esc = s => (s == null ? '' : String(s));
-function withCode(text) {
+function withCode(text, keepTicks = false) {
   const frag = document.createDocumentFragment();
-  String(text).split(/`([^`\n]+)`/).forEach((part, i) => { if (part) frag.append(i % 2 ? el('code', null, part) : part); });
+  String(text).split(/(`[^`\n]+`)/).forEach((part, i) => {
+    if (part) frag.append(i % 2 ? el('code', null, keepTicks ? part : part.slice(1, -1)) : part);
+  });
   return frag;
 }
 

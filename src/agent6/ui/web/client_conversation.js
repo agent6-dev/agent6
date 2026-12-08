@@ -1,6 +1,22 @@
 const DETAIL_CYCLE = { collapsed: 'expanded', expanded: 'hidden', hidden: 'collapsed' };
 function tailStr(s, n) { return s.length <= n ? s : '…' + s.slice(-n); }
 
+// A transcript keeps the literal delimiters when styling inline and fenced code.
+function proseLines() {
+  let fence = '';
+  return text => {
+    const frag = document.createDocumentFragment();
+    text.split('\n').forEach((line, i) => {
+      if (i) frag.append('\n');
+      const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+      frag.append(fence || mark ? el('code', null, line) : withCode(line, true));
+      if (!fence && mark) fence = mark;
+      else if (mark?.startsWith(fence) && line.trim() === mark) fence = '';
+    });
+    return frag;
+  };
+}
+
 // On phones the page scrolls the conversation instead of its box.
 const phoneLayout = matchMedia('(width <= 48.75em)');
 function makeConv(url, box, body, empty = {}) {
@@ -57,12 +73,17 @@ function makeConv(url, box, body, empty = {}) {
       const expanded = conv.open.get(i) ?? (conv.detail === 'expanded');
       const lines = expanded && it.full ? it.full : it.lines;
       const div = el('div', 'ci' + (it.full ? ' exp' : ''));
+      const technical = ['tool', 'verify', 'commit'].includes(it.kind);
+      if (technical) div.classList.add('mono');
+      const prose = proseLines();
       div.dataset.i = i;
       for (const line of lines) {
         const ln = el('div');
         for (const [text, style] of line) {
           // A commit's line copies its full hash, which the line shows cut.
-          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, text) : el('span', null, text);
+          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, text)
+            : el('span', null, technical ? text : null);
+          if (!technical) span.append(prose(text));
           span.classList.add('s-' + style);
           ln.appendChild(span);
         }
@@ -158,10 +179,10 @@ function makeConv(url, box, body, empty = {}) {
       if (think) {
         const line = el('div');
         line.appendChild(el('span', 'lt', '· thinking… '));
-        if (conv.detail === 'expanded') line.appendChild(el('span', 's-thinking', tailStr(think, 1600)));
+        if (conv.detail === 'expanded') line.appendChild(el('span', 's-thinking')).append(proseLines()(tailStr(think, 1600)));
         liveHost.appendChild(line);
       }
-      if (text) liveHost.appendChild(el('div', null, tailStr(text, 1600)));
+      if (text) liveHost.appendChild(el('div')).append(proseLines()(tailStr(text, 1600)));
     } else {
       const hb = el('div', 'muted'); hb.id = 'hb-line'; liveHost.appendChild(hb); hbTick();
     }

@@ -427,3 +427,35 @@ def test_the_detail_toggle_holds_still_as_it_cycles(
     expect(button).to_have_accessible_name("detail: collapsed")
     assert len(places) == 1
     assert not errors
+
+
+def test_conversation_prose_and_tool_output_use_their_own_fonts(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """The conversation set prose in the same monospace as code and tool results."""
+    from playwright.sync_api import expect
+
+    text = "Check `rows.csv`.\n```python\nread_rows()\n```"
+    session_logs.write_run(
+        tmp_path,
+        "fonts",
+        [
+            {"type": "steer.injected", "text": "Use quoted fields."},
+            {"type": "model.thinking_delta", "text": "Find the parser."},
+            {"type": "model.result", "text": text},
+            {"type": "tool.call", "name": "read_file", "args_preview": {"path": "rows.csv"}},
+            {"type": "tool.result", "name": "read_file", "ok": True, "summary": "two rows"},
+        ],
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/fonts")
+    conv = page.locator(".card-conv")
+    font = "e => getComputedStyle(e).fontFamily"
+    prose = page.locator("body").evaluate(font)
+    for style in ("task", "operator", "thinking", "text"):
+        expect(conv.locator(f".s-{style}").first).to_have_css("font-family", prose)
+    for selector in (".s-call", ".s-arg", ".s-detail", ".s-text code"):
+        nodes = conv.locator(selector)
+        assert nodes.count() and all("monospace" in n.evaluate(font) for n in nodes.all())
+    expect(conv.locator(".ci", has=page.locator(".s-text"))).to_have_text(text.replace("\n", ""))
+    assert not errors

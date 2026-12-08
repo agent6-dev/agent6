@@ -55,7 +55,7 @@
 
 /* conversation: the folded transcript, the same items (and semantic span
    styles) the CLI stream and the TUI conversation view render. */
-.conv { font-family: var(--mono); font-size: var(--fs-m); line-height: 1.5; }
+.conv { font-size: var(--fs-m); line-height: 1.5; }
 .conv .ci { padding: 2px 0.25rem; margin: 0 -0.25rem 0.5rem; white-space: pre-wrap; word-break: break-word; border-radius: 6px; }
 .conv .ci.exp { cursor: pointer; }
 /* An expandable item's first line takes the keyboard focus, and the whole item draws the ring. */
