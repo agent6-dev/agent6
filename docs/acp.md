@@ -25,6 +25,8 @@ agent6 serves ACP v1 and v2, one version per connection.
 - an editor that sends a request before `initialize` is served as v1 and cannot switch to v2 on that connection
 - v2 is the protocol's Preview; agent6 follows its `schema-v2.0.0-beta.3`
 
+Reusing a request id before its reply gets `-32600` under a null id, leaving the original request in flight.
+
 The sections below describe v1.
 [What v2 changes](#what-v2-changes) lists each difference.
 

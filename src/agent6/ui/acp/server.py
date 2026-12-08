@@ -83,6 +83,7 @@ class ACPServer:
     _handlers: dict[str, Any] = dataclasses.field(default_factory=dict)
     # One writer at a time: a reply and a worker's update interleaved is a line no editor parses.
     _write_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    _client_ids: set[object] = dataclasses.field(default_factory=set)
     _pending: dict[object, _Pending] = dataclasses.field(default_factory=dict)
     _pending_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     _next_id: int = 0
@@ -135,6 +136,9 @@ class ACPServer:
         if parsed is None:
             return
         req_id, method, params = parsed
+        if req_id is not None:
+            with self._pending_lock:
+                self._client_ids.add(req_id)
         self._used = self._used or (req_id is not None and method != "initialize")
         handler = self._handlers.get(method)
         if method == "session/load" and self.protocol_version >= 2:
@@ -191,20 +195,22 @@ class ACPServer:
         req_id = message.get("id")
         if "method" not in message and "id" in message and self._deliver(req_id, message):
             return None
+        valid_id = isinstance(req_id, str | int) and not isinstance(req_id, bool)
+        with self._pending_lock:
+            duplicate = valid_id and req_id in self._client_ids
+        if duplicate:
+            self.reply(None, error=rpc.RpcError(rpc.INVALID_REQUEST, f"id {req_id!r} is in use"))
+            return None
         if message.get("jsonrpc") != "2.0":
             self.reply(
-                req_id
-                if isinstance(req_id, str | int)
-                and not isinstance(req_id, bool)
-                and not self._ours(req_id)
-                else None,
+                req_id if valid_id and not self._ours(req_id) else None,
                 error=rpc.RpcError(rpc.INVALID_REQUEST, "jsonrpc must be '2.0'"),
             )
             return None
         if req_id is None and "id" in message and self.protocol_version >= 2:
             self.reply(None, error=rpc.RpcError(rpc.INVALID_REQUEST, "id must not be null"))
             return None
-        if req_id is not None and (isinstance(req_id, bool) or not isinstance(req_id, str | int)):
+        if req_id is not None and not valid_id:
             self.reply(
                 None,
                 error=rpc.RpcError(rpc.INVALID_REQUEST, "id must be a string, number, or null"),
@@ -595,6 +601,10 @@ class ACPServer:
         line = json.dumps(body, ensure_ascii=False, default=str) + "\n"
         gone = False
         with self._write_lock:
+            if "method" not in body:
+                # The reply owns the writer, so a reused id cannot overtake it.
+                with self._pending_lock:
+                    self._client_ids.discard(body.get("id"))
             if self._gone:
                 gone = True
             else:

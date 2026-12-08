@@ -274,6 +274,31 @@ def test_a_stray_response_gets_no_reply(
     assert [frame["id"] for frame in frames] == [listed]
 
 
+def test_only_the_outstanding_request_can_answer_its_id(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """A duplicate id answered a waiting prompt with the result of another method."""
+    provider, connect = scripted
+    editor = connect(1)
+    session = _open(editor, tmp_path / "repo")
+    provider.hold.clear()
+    active = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Wait.")})
+    assert provider.asked.wait(_WAIT_S)
+    duplicate = {"id": active, "method": "session/list"}
+    editor._write(duplicate)
+    editor._write({**duplicate, "params": []})
+    fence = editor.send("session/list", {})
+    replies = editor.until(lambda frame: frame.get("id") == fence)
+    assert [(r["id"], r.get("error", {}).get("code")) for r in replies[:-1] if "id" in r] == [
+        (None, -32600),
+        (None, -32600),
+    ]
+    editor.notify("session/cancel", {"sessionId": session})
+    assert editor.reply_to(active)["result"] == {"stopReason": "cancelled"}
+    editor._write(duplicate)
+    assert "sessions" in editor.reply_to(active)["result"], "an answered id is free again"
+
+
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:
