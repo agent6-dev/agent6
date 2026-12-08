@@ -38,7 +38,7 @@ The footer and `?` help list these keys.
 ## Conversation
 
 Opening a run lands on its conversation: the task, the model's reasoning and every tool call, following live.
-`Esc` or `Ctrl+K` returns to the hub, the TUI's session switcher.
+`Esc` or `Ctrl+K` returns to the hub if you opened the run there; otherwise it closes the view.
 The composer takes [slash commands](slash-commands.md).
 Tab accepts a [path completion](usage.md#path-completion) in the session and new-session composers.
 On an ended child, and on an ended run whose worktree is gone or whose manifest cannot be read, the composer says why, as `agent6 sessions show` does; Enter resumes nothing and **Run > Resume this session** is dimmed.
