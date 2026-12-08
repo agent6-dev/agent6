@@ -1980,7 +1980,7 @@ Source: `viewmodel.config_view._leaf_json`.
 - `description` (`JSON`): The config model's field meaning.
 - `choice_meanings` (`JSON`): Short meanings keyed by fixed choice value.
 - `display` (`JSON`): The rendered value, then the value a run uses when it differs.
-- `uses` (`JSON`): The value a run uses as `display` prints it; "" when it is the written value.
+- `uses` (`JSON`): The value a run uses, then the key or file it came from; "" when it is the written value.
 - `default_display` (`JSON`): The rendered default value.
 - `model_role` (`JSON`): The role whose model picker the leaf opens; "" for every other leaf.
 - `description_points` (`JSON`): The description's points, one per line in an editor.

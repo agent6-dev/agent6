@@ -218,6 +218,14 @@ def test_key_detail_takes_several_keys_in_the_order_asked() -> None:
     assert list(as_json) == ["sandbox.network"]
 
 
+def _adaptive(eff: layer_data.EffectiveConfig) -> dict[str, config_view.Resolved]:
+    """Return the model settings a run works out, as `config show` takes them."""
+    return {
+        leaf: config_view.Resolved(value)
+        for leaf, value in registry.resolved_adaptive_values(eff.config).items()
+    }
+
+
 def _effort_config(tmp_path: pathlib.Path, body: str) -> layer_data.EffectiveConfig:
     cfg = tmp_path / "config.toml"
     cfg.write_text(body, encoding="utf-8")
@@ -236,9 +244,7 @@ def test_a_role_returns_to_auto_beside_a_default_effort(tmp_path: pathlib.Path) 
     helper = eff.config.models.resolve("helper")
     assert helper is not None and helper.effort == "auto" and helper.level is None
     assert registry.model_effort(eff.config, helper) == "low"
-    view = config_view.build_config_view(
-        eff, resolved=registry.resolved_adaptive_values(eff.config)
-    )
+    view = config_view.build_config_view(eff, resolved=_adaptive(eff))
     row = {s.key: s for s in view.settings}["models.helper.effort"]
     assert config_view.display_value(row) == '"auto"  (low)'
 
@@ -253,9 +259,7 @@ def test_a_role_value_names_the_extra_body_key_that_replaces_it(tmp_path: pathli
         '[providers.openrouter.extra_body.reasoning]\neffort = "high"\nexclude = true\n'
         '[models.default]\nmodel = "openrouter/deepseek/deepseek-r1"\ntemperature = 0.2\n',
     )
-    view = config_view.build_config_view(
-        eff, resolved=registry.resolved_adaptive_values(eff.config)
-    )
+    view = config_view.build_config_view(eff, resolved=_adaptive(eff))
     rows = {s.key: s for s in view.settings}
     temperature = "providers.openrouter.extra_body.temperature"
     assert rows["models.helper.temperature"].replaced_by == temperature
@@ -308,9 +312,9 @@ def test_an_unset_effort_shows_what_the_openai_wire_actually_sends(
         '[models.worker]\nmodel = "openrouter/moonshotai/kimi-k2.6"\n',
     )
 
-    resolved = registry.resolved_adaptive_values(eff.config)
+    resolved = _adaptive(eff)
 
-    assert resolved["models.worker.effort"] == "low"
+    assert resolved["models.worker.effort"].value == "low"
     assert "low" in config_view.render_show(eff, resolved=resolved)
 
 
@@ -353,9 +357,7 @@ def test_a_configured_effort_is_not_marked_resolved(tmp_path: pathlib.Path) -> N
 def test_an_empty_string_default_renders_a_visible_token(tmp_path: pathlib.Path) -> None:
     """An empty string default renders a visible token, not a blank cell."""
     eff = _effort_config(tmp_path, "")
-    rows = config_view.render_show(
-        eff, resolved=registry.resolved_adaptive_values(eff.config)
-    ).splitlines()
+    rows = config_view.render_show(eff, resolved=_adaptive(eff)).splitlines()
     prompt = next(
         line for line in rows if line.split()[:1] == ["harness.prompt.system_prompt_file"]
     )
@@ -372,7 +374,7 @@ def test_the_auto_sandbox_leaves_show_what_this_host_resolves_them_to(
 
     eff = _effort_config(tmp_path, "")
     view = config_view.build_config_view(
-        eff, resolved=app_confine.resolved_config_values(eff.config)
+        eff, resolved=app_confine.resolved_config_values(eff.config, tmp_path)
     )
     rows = {s.key: s for s in view.settings}
     assert rows["sandbox.isolation"].effective_value in ("full", "partial", "none")
@@ -381,12 +383,14 @@ def test_the_auto_sandbox_leaves_show_what_this_host_resolves_them_to(
     assert rows["sandbox.protect_git"].effective_value in ("on", "off")
     for key in ("sandbox.isolation", "sandbox.network", "sandbox.home", "sandbox.protect_git"):
         assert config_view.display_value(rows[key]) == f'"auto"  ({rows[key].effective_value})'
-    shown = config_view.render_show(eff, resolved=app_confine.resolved_config_values(eff.config))
+    shown = config_view.render_show(
+        eff, resolved=app_confine.resolved_config_values(eff.config, tmp_path)
+    )
     assert config_view.display_value(rows["sandbox.home"]) in shown
 
     explicit = _effort_config(tmp_path, '[sandbox]\nisolation = "none"\n')
     view = config_view.build_config_view(
-        explicit, resolved=app_confine.resolved_config_values(explicit.config)
+        explicit, resolved=app_confine.resolved_config_values(explicit.config, tmp_path)
     )
     row = {s.key: s for s in view.settings}["sandbox.isolation"]
     assert row.effective_value == row.value == "none"
@@ -394,7 +398,7 @@ def test_the_auto_sandbox_leaves_show_what_this_host_resolves_them_to(
 
 
 def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """Without a jail binary the config view keeps the sandbox leaves at `auto`.
 
@@ -411,10 +415,11 @@ def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary
     monkeypatch.setattr(detect, "probed_environment", no_binary)
     cfg = config_model.Config()
     assert (cfg.sandbox.isolation, cfg.sandbox.network) == ("auto", "auto")
-    resolved = confine.resolved_config_values(cfg)
+    resolved = confine.resolved_config_values(cfg, tmp_path)
     assert "sandbox.isolation" not in resolved and "sandbox.network" not in resolved
     base = str(paths.worktree_base("auto"))
-    assert resolved == {**registry.resolved_adaptive_values(cfg), "git.worktree.base_dir": base}
+    values = {leaf: worked.value for leaf, worked in resolved.items()}
+    assert values == {**registry.resolved_adaptive_values(cfg), "git.worktree.base_dir": base}
 
 
 @pytest.mark.parametrize("entry", [False, True])

@@ -64,8 +64,7 @@ def read_if_unset(
     """
     if cfg.git.worktree.setup_command != "auto":
         return cfg
-    chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
-    stated = verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md)
+    stated = stated_setup(cfg, origin, at=at)
     if stated is None:
         return cfg
     argv, name = stated
@@ -74,6 +73,23 @@ def read_if_unset(
         "         (pin it with git.worktree.setup_command in your per-repo config)"
     )
     return cfg.with_setup_command(argv)
+
+
+def stated_setup(
+    cfg: config_model.Config, origin: pathlib.Path, *, at: str | None = None
+) -> tuple[tuple[str, ...], str] | None:
+    """Return the setup command the nearest AGENTS.md states, with that file's name.
+
+    Args:
+        cfg: The config whose hidden paths the read skips.
+        origin: The folder a run starts in.
+        at: Read this commit's AGENTS.md files instead of the checkout's copies.
+
+    Returns:
+        The command and the file's name relative to the git root; None when no file states one.
+    """
+    chain = repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at)
+    return verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md)
 
 
 def _gate_path(gate: Sequence[str]) -> str:
@@ -157,13 +173,7 @@ def gate_refusal(
     path = _gate_path(gate)
     if not path or cfg.sandbox.run_commands == "deny" or cfg.git.worktree.setup_argv:
         return None
-    if cfg.git.worktree.setup_command == "auto" and (
-        verify_infer.nearest_command(
-            repo_context.agents_md_chain(origin, cfg.sandbox.hide_paths, at=at),
-            verify_infer.setup_from_agents_md,
-        )
-        is not None
-    ):
+    if cfg.git.worktree.setup_command == "auto" and stated_setup(cfg, origin, at=at) is not None:
         return None
     if path in git_read.tree_paths(origin, at or "HEAD"):
         return None

@@ -90,7 +90,7 @@ def _cmd_config_show(
         The exit code.
     """
     eff = _effective_with_overlay(config_paths, machine)
-    resolved = confine.resolved_config_values(eff.config)
+    resolved = confine.resolved_config_values(eff.config, pathlib.Path.cwd())
     if keys:
         # An asked-for key is the one place a description can never bury the values.
         try:

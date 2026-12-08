@@ -263,7 +263,8 @@ def test_build_config_view_keeps_the_written_value_beside_the_used_one(
     repo: pathlib.Path,
 ) -> None:
     view = config_view.build_config_view(
-        layer.load_effective(repo), resolved={"compaction.drop_at_chars": 999_999}
+        layer.load_effective(repo),
+        resolved={"compaction.drop_at_chars": config_view.Resolved(999_999)},
     )
     s = _by_key(view)["compaction.drop_at_chars"]
     assert s.value == "auto"
@@ -318,7 +319,8 @@ def test_render_show_json_is_full_view(repo: pathlib.Path) -> None:
 
 def test_render_show_text_prints_the_used_value(repo: pathlib.Path) -> None:
     text = config_view.render_show(
-        layer.load_effective(repo), resolved={"compaction.drop_at_chars": 471859}
+        layer.load_effective(repo),
+        resolved={"compaction.drop_at_chars": config_view.Resolved(471859)},
     )
     assert '"auto"  (471859)' in text
 

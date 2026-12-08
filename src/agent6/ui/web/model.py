@@ -571,7 +571,7 @@ def config_payload(
         Scalar entry tables get individual rows. No secret is included.
     """
     eff = layer.load_effective(cwd, config_paths)
-    resolved = confine.resolved_config_values(eff.config)
+    resolved = confine.resolved_config_values(eff.config, cwd)
     payload: dict[str, Any] = json.loads(
         config_view.render_show(eff, as_json=True, resolved=resolved)
     )

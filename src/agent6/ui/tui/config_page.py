@@ -292,7 +292,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         eff = layer.load_effective(self.repo_root, self.config_paths)
         self._eff = eff
         self._view = config_view.build_config_view(
-            eff, resolved=confine.resolved_config_values(eff.config)
+            eff, resolved=confine.resolved_config_values(eff.config, self.repo_root)
         )
 
     def _entry_source(self, key: str) -> str:

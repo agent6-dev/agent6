@@ -26,6 +26,21 @@ from agent6.models import registry
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Resolved:
+    """A value a run works out for a setting, and where it was found.
+
+    Attributes:
+        value: The value a run uses.
+        found_in: The file it was read from, relative to the git root (`AGENTS.md`,
+            `package.json`, `Makefile:test`); "" for a value worked out from the config and
+            the host.
+    """
+
+    value: Any
+    found_in: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ConfigSetting:
     """One config leaf, described for display and editing.
 
@@ -43,6 +58,7 @@ class ConfigSetting:
             applicable, after `source_key` when that is another key.
         replaced_by: The provider `extra_body` key a role's calls send in place of this value;
             "" when none replaces it.
+        found_in: The file a worked-out value was read from, as `Resolved.found_in`.
         edit_layer: The layer an editor selects for this setting.
         modified: A layer set it, so `source` is not "default".
         py_type: str, int, bool, float, choice, list or table.
@@ -71,6 +87,7 @@ class ConfigSetting:
     source_key: str = ""
     source_label: str = ""
     replaced_by: str = ""
+    found_in: str = ""
     edit_layer: str = "global"
 
 
@@ -334,7 +351,7 @@ def _without(table: dict[str, Any], parts: list[str]) -> dict[str, Any]:
 
 
 def build_config_view(
-    eff: layer_data.EffectiveConfig, *, resolved: dict[str, Any] | None = None
+    eff: layer_data.EffectiveConfig, *, resolved: dict[str, Resolved] | None = None
 ) -> ConfigView:
     """Build the flat view every UI renders from the effective config.
 
@@ -342,7 +359,7 @@ def build_config_view(
         eff: The effective config with its provenance.
         resolved: A dotted key to the value a run uses, for a setting a run works out
             (compaction sized from the model's context window); it fills `effective_value`
-            only, never provenance or the modified flag.
+            and `found_in` only, never provenance or the modified flag.
 
     Returns:
         The view.
@@ -377,7 +394,8 @@ def build_config_view(
                 choices = _configured_choices(eff, leaf)
                 if choices is not None:
                     py_type = "choice"
-            eff_val = resolved.get(leaf, value)
+            worked = resolved.get(leaf, Resolved(value))
+            eff_val = worked.value
             if (by := replaced.get(leaf)) is not None:
                 eff_val = by.value
             settings.append(
@@ -391,6 +409,7 @@ def build_config_view(
                     source_key=holder,
                     source_label=layer_data.source_text(leaf, holder, label),
                     replaced_by=by.key if by is not None else "",
+                    found_in=worked.found_in,
                     edit_layer="repo" if origin and origin.name == "repo" else "global",
                     # Provenance, not "differs from the default": a layer may pin that value.
                     modified=source != "default",
@@ -463,14 +482,8 @@ def _replacing(s: ConfigSetting) -> str:
     return value if isinstance(value, str) else "***" if value is None else format_value(value)
 
 
-def used_value(s: ConfigSetting) -> str:
-    """Return the value a run uses when it differs from the written one, else "".
-
-    A string prints bare, as a worked-out word: `"auto"  (full)`. A value a provider's
-    `extra_body` replaces names that key: `0.7 from providers.x.extra_body.temperature`.
-    """
-    if s.replaced_by:
-        return f"{_replacing(s)} from {s.replaced_by}"
+def _worked_out(s: ConfigSetting) -> str:
+    """Return the worked-out value as text when it differs from the written one, else ""."""
     shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
     used = format_value(s.effective_value, display_safe=s.display_safe, mask_value=s.mask_value)
     if used == shown:
@@ -478,15 +491,28 @@ def used_value(s: ConfigSetting) -> str:
     return s.effective_value if isinstance(s.effective_value, str) and not s.mask_value else used
 
 
+def used_value(s: ConfigSetting) -> str:
+    """Return the value a run uses when it differs from the written one, else "".
+
+    A string prints bare, as a worked-out word: `"auto"  (full)`. A value read from a file
+    or a provider's `extra_body` names it: `["make", "test"] from AGENTS.md`,
+    `0.7 from providers.x.extra_body.temperature`.
+    """
+    if s.replaced_by:
+        return f"{_replacing(s)} from {s.replaced_by}"
+    used = _worked_out(s)
+    return f"{used} from {s.found_in}" if used and s.found_in else used
+
+
 def display_value(s: ConfigSetting) -> str:
     """Return the value column: the written value, then the value a run uses when it differs.
 
-    A replaced value reads `0.2  (replaced: 0.7)`; `uses` names the replacing key.
+    A replaced value reads `0.2  (replaced: 0.7)`; `uses` names the replacing key or file.
     """
     shown = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
     if s.replaced_by:
         return f"{shown}  (replaced: {_replacing(s)})"
-    used = used_value(s)
+    used = _worked_out(s)
     return f"{shown}  ({used})" if used else shown
 
 
@@ -555,7 +581,8 @@ def _leaf_json(s: ConfigSetting) -> dict[str, Any]:
         choice_meanings: Short meanings keyed by fixed choice value.
         description: The config model's field meaning.
         display: The rendered value, then the value a run uses when it differs.
-        uses: The value a run uses as `display` prints it; "" when it is the written value.
+        uses: The value a run uses, then the key or file it came from; "" when it is the
+            written value.
         default_display: The rendered default value.
         model_role: The role whose model picker the leaf opens; "" for every other leaf.
         description_points: The description's points, one per line in an editor.
@@ -595,7 +622,7 @@ def render_key_detail(
     eff: layer_data.EffectiveConfig,
     keys: list[str],
     *,
-    resolved: dict[str, Any] | None = None,
+    resolved: dict[str, Resolved] | None = None,
     color: bool = False,
     as_json: bool = False,
 ) -> str:
@@ -650,7 +677,7 @@ def render_show(
     eff: layer_data.EffectiveConfig,
     *,
     as_json: bool = False,
-    resolved: dict[str, Any] | None = None,
+    resolved: dict[str, Resolved] | None = None,
     color: bool = False,
     descriptions: bool = False,
 ) -> str:

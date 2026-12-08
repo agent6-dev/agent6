@@ -568,7 +568,7 @@ def test_config_payload_prints_worked_out_values_like_config_show(tmp_path: path
     )
     payload = model.config_payload(tmp_path, (cfg,))
     eff = layer.load_effective(tmp_path, (cfg,))
-    resolved = confine.resolved_config_values(eff.config)
+    resolved = confine.resolved_config_values(eff.config, tmp_path)
     shown = json.loads(config_view.render_show(eff, as_json=True, resolved=resolved))
     for key in (
         "harness.prompt.decompose",

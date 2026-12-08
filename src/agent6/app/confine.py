@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 
 from agent6 import errors, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
-from agent6.app import role_providers
+from agent6.app import role_providers, worktree_setup
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
@@ -22,6 +22,7 @@ from agent6.models import registry
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
+from agent6.viewmodel import config_view
 
 # `partial`'s fixed Landlock grants in jail/src/main.rs; tests/security pins each against it.
 PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
@@ -826,25 +827,41 @@ def check_network_support(cfg: config_model.Config, isolation: kinds.IsolationLe
     )
 
 
-def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
+def resolved_config_values(
+    cfg: config_model.Config, cwd: pathlib.Path
+) -> dict[str, config_view.Resolved]:
     """Return every config leaf whose effective value differs from its raw one.
 
     Args:
         cfg: The effective config.
+        cwd: The folder a run would start in, whose AGENTS.md files and manifests are read.
 
     Returns:
-        The values by leaf: the model settings a run works out, the worktree base directory,
+        The values by leaf: the model settings a run works out, the verify and setup commands
+        a run here reads with no model call, each with its file, the worktree base directory,
         and every `auto` sandbox leaf as this host resolves it. With no jail binary to probe,
         the sandbox leaves stay `auto`.
     """
-    out = registry.resolved_adaptive_values(cfg)
+    out = {
+        leaf: config_view.Resolved(value)
+        for leaf, value in registry.resolved_adaptive_values(cfg).items()
+    }
     if (worker := cfg.models.resolve("worker")) is not None:
         drop, summarize, keep = role_providers.resolve_compaction_thresholds(cfg, worker)
-        out["compaction.drop_at_chars"] = drop
-        out["compaction.summarize_at_chars"] = summarize
-        out["compaction.keep_recent_chars"] = keep
+        out["compaction.drop_at_chars"] = config_view.Resolved(drop)
+        out["compaction.summarize_at_chars"] = config_view.Resolved(summarize)
+        out["compaction.keep_recent_chars"] = config_view.Resolved(keep)
+    if (
+        cfg.harness.verify.command == "auto"
+        and (gate := worktree_setup.inferred_gate(cfg, cwd)).argv
+    ):
+        out["harness.verify.command"] = config_view.Resolved(gate.argv, gate.source)
+    if cfg.git.worktree.setup_command == "auto" and (
+        stated := worktree_setup.stated_setup(cfg, cwd)
+    ):
+        out["git.worktree.setup_command"] = config_view.Resolved(*stated)
     if cfg.git.worktree.base_dir == "auto":
-        out["git.worktree.base_dir"] = str(paths.worktree_base("auto"))
+        out["git.worktree.base_dir"] = config_view.Resolved(str(paths.worktree_base("auto")))
     if cfg.sandbox.isolation == "container":
         return out  # nothing is probed or started for a listing; the start block says what runs
     try:
@@ -853,10 +870,10 @@ def resolved_config_values(cfg: config_model.Config) -> dict[str, object]:
         return out
     for control in target_policy.effective_controls(cfg, selected):
         if control.configured == "auto":
-            out[control.leaf] = control.effective
+            out[control.leaf] = config_view.Resolved(control.effective)
     for name, srv in cfg.mcp.servers.items():
         if srv.jailed and srv.sandbox is not None and srv.sandbox.network == "auto":
             # A jail below `full` has no network of its own: the server shares the host's.
             leaf = f"mcp.servers.{name}.sandbox.network"
-            out[leaf] = "none" if selected == "full" else "host"
+            out[leaf] = config_view.Resolved("none" if selected == "full" else "host")
     return out

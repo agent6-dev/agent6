@@ -105,13 +105,13 @@ def test_an_empty_work_it_out_value_names_auto(table: str, key: str, empty: obje
         config_model.Config.model_validate(raw)
 
 
-def test_container_options_leave_auto_to_discovery() -> None:
+def test_container_options_leave_auto_to_discovery(tmp_path: pathlib.Path) -> None:
     """The `auto` keys reach discovery empty, and `base_dir = "auto"` the cache directory's."""
     options = session_runtime.container_options(config_model.Config())
     assert options.exec == () and options.runtime == () and options.workspace is None
     assert paths.worktree_base("auto") == paths.cache_dir() / "worktrees"
-    resolved = confine.resolved_config_values(config_model.Config())
-    assert resolved["git.worktree.base_dir"] == str(paths.cache_dir() / "worktrees")
+    resolved = confine.resolved_config_values(config_model.Config(), tmp_path)
+    assert resolved["git.worktree.base_dir"].value == str(paths.cache_dir() / "worktrees")
 
 
 def test_filling_the_table_alone_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,14 +165,16 @@ def test_an_explicit_control_a_container_cannot_honor_refuses(
     assert confine.startup_refusal(_cfg(network="host"), "none", tmp_path) is None
 
 
-def test_config_show_probes_nothing_for_a_container(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_config_show_probes_nothing_for_a_container(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     """The listing names no runtime, starts nothing and resolves no `auto` against a probe."""
 
     def never() -> detect.Environment:
         raise AssertionError("config show must not probe the host for a container run")
 
     monkeypatch.setattr(detect, "probed_environment", never)
-    assert "sandbox.isolation" not in confine.resolved_config_values(_cfg(network="auto"))
+    assert "sandbox.isolation" not in confine.resolved_config_values(_cfg(network="auto"), tmp_path)
 
 
 def test_the_start_warning_names_the_container_not_the_host(

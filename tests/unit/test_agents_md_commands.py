@@ -9,13 +9,15 @@ import subprocess
 
 import pytest
 
+from agent6.app import confine, worktree_setup
 from agent6.app import reporter as app_reporter
-from agent6.app import worktree_setup
+from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
 from agent6.tools import verify_infer
 from agent6.ui.cli import check_cmds
+from agent6.viewmodel import config_view
 
 
 def _layout(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -119,3 +121,22 @@ def test_check_verify_names_the_file_the_command_came_from(
     assert check.detail.startswith(
         "unset; a run here infers make api-check from packages/api/AGENTS.md"
     )
+
+
+def test_config_show_names_the_file_an_auto_command_comes_from(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`config show` printed a bare `"auto"` for the commands a run reads from AGENTS.md."""
+    start = _layout(tmp_path) / "packages/api"
+    monkeypatch.setattr(tool_paths, "jail_resolves", _resolves)
+    eff = layer.load_effective(start)
+    resolved = confine.resolved_config_values(eff.config, start)
+    keys = ["harness.verify.command", "git.worktree.setup_command"]
+
+    detail = config_view.render_key_detail(eff, keys, resolved=resolved)
+    table = config_view.render_show(eff, resolved=resolved)
+
+    assert '    uses:    ["make", "api-check"] from packages/api/AGENTS.md\n' in detail
+    assert '    uses:    ["make", "api-setup"] from packages/api/AGENTS.md\n' in detail
+    assert '"auto"  (["make", "api-check"])' in table
+    assert '"auto"  (["make", "api-setup"])' in table
