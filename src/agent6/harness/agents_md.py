@@ -102,16 +102,19 @@ def on_touch(wf: loop.Harness) -> bool:
     return wf.contract is None and wf.base_rules is None
 
 
-def _touched(name: str, tool_input: Any, result: results.ToolResult) -> tuple[str, ...]:
-    """Return the folders a successful path-tool call touched, as the call named them.
+def _touched(
+    root: pathlib.Path, name: str, tool_input: Any, result: results.ToolResult
+) -> tuple[pathlib.Path, ...]:
+    """Return the real folders a successful path-tool call touched.
 
     Args:
+        root: The workspace root.
         name: The tool.
         tool_input: The model's input to it.
         result: Its result.
 
     Returns:
-        Each folder, relative to the workspace root or absolute; () for any other tool.
+        Each resolved folder; () for any other tool.
     """
     if name not in PATH_TOOLS:
         return ()
@@ -124,29 +127,28 @@ def _touched(name: str, tool_input: Any, result: results.ToolResult) -> tuple[st
     else:
         path = str(tool_input.get("path", "") or ".") if isinstance(tool_input, dict) else "."
         if name == schema.ListDirInput.TOOL_NAME:
-            return (path,)
+            return (pathlib.Path(os.path.realpath(root / path)),)
         files = (path,)
-    return tuple(posixpath.dirname(f) or "." for f in files)
+    return tuple(pathlib.Path(os.path.realpath(root / f)).parent for f in files)
 
 
 def _below_start(
-    start: pathlib.PurePath, root: pathlib.Path, folder: str
+    start: pathlib.PurePath, root: pathlib.Path, folder: pathlib.Path
 ) -> Iterable[pathlib.PurePath]:
     """Yield the folders below the start folder down to a touched one, relative to the base.
 
     Args:
         start: The start folder, relative to the base.
         root: The start folder, resolved.
-        folder: The touched folder, relative to the root or absolute.
+        folder: The touched folder, resolved.
 
     Yields:
         The folders, outermost first; none when the folder's real path leaves the root.
     """
-    real = pathlib.Path(os.path.realpath(root / folder))
-    if not real.is_relative_to(root):
+    if not folder.is_relative_to(root):
         return
     directory = start
-    for part in real.relative_to(root).parts:
+    for part in folder.relative_to(root).parts:
         directory /= part
         yield directory
 
@@ -186,7 +188,7 @@ def _due(
     wf: loop.Harness,
     state: loop_state.LoopState,
     turn: loop_state.TurnState,
-    folders: Sequence[str],
+    folders: Sequence[pathlib.Path],
     room: int,
 ) -> tuple[Load, ...]:
     """Return the AGENTS.md files below the start folder the touch gives, outermost first.
@@ -319,7 +321,7 @@ def give(
     """
     if result is None or not on_touch(wf):
         return item
-    folders = _touched(item.for_call.name, item.for_call.input, result)
+    folders = _touched(wf.chain.root, item.for_call.name, item.for_call.input, result)
     cap = wf.compaction.tool_result_cap_bytes
     loads = _due(wf, state, turn, folders, cap - len(item.content.encode())) if folders else ()
     if not loads:

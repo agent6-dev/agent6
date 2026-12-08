@@ -161,6 +161,17 @@ def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
     assert "ROOT RULES" in system and "API RULES" not in system
 
 
+def test_a_read_through_a_file_link_loads_the_target_folders_rules(tmp_path: pathlib.Path) -> None:
+    """A link at the start folder can name a file several folders below it."""
+    repo = _layout(tmp_path)
+    (repo / "server.py").symlink_to("packages/api/src/server.py")
+    provider, events = _ask(repo, tmp_path / "session", [[("read_file", {"path": "server.py"})]])
+    (result,) = _results(provider).values()
+    assert json.loads(result.partition("\n\n")[0])["content"] == "PORT = 8080\n"
+    assert _loaded(events) == ["packages/AGENTS.md", _API]
+    assert result.endswith(f"{_HEADING}\n\nAPI RULES\n")
+
+
 def test_a_subfolder_start_gives_its_chain_then_loads_below_it(tmp_path: pathlib.Path) -> None:
     """The start chain is in the system prompt; touches load only folders below the start."""
     repo = _layout(tmp_path)
