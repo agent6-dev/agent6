@@ -194,6 +194,7 @@ Each entry is the package's docstring.
 | checkpoint | saved harness state for resume | its checkpoint file |
 | task | one node in the task graph | its task id |
 
+An `ask` REPL keeps one budget tracker across its questions, so its cap covers the whole conversation.
 `run` is the mode beside `plan` and `ask`, and the command that opens a session.
 
 ## The run lifecycle

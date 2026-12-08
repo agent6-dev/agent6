@@ -186,10 +186,10 @@ Shared fields: `turn`, `output_tokens`.
 
 ### budget.update
 
-The tracker's accounting since this process began, its caps and the account's reading.
+The tracker's accounting, caps and account reading since the session's start or resume.
 
-- `settled_children` (`list, optional`): Child session IDs included in this execution's cumulative spend.
-- `usd_own_calls` (`float, optional`): Cost of this execution's priced calls, excluding children and credits.
+- `settled_children` (`list, optional`): Child session IDs included in this tracker's cumulative spend.
+- `usd_own_calls` (`float, optional`): Cost of this tracker's priced calls, excluding children and credits.
 - `usd_observed_credits` (`float, optional`): Credit declines charged to this cap, counted by account and parent execution.
 - `credit_readings` (`list, optional`): Balances observed in the subtree. A retried append can repeat a reading.
 - `credit_readings[].account` (`str`): A fingerprint of the account ID, or the provider entry if the ID is absent.
@@ -1107,7 +1107,7 @@ Shared fields: `turn`.
 
 ### session.start
 
-Emitted once when the session is created.
+Emitted when the session is created, and at each later question of an `ask` REPL.
 
 Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
 

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Meter one execution's spend and stop it hard at a cap.
+"""Meter spend and stop it hard at a cap.
 
-A tracker is created per execution and never persists, so a resume gets a full
-ceiling again: a circuit breaker against runaway spend, not a ledger across a
+A tracker counts from the session's start or its latest resume and never persists, so a
+resume gets a full ceiling again: a circuit breaker against runaway spend, not a ledger across a
 task. Once a ledger crosses its cap the next provider call raises
 `BudgetExceededError`, and the process exits with its own exit code.
 

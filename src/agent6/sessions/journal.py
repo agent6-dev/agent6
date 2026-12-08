@@ -144,15 +144,15 @@ class BudgetTurn(Event):
 
 
 class BudgetUpdate(Event):
-    """The tracker's accounting since this process began, its caps and the account's reading."""
+    """The tracker's accounting, caps and account reading since the session's start or resume."""
 
     TYPE: ClassVar[str] = "budget.update"
     settled_children: tuple[str, ...] = pydantic.Field(
-        default=(), description="Child session IDs included in this execution's cumulative spend."
+        default=(), description="Child session IDs included in this tracker's cumulative spend."
     )
     usd_own_calls: float | None = pydantic.Field(
         default=None,
-        description="Cost of this execution's priced calls, excluding children and credits.",
+        description="Cost of this tracker's priced calls, excluding children and credits.",
     )
     usd_observed_credits: float = pydantic.Field(
         default=0.0,
@@ -1602,7 +1602,7 @@ class SessionResumeInterrupted(Event):
 
 
 class SessionStart(Event):
-    """Emitted once when the session is created."""
+    """Emitted when the session is created, and at each later question of an `ask` REPL."""
 
     TYPE: ClassVar[str] = "session.start"
     worker_pid: int | None = pydantic.Field(
