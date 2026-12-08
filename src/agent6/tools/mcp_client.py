@@ -644,15 +644,17 @@ class _MCPServer:
             text: The diagnostic.
 
         Returns:
-            The text with the `pass_env` values and the bearer token replaced by `<REDACTED>`.
+            The text with the `pass_env` values, the bearer token and the sign-in's secrets as
+            they are now replaced by `<REDACTED>`, the longest first.
         """
         names = self.pass_env
         if self.http is not None and self.http.token_env:
             names = (*names, self.http.token_env)
-        for name in names:
-            value = os.environ.get(name, "")
-            if value:
-                text = text.replace(value, "<REDACTED>")
+        values = [os.environ.get(name, "") for name in names]
+        if self.http is not None and self.http.credential is not None:
+            values += self.http.credential.secrets()
+        for value in sorted(filter(None, values), key=len, reverse=True):
+            text = text.replace(value, "<REDACTED>")
         return text
 
     def _quoted(self, text: str) -> str:

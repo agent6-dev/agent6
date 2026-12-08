@@ -30,6 +30,18 @@ class Bearer:
             raise ValueError("a bearer carries a token or a problem, never both")
 
 
+def needs_sign_in(name: str) -> str:
+    """Return the text of a call that fails because the server wants a sign-in agent6 lacks.
+
+    Args:
+        name: The server's name under `mcp.servers`.
+
+    Returns:
+        The text, naming the command that signs in.
+    """
+    return f"server {name!r} needs a sign-in: run agent6 connect mcp.{name}"
+
+
 class Credential(Protocol):
     """A server's sign-in as its requests see it.
 

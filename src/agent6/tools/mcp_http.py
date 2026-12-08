@@ -9,6 +9,9 @@ operator however they like, and agent6 only connects.
 One POST per JSON-RPC message, with the defences the `fetch` tool carries (no compression, a
 streamed cap, a total deadline). A request's answer is one JSON body or an SSE stream, read as
 it arrives: the server's own requests and notifications may come before the response.
+
+A request carries `token_env`'s value or the operator's sign-in. After a 401 the sign-in gives
+a newer token once; a run never signs in, never asks and never opens a browser.
 """
 
 from __future__ import annotations
@@ -25,6 +28,9 @@ from typing import Any
 import httpx2
 
 from agent6 import json_input
+from agent6.config import sandbox_config
+from agent6.mcp import challenge as challenge_header
+from agent6.mcp import credential as mcp_credential
 from agent6.mcp import headers as mcp_headers
 from agent6.mcp import protocol
 from agent6.tools import http_body
@@ -35,6 +41,9 @@ MAX_BODY_BYTES = 8 << 20
 
 # How much of a non-2xx body rides into the error message.
 _MAX_ERROR_DETAIL_CHARS = 2048
+# How much of a 403's scopes the error shows.
+_MAX_SCOPES_SHOWN = 300
+_TRUNCATED = " …[agent6: truncated]"
 
 
 def _clean_session_id(value: str) -> str:
@@ -66,6 +75,40 @@ class MCPHttpError(Exception):
         super().__init__(message)
         self.status = status
         self.rpc_error = rpc_error
+
+
+def _without(value: Any, secrets: tuple[str, ...]) -> Any:
+    """Return a JSON value with each secret in its strings and keys replaced by `<REDACTED>`."""
+    if isinstance(value, str):
+        for secret in secrets:
+            value = value.replace(secret, "<REDACTED>")
+        return value
+    if isinstance(value, list):
+        return [_without(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {_without(k, secrets): _without(v, secrets) for k, v in value.items()}
+    return value
+
+
+def _header_value(token: str, where: str) -> str:
+    """Return the token after the check every header value passes.
+
+    Args:
+        token: The token; "" for none.
+        where: Where it came from, for the error.
+
+    Returns:
+        The token.
+
+    Raises:
+        MCPHttpError: The token cannot be a header value; a stray CR would make the HTTP
+            layer raise with the value in its message, which reaches the model's context.
+    """
+    if token and (any(ch in token for ch in "\r\n\x00") or not token.isprintable()):
+        raise MCPHttpError(
+            f"{where} is not a usable header value (it contains a newline or a control character)"
+        )
+    return token
 
 
 def _response_error(body: bytes, request_id: object) -> dict[str, Any] | None:
@@ -115,6 +158,8 @@ class HttpTransport:
             logged, written to a transcript or quoted in an error.
         http_trust_env: Whether httpx honours the ambient HTTP(S)_PROXY; off by default so the
             bearer token never routes to a proxy.
+        credential: The operator's sign-in for this server; None for a `token_env` server and
+            a plain-http server off this machine.
         session_id: The streamable-HTTP session id the server assigns on `initialize`, echoed
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
@@ -124,30 +169,32 @@ class HttpTransport:
     url: str
     token_env: str = ""
     http_trust_env: bool = False
+    credential: mcp_credential.Credential | None = None
     session_id: str = ""
 
-    def _auth(self) -> str:
-        """Return the bearer header value, or "" when no token is configured.
+    def _token(self) -> str:
+        """Return the token the next request carries, or "" for none.
 
         Returns:
-            `Bearer <token>`; "" when no token is configured.
+            `token_env`'s value, else the sign-in's token; "" when there is neither.
 
         Raises:
-            MCPHttpError: The token cannot be a header value; a stray CR would make the HTTP
-                layer raise with the value in its message, which reaches the model's context.
+            MCPHttpError: The sign-in has a problem, or the token cannot be a header value.
         """
-        token = os.environ.get(self.token_env, "") if self.token_env else ""
-        if not token:
-            return ""
-        if any(ch in token for ch in "\r\n\x00") or not token.isprintable():
-            raise MCPHttpError(
-                f"the token in ${self.token_env} is not a usable header value"
-                " (it contains a newline or a control character)"
-            )
-        return f"Bearer {token}"
+        if self.credential is None:
+            token = os.environ.get(self.token_env, "") if self.token_env else ""
+            return _header_value(token, f"the token in ${self.token_env}")
+        bearer = self.credential.bearer()
+        if bearer.problem:
+            raise MCPHttpError(bearer.problem)
+        return _header_value(bearer.token, f"the sign-in token of server {self.name!r}")
 
     def _headers(
-        self, version: str, payload: dict[str, Any], marks: tuple[mcp_headers.Param, ...]
+        self,
+        version: str,
+        payload: dict[str, Any],
+        marks: tuple[mcp_headers.Param, ...],
+        token: str,
     ) -> dict[str, str]:
         headers = {
             "content-type": "application/json",
@@ -156,8 +203,8 @@ class HttpTransport:
             # Compression is declined here and refused by read_capped if sent anyway.
             "accept-encoding": "identity",
         }
-        if auth := self._auth():
-            headers["authorization"] = auth
+        if token:
+            headers["authorization"] = f"Bearer {token}"
         if self.session_id and not protocol.stateless(version):
             headers["mcp-session-id"] = self.session_id
         if version:
@@ -246,66 +293,35 @@ class HttpTransport:
             MCPHttpError: The server is unreachable, answered outside 2xx, or sent a body that
                 is compressed, too large, too slow or not JSON-RPC.
         """
+        carried: list[str] = []  # every token this call sent, cleaned from its error texts
         try:
-            with (
-                httpx2.Client(
-                    timeout=timeout_s, follow_redirects=False, trust_env=self.http_trust_env
-                ) as client,
-                client.stream(
-                    "POST",
-                    self.url,
-                    headers=self._headers(version, payload, marks),
-                    content=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
-                ) as response,
-            ):
-                if (
-                    response.status_code == 404
-                    and self.session_id
-                    and not protocol.stateless(version)
-                ):
-                    # Dropped so the transport stops echoing a dead id.
-                    self.session_id = ""
-                    raise MCPSessionExpiredError(
-                        f"server {self.name!r} expired its session (HTTP 404)"
-                    )
-                chunks = http_body.iter_capped(
-                    response,
-                    cap=MAX_BODY_BYTES,
-                    deadline=deadline,
-                    timeout_s=timeout_s,
-                )
-                if not 200 <= response.status_code < 300:
-                    # A 3xx is no JSON-RPC answer either; the body's own words are kept, bounded.
-                    body = http_body.gather(chunks)
-                    error = (
-                        _response_error(body, payload.get("id"))
-                        if 400 <= response.status_code < 500
-                        else None
-                    )
-                    detail = (
-                        error["message"]
-                        if error
-                        else body.decode("utf-8", errors="replace").strip()
-                    )
-                    if len(detail) > _MAX_ERROR_DETAIL_CHARS:
-                        detail = detail[:_MAX_ERROR_DETAIL_CHARS] + " …[agent6: truncated]"
-                    suffix = f": {detail}" if detail else ""
-                    raise MCPHttpError(
-                        f"server {self.name!r} returned HTTP {response.status_code}{suffix}",
-                        status=response.status_code,
-                        rpc_error=error,
-                    )
-                # The stateless revision sends no initialize, so its session_id stays "".
-                if payload.get("method") == "initialize":
-                    self.session_id = _clean_session_id(response.headers.get("mcp-session-id", ""))
-                content_type = response.headers.get("content-type", "").lower()
-                if content_type.startswith("text/event-stream"):
-                    for data in _sse_data(chunks):
-                        yield from _parse(data, name=self.name)
-                    return
-                body = http_body.gather(chunks)
-                if body.strip():  # an accepted notification has no body
-                    yield from _parse(body, name=self.name)
+            token = self._token()
+            content = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            with httpx2.Client(
+                timeout=timeout_s, follow_redirects=False, trust_env=self.http_trust_env
+            ) as client:
+                for resent in (False, True):
+                    carried.append(token)
+                    with client.stream(
+                        "POST",
+                        self.url,
+                        headers=self._headers(version, payload, marks, token),
+                        content=content,
+                    ) as response:
+                        if response.status_code == 401 and self.credential is not None:
+                            token = self._after_401(self.credential, token, resent=resent)
+                            continue
+                        secrets = tuple(t for t in carried if t)
+                        for message in self._answer(
+                            response,
+                            payload,
+                            version,
+                            deadline=deadline,
+                            timeout_s=timeout_s,
+                            secrets=secrets,
+                        ):
+                            yield _without(message, secrets) if "error" in message else message
+                        return
         except (mcp_headers.HeaderError, http_body.BodyRefusedError) as exc:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
@@ -317,6 +333,140 @@ class HttpTransport:
         except Exception as exc:
             # Broad: httpx2.InvalidURL is no HTTPError. The type only: the text can quote a header.
             raise MCPHttpError(f"server {self.name!r} unreachable ({type(exc).__name__})") from None
+
+    def _after_401(self, credential: mcp_credential.Credential, sent: str, *, resent: bool) -> str:
+        """Return the token to send once more after a 401, or fail the call.
+
+        Args:
+            credential: The server's sign-in.
+            sent: The token the refused request carried; "" for none.
+            resent: The refused request was already the second.
+
+        Returns:
+            A token other than `sent`.
+
+        Raises:
+            MCPHttpError: The request was the second, the sign-in has a problem, or it has no
+                newer token.
+        """
+        if not resent:
+            again = credential.rejected(sent)
+            if again.problem:
+                raise MCPHttpError(again.problem, status=401)
+            if again.token and again.token != sent:
+                return _header_value(again.token, f"the sign-in token of server {self.name!r}")
+        raise MCPHttpError(mcp_credential.needs_sign_in(self.name), status=401)
+
+    def _answer(
+        self,
+        response: httpx2.Response,
+        payload: dict[str, Any],
+        version: str,
+        *,
+        deadline: float,
+        timeout_s: float,
+        secrets: tuple[str, ...],
+    ) -> Generator[dict[str, Any]]:
+        """Yield each message of one answer as it arrives.
+
+        Args:
+            response: The answer, its body unread.
+            payload: The JSON-RPC message it answers.
+            version: The revision of the request.
+            deadline: The `time.monotonic()` reading the body must arrive by.
+            timeout_s: The seconds from the request to `deadline`, for the errors.
+            secrets: The tokens the call sent, cleaned from an error's text.
+
+        Yields:
+            Each JSON-RPC message, in order.
+
+        Raises:
+            MCPSessionExpiredError: The server answered the session id with 404.
+            MCPHttpError: The server answered outside 2xx, or sent a body that is not JSON-RPC.
+        """
+        if response.status_code == 404 and self.session_id and not protocol.stateless(version):
+            # Dropped so the transport stops echoing a dead id.
+            self.session_id = ""
+            raise MCPSessionExpiredError(f"server {self.name!r} expired its session (HTTP 404)")
+        if response.status_code == 403 and self.credential is not None:
+            found = challenge_header.parse_challenge(response.headers.get("www-authenticate", ""))
+            if found.error == "insufficient_scope":
+                raise self._wants_more(self.credential, found.scope, secrets)
+        chunks = http_body.iter_capped(
+            response, cap=MAX_BODY_BYTES, deadline=deadline, timeout_s=timeout_s
+        )
+        if not 200 <= response.status_code < 300:
+            raise self._status_error(
+                response.status_code, http_body.gather(chunks), payload.get("id"), secrets
+            )
+        # The stateless revision sends no initialize, so its session_id stays "".
+        if payload.get("method") == "initialize":
+            self.session_id = _clean_session_id(response.headers.get("mcp-session-id", ""))
+        content_type = response.headers.get("content-type", "").lower()
+        if content_type.startswith("text/event-stream"):
+            for data in _sse_data(chunks):
+                yield from _parse(data, name=self.name)
+            return
+        body = http_body.gather(chunks)
+        if body.strip():  # an accepted notification has no body
+            yield from _parse(body, name=self.name)
+
+    def _status_error(
+        self, status: int, body: bytes, request_id: object, secrets: tuple[str, ...]
+    ) -> MCPHttpError:
+        """Return the error of an answer outside 2xx, keeping the body's own words, bounded.
+
+        Args:
+            status: The HTTP status; a 3xx is no JSON-RPC answer either.
+            body: The answer's body.
+            request_id: The request's id, which a 4xx's JSON-RPC error must answer.
+            secrets: The tokens the call sent, cleaned from the text.
+
+        Returns:
+            The error.
+        """
+        error = _without(
+            _response_error(body, request_id) if 400 <= status < 500 else None, secrets
+        )
+        detail = error["message"] if error else body.decode("utf-8", errors="replace").strip()
+        detail = _without(detail, secrets)
+        if len(detail) > _MAX_ERROR_DETAIL_CHARS:
+            detail = detail[:_MAX_ERROR_DETAIL_CHARS] + _TRUNCATED
+        text = f"server {self.name!r} returned HTTP {status}{f': {detail}' if detail else ''}"
+        if (
+            status == 401
+            and self.credential is None
+            and not self.token_env
+            and sandbox_config.is_cleartext_url(self.url)
+            and not sandbox_config.is_loopback_url(self.url)
+        ):
+            # No sign-in's token travels plain http off this machine (`mcp_server_spec`).
+            return MCPHttpError(f"{text}; a sign-in needs an https url", status=status)
+        return MCPHttpError(text, status=status, rpc_error=error)
+
+    def _wants_more(
+        self, credential: mcp_credential.Credential, scope: str, secrets: tuple[str, ...]
+    ) -> MCPHttpError:
+        """Record the scopes a 403 `insufficient_scope` names and return the call's error.
+
+        Args:
+            credential: The server's sign-in.
+            scope: The challenge's scopes, space-separated; "" for none.
+            secrets: The tokens the call sent; a scope holding one is dropped.
+
+        Returns:
+            The error, naming the scopes printable and bounded.
+        """
+        scopes = " ".join(w for w in scope.split() if not any(s in w for s in secrets))
+        credential.wants_scope(scopes)
+        shown = "".join(ch for ch in scopes if ch.isprintable())
+        if len(shown) > _MAX_SCOPES_SHOWN:
+            shown = shown[:_MAX_SCOPES_SHOWN] + _TRUNCATED
+        named = f" (scopes: {shown})" if shown else ""
+        return MCPHttpError(
+            f"server {self.name!r} wants more access{named}: run agent6 connect mcp.{self.name}",
+            status=403,
+        )
 
 
 def _parse(raw: bytes, *, name: str) -> list[dict[str, Any]]:

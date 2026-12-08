@@ -32,7 +32,7 @@ from agent6.config import (
 )
 from agent6.config import model as config_model
 from agent6.models import cache, pricing
-from agent6.providers import claude_code, oauth, provider_types
+from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
 from agent6.sandbox import detect, jail
 from agent6.sessions import event_log, journal, manifest
 from agent6.tools import host_gate, mcp_client, mcp_http, policy, target_policy
@@ -591,8 +591,12 @@ def mcp_server_spec(
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
 
     Returns:
-        The spec the manager starts the server from.
+        The spec the manager starts the server from. A `url` server's requests carry the
+        operator's sign-in, unless it has `token_env` or is plain http off this machine.
     """
+    signs_in = not srv.token_env and (
+        not sandbox_config.is_cleartext_url(srv.url) or sandbox_config.is_loopback_url(srv.url)
+    )
     return mcp_client.MCPServerSpec(
         name=name,
         command=srv.command,
@@ -607,6 +611,11 @@ def mcp_server_spec(
                 url=srv.url,
                 token_env=srv.token_env,
                 http_trust_env=srv.http_trust_env,
+                credential=(
+                    oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id)
+                    if signs_in
+                    else None
+                ),
             )
             if srv.url
             else None

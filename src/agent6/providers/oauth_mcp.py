@@ -234,7 +234,7 @@ class OAuthCredential:
                     return self._fresh_token(stored, sent)
         self._held, self._read = None, True
         if after_401:
-            raise _UnusableError(self._needs_sign_in())
+            raise _UnusableError(credential.needs_sign_in(self._name))
         return credential.Bearer()
 
     def _fresh_token(self, stored: mcp_sign_in.SignIn, sent: str) -> credential.Bearer:
@@ -253,7 +253,7 @@ class OAuthCredential:
         if stored.access_token != sent and not self._stale(stored):
             return credential.Bearer(stored.access_token)
         if not stored.refresh_token:
-            raise _UnusableError(self._needs_sign_in())
+            raise _UnusableError(credential.needs_sign_in(self._name))
         renewed = self._refresh(stored)
         try:
             mcp_sign_in.save(self._name, renewed, user=self._user)
@@ -289,7 +289,7 @@ class OAuthCredential:
             )
         except provider_types.ProviderError as exc:
             if exc.status_code in (400, 401):
-                raise _UnusableError(self._needs_sign_in()) from None
+                raise _UnusableError(credential.needs_sign_in(self._name)) from None
             raise _UnusableError(self._cannot_refresh(str(exc), hidden)) from None
         except RecursionError:
             # `refresh_grant` reads the answer with `resp.json()`, which overflows on deep nesting.
@@ -304,9 +304,6 @@ class OAuthCredential:
             expires_at=None if fresh.expires_in is None else now + fresh.expires_in,
             scope=scope_union(fresh.scope) or stored.scope,
         )
-
-    def _needs_sign_in(self) -> str:
-        return f"server {self._name!r} needs a sign-in: run agent6 connect mcp.{self._name}"
 
     def _cannot_refresh(self, reason: str, hidden: tuple[str, ...] = ()) -> str:
         # Filtered before the scrub, so a control character cannot split a secret past it.
