@@ -143,4 +143,6 @@ On `proj` every run took 3 turns and one `read_file` call: a worker that did not
 
 On `opaque`, a worker that did not see the target listed the store and read files in batches until it found it.
 The draw never picked the old target; it has room for about 19 of the roughly 340 facts outside the recent slice.
-The current order meets the no-harm rule on both stores; with the target recent, it saved about 7 turns and 324 `read_file` calls on `opaque`.
+Both orders found these two targets in every run.
+With the `opaque` target recent, the median fell from 9.5 turns and 325 `read_file` calls under name order to 3 turns and one call.
+Neither lookup tested an old target that name order showed and the current order hid.
