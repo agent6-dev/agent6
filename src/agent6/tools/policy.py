@@ -534,8 +534,9 @@ def jail_policy(
             the `[git.commit]` identity, the uv and bytecode settings) apply either way.
         temp_dir: The caller-owned temporary directory for command files.
         worktree_git_dir: The repository git dir recorded at session start or when agent6
-            added the worktree, granted read-only while the `.git` pointer still resolves
-            to it. A linked worktree with no record gets no grant.
+            added the worktree, granted read-only while `paths.linked_worktree_git_dir` names
+            it: the checkout's `.git` access record, else its `.git` file. A linked worktree
+            with no record gets no grant.
         grants: The run's resolved grants, so every launch of the run binds the same
             directories; resolved here when None, for a policy built once.
 
@@ -544,8 +545,8 @@ def jail_policy(
 
     Raises:
         JailUnavailableError: The workspace or a write grant is `/` under a jail, the
-            persistent HOME is refused or cannot be created, or the worktree's `.git` pointer
-            names anything but the recorded git dir (a rewritten pointer grants nothing).
+            persistent HOME is refused or cannot be created, or `paths.linked_worktree_git_dir`
+            names another git dir (a rewritten pointer grants nothing).
     """
     if grants is None:
         grants = resolve_grants(config, root)
@@ -690,14 +691,11 @@ def _recorded(root: pathlib.Path) -> tuple[str, str]:
     Returns:
         The level and its refusal words; two empty strings when the workspace has no record.
     """
-    try:
-        word = paths.git_exposure_record(root).read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
+    held = paths.git_exposure(root)
+    if held is None:
         return "", ""
-    except (OSError, UnicodeDecodeError):
-        word = ""
-    if word in (*_LEVELS, "container"):
-        return _ran_under(word)
+    if held.level in (*_LEVELS, "container"):
+        return _ran_under(held.level)
     return "full", "its commands ran under a level its record does not name, counted as 'full',"
 
 

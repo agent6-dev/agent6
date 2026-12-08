@@ -46,6 +46,10 @@ class UnreadableRepositoryError(GitError):
     """git answered that it cannot read a directory's repository: a broken pointer or config."""
 
 
+class GitJailUnavailableError(GitError):
+    """A recorded checkout's jail cannot open for agent6's git; the reason names the fix."""
+
+
 class GitJailMissingError(Exception):
     """agent6's git reached a recorded checkout in a process that gave it no jail: a defect.
 

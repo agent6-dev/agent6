@@ -12,7 +12,6 @@ from agent6.app import run as run_lifecycle
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
-from agent6.sandbox import jail
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import entry
@@ -149,17 +148,23 @@ def test_a_pointer_outside_any_repository_refuses_before_start(
 def test_a_rewritten_pointer_cannot_replace_the_startup_grant(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The saved grant, not a replacement .git pointer, controls later command policies."""
+    """The saved grant, not a replacement .git pointer, controls later command policies.
+
+    The run's commands could write `.git`, so its record holds the git dir: a later policy
+    grants that dir and nothing the rewritten pointer names.
+    """
     repo, checkout = _checkout(tmp_path, monkeypatch)
     worktree_tests._script(monkeypatch)
     assert entry.cli_main(["run", "--session-id", "linked-rewrite", "look around"]) == 0
     saved = sessions_manifest.read_manifest(worktree_tests._run_dir(repo, "linked-rewrite"))
+    assert saved.worktree_git_dir == (repo / ".git").resolve()
     (checkout / ".git").write_text("gitdir: /etc\n", encoding="utf-8")
-    with pytest.raises(jail.JailUnavailableError, match="a rewritten pointer grants nothing"):
-        tools_policy.jail_policy(
-            checkout,
-            config_model.Config(),
-            "partial",
-            ("true",),
-            worktree_git_dir=saved.worktree_git_dir,
-        )
+    policy = tools_policy.jail_policy(
+        checkout,
+        config_model.Config(),
+        "partial",
+        ("true",),
+        worktree_git_dir=saved.worktree_git_dir,
+    )
+    assert saved.worktree_git_dir in policy.extra_ro_paths
+    assert not {pathlib.Path("/etc")} & {*policy.extra_ro_paths, *policy.extra_rw_paths}

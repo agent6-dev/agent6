@@ -327,24 +327,31 @@ class SessionTools:
 
 
 def record_git_exposure(
-    checkout: pathlib.Path, controls: tuple[kinds.EffectiveControl, ...]
+    checkout: pathlib.Path,
+    controls: tuple[kinds.EffectiveControl, ...],
+    git_dir: pathlib.Path | None,
 ) -> None:
     """Record that commands in a checkout could write its `.git`, before they get the access.
 
-    The record is the checkout's, in agent6's state, and names the `sandbox.isolation` the
-    commands run under. Each start that leaves `.git` writable writes it again; a later
-    config that protects `.git` leaves it as it is.
+    The record is the checkout's, in agent6's state. Line 1 names the `sandbox.isolation` the
+    commands run under; line 2 holds a linked worktree's repository git dir. Each start that
+    leaves `.git` writable writes it again, keeping a git dir already there: commands could
+    have rewritten the `.git` file the caller read it from. A later config that protects
+    `.git` leaves the record as it is.
 
     Args:
         checkout: The workspace the commands run in.
         controls: The effective controls the commands run under.
+        git_dir: The checkout's repository git dir, as its start read it, when the checkout
+            is a linked worktree; None for any other.
     """
     if not evidence.git_writable(controls):
         return
-    level = {c.leaf: c.effective for c in controls}["sandbox.isolation"]
-    record = paths.git_exposure_record(checkout)
-    paths.mkdir_for_real_user(record.parent)
-    record.write_text(f"{level}\n", encoding="utf-8")
+    level = str({c.leaf: c.effective for c in controls}["sandbox.isolation"])
+    held = paths.git_exposure(checkout)
+    if held is not None and held.git_dir is not None:
+        git_dir = held.git_dir
+    paths.write_git_exposure(checkout, paths.GitExposure(level, git_dir))
 
 
 def prepare_local_execution(
@@ -407,7 +414,7 @@ def prepare_local_execution(
             session_net = session_setup.open_session_network(cfg, isolation, noted, session_dir)
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
-        record_git_exposure(root, controls)
+        record_git_exposure(root, controls, worktree_git_dir)
         session = jail_session.JailSession.open(policy, session_net=session_net, controls=controls)
     except BaseException:
         if temp is not None:
@@ -635,7 +642,8 @@ def prepare_container_execution(
     try:
         # The container mounts the workspace: a clone's commands can write its `.git` as well.
         for exposed in dict.fromkeys((root, checkout or root)):
-            record_git_exposure(exposed, controls)
+            own = worktree_git_dir if exposed == (checkout or root) else None
+            record_git_exposure(exposed, controls, own)
         container.check_checkout(acquired.discovery, checkout or root, worktree_git_dir)
         container.check_hidden_paths(acquired.discovery, cfg.sandbox.hide_paths)
         # Commands run in the session's own checkout, at its path under the mounted workspace.

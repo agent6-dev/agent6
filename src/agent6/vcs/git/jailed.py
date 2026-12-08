@@ -69,7 +69,7 @@ def find(path: pathlib.Path, opener: Opener | None) -> Found | None:
 
     Raises:
         GitJailMissingError: A record covers the path, and this process gave git no opener.
-        GitError: The jail cannot open; the reason is the jail's.
+        GitJailUnavailableError: The jail cannot open; the reason is the jail's.
     """
     checkout = paths.recorded_checkout(path)
     if checkout is None:
@@ -82,7 +82,7 @@ def find(path: pathlib.Path, opener: Opener | None) -> Found | None:
     try:
         opened = opener(checkout)
     except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
-        raise errors.GitError(_failure(checkout, exc)) from exc
+        raise errors.GitJailUnavailableError(_failure(checkout, exc)) from exc
     return None if opened is None else Found(checkout, opened)
 
 

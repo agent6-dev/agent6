@@ -927,7 +927,7 @@ depends_on = []
 
 [[modules]]
 path = "agent6.paths"
-depends_on = ["agent6.pack_manifest"]
+depends_on = ["agent6.pack_manifest", "agent6.portable"]
 
 [[modules]]
 path = "agent6.pack_manifest"

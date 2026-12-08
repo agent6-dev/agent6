@@ -175,7 +175,9 @@ def machine_tool_runner(
             # the tool's policy with none of its pass_env, and the state's timeout_s.
             setup_policy = tool_policy(state, policy.argv, policy.timeout_s, ())
             session_runtime.record_git_exposure(
-                dest, target_policy.effective_controls(resolved.config, resolved.isolation)
+                dest,
+                target_policy.effective_controls(resolved.config, resolved.isolation),
+                None,  # a clone: its `.git` is its own directory
             )
             failed = workspace.tool_setup_failure(
                 resolved.config, _in_clone(setup_policy, dest, cwd), events_log, reporter
@@ -275,8 +277,9 @@ def machine_tool_policy_factory(
             grants=grants[state],
         )
         if in_place:
+            # A machine's start reads no `.git` file: a linked worktree's record gets no git dir.
             session_runtime.record_git_exposure(
-                cwd, target_policy.effective_controls(cfg, isolation)
+                cwd, target_policy.effective_controls(cfg, isolation), None
             )
         return policy
 

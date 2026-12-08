@@ -228,10 +228,10 @@ Each `--security-opt` flag on this page turns off a protection of the container 
       The main checkout's `.git` is read-only only under `full` `sandbox.isolation` with `protect_git`, so a worktree's is the more confined of the two.
     - a session in a clone (`git.worktree.kind = "clone"`, the default for a fork and a `--worktree` run) is granted nothing beyond its worktree: its `.git` is its own, and agent6 copies its commits into the repository with a host-side `git fetch` from the clone, through the hardened git runner a child's import uses
       A write grant inside the recorded git dir refuses the start: the jail protects paths under the workspace only, so no grant lifts the bind's read-only mode.
-    - the granted dir is the manifest's `worktree_git_dir`, recorded when agent6 adds a worktree or validates the checkout's pointer at session start, before any model command.
+    - the granted dir is the manifest's `worktree_git_dir`, recorded when agent6 adds a worktree, or at session start, before any model command: the git dir the checkout's `.git` access record holds ([Git](#7-git)), else the one its validated pointer names.
       A pointer outside a valid repository refuses startup in one line naming `.git`.
       Resume and same-checkout forks inherit the record rather than creating a grant from the writable pointer.
-      The policy builder refuses when the pointer no longer resolves to the record.
+      The policy builder refuses when the git dir the access record holds, or with none the pointer, is not the manifest's.
       A policy with no record gets no grant
     - under `partial` `sandbox.isolation`, a `hide_paths` entry inside the recorded dir refuses like any other unmaskable entry
 - Masked last, after every bind (`full` `sandbox.isolation`): the config dir, the state base, `[sandbox].hide_paths`
@@ -802,9 +802,9 @@ Limits:
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
     - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
-    - the host still reads a session clone's `.git/agent6-origin` and a linked worktree's `.git` file and `commondir` by name, and under `git.backend = "gitoxide"` the helper opens the repository on the host
+    - the host still reads by name a session clone's `.git/agent6-origin`, a linked worktree's `.git` file and `commondir` until its record holds a git dir, and the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too; under `git.backend = "gitoxide"` the helper opens the repository on the host
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
-    - a process that set up no jail for its git refuses git there, naming the checkout; a linked worktree with a record gets no jail, so agent6's git there fails
+    - a process that set up no jail for its git refuses git there, naming the checkout
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
   agent6 runs the sending side of an import under the sender's own jail, so an import brings only what the sender's commands could read.
   Your own `git` in such a checkout is your act: it follows that `.git` as git does.
@@ -824,6 +824,9 @@ Limits:
         - `agent6 check sandbox` reads the stored record of the checkout it runs in, and the controls a run there would get now
         - a run's start line, `sessions show`, the receipt and the web and TUI session views read the controls their own session ran under: a session that ran with `.git` protected prints nothing, in a checkout with a record too
         - a container run of a child's clone or a linked worktree mounts the outermost checkout, whose `.git` its commands can then write: the session's own checkout and the mounted one each get a record
+        - a linked worktree's record holds its repository git dir on a second line, from the first start that records it; agent6's git and the commands' jail take the dir from there and never read the `.git` file again
+        - a record that holds no git dir at a linked worktree takes the one its `.git` file names at the next start; agent6's git refuses in a checkout whose `.git` is a file and whose record holds none, a submodule's checkout among them
+        - a recorded git dir that is gone, or keeps no worktree entry for the checkout, refuses agent6's git and the start in one sentence naming the record file to delete; the next start then reads the `.git` file, which a command run there could have changed
 - The protected scope is the project's own `.git` at every isolation level (the in-process edit tools refuse writes under it; [File access](#3-file-access))
     - a nested `.git` (a vendored repo's, a submodule's) is workspace content, writable like any other file
 

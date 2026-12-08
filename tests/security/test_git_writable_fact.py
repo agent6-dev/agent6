@@ -76,14 +76,16 @@ def test_the_checkout_keeps_the_record_under_a_later_config(
     (checkout / ".git").mkdir(parents=True)
     monkeypatch.chdir(checkout)
     protected = _controls({}, "full")
-    session_runtime.record_git_exposure(checkout, protected)
+    session_runtime.record_git_exposure(checkout, protected, None)
     assert not paths.git_exposure_record(checkout).exists()
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE not in capsys.readouterr().out
 
-    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
+    session_runtime.record_git_exposure(
+        checkout, _controls({"git": {"control": "model"}}, "full"), None
+    )
     first = paths.git_exposure_record(checkout).read_text(encoding="utf-8")
-    session_runtime.record_git_exposure(checkout, protected)
+    session_runtime.record_git_exposure(checkout, protected, None)
     assert paths.git_exposure_record(checkout).read_text(encoding="utf-8") == first
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE in capsys.readouterr().out
@@ -181,16 +183,18 @@ def test_each_start_records_the_level_its_commands_run_under(tmp_path: pathlib.P
     checkout = tmp_path / "repo"
     (checkout / ".git").mkdir(parents=True)
 
-    session_runtime.record_git_exposure(checkout, _controls({}, "partial"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "partial"), None)
     assert _record(checkout) == "partial\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"), None)
     assert _record(checkout) == "none\n"
-    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
+    session_runtime.record_git_exposure(
+        checkout, _controls({"git": {"control": "model"}}, "full"), None
+    )
     assert _record(checkout) == "full\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "full"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "full"), None)
     assert _record(checkout) == "full\n"
     container_run = _controls({"sandbox": {"isolation": "container"}}, "container")
-    session_runtime.record_git_exposure(checkout, container_run)
+    session_runtime.record_git_exposure(checkout, container_run, None)
     assert _record(checkout) == "container\n"
 
 

@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, kinds, terminal
+from agent6 import errors, kinds, paths, terminal
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -462,18 +462,29 @@ def git_repo_refusal(cwd: pathlib.Path) -> str | None:
     """Refuse a workspace that is not a git repository, naming the fix.
 
     This is also the wall on the model's workspace: the run's directory is what the
-    jail mounts writable, so every front-end passes its choice through here.
+    jail mounts writable, so every front-end passes its choice through here, before agent6's
+    git runs there. A linked worktree's `.git` access record that an older agent6 wrote holds
+    no git dir: it takes this start's read of the `.git` file here, once. That agent6 read
+    the file at every git call, so this one read trusts no more than it did.
 
     Args:
         cwd: The workspace.
 
     Returns:
-        The refusal, or None when the workspace is usable.
+        The refusal, or None when the workspace is usable; a git jail that cannot open there
+        refuses with its reason.
     """
     if not cwd.is_dir():
         # git cannot chdir into a missing directory; the error would read as internal.
         return f"{cwd} is not a directory."
-    is_repo = git_read.is_git_repo(cwd)
+    held = paths.git_exposure(cwd)
+    # With no git dir in the record, `linked_worktree_git_dir` reads the `.git` file.
+    if held is not None and held.git_dir is None and (read := paths.linked_worktree_git_dir(cwd)):
+        paths.write_git_exposure(cwd, dataclasses.replace(held, git_dir=read))
+    try:
+        is_repo = git_read.is_git_repo(cwd)
+    except errors.GitJailUnavailableError as exc:
+        return str(exc)
     if not is_repo and (cwd / ".git").is_file():
         return f"{cwd / '.git'} is not a valid linked worktree pointer; no git dir is granted."
     if is_repo:

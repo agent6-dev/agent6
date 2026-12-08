@@ -20,7 +20,7 @@ import pwd
 import re
 from collections.abc import Iterable
 
-from agent6 import pack_manifest
+from agent6 import pack_manifest, portable
 
 _ALLOW_ROOT_ENV = "AGENT6_ALLOW_ROOT"
 # A uid or gid is a 32-bit count: at most 10 ASCII digits.
@@ -436,19 +436,22 @@ def session_clone_record(origin: pathlib.Path, clone: pathlib.Path) -> pathlib.P
 
 
 def linked_worktree_git_dir(root: pathlib.Path) -> pathlib.Path | None:
-    """Return the repository git dir a linked worktree points into, or None for a plain checkout.
+    """Return the repository git dir of a linked worktree, or None for any other checkout.
 
-    Resolved as git does, from the `.git` file and the entry's `commondir`. Both files
-    are writable by a jailed command under `partial`, so only session startup may record
-    a grant from a validated pointer; later reads key state and verify that grant.
+    The checkout's `.git` access record holds it once a start recorded it: commands there can
+    rewrite or replace the `.git` file and the entry's `commondir`. Without a recorded dir, it
+    is resolved as git does, from those two files.
 
     Args:
-        root: The checkout whose `.git` is read.
+        root: The checkout.
 
     Returns:
-        The git dir, resolved, or None when `.git` is not a file pointing at an entry with
-        a readable `commondir`.
+        The git dir, resolved; without a recorded one, None when `.git` is not a file pointing
+        at an entry with a readable `commondir`.
     """
+    held = git_exposure(root)
+    if held is not None and held.git_dir is not None:
+        return held.git_dir
     pointer = root / ".git"
     if not pointer.is_file():
         return None
@@ -476,6 +479,7 @@ def git_exposure_record(checkout: pathlib.Path) -> pathlib.Path:
     """Return the file that records a model's commands could write a checkout's `.git`.
 
     Keyed on the checkout itself, so a session's clone has its own, removed with its state.
+    `git_exposure` reads it.
 
     Args:
         checkout: The workspace whose commands had the access.
@@ -484,6 +488,56 @@ def git_exposure_record(checkout: pathlib.Path) -> pathlib.Path:
         The record's path under the state base.
     """
     return state_base() / repo_id(checkout) / "git-writable"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GitExposure:
+    """What a checkout's `.git` access record holds.
+
+    Attributes:
+        level: Line 1: the `sandbox.isolation` the commands last ran under, or what an older
+            agent6 wrote there (a time, nothing).
+        git_dir: Line 2, for a linked worktree: its repository git dir, as the start that first
+            recorded one held it; None where the record holds none.
+    """
+
+    level: str
+    git_dir: pathlib.Path | None
+
+
+def git_exposure(checkout: pathlib.Path) -> GitExposure | None:
+    """Return what a checkout's `.git` access record holds, or None where it has none.
+
+    Args:
+        checkout: The workspace whose commands had the access.
+
+    Returns:
+        The level word and the git dir; a record that cannot be read holds no word and no dir,
+        and a line 2 that is no absolute path, or runs past one line, holds no dir.
+    """
+    try:
+        text = os.fsdecode(git_exposure_record(checkout).read_bytes())
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return GitExposure("", None)
+    level, _, rest = text.partition("\n")
+    named = rest.removesuffix("\n")
+    absolute = named.startswith("/") and "\n" not in named
+    return GitExposure(level.strip(), pathlib.Path(named) if absolute else None)
+
+
+def write_git_exposure(checkout: pathlib.Path, exposure: GitExposure) -> None:
+    """Write a checkout's `.git` access record in one rename, so no reader sees half of it.
+
+    Args:
+        checkout: The workspace whose commands get the access.
+        exposure: The level, and the git dir of a linked worktree.
+    """
+    record = git_exposure_record(checkout)
+    mkdir_for_real_user(record.parent)
+    line = "" if exposure.git_dir is None else f"{exposure.git_dir}\n"
+    portable.atomic_write(record, os.fsencode(f"{exposure.level}\n{line}"))
 
 
 def recorded_checkout(path: pathlib.Path) -> pathlib.Path | None:

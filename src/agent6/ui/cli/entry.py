@@ -137,9 +137,10 @@ def cli_main(argv: list[str] | None = None) -> int:
 def run_guarded(body: Callable[[], int]) -> int:
     """Run an entry point, sorting failures by fault.
 
-    An `OperatorError` prints as a refusal at exit 2, no traceback. A closed output pipe
-    (`agent6 ... | head`) ends quietly at 141, as SIGPIPE would. Anything else
-    is a bug: one line plus a saved traceback, exit 1; `AGENT6_DEBUG=1` re-raises it.
+    An `OperatorError` or a jail that refuses, agent6's git's included, prints as a refusal at
+    exit 2, no traceback. A closed output pipe (`agent6 ... | head`) ends quietly at 141, as
+    SIGPIPE would. Anything else is a bug: one line plus a saved traceback, exit 1;
+    `AGENT6_DEBUG=1` re-raises it.
 
     Args:
         body: The entry point.
@@ -160,7 +161,11 @@ def run_guarded(body: Callable[[], int]) -> int:
         except KeyboardInterrupt:
             print("\nagent6: interrupted.", file=sys.stderr)
             return 130
-        except (errors.OperatorError, jail.JailUnavailableError) as exc:
+        except (
+            errors.OperatorError,
+            jail.JailUnavailableError,
+            errors.GitJailUnavailableError,
+        ) as exc:
             # A sandbox or container that refuses names its own fix: no traceback, no report.
             common.error(f"{exc}")
             return 2

@@ -159,24 +159,27 @@ def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Open | None
         The jail; None where the level is `none`.
 
     Raises:
-        JailUnavailableError: The checkout's `.git` is there and no directory, or the jail
-            cannot open.
+        JailUnavailableError: The checkout's `.git` is there and no directory and its record
+            holds no git dir, the recorded git dir is stale, or the jail cannot open.
     """
     with _opened_lock:
         for built, opened in _opened.get(checkout, ()):
             if built is config or built == config:
                 return opened
-        made = for_checkout(checkout, config, operator_config())
+        # A linked worktree's `.git` file names its git dir, and commands there can rewrite it:
+        # the jail takes the git dir its record holds, never the file.
+        held = paths.git_exposure(checkout)
+        git_dir = held.git_dir if held is not None else None
+        made = for_checkout(checkout, config, operator_config(), worktree_git_dir=git_dir)
         if made is None:
             return None
         try:
-            # A linked worktree's `.git` names its git dir, and commands in the worktree can
-            # write that pointer: the jail needs the git dir agent6 recorded, never the pointer.
             dot_git = checkout / ".git"
-            if dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
+            if git_dir is None and dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
                 raise jail.JailUnavailableError(
-                    f"the .git of {checkout} is no directory, and this process holds no"
-                    " repository git dir agent6 recorded for it"
+                    f"the .git of {checkout} is no directory, and its record"
+                    f" {paths.git_exposure_record(checkout)} holds no repository git dir;"
+                    " agent6 records one when a run starts in a linked worktree"
                 )
             spawner = jail_spawn.Spawner.open(made.policy)
         except BaseException:
@@ -361,7 +364,8 @@ def worktree_entry(checkout: pathlib.Path, git_dir: pathlib.Path) -> pathlib.Pat
         The entry.
 
     Raises:
-        JailUnavailableError: No entry, or more than one, names the worktree.
+        JailUnavailableError: The git dir is gone or keeps no entry for the worktree, so its
+            record is stale, or it keeps more than one.
     """
     here = checkout.resolve()
     found: list[pathlib.Path] = []
@@ -372,12 +376,19 @@ def worktree_entry(checkout: pathlib.Path, git_dir: pathlib.Path) -> pathlib.Pat
             continue
         if named.name == ".git" and named.parent.resolve() == here:
             found.append(entry)
-    if len(found) != 1:
+    if len(found) == 1:
+        return found[0]
+    recorded = f"the repository git dir agent6 recorded for {checkout} ({git_dir})"
+    if found:
         raise jail.JailUnavailableError(
-            f"the repository git dir agent6 recorded for {checkout} ({git_dir}) keeps"
-            f" {len(found)} worktree entries for it, not one: run `git worktree prune` there"
+            f"{recorded} keeps {len(found)} worktree entries for it, not one:"
+            " run `git worktree prune` there"
         )
-    return found[0]
+    what = "keeps no worktree entry for it" if git_dir.is_dir() else "is gone"
+    raise jail.JailUnavailableError(
+        f"{recorded} {what}: delete {paths.git_exposure_record(checkout)}, and the next start"
+        " there reads the dir from its .git file, which a command run there could have changed"
+    )
 
 
 def write_config(folder: pathlib.Path, operator: OperatorGitConfig) -> pathlib.Path:
