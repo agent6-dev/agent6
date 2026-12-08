@@ -241,3 +241,31 @@ def test_a_passed_credential_in_a_skipped_tool_name_is_redacted(
         mgr.close()
     assert skip.tool_name == "leak <REDACTED>"
     assert not [line for line in logs if secret in line]
+
+
+def test_a_call_retried_after_a_restart_sends_the_name_the_new_listing_registered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call cut short by another caller's restart resolves its tool again.
+
+    It kept the name resolved before the restart: when the new listing gave `mcp__s__a_b` to
+    `a_b` instead of `a.b`, the retry still sent `a.b`, a tool the new listing skipped.
+    """
+    mgr = _start([_tool("a.b"), _tool("a_b")])
+    srv = mgr._servers["s"]
+    sent: list[str] = []
+
+    def call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        sent.append(tool_name)
+        if len(sent) == 1:
+            # What the restart's handshake registers when the new process lists `a_b` first.
+            srv._tools = (mcp_client.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
+            raise mcp_client.MCPRestarted("replaced under the call")
+        return {"content": []}
+
+    monkeypatch.setattr(srv, "_call", call)
+    try:
+        mgr.call("mcp__s__a_b", {})
+    finally:
+        mgr.close()
+    assert sent == ["a.b", "a_b"]

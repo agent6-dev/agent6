@@ -583,14 +583,15 @@ class _MCPServer:
                 out, the tool reported an error, or the server was restarted under the call
                 twice.
         """
-        tool_name = next(
-            (d.tool_name for d in self._tools if d.qualified_name == qualified_name), ""
-        )
-        if not tool_name:
-            raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
         # Once more when another caller's timeout replaced the server under this call.
         for _ in range(2):
             with self._restart_lock:
+                # Each attempt: a restart's new listing may give this model name to another tool.
+                tool_name = next(
+                    (d.tool_name for d in self._tools if d.qualified_name == qualified_name), ""
+                )
+                if not tool_name:
+                    raise MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
                 if self._proc is None and self.http is None:
                     raise MCPError(f"server {self.name!r} is not running")
                 generation = self._generation
