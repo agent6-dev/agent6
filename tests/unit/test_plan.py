@@ -314,6 +314,16 @@ def test_the_run_prompt_has_no_network_rule_when_the_run_has_no_commands(
     assert "__NETWORK_RULE__" not in text
 
 
+def test_the_run_prompt_states_the_listed_network(tmp_path: pathlib.Path) -> None:
+    cfg = config_model.Config.model_validate({"sandbox": {"network": "listed"}})
+    text = _run_prompt(tmp_path, cfg, "full")
+    assert (
+        "- Commands reach other machines only over https, and only hosts the\n"
+        "  operator allows; a command's result names a refused host.\n"
+    ) in text
+    assert "no route off this machine" not in text
+
+
 @pytest.mark.parametrize(
     ("isolation", "network"),
     [("partial", "auto"), ("none", "auto"), ("full", "host")],

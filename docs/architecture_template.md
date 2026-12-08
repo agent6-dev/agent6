@@ -236,6 +236,8 @@ A spawn starts one command on the caller's own descriptors.
   It then closes both.
 - `SessionNetwork.open(door=policy)` asks for port 3128 (`proxy.LISTEN_PORT`), receives the socket close-on-exec, and refuses the start unless it is a TCP socket listening on `127.0.0.1:3128`.
   The listed-hosts proxy (`sandbox/proxy.py`) then serves it on a thread of the agent process, outside the network, until `SessionNetwork.close`.
+- Under `sandbox.network = "listed"`, `app/session/setup.open_session_network` opens the run's network with that door, whose policy (`tools/host_gate.door`) passes `sandbox.hosts` and notes each refusal in a `host_gate.Noted`.
+  The command access carries the same `Noted`, and each command result takes its lines.
 
 ## Jail job ownership
 

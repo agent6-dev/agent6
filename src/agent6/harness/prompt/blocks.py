@@ -315,8 +315,9 @@ def build_system_prompt(
     allowed = (
         config.sandbox.run_commands != "deny" if commands_allowed is None else commands_allowed
     )
-    offline = allowed and target_policy.resolve_network(config, isolation) != "host"
-    base = base.replace("__NETWORK_RULE__", loop.NETWORK_RULE if offline else "")
+    network = target_policy.resolve_network(config, isolation)
+    rule = {"host": "", "listed": loop.LISTED_NETWORK_RULE}.get(network, loop.NETWORK_RULE)
+    base = base.replace("__NETWORK_RULE__", rule if allowed else "")
     container_rule = (
         loop.CONTAINER_RULE.replace("__COMMAND_ROOT__", container_roots[0]).replace(
             "__HOST_ROOT__", container_roots[1]

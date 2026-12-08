@@ -580,6 +580,8 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
 - A client sends the request head within 8 KiB and 10 s, and the TLS hello within 64 KiB and 10 s; a dial gives up after 10 s; 64 connections are served at once.
 - A command finds `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` set to `http://127.0.0.1:3128`, `NO_PROXY` and `no_proxy` set to `127.0.0.1,localhost,::1`, `NODE_USE_ENV_PROXY=1`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) read-only.
   No resolver file is bound.
+- A command's result lists, under `network`, each connection the proxy refused since the previous command result (`refused files.pythonhosted.org:443: not in sandbox.hosts.`), 20 at most, then a count.
+  A background command or an MCP server on the run's network has no result of its own, so its refusals show in the next one.
 - The proxy's connections leave from the agent process, to public addresses of listed hosts on port 443 only.
 - A machine `tool` state, and an MCP server on `auto` or `none`, has a network of its own with no proxy.
 

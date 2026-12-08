@@ -344,6 +344,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 inputs.isolation,
                 name=layout.session_id,
                 session_net=session_net,
+                noted=noted,
                 worktree_git_dir=inputs.worktree_git_dir,
                 mode=mode,
             )

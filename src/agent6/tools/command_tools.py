@@ -16,6 +16,7 @@ from agent6.sessions import journal
 from agent6.tools import (
     background,
     child_tools,
+    host_gate,
     policy,
     result_format,
     results,
@@ -50,6 +51,8 @@ class JailAccess:
     skill_reach: skill_folders.SessionReach = dataclasses.field(
         default_factory=skill_folders.SessionReach
     )
+    # What the network's proxy refused, for the next command result to name.
+    noted: host_gate.Noted = dataclasses.field(default_factory=host_gate.Noted)
 
     def close(self) -> str:
         """Close the session before releasing its local storage and owned network.
@@ -173,7 +176,7 @@ def run_model_command(
     except jail.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
     if isinstance(outcome, kinds.CommandResult):
-        return result_format.exec_result(outcome)
+        return result_format.exec_result(outcome, network=access.noted.take())
     view = shells.adopt(outcome, session=access.session)
     stopped_by_operator = interrupted()
     if stopped_by_operator:
@@ -194,6 +197,7 @@ def run_model_command(
         exec_failed=False,
         background_id="" if stopped_by_operator else view.id,
         stopped_by_operator=stopped_by_operator,
+        network=access.noted.take(),
     )
 
 
@@ -286,7 +290,7 @@ def run_argv_in_jail(
         timeout_s=timeout_s,
         access=access,
     )
-    return result_format.exec_result(outcome, timeout_s=timeout)
+    return result_format.exec_result(outcome, timeout_s=timeout, network=access.noted.take())
 
 
 def run_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ExecResult:
@@ -341,11 +345,12 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
     argv = metric.command
     ctx.approve_command("run_metric_command", argv)
     ctx.emit(journal.MetricStart(command=list(argv)))
+    access = ctx.jail_access("metric_command")
     outcome, timeout_s = run_argv_raw(
         argv,
         label="metric_command",
         timeout_s=ctx.config.harness.verify.timeout_s,
-        access=ctx.jail_access("metric_command"),
+        access=access,
     )
     if outcome.exec_failed:
         raise tool_errors.OperatorCommandUnexecutableError(
@@ -357,7 +362,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
         )
     # Scored from the unclipped outcome: the display clip's marker matches a loose pattern.
     score = result_format.parse_metric_score(outcome.stdout, outcome.stderr, pattern=metric.pattern)
-    res = result_format.exec_result(outcome, timeout_s=timeout_s)
+    res = result_format.exec_result(outcome, timeout_s=timeout_s, network=access.noted.take())
     ctx.emit(
         journal.MetricEnd(
             command=list(argv),

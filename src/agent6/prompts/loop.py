@@ -92,6 +92,11 @@ NETWORK_RULE = """- Commands run with no route off this machine: a download or a
   install fails.
 """
 
+# Fills __NETWORK_RULE__ under `sandbox.network = "listed"`.
+LISTED_NETWORK_RULE = """- Commands reach other machines only over https, and only hosts the
+  operator allows; a command's result names a refused host.
+"""
+
 # Fills __PARTIAL_FS_RULE__ only under partial isolation with protect paths (Landlock denies new
 # top-level entries there).
 PARTIAL_FS_RULE = """- Under partial isolation, jailed commands cannot CREATE new

@@ -451,6 +451,7 @@ class ExecResult(ToolResult):
         timeout_s: The wall-clock cap the runner enforced, 0 when none.
         timed_out: The runner ended the command at its deadline.
         stopped_by_operator: The operator's immediate stop ended the command before it finished.
+        network: The connections the run's proxy refused since the previous command result.
     """
 
     returncode: int | None
@@ -466,6 +467,7 @@ class ExecResult(ToolResult):
     stdout_truncated: bool | None = None
     stderr_truncated: bool | None = None
     verification: evidence.VerificationEvidence | None = None
+    network: tuple[str, ...] = ()
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
@@ -476,6 +478,8 @@ class ExecResult(ToolResult):
             "duration_s": self.duration_s,
             "exec_failed": self.exec_failed,
         }
+        if self.network:
+            wire["network"] = list(self.network)
         if self.stdout_truncated is not None:
             wire["stdout_truncated"] = self.stdout_truncated
         if self.stderr_truncated is not None:
@@ -520,6 +524,7 @@ class MetricResult(ToolResult):
     timed_out: bool = False
     stdout_truncated: bool | None = None
     stderr_truncated: bool | None = None
+    network: tuple[str, ...] = ()
 
     @classmethod
     def from_exec(cls, res: ExecResult, score: float | None) -> MetricResult:
@@ -548,6 +553,7 @@ class MetricResult(ToolResult):
             timed_out=res.timed_out,
             stdout_truncated=res.stdout_truncated,
             stderr_truncated=res.stderr_truncated,
+            network=res.network,
         )
 
     def to_wire(self) -> dict[str, Any]:
@@ -560,6 +566,8 @@ class MetricResult(ToolResult):
             "exec_failed": self.exec_failed,
             "score": self.score,
         }
+        if self.network:
+            wire["network"] = list(self.network)
         if self.timed_out:
             wire["timed_out"] = True
             wire["timeout_s"] = self.timeout_s

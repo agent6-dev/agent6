@@ -33,6 +33,7 @@ _PROMPT_CONSTANTS = (
     prompts.AGENT_SYSTEM_PROMPT_BASE,
     prompts.GIT_PROTECT_RULE,
     prompts.NETWORK_RULE,
+    prompts.LISTED_NETWORK_RULE,
     prompts.NO_AUTO_COMMIT_RULE,
     prompts.PARTIAL_FS_RULE,
     prompts.DAG_RULES_OPTIONAL,

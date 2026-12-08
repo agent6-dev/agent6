@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import proxy
-from agent6.tools import host_gate
+from agent6.tools import host_gate, results
 from agent6.tools import policy as tools_policy
 
 
@@ -93,6 +94,16 @@ def test_noted_says_each_refusal_once_and_forgets_on_take() -> None:
         "the proxy dropped a connection on an error: ValueError('boom')",
     )
     assert noted.take() == ()
+
+
+def test_a_command_result_carries_its_refusals_on_the_wire() -> None:
+    line = "refused files.pythonhosted.org:443: not in sandbox.hosts."
+    res = results.ExecResult(
+        returncode=1, stdout="", stderr="", duration_s=0.1, exec_failed=False, network=(line,)
+    )
+    assert res.to_wire()["network"] == [line]
+    assert results.MetricResult.from_exec(res, None).to_wire()["network"] == [line]
+    assert "network" not in dataclasses.replace(res, network=()).to_wire()
 
 
 def test_noted_counts_what_it_does_not_keep() -> None:

@@ -218,7 +218,9 @@ def clip_tail(text: str, limit: int = 20_000) -> str:
     return f"... {len(text) - limit} earlier chars clipped ...\n" + text[-limit:]
 
 
-def exec_result(res: kinds.CommandResult, *, timeout_s: float = 0.0) -> results.ExecResult:
+def exec_result(
+    res: kinds.CommandResult, *, timeout_s: float = 0.0, network: tuple[str, ...] = ()
+) -> results.ExecResult:
     """Return the model's view of a finished command: the tails of both streams."""
     incomplete = "[agent6-jail] output capture ended early:" in res.stderr
 
@@ -240,4 +242,5 @@ def exec_result(res: kinds.CommandResult, *, timeout_s: float = 0.0) -> results.
         exec_failed=res.exec_failed,
         timeout_s=timeout_s,
         timed_out=res.timed_out,
+        network=network,
     )
