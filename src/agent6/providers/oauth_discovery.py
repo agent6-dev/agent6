@@ -409,11 +409,20 @@ def register(
         The client.
 
     Raises:
-        ProviderError: The service offers no way to register, the registration fails, or the
-            client authentication it names is one agent6 cannot use.
+        ProviderError: The service offers no way to register, the registration fails, the
+            client authentication it names is one agent6 cannot use, or it takes no secret and
+            the client registered by hand has one.
     """
     if client_id:
-        return Registration(client_id, _client_auth(client_secret, server))
+        auth = _client_auth(client_secret, server)
+        if client_secret and auth.method == "none":
+            listed = oauth_protocol.printable(" ".join(server.auth_methods), 120)
+            raise provider_types.ProviderError(
+                f"the sign-in service {server.issuer} takes no client secret"
+                f" (token_endpoint_auth_methods_supported: {listed}), and the client"
+                " registered by hand has one"
+            )
+        return Registration(client_id, auth)
     if server.cimd_supported:
         return Registration(CLIENT_METADATA_URL, oauth_protocol.ClientAuth())
     if not server.registration_endpoint:

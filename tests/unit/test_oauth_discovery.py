@@ -511,6 +511,30 @@ def test_a_service_with_no_way_to_register_names_the_hand_registration(
         _sign_in(url)
 
 
+def test_a_hand_registered_secret_the_service_cannot_take_is_refused() -> None:
+    """A service that lists only `none` takes no secret, so a secret given for it is refused."""
+    found = oauth_discovery.AuthServer(
+        issuer="https://auth.example.com",
+        authorization_endpoint="https://auth.example.com/authorize",
+        token_endpoint="https://auth.example.com/token",
+        registration_endpoint="",
+        revocation_endpoint="",
+        iss_supported=True,
+        cimd_supported=False,
+        auth_methods=("none",),
+        scopes_supported=None,
+    )
+    guard = oauth_guard.Guard(sender=_Recorder(_OK))
+    with pytest.raises(provider_types.ProviderError) as refused:
+        oauth_discovery.register(found, guard, client_id="c", client_secret="hand-secret-9")
+    text = str(refused.value)
+    assert "takes no client secret (token_endpoint_auth_methods_supported: none)" in text
+    assert "the client registered by hand has one" in text
+    assert "hand-secret-9" not in text
+    public = oauth_discovery.register(found, guard, client_id="c")
+    assert public.client_auth == oauth_protocol.ClientAuth()
+
+
 def test_a_registration_never_shows_its_secret() -> None:
     registration = oauth_discovery.Registration(
         "c", oauth_protocol.ClientAuth("basic", "registered-secret-do-not-show")
