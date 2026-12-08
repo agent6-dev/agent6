@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -65,43 +66,66 @@ def test_reopening_compare_reads_current_working_tree_status(
     assert not errors
 
 
-def test_compare_graph_pages_both_sides_outside_the_ref_filter(
+def test_compare_keeps_the_whole_graph_and_highlights_what_it_counts(
     open_page: Callable[[int], tuple[Page, list[str]]],
     dirty_git_port: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A one-commit page still reaches both histories and stops before their common parent."""
+    """Compare narrowed the graph to the compared commits, hiding the rest.
+
+    The graph keeps every commit and walks from both ends, so a head outside the ref filter
+    shows; two-commit pages extend the highlight as they load.
+    """
     from playwright import sync_api
 
-    monkeypatch.setattr(git_model, "GRAPH_PAGE", 1)
+    monkeypatch.setattr(git_model, "GRAPH_PAGE", 2)
     page, errors = open_page(dirty_git_port)
     page.goto(
         f"http://127.0.0.1:{dirty_git_port}/#/git/compare/main~1..refs%2Fagent6%2Frun-2%2Fhead"
     )
-    toolbar = page.locator(".git-bar")
-    sync_api.expect(toolbar).to_contain_text("Compared commits")
+    sync_api.expect(page.locator(".gcmp-result")).to_contain_text("2 ahead, 1 behind")
     more = page.get_by_role("button", name="Load more")
     for _ in range(2):
         more.click()
+    sync_api.expect(more).to_have_count(0)
     rows = page.locator(".gc-row .gc-text")
-    sync_api.expect(rows).to_have_count(3)
-    assert set(rows.all_text_contents()) == {
+    sync_api.expect(rows).to_have_count(6)
+    counts = page.locator(".git-bar .git-counts").first
+    sync_api.expect(counts).to_have_text("5 commits · 5 of 7 refs")
+    counted = page.locator(".gc-row.compared .gc-text")
+    sync_api.expect(counted).to_have_count(3)
+    assert set(counted.all_text_contents()) == {
         "chain-only commit",
         "feature: rename a.txt and grow it",
         "main: drop d.txt, add dir/f.txt",
     }
-    sync_api.expect(more).to_have_count(0)
-    page.get_by_role("button", name="Show all commits").click()
-    sync_api.expect(rows.last).to_have_text("merge feature")
-    sync_api.expect(page.get_by_role("heading", name="Compare")).to_be_visible()
+    base = page.locator(".gc-row", has=page.locator(".gc-end", has_text="base"))
+    head = page.locator(".gc-row", has=page.locator(".gc-end", has_text="head"))
+    sync_api.expect(base).to_contain_text("main: drop d.txt")
+    sync_api.expect(base).to_have_accessible_description("compare base, in the compared range")
+    sync_api.expect(head).to_contain_text("chain-only commit")
+    sync_api.expect(head).to_have_accessible_description("compare head, in the compared range")
+    merge = page.locator(".gc-row", has_text="merge feature")
+    sync_api.expect(merge).to_have_accessible_description("")
     page.get_by_role("button", name="Close Compare").click()
+    sync_api.expect(page.locator(".gc-row.compared, .gc-end")).to_have_count(0)
+    sync_api.expect(rows).to_have_count(3)
+    sync_api.expect(page.get_by_text("chain-only commit")).to_have_count(0)
     page.get_by_role("button", name="Compare", exact=True).click()
-    sync_api.expect(toolbar).to_contain_text("Compared commits")
+    sync_api.expect(counted).to_have_count(1)
     page.set_viewport_size({"width": 390, "height": 844})
     page.get_by_role("button", name="Graph", exact=True).press("Enter")
-    sync_api.expect(rows.last).to_have_text("merge feature")
+    sync_api.expect(page.locator(".gc-row.compared")).to_have_count(0)
     sync_api.expect(page.locator('.gc-row[tabindex="0"]')).to_be_focused()
     assert page.url.endswith("#/git")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/compare/v1..WORKTREE")
+    sync_api.expect(page.locator(".gc-wt .gc-end")).to_have_text("head")
+    sync_api.expect(page.locator(".gc-wt")).to_have_class(re.compile(r"\bcompared\b"))
+    more.click()
+    sync_api.expect(more).to_have_count(0)
+    sync_api.expect(base).to_contain_text("root commit")
+    sync_api.expect(base).to_have_accessible_description("compare base")
     assert not errors
 
 
@@ -120,7 +144,7 @@ def test_reopening_a_review_comparison_keeps_the_tree_identities(
     page.get_by_role("button", name="Compare", exact=True).click()
     sync_api.expect(summary).to_contain_text("reviewed head")
     sync_api.expect(summary).not_to_contain_text("commit")
-    sync_api.expect(page.get_by_role("button", name="Show all commits")).to_be_hidden()
+    sync_api.expect(page.locator(".gc-row.compared, .gc-end")).to_have_count(0)
     assert not errors
 
 

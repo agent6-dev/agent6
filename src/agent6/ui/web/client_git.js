@@ -395,8 +395,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const reloadBtn = el('button'); reloadBtn.appendChild(icon('refresh')); reloadBtn.title = 'refresh: re-read the refs, the graph and the working tree';
   reloadBtn.setAttribute('aria-label', 'refresh');
   const counts = el('span', 'muted git-counts');
-  const allBtn = el('button', null, 'Show all commits'); allBtn.hidden = true;
-  bar.append(refsBtn, allBtn, compareBtn, reloadBtn, counts);
+  bar.append(refsBtn, compareBtn, reloadBtn, counts);
   // A field and the buttons that act on it wrap as one group.
   const together = (...controls) => { const g = el('span', 'git-group'); for (const c of controls) g.appendChild(c); return g; };
 
@@ -484,7 +483,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // A commit's refs as its row and its panel badge them; a detached HEAD's commit reads HEAD.
   const commitRefs = (c) => orderedRefs((c.sha === head.sha && !head.branch ? [{ name: 'HEAD', kind: 'head', head: true }] : []).concat(c.refs));
   let commits = [], tips = null, hasMore = false, selected = null, loadError = '';
-  let graphRange = null, graphPage = null;
+  let compared = null, compareTips = [], graphPage = null; // see showCompared
   const settle = rovingRows(graph, '.gc-row');
   // The selected row reads current, and Tab enters the graph there.
   const markRow = (sha) => {
@@ -497,16 +496,42 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     return hit;
   };
   const graphUrl = (skip) => {
-    if (graphRange) return '/api/git/graph?' + new URLSearchParams({base: graphRange.base, head: graphRange.head, skip});
-    const revs = tips === null ? selectedRefs().map(r => r.full).concat(head.sha ? ['HEAD'] : []) : tips;
+    const revs = tips === null ? selectedRefs().map(r => r.full).concat(head.sha ? ['HEAD'] : [], compareTips) : tips;
     const params = (revs.length ? revs : ['']).map(r => 'refs=' + encodeURIComponent(r));
     params.push('skip=' + skip);
     return '/api/git/graph?' + params.join('&');
   };
+  // The loaded commits reachable from `sha`. The walk is in topological order, so every commit
+  // on a path between two loaded commits is loaded too.
+  const reachable = (sha, bySha) => {
+    const seen = new Set(), todo = [sha];
+    while (todo.length) {
+      const s = todo.pop();
+      if (seen.has(s) || !bySha.has(s)) continue;
+      seen.add(s); todo.push(...bySha.get(s).parents);
+    }
+    return seen;
+  };
+  // While comparing, a row reads its part: the base, the head, and the commits Compare counts,
+  // those reachable from one end but not both. Badges show it, and the row's description says it.
+  const compareMarker = () => {
+    if (!compared) return () => {};
+    const r = compared.range, bySha = new Map(commits.map(c => [c.sha, c]));
+    const fromBase = r ? reachable(r.base, bySha) : new Set(), fromHead = r ? reachable(r.head, bySha) : new Set();
+    return (row, sha) => {
+      const counted = sha === GIT_WORKTREE ? compared.head === sha : fromBase.has(sha) !== fromHead.has(sha);
+      const ends = ['base', 'head'].filter(end => compared[end] === sha);
+      row.classList.toggle('compared', counted);
+      row.querySelector('.gc-subj').prepend(...ends.map(end => el('span', 'gc-end', end)));
+      const says = ends.map(end => 'compare ' + end).concat(counted ? ['in the compared range'] : []);
+      if (says.length) row.setAttribute('aria-description', says.join(', '));
+    };
+  };
   const paintGraph = () => {
     graph.innerHTML = '';
     // The working tree tops the graph as a commit whose parent is HEAD.
-    const dirty = !graphRange && wt.files.length > 0;
+    const dirty = wt.files.length > 0;
+    const mark = compareMarker();
     const lays = gitLayout(dirty ? [{ sha: GIT_WORKTREE, parents: head.sha ? [head.sha] : [] }, ...commits] : commits);
     let cols = 1;
     for (const l of lays) cols = Math.max(cols, l.before.length, l.after.length, l.column + 1);
@@ -520,6 +545,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n + (wt.files.length === 1 && !wt.truncated ? ' uncommitted file' : ' uncommitted files')));
       row.appendChild(subj);
       actionable(row, showWorktree, 'working tree, ' + n + ' uncommitted files');
+      mark(row, GIT_WORKTREE);
       graph.appendChild(row);
     }
     commits.forEach((c, i) => {
@@ -539,11 +565,11 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
       actionable(row, () => showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when).join(', '));
+      mark(row, c.sha);
       graph.appendChild(row);
     });
     if (loadError) graph.appendChild(el('div', 'empty err', 'error: ' + loadError)).setAttribute('role', 'alert');
-    else if (!commits.length) graph.appendChild(el('div', 'empty', graphRange ? 'no commits between these revisions'
-      : refs.length && !selectedRefs().length ? 'no refs selected' : 'no commits yet'));
+    else if (!commits.length) graph.appendChild(el('div', 'empty', refs.length && !selectedRefs().length ? 'no refs selected' : 'no commits yet'));
     if (hasMore) {
       // The next page waits on a disabled button; the focus it held goes to the first row it adds.
       const more = el('button', 'git-more', 'Load more');
@@ -557,8 +583,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     }
     if (!markRow(selected)) settle(graph.querySelector('.gc-row'));
     const count = commits.length + (hasMore ? '+' : '') + (commits.length === 1 && !hasMore ? ' commit' : ' commits');
-    counts.textContent = graphRange ? 'Compared commits' + (loadError ? '' : ' · ' + count)
-      : (loadError ? '' : count + ' · ') + selectedRefs().length + ' of ' + refs.length + ' refs';
+    counts.textContent = (loadError ? '' : count + ' · ') + selectedRefs().length + ' of ' + refs.length + ' refs';
   };
   // While a page loads, the graph reads busy and, past a moment, dims. A first page that fails
   // reads as the error in the graph; a later one keeps the rows it has and raises a toast.
@@ -578,13 +603,20 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     graphPage = page;
     return page;
   };
-  const setGraphRange = (range) => {
-    if (graphPage && range?.base === graphRange?.base && range?.head === graphRange?.head) return graphPage;
-    graphRange = range;
-    refsBtn.hidden = !!range; allBtn.hidden = !range;
-    return loadGraph(true);
+  // Compare's ends ({ base, head, range }) or null. The graph walks from the ends too, so a
+  // compared commit outside the selected refs shows. It walks again for an end not yet loaded,
+  // and once Compare closes after that; otherwise it repaints, or a page in flight does.
+  const showCompared = (next) => {
+    compared = next;
+    const ends = next?.range ? [next.range.base, next.range.head] : [];
+    const loaded = new Set(commits.map(c => c.sha));
+    if (!graphPage || ends.some(s => !loaded.has(s)) || (!next && compareTips.length)) {
+      compareTips = ends;
+      return loadGraph(true);
+    }
+    if (graph.getAttribute('aria-busy') === 'false') paintGraph();
+    return graphPage;
   };
-  allBtn.onclick = () => { setGraphRange(null); refsBtn.focus(); };
   // ↻: the refs, the working tree and the graph again; an open commit panel stays, an
   // open working-tree panel is painted afresh. ↻ waits until they are in, keeping its focus.
   const reload = async (keep) => {
@@ -656,12 +688,12 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const closeCompare = () => {
     emptySide(); compareBtn.textContent = 'Compare';
     setViewHash('#/git');
-    return setGraphRange(null);
+    return showCompared(null);
   };
   const sideHead = (title) => {
     const comparing = title === 'Compare';
     compareBtn.textContent = comparing ? 'Close Compare' : 'Compare';
-    if (!comparing && graphRange) setGraphRange(null);
+    if (!comparing && compared) showCompared(null);
     const h = el('div', 'git-side-head row');
     const back = el('button', 'mini git-back');
     back.append(icon('back'), ' Graph');
@@ -826,7 +858,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       const { base, head: h } = gitState.compare;
       result.innerHTML = '';
       const n = ++compareRun;
-      if (!base || !h) { setViewHash('#/git'); result.appendChild(el('div', 'empty', 'pick a base and a head: a branch, a tag, a commit, or text from a commit message')); return setGraphRange(null); }
+      if (!base || !h) { setViewHash('#/git'); result.appendChild(el('div', 'empty', 'pick a base and a head: a branch, a tag, a commit, or text from a commit message')); return showCompared(null); }
       setViewHash('#/git/compare/' + encodeURIComponent(base.rev) + '..' + encodeURIComponent(h.rev) + (query.size ? '?' + query : ''));
       result.appendChild(el('div', 'muted gcmp-status', 'comparing…'));
       try {
@@ -858,11 +890,14 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         }
         const ctx = {base: d.base.sha, head: d.head.sha, files: d.files, panel: reviewed ? query.get('panel') : '', query};
         result.appendChild(fileList(d.files, d.truncated, (i) => showDiff(ctx, i)));
-        await Promise.all([setGraphRange(d.commit_range || null), path && selectedFile >= 0 && showDiff(ctx, selectedFile)]);
+        await Promise.all([
+          showCompared({ base: d.base.sha, head: d.head.sha, range: d.commit_range || null }),
+          path && selectedFile >= 0 && showDiff(ctx, selectedFile),
+        ]);
       } catch (e) {
         if (n !== compareRun || !result.isConnected) return;
         result.replaceChildren(el('div', 'err gcmp-status', e.message));
-        await setGraphRange(null);
+        await showCompared(null);
       }
     };
     const listHost = el('div', 'gpick-host');
