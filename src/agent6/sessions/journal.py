@@ -540,7 +540,7 @@ class ExecutionTarget(Event):
     target_id: str = pydantic.Field(
         description="Host-issued evidence reference, not launcher identity.",
     )
-    target: dict[str, Any] = pydantic.Field(
+    target: kinds.ExecutionTargetStamp = pydantic.Field(
         description="ExecutionTargetStamp facts; null fields stay unobserved.",
     )
 
@@ -1449,7 +1449,7 @@ class ReviewFindingResolved(Event):
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
     version: int = pydantic.Field(description="Review-state version after the action.")
-    resolution: dict[str, Any] = pydantic.Field(
+    resolution: review_records.FindingResolution = pydantic.Field(
         description="The finding's disposition and supporting reason.",
     )
 
@@ -1477,7 +1477,7 @@ class ReviewFixRequested(Event):
     )
     source: str = pydantic.Field(description="Where the request or result came from.")
     version: int = pydantic.Field(description="Review-state version after the action.")
-    target: dict[str, Any] = pydantic.Field(
+    target: review_records.ReviewTarget = pydantic.Field(
         description="The immutable review target, or provider request class.",
     )
     action: str = pydantic.Field(description="Fix delivery action: live-steer or resume.")
@@ -1519,7 +1519,7 @@ class ReviewReused(Event):
     turn: int = pydantic.Field(description="The execution's turn number.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
     reused_panel_id: str = pydantic.Field(description="The complete panel whose verdict stood in.")
-    target: dict[str, Any] = pydantic.Field(
+    target: review_records.ReviewTarget = pydantic.Field(
         description="The immutable review target both panels share.",
     )
     findings: int = pydantic.Field(description="How many findings the reused panel recorded.")
@@ -1549,10 +1549,10 @@ class ReviewStart(Event):
     execution_id: str = pydantic.Field(description="Execution identifier.")
     turn: int = pydantic.Field(description="The execution's turn number.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
-    target: dict[str, Any] = pydantic.Field(
+    target: review_records.ReviewTarget = pydantic.Field(
         description="The immutable review target, or provider request class.",
     )
-    rule_sources: Sequence[Any] = pydantic.Field(
+    rule_sources: tuple[review_records.RuleSource, ...] = pydantic.Field(
         description="Base-tree rule files supplied to the panel.",
     )
     rules_complete: bool = pydantic.Field(description="Whether every required rule was supplied.")
@@ -1577,7 +1577,9 @@ class ReviewVerdict(Event):
     reviewer_index: int = pydantic.Field(description="Zero-based reviewer index.")
     focus: str = pydantic.Field(description="The requested summary or review focus.")
     model_route: str = pydantic.Field(description="The reviewer's configured model route.")
-    findings: Sequence[Any] = pydantic.Field(description="Grounded findings or panel observations.")
+    findings: tuple[review_records.Finding, ...] = pydantic.Field(
+        description="Grounded findings or panel observations."
+    )
     summary: str = pydantic.Field(description="The result or outcome in words.")
     error: str | None = pydantic.Field(default=None, description="The failure diagnostic.")
     session_id: str = pydantic.Field(
@@ -2042,7 +2044,7 @@ class VerifyEnd(Event):
         default=None,
         description="Recorded execution-target reference.",
     )
-    command: Sequence[Any] = pydantic.Field(description="Command argv.")
+    command: tuple[str, ...] = pydantic.Field(description="Command argv.")
     tree_before: str | None = pydantic.Field(
         default=None,
         description="Content identifier observed before verification.",
@@ -2054,7 +2056,7 @@ class VerifyEnd(Event):
     scoped: bool = pydantic.Field(
         description="Whether verification ran only the selected nearby tests.",
     )
-    selected_paths: Sequence[Any] = pydantic.Field(
+    selected_paths: tuple[str, ...] = pydantic.Field(
         description="Paths selected for scoped verification.",
     )
     outcome: str = pydantic.Field(description="The operation's outcome.")
@@ -2168,7 +2170,7 @@ class WorktreeSetup(Event):
         default=None,
         description="Recorded execution-target reference.",
     )
-    command: Sequence[Any] = pydantic.Field(description="Command argv.")
+    command: tuple[str, ...] = pydantic.Field(description="Command argv.")
     exit_code: int | None = pydantic.Field(
         default=None,
         description="Command exit code; null if no exit was observed.",

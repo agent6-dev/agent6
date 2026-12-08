@@ -117,6 +117,15 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `streak` (`int`): Number of consecutive matching turns or calls.
 - `summary` (`str`): The result or outcome in words.
 - `target` (`object`): The immutable review target, or provider request class.
+- `target.base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
+- `target.base_tree` (`str`): The immutable base tree identifier.
+- `target.head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
+- `target.head_tree` (`str`): The immutable head tree identifier.
+- `target.hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
+- `target.paths` (`tuple[str, ...]`): The reviewed path scope, empty for all paths.
+- `target.snapshot_commit` (`str`): The commit retaining the reviewed tree.
+- `target.snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
+- `target.source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
 - `target_id` (`str`): Recorded execution-target reference.
 - `task_id` (`str`): Task identifier.
 - `text` (`str`): The event's text.
@@ -454,6 +463,19 @@ Shared fields: `execution_id` (optional).
 
 - `target_id` (`str`): Host-issued evidence reference, not launcher identity.
 - `target` (`object`): ExecutionTargetStamp facts; null fields stay unobserved.
+- `target.transport` (`str`): The recorded command transport, distinct from local confinement.
+- `target.host_root` (`pathlib.Path`): The host workspace used by file tools.
+- `target.command_root` (`pathlib.Path`): The workspace used by commands.
+- `target.user` (`str | None`): The selected command user, or None when unobserved.
+- `target.home` (`str | None`): The command HOME, or None when unobserved.
+- `target.environment` (`ExecutionEnvironmentPolicy`): Inheritance policy and variable names, without values.
+- `target.controls` (`tuple[EffectiveControl, ...]`): Configured and effective controls with their enforcement owners.
+- `target.runtime_id` (`str | None`): Observed runtime identity, or None when unknown.
+- `target.container_id` (`str | None`): Observed container identity, or None when unknown.
+- `target.launcher_instance` (`str | None`): Supervisor-reported instance identity, or None when unknown.
+- `target.protocol_version` (`int | None`): Observed supervisor protocol version, or None without a handshake.
+- `target.launcher_digest` (`str | None`): The launcher binary's `sha256:<hex>` where it was transferred, or None when unobserved.
+- `target.lifecycle_ref` (`str | None`): Recorded lifecycle ownership reference, or None when unknown.
 
 ### finish.refused.children
 
@@ -974,6 +996,11 @@ An operator recorded a finding's disposition.
 Shared fields: `finding_id`, `request_id`, `source`, `version`.
 
 - `resolution` (`object`): The finding's disposition and supporting reason.
+- `resolution.disposition` (`Literal['fixed', 'false_positive', 'intentional', 'wont_fix', 'duplicate', 'pre_existing']`): The operator's conclusion about the finding.
+- `resolution.reason` (`str`): The operator's explanation.
+- `resolution.duplicate_of` (`str, optional`): The other finding for a duplicate resolution, or null.
+- `resolution.commit` (`str, optional`): The associated correction commit, or null.
+- `resolution.verify_id` (`str, optional`): The associated verification attempt, or null.
 
 ### review.fix.failed
 
@@ -985,7 +1012,7 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
 
 An operator requested a fix for a finding.
 
-Shared fields: `finding_id`, `request_id`, `source`, `version`, `target`.
+Shared fields: `finding_id`, `request_id`, `source`, `version`, `target`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
 
 - `action` (`str`): Fix delivery action: live-steer or resume.
 
@@ -999,20 +1026,13 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
 
 A review panel completed and recorded its evidence and blocking decision.
 
+Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
+
 - `panel_id` (`str`): The durable panel identifier.
 - `execution_id` (`str`): The execution that requested the panel.
 - `turn` (`int`): The turn that triggered the panel.
 - `trigger` (`str`): The review trigger.
 - `target` (`object`): The immutable reviewed comparison.
-- `target.base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
-- `target.base_tree` (`str`): The immutable base tree identifier.
-- `target.head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
-- `target.head_tree` (`str`): The immutable head tree identifier.
-- `target.snapshot_commit` (`str`): The commit retaining the reviewed tree.
-- `target.paths` (`tuple[str, ...]`): The reviewed path scope, empty for all paths.
-- `target.source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
-- `target.hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
-- `target.snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
 - `roster` (`list, optional`): The reviewers that sat; empty on a record written before rosters were kept.
 - `roster[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
 - `roster[].model_route` (`str`): The resolved provider/model route.
@@ -1053,7 +1073,7 @@ Shared fields: `turn`.
 
 A complete panel over the same trees, paths, reviewers and rule stood in for a new one.
 
-Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`.
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
 
 - `reused_panel_id` (`str`): The complete panel whose verdict stood in.
 - `target` (`object`): The immutable review target both panels share.
@@ -1071,9 +1091,12 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 
 A review panel began over an immutable target.
 
-Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`.
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
 
 - `rule_sources` (`list`): Base-tree rule files supplied to the panel.
+- `rule_sources[].path` (`str`): The rule file's path in the base tree.
+- `rule_sources[].blob_id` (`str`): The immutable rule blob identifier.
+- `rule_sources[].supplied_bytes` (`int`): The number of rule bytes supplied to reviewers.
 - `rules_complete` (`bool`): Whether every required rule was supplied.
 - `rules_reason` (`str, optional`): Why rule collection was incomplete; null when complete.
 - `reviewers` (`list`): The resolved reviewer configurations.
@@ -1086,6 +1109,16 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 
 - `model_route` (`str`): The reviewer's configured model route.
 - `findings` (`list`): Grounded findings or panel observations.
+- `findings[].category` (`str`): The reviewer's label, one word of up to 64 characters.
+- `findings[].severity` (`Literal['block', 'warn', 'nit']`): The grounded block, warn or nit severity.
+- `findings[].title` (`str`): The short finding title.
+- `findings[].detail` (`str, optional`): The supporting explanation and evidence.
+- `findings[].location` (`object`): The path, side and optional line range.
+- `findings[].location.path` (`str`): The repository-relative path.
+- `findings[].location.side` (`Literal['base', 'head']`): The base or head side of the comparison.
+- `findings[].location.start_line` (`int, optional`): The inclusive one-based start line, or null for a file-level finding.
+- `findings[].location.end_line` (`int, optional`): The inclusive one-based end line, or null for a file-level finding.
+- `findings[].suggestion` (`str, optional`): An optional fix as text or a patch, up to 2,000 characters.
 - `session_id` (`str, optional`): The reviewer's session, when assigned.
 
 ### session.resume

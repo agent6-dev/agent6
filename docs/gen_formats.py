@@ -5,10 +5,13 @@ from __future__ import annotations
 import ast
 import collections
 import dataclasses
+import functools
 import importlib
 import inspect
+import operator
 import pathlib
 import re
+import types
 import typing
 from collections.abc import Iterable
 from typing import Any
@@ -631,7 +634,17 @@ def _nested_record(annotation: Any) -> tuple[type[Any] | None, str]:
     return None, _record_kind(annotation)
 
 
+def _unconstrained(annotation: Any) -> Any:
+    """Return an annotation without its `Annotated` constraints, a union member's included."""
+    if typing.get_origin(annotation) is typing.Annotated:
+        return typing.get_args(annotation)[0]
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        return functools.reduce(operator.or_, map(_unconstrained, typing.get_args(annotation)))
+    return annotation
+
+
 def _record_kind(annotation: Any) -> str:
+    annotation = _unconstrained(annotation)
     if typing.get_origin(annotation) is typing.Literal:
         return _type_text(annotation)
     members = typing.get_args(annotation)

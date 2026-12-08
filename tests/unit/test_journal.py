@@ -4,13 +4,18 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import pathlib
+from typing import Any
 
 import pydantic
 import pytest
 
+from agent6 import evidence, kinds, review_records
+from agent6.config import model as config_model
 from agent6.sessions import event_log, journal
+from agent6.tools import target_policy
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -124,3 +129,108 @@ def test_a_saved_review_panel_row_round_trips_through_the_typed_record(
     malformed = {**event_log.payload(saved[0]), "findings": [{"finding_id": "f1"}]}
     with pytest.raises(pydantic.ValidationError, match="findings"):
         journal.ReviewPanel.model_validate(malformed)
+
+
+def _writer_payloads() -> list[Any]:
+    """Return each typed record's payload as its writer builds it."""
+    target = review_records.ReviewTarget("base", "bt", None, "ht", "snap", ("a.py",), "worktree")
+    target_json = pydantic.TypeAdapter(review_records.ReviewTarget).dump_python(target, mode="json")
+    finding = review_records.Finding(
+        category="bug",
+        severity="warn",
+        title="Off by one",
+        location=review_records.ReviewLocation(path="a.py", side="head"),
+    )
+    verdict = review_records.ReviewVerdict(0, "correctness", "p/m", (finding,))
+    reviewer = review_records.ReviewerAssignment(reviewer_index=0, model_route="p/m", focus="x")
+    stamp = evidence.target_record(
+        "target-1",
+        "exec-1",
+        kinds.ExecutionTarget(
+            transport="local",
+            host_root=pathlib.Path("/work"),
+            command_root=pathlib.Path("/work"),
+            user="1000",
+            home=None,
+            environment=kinds.ExecutionEnvironment((("TOKEN", "value"),)),
+            controls=target_policy.effective_controls(config_model.Config(), "full"),
+        ),
+    )
+    gate = evidence.VerificationEvidence(
+        verify_id="v1",
+        execution_id="exec-1",
+        command=("make", "test"),
+        tree_before="t1",
+        tree_after="t1",
+        scoped=True,
+        selected_paths=("tests/a.py",),
+        outcome="passed",
+        exit_code=0,
+        duration_s=1.5,
+        timeout_s=60.0,
+        stdout_tail="ok",
+        stderr_tail="",
+        stdout_truncated=False,
+        stderr_truncated=None,
+    )
+    setup = kinds.CommandResult(("make", "setup"), 0, "ok", "", 1.5)
+    resolution = review_records.FindingResolution(disposition="fixed", reason="done")
+    panel = {"panel_id": "p1", "execution_id": "exec-1", "turn": 2, "trigger": "finish_session"}
+    action = {"finding_id": "f1", "request_id": "r1", "source": "cli", "version": 2}
+    cases: list[tuple[type[journal.Event], dict[str, Any]]] = [
+        (journal.ExecutionTarget, evidence.TARGET.dump_python(stamp, mode="json")),
+        (
+            journal.ReviewFindingResolved,
+            {**action, "resolution": resolution.model_dump(mode="json")},
+        ),
+        (
+            journal.ReviewFixRequested,
+            {**action, "target": dataclasses.asdict(target), "action": "resume"},
+        ),
+        (
+            journal.ReviewReused,
+            {**panel, "reused_panel_id": "p0", "target": target_json, "findings": 1},
+        ),
+        (
+            journal.ReviewStart,
+            {
+                **panel,
+                "target": target_json,
+                "rule_sources": [dataclasses.asdict(review_records.RuleSource("A.md", "b1", 9))],
+                "rules_complete": True,
+                "rules_reason": None,
+                "reviewers": [reviewer.model_dump()],
+            },
+        ),
+        (
+            journal.ReviewVerdict,
+            {
+                **panel,
+                **pydantic.TypeAdapter(review_records.ReviewVerdict).dump_python(
+                    verdict, mode="json"
+                ),
+            },
+        ),
+        (journal.VerifyEnd, dataclasses.asdict(gate)),
+        (
+            journal.WorktreeSetup,
+            {"execution_id": "exec-1", "target_id": "t1", **kinds.worktree_setup_fields(setup)},
+        ),
+    ]
+    return [pytest.param(record, payload, id=record.TYPE) for record, payload in cases]
+
+
+@pytest.mark.parametrize(("record", "payload"), _writer_payloads())
+def test_a_typed_field_writes_back_the_value_its_writer_passed(
+    record: type[journal.Event], payload: dict[str, Any], tmp_path: pathlib.Path
+) -> None:
+    """A nested record or tuple keeps every key and value its writer's dump carries.
+
+    A model the writer passed whole would lose its unset defaults, and a float field would
+    turn an int into a float; either changes the bytes a reader sees.
+    """
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    sink.emit(record.model_validate(payload))
+    (row,) = [json.loads(line) for line in sink.path.read_text().splitlines()]
+    written = {key: json.dumps(value) for key, value in event_log.payload(row).items()}
+    assert written == {key: json.dumps(value) for key, value in payload.items()}
