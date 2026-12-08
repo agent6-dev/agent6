@@ -119,7 +119,7 @@ Each entry is the package's docstring.
 - **[`tools`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/tools)**: Tool dispatch and the schemas exposed to the LLM.
     - The package itself loads nothing: import the submodule you need.
     - Main modules: `schema`, `dispatch`, `command_tools`, `fs_tools`, `policy`, `results`.
-- **[`sandbox`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/sandbox)**: Host and kernel detection, the Landlock ABI probe, and the jail launcher.
+- **[`sandbox`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/sandbox)**: Host and kernel detection, the Landlock ABI probe, the jail launcher and the listed-hosts proxy.
     - The bottom layer: every layer may import it, and it imports only root-level modules.
     - Main modules: `jail`, `jail_session`, `detect`, `container`, `landlock`.
 - **[`config`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/config)**: The config models, file IO and layered resolve.
