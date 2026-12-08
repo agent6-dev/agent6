@@ -468,7 +468,8 @@ def test_an_ambient_proxy_does_not_capture_the_token(monkeypatch: pytest.MonkeyP
     assert seen["authorization"] == "Bearer s3cr3t", "the request went to the proxy"
 
 
-def test_another_requests_answer_is_not_taken_as_this_one() -> None:
+@pytest.mark.parametrize("wrong_id", [4242, True, 1.0, "1"])
+def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object) -> None:
     """Another request's answer is not taken as this one's.
 
     A keepalive frame, a server-initiated request or a multiplexing gateway can put someone else's
@@ -476,8 +477,8 @@ def test_another_requests_answer_is_not_taken_as_this_one() -> None:
     another call's answer.
     """
     body = (
-        b'data: {"jsonrpc":"2.0","id":4242,"result":"ANOTHER ANSWER"}\n\n'
-        b'data: {"jsonrpc":"2.0","id":1,"result":"MINE"}\n\n'
+        f'data: {{"jsonrpc":"2.0","id":{json.dumps(wrong_id)},"result":"other"}}\n\n'.encode()
+        + b'data: {"jsonrpc":"2.0","id":1,"result":"MINE"}\n\n'
     )
     url, _seen, httpd = _serve(None, sse=True, body=body)
     try:
@@ -490,7 +491,7 @@ def test_another_requests_answer_is_not_taken_as_this_one() -> None:
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
-        with pytest.raises(mcp_client.MCPError, match="a response to id 4242"):
+        with pytest.raises(mcp_client.MCPError, match=f"a response to id {wrong_id!r}"):
             srv._request("tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()

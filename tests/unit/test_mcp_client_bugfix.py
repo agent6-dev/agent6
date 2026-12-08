@@ -487,6 +487,26 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
         mgr.close()
 
 
+def test_a_boolean_response_id_does_not_answer_integer_one() -> None:
+    """A JSON boolean compares equal to 1 in Python, but does not identify the request.
+
+    The pin skips the probe, so `initialize` is request 1.
+    """
+    script = textwrap.dedent("""
+        import sys
+        for line in sys.stdin:
+            print('{"jsonrpc":"2.0","id":true,"result":{}}', flush=True)
+        """)
+    srv = mcp_client._MCPServer(
+        "s", (sys.executable, "-c", script), 0.5, 1, version_setting="2025-11-25"
+    )
+    try:
+        with pytest.raises(mcp_client.MCPTimeoutError, match="on initialize"):
+            srv.start()
+    finally:
+        srv.close()
+
+
 def _junk_line_server_argv(junk: str) -> tuple[str, ...]:
     """A server that answers tools/call after a line `json.loads` cannot hold.
 

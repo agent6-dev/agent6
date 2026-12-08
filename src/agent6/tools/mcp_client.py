@@ -1317,10 +1317,11 @@ class _MCPServer:
                 response = {"id": req_id, "error": exc.rpc_error}
             if response is None:
                 raise MCPError(f"server {self.name!r} sent no response to {method}")
-            if response.get("id") != req_id:
+            reply_id = response.get("id")
+            if type(reply_id) is not int or reply_id != req_id:
                 raise MCPError(
                     f"server {self.name!r} answered {method} with a response to"
-                    f" id {response.get('id')!r}, not to {req_id}"
+                    f" id {reply_id!r}, not to {req_id}"
                 )
         error = response.get("error")
         if (
@@ -1517,7 +1518,7 @@ class _MCPServer:
                 outbox.put(reply)
             return
         req_id = msg.get("id")
-        if isinstance(req_id, int):
+        if type(req_id) is int:
             with self._pending_cv:
                 if req_id in self._pending:
                     self._pending[req_id] = msg
