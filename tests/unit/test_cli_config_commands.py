@@ -66,6 +66,8 @@ def test_config_set_echo_keeps_the_written_toml(
     ("verb", "initial", "message", "changed"),
     [
         ("add", "[]", 'Added "echo hi" to git.worktree.setup_command in {target}\n', True),
+        # A written `auto` holds no list yet: `add` refused it as "not a list field".
+        ("add", '"auto"', 'Added "echo hi" to git.worktree.setup_command in {target}\n', True),
         (
             "remove",
             '["echo hi"]',

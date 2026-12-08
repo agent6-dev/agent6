@@ -605,9 +605,10 @@ def _config_list_edit(
                 inherited = layer.effective_leaf(base, key)
             except validation.ConfigError:
                 inherited = None
-            # An inherited `auto` holds no list yet: the first element starts one.
-            held = inherited[0] if inherited is not None else None
-            current = [] if held is None or held == "auto" else held
+            current = inherited[0] if inherited is not None else None
+        # An unset or `auto` value holds no list yet: the first element starts one.
+        if current is None or current == "auto":
+            current = ()
         if not isinstance(current, (list, tuple)):
             common.error(f"{key} is not a list field in {target}.")
             return 2
