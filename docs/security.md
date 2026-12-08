@@ -704,6 +704,9 @@ Limits:
   Origin serialization rejects credentials, malformed ports and CSP delimiters.
   Closing the key discards its grant.
   Loading an image, video or audio sends the full address and the browser's IP address to that server; `sandbox.network` does not constrain the browser.
+- Every copy in the web UI writes through one function, `writeCopy`, which refuses text holding a control character other than tab, line feed and carriage return.
+  A pasted control character acts as typed input in a terminal, and `ESC [201~` ends a bracketed paste; the refusal names the reason and changes no text.
+  Bidirectional and zero-width format characters copy: they change what is read, not what a terminal does.
 - PWA assets are static and the service worker is a no-op passthrough (no Web Push, no VAPID).
   Telemetry requires an operator-started export or the opt-in scrape route ([Telemetry export](cli.md#telemetry-export)); no auto-update, no remote control plane.
 

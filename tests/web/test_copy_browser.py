@@ -325,6 +325,35 @@ def test_a_tool_calls_command_line_copies_from_its_row_and_its_opened_view(
     assert clipboard(page) == "git diff main...topic -- 'a b.py'"
 
 
+@pytest.mark.parametrize("control", ["\x1b", "\x03", "\x7f", "\x9b"])
+def test_a_command_with_a_control_character_copies_nothing_and_says_why(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path, control: str
+) -> None:
+    """A command line that held ESC or ^C, unseen on the page, reached a terminal's paste.
+
+    A line feed and a tab stay copyable, so a multi-line command copies whole.
+    """
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    rows = [
+        {"type": "tool.call", "name": "run_command", "args_preview": {"argv": argv}}
+        for argv in (["echo", f"{control}[201~ls"], ["sh", "-c", "ls\n\tpwd"])
+    ]
+    session_logs.write_run(tmp_path, "commands", rows)
+    page.goto(f"http://127.0.0.1:{port}/#/session/commands")
+    held, multi_line = page.locator(".card-tools .call").all()
+    page.evaluate("navigator.clipboard.writeText('before')")
+    held.get_by_role("button", name="Copy command line", exact=True).click()
+    refusal = "Could not copy: the text holds a control character"
+    expect(page.locator(".toast.bad")).to_have_text(refusal)
+    assert clipboard(page) == "before"
+    multi_line.get_by_role("button", name="Copy command line", exact=True).click()
+    expect(page.locator(".toast:not(.bad)")).to_have_text("Copied")
+    assert clipboard(page) == "sh -c 'ls\n\tpwd'"
+
+
 def test_a_receipts_revert_command_copies_on_a_click(
     copy_page: Page, evidence: tuple[int, dict[str, Any]]
 ) -> None:
@@ -372,6 +401,32 @@ def test_a_markdown_code_block_copies_its_code_and_source_copies_the_file(
     expect(page.locator(".src .sl")).to_have_count(source.count("\n"))
     page.get_by_role("button", name="Copy file contents", exact=True).click()
     assert clipboard(page) == source
+
+
+def test_a_code_block_with_a_control_character_copies_nothing_and_crlf_copies(
+    copy_page: Page, evidence: tuple[int, dict[str, Any]], tmp_path: pathlib.Path
+) -> None:
+    """The preview's copy reaches the page's one clipboard writer, which refuses ESC.
+
+    A carriage return stays copyable, so a file with CR LF line ends copies whole.
+    """
+    from playwright.sync_api import expect
+
+    page = copy_page
+    port, _ = evidence
+    (tmp_path / "guide.md").write_text("```\nprintf '\x1b[201~'\n```\n")
+    (tmp_path / "crlf.txt").write_bytes(b"one\r\ntwo\r\n")
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/guide.md")
+    preview = page.frame_locator('iframe[title="Preview of guide.md"]')
+    page.evaluate("navigator.clipboard.writeText('before')")
+    preview.get_by_role("button", name="Copy code block", exact=True).click()
+    refusal = "Could not copy: the text holds a control character"
+    expect(page.locator(".toast.bad")).to_have_text(refusal)
+    assert clipboard(page) == "before"
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/crlf.txt")
+    page.get_by_role("button", name="Copy file contents", exact=True).click()
+    expect(page.locator(".toast:not(.bad)")).to_have_text("Copied")
+    assert clipboard(page) == "one\r\ntwo\r\n"
 
 
 def test_a_plan_copies_whole_from_its_card(

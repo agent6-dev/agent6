@@ -2,7 +2,10 @@
 // A copy control writes the whole value with navigator.clipboard, which exists only in a secure
 // context (HTTPS or localhost): elsewhere no control shows. A click that ends a text selection
 // copies nothing, so selecting by hand still works.
+// A control character but tab, LF or CR acts as typed input in a terminal: refused, never stripped.
+const COPY_REFUSED = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
 async function writeCopy(text) {
+  if (COPY_REFUSED.test(text)) { toast('Could not copy: the text holds a control character', true); return; }
   try { await navigator.clipboard.writeText(text); toast('Copied'); }
   catch (e) { toast('Could not copy: ' + e.message, true); }
 }

@@ -96,6 +96,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 - A copy button in a code block's corner copies the whole block: a plan, a child's prompt, a file's source, a Markdown code block, the receipt and each complete check output.
   A file or an output shown cut has none.
 - A click that ends a text selection copies nothing.
+- A value that holds a control character other than tab, line feed or carriage return copies nothing, and an error says so; select it to copy it by hand.
 - Copy controls need HTTPS or localhost, as the browser's clipboard does: over plain HTTP on a LAN address none shows.
 - Copyable text stays out of the Tab order: select it and copy it as usual.
   A row's copy button is a Tab stop only in the focused row of a list that is one Tab stop.
