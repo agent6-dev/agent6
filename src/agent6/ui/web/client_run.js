@@ -627,7 +627,7 @@ function paintRun(cards, s) {
       const call = el('details', 'call');
       const summary = el('summary', 'chevron');
       const head = el('div', 'call-head');
-      head.appendChild(el('span', 'dot ' + (tc.ok === null ? '' : tc.ok ? 'ok' : 'bad')));
+      if (tc.ok === false) head.appendChild(el('span', 'dot'));
       head.appendChild(el('span', 'name', tc.name));
       // The row opens the call, so its path copies from a button of its own.
       if (tc.path) copyButton(head, 'path', tc.path);

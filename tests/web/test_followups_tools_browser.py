@@ -59,3 +59,31 @@ def test_tool_rows_open_to_selectable_arguments(
     assert "END_ARGUMENT" in page.evaluate("getSelection().toString()")
     captures.save(page, "tool-details")
     assert not errors
+
+
+def test_only_a_failed_tool_call_draws_a_dot(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A command's exit code is an outcome, not a refusal by its handler."""
+    from playwright.sync_api import expect
+
+    call = {"type": "tool.call", "name": "run_command", "args_preview": {"argv": ["check"]}}
+    result = {"type": "tool.result", "name": "run_command", "summary": "exit=127"}
+    session_logs.write_run(
+        tmp_path,
+        "outcomes",
+        [
+            call,
+            {**result, "ok": True, "exit_code": 127},
+            call,
+            {**result, "ok": False, "summary": "command refused"},
+            call,
+        ],
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/outcomes")
+    heads = page.locator(".card-tools summary")
+    expect(heads).to_have_count(3)
+    expect(heads.first).to_contain_text("exit=127")
+    assert [head.locator(".dot").count() for head in heads.all()] == [0, 1, 0]
+    assert not errors

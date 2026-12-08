@@ -29,8 +29,7 @@
   padding-left: 1rem; color: var(--muted); font-family: var(--mono); font-size: var(--fs-s);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }
-.dot.ok { background: var(--ok); } .dot.bad { background: var(--err); }
+.dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--err); }
 
 .log { font-family: var(--mono); font-size: var(--fs-s); line-height: 1.4; }
 /* A wrapped row hangs under its event, clear of its time (12 characters and two spaces). */
