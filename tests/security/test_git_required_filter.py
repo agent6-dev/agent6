@@ -19,7 +19,7 @@ import pytest
 
 from agent6 import errors
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import loop, run_chain, run_checkpoint
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
@@ -190,3 +190,32 @@ def test_a_scoped_gate_over_an_unreadable_diff_says_why(tmp_path: pathlib.Path) 
         "git could not read the run's diff" in line and "filter 'x' is marked required" in line
         for line in logged
     )
+
+
+def test_the_final_checkpoint_says_why_it_did_not_commit(tmp_path: pathlib.Path) -> None:
+    """The run's last commit read the unreadable worktree as clean and skipped without a word."""
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    chain = run_chain.RunChain(root, ref="refs/agent6/s/head", fallback_parent=head)
+    logged: list[str] = []
+    points = run_checkpoint.Checkpoints(
+        chain=chain,
+        style="agent6",
+        enabled=True,
+        provider=mock.MagicMock(),
+        log=logged.append,
+        emit=lambda *_a, **_k: None,
+    )
+    points.final(turn=1)
+    assert any(
+        "final checkpoint commit failed" in line and "filter 'x' is marked required" in line
+        for line in logged
+    )
+
+
+def test_a_stop_summary_names_a_worktree_git_cannot_read(tmp_path: pathlib.Path) -> None:
+    """A stopped run's summary said nothing of its worktree when git could not read it."""
+    root = _rigged(tmp_path / "r")
+    head = _git(root, "rev-parse", "HEAD").strip()
+    chain = run_chain.RunChain(root, ref="refs/agent6/s/head", fallback_parent=head)
+    assert "git could not read the worktree" in chain.dirty_note()

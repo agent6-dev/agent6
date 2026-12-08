@@ -174,13 +174,17 @@ class Checkpoints:
         commit never saw, stays in git history where resume, the diff viewer and
         the scorers read.
 
+        A worktree git cannot read logs as a failed checkpoint.
+
         Args:
             turn: The loop turn the checkpoint names.
             task_id: The subtask the last turn worked on, or None.
         """
-        if not self.enabled or not self.chain.per_turn or not self.chain.dirty():
+        if not self.enabled or not self.chain.per_turn:
             return
         try:
+            if not self.chain.is_dirty():
+                return
             self.commit(
                 f"checkpoint (turn {turn})", turn=turn, label="final checkpoint", task_id=task_id
             )

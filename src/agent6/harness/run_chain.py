@@ -219,7 +219,7 @@ class RunChain:
             return False
 
     def dirty_note(self) -> str:
-        """Return a summary suffix naming an uncommitted worktree.
+        """Return a summary suffix naming an uncommitted or unreadable worktree.
 
         An operator stop skips the checkpoint, and `sessions diff` and `merge` read
         git history, so the receipt states the worktree's state.
@@ -238,7 +238,7 @@ class RunChain:
                 exclude=self.excluded,
             )
         except (errors.GitError, OSError):
-            return ""
+            return "; git could not read the worktree, which may hold uncommitted edits"
         if not paths:
             return ""
         more = "+" if len(paths) == _DIRTY_NOTE_CAP else ""
