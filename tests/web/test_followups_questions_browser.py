@@ -149,6 +149,62 @@ def test_a_question_form_keeps_a_draft_until_send(
     assert not errors
 
 
+@pytest.mark.parametrize(
+    ("asked", "title", "said"),
+    [
+        (["Which colour?"], "Skip this question?", "an empty answer. agent6 cannot take it back."),
+        (
+            ["Which colour?", "Why?"],
+            "Skip these questions?",
+            "empty answers. agent6 cannot take them back.",
+        ),
+    ],
+    ids=["one", "set"],
+)
+def test_an_all_empty_send_asks_before_the_agent_gets_empty_answers(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    asked: list[str],
+    title: str,
+    said: str,
+) -> None:
+    """An all-empty Send was refused with a message, so no question could be skipped here."""
+    from playwright.sync_api import expect
+
+    from agent6.sessions import ipc
+
+    session = session_logs.write_run(
+        tmp_path,
+        "skipping-AAA111",
+        [
+            {
+                "type": "question.prompt",
+                "id": "question-1",
+                "questions": [{"question": q} for q in asked],
+            }
+        ],
+        live=True,
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/skipping-AAA111")
+    send = page.locator(".prompt-box").get_by_role("button", name="Send", exact=True)
+    question = page.get_by_role("alertdialog", name=title)
+    send.click()
+    expect(question).to_have_accessible_description(f"The agent gets {said}")
+    expect(question.get_by_role("button", name="Cancel", exact=True)).to_be_focused()
+    captures.save(page, f"question-skip-{len(asked)}")
+    page.keyboard.press("Enter")
+    expect(question).to_have_count(0)
+    expect(send).to_be_focused()
+    assert not ipc.question_answers_written(session, "question-1")
+    send.click()
+    question.get_by_role("button", name="Skip", exact=True).click()
+    _until(page, lambda: ipc.question_answers_written(session, "question-1"), "the skip")
+    assert ipc.peek_question_answers(session, "question-1") == ("",) * len(asked)
+    assert not errors
+
+
 def test_a_refused_draft_save_shows_the_reason(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:

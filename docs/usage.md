@@ -166,6 +166,9 @@ What you pick or type for a question set is a draft until you send it, and the r
     - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
     - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question
 - **Send** writes the answer: the web and TUI **Send**, the last Enter of a terminal dialog, or `agent6 answer <id> TEXT...`, whose answers replace the draft.
+- A **Send** with every answer empty asks first:
+    - the web and TUI open a dialog on **Cancel**, and the TUI's Enter does nothing with every field empty
+    - a terminal dialog asks `Send empty answers? [y/N]`; no starts the set over
 - The draft goes once the set is answered on any surface or closes unanswered.
 - ACP keeps no draft: an editor answers at once.
 

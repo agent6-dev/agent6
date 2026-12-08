@@ -407,9 +407,11 @@ function paintPrompts(cards, s) {
       const draft = cards._id ? keepDraft(inputs, end, base + '/draft', q.id) : null;
       send.onclick = async () => {
         const answers = inputs.map(i => i.value.trim());
-        // Guard an accidental Send: an all-empty submit would consume this
-        // one-shot question and continue the run on fabricated empty input.
-        if (answers.every(a => a === '')) { toast('Pick an option or type an answer first.', true); return; }
+        // An all-empty Send asks first, as the TUI and the terminal do: the run reads empty answers.
+        const many = qs.length > 1;
+        if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
+          many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
+          'Skip', true)) return;
         await draft?.settle();
         try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); }
       };
