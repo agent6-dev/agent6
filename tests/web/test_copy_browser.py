@@ -301,7 +301,7 @@ def test_paths_copy_from_the_files_header_a_finding_and_a_tool_call(
     call.get_by_role("button", name="Copy path", exact=True).click()
     assert clipboard(page) == path
     assert not call.evaluate("e => e.open")
-    call.locator("summary").click()
+    call.locator(".name").click()
     expect(call.locator(".call-full")).to_be_visible()
 
 
@@ -321,7 +321,7 @@ def test_a_tool_calls_command_line_copies_from_its_row_and_its_opened_view(
     call.get_by_role("button", name="Copy command line", exact=True).click()
     assert clipboard(page) == "git diff main...topic -- 'a b.py'"
     assert not call.evaluate("e => e.open")
-    call.locator("summary").click()
+    call.locator(".name").click()
     page.evaluate("navigator.clipboard.writeText('')")
     call.locator(".call-line .copy-text").click()
     expect(call.locator(".call-full")).to_be_visible()

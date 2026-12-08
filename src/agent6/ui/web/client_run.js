@@ -625,7 +625,7 @@ function paintRun(cards, s) {
     const calls = el('div', 'calls');
     for (const tc of shownCalls) {
       const call = el('details', 'call');
-      const summary = el('summary');
+      const summary = el('summary', 'chevron');
       const head = el('div', 'call-head');
       head.appendChild(el('span', 'dot ' + (tc.ok === null ? '' : tc.ok ? 'ok' : 'bad')));
       head.appendChild(el('span', 'name', tc.name));

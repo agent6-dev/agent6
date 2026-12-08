@@ -467,6 +467,34 @@ def test_a_receipts_output_fold_draws_the_folds_chevron(
     assert not errors
 
 
+def test_a_tool_calls_toggle_sits_on_the_line_of_its_name(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A tool call's triangle sat on a line of its own above the call's name.
+
+    The call draws the fold's chevron beside its name, as the receipt's output fold does.
+    """
+    from playwright.sync_api import expect
+
+    rows = [{"type": "tool.call", "name": "read_file", "args_preview": {"path": "a.py"}}]
+    session_logs.write_run(tmp_path, "calls", rows)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/calls")
+    summary = page.locator(".card-tools .call summary")
+    expect(summary).to_be_visible()
+    placed = """s => {
+      const box = s.getBoundingClientRect();
+      const head = s.querySelector('.call-head').getBoundingClientRect();
+      return {marker: getComputedStyle(s).display === 'list-item',
+              chevron: getComputedStyle(s, '::before').content !== 'none',
+              below: Math.round(head.top - box.top), indent: Math.round(head.left - box.left)};
+    }"""
+    placed_at = summary.evaluate(placed)
+    assert placed_at["chevron"] and not placed_at["marker"], placed_at
+    assert placed_at["below"] == 0 and placed_at["indent"] > 0, placed_at
+    assert not errors
+
+
 def test_the_receipt_says_it_is_loading_and_escape_restores_focus(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:
