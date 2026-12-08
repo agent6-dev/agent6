@@ -458,6 +458,7 @@ class SseCall:
                             error_body, resp.status_code
                         ),
                         retry_after_s=provider_types.parse_retry_after(resp.headers),
+                        error_body=error_body,
                     )
                 try:
                     consume(resp, clock)

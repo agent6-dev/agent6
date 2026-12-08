@@ -149,6 +149,8 @@ class ProviderError(Exception):
         attempts: The calls the retry wrapper spent before re-raising; 1 when it
             never retried.
         usage: The failed call's reported usage; None when none was observed.
+        error_body: The scrubbed, bounded error body the recovery checks read; the
+            message carries only an excerpt. Empty when the error has no body.
     """
 
     def __init__(
@@ -161,8 +163,10 @@ class ProviderError(Exception):
         tier_refused: bool = False,
         attempts: int = 1,
         usage: ProviderUsage | None = None,
+        error_body: str = "",
     ) -> None:
         super().__init__(*args)
+        self.error_body = error_body
         self.status_code = status_code
         self.retry_after_s = retry_after_s
         self.provider = provider

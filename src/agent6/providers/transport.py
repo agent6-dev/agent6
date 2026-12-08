@@ -454,9 +454,12 @@ class ProviderCall:
                     recovery_pending = False
                     exc.args = (self._safe_text(str(exc), headers),)
                     self._refuse_tier(exc, exc.serving)
-                    media_errors.raise_rejection(exc.status_code, str(exc), self.body)
+                    # The checks read the error body; the message carries only an excerpt.
+                    media_errors.raise_rejection(
+                        exc.status_code, exc.error_body or str(exc), self.body
+                    )
                     if attempt + 1 < max_attempts and self.adapt_400(
-                        exc.status_code, str(exc), self.body
+                        exc.status_code, exc.error_body or str(exc), self.body
                     ):
                         continue
                     if (

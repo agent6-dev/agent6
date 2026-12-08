@@ -253,6 +253,49 @@ def test_a_temperature_refusal_drops_it_for_the_run() -> None:
     assert [("temperature" in b) for b in bodies] == [True, False, False]
 
 
+class _ErrorStream(_FakeStreamResponse):
+    def __init__(self, *, status_code: int, body: str, content_type: str) -> None:
+        super().__init__(lines=[])
+        self.status_code = status_code
+        self.headers = {"content-type": content_type}
+        self._body = body.encode("utf-8")
+
+    def iter_bytes(self) -> Iterator[bytes]:
+        yield self._body
+
+
+def test_a_streamed_html_400_naming_temperature_still_drops_it() -> None:
+    """The recovery read the shown title, so a page naming `temperature` was not retried."""
+    page = (
+        "<html><head><title>Bad Request</title></head><body>"
+        "Unsupported parameter: 'temperature' is not supported with this model.</body></html>"
+    )
+    done = _evt(
+        {
+            "type": "response.completed",
+            "sequence_number": 1,
+            "response": {"status": "completed", "output": [_message("ok")], "usage": _USAGE},
+        }
+    )
+    bodies: list[dict[str, Any]] = []
+
+    def opener(*_a: Any, **kw: Any) -> _FakeStreamResponse:
+        bodies.append(json.loads(kw["content"]))
+        if len(bodies) == 1:
+            return _ErrorStream(status_code=400, body=page, content_type="text/html")
+        return _FakeStreamResponse(lines=done)
+
+    with mock.patch("agent6.providers.stream_lifecycle.http_stream", side_effect=opener):
+        resp = _provider().call(
+            system="s",
+            messages=[{"role": "user", "content": "go"}],
+            temperature=0.5,
+            text_delta_callback=lambda _t: None,
+        )
+    assert resp.text == "ok"
+    assert [("temperature" in b) for b in bodies] == [True, False]
+
+
 def test_a_stream_feeds_the_callbacks_and_settles_on_the_terminal_response() -> None:
     lines: list[str] = []
     lines += _evt({"type": "response.created", "response": {"id": "resp_1"}})
