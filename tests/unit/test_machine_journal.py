@@ -412,6 +412,19 @@ def test_take_signal_consumes_file(tmp_path: pathlib.Path) -> None:
     assert j.take_signal() == (False, None)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [b"1" * 5000, b"[" * 100_000 + b"]" * 100_000, b'"\xff"'],
+    ids=["5000-digit-int", "deep-nesting", "invalid-utf8"],
+)
+def test_a_poke_file_that_does_not_parse_wakes_bare(tmp_path: pathlib.Path, raw: bytes) -> None:
+    """`json.loads` raises ValueError past 4,300 digits and RecursionError on deep nesting."""
+    j = _journal(tmp_path)
+    j.signal_path.write_bytes(raw)
+    assert j.read_pending_poke() == (True, None)
+    assert j.take_signal() == (True, None)
+
+
 def test_poke_writes_signal_consumed_by_take_signal(tmp_path: pathlib.Path) -> None:
     j = _journal(tmp_path)
     assert j.take_signal() == (False, None)
@@ -439,14 +452,14 @@ def test_take_signal_preserves_poke_landing_mid_consume(
     # A poke racing take_signal lands at signal_path while the renamed-away copy is consumed.
     j = _journal(tmp_path)
     j.poke("first")
-    real_read_text = pathlib.Path.read_text
+    real_read_bytes = pathlib.Path.read_bytes
 
-    def racing_read_text(self: pathlib.Path, *args: object, **kwargs: object) -> str:
+    def racing_read_bytes(self: pathlib.Path) -> bytes:
         if self.name.startswith("signal"):
             j.poke("second")  # a poke lands mid-consume
-        return real_read_text(self, *args, **kwargs)  # pyrefly: ignore[bad-argument-type]
+        return real_read_bytes(self)
 
-    monkeypatch.setattr(pathlib.Path, "read_text", racing_read_text)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", racing_read_bytes)
     assert j.take_signal() == (True, "first")
     monkeypatch.undo()
     j.ack_signal()

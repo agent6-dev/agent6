@@ -377,6 +377,16 @@ def scrub_lone_surrogates(value: Any) -> Any:
     return value
 
 
+def _poke_payload(raw: bytes) -> Any:
+    """Return a poke file's payload: None for an empty file or one that does not parse."""
+    if not raw.strip():
+        return None
+    try:
+        return scrub_lone_surrogates(json.loads(raw.decode("utf-8")))
+    except (ValueError, RecursionError):  # ValueError: bad UTF-8, an int past 4,300 digits too
+        return None
+
+
 def dump_json(model: pydantic.BaseModel, *, indent: int | None = None) -> str:
     """Serialize one journal or snapshot record, replacing lone surrogates.
 
@@ -588,15 +598,10 @@ class MachineJournal:
             except FileNotFoundError:
                 return False, None
         try:
-            raw = consume.read_text(encoding="utf-8")
+            raw = consume.read_bytes()
         except OSError:
-            raw = ""
-        if not raw.strip():
-            return True, None
-        try:
-            return True, scrub_lone_surrogates(json.loads(raw))
-        except json.JSONDecodeError:
-            return True, None
+            raw = b""
+        return True, _poke_payload(raw)
 
     def ack_signal(self) -> None:
         """Discard the claimed poke once its wake's StepEvent is durable."""
@@ -610,15 +615,10 @@ class MachineJournal:
         """
         for path in (self.signal_path.with_suffix(".consuming"), self.signal_path):
             try:
-                raw = path.read_text(encoding="utf-8")
+                raw = path.read_bytes()
             except FileNotFoundError:
                 continue
-            if not raw.strip():
-                return True, None
-            try:
-                return True, scrub_lone_surrogates(json.loads(raw))
-            except json.JSONDecodeError:
-                return True, None
+            return True, _poke_payload(raw)
         return False, None
 
     def poke(self, payload: Any = None) -> None:

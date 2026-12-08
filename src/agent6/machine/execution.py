@@ -79,7 +79,7 @@ def reduce(
     ):
         try:
             value: Any = machine_journal.scrub_lone_surrogates(json.loads(fact.stdout))
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:  # ValueError: an int past 4,300 digits too
             raise contracts.StateRuntimeError(
                 f"tool stdout is not valid JSON for {state.output!r}: {exc}"
             ) from exc
