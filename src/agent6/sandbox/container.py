@@ -217,7 +217,7 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
 
 
 def _capture_query(
-    proc: subprocess.Popen[bytes], timeout_s: float | None = None
+    proc: subprocess.Popen[bytes], timeout_s: float | None = None, *, stderr_tail: int = 0
 ) -> tuple[bytearray, bytearray]:
     assert proc.stdout is not None and proc.stderr is not None
     buffers = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
@@ -236,6 +236,11 @@ def _capture_query(
                 chunk = os.read(key.fd, 65536)
                 if not chunk:
                     selector.unregister(key.fd)
+                    continue
+                if stderr_tail and key.fd == proc.stderr.fileno():
+                    # A retained tail keeps the reason without counting toward the output limit.
+                    buffers[key.fd].extend(chunk)
+                    del buffers[key.fd][:-stderr_tail]
                     continue
                 total += len(chunk)
                 if total > MAX_QUERY_BYTES:
@@ -601,6 +606,53 @@ def _environment(
     return tuple(sorted(resolved.items()))
 
 
+def _architecture(prefix: tuple[str, ...], env: dict[str, str]) -> str:
+    """Ask the target for its `uname -m` through the exec prefix, with no stdin.
+
+    Args:
+        prefix: The exec prefix, its executable resolved.
+        env: The curated host environment for the runtime client.
+
+    Returns:
+        The target's machine name, stripped.
+
+    Raises:
+        ContainerError: The query did not start, failed, timed out or flooded.
+    """
+    try:
+        proc = subprocess.Popen(
+            (*prefix, "/bin/sh", "-c", "uname -m"),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd="/",
+            env=env,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise ContainerError(f"container architecture query did not start: {exc}") from exc
+    assert proc.stdout is not None and proc.stderr is not None
+    try:
+        output, errors = _capture_query(proc, stderr_tail=2000)
+        if proc.returncode:
+            reason = errors.decode("utf-8", errors="replace")
+            raise ContainerError(
+                f"container architecture query failed ({proc.returncode}): {reason}"
+            )
+        return output.decode("utf-8", errors="replace").strip()
+    except subprocess.TimeoutExpired as exc:
+        raise ContainerError(
+            f"container architecture query timed out after {QUERY_TIMEOUT_S:.0f}s"
+        ) from exc
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+        if proc.returncode is None:
+            jail.signal_group(proc.pid)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=1)
+
+
 def prepare(
     discovery: ContainerDiscovery,
     *,
@@ -625,7 +677,6 @@ def prepare(
     """
     session: jail_session.JailSession | None = None
     try:
-        binary, architecture = container_install.launcher()
         # A terminal corrupts the framed JSON channel; opaque prefixes are never rewritten.
         if any(arg in ("-t", "-it", "-ti", "--tty", "--tty=true") for arg in discovery.exec):
             raise ContainerError("container.exec must not allocate a tty (-t) for the JSON channel")
@@ -634,13 +685,15 @@ def prepare(
         executable = shutil.which(discovery.exec[0])
         if executable is None:
             raise ContainerError(f"container.exec executable {discovery.exec[0]!r} is missing")
+        prefix = (str(pathlib.Path(executable).absolute()), *discovery.exec[1:])
         env = child_env.without_provider_keys(
             child_env.curated_env(desktop=False, passthrough=_RUNTIME_ENV)
         )
+        architecture = _architecture(prefix, env)
+        binary = container_install.launcher(architecture)
         proc = subprocess.Popen(
             (
-                str(pathlib.Path(executable).absolute()),
-                *discovery.exec[1:],
+                *prefix,
                 "/bin/sh",
                 "-c",
                 container_install.BOOTSTRAP,

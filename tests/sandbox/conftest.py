@@ -8,6 +8,7 @@ import pathlib
 import secrets
 import shutil
 import subprocess
+import sys
 from collections.abc import Generator
 from unittest import mock
 
@@ -45,6 +46,16 @@ def static_launcher(monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     binary = jail.require_jail_binary().resolve()
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(binary))
     return binary
+
+
+def uname_answered(prefix: tuple[str, ...]) -> tuple[str, ...]:
+    """Answer preparation's architecture query from the host and run every other command."""
+    script = (
+        "import os,platform,sys\n"
+        "if sys.argv[-3:] == ['/bin/sh', '-c', 'uname -m']: print(platform.machine())\n"
+        "else: os.execvp(sys.argv[1], sys.argv[1:])\n"
+    )
+    return (sys.executable, "-c", script, *prefix)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

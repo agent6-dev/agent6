@@ -43,15 +43,16 @@ def test_stalled_bootstrap_transfer_times_out_and_closes_transport(
 
     def record(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
         proc = cast("subprocess.Popen[bytes]", start(*args, **kwargs))
-        assert proc.stdin is not None
-        fcntl.fcntl(proc.stdin, fcntl.F_SETPIPE_SZ, 4096)
-        processes.append(proc)
+        # The architecture query has no stdin; only the bootstrap receives the transfer.
+        if proc.stdin is not None:
+            fcntl.fcntl(proc.stdin, fcntl.F_SETPIPE_SZ, 4096)
+            processes.append(proc)
         return proc
 
     monkeypatch.setattr(subprocess, "Popen", record)
     discovery = dataclasses.replace(
         target.discovery,
-        exec=(sys.executable, "-c", "import signal; signal.pause()"),
+        exec=conftest.uname_answered((sys.executable, "-c", "import signal; signal.pause()")),
     )
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         started = time.monotonic()

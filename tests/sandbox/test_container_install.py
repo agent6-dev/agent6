@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import pathlib
+import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -14,8 +17,64 @@ import tempfile
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import container
+from agent6.sandbox import container, container_install, jail
 from tests.sandbox import conftest
+
+
+def test_launcher_lookup_follows_the_container_architecture(
+    tmp_path: pathlib.Path, static_launcher: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The override wins, then the bundled launcher for the container, then the host's own."""
+    data = static_launcher.read_bytes()
+    elf = {
+        arch: data[:18] + machine.to_bytes(2, "little") + data[20:]
+        for arch, machine in (("x86_64", 62), ("aarch64", 183))
+    }
+    bundled = tmp_path / "_bin"
+    bundled.mkdir()
+    monkeypatch.setattr(container_install, "_BIN", bundled)
+    monkeypatch.delenv("AGENT6_JAIL_BIN")
+    named, host = bundled / "agent6-jail-aarch64", bundled / "agent6-jail"
+    with pytest.raises(jail.JailUnavailableError, match="container architecture 'armv7l'"):
+        container_install.launcher("armv7l")
+    absent = f"container architecture aarch64; tried {named}, {host}"
+    with pytest.raises(jail.JailUnavailableError, match=re.escape(absent) + "$"):
+        container_install.launcher("aarch64")
+    host.write_bytes(elf["x86_64"])
+    assert container_install.launcher("x86_64") == elf["x86_64"]
+    with pytest.raises(
+        jail.JailUnavailableError, match=re.escape(absent + " (built for another architecture)")
+    ):
+        container_install.launcher("aarch64")
+    named.write_bytes(elf["aarch64"])
+    assert container_install.launcher("aarch64") == elf["aarch64"]
+    assert container_install.launcher("x86_64") == elf["x86_64"]
+    monkeypatch.setenv("AGENT6_JAIL_BIN", str(host))
+    with pytest.raises(jail.JailUnavailableError, match=re.escape(f"tried {host} (built for")):
+        container_install.launcher("aarch64")
+
+
+def test_mac_host_sends_the_launcher_named_for_the_container(
+    target: conftest.Target,
+    static_launcher: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An Apple silicon host with only arch-named launchers prepares a Linux container."""
+    bundled = tmp_path / "_bin"
+    bundled.mkdir()
+    shutil.copyfile(static_launcher, bundled / f"agent6-jail-{os.uname().machine}")
+    monkeypatch.setattr(container_install, "_BIN", bundled)
+    monkeypatch.delenv("AGENT6_JAIL_BIN")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    with conftest.opened(target) as session:
+        result = session.run(("/bin/echo", "mac-host"))
+        assert isinstance(result, kinds.CommandResult) and result.stdout == "mac-host\n", result
+        assert session.target is not None
+        digest = hashlib.sha256(static_launcher.read_bytes()).hexdigest()
+        assert session.target.launcher_digest == "sha256:" + digest
+    assert not list(target.discovery.target.host_root.iterdir())
 
 
 def test_close_preserves_command_created_tmpdir_contents(target: conftest.Target) -> None:
@@ -45,7 +104,7 @@ def test_elf_dependencies_without_interpreter_refuse_before_bootstrap(
     monkeypatch: pytest.MonkeyPatch,
     needed: bool,
 ) -> None:
-    """DT_NEEDED must refuse before spawning even when PT_INTERP is absent."""
+    """DT_NEEDED must refuse before the bootstrap even when PT_INTERP is absent."""
     data = bytearray(static_launcher.read_bytes())
     offset = struct.unpack_from("<Q", data, 32)[0]
     size, count = struct.unpack_from("<HH", data, 54)
@@ -66,11 +125,13 @@ def test_elf_dependencies_without_interpreter_refuse_before_bootstrap(
     discovery = container.discover(
         target.discovery.target.host_root,
         container.ContainerOptions(
-            exec=(
-                sys.executable,
-                "-c",
-                "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()",
-                str(marker),
+            exec=conftest.uname_answered(
+                (
+                    sys.executable,
+                    "-c",
+                    "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()",
+                    str(marker),
+                )
             )
         ),
     )

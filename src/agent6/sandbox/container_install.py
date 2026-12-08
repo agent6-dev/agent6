@@ -5,13 +5,15 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
-import platform
 import secrets
 import stat
 import struct
-import sys
 
 from agent6.sandbox import jail, jail_session
+
+# ELF machine numbers by `uname -m` of a container that has a launcher.
+_MACHINES = {"x86_64": 62, "aarch64": 183}
+_BIN = pathlib.Path(__file__).resolve().parent / "_bin"
 
 # Only byte count and architecture are positional arguments; no command or workspace is shell text.
 BOOTSTRAP = """\
@@ -46,29 +48,61 @@ exec ./launcher --installed
 """
 
 
-def launcher() -> tuple[bytes, str]:
-    """Validate the selected static ELF before any target-side installation.
+def _select(architecture: str) -> tuple[pathlib.Path, str]:
+    """Return the first launcher found for a container, and the refusal naming the paths tried.
+
+    The lookup takes `AGENT6_JAIL_BIN`, else the bundled `agent6-jail-<architecture>`, else the
+    host's bundled `agent6-jail`.
+
+    Args:
+        architecture: The container's `uname -m`.
 
     Returns:
-        The immutable bytes to transfer and their native Linux architecture.
+        The launcher path and the refusal to raise when its ELF machine does not match.
+
+    Raises:
+        jail.JailUnavailableError: The architecture has no launcher, or no candidate exists.
+    """
+    if architecture not in _MACHINES:
+        raise jail.JailUnavailableError(
+            f"container architecture {architecture[:100]!r} has no agent6-jail launcher;"
+            " launchers exist for x86_64 and aarch64"
+        )
+    override = os.environ.get("AGENT6_JAIL_BIN")
+    names = (f"agent6-jail-{architecture}", "agent6-jail")
+    candidates = (pathlib.Path(override),) if override else tuple(_BIN / name for name in names)
+    selected = next((path for path in candidates if path.is_file()), None)
+    tried = candidates if selected is None else candidates[: candidates.index(selected) + 1]
+    unfit = (
+        f"no agent6-jail launcher fits container architecture {architecture};"
+        f" tried {', '.join(map(str, tried))}"
+    )
+    if selected is None:
+        raise jail.JailUnavailableError(unfit)
+    return selected, unfit
+
+
+def launcher(architecture: str) -> bytes:
+    """Select and validate the container's static ELF before any target-side installation.
+
+    Args:
+        architecture: The container's `uname -m`.
+
+    Returns:
+        The immutable bytes to transfer.
 
     Raises:
         jail.JailUnavailableError: The binary is absent, dynamic, malformed or incompatible.
     """
-    architecture = platform.machine()
-    machines = {"x86_64": 62, "aarch64": 183}
-    if sys.platform != "linux" or architecture not in machines:
-        raise jail.JailUnavailableError("container launchers require Linux x86-64 or aarch64 hosts")
+    selected, unfit = _select(architecture)
     try:
-        with jail.require_jail_binary().open("rb") as stream:
+        with selected.open("rb") as stream:
             data = stream.read(32 * 1024 * 1024 + 1)
         if not 64 <= len(data) <= 32 * 1024 * 1024 or data[:7] != b"\x7fELF\x02\x01\x01":
             raise jail.JailUnavailableError("invalid 64-bit little-endian ELF header or size")
         kind, machine = struct.unpack_from("<HH", data, 16)
-        if machine != machines[architecture]:
-            raise jail.JailUnavailableError(
-                "ELF architecture differs from the host; cross-architecture transfer is unsupported"
-            )
+        if machine != _MACHINES[architecture]:
+            raise jail.JailUnavailableError(f"{unfit} (built for another architecture)")
         if kind not in (2, 3):
             raise jail.JailUnavailableError("ELF is not an executable")
         offset = struct.unpack_from("<Q", data, 32)[0]
@@ -98,7 +132,7 @@ def launcher() -> tuple[bytes, str]:
                     )
     except (OSError, struct.error) as exc:
         raise jail.JailUnavailableError(f"container launcher refused: {exc}") from exc
-    return data, architecture
+    return data
 
 
 def _directory_fd(path: pathlib.Path) -> int:

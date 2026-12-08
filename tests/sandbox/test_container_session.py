@@ -27,8 +27,8 @@ def test_explicit_launcher_validation_cannot_skip(
     binary = jail.require_jail_binary().resolve()
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(binary))
 
-    def refuse() -> tuple[bytes, str]:
-        raise jail.JailUnavailableError("validator regression")
+    def refuse(architecture: str) -> bytes:
+        raise jail.JailUnavailableError(f"validator regression for {architecture}")
 
     monkeypatch.setattr(container_install, "launcher", refuse)
     try:
@@ -37,9 +37,12 @@ def test_explicit_launcher_validation_cannot_skip(
         pytest.fail("fixture skipped an explicitly provisioned launcher")
     assert selected == binary
     discovery = container.discover(
-        tmp_path, container.ContainerOptions(exec=("/must-not-run-bootstrap",))
+        tmp_path,
+        container.ContainerOptions(exec=conftest.uname_answered(("/must-not-run-bootstrap",))),
     )
-    with pytest.raises(container.ContainerError, match="validator regression"):
+    with pytest.raises(
+        container.ContainerError, match=f"validator regression for {os.uname().machine}"
+    ):
         container.prepare(discovery)
 
 
@@ -317,7 +320,9 @@ def test_incompatible_launcher_refuses_before_bootstrap(
         data = data[:60]
     binary.write_bytes(data)
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(binary))
-    discovery = dataclasses.replace(target.discovery, exec=("/must-not-run-bootstrap",))
+    discovery = dataclasses.replace(
+        target.discovery, exec=conftest.uname_answered(("/must-not-run-bootstrap",))
+    )
     with pytest.raises(container.ContainerError, match=r"ELF|static|architecture"):
         container.prepare(discovery)
 
@@ -341,17 +346,41 @@ def test_busybox_head_cannot_consume_the_policy_frame(
         assert result.returncode == 0 and result.stdout == "policy-intact\n"
 
 
-def test_missing_bootstrap_utilities_name_the_requirements(target: conftest.Target) -> None:
-    discovery = dataclasses.replace(target.discovery, exec=("/usr/bin/env", "-i", "PATH=/absent"))
-    with pytest.raises(jail.JailUnavailableError, match=r"bootstrap.*(uname|mktemp|head|chmod)"):
+@pytest.mark.parametrize(
+    ("tools", "reason"),
+    [((), r"architecture query.*uname"), (("uname",), r"bootstrap requires (mktemp|head|chmod)")],
+)
+def test_missing_bootstrap_utilities_name_the_requirements(
+    target: conftest.Target, tools: tuple[str, ...], reason: str
+) -> None:
+    for tool in tools:
+        found = shutil.which(tool)
+        assert found is not None
+        (target.home / tool).symlink_to(found)
+    discovery = dataclasses.replace(
+        target.discovery, exec=("/usr/bin/env", "-i", f"PATH={target.home}")
+    )
+    with pytest.raises(jail.JailUnavailableError, match=reason):
         container.prepare(discovery)
 
 
-def test_target_architecture_mismatch_refuses(target: conftest.Target) -> None:
+@pytest.mark.parametrize("changed", [False, True])
+def test_target_architecture_mismatch_refuses(target: conftest.Target, changed: bool) -> None:
+    """An unsupported answer refuses by name; a later different answer fails the bootstrap check."""
+    seen = target.home / "uname-answered"
     uname = target.tool_dir / "uname"
-    uname.write_text("#!/bin/sh\necho incompatible-cpu\n")
+    first = os.uname().machine if changed else "incompatible-cpu"
+    uname.write_text(
+        f'#!/bin/sh\nif [ -e "{seen}" ]; then echo incompatible-cpu; else echo {first}; fi\n'
+        f': > "{seen}"\n'
+    )
     uname.chmod(0o755)
-    with pytest.raises(jail.JailUnavailableError, match="architecture"):
+    reason = (
+        f"launcher architecture {first} does not match target incompatible-cpu"
+        if changed
+        else "container architecture 'incompatible-cpu' has no agent6-jail launcher"
+    )
+    with pytest.raises(jail.JailUnavailableError, match=reason):
         container.prepare(target.discovery)
 
 
@@ -460,7 +489,8 @@ def test_bootstrap_runs_once_and_never_receives_model_argv(target: conftest.Targ
             assert isinstance(result, kinds.CommandResult)
             assert result.stdout == "MODEL-ARGV-;$(not-a-command)\n"
     rows = [json.loads(line) for line in log.read_text().splitlines()]
-    assert len(rows) == 1
+    assert rows[0] == [*target.discovery.exec, "/bin/sh", "-c", "uname -m"]
+    assert len(rows) == 2 and container_install.BOOTSTRAP in rows[1]
     assert "MODEL-ARGV" not in str(rows)
 
 

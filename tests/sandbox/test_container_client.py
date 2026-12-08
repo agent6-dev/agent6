@@ -79,7 +79,9 @@ def runtime_target(
             "threading.Thread(target=feed,daemon=True).start()\n"
             "assert not connection.recv(1)\n"
         )
-        prefix = (sys.executable, "-u", "-c", client, address, *target.discovery.exec)
+        prefix = conftest.uname_answered(
+            (sys.executable, "-u", "-c", client, address, *target.discovery.exec)
+        )
         discovery = dataclasses.replace(target.discovery, exec=prefix)
         try:
             yield dataclasses.replace(target, discovery=discovery), supervisors
