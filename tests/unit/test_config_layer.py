@@ -157,8 +157,6 @@ def test_render_show_marks_overrides(repo: pathlib.Path) -> None:
         ("[parallel]\nmax_children = 2\n", "[harness.parallel]"),
         ('[workspace]\nbase_dir = "/tmp/x"\n', "[git.worktree]"),
         ('[harness]\nverify_command = ["true"]\n', "harness.verify.command"),
-        ("[harness]\nverify_infer = false\n", "harness.verify.command = []"),
-        ("[harness.verify]\ninfer = false\n", "harness.verify.command = []"),
         ("[harness]\nverify_timeout_s = 5\n", "harness.verify.timeout_s"),
         ('[harness]\nverify_when = "turn"\n', "harness.verify.when"),
         ("[harness]\nverify_at_start = true\n", "harness.verify.at_start"),
@@ -172,6 +170,20 @@ def test_loader_names_the_new_home_of_a_moved_key(repo: pathlib.Path, old: str, 
         layer.load_effective(repo)
     assert f"use {new}" in str(exc.value)
     assert "extra_forbidden" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "old", ["[harness]\nverify_infer = false\n", "[harness.verify]\ninfer = true\n"]
+)
+def test_removed_infer_key_names_both_gate_settings(repo: pathlib.Path, old: str) -> None:
+    """A migration hint naming only [] would turn off an enabled gate."""
+    paths_mod.repo_config_path(repo).write_text(old, encoding="utf-8")
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    assert (
+        'removed config key; harness.verify.command = "auto" infers the gate, [] runs gateless'
+        in str(exc.value)
+    )
 
 
 @pytest.mark.parametrize("layered", [False, True])

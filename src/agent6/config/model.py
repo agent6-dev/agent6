@@ -712,7 +712,9 @@ _MISSING_BACKEND = (
 )
 
 
-_REMOVED_INFER = "removed config key; use harness.verify.command = [] for a gateless run"
+_REMOVED_INFER = (
+    'removed config key; harness.verify.command = "auto" infers the gate, [] runs gateless'
+)
 _REMOVED_SETTLED = (
     "removed config key; a run ends when the model finishes, when you stop it, or at a limit"
 )
