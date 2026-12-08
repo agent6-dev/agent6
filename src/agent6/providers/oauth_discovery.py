@@ -125,6 +125,8 @@ def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, 
         raise provider_types.ProviderError(f"{url} answered HTTP {status}")
     try:
         data: Any = json_input.loads(resp.content)
+    except json_input.JSONLimitError as exc:
+        raise provider_types.ProviderError(transport.json_failure(url, status, exc)) from exc
     except ValueError as exc:
         raise provider_types.ProviderError(f"{url} did not answer JSON") from exc
     if not isinstance(data, dict):
@@ -463,6 +465,10 @@ def _register_dynamically(server: AuthServer, guard: oauth_guard.Guard) -> Regis
         )
     try:
         data: Any = json_input.loads(resp.content)
+    except json_input.JSONLimitError as exc:
+        raise provider_types.ProviderError(
+            transport.json_failure(f"registration at {where}", resp.status_code, exc)
+        ) from exc
     except ValueError as exc:
         raise provider_types.ProviderError(
             f"{where} answered the registration with no JSON"

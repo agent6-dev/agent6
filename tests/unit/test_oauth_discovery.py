@@ -887,16 +887,15 @@ def test_a_bad_port_in_a_remote_named_address_is_a_refusal_naming_its_field(
 _DEEP = b"[" * 100_000 + b"]" * 100_000
 
 
-def test_metadata_nested_past_the_json_limit_is_not_json() -> None:
-    """A remote's answer is read through `json_input`, so deep nesting is bad JSON, not a crash."""
+def test_metadata_names_the_json_depth_limit() -> None:
     guard = oauth_guard.Guard(
         resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(200, content=_DEEP))
     )
-    with pytest.raises(provider_types.ProviderError, match="did not answer JSON"):
+    with pytest.raises(provider_types.ProviderError, match="nests too deeply to parse"):
         oauth_discovery.find_auth_server("https://auth.example.com", guard)
 
 
-def test_a_registration_nested_past_the_json_limit_is_not_json() -> None:
+def test_registration_names_the_json_depth_limit() -> None:
     found = oauth_discovery.AuthServer(
         issuer="https://auth.example.com",
         authorization_endpoint="https://auth.example.com/authorize",
@@ -911,7 +910,7 @@ def test_a_registration_nested_past_the_json_limit_is_not_json() -> None:
     guard = oauth_guard.Guard(
         resolve=_resolver(_PUBLIC), sender=_Recorder(httpx2.Response(201, content=_DEEP))
     )
-    with pytest.raises(provider_types.ProviderError, match="registration with no JSON"):
+    with pytest.raises(provider_types.ProviderError, match="nests too deeply to parse"):
         oauth_discovery.register(found, guard)
 
 
