@@ -655,7 +655,7 @@ def test_a_binary_files_diff_offers_no_text_controls(
     page.wait_for_selector(".git-img img")
     tools = page.locator(".git-diff-tools")
     expect(tools.get_by_role("link", name="Open in Files", exact=True)).to_be_visible()
-    for name in ("inline", "split", "old", "new", "Show full context", "blame"):
+    for name in ("inline", "split", "old", "new", "Show full context", "Blame"):
         expect(tools.get_by_role("button", name=name, exact=True)).to_have_count(0)
     assert errors == [], errors
 
@@ -704,7 +704,7 @@ def test_a_deleted_or_added_file_offers_no_side_it_lacks(
         "aria-pressed", "true"
     )
     expect(page.locator(".git-diff-body")).to_contain_text(f"{reason} side: showing inline")
-    page.get_by_role("button", name="blame", exact=True).click()
+    page.get_by_role("button", name="Blame", exact=True).click()
     expect(page.locator(".git-diff .blame-cell").first).to_be_visible()
     expect(page.locator(".blame-note")).to_have_count(0)
     assert page.evaluate("localStorage.getItem('a6-diff-mode')") == absent
@@ -721,7 +721,7 @@ def test_open_in_files_wears_the_mini_buttons_skin(
     page.wait_for_selector(".git-diff .diff")
     tools = page.locator(".git-diff-tools")
     link = tools.get_by_role("link", name="Open in Files", exact=True)
-    button = tools.get_by_role("button", name="blame", exact=True)
+    button = tools.get_by_role("button", name="Blame", exact=True)
     assert link.evaluate(SKIN) == button.evaluate(SKIN)
     assert errors == [], errors
 
