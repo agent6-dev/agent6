@@ -751,6 +751,10 @@ path = "agent6.vcs.gitoxide.ops"
 depends_on = ["agent6.errors", "agent6.kinds", "agent6.vcs.git.ops", "agent6.vcs.git.read", "agent6.vcs.gitoxide.helper", "agent6.vcs.gitoxide.read"]
 
 [[modules]]
+path = "agent6.vcs.gitoxide.snapshots"
+depends_on = ["agent6.errors", "agent6.vcs.git.read", "agent6.vcs.gitoxide.helper", "agent6.vcs.gitoxide.read"]
+
+[[modules]]
 path = "agent6.vcs.gitoxide.read"
 depends_on = ["agent6.errors", "agent6.vcs.commit_message", "agent6.vcs.git.read", "agent6.vcs.gitoxide.helper"]
 

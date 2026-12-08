@@ -41,7 +41,6 @@ _GITOXIDE = _VCS / "gitoxide"
 _MISSING: dict[str, tuple[str, ...]] = {
     "agent6.vcs.commit_graph": ("commit_parents", "merged_commits"),
     "agent6.vcs.git.fetch": ("scratch_fetch", "clone_shallow"),
-    "agent6.vcs.git.snapshots": ("snapshot_commit",),
     "agent6.vcs.review": (
         "classify_line_origin",
         "has_parent",
