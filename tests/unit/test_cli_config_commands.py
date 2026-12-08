@@ -1269,6 +1269,22 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("harness.prompt.system_prompt_file",),
             {"harness": {"prompt": {"decompose": "off"}}},
         ),
+        (
+            "[compaction]\ndrop_at_chars = 100000\nkeep_recent_chars = 1000\n",
+            ("compaction.drop_at_chars",),
+            {"compaction": {"keep_recent_chars": 1000}},
+        ),
+        (
+            "[compaction]\ndrop_at_chars = 300000\nsummarize_at_chars = 200000\n"
+            "keep_recent_chars = 1000\n",
+            ("compaction.drop_at_chars", "compaction.summarize_at_chars"),
+            {"compaction": {"keep_recent_chars": 1000}},
+        ),
+        (
+            "[compaction]\ndrop_at_chars = 10000\nsummarize_at_chars = 20000\n",
+            ("compaction.summarize_at_chars",),
+            {},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(

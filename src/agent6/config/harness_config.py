@@ -608,29 +608,37 @@ class CompactionConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: One threshold a number and the other `auto`, tier 2 at or below tier 1,
-                or tier 2 at or below the verbatim tail.
+            pydantic.ValidationError: One threshold a number and the other `auto`, refused at
+                the number; tier 2 at or below tier 1, refused at both; or tier 2 at or below
+                the verbatim tail, refused at tier 2.
         """
         drop, summarize = self.drop_at_chars, self.summarize_at_chars
         if (drop == "auto") != (summarize == "auto"):
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 "set compaction.drop_at_chars and summarize_at_chars both to numbers,"
                 ' or both to "auto" (sized from the worker model\'s context window).'
                 " Both at once: agent6 config set compaction"
-                " '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'"
+                " '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'",
+                "drop_at_chars" if drop != "auto" else "summarize_at_chars",
             )
         if drop != "auto" and summarize != "auto" and summarize <= drop:
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 "compaction.summarize_at_chars"
                 f" ({summarize}) must be greater than"
                 f" drop_at_chars ({drop}): tier-2"
-                " summarize must escalate above tier-1 elision."
+                " summarize must escalate above tier-1 elision.",
+                "drop_at_chars",
+                "summarize_at_chars",
             )
         if summarize != "auto" and summarize <= self.keep_recent_chars:
-            raise ValueError(
+            validation.refuse_at(
+                self,
                 f"compaction.summarize_at_chars ({summarize}) must be greater than"
                 f" keep_recent_chars ({self.keep_recent_chars}): the verbatim tail"
-                " alone would re-trigger tier 2 after every restart."
+                " alone would re-trigger tier 2 after every restart.",
+                "summarize_at_chars",
             )
         return self
 
