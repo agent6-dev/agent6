@@ -16,7 +16,6 @@ of AGENTS.md is read here too, by the same fence reader.
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 import pathlib
 import re
@@ -361,7 +360,7 @@ def _package_json(
         only npm's placeholder.
     """
     try:
-        data = json.loads(path_safety.read_workspace_text(repo_root, "package.json", hide))
+        data = json_input.loads(path_safety.read_workspace_text(repo_root, "package.json", hide))
     except ValueError:
         data = dict[str, Any]()
     scripts = data.get("scripts") if isinstance(data, dict) else None

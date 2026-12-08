@@ -205,6 +205,12 @@ def test_repo_signal_package_json(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_a_package_json_nested_past_the_parse_limit_gives_no_signal(tmp_path: pathlib.Path) -> None:
+    """A `package.json` nested past the parse limit raised RecursionError at inference."""
+    (tmp_path / "package.json").write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    assert list(verify_infer.repo_signals(tmp_path, available=tool_paths.jail_resolves)) == []
+
+
 def test_repo_signal_package_json_ignores_the_npm_placeholder(tmp_path: pathlib.Path) -> None:
     """The test script `npm init` writes exists to fail, so it is no gate.
 
