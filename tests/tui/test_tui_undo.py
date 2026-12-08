@@ -16,7 +16,9 @@ from typing import Any
 import pytest
 from textual import widgets
 
+from agent6 import paths
 from agent6.app import fork, reporter, undo
+from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.ui import spawn
 from agent6.ui.tui import app as app_mod
@@ -428,3 +430,55 @@ def test_a_refused_btw_toasts_as_a_warning(
             return [(n.message, n.severity) for n in notes]
 
     assert ("no live run to ask beside", "warning") in asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("action", "said"),
+    [
+        ("action_fork", "failed to load checkpoint for damaged-run-AAAAAA: "),
+        ("_undo_session", "cannot read checkpoint 1 of damaged-run-AAAAAA: "),
+    ],
+    ids=("fork", "undo"),
+)
+def test_a_failed_fork_or_undo_notice_drops_the_error_mark(
+    tmp_path: pathlib.Path, monkeypatch: Any, action: str, said: str
+) -> None:
+    """The fork and undo notices carried the console's `ERROR: ` mark, which the web drops."""
+    monkeypatch.chdir(tmp_path)
+    layout = sessions_layout.SessionLayout(
+        state_dir=paths.state_dir(tmp_path), session_id="damaged-run-AAAAAA"
+    )
+    layout.ensure()
+    layout.manifest_path.write_text(
+        json.dumps(
+            {"version": 0, "session_id": layout.session_id, "mode": "run", "user_task": "t"}
+        ),
+        encoding="utf-8",
+    )
+    layout.checkpoint_path(1).parent.mkdir(parents=True, exist_ok=True)
+    layout.checkpoint_path(1).write_text("not a checkpoint", encoding="utf-8")
+    evs = [
+        {"type": "session.start", "session_id": layout.session_id, "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+    notes: list[str] = []
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(layout.session_dir)
+        original = app.notify
+
+        def spy(message: Any, *a: Any, **k: Any) -> None:
+            notes.append(str(message))
+            original(message, *a, **k)
+
+        monkeypatch.setattr(app, "notify", spy)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            getattr(app, action)()
+            await pilot.pause()
+
+    asyncio.run(scenario())
+    assert notes, notes
+    assert notes[-1].startswith(said), notes

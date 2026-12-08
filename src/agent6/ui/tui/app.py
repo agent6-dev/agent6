@@ -526,7 +526,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             reporter=reporter.Reporter(out=said.append, err=said.append),
         )
         if result is None:
-            self.notify(said[-1].strip() if said else "undo failed", severity="warning")
+            self.notify(
+                spawn.capture_message(said[-1]) if said else "undo failed", severity="warning"
+            )
             return
         child, text = result
         self._continue_child = child
@@ -818,7 +820,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             reporter=reporter.Reporter(out=said.append, err=said.append),
         )
         if rc != 0:
-            self.notify(said[-1].strip() if said else "fork failed", severity="error")
+            self.notify(
+                spawn.capture_message(said[-1]) if said else "fork failed", severity="error"
+            )
             return
         if self.session_controllable():
             self.notify(f"forked to {child} (unstarted); start it: agent6 resume {child} --steer …")
