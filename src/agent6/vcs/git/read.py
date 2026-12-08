@@ -1390,7 +1390,7 @@ def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
     Raises:
         GitError: git could not read the range.
     """
-    return git_command.run(path, "diff", f"{base_sha}..{ref}").stdout
+    return git_command.run(path, "diff", "--end-of-options", f"{base_sha}..{ref}").stdout
 
 
 @backend.routed
@@ -1407,7 +1407,7 @@ def revision_diff(path: pathlib.Path, revisions: str) -> str:
     Raises:
         GitError: git could not read the revisions.
     """
-    return git_command.run(path, "diff", revisions).stdout
+    return git_command.run(path, "diff", "--end-of-options", revisions).stdout
 
 
 @backend.routed
