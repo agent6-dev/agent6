@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
+from agent6.mcp import protocol
 from agent6.tools import mcp_client as tools_mcp_client
 
 
@@ -319,6 +320,83 @@ def test_a_timeout_carries_the_servers_own_words() -> None:
         assert any("FATAL: missing API token" in m for m in logs), logs
     finally:
         mgr.close()
+
+
+def test_only_requests_pending_during_a_line_drop_name_it_on_timeout() -> None:
+    """One dropped line explains both waiting requests but not a later timeout."""
+    import concurrent.futures
+
+    script = textwrap.dedent("""
+        import json, sys
+        calls = 0
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                result = {"protocolVersion": msg["params"]["protocolVersion"]}
+            elif msg["method"] == "tools/list":
+                result = {"tools": [{"name": "wait"}]}
+            elif msg["method"] == "tools/call":
+                calls += 1
+                if calls == 2:
+                    print(" " * (8 << 20), flush=True)
+                continue
+            else:
+                error = {"code": -32601, "message": "Method not found"}
+                print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "error": error}), flush=True)
+                continue
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+        """)
+    srv = tools_mcp_client._MCPServer("s", (sys.executable, "-c", script), 5, 1)
+    srv.start()
+    try:
+
+        def timeout() -> str:
+            with pytest.raises(tools_mcp_client.MCPTimeoutError) as error:
+                srv._call("wait", {})
+            return str(error.value)
+
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            pending = [pool.submit(timeout) for _ in range(2)]
+            for call in pending:
+                assert call.result().endswith(
+                    "; the server sent a line over 8 MiB, which agent6 dropped"
+                )
+        assert timeout().endswith("timed out after 1.0s on tools/call")
+    finally:
+        srv.close()
+
+
+def test_a_probe_that_timed_out_on_a_dropped_line_names_it_in_the_start_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`server/discover` is the first request a stdio server gets: its timeout names the drop.
+
+    The start error said only that the probe and the handshake had waited.
+    """
+    monkeypatch.setattr(protocol, "DISCOVER_WAIT_S", 2.0)
+    script = textwrap.dedent("""
+        import json, sys
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if msg.get("method") == "server/discover":
+                print(" " * (8 << 20), flush=True)
+            elif "id" in msg:
+                error = {"code": -32603, "message": "not ready"}
+                print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "error": error}), flush=True)
+        """)
+    spec = tools_mcp_client.MCPServerSpec("s", (sys.executable, "-c", script), 5, 5)
+    mgr = tools_mcp_client.MCPManager.start([spec])
+    try:
+        (failure,) = mgr.failures
+    finally:
+        mgr.close()
+    dropped = "the server sent a line over 8 MiB, which agent6 dropped"
+    assert failure.error.startswith(
+        f"server 's' timed out after 2.0s on server/discover; {dropped}; trying initialize."
+    )
+    assert failure.error.endswith(f"on server/discover; {dropped}")
 
 
 def test_a_broken_stdin_carries_the_servers_own_words() -> None:

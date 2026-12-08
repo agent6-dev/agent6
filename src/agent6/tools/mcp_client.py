@@ -585,6 +585,8 @@ class _MCPServer:
     # registered, so a late or unsolicited reply is dropped and the map stays bounded.
     _pending: dict[int, dict[str, Any] | None] = dataclasses.field(default_factory=dict)
     _pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
+    # A request snapshots the counter at registration: only a later drop explains its timeout.
+    _last_dropped_line: tuple[int, str] = (0, "")
     _reader: threading.Thread | None = None
     # Every message for a stdio server's stdin, in order, for its one writer; None ends it.
     _outbox: queue.SimpleQueue[dict[str, Any] | None] | None = None
@@ -1317,6 +1319,7 @@ class _MCPServer:
         outbox = self._outbox
         with self._pending_cv:
             self._pending[req_id] = None
+            drops_before = self._last_dropped_line[0]
         try:
             self._queue_line(payload)
             deadline = time.monotonic() + timeout_s
@@ -1338,6 +1341,9 @@ class _MCPServer:
                         # A server that logs its reason then waits on stdin would read as a timeout.
                         said = self._stderr_tail()
                         detail = f": {said}" if said else ""
+                        drops, reason = self._last_dropped_line
+                        if drops != drops_before:
+                            detail += f"; {reason}"
                         raise MCPTimeoutError(
                             f"server {self.name!r} timed out after"
                             f" {timeout_s:.1f}s on {method}{detail}"
@@ -1410,6 +1416,12 @@ class _MCPServer:
             raise MCPError(f"server {self.name!r} is not writable (process gone)")
         outbox.put(obj)
 
+    def _note_dropped_line(self, proc: jail.JailedProcess, reason: str) -> None:
+        """Keep the last drop from this process for requests that time out waiting on it."""
+        with self._pending_cv:
+            if proc is self._proc:
+                self._last_dropped_line = self._last_dropped_line[0] + 1, reason
+
     def _read_loop(self) -> None:
         """Publish each response line into its pending slot until EOF or stop."""
         proc = self._proc
@@ -1426,6 +1438,11 @@ class _MCPServer:
             if not raw:
                 break  # EOF
             if len(raw) > _MAX_LINE_BYTES:
+                self._note_dropped_line(
+                    proc,
+                    f"the server sent a line over {_MAX_LINE_BYTES >> 20} MiB, which agent6"
+                    " dropped",
+                )
                 # The rest of the line is drained in bounded chunks and the payload dropped.
                 while raw and not raw.endswith(b"\n"):
                     raw = stream.readline(_MAX_LINE_BYTES + 1)
