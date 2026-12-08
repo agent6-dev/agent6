@@ -11,7 +11,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Mapping
 
-from agent6 import errors, evidence, kinds, path_safety
+from agent6 import errors, evidence, host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
 from agent6.app import confine, fork_worktrees
 from agent6.app.session import runtime as session_runtime
@@ -184,6 +184,8 @@ def _header(
         f"  memory:    {common.sgr(effective, '1')} ", f"(sandbox.memory_limit_mib = {mem})"
     )
     _git_exposure(target_policy.effective_controls(cfg, selected))
+    if (skipped := host_path.skipped_warning()) is not None:
+        check_render.line("  ", skipped, warning=True)
 
 
 def _probe(

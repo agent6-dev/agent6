@@ -28,7 +28,7 @@ graph TD
 - A dashed edge would mark an import that climbs the stack.
 - `harness` is the loop plus every primitive it calls in a turn.
 - `app` composes executions into lifecycles.
-- Any layer may also import the shared packages and modules: `budget`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `graph`, `installs`, `journal_tail`, `json_input`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `unicode_text`, `vcs`, `viewmodel`, `words`.
+- Any layer may also import the shared packages and modules: `budget`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `graph`, `host_path`, `installs`, `journal_tail`, `json_input`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `unicode_text`, `vcs`, `viewmodel`, `words`.
 - [tach](https://docs.gauge.sh/) records every edge in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
 
 ## Packages
@@ -632,3 +632,4 @@ agent6 also sets markers for its own children:
 - `AGENT6_CHILD=1`: a child of a session (a child, a machine state, a `/btw` question), which cannot dispatch work ([Parallel runs](#parallel-runs)).
 - `AGENT6_STREAM_TO_LOG=1`: a detached spawn or child emits its stream deltas as events with no console echo.
 - `AGENT6_LAUNCH=<path>`: the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed.
+- `AGENT6_SKIPPED_PATH=<entries>`: the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names.

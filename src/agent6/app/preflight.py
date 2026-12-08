@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, kinds, paths, terminal
+from agent6 import errors, host_path, kinds, paths, terminal
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -463,9 +463,10 @@ def git_repo_refusal(cwd: pathlib.Path) -> str | None:
 
     This is also the wall on the model's workspace: the run's directory is what the
     jail mounts writable, so every front-end passes its choice through here, before agent6's
-    git runs there. A linked worktree's `.git` access record that an older agent6 wrote holds
-    no git dir: it takes this start's read of the `.git` file here, once. That agent6 read
-    the file at every git call, so this one read trusts no more than it did.
+    git runs there. The workspace's PATH entries leave agent6's own PATH here (`host_path`).
+    A linked worktree's `.git` access record that an older agent6 wrote holds no git dir: it
+    takes this start's read of the `.git` file here, once. That agent6 read the file at every
+    git call, so this one read trusts no more than it did.
 
     Args:
         cwd: The workspace.
@@ -477,6 +478,7 @@ def git_repo_refusal(cwd: pathlib.Path) -> str | None:
     if not cwd.is_dir():
         # git cannot chdir into a missing directory; the error would read as internal.
         return f"{cwd} is not a directory."
+    host_path.drop_workspace(cwd)
     held = paths.git_exposure(cwd)
     # With no git dir in the record, `linked_worktree_git_dir` reads the `.git` file.
     if held is not None and held.git_dir is None and (read := paths.linked_worktree_git_dir(cwd)):

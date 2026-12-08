@@ -51,6 +51,7 @@ depends_on = [
   "agent6.graph.replay",
   "agent6.graph.storage",
   "agent6.harness",
+  "agent6.host_path",
   "agent6.installs",
   "agent6.journal_tail",
   "agent6.kinds",
@@ -141,6 +142,7 @@ depends_on = [
   "agent6.graph.order",
   "agent6.graph.storage",
   "agent6.harness",
+  "agent6.host_path",
   "agent6.installs",
   "agent6.json_input",
   "agent6.kinds",
@@ -813,7 +815,7 @@ depends_on = ["agent6.errors", "agent6.paths", "agent6.vcs.backend", "agent6.vcs
 
 [[modules]]
 path = "agent6.vcs.git.policy"
-depends_on = ["agent6.child_env", "agent6.errors", "agent6.terminal", "agent6.vcs.git.jailed"]
+depends_on = ["agent6.child_env", "agent6.errors", "agent6.host_path", "agent6.terminal", "agent6.vcs.git.jailed"]
 
 [[modules]]
 # agent6's git for a recorded checkout starts in the jail the composition root opens for it.
@@ -928,6 +930,11 @@ depends_on = []
 [[modules]]
 path = "agent6.paths"
 depends_on = ["agent6.pack_manifest", "agent6.portable"]
+
+[[modules]]
+# The PATH agent6 starts its own programs from: a run's workspace is dropped from it.
+path = "agent6.host_path"
+depends_on = ["agent6.paths"]
 
 [[modules]]
 path = "agent6.pack_manifest"

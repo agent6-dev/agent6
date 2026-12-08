@@ -21,7 +21,7 @@ from collections.abc import Callable
 
 import argcomplete
 
-from agent6 import errors, paths
+from agent6 import errors, host_path, paths
 from agent6.app import resume_record
 from agent6.sandbox import jail
 from agent6.sessions import event_log, process
@@ -1212,6 +1212,8 @@ _DISPATCH: dict[str, Callable[[argparse.Namespace], int]] = {
 
 def main(argv: list[str] | None = None) -> int:
     """Return the handler's exit code for the command line; unguarded, so tests see tracebacks."""
+    # Before a completer, the config or a handler starts a program by name.
+    host_path.drop_workspace(pathlib.Path.cwd())
     parser = cli_parser.build_parser()
     if "_ARGCOMPLETE" in os.environ:
         cursor, first = os.environ.get("COMP_POINT", ""), os.environ["_ARGCOMPLETE"]

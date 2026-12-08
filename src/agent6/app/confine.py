@@ -12,7 +12,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Mapping, Sequence
 
-from agent6 import errors, kinds, pack, pack_manifest, paths
+from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers, worktree_setup, worktrees
 from agent6.app.session import setup as session_setup
@@ -113,10 +113,10 @@ def warn_sandbox_gaps(
     """Warn once per run about each way the isolation confines less than it promises.
 
     Every warning here is a degrade: a default the host cannot honor, an explicit widening
-    (root, a persistent HOME), or a configured grant the run leaves out. An explicit setting
-    the host cannot honor refuses earlier and never reaches here. The warnings are once per
-    run rather than per spawn, since a stderr line in every tool result would prompt the model
-    to fight the sandbox.
+    (root, a persistent HOME), a configured grant the run leaves out, or a PATH entry agent6
+    dropped from its own PATH. An explicit setting the host cannot honor refuses earlier and
+    never reaches here. The warnings are once per run rather than per spawn, since a stderr
+    line in every tool result would prompt the model to fight the sandbox.
 
     Args:
         isolation: The resolved isolation level.
@@ -134,7 +134,8 @@ def warn_sandbox_gaps(
                 f"sandbox.isolation = 'auto' resolved to '{isolation}', not 'full',"
                 f" because {reason}."
             )
-    if (warning := _confinement_warning(isolation, env, cfg)) is not None:
+    both = (_confinement_warning(isolation, env, cfg), host_path.skipped_warning())
+    for warning in filter(None, both):
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
         # The container is not known yet; its commands write the workspace it mounts.

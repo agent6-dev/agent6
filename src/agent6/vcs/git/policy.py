@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Generator, Sequence
 from typing import Literal
 
-from agent6 import child_env, errors, terminal
+from agent6 import child_env, errors, host_path, terminal
 from agent6.vcs.git import jailed
 
 
@@ -37,7 +37,8 @@ def git() -> str:
         raise errors.OperatorError(f'agent6 starts no git under git.backend = "{backend}"')
     executable = shutil.which("git")
     if executable is None:
-        raise errors.GitError("git executable not found on PATH")
+        note = f". {skipped}" if (skipped := host_path.skipped_warning()) else ""
+        raise errors.GitError(f"git executable not found on PATH{note}")
     return executable
 
 

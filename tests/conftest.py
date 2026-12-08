@@ -18,7 +18,7 @@ import pytest
 import tree_sitter_language_pack
 from xdist import workermanage
 
-from agent6 import kinds
+from agent6 import host_path, kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -171,6 +171,14 @@ def _fresh_git_policy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     git_jail.operator_config.cache_clear()
     yield
     git_jail.close_all()
+
+
+@pytest.fixture(autouse=True)
+def _own_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test its own PATH: `main` and the workspace wall drop entries from it."""
+    if (path := os.environ.get("PATH")) is not None:
+        monkeypatch.setenv("PATH", path)
+    monkeypatch.delenv(host_path.SKIPPED_ENV, raising=False)
 
 
 @pytest.fixture
