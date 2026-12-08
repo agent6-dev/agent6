@@ -13,7 +13,7 @@ hide:
 <div class="a6-cta" markdown>
 
 [Installation](installation.md){ .md-button .md-button--primary }
-[:material-github: GitHub](https://github.com/agent6-dev/agent6){ .md-button }
+[:fontawesome-brands-github: GitHub](https://github.com/agent6-dev/agent6){ .md-button }
 
 </div>
 
