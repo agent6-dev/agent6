@@ -11,11 +11,12 @@ from __future__ import annotations
 import http.server
 import json
 import threading
-from typing import override
+import time
+from typing import Any, override
 
 import pytest
 
-from agent6.tools import mcp_http
+from agent6.tools import mcp_client, mcp_http
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -118,3 +119,64 @@ def test_a_malformed_session_id_is_dropped_not_echoed(server: _Server) -> None:
     # The next send carries no session header and does not raise.
     t.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, timeout_s=5)
     assert server.seen_headers[-1] == ""
+
+
+def test_the_retry_after_a_session_expiry_shares_the_calls_timeout() -> None:
+    """A call whose session expires ends within its timeout, the retry included.
+
+    The resend after the new handshake got a full timeout of its own, so a call could run for
+    twice its timeout.
+    """
+    calls: list[str] = []
+
+    class _CallHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            method = request.get("method", "")
+            if "id" not in request:
+                self.send_response(202)
+                self.end_headers()
+                return
+            if method == "tools/call":
+                calls.append(self.headers.get("mcp-session-id", ""))
+                time.sleep(3.0)
+                if len(calls) == 1:
+                    self.send_response(404)  # the session expired
+                    self.end_headers()
+                    return
+            if method == "initialize":
+                result: dict[str, Any] = {"protocolVersion": "2025-11-25", "capabilities": {}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}
+            else:
+                result = {"content": [{"type": "text", "text": "answered after the timeout"}]}
+            body = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.send_header("mcp-session-id", f"s{len(calls)}")
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CallHandler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    spec = mcp_client.MCPServerSpec(
+        name="s",
+        command=(),
+        startup_timeout_s=10.0,
+        call_timeout_s=4.0,
+        http=mcp_http.HttpTransport(name="s", url=f"http://127.0.0.1:{httpd.server_port}/mcp"),
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        with pytest.raises(mcp_client.MCPError):
+            mgr.call("mcp__s__t", {})
+    finally:
+        mgr.close()
+        httpd.shutdown()
+    assert calls == ["s0", "s1"], "the call was not resent in a new session"

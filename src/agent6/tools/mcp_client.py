@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import os
 import pathlib
 import queue
@@ -730,12 +731,19 @@ class _MCPServer:
             self._next_id += 1
             return req_id
 
-    def _initialize(self) -> None:
+    def _initialize(self, within_s: float = math.inf) -> None:
         """Run `initialize` and `notifications/initialized`, agreeing on a protocol version.
 
+        Args:
+            within_s: The time the caller has left; both messages share the smaller of it and
+                `startup_timeout_s`.
+
         Raises:
-            MCPError: A request failed, or the server answered a version agent6 does not speak.
+            MCPError: A request failed or ran out of time, or the server answered a version
+                agent6 does not speak.
         """
+        timeout_s = min(self.startup_timeout_s, within_s)
+        deadline = time.monotonic() + timeout_s
         if self.http is not None:
             # The header names an agreed version, and a new session has none yet.
             self.http.protocol_version = ""
@@ -746,7 +754,7 @@ class _MCPServer:
                 "capabilities": {},
                 "clientInfo": {"name": "agent6", "version": __version__},
             },
-            timeout_s=self.startup_timeout_s,
+            timeout_s=timeout_s,
         )
         if not isinstance(init, dict):
             raise MCPError(f"server {self.name!r} returned non-dict initialize result")
@@ -761,8 +769,19 @@ class _MCPServer:
             self.http.protocol_version = version
         self._send_one_way(
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            timeout_s=self.startup_timeout_s,
+            timeout_s=self._left(deadline, "initialize", timeout_s),
         )
+
+    def _left(self, deadline: float, method: str, timeout_s: float) -> float:
+        """Return the seconds left of a request's `timeout_s`, which ends at `deadline`.
+
+        Raises:
+            MCPError: None are left.
+        """
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise MCPError(f"server {self.name!r} did not answer {method} within {timeout_s:g}s")
+        return left
 
     def _request(
         self,
@@ -794,21 +813,27 @@ class _MCPServer:
             "params": params,
         }
         if self.http is not None:
+            # One deadline covers a handshake retry, the request, and its resend.
+            deadline = time.monotonic() + timeout_s
             if not self.http.protocol_version and method != "initialize":
                 # A failed handshake left nothing agreed: retry it before any request goes out.
-                self._initialize()
+                self._initialize(self._left(deadline, method, timeout_s))
             # HTTP pairs request and response itself: no pending slot, no reader thread.
             try:
                 try:
                     response = self.http.send(
-                        payload, timeout_s=timeout_s, on_message=self._answer_server
+                        payload,
+                        timeout_s=self._left(deadline, method, timeout_s),
+                        on_message=self._answer_server,
                     )
                 except mcp_http.MCPSessionExpiredError:
                     # Retried once; the re-initialize carries no session id, so it cannot loop
                     # back. The tool list does not change.
-                    self._initialize()
+                    self._initialize(self._left(deadline, method, timeout_s))
                     response = self.http.send(
-                        payload, timeout_s=timeout_s, on_message=self._answer_server
+                        payload,
+                        timeout_s=self._left(deadline, method, timeout_s),
+                        on_message=self._answer_server,
                     )
             except mcp_http.MCPHttpError as exc:
                 raise self._http_error(exc) from exc
