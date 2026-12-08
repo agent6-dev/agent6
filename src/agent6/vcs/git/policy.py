@@ -285,11 +285,12 @@ def _query(cwd: pathlib.Path, cause: str, *args: str) -> subprocess.CompletedPro
 def hardening(cwd: pathlib.Path) -> Hardening:
     """List the repository's own content drivers and work-tree key, in one git call.
 
-    An empty `filter.<n>.clean` passes through and an empty `merge.<n>.driver` reports
-    a conflict instead of running. git names the scope of each key: one in the operator's
-    global or system config is trusted, and every other scope is the repo's (`.git/config`,
-    a worktree's `config.worktree`, their includes). Re-read per call, so a key a jailed
-    command writes mid-run is caught too.
+    An empty `filter.<n>.clean` passes content through, or fails the call when the filter
+    is marked required. An empty `merge.<n>.driver` reports a conflict instead of running.
+    git names the scope of each key: one in the operator's global or system config is
+    trusted, and every other scope is the repo's (`.git/config`, a worktree's
+    `config.worktree`, their includes). Re-read per call, so a key a jailed command writes
+    mid-run is caught too.
 
     Args:
         cwd: The repository.
