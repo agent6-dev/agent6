@@ -8,6 +8,8 @@ from typing import Literal
 
 import pydantic
 
+from agent6 import unicode_text
+
 ImageMediaType = Literal["image/gif", "image/jpeg", "image/png", "image/webp"]
 
 
@@ -35,6 +37,12 @@ class OperatorInput(pydantic.BaseModel, frozen=True, extra="forbid"):
     message_id: str = pydantic.Field(
         default="", description="The id the front-end that took the message gave it, or empty."
     )
+
+    @pydantic.field_validator("parts")
+    @classmethod
+    def _valid_parts(cls, parts: tuple[str | ImageRef, ...]) -> tuple[str | ImageRef, ...]:
+        """Return the parts with valid text, so the record and the words a run gets agree."""
+        return unicode_text.valid_unicode(parts)
 
     @property
     def images(self) -> tuple[ImageRef, ...]:

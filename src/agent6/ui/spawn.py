@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import IO, Any
 
-from agent6 import directive, kinds, paths
+from agent6 import directive, kinds, paths, unicode_text
 from agent6.app.parallel import wait as child_wait
 from agent6.models import validate
 from agent6.sandbox import jail
@@ -143,6 +143,8 @@ def spawn_new_work(  # noqa: PLR0911
         The new session's dir (the first child's for a group) and "", or None and why.
     """
     options = options or RunOptions()
+    # The child's argv carries the task, and a lone surrogate has no bytes to give it.
+    task = unicode_text.valid_unicode(task)
     if (problem := _refusal(mode, task, options, images=bool(images))) is not None:
         return None, problem
     segments = None
@@ -329,6 +331,7 @@ def spawn_detached_resume(
     Returns:
         "" once the child owns the run, else why it did not.
     """
+    steer = unicode_text.valid_unicode(steer)  # the child's argv carries it, as the task's does
     if steer and (problem := directive.steer_problem(steer)) is not None:
         return problem
     try:

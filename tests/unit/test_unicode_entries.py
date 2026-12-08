@@ -9,16 +9,26 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import pathlib
 import subprocess
 from typing import Any
 from unittest import mock
 
+import pytest
+
+from agent6 import operator_input, paths
+from agent6.app import preflight, resume_record, run_preflight
+from agent6.app import resume as app_resume
+from agent6.app import run as app_run
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import openai, provider_types
+from agent6.sessions import ipc
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
+from agent6.ui import spawn
 from tests.unit.test_anthropic_streaming import FakeStreamResponse
 
 _IDS = itertools.count()
@@ -131,3 +141,90 @@ def test_a_notice_holds_valid_text() -> None:
     """A notice quoting outside text with a lone surrogate failed the snapshot write."""
     notice = loop_conversation.Notice("steer \udcff", "operator", ("steer \udcff",))
     assert (notice.text, notice.operator_words) == ("steer \ufffd", ("steer \ufffd",))
+
+
+def test_a_steer_lands_with_valid_text(tmp_path: pathlib.Path) -> None:
+    """A web or ACP steer with a lone surrogate was refused: the answer file write raised."""
+    plain, queued = tmp_path / "plain", tmp_path / "queued"
+    for session in (plain, queued):
+        session.mkdir()
+    assert ipc.submit_steer(plain, "steer \ud800 now")
+    assert ipc.take_steer_answer(plain) == "steer \ufffd now"
+    assert ipc.submit_steer(queued, "steer \ud800 now", message_id="m1")
+    assert [entry.text for entry in ipc.queued_steers(queued)] == ["steer \ufffd now"]
+
+
+def test_a_launch_record_and_its_words_agree(tmp_path: pathlib.Path) -> None:
+    """An ACP prompt with a lone surrogate failed the launch record's write, so no run started."""
+    message = operator_input.OperatorInput(parts=("do \ud800 it",), message_id="m1")
+    assert message.text == "do \ufffd it"
+    ipc.write_launch_input(tmp_path, message)
+    assert ipc.take_launch_input(tmp_path, "do \ufffd it") == message
+
+
+def test_directives_and_answers_hold_valid_text(tmp_path: pathlib.Path) -> None:
+    """A goal, a compact focus or a question's answer with a lone surrogate failed its write."""
+    ipc.queue_request(tmp_path, "standing", "goal \ud800")
+    assert [r.text for r in ipc.drain_requests(tmp_path)] == ["goal \ufffd"]
+    assert ipc.request_compact(tmp_path, "focus \ud800")
+    assert ipc.read_compact_request(tmp_path) == "focus \ufffd"
+    assert ipc.write_question_answers(tmp_path, "q1", ["yes \ud800"])
+    assert ipc.peek_question_answers(tmp_path, "q1") == ("yes \ufffd",)
+
+
+def test_a_run_task_enters_the_session_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A task argv byte not in UTF-8 crashed `agent6 run` at the manifest write."""
+    seen: list[tuple[str, str]] = []
+
+    def check_run(_cfg: object, task: str, **kwargs: Any) -> None:
+        seen.append((task, kwargs["operator_task"]))
+        raise preflight.SessionRefusedError(2)
+
+    monkeypatch.setattr(run_preflight, "check_run", check_run)
+    task = os.fsdecode(b"do \xff it")
+    assert (
+        app_run.run_task(config_model.Config(), task, frontend=mock.MagicMock(), started_at=0) == 2
+    )
+    assert seen == [("do \ufffd it", "do \ufffd it")]
+
+
+def test_a_resume_steer_enters_the_session_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A `--steer` argv byte not in UTF-8 crashed `agent6 resume` at the manifest write."""
+    seen: list[str] = []
+
+    def find_resume(_repo: object, _session_id: str, *, steer: str, **_kw: Any) -> None:
+        seen.append(steer)
+        raise preflight.SessionRefusedError(2)
+
+    monkeypatch.setattr(resume_record, "find_resume", find_resume)
+    steer = os.fsdecode(b"go \xff on")
+    code = app_resume.resume_task(
+        (), "s1", frontend=mock.MagicMock(), force=False, started_at=0, steer=steer
+    )
+    assert code == 2
+    assert seen == ["go \ufffd on"]
+
+
+def test_a_spawned_child_gets_valid_words(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task or resume steer with a lone surrogate failed the child's spawn: argv had no bytes."""
+    argvs: list[list[str]] = []
+
+    def locate(argv: list[str], _cwd: pathlib.Path, **_kw: Any) -> tuple[None, str]:
+        argvs.append(argv)
+        return None, "stubbed"
+
+    def confirm(argv: list[str], _cwd: pathlib.Path, **_kw: Any) -> str:
+        argvs.append(argv)
+        return ""
+
+    monkeypatch.setattr(spawn, "spawn_and_locate", locate)
+    monkeypatch.setattr(spawn, "spawn_and_confirm", confirm)
+    spawn.spawn_new_work(tmp_path, "ask", "hi \ud800 there")
+    run = sessions_layout.bucket_dir(paths.state_dir(tmp_path), "runs") / "run-1"
+    run.mkdir(parents=True)
+    assert spawn.spawn_detached_resume(tmp_path, "run-1", steer="go \ud800 on") == ""
+    assert [argv[-1] for argv in argvs] == ["hi \ufffd there", "--steer=go \ufffd on"]
+    for argv in argvs:
+        os.fsencode(argv[-1])

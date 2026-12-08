@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, kinds
+from agent6 import directive, kinds, unicode_text
 from agent6.app import (
     execution,
     execution_finish,
@@ -254,13 +254,16 @@ def run_task(
     """
     if (mode == "reviewer") != (contract is not None):
         raise ValueError("mode 'reviewer' is the one mode that drives a conversation contract")
+    # The operator's words enter the session here; an argv byte not in UTF-8 is a lone surrogate.
+    task, standing_goal = unicode_text.valid_unicode((task, standing_goal))
+    operator_task = unicode_text.valid_unicode(task if operator_task is None else operator_task)
     try:
         start, isolation = run_preflight.check_run(
             cfg,
             task,
             frontend=frontend,
             repo=cwd if cwd is not None else pathlib.Path.cwd(),
-            operator_task=task if operator_task is None else operator_task,
+            operator_task=operator_task,
             session_id=session_id,
             interactive=interactive,
             tui=tui,

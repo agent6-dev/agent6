@@ -14,7 +14,7 @@ import os
 import pathlib
 from collections.abc import Callable
 
-from agent6 import budget, kinds
+from agent6 import budget, kinds, unicode_text
 from agent6.app import (
     execution,
     execution_finish,
@@ -224,6 +224,8 @@ def resume_task(
         The process exit code.
     """
     repo = cwd if cwd is not None else pathlib.Path.cwd()
+    # The steer enters the session here; an argv byte not in UTF-8 is a lone surrogate.
+    steer = unicode_text.valid_unicode(steer)
     try:
         target = resume_record.find_resume(
             repo,

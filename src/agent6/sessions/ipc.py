@@ -26,7 +26,7 @@ from typing import Literal, cast
 
 import pydantic
 
-from agent6 import operator_input, paths, portable
+from agent6 import operator_input, paths, portable, unicode_text
 from agent6.sessions import process
 
 APPROVAL_DIR_NAME = "approvals"
@@ -124,7 +124,7 @@ def queue_request(session_dir: pathlib.Path, kind: RequestKind, text: str) -> No
         text: The operator's argument to the directive.
     """
     target = queue_dir(session_dir) / f"{time.time_ns():020d}-{os.getpid()}.{kind}"
-    portable.atomic_write(target, text)
+    portable.atomic_write(target, unicode_text.valid_unicode(text))
 
 
 def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
@@ -813,7 +813,8 @@ def write_question_answers(
         ValueError: The question id is not a plain file name.
     """
     directory = questions_dir(session_dir)
-    published = _publish_answer(_answer_path(directory, question_id), json.dumps(list(answers)))
+    answers_json = json.dumps(unicode_text.valid_unicode(list(answers)))
+    published = _publish_answer(_answer_path(directory, question_id), answers_json)
     _draft_path(directory, question_id).unlink(missing_ok=True)
     return published
 
@@ -1337,6 +1338,7 @@ def submit_steer(
         Whether the steer landed, in the slot or the inbox.
     """
     answer = session_dir / STEER_ANSWER_FILE
+    text = unicode_text.valid_unicode(text)
     try:
         if images or message_id:
             entry = QueuedSteer(
@@ -1672,7 +1674,7 @@ def request_compact(session_dir: pathlib.Path, focus: str = "") -> bool:
         reads as a request nothing will honor.
     """
     try:
-        portable.atomic_write(session_dir / COMPACT_REQUEST_FILE, focus)
+        portable.atomic_write(session_dir / COMPACT_REQUEST_FILE, unicode_text.valid_unicode(focus))
     except OSError:
         return False
     return True
