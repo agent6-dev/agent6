@@ -256,6 +256,71 @@ def test_answering_server_requests_cannot_stretch_a_call_past_its_timeout(
         mgr.close()
 
 
+@pytest.mark.parametrize("content_type", ["application/json", "text/event-stream"])
+def test_an_http_answer_in_a_batch_reaches_the_call(http_server: Any, content_type: str) -> None:
+    """MCP 2025-03-26 requires receiving a batch: the answer inside one is the call's answer.
+
+    A JSON body or SSE event holding an array failed the call as a non-object response.
+    """
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        log = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": "hi"}}
+        batch = json.dumps([log, _result(request, "batched")]).encode()
+        handler.send_response(200)
+        handler.send_header("content-type", content_type)
+        if content_type == "application/json":
+            handler.send_header("content-length", str(len(batch)))
+            handler.end_headers()
+            handler.wfile.write(batch)
+        else:
+            handler.end_headers()
+            handler.wfile.write(b"data: " + batch + b"\n\n")
+
+    url, _posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "batched"
+    finally:
+        mgr.close()
+
+
+def test_a_stdio_answer_in_a_batch_reaches_the_call() -> None:
+    """A stdio server's batch on one line is read message by message, the answer included.
+
+    The reader dropped any line that was not a JSON object, so the call timed out.
+    """
+    script = textwrap.dedent(
+        """
+        import json, sys
+        def send(msg):
+            print(json.dumps(msg), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg or "method" not in msg:
+                continue
+            if msg["method"] == "initialize":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"protocolVersion": "2025-03-26", "capabilities": {}}})
+            elif msg["method"] == "tools/list":
+                send({"jsonrpc": "2.0", "id": msg["id"],
+                      "result": {"tools": [{"name": "t", "inputSchema": {"type": "object"}}]}})
+            else:
+                log = {"jsonrpc": "2.0", "method": "notifications/message", "params": {}}
+                send([log, {"jsonrpc": "2.0", "id": msg["id"],
+                            "result": {"content": [{"type": "text", "text": "batched"}]}}])
+        """
+    )
+    spec = mcp_client.MCPServerSpec(
+        name="s", command=(sys.executable, "-c", script), startup_timeout_s=10.0, call_timeout_s=5.0
+    )
+    mgr = mcp_client.MCPManager.start([spec])
+    try:
+        assert mgr.failures == ()
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "batched"
+    finally:
+        mgr.close()
+
+
 def test_a_stdio_server_ping_is_answered() -> None:
     """A stdio server that pings before it answers a call gets `{}` back, as the spec requires.
 

@@ -942,20 +942,27 @@ class _MCPServer:
                 msg = json.loads(raw.decode("utf-8", errors="replace"))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
-            if not isinstance(msg, dict):
-                continue
-            if "method" in msg:
-                # The server's own request, whose id can collide with one of ours, or a
-                # notification, which gets no answer.
-                if "id" in msg and replies is not None:
-                    replies.put(_reply_to(msg))
-                continue
-            req_id = msg.get("id")
-            if isinstance(req_id, int):
-                with self._pending_cv:
-                    if req_id in self._pending:
-                        self._pending[req_id] = msg
-                        self._pending_cv.notify_all()
+            # A 2025-03-26 server may send a batch: an array of messages on one line.
+            for one in msg if isinstance(msg, list) else [msg]:
+                if isinstance(one, dict):
+                    self._take(one, replies)
+
+    def _take(
+        self, msg: dict[str, Any], replies: queue.SimpleQueue[dict[str, Any] | None] | None
+    ) -> None:
+        """Queue the answer to the server's request, or publish the response to one of ours."""
+        if "method" in msg:
+            # The server's own request, whose id can collide with one of ours, or a
+            # notification, which gets no answer.
+            if "id" in msg and replies is not None:
+                replies.put(_reply_to(msg))
+            return
+        req_id = msg.get("id")
+        if isinstance(req_id, int):
+            with self._pending_cv:
+                if req_id in self._pending:
+                    self._pending[req_id] = msg
+                    self._pending_cv.notify_all()
 
 
 @dataclasses.dataclass

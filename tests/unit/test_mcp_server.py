@@ -221,14 +221,14 @@ def test_ping_gets_an_empty_result(tmp_path: pathlib.Path) -> None:
 
 
 def test_a_message_that_is_no_request_answers_invalid_request(tmp_path: pathlib.Path) -> None:
-    """A batch, or an object whose method is not a string, answers -32600 (invalid request).
+    """A JSON number, or an object whose method is not a string, answers -32600.
 
     Both were dropped without an answer, leaving the client waiting on its request; a response
     sent to this server still gets nothing, as JSON-RPC requires.
     """
     server = _server(tmp_path)
     server._stdin = io.BytesIO(
-        b'[{"jsonrpc":"2.0","id":1,"method":"ping"}]\n'
+        b"7\n"
         b'{"jsonrpc":"2.0","id":2,"method":7}\n'
         b'{"jsonrpc":"2.0","id":3,"result":{}}\n'
         b'{"jsonrpc":"2.0","id":4,"method":"ping"}\n'
@@ -241,6 +241,55 @@ def test_a_message_that_is_no_request_answers_invalid_request(tmp_path: pathlib.
         (None, -32600),
         (2, -32600),
         (4, None),
+    ]
+
+
+def _serve_lines(server: ui_mcp_server.MCPServer, lines: bytes) -> list[Any]:
+    """Feed raw lines to serve() until EOF; return each line it writes, parsed."""
+    server._stdin = io.BytesIO(lines)
+    server._stdout = io.BytesIO()
+    server.serve()
+    return [json.loads(line) for line in server._stdout.getvalue().splitlines()]
+
+
+def test_a_batch_gets_one_array_of_its_answers(tmp_path: pathlib.Path) -> None:
+    """MCP 2025-03-26 requires receiving a JSON-RPC batch: its answers come back as one array.
+
+    A batch answered one -32600 under a null id, and none of its requests ran.
+    """
+    replies = _serve_lines(
+        _server(tmp_path),
+        b'[{"jsonrpc":"2.0","id":1,"method":"ping"},'
+        b'{"jsonrpc":"2.0","method":"notifications/initialized"},'
+        b'{"jsonrpc":"2.0","id":2,"method":"nope"},'
+        b"5]\n",
+    )
+    assert replies == [
+        [
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "error": {"code": -32601, "message": "unknown method: 'nope'"},
+            },
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}},
+        ]
+    ]
+
+
+def test_an_empty_batch_and_a_batch_of_notifications_get_what_json_rpc_says(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An empty array gets one invalid request, not an array; a notifications batch, nothing."""
+    replies = _serve_lines(
+        _server(tmp_path),
+        b"[]\n"
+        b'[{"jsonrpc":"2.0","method":"notifications/initialized"}]\n'
+        b'{"jsonrpc":"2.0","id":9,"method":"ping"}\n',
+    )
+    assert replies == [
+        {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}},
+        {"jsonrpc": "2.0", "id": 9, "result": {}},
     ]
 
 

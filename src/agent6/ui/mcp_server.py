@@ -38,9 +38,19 @@ from agent6.viewmodel import listing
 
 _SERVER_NAME = "agent6"
 _INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid request"}
+_PARSE_ERROR = {"code": mcp_client.PARSE_ERROR, "message": "parse error"}
 # The client gets no path, type or text of a failure; the operator reads stderr.
 _INTERNAL_ERROR = {"code": mcp_client.INTERNAL_ERROR, "message": "internal error"}
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
+
+
+def _response(
+    req_id: Any, *, result: Any = None, error: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Return one JSON-RPC response: the error when there is one, else the result."""
+    if error is not None:
+        return {"jsonrpc": "2.0", "id": req_id, "error": error}
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
 def _tool_error(text: str) -> dict[str, Any]:
@@ -231,11 +241,15 @@ class MCPServer:
                     msg = json.loads(line)
                 except json.JSONDecodeError:
                     # JSON-RPC answers an unparseable request with a parse error under a null id.
-                    self._reply(
-                        None, error={"code": mcp_client.PARSE_ERROR, "message": "parse error"}
-                    )
+                    self._write(_response(None, error=_PARSE_ERROR))
                     continue
-                self._handle(msg)
+                if isinstance(msg, list) and msg:
+                    # A batch (MCP 2025-03-26) gets one array of its answers, or nothing at all.
+                    answers = [a for one in msg if (a := self._answer(one)) is not None]
+                    if answers:
+                        self._write(answers)
+                elif (answer := self._answer(msg)) is not None:
+                    self._write(answer)
         finally:
             self._dispatcher.close()
 
@@ -327,34 +341,31 @@ class MCPServer:
             ),
         ]
 
-    def _handle(self, msg: Any) -> None:
-        """Answer one request; a notification, which has no id, or a response gets nothing.
+    def _answer(self, msg: Any) -> dict[str, Any] | None:
+        """Return the response to one message: None for a notification or a response.
 
-        Anything else is an invalid request, answered under its id when it has one.
+        Anything else, an empty batch included, is an invalid request, answered under its id
+        when it has one.
         """
         if not isinstance(msg, dict):
-            # A JSON-RPC batch too: this server takes one message per line.
-            self._reply(None, error=_INVALID_REQUEST)
-            return
+            return _response(None, error=_INVALID_REQUEST)
         method = msg.get("method")
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
-        if method is None and ("result" in msg or "error" in msg):
-            return  # a response: this server sends no requests
+        is_response = method is None and ("result" in msg or "error" in msg)
+        if is_response or (isinstance(method, str) and req_id is None):
+            return None  # this server sends no requests, and a notification gets no answer
         if not isinstance(method, str):
-            self._reply(req_id, error=_INVALID_REQUEST)
-            return
-        if req_id is None:
-            return
+            return _response(req_id, error=_INVALID_REQUEST)
         try:
-            self._reply(req_id, result=self._route(method, params))
+            return _response(req_id, result=self._route(method, params))
         except _RpcError as exc:
-            self._reply(req_id, error={"code": exc.code, "message": exc.message})
+            return _response(req_id, error={"code": exc.code, "message": exc.message})
         except Exception:
             # Broad: any escaping failure ends the process and breaks the pipe for every client.
             traceback.print_exc(file=sys.stderr)
-            self._reply(req_id, error=_INTERNAL_ERROR)
+            return _response(req_id, error=_INTERNAL_ERROR)
 
     def _route(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         """Return the result for one method.
@@ -450,20 +461,9 @@ class MCPServer:
             "structuredContent": payload,
         }
 
-    def _reply(
-        self,
-        req_id: Any,
-        *,
-        result: Any = None,
-        error: dict[str, Any] | None = None,
-    ) -> None:
-        """Write one JSON-RPC response."""
-        msg: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
-        if error is not None:
-            msg["error"] = error
-        else:
-            msg["result"] = result
-        self._stdout.write(json.dumps(msg, separators=(",", ":")).encode("utf-8") + b"\n")
+    def _write(self, message: dict[str, Any] | list[dict[str, Any]]) -> None:
+        """Write one response, or one batch of them, as a line."""
+        self._stdout.write(json.dumps(message, separators=(",", ":")).encode("utf-8") + b"\n")
         self._stdout.flush()
 
     def _h_run_verify_command(self, _args: dict[str, Any]) -> dict[str, Any]:

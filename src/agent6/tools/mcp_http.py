@@ -230,11 +230,11 @@ class HttpTransport:
                 content_type = response.headers.get("content-type", "").lower()
                 if content_type.startswith("text/event-stream"):
                     for data in _sse_data(chunks):
-                        yield _parse(data, name=self.name)
+                        yield from _parse(data, name=self.name)
                     return
                 body = http_body.gather(chunks)
                 if body.strip():  # an accepted notification has no body
-                    yield _parse(body, name=self.name)
+                    yield from _parse(body, name=self.name)
         except http_body.BodyRefusedError as exc:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
@@ -244,27 +244,28 @@ class HttpTransport:
             raise MCPHttpError(f"server {self.name!r} unreachable ({type(exc).__name__})") from None
 
 
-def _parse(raw: bytes, *, name: str) -> dict[str, Any]:
-    """Return the JSON-RPC message in one JSON body or one SSE event's data.
+def _parse(raw: bytes, *, name: str) -> list[dict[str, Any]]:
+    """Return the JSON-RPC messages in one JSON body or one SSE event's data.
 
     Args:
         raw: The bytes.
         name: The server's name, for the error message.
 
     Returns:
-        The message, checked only to be a JSON object.
+        The one message, or the messages of a 2025-03-26 batch, checked only to be JSON objects.
 
     Raises:
-        MCPHttpError: The bytes are not a JSON object.
+        MCPHttpError: The bytes are neither a JSON object nor a non-empty array of them.
     """
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     try:
         message = json.loads(text)
     except (json.JSONDecodeError, ValueError) as exc:
         raise MCPHttpError(f"server {name!r} sent invalid JSON: {exc}") from exc
-    if not isinstance(message, dict):
+    messages = message if isinstance(message, list) else [message]
+    if not messages or not all(isinstance(m, dict) for m in messages):
         raise MCPHttpError(f"server {name!r} sent a non-object response")
-    return message
+    return messages
 
 
 _LINE_END = re.compile(rb"\r\n|\r|\n")
