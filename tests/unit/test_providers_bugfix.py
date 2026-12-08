@@ -149,6 +149,7 @@ def test_envelope_status_classifies_string_codes() -> None:
 
     permanent = [
         ({"code": "context_length_exceeded"}, 400),
+        ({"code": "credit_balance_exhausted"}, 402),
         ({"code": "insufficient_quota"}, 402),
         ({"code": "invalid_api_key"}, 401),
         ({"code": "invalid_prompt"}, 400),

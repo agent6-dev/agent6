@@ -168,6 +168,7 @@ def _has_assistant_output(data: dict[str, Any]) -> bool:
 _ERROR_CODE_STATUS: dict[str, int] = {
     # OpenAI-family `code`
     "context_length_exceeded": 400,
+    "credit_balance_exhausted": 402,
     "insufficient_quota": 402,
     "invalid_api_key": 401,
     "invalid_prompt": 400,
