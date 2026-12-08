@@ -45,25 +45,33 @@ def test_compare_counts_commits_on_each_side(
 def test_reopening_compare_reads_current_working_tree_status(
     open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
 ) -> None:
-    """Changes between commits are not dirty files, and a later untracked file is one."""
+    """Changes between commits are not dirty files, and a later untracked file is one.
+
+    The graph's working-tree row kept the status of its last refresh, so it disagreed with the
+    status Compare read.
+    """
     from playwright import sync_api
 
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..WORKTREE")
     result = page.locator(".gcmp-result")
+    worktree = page.locator(".gc-wt")
     close = page.get_by_role("button", name="Close Compare", exact=True)
     reopen = page.get_by_role("button", name="Compare", exact=True)
     sync_api.expect(result.get_by_text("3 commits", exact=True)).to_be_visible()
+    sync_api.expect(worktree).to_have_count(0)
     close.click()
     new = tmp_path / "untracked.txt"
     new.write_text("not in HEAD\n")
     reopen.click()
     sync_api.expect(result).to_contain_text(new.name)
     sync_api.expect(result).to_contain_text("3 commits and uncommitted changes")
+    sync_api.expect(worktree.locator(".gc-end")).to_have_text("head")
     close.click()
     new.unlink()
     reopen.click()
     sync_api.expect(result.get_by_text("3 commits", exact=True)).to_be_visible()
+    sync_api.expect(worktree).to_have_count(0)
     assert not errors
 
 

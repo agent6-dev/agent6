@@ -900,9 +900,12 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         const panel = query.has('panel') ? await getJSON('/api/reviews/' + encodeURIComponent(query.get('panel'))) : null;
         const target = panel?.panel.target;
         const reviewed = target && [target.base_tree, target.base_commit].includes(base.rev) && [target.head_tree, target.head_commit].includes(h.rev);
+        // A working-tree head reads the status again, so the graph's working-tree row agrees with Compare.
+        const status = h.rev === GIT_WORKTREE && getJSON('/api/git/worktree');
         const d = reviewed ? {base: {sha: target.base_tree, short: target.base_tree.slice(0, 7), subject: 'reviewed base'},
           head: {sha: target.head_tree, short: target.head_tree.slice(0, 7), subject: 'reviewed head'}, files: panel.files, truncated: panel.truncated}
           : await getJSON('/api/git/compare?base=' + encodeURIComponent(base.rev) + '&head=' + encodeURIComponent(h.rev));
+        if (status) wt = await status;
         if (n !== compareRun || !result.isConnected) return;
         result.innerHTML = '';
         const sum = el('div', 'gcmp-sum muted');
