@@ -553,6 +553,35 @@ def test_create_logs_the_cumulative_spend_across_attempts(
     assert last["plan_observed_points"] == 4.0  # the stderr line's points reach the journal too
 
 
+@pytest.mark.parametrize("partial", [True, False])
+def test_create_logs_whether_any_attempts_spend_was_unpriced(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, partial: bool
+) -> None:
+    """The total row left the flag out, so the telemetry read an unpriced draft as priced."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _stub_preflight(monkeypatch)
+    _stub_runner(
+        monkeypatch,
+        [
+            (
+                {},
+                contracts.AgentExecResult(
+                    payload=None, reason="finish_session", usd=0.01, usd_partial=partial
+                ),
+            ),
+            (
+                _draft(VALID_MACHINE),
+                contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.02),
+            ),
+        ],
+    )
+    assert entry.main(["machine", "create", "Greet the user", "--max-attempts", "2"]) == 0
+    logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
+    events = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
+    assert [e for e in events if e["type"] == "budget.update"][-1]["usd_partial"] is partial
+
+
 def test_create_counts_every_attempts_own_cost_in_the_cost_metric(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

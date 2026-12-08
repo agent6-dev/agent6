@@ -143,6 +143,7 @@ class Draft:
         self.events.emit(
             journal.BudgetUpdate(
                 usd_total=spend.usd,
+                usd_partial=spend.partial,
                 usd_own_calls=spend.own,
                 input_total=spend.input_tokens,
                 output_total=spend.output_tokens,

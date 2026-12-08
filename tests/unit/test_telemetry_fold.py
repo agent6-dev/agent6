@@ -368,6 +368,18 @@ def test_each_providers_plan_reading_is_its_own_series() -> None:
     assert gauges[("agent6_plan_used_ratio", (("provider", "b"),))].value == 0.7
 
 
+def test_a_budget_row_without_the_unpriced_flag_leaves_the_reading() -> None:
+    """A row that did not state the flag cleared the session's unpriced-spend reading."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
+        {"type": "budget.update", "ts": _ts(1), "usd_total": 0.1, "usd_partial": True},
+        {"type": "budget.update", "ts": _ts(2), "usd_total": 0.2},
+    ]
+    fold, _spans, _logs = _run(rows)
+    partial = fold.metrics().gauges[("agent6_cost_partial", ())]
+    assert (partial.value, partial.at_ns) == (1.0, telemetry_records.event_ns(_ts(1)))
+
+
 def test_the_ask_repls_repeated_starts_share_one_cumulative_tracker() -> None:
     """A second `session.start` on one journal restarts nothing: only a resume banks the spend."""
     rows = [

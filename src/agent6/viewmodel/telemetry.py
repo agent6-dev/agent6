@@ -596,8 +596,8 @@ class TelemetryFold:
         if usd is not None and usd > self._usd_seen:
             self.meter.count("agent6_cost_usd_total", usd - self._usd_seen)
             self._usd_seen = usd
-        partial = 1.0 if event.get("usd_partial") is True else 0.0
-        self.meter.gauge("agent6_cost_partial", partial, now)
+        if isinstance(partial := event.get("usd_partial"), bool):
+            self.meter.gauge("agent6_cost_partial", float(partial), now)
         plan = telemetry_records.as_number(
             event.get("plan_observed_points", event.get("plan_consumed"))  # the older key
         )
