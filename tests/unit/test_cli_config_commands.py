@@ -1300,6 +1300,22 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             ("web.host",),
             {"web": {"port": 9000}},
         ),
+        (
+            '[telemetry]\ntraces = "otlp"\nmetrics = "prometheus"\n'
+            'prometheus_file = "/tmp/m.prom"\n',
+            ("telemetry.traces",),
+            {"telemetry": {"metrics": "prometheus", "prometheus_file": "/tmp/m.prom"}},
+        ),
+        (
+            '[telemetry]\nmetrics = "prometheus"\nprometheus_file = "m.prom"\n',
+            ("telemetry.metrics",),
+            {"telemetry": {"prometheus_file": "m.prom"}},
+        ),
+        (
+            '[telemetry]\nheaders = ["Host"]\nendpoint = "https://otel.example"\n',
+            ("telemetry.headers",),
+            {"telemetry": {"endpoint": "https://otel.example"}},
+        ),
     ],
 )
 def test_fix_drops_the_key_a_section_rule_refuses(

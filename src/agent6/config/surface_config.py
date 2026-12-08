@@ -307,37 +307,49 @@ class TelemetryConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            ValueError: An OTLP signal without an endpoint, an endpoint that is not an
-                http(s) URL, a plaintext endpoint off loopback, a Prometheus textfile that is
-                not an absolute path, or a header name the transport owns.
+            pydantic.ValidationError: Refused at the key that asks for it: each signal that
+                selects OTLP without an endpoint; an endpoint that is not an http(s) URL or is
+                plaintext off loopback; `metrics = "prometheus"` without an absolute
+                Prometheus textfile; a header name the transport owns.
         """
         if self.otlp:
             parts = urllib.parse.urlsplit(self.endpoint)
             host = parts.hostname or ""
             if not self.endpoint:
-                raise ValueError(
-                    "[telemetry] selects otlp without an endpoint; set telemetry.endpoint"
+                signals = ("traces", "metrics", "logs")
+                validation.refuse_at(
+                    self,
+                    "[telemetry] selects otlp without an endpoint; set telemetry.endpoint",
+                    *(name for name in signals if getattr(self, name) == "otlp"),
                 )
             if parts.scheme not in ("http", "https") or not host:
-                raise ValueError(
-                    f"[telemetry].endpoint = {self.endpoint!r} is not an http(s) URL with a host"
+                validation.refuse_at(
+                    self,
+                    f"[telemetry].endpoint = {self.endpoint!r} is not an http(s) URL with a host",
+                    "endpoint",
                 )
             if parts.scheme == "http" and not is_loopback_host(host):
-                raise ValueError(
+                validation.refuse_at(
+                    self,
                     f"[telemetry].endpoint = {self.endpoint!r} is plaintext to a non-loopback"
-                    " host; use https://"
+                    " host; use https://",
+                    "endpoint",
                 )
         if (
             self.metrics == "prometheus"
             and not pathlib.PurePosixPath(self.prometheus_file).is_absolute()
         ):
-            raise ValueError(
-                '[telemetry].metrics = "prometheus" needs an absolute telemetry.prometheus_file'
+            validation.refuse_at(
+                self,
+                '[telemetry].metrics = "prometheus" needs an absolute telemetry.prometheus_file',
+                "metrics",
             )
         for name in self.headers:
             if not _HEADER_TOKEN.fullmatch(name) or name.lower() in _TRANSPORT_HEADERS:
-                raise ValueError(
-                    f"[telemetry].headers names {name!r}, which is not a header the export may set"
+                validation.refuse_at(
+                    self,
+                    f"[telemetry].headers names {name!r}, which is not a header the export may set",
+                    "headers",
                 )
         return self
 
