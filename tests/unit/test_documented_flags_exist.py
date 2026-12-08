@@ -34,6 +34,8 @@ _NOT_OURS = {
     "--no-session-persistence",
     "--setting-sources",
     "--strict-mcp-config",
+    # The jail launcher's own argv, which the architecture page describes.
+    "--spawn-fd",
 }
 
 
