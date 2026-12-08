@@ -101,7 +101,8 @@ Which changes received fixes depends partly on what the original reviewers repor
 
 ## Live reviewers with tools
 
-Twelve of the 15 merged heads with later fixes still have their base commit; they carry 49 of the 57 defects.
+Twelve of the 15 merged heads with later fixes still have their base commit: p1/1, p1/2, p2/1, p3/1, p3/2, p5/1, p5/2, p6/1, p6/2, p15/1, p15/2 and p17.
+Excluding p12 (one reported defect), p13/1 (five missed) and p13/2 (two missed) leaves 19 reported defects out of 49 in the earlier count.
 Each was rebuilt from its base commit and the recorded diff, and each rebuilt tree matches the recorded head tree.
 `agent6 ask query --auto-approve "/review BASE..HEAD"` reviewed each head twice per arm with one `chatgpt/gpt-6.1-terra` reviewer at `medium`.
 One judge, who also ran the measurement, scored every finding with its source hidden; a defect counts once per head and arm.
@@ -115,4 +116,5 @@ One judge, who also ran the measurement, scored every finding with its source hi
 - The prompts do not separate at this count: 20, 20 and 15 of the 24 panels per arm reported nothing, and no finding was a block.
 - The `correctness` focus made a median of 15.5 reviewer calls, against 6 and 4.
 - The reviewers could not run the project's checks: the rebuilt clone had no environment and the sandbox no route out.
-- Judged the same way, the lean replay ([replay](replay.md), `gpt-6.2-astra` at `max`, no tools) reported 18 of these 49; the table above credits it with 19.
+- Judged the same way, the [lean replay](replay.md) (`gpt-6.2-astra` at `max`, no tools) reported 18 of these 49.
+  Only one credit changed: on p1/1, “distinguish task authors and keep the review contract once” went from reported to missed.
