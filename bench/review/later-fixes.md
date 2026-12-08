@@ -98,3 +98,21 @@ Which changes received fixes depends partly on what the original reviewers repor
 | p17 | Reported | recover the credit series from the interrupted execution |
 | p17 | Reported | charge credit declines within each parent execution |
 | p17 | Missed | keep a credit series bounded and out of session payloads |
+
+## Live reviewers with tools
+
+Twelve of the 15 merged heads with later fixes still have their base commit; they carry 49 of the 57 defects.
+Each was rebuilt from its base commit and the recorded diff, and each rebuilt tree matches the recorded head tree.
+`agent6 ask query --auto-approve "/review BASE..HEAD"` reviewed each head twice per arm with one `chatgpt/gpt-6.1-terra` reviewer at `medium`.
+One judge, who also ran the measurement, scored every finding with its source hidden; a defect counts once per head and arm.
+
+| Prompt, focus | Panels | Findings | Defects reported (of 49) |
+| --- | ---: | ---: | ---: |
+| State-only, `security` | 24 | 5 | 4 |
+| Recorded (role, bar, fixed categories, `verdict`), `security` | 24 | 4 | 0 |
+| State-only, `correctness` | 24 | 13 | 4 |
+
+- The prompts do not separate at this count: 20, 20 and 15 of the 24 panels per arm reported nothing, and no finding was a block.
+- The `correctness` focus made a median of 15.5 reviewer calls, against 6 and 4.
+- The reviewers could not run the project's checks: the rebuilt clone had no environment and the sandbox no route out.
+- Judged the same way, the lean replay ([replay](replay.md), `gpt-6.2-astra` at `max`, no tools) reported 18 of these 49; the table above credits it with 19.
