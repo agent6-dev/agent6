@@ -108,6 +108,7 @@ class _Children:
         report: str = "",
         stopped_by: child_records.StoppedBy | None = None,
         base_recorded: bool = True,
+        usage_known: bool = True,
     ) -> None:
         """End a child: with a commit of `path` on its branch, or with no change."""
         branch = f"agent6/{sid}"
@@ -142,7 +143,9 @@ class _Children:
                     commits=commits,
                 ),
                 imported_tip=tip,
-                usage=agent6_budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0),
+                usage=agent6_budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
+                if usage_known
+                else None,
                 report=report,
             )
         )
@@ -426,7 +429,11 @@ def _merged(
 
 
 def _dispatcher(
-    repo: pathlib.Path, children: _Children, *, per_turn: bool = True
+    repo: pathlib.Path,
+    children: _Children,
+    *,
+    per_turn: bool = True,
+    budget: agent6_budget.BudgetTracker | None = None,
 ) -> parallel_dispatch.ParallelDispatcher:
     session_dir = repo.parent / "root"
     session_dir.mkdir(exist_ok=True)
@@ -447,6 +454,7 @@ def _dispatcher(
         session_id="root",
         execution_id="exec-1",
         session_dir=session_dir,
+        budget=budget,
     )
 
 
@@ -575,6 +583,23 @@ def test_a_child_whose_base_went_unrecorded_keeps_its_work(
     assert (child.end.commits, child.merge.status) == (None, status)
     assert (repo / "a.txt").exists() == (status == "merged")
     assert merge_request.available(child, model_git=False) == (status == "retained")
+
+
+def test_the_run_summary_counts_a_child_whose_usage_is_unknown(tmp_path: pathlib.Path) -> None:
+    """The summary's `Children:` line said `(settled)` while a child's usage was unknown."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    meter = agent6_budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
+    dispatcher = _dispatcher(repo, children, budget=meter)
+    _start(dispatcher, ("", "write a"), ("", "write b"))
+    children.end("root-p1-l1", path="a.txt")
+    children.end("root-p2-l1", path="b.txt", usage_known=False)
+
+    assert dispatcher.settle(loop_conversation.Conversation(), 2)
+
+    (line,) = [ln for ln in meter.format_summary().splitlines() if "Children:" in ln]
+    assert line.endswith(" (settled; usage unknown for 1 child)")
 
 
 def test_a_parents_uncommitted_work_is_committed_before_a_child_merges(

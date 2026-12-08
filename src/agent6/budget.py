@@ -367,6 +367,7 @@ class BudgetSnapshot:
             cap's meaning.
         settled_children: Child sessions charged to this execution's cumulative totals.
         child_model_tokens: Fresh input and output charged through those settlements.
+        unknown_children: Ended child sessions whose usage is unknown, so none is charged.
     """
 
     input_total: int
@@ -393,6 +394,7 @@ class BudgetSnapshot:
     available: BudgetAllowance
     settled_children: frozenset[str] = frozenset()
     child_model_tokens: token_usage.TokenCounts = token_usage.ZERO
+    unknown_children: frozenset[str] = frozenset()
 
     @property
     def usd_total(self) -> float:
@@ -476,6 +478,7 @@ class BudgetTracker:
     _children_partial: bool = False
     _children_io: token_usage.TokenCounts = token_usage.ZERO
     _charged_children: set[str] = dataclasses.field(default_factory=set)
+    _unknown_children: set[str] = dataclasses.field(default_factory=set)
     _running: dict[str, UsageSettlement] = dataclasses.field(default_factory=dict)
     _child_executions: dict[str, ChildAccount] = dataclasses.field(default_factory=dict)
 
@@ -721,11 +724,14 @@ class BudgetTracker:
 
         Args:
             child: The child's session id.
-            usage: What the child used; None when its record never came back.
+            usage: What the child used; None when it ended with its usage unknown.
         """
-        if usage is None:
-            return
         with self._lock:
+            if usage is None:
+                if child not in self._charged_children:
+                    self._unknown_children.add(child)
+                return
+            self._unknown_children.discard(child)
             child, usage = self._child_reading(child, usage)
             if child in self._charged_children:
                 return
@@ -992,6 +998,7 @@ class BudgetTracker:
                 available=self._available_locked(),
                 settled_children=frozenset(self._charged_children),
                 child_model_tokens=self._children_io,
+                unknown_children=frozenset(self._unknown_children),
             )
 
     def estimate_usd(self) -> tuple[float, bool]:
@@ -1137,7 +1144,9 @@ class BudgetTracker:
             usd_cap = "unlimited" if snap.max_usd == -1 else format_usd(snap.max_usd)
             cap = f" of {usd_cap}"
         own = token_usage.TokenCounts(snap.input_total, snap.output_total)
-        parent, children, totals = token_usage.TokenBreakdown(own, snap.child_model_tokens).lines()
+        parent, children, totals = token_usage.TokenBreakdown(own, snap.child_model_tokens).lines(
+            unknown=len(snap.unknown_children)
+        )
         lines.extend((f"  {parent}", f"  {children}"))
         budget_line = f"  {totals} cost{approx}{total}{cap}"
         if snap.unmetered_tokens:

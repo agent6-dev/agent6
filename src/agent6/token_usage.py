@@ -72,11 +72,21 @@ class TokenBreakdown:
     def __add__(self, other: TokenBreakdown) -> TokenBreakdown:
         return TokenBreakdown(self.parent + other.parent, self.children + other.children)
 
-    def lines(self) -> tuple[str, str, str]:
-        """Return the same labelled counts for the end summary and the receipt."""
+    def lines(self, *, unknown: int = 0) -> tuple[str, str, str]:
+        """Return the same labelled counts for the end summary and the receipt.
+
+        Args:
+            unknown: How many ended children have unknown usage, outside the settled counts.
+
+        Returns:
+            The parent, children and total lines.
+        """
+        settled = "settled"
+        if unknown:
+            settled += f"; usage unknown for {unknown} {'child' if unknown == 1 else 'children'}"
         return (
             f"Parent: {self.parent.label()}",
-            f"Children: {self.children.label()} (settled)",
+            f"Children: {self.children.label()} ({settled})",
             f"TOTAL: {self.total.label()}",
         )
 

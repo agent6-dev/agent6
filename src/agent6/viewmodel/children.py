@@ -41,7 +41,8 @@ class ChildView:
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
         error: A launch, verdict, end or merge diagnostic, or an empty string.
         spend_usd: The cumulative child spend.
-        usd_partial: Whether unpriced calls make the spend a lower bound.
+        usd_partial: Whether unpriced calls make the spend a lower bound; with no spend, the
+            spend is unknown (`$?`), as for an ended child whose usage was never settled.
         settled: Whether the parent charged its usage; False while it is unknown.
         launched: Whether the child has a session to inspect, including a live preflight worker.
         current_tool: The tool running now, or an empty string.
@@ -303,6 +304,9 @@ def _recorded_child(
             usd_partial=usage.usd_partial,
             settled=child.settled,
         )
+    elif child.end is not None:
+        # Its usage is unknown: the live scan's figure is not what it spent.
+        row = dataclasses.replace(row, spend_usd=0.0, usd_partial=True)
     end, merge = child.end, child.merge
     if end is None:
         if record.state == "complete" and not row.launched:

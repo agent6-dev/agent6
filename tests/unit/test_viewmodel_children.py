@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from agent6 import child_records, credit_usage, token_usage
+from agent6 import budget, child_records, credit_usage, token_usage
 from agent6.sessions import child_dispatch, completion, process
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, receipt, wire
@@ -257,6 +257,26 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
     assert (row["status"], row["merge"]["status"], row["status_label"]) == (word, merge, label)
     assert row["end"]["state"] == end.state and row["error"] == error
     assert label in receipt.render(receipt.read_receipt(parent, tmp_path))
+
+
+def test_an_ended_child_whose_usage_is_unknown_reads_unknown(tmp_path: pathlib.Path) -> None:
+    """A child cut off in its first model call read the live scan's `$0`, as if it spent nothing."""
+    parent = _session(tmp_path, "root")
+    cut = _session(tmp_path, "root-p1-l1", parent="root", finished=False)
+    idle = _session(tmp_path, "root-p1-l2", parent="root")
+    stopped = dataclasses.replace(_STOPPED, stopped_by="parent")
+    outcomes: list[tuple[str, _Outcome, float | None]] = [
+        (cut.name, (stopped, child_records.ChildMerge("retained")), None),
+        (idle.name, (_FINISHED, child_records.ChildMerge("no_changes")), 0.0),
+    ]
+    child_dispatch.write_record(parent, _record("root-p1", outcomes), now=1)
+    rows = wire.manifest_header(parent)["children"]
+    spend = {
+        r["session_id"]: budget.format_usd(r["spend_usd"], partial=r["usd_partial"]) for r in rows
+    }
+    assert spend == {cut.name: "$?", idle.name: "$0"}
+    shown = receipt.render(receipt.read_receipt(parent, tmp_path))
+    assert "(settled; usage unknown for 1 child)" in shown
 
 
 def test_an_outranked_attempt_names_its_place_from_the_ranking(tmp_path: pathlib.Path) -> None:

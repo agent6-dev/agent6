@@ -784,6 +784,9 @@ class ParallelDispatcher:
             elif res is not None and res.usage is not None:
                 usage = res.usage
             else:
+                if res is not None and self.budget is not None:
+                    # Ended with its usage unknown: the summary names it apart from the settled.
+                    self.budget.settle_child(child.session_id, None)
                 continue
             if self.budget is not None:
                 self.budget.settle_child(child.session_id, usage)

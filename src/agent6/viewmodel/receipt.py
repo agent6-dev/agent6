@@ -487,7 +487,9 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
         environment_summary(view),
         *settings_lines(view.settings),
         "Model tokens (all executions):",
-        *view.model_tokens.lines(),
+        *view.model_tokens.lines(
+            unknown=sum(1 for c in view.children if c.end is not None and not c.settled)
+        ),
         *view.cache_usage.lines(),
         *view.cache_usage.idle_notices,
         "",

@@ -2621,7 +2621,7 @@ Source: `viewmodel.children.ChildView`.
 - `merge` (`ChildMerge | None`): What its parent did with its work; None until the merge step handled it.
 - `error` (`str`): A launch, verdict, end or merge diagnostic, or an empty string.
 - `spend_usd` (`float`): The cumulative child spend.
-- `usd_partial` (`bool`): Whether unpriced calls make the spend a lower bound.
+- `usd_partial` (`bool`): Whether unpriced calls make the spend a lower bound; with no spend, the spend is unknown (`$?`), as for an ended child whose usage was never settled.
 - `settled` (`bool`): Whether the parent charged its usage; False while it is unknown.
 - `launched` (`bool`): Whether the child has a session to inspect, including a live preflight worker.
 - `current_tool` (`str`): The tool running now, or an empty string.
