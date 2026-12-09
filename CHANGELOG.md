@@ -1,13 +1,11 @@
 # Changelog
 
-All notable changes to agent6 are documented in this file.
+All notable changes to agent6 are documented in this file, the format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/).
 
 agent6 is at version 0.x and unstable: every release may break config keys, saved formats and commands.
-Semantic Versioning starts later.
+A renamed or removed config key stops the config from loading with a message that names what to write instead.
 
 ## [Unreleased]
-
-A renamed or removed config key stops the config from loading with a message that names what to write instead.
 
 ### Added
 
