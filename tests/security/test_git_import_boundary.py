@@ -269,7 +269,8 @@ sender = subprocess.Popen(
     ["sh", "-c", sys.argv[1]], stdin=0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
 )
 cmdline = pathlib.Path(f"/proc/{sender.pid}/cmdline")
-while b"upload_pack" not in cmdline.read_bytes():
+# Between NULs the name matches the module alone: the shell holds it inside its -c argument.
+while b"\\0agent6.vcs.git.upload_pack\\0" not in cmdline.read_bytes():
     time.sleep(0.001)
 print(sender.pid, flush=True)
 os._exit(0)
