@@ -78,16 +78,6 @@
   color: var(--md-default-fg-color--light);
   max-width: 42rem;
 }
-.a6-cta {
-  display: flex;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-top: 0.6rem;
-}
-.a6-cta .md-button {
-  margin: 0;
-}
 
 /* Diagrams. Material renders each one into a closed shadow root, so page CSS
    reaches the host box only: flex centres the diagram the shadow tree draws
@@ -101,13 +91,6 @@
 .md-typeset img[src*="screenshots/"] {
   border-radius: 0.5rem;
   border: 1px solid var(--a6-border);
-}
-
-.a6-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-  margin: 1.2rem 0;
 }
 
 /* Chapter buttons above a video; assets/chapters.js builds the row. */

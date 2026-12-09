@@ -10,29 +10,6 @@ hide:
 
 <p class="a6-tagline">A coding agent with sandboxed commands, resumable sessions, and editable workflows.</p>
 
-<div class="a6-cta" markdown>
-
-[Installation](installation.md){ .md-button .md-button--primary }
-[:fontawesome-brands-github: GitHub](https://github.com/agent6-dev/agent6){ .md-button }
-
-</div>
-
-</div>
-
-<div class="a6-grid" markdown>
-
-<div markdown>
-
-[**agent6 tui**](terminal.md)<br>Terminal interface
-
-</div>
-
-<div markdown>
-
-[**agent6 web**](web.md)<br>Browser interface for desktop or phone
-
-</div>
-
 </div>
 
 <video controls muted playsinline preload="metadata" class="no-lightbox"
