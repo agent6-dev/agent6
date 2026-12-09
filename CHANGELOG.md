@@ -7,6 +7,8 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ## [Unreleased]
 
+## [0.0.47] - 2026-12-08
+
 ### Added
 
 - `sandbox.network = "listed"` lets a jailed command reach only the hosts in `sandbox.hosts` and the hosts the session allows, over https on port 443 through agent6's proxy; it needs `full` `sandbox.isolation`.
@@ -106,4 +108,5 @@ A renamed or removed config key stops the config from loading with a message tha
 - A stdio MCP server that sends requests and never reads the answers can no longer grow agent6's memory without bound.
 - `agent6 mcp serve` holds the workspace lease, so `agent6 pack` refuses beside it, and it refuses every config a run or `agent6 exec` refuses.
 
-[Unreleased]: https://github.com/agent6-dev/agent6/compare/v0.0.46...HEAD
+[Unreleased]: https://github.com/agent6-dev/agent6/compare/v0.0.47...HEAD
+[0.0.47]: https://github.com/agent6-dev/agent6/compare/v0.0.46...v0.0.47
