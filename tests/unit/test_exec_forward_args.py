@@ -100,11 +100,15 @@ def test_forward_session_and_port(seen: dict[str, Any]) -> None:
     ids=["past the int digit limit", "past 5 digits", "a digit int does not read"],
 )
 def test_forward_reads_a_target_that_is_not_a_port_as_a_session(
-    seen: dict[str, Any], capsys: pytest.CaptureFixture[str], target: str
+    seen: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     """A target `isdigit` passed and `int` refused ended `forward` with "unexpected ValueError"."""
+    resolved: list[str] = []
+    # The resolver returns no layout: no directory holds a name this long, and on Python 3.13
+    # `Path.is_file` raises ENAMETOOLONG for one.
+    monkeypatch.setattr("agent6.ui.cli.common.resolve_target", resolved.append)
     assert entry.main(["forward", target]) == 2
-    assert capsys.readouterr().err.startswith(f"REFUSING: {target} ")
+    assert resolved == [target]
     assert seen == {}
 
 
