@@ -52,14 +52,14 @@ def test_the_crate_tests_pass() -> None:
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-@pytest.mark.parametrize("target", ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"])
+@pytest.mark.parametrize(
+    "target", ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"]
+)
 def test_the_crate_compiles_for_every_target_the_release_builds(target: str) -> None:
     """The crate compiles for every wheel target, not only the host.
 
-    The wheels bundle a static musl binary per arch, and a constant one arch lacks
-    (`libc::SYS_chmod` on arm64) in the seccomp filter breaks that wheel's build. `clippy`
-    rather than `build`: it runs the whole front end, where an arch-missing constant fails,
-    without a cross-linker. Skipped when the target is not installed.
+    Clippy catches target-specific errors without a cross-linker.
+    Skip targets not installed locally.
     """
     try:
         installed = subprocess.run(
