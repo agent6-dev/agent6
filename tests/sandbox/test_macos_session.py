@@ -15,7 +15,7 @@ from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
 from agent6.sandbox import container_install, jail, jail_jobs, jail_session, jail_spawn
-from agent6.tools import git_jail
+from agent6.tools import git_jail, target_policy
 from agent6.ui.cli import check_cmds, check_sandbox, preflight_prompts, steer_tty
 from tests.sandbox import conftest
 
@@ -263,6 +263,44 @@ def test_check_and_startup_refuse_the_same_local_cap(
     assert refusal and "sandbox.memory_limit_mib" in refusal
     assert any(row.status == "FAIL" and refusal in row.detail for row in checks)
     assert "per-process data-segment cap" not in output
+
+
+def test_only_the_container_controls_claim_a_memory_cap(darwin: pathlib.Path) -> None:
+    """The refused local cap must not look like an effective Linux limit."""
+    local = config_model.Config.model_validate({"sandbox": {"memory_limit_mib": 128}})
+    container = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "container", "memory_limit_mib": 128}}
+    )
+    leaf = "sandbox.memory_limit_mib"
+    cap = next(c for c in target_policy.effective_controls(local, "none") if c.leaf == leaf)
+    assert cap.configured == 128 and cap.effective != 128
+    assert cap.owner == "unsupported" and "macOS" in cap.reason
+    assert "RLIMIT_DATA" not in cap.behaviour
+    inside = next(c for c in target_policy.container_controls(container) if c.leaf == leaf)
+    assert inside.effective == 128 and inside.owner == "agent6" and not inside.reason
+
+
+def test_supervision_does_not_promise_descendant_cleanup(
+    darwin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Leaving the group and killing its worker are distinct limits on local cleanup."""
+    monkeypatch.chdir(tmp_path)
+    cfg = config_model.Config()
+    check_sandbox.check_sandbox_section(cfg)
+    level = runtime.select_isolation(
+        cfg, cwd=tmp_path, confirm_unconfined=lambda *_: True, reporter=reporter.STDIO_REPORTER
+    )
+    output = capsys.readouterr()
+    controls = target_policy.effective_controls(cfg, level)
+    isolation = next(c for c in controls if c.leaf == "sandbox.isolation")
+    assert isolation.owner == "unsupported"
+    for text in (output.out, output.err, isolation.behaviour):
+        assert "no local sandbox" in text and "command supervisor" in text
+        assert "leave the command's process group" in text
+        assert "worker" in text and "whole group running" in text
 
 
 def test_startup_does_not_promise_a_local_memory_cap(

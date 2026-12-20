@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Literal
 
 from agent6 import kinds
 from agent6.config import model as config_model
+from agent6.sandbox import detect, jail
 
 
 def jail_home_kind(
@@ -126,7 +128,9 @@ def effective_controls(
         {
             "full": "namespaces, seccomp and supported Landlock",
             "partial": "Landlock and seccomp, no namespaces",
-            "none": "no command confinement",
+            "none": f"{detect.MACOS_NO_SANDBOX}. {detect.MACOS_ACCESS}"
+            if sys.platform == "darwin"
+            else "no command confinement",
         }[isolation],
         "agent6" if confined else "unsupported",
     )
@@ -179,11 +183,14 @@ def effective_controls(
         if sb.hosts
         else "fetch withheld: no host is listed",
     )
-    row(
-        "memory_limit_mib",
-        sb.memory_limit_mib,
-        "per-process RLIMIT_DATA in MiB" if sb.memory_limit_mib > 0 else "no memory cap",
-    )
+    if refusal := jail.local_memory_refusal(sb.memory_limit_mib):
+        row("memory_limit_mib", "unsupported", "local memory cap refused", "unsupported", refusal)
+    else:
+        row(
+            "memory_limit_mib",
+            sb.memory_limit_mib,
+            "per-process RLIMIT_DATA in MiB" if sb.memory_limit_mib > 0 else "no memory cap",
+        )
     for name in ("extra_read_paths", "extra_write_paths"):
         row(
             name,

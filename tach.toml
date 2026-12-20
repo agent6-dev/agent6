@@ -1375,7 +1375,7 @@ depends_on = ["agent6.config.harness_config", "agent6.config.validation", "agent
 [[modules]]
 # Local control resolution is shared by policy assembly and passive reporting.
 path = "agent6.tools.target_policy"
-depends_on = ["agent6.config.model", "agent6.kinds"]
+depends_on = ["agent6.config.model", "agent6.kinds", "agent6.sandbox", "agent6.sandbox.detect"]
 
 [[modules]]
 # Shared stop/import/cleanup discovery follows live clone links and read-only leaf records.

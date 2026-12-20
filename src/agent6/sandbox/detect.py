@@ -21,7 +21,11 @@ from agent6 import kinds
 from agent6.sandbox import jail, landlock
 
 MACOS_NO_SANDBOX = "macOS has no local sandbox"
-MACOS_ACCESS = "Local commands have your filesystem, process and network access."
+MACOS_ACCESS = (
+    "Local commands have your filesystem, process and network access."
+    " The native command supervisor cannot stop processes that leave the command's process group."
+    " Killing the supervisor's worker can leave the whole group running."
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
