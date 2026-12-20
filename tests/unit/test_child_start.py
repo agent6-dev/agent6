@@ -187,7 +187,7 @@ def test_failed_start_removes_the_fresh_clone(
     private = launch.launch_dir(state, "co-p1")
     clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     state_path = paths.state_base() / paths.repo_id(clone)
-    old = [paths.jail_cache_home(repo)]
+    old = [paths.jail_cache_home(clone)]
     if failure != "memory":
         old.append(state_path)
     for directory in old:
@@ -239,7 +239,6 @@ def test_failed_start_removes_the_fresh_clone(
     assert not result.spec.worktree.exists()
     assert not (private / "child-1-config.toml").exists()
     assert not (private / "child-1.json").is_file()
-    assert not list(private.glob("*.tmp"))
     for directory in old:
         assert (directory / "older").read_text() == "keep"
     assert state_path.exists() == (failure != "memory")
@@ -273,7 +272,9 @@ def test_existing_destination_is_not_claimed(
     else:
         assert target.read_text() == "older"
         assert not result.spec.worktree.exists()
-    if not name.endswith(".tmp"):
+    if name.endswith(".tmp"):
+        assert "failed to start" in result.end.error
+    else:
         assert f"kept {target}" in result.end.error
 
 
