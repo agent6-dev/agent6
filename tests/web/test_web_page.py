@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "029d826d2477ca6fe306531491fa1db015e41064e6f6a9572be1cda928d0a95e"
+PAGE_SHA256 = "f45d72fd16f27bf955e62ea13aaf0c37d5d02df6b68242b9690cdff920477bb0"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -31,6 +31,10 @@ def test_rendered_page_bytes_are_pinned() -> None:
     assert got == PAGE_SHA256, (
         f"page bytes changed (sha256 {got}); if intended, update PAGE_SHA256 in this test"
     )
+
+
+def test_live_composer_invites_a_message_without_listing_directives() -> None:
+    assert "ta.placeholder = 'message the session'" in client_assets.script("composer")
 
 
 def test_new_session_hint_sticks_to_the_form_controls() -> None:

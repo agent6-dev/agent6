@@ -146,7 +146,7 @@ def test_a_phones_live_placeholder_fits_beside_the_send_icon(
     page.context.new_cdp_session(page).send("Page.setFontSizes", {"fontSizes": {"standard": font}})
     page.goto(f"http://127.0.0.1:{port}/#/session/live-AAA111")
     entry = page.locator(".composer textarea")
-    expect(entry).to_have_attribute("placeholder", "steer… (/ for directives)")  # the first frame
+    expect(entry).to_have_attribute("placeholder", "message the session")  # the first frame
     assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == font
     need, room = entry.evaluate("""f => { const s = getComputedStyle(f);
       const text = document.createElement('canvas').getContext('2d');
@@ -168,7 +168,7 @@ def test_a_sessions_button_waits_for_something_to_send(
     page, errors = open_page(port)
     entry = page.locator(".composer textarea")
     for session, name, placeholder, bare in (
-        ("live-AAA111", "Send", "steer… (/ for directives)", False),
+        ("live-AAA111", "Send", "message the session", False),
         ("ended-AAA111", "Resume", "what should it do next…", False),
         ("short-AAA111", "Resume", "continue this session…", True),
     ):

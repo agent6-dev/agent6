@@ -56,10 +56,7 @@ def composer_labels(
         The border title, then the key hint.
     """
     if mode == "steer":
-        return (
-            "steer this session (/pin, /compact [focus], /clear)",
-            "Enter sends · Ctrl-J newline",
-        )
+        return ("message the session", "Enter sends · Ctrl-J newline")
     if mode == "draft":
         return ("describe the machine", "Enter drafts it · Ctrl-J newline · Esc cancels")
     if mode == "resume":
@@ -515,8 +512,6 @@ class SteerInput(widgets.TextArea):
         title, keys = composer_labels(
             mode, continue_as=continue_as, needs_new_work=needs_new_work, refusal=refusal
         )
-        if mode == "steer" and not self.app.check_action("clear", ()):
-            title = title.partition(" (")[0]
         # A border title is cut at the bar's width; the placeholder wraps.
         placeholder = refusal if mode == "resume" and not continue_as else ""
         if self.placeholder != placeholder:

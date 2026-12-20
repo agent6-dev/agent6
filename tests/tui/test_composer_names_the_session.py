@@ -19,11 +19,9 @@ def test_a_finished_session_offers_to_continue_the_session() -> None:
     assert "resumes" in keys
 
 
-def test_a_live_session_offers_to_steer_the_session() -> None:
+def test_a_live_session_invites_a_message_without_listing_directives() -> None:
     title, _keys = composer.composer_labels("steer")
-    assert "run" not in title, title
-    assert "session" in title
-    assert "/pin" in title and "/compact" in title
+    assert title == "message the session"
 
 
 def test_a_finished_run_asks_for_new_work() -> None:

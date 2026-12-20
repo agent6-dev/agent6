@@ -2014,7 +2014,7 @@ def test_composer_compact_directive_routes_to_compact_request(tmp_path: pathlib.
 
 
 def test_the_composer_title_shows_its_brackets(tmp_path: pathlib.Path) -> None:
-    """The composer's border title is escaped, so `/compact [focus]` keeps its `[focus]`."""
+    """A continuation label must not lose its brackets to border markup."""
     import os
 
     from rich import markup
@@ -2027,9 +2027,8 @@ def test_the_composer_title_shows_its_brackets(tmp_path: pathlib.Path) -> None:
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
             bar = app._conv.query_one("#conv-input", composer.SteerInput)
-            title, _keys = composer.composer_labels("steer")
-            assert "[focus]" in title
-            assert bar.border_title == markup.escape(title)
+            bar.set_mode(mode="resume", continue_as="fork [test]")
+            assert bar.border_title == markup.escape("continue as fork [test]")
 
     asyncio.run(scenario())
 

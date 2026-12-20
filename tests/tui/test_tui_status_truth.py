@@ -780,12 +780,8 @@ def test_crash_then_resume_recovers_liveness(tmp_path: pathlib.Path) -> None:
             top = str(app._dash.query_one("#top", widgets.Static).render())
             assert "stale" not in top and "worker exited" not in top
             # Both bars agree on the live mode, the covered conversation's too.
-            assert "steer" in (
-                app._dash.query_one("#dash-input", composer.SteerInput).border_title or ""
-            )
-            assert "steer" in (
-                app._conv.query_one("#conv-input", composer.SteerInput).border_title or ""
-            )
+            assert app._dash.query_one("#dash-input", composer.SteerInput).mode == "steer"
+            assert app._conv.query_one("#conv-input", composer.SteerInput).mode == "steer"
 
     asyncio.run(scenario())
 
@@ -1236,6 +1232,7 @@ def test_spinners_run_only_during_a_model_call_and_the_composer_follows_liveness
             conv_live = app._conv.query_one("#conv-live", widgets.Static)
             conv_bar = app._conv.query_one("#conv-input", composer.SteerInput)
             await waits.wait_for(pilot, lambda: conv_bar.mode == "steer", "the starting steer bar")
+            assert conv_bar.border_title == "message the session"
             app._conv._poll()
             assert not conv_live.display
             conv_spin = app._conv._spin
