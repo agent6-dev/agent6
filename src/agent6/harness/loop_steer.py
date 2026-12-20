@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from agent6 import directive, terminal
+from agent6 import child_records, directive, terminal
 from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_state, metric_rules
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
@@ -133,21 +133,46 @@ def operator_stop(
     """
     if not (harness.bridge.stop_requested() or harness.bridge.should_abort()):
         return None
-    immediate = harness.bridge.stop_is_now() or harness.bridge.should_abort()
+    return finish_stop(harness, turn, state, call_cut=False)
+
+
+def finish_stop(
+    harness: loop.Harness, turn: int, state: loop_state.LoopState, *, call_cut: bool
+) -> loop_snapshot.SessionResult:
+    """Record what stopped the execution before consuming its requests.
+
+    Args:
+        harness: The execution's harness.
+        turn: The turn the stop arrived in or after.
+        state: The execution's state.
+        call_cut: The provider aborted or its reply arrived after an immediate stop.
+
+    Returns:
+        The stopped execution's result.
+    """
+    immediate = call_cut or harness.bridge.stop_is_now() or harness.bridge.should_abort()
+    by = ipc.stop_requested_by(harness.session_dir)
     harness.bridge.stop_clear()
     when = f"during turn {turn}" if immediate else f"after turn {turn}"
     cut = "; running command was cut short" if immediate and state.command_cut else ""
+    if call_cut:
+        cut = "; model call was cut short"
     if immediate:
         harness.bridge.steer_clear()
-        harness.log(f"LOOP: operator stop {when}{cut}")
+    if by:
+        summary = f"{child_records.STOP_WORDS[by]} {when}{cut}"
+        harness.log(f"LOOP: {summary}")
     else:
-        harness.log(f"LOOP: operator stop at the turn boundary (turn {turn})")
+        summary = f"operator stopped the run {when}{cut}"
+        boundary = f"{when}{cut}" if immediate else f"at the turn boundary (turn {turn})"
+        harness.log(f"LOOP: operator stop {boundary}")
     return harness.finish(
         state,
         loop_snapshot.End(
             "steer_abort",
-            f"operator stopped the run {when}{cut}{harness.dirty_tree_note()}",
+            f"{summary}{harness.dirty_tree_note()}",
             checkpoint=False,
+            fields={"stopped_by": by} if by else {},
         ),
         turn=turn,
     )

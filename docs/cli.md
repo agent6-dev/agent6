@@ -429,6 +429,8 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `no_child_result` | `failed · no child result` | `1` |
 | `no_child_passed` | `failed · no child passed` | `4` |
 
+When a parent stops a child, the child's `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`) alongside the end reason.
+
 - `finish_session` reads `passed` over a green gate and a bare `finished` with no gate
 - `silent_finish` means the model stopped calling tools without calling `finish_session`, and the harness took its last answer as the end
 - `metric_plateau` means the configured metric stopped improving and the harness ended the run

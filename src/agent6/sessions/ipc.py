@@ -26,7 +26,7 @@ from typing import Literal, cast
 
 import pydantic
 
-from agent6 import operator_input, paths, portable, unicode_text
+from agent6 import child_records, operator_input, paths, portable, unicode_text
 from agent6.sessions import process
 
 APPROVAL_DIR_NAME = "approvals"
@@ -1637,7 +1637,9 @@ def clear_steer_request(session_dir: pathlib.Path) -> None:
 STOP_REQUEST_FILE = "stop.request"
 
 
-def request_stop(session_dir: pathlib.Path, *, now: bool = False) -> bool:
+def request_stop(
+    session_dir: pathlib.Path, *, now: bool = False, by: child_records.StoppedBy = ""
+) -> bool:
     """Drop the "stop after this turn" marker the session honors at its next boundary.
 
     The finished turn's tool results and auto-commit land first: a command the turn is running
@@ -1648,6 +1650,7 @@ def request_stop(session_dir: pathlib.Path, *, now: bool = False) -> bool:
         session_dir: The session directory.
         now: Write the urgency into the marker, so a running foreground command is ended at once
             and the turn ends there. The model call in flight is cut by the steer `abort`.
+        by: For a child, who requested the stop. An immediate child stop also cuts the call.
 
     Returns:
         Whether the marker landed; a failed write neither raises into a front-end action nor
@@ -1656,9 +1659,14 @@ def request_stop(session_dir: pathlib.Path, *, now: bool = False) -> bool:
     try:
         paths.mkdir_for_real_user(session_dir)
         # A reader between a create and a write would take a `now` stop for a plain one.
-        portable.atomic_write(session_dir / STOP_REQUEST_FILE, "now" if now else "")
+        urgency = "now" if now else ""
+        marker = f"{urgency}:{by}" if by else urgency
+        portable.atomic_write(session_dir / STOP_REQUEST_FILE, marker)
     except OSError:
         return False
+    if by and now:
+        # Publish the cause before the watchdog can interrupt the call.
+        return submit_steer(session_dir, "abort", now=True)
     return True
 
 
@@ -1674,6 +1682,26 @@ def stop_request_pending(session_dir: pathlib.Path) -> bool:
     return (session_dir / STOP_REQUEST_FILE).exists()
 
 
+def _stop_marker(session_dir: pathlib.Path) -> str:
+    try:
+        return (session_dir / STOP_REQUEST_FILE).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def stop_requested_by(session_dir: pathlib.Path | None) -> child_records.StoppedBy:
+    """Return the cause on a child's stop marker, empty for a direct stop.
+
+    Args:
+        session_dir: The run's directory, if it has one.
+
+    Returns:
+        The cause recorded by the parent or the child's deadline timer.
+    """
+    by = _stop_marker(session_dir).partition(":")[2] if session_dir is not None else ""
+    return by if by in ("parent", "deadline", "budget") else ""
+
+
 def stop_request_is_now(session_dir: pathlib.Path) -> bool:
     """Return whether a pending stop carries the `now` urgency.
 
@@ -1683,10 +1711,7 @@ def stop_request_is_now(session_dir: pathlib.Path) -> bool:
     Returns:
         True when the marker reads `now`.
     """
-    try:
-        return (session_dir / STOP_REQUEST_FILE).read_text(encoding="utf-8").strip() == "now"
-    except OSError:
-        return False
+    return _stop_marker(session_dir).partition(":")[0] == "now"
 
 
 def clear_stop_request(session_dir: pathlib.Path) -> None:

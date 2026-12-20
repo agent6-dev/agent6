@@ -55,8 +55,7 @@ def arm_deadline(
     """
 
     def ask() -> None:
-        ipc.submit_steer(session_dir, "abort", now=True)
-        ipc.request_stop(session_dir, now=True)
+        ipc.request_stop(session_dir, now=True, by="deadline")
 
     def term() -> None:
         os.kill(os.getpid(), signal.SIGTERM)

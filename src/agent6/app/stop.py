@@ -63,6 +63,7 @@ def stop_session(
     *,
     after_turn: bool = False,
     request_only: bool = False,
+    by_parent: bool = False,
     wait_s: float | None = None,
     grace_s: float | None = None,
 ) -> StopOutcome:
@@ -72,6 +73,7 @@ def stop_session(
         session_dir: The session to stop.
         after_turn: Let the current turn finish first.
         request_only: Write the requests without waiting for or signalling the worker.
+        by_parent: The parent is stopping this child, including during recovery.
         wait_s: How long to wait for the run to end; None takes `STOP_WAIT_S`.
         grace_s: SIGTERM to SIGKILL; None takes `KILL_GRACE_S`.
 
@@ -89,14 +91,7 @@ def stop_session(
             return StopOutcome(
                 rid, False, "not_live", f"{rid} {_not_live_state(session_dir)}; nothing to stop"
             )
-        for child in children:
-            stop_session(
-                child,
-                after_turn=after_turn,
-                request_only=request_only,
-                wait_s=wait_s,
-                grace_s=grace_s,
-            )
+        _stop_children(children, after_turn, request_only, wait_s, grace_s)
         return StopOutcome(
             rid,
             True,
@@ -108,18 +103,17 @@ def stop_session(
     worker = process.read_live_worker_identity(session_dir)
     # The session's own markers first: a parent reads its stop as its children end, and one
     # written after they ended is never read.
-    written = (
-        ipc.request_stop(session_dir)
-        if after_turn
-        else ipc.submit_steer(session_dir, "abort", now=True)
-        and ipc.request_stop(session_dir, now=True)
-    )
+    if by_parent:
+        written = ipc.request_stop(session_dir, now=not after_turn, by="parent")
+    elif after_turn:
+        written = ipc.request_stop(session_dir)
+    else:
+        written = ipc.submit_steer(session_dir, "abort", now=True) and ipc.request_stop(
+            session_dir, now=True
+        )
     if not written:
         return StopOutcome(rid, False, "failed", f"could not write the stop request for {rid}")
-    for child in children:
-        stop_session(
-            child, after_turn=after_turn, request_only=request_only, wait_s=wait_s, grace_s=grace_s
-        )
+    _stop_children(children, after_turn, request_only, wait_s, grace_s)
     if after_turn:
         when = "their current turns" if children else "its current turn"
         return StopOutcome(
@@ -137,6 +131,23 @@ def stop_session(
         resumable=resumable,
         with_children=with_children,
     )
+
+
+def _stop_children(
+    children: list[pathlib.Path],
+    after_turn: bool,
+    request_only: bool,
+    wait_s: float,
+    grace_s: float,
+) -> None:
+    """Send every stop before waiting: one blocked child must not keep its siblings running."""
+    workers = {child: process.read_live_worker_identity(child) for child in children}
+    for child in children:
+        ipc.request_stop(child, now=not after_turn, by="parent")
+    if not (after_turn or request_only):
+        for child, worker in workers.items():
+            if not _ended_within(child, worker, wait_s):
+                _kill(child, worker, grace_s)
 
 
 def _ended(

@@ -1180,6 +1180,7 @@ The execution stopped, with its reason; the session stays resumable.
 Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
 
 - `execution_id` (`str`): Execution identifier; empty when unknown.
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget'], optional`): What stopped a child: its parent, deadline or budget.
 - `verification` (`str, optional`): Final verification state: passed, failed, unverified or not_applicable.
 - `final_verify_id` (`str, optional`): The session's final verification attempt identifier.
 - `child_verification` (`object, optional`): The child's full gate pass covering this tree, when used instead.

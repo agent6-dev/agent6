@@ -399,14 +399,14 @@ def test_a_runs_own_stop_markers_land_before_its_children_are_stopped(
     monkeypatch.setattr(listing, "session_is_live", _live)
     monkeypatch.setattr(stop, "_live_children", _children)
     pending_when_child_stopped: list[bool] = []
-    real = stop.stop_session
+    real = ipc.request_stop
 
-    def _recording(session_dir: pathlib.Path, **kw: object) -> stop.StopOutcome:
+    def _recording(session_dir: pathlib.Path, **kw: object) -> bool:
         if session_dir == child:
             pending_when_child_stopped.append(ipc.stop_request_pending(parent))
         return real(session_dir, **kw)  # pyrefly: ignore[bad-argument-type]
 
-    monkeypatch.setattr(stop, "stop_session", _recording)
+    monkeypatch.setattr(ipc, "request_stop", _recording)
     out = stop.stop_session(parent, request_only=True)
     assert out.ok and out.how == "requested"
     assert pending_when_child_stopped == [True]

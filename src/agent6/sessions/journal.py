@@ -14,7 +14,7 @@ from typing import Any, ClassVar, Literal
 
 import pydantic
 
-from agent6 import credit_usage, kinds, operator_input, review_records
+from agent6 import child_records, credit_usage, kinds, operator_input, review_records
 from agent6.graph import models
 
 
@@ -1745,6 +1745,9 @@ class SessionStop(Event):
     TYPE: ClassVar[str] = "session.stop"
     execution_id: str = pydantic.Field(description="Execution identifier; empty when unknown.")
     reason: str = pydantic.Field(description="The reason for the outcome.")
+    stopped_by: child_records.StoppedBy = pydantic.Field(
+        default="", description="What stopped a child: its parent, deadline or budget."
+    )
     turns: int = pydantic.Field(
         description="Number of execution turns, or turns spent on one task.",
     )

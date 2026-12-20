@@ -1,0 +1,118 @@
+"""An operator stop during a dispatch, through the run and its child processes."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import pathlib
+import threading
+from typing import Any
+
+import pytest
+
+from agent6 import child_records, paths
+from agent6.app import stop
+from agent6.app.parallel import results as parallel_results
+from agent6.config import layer
+from agent6.config import model as config_model
+from agent6.harness.parallel import dispatch
+from agent6.ui.cli import entry
+from tests import launch_env
+from tests.unit import test_children_background as background
+from tests.unit import test_children_cli as children_cli
+
+
+def _end(directory: pathlib.Path) -> dict[str, Any]:
+    events = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+    return next(event for event in reversed(events) if event["type"] == "session.stop")
+
+
+def test_stop_during_child_call_and_sibling_import(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A child could act on a reply sent after its parent stopped it."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    monkeypatch.chdir(repo)
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    parent = runs / "parent-AAAAAA"
+    early = runs / f"{parent.name}-p1-l1"
+    live = runs / f"{parent.name}-p2-l1"
+    finished, calling, requested, closing = (threading.Event() for _ in range(4))
+    import_child = parallel_results.import_child
+    close = dispatch.ParallelDispatcher.close
+    ended_within = stop._ended_within
+
+    def hold_import(
+        res: child_records.Launched, *args: Any, **kwargs: Any
+    ) -> child_records.Imported:
+        if res.session_dir == early:
+            finished.set()
+            assert closing.wait(45)
+        return import_child(res, *args, **kwargs)
+
+    def close_dispatch(
+        owner: dispatch.ParallelDispatcher, turn: int
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        closing.set()
+        return close(owner, turn)
+
+    def wait_after_request(directory: pathlib.Path, *args: Any) -> bool:
+        if directory == live:
+            requested.set()
+        return ended_within(directory, *args)
+
+    monkeypatch.setattr(parallel_results, "import_child", hold_import)
+    monkeypatch.setattr(dispatch.ParallelDispatcher, "close", close_dispatch)
+    monkeypatch.setattr(stop, "_ended_within", wait_after_request)
+    stops: list[concurrent.futures.Future[stop.StopOutcome]] = []
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        task = children_cli._first_task(body)
+        if "PARENT:" in task:
+            if stops:
+                return launch_env.FINISH
+            if not children_cli._turn(body):
+                return [("parallel", {"task": child}) for child in ("EARLY", "LIVE")]
+            assert finished.wait(45) and calling.wait(45)
+            stops.append(pool.submit(stop.stop_session, parent))
+            assert requested.wait(45)
+            return "waiting"
+        if "EARLY" in task:
+            if not children_cli._turn(body):
+                return ("apply_edit", {"path": "early.txt", "new_string": "done\n"})
+            return launch_env.FINISH
+        calling.set()
+        assert requested.wait(45)
+        return ("finish_session", {"summary": "late answer"})
+
+    with (
+        concurrent.futures.ThreadPoolExecutor() as pool,
+        launch_env.scripted_provider(reply_for=reply) as (url, _calls),
+    ):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none", "run_commands": "allow"},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
+                "review": {"when": "never"},
+            }
+        )
+        config = tmp_path / "config.toml"
+        config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
+        options = ["--config", str(config)]
+        code = entry.cli_main(
+            [*options, "run", "--auto-approve", "--session-id", parent.name, "PARENT: split"]
+        )
+        output = capsys.readouterr()
+        assert code == 130, output.out + output.err
+        message = stops[0].result().message
+        assert "with its 1 live child" in message
+        assert _end(live)["reason"] == "steer_abort"
+        assert _end(live)["stopped_by"] == "parent"
+        assert "model call was cut short" in _end(live)["summary"]
+        assert "late answer" not in (live / "logs.jsonl").read_text()
+        assert _end(early)["reason"] == "finish_session"
+        assert not (repo / "early.txt").exists()

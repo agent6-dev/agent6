@@ -1041,6 +1041,9 @@ class Harness:
                     next_turn=turn,
                 ),
             )
+            # A child's reply can beat the stream watchdog's first poll, even with a stop on disk.
+            if self.bridge.stop_is_now() and ipc.stop_requested_by(self.session_dir):
+                return loop_steer.finish_stop(self, turn, state, call_cut=True)
             # A signed summary covers the request that produced this reply, not a future request.
             if self.compaction.endpoint.writes_summary:
                 assert self.compactor is not None
@@ -1059,18 +1062,7 @@ class Harness:
                 turn=turn,
             )
         except provider_types.ProviderAborted:
-            self.bridge.steer_clear()  # consume the stop; don't leave it on disk to re-read
-            self.log(f"LOOP: operator stop during turn {turn}; model call was cut short")
-            return self.finish(
-                state,
-                loop_snapshot.End(
-                    "steer_abort",
-                    f"operator stopped the run during turn {turn}; model call was cut short"
-                    f"{self.dirty_tree_note()}",
-                    checkpoint=False,
-                ),
-                turn=turn,
-            )
+            return loop_steer.finish_stop(self, turn, state, call_cut=True)
         except provider_types.ProviderInterrupted:
             # The watchdog ended the turn for a steer; the partial turn is discarded.
             self.log(f"LOOP: steer requested mid-turn at turn {turn}")

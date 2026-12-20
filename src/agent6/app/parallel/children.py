@@ -512,7 +512,8 @@ def run_child_to_completion(
     ):
         overdue = deadline_at is not None and clock() >= deadline_at
         immediate = overdue or over_budget or stop_is_now is None or stop_is_now()
-        asked = ipc.request_stop(res.session_dir, now=immediate)
+        by = _stopped_by(overdue=overdue, over_budget=over_budget) or "parent"
+        asked = ipc.request_stop(res.session_dir, now=immediate, by=by)
         if not immediate:
 
             def escalate() -> bool:
@@ -523,7 +524,7 @@ def run_child_to_completion(
             if child_wait.await_child(res, poll_interval_s=poll_interval_s, should_stop=escalate):
                 asked = True
             else:
-                asked = ipc.request_stop(res.session_dir, now=True)
+                asked = ipc.request_stop(res.session_dir, now=True, by=by)
                 immediate = True
         if immediate and not child_wait.drain_child(
             res, poll_interval_s=poll_interval_s, hard_stop=hard_stop
@@ -536,7 +537,6 @@ def run_child_to_completion(
                 + f" did not end within the grace; its process {how}; not imported"
                 " (its clone keeps its work)"
             )
-            by = _stopped_by(overdue=overdue, over_budget=over_budget) or parent_stop_reason()
             end = child_records.ChildEnd("failed", stopped_by=by, error=error)
             return child_records.ChildResult(spec, res.session_dir, res.branch, end, pid=res.pid)
     try:
@@ -815,7 +815,7 @@ def recover_children(
         branch = git_read.run_branch_for(session_id)
         stopped_by: child_records.StoppedBy = ""
         if listing.session_is_live(child_dir):
-            outcome = stop.stop_session(child_dir, wait_s=child_wait.STOP_GRACE_S)
+            outcome = stop.stop_session(child_dir, by_parent=True, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
             stopped_by = "parent" if outcome.ok else ""
         if (spec.worktree / ".git").exists():
