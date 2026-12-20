@@ -24,6 +24,7 @@ from agent6.prompts import notices
 from agent6.sessions import journal_context, journal_gates
 from agent6.tools import dispatch, results, tool_errors, verify_infer
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -219,7 +220,7 @@ class VerifyGate:
         ):
             return False
         try:
-            status = git_read.status(self.chain.root, exclude=self.chain.excluded)
+            status = status_read.status(self.chain.root, exclude=self.chain.excluded)
         except (errors.GitError, OSError):
             return False
         return status.is_clean and status.head_sha == self.chain.base_sha

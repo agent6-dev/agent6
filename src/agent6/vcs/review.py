@@ -18,6 +18,7 @@ from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 # Diff grounding: the (path, line) citations this diff supports.
 # Both the old-side and new-side line numbers, so a deletion grounds against the pre-image path.
@@ -280,7 +281,7 @@ def _classify(
         raise LineOriginError("The mapped line bytes differ between the base and head blobs.")
     if not target.base_commit or git_read.tree_sha(root, target.base_commit) != target.base_tree:
         raise LineOriginError("The reviewed base has no matching commit history.")
-    if git_read.is_shallow(root):
+    if status_read.is_shallow(root):
         raise LineOriginError("Shallow history cannot provide complete base attribution.")
     blamed = git_files.blame_lines(
         root,

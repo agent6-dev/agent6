@@ -30,7 +30,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import schema
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _LISTED = 10
@@ -341,7 +341,7 @@ def _arrived(cwd: pathlib.Path, record: _Record, untracked: frozenset[str]) -> f
     """
     stopped_paths = git_read.tree_paths(cwd, record.end_tree) if record.end_tree else frozenset()
     arrived = (
-        git_read.untracked_paths(cwd)
+        status_read.untracked_paths(cwd)
         - untracked
         - git_read.tree_paths(cwd, record.record_ref)
         - stopped_paths
@@ -502,7 +502,7 @@ def classify(
             cannot settle the outside edits.
     """
     untracked = sessions_layout.read_untracked_at_start(layout.session_dir)
-    hidden = git_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
+    hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
     if mode != "run":
         return TreeVerdict(untracked_at_start=untracked, hidden=hidden)
     record = _record(cwd, layout, manifest, snapshot=snapshot, scan=scan, merged=merged)

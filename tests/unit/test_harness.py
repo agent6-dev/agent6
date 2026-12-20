@@ -1633,7 +1633,7 @@ def test_the_first_model_call_carries_the_red_start_gate(
     """A fresh run's first request holds the start gate's red verdict and the base-red notice."""
     base = "b" * 40
     monkeypatch.setattr(
-        "agent6.vcs.git.read.status",
+        "agent6.vcs.git.status_read.status",
         lambda _root, **_kw: types.SimpleNamespace(is_clean=True, head_sha=base),  # pyrefly: ignore[implicit-any-lambda]
     )
     provider = mock.MagicMock()

@@ -18,7 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops, merge_ops, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, status_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -48,20 +48,20 @@ def _stash_change(path: pathlib.Path, name: str, content: str, message: str) -> 
 def test_modified_and_untracked_paths_split_the_operators_work(tmp_path: pathlib.Path) -> None:
     """Tracked modifications are the run's start question; untracked files are the operator's."""
     _init_repo(tmp_path)
-    assert git_read.modified_paths(tmp_path) == []
-    assert git_read.untracked_paths(tmp_path) == frozenset()
+    assert status_read.modified_paths(tmp_path) == []
+    assert status_read.untracked_paths(tmp_path) == frozenset()
     (tmp_path / "new.txt").write_text("x\n", encoding="utf-8")  # untracked
     (tmp_path / "odd name:here.txt").write_text("x\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")  # modified
-    assert git_read.modified_paths(tmp_path) == ["README.md"]
-    assert git_read.untracked_paths(tmp_path) == {"new.txt", "odd name:here.txt"}
-    st = git_read.status(tmp_path)
+    assert status_read.modified_paths(tmp_path) == ["README.md"]
+    assert status_read.untracked_paths(tmp_path) == {"new.txt", "odd name:here.txt"}
+    st = status_read.status(tmp_path)
     assert (st.modified_count, st.untracked_count, st.is_clean) == (1, 2, False)
     # The run's untracked_at_start set makes them invisible to status.
     (tmp_path / "README.md").write_text("hi\n", encoding="utf-8")
-    scoped = git_read.status(tmp_path, exclude={"new.txt", "odd name:here.txt"})
+    scoped = status_read.status(tmp_path, exclude={"new.txt", "odd name:here.txt"})
     assert (scoped.modified_count, scoped.untracked_count, scoped.is_clean) == (0, 0, True)
-    assert git_read.status(tmp_path, exclude={"new.txt"}).untracked_count == 1
+    assert status_read.status(tmp_path, exclude={"new.txt"}).untracked_count == 1
 
 
 def test_stash_tracked_changes_leaves_untracked_files_in_place(tmp_path: pathlib.Path) -> None:
@@ -71,7 +71,7 @@ def test_stash_tracked_changes_leaves_untracked_files_in_place(tmp_path: pathlib
     worktree_ops.stash_tracked_changes(tmp_path, "agent6 auto-stash")
     assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "mine\n"
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\n"
-    assert git_read.untracked_paths(tmp_path) == {"notes.txt"}
+    assert status_read.untracked_paths(tmp_path) == {"notes.txt"}
 
 
 @pytest.mark.parametrize("rename", [False, True], ids=["staged-delete", "staged-rename"])
@@ -151,7 +151,7 @@ def test_status_handles_unborn_head(tmp_path: pathlib.Path) -> None:
     """A repo with an unborn HEAD does not crash `status()`, which every entry point loads first."""
     subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
     (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
-    st = git_read.status(tmp_path)
+    st = status_read.status(tmp_path)
     assert st.branch == "main"
     assert st.head_sha == ""
     assert not st.is_clean
@@ -161,9 +161,9 @@ def test_status_handles_unborn_head(tmp_path: pathlib.Path) -> None:
 def test_a_branch_whose_commit_git_cannot_read_is_not_unborn(tmp_path: pathlib.Path) -> None:
     """HEAD's missing commit read as an unborn branch: an empty sha, every file new."""
     _init_repo(tmp_path)
-    sha = git_read.head_commit(tmp_path)[0]
+    sha = status_read.head_commit(tmp_path)[0]
     (tmp_path / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
-    for read in (git_read.head_commit, git_read.status):
+    for read in (status_read.head_commit, status_read.status):
         with pytest.raises(errors.GitError, match=f"HEAD names {sha}, which git cannot read"):
             read(tmp_path)
 
@@ -172,7 +172,7 @@ def test_status_names_no_branch_on_a_detached_head(tmp_path: pathlib.Path) -> No
     """A detached checkout has no branch; the word HEAD names a revision, not a place."""
     _init_repo(tmp_path)
     subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "--detach"], check=True)
-    st = git_read.status(tmp_path)
+    st = status_read.status(tmp_path)
     assert st.branch == ""
     assert st.head_sha
 
@@ -187,7 +187,7 @@ def test_git_ops_neutralizes_repo_fsmonitor(tmp_path: pathlib.Path) -> None:
     )
     (tmp_path / "new.txt").write_text("x\n", encoding="utf-8")
     # Index-refreshing op through agent6's hardened command runner.
-    git_read.status(tmp_path)
+    status_read.status(tmp_path)
     git_command.run(tmp_path, "add", "-A")
     git_command.run(tmp_path, "commit", "-m", "msg")
     assert not marker.exists(), "repo core.fsmonitor command executed on the host"
@@ -366,7 +366,7 @@ def test_a_probe_outside_a_repository_answers(tmp_path: pathlib.Path) -> None:
     """Outside a repository git lists a config with no key of its own, and each probe answers."""
     assert git_read.toplevel(tmp_path) is None
     assert git_read.tracked_files(tmp_path) == ()
-    assert git_read.untracked_paths(tmp_path) == frozenset()
+    assert status_read.untracked_paths(tmp_path) == frozenset()
     assert git_read.branch_exists(tmp_path, "main") is False
 
 
@@ -386,10 +386,10 @@ def test_a_probe_of_a_missing_directory_answers_and_a_command_there_refuses(
         assert git_read.is_git_repo(directory) is False
         assert git_read.toplevel(directory) is None
         with pytest.raises(errors.GitError, match=re.escape(f"Not a git repository: {directory}")):
-            git_read.status(directory)
+            status_read.status(directory)
         refusal = re.escape(f"agent6 runs no git in {directory}: ")
         with pytest.raises(errors.GitError, match=refusal):
-            git_read.untracked_paths(directory)
+            status_read.untracked_paths(directory)
 
 
 def test_init_repo_creates_repository(tmp_path: pathlib.Path) -> None:
@@ -424,7 +424,7 @@ def test_unignored_reads_a_file_name_as_a_name_never_as_pathspec_magic(
 
 def test_status_clean_repo(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    st = git_read.status(tmp_path)
+    st = status_read.status(tmp_path)
     assert st.branch == "main"
     assert st.is_clean is True
     assert st.modified_count == 0
@@ -433,7 +433,7 @@ def test_status_clean_repo(tmp_path: pathlib.Path) -> None:
 def test_status_dirty_repo(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     (tmp_path / "new.txt").write_text("x", encoding="utf-8")
-    st = git_read.status(tmp_path)
+    st = status_read.status(tmp_path)
     assert st.is_clean is False
     assert st.untracked_count == 1
 
@@ -441,19 +441,19 @@ def test_status_dirty_repo(tmp_path: pathlib.Path) -> None:
 def test_create_branch(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     worktree_ops.create_branch(tmp_path, "agent6/test")
-    assert git_read.status(tmp_path).branch == "agent6/test"
+    assert status_read.status(tmp_path).branch == "agent6/test"
 
 
 def test_create_branch_at_is_additive_no_checkout(tmp_path: pathlib.Path) -> None:
     """create_branch_at points a new branch at a sha WITHOUT moving HEAD."""
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     # Advance HEAD so base != current; the fork branch must start at base.
     (tmp_path / "b.txt").write_text("b\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "second"], check=True)
     worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)
-    assert git_read.status(tmp_path).branch == "main", "must not check out the new branch"
+    assert status_read.status(tmp_path).branch == "main", "must not check out the new branch"
     forked = subprocess.run(
         ["git", "-C", str(tmp_path), "rev-parse", "agent6/fork"],
         capture_output=True,
@@ -469,7 +469,7 @@ def test_create_branch_at_idempotent_and_refuses_move(tmp_path: pathlib.Path) ->
     Moving a branch would be a rewrite, which `create_branch_at` refuses.
     """
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)
     worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)  # idempotent: no raise
     (tmp_path / "c.txt").write_text("c\n", encoding="utf-8")
@@ -589,7 +589,7 @@ def gm_run_name(call: ast.Call) -> str | None:
 
 def test_status_on_non_repo(tmp_path: pathlib.Path) -> None:
     with pytest.raises(errors.GitError):
-        git_read.status(tmp_path)
+        status_read.status(tmp_path)
 
 
 def test_verify_git_identity_uses_repo_config(tmp_path: pathlib.Path) -> None:
@@ -1035,7 +1035,7 @@ def _commit_file(repo: pathlib.Path, name: str, content: str, msg: str) -> str:
     (repo / name).write_text(content, encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", msg], check=True)
-    return git_read.status(repo).head_sha
+    return status_read.status(repo).head_sha
 
 
 def test_plumb_merge_preserves_the_checkout_medium(tmp_path: pathlib.Path) -> None:
@@ -1045,7 +1045,7 @@ def test_plumb_merge_preserves_the_checkout_medium(tmp_path: pathlib.Path) -> No
     dirt.
     """
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     run_tip = _child_commit(tmp_path, base, "feat.txt", "x\n")
     subprocess.run(
         ["git", "-C", str(tmp_path), "update-ref", "refs/agent6/r1", run_tip], check=True
@@ -1076,13 +1076,13 @@ def test_plumb_merge_preserves_the_checkout_medium(tmp_path: pathlib.Path) -> No
         check=True,
     ).stdout
     assert head_msg.count("Assisted-by: agent6:m1") == 1
-    assert git_read.status(tmp_path).is_clean  # main is checked out: index brought forward
+    assert status_read.status(tmp_path).is_clean  # main is checked out: index brought forward
 
 
 def test_a_merge_stamp_stops_holding_once_the_run_commits_past_it(tmp_path: pathlib.Path) -> None:
     """The run's record is its chain, so a branchless run's later commits are not called merged."""
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     tip = _child_commit(tmp_path, base, "a.txt", "one\n")
     subprocess.run(
         ["git", "-C", str(tmp_path), "update-ref", git_read.chain_ref_for("branchless1"), tip],
@@ -1107,7 +1107,7 @@ def test_a_merge_stamp_on_the_chain_holds_through_an_operator_commit_on_the_bran
 ) -> None:
     """The stamp names the chain tip a merge took, so the listing accepts either tip as merged."""
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     chain = _child_commit(tmp_path, base, "a.txt", "one\n")
     subprocess.run(
         ["git", "-C", str(tmp_path), "update-ref", git_read.chain_ref_for("stamped1"), chain],
@@ -1132,7 +1132,7 @@ def test_plumb_merge_names_the_files_the_checkout_kept_its_own_version_of(
     nothing.
     """
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     run_tip = _child_commit(tmp_path, base, "feat.txt", "the run's line\n")
     subprocess.run(
         ["git", "-C", str(tmp_path), "update-ref", "refs/agent6/r1", run_tip], check=True
@@ -1185,7 +1185,7 @@ def test_add_worktree_is_detached_shares_refs_and_is_removed_alone(tmp_path: pat
     sha = merge_ops.chain_commit(wt, "step", ref="refs/agent6/w/head", fallback_parent=base)
     assert sha is not None and _rev(repo, "refs/agent6/w/head") == sha
     assert (
-        _rev(repo, "HEAD") != base and git_read.status(repo).is_clean
+        _rev(repo, "HEAD") != base and status_read.status(repo).is_clean
     )  # the main checkout: untouched
 
     other = tmp_path / "other"
@@ -1229,16 +1229,16 @@ def test_plumb_merge_from_a_linked_worktree_brings_the_main_checkout_forward(
     assert not res.conflicted
     assert _rev(repo, "main") == res.merged_sha
     assert (repo / "feat.txt").read_text(encoding="utf-8") == "x\n"
-    assert git_read.status(repo).is_clean
+    assert status_read.status(repo).is_clean
     assert not (wt / "feat.txt").exists()  # the worktree is not the target's checkout
 
 
 def test_plumb_merge_conflict_moves_nothing(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     theirs = _child_commit(tmp_path, base, "README.md", "run change\n")
     _commit_file(tmp_path, "README.md", "main change\n", "main edit")  # same line
-    main_tip = git_read.status(tmp_path).head_sha
+    main_tip = status_read.status(tmp_path).head_sha
     res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="merge", message=None)
     assert res.conflicted
     # The conflicted paths only; merge-tree's informational lines follow a blank line and stay out.
@@ -1249,12 +1249,12 @@ def test_plumb_merge_conflict_moves_nothing(tmp_path: pathlib.Path) -> None:
 
 def test_plumb_merge_ff_only_moves_the_ref_and_refuses_divergence(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     theirs = _child_commit(tmp_path, base, "feat.txt", "x\n")
     (tmp_path / "feat.txt").write_text("x\n", encoding="utf-8")
     res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="ff_only")
     assert res.merged_sha == theirs == _rev(tmp_path, "main")
-    assert git_read.status(tmp_path).is_clean
+    assert status_read.status(tmp_path).is_clean
 
     diverged = _child_commit(tmp_path, base, "other.txt", "y\n")
     with pytest.raises(errors.GitError):
@@ -1264,7 +1264,7 @@ def test_plumb_merge_ff_only_moves_the_ref_and_refuses_divergence(tmp_path: path
 
 def test_plumb_merge_squash_is_one_commit_and_noop_when_contained(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     step1 = _child_commit(tmp_path, base, "a.txt", "a\n")
     step2 = _child_commit(tmp_path, step1, "b.txt", "b\n")
     for name, content in (("a.txt", "a\n"), ("b.txt", "b\n")):
@@ -1285,7 +1285,7 @@ def test_plumb_merge_squash_is_one_commit_and_noop_when_contained(tmp_path: path
         check=True,
     ).stdout.split()
     assert parents == [base]  # ONE commit, single parent
-    assert git_read.status(tmp_path).is_clean
+    assert status_read.status(tmp_path).is_clean
     # Merging the same rev again is a clean no-op returning the unchanged tip.
     again = merge_ops.plumb_merge(tmp_path, "main", step2, method="squash", message="again")
     assert again.merged_sha == res.merged_sha and not again.conflicted
@@ -1294,7 +1294,7 @@ def test_plumb_merge_squash_is_one_commit_and_noop_when_contained(tmp_path: path
 def test_plumb_merge_preserves_the_operators_own_staging(tmp_path: pathlib.Path) -> None:
     """Index entries the operator staged survive the bring-forward; only old-tip entries move."""
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     theirs = _child_commit(tmp_path, base, "feat.txt", "x\n")
     (tmp_path / "feat.txt").write_text("x\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("operator wip\n", encoding="utf-8")
@@ -1374,7 +1374,7 @@ def test_clone_repo_local_clone(tmp_path: pathlib.Path) -> None:
     dest = tmp_path / "clone"
     worktree_ops.clone_repo(origin, dest)
     assert (dest / "README.md").read_text(encoding="utf-8") == "hi\n"
-    assert git_read.status(dest).head_sha == git_read.status(origin).head_sha
+    assert status_read.status(dest).head_sha == status_read.status(origin).head_sha
 
 
 def test_clone_repo_raises_on_existing_dest(tmp_path: pathlib.Path) -> None:
@@ -1405,7 +1405,7 @@ def test_fetch_branch_imports_the_branch_from_the_path(tmp_path: pathlib.Path) -
         text=True,
         check=True,
     ).stdout.strip()
-    assert sha == git_read.status(clone).head_sha
+    assert sha == status_read.status(clone).head_sha
 
 
 def test_fetch_branch_refuses_non_ff_update(tmp_path: pathlib.Path) -> None:
@@ -1415,7 +1415,7 @@ def test_fetch_branch_refuses_non_ff_update(tmp_path: pathlib.Path) -> None:
     _init_repo(origin)
     worktree_ops.create_branch(origin, "agent6/r1")
     _commit_file(origin, "ours.txt", "o\n", "origin r1")
-    origin_sha = git_read.status(origin).head_sha
+    origin_sha = status_read.status(origin).head_sha
     worktree_ops.create_branch(origin, "main")
     clone = tmp_path / "clone"
     worktree_ops.clone_repo(origin, clone)
@@ -1471,19 +1471,19 @@ def test_fetch_branch_leaves_a_checked_out_branch_alone(tmp_path: pathlib.Path) 
     clone = tmp_path / "clone"
     worktree_ops.clone_repo(origin, clone)
     _commit_file(clone, "feat.txt", "x\n", "add feat")
-    origin_sha = git_read.status(origin).head_sha
+    origin_sha = status_read.status(origin).head_sha
     sender = jail_env.clone_jail(clone)
     with pytest.raises(errors.GitError, match="checked out"):
         worktree_ops.fetch_branch(origin, clone, "main:main", sender=sender)
-    assert git_read.status(origin).head_sha == origin_sha
+    assert status_read.status(origin).head_sha == origin_sha
     # A session's mirror moves its own branch wherever it is checked out.
     worktree_ops.mirror_session(origin, clone, "refs/agent6/s/head", "main", sender=sender)
-    assert git_read.status(origin).head_sha == git_read.status(clone).head_sha
+    assert status_read.status(origin).head_sha == status_read.status(clone).head_sha
 
 
 def test_list_run_commits_oldest_first(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
@@ -1493,7 +1493,7 @@ def test_list_run_commits_oldest_first(tmp_path: pathlib.Path) -> None:
 
 def test_condense_strips_prefix_and_bullets(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
@@ -1606,11 +1606,11 @@ def test_render_commit_trailer_joins_the_code_writers() -> None:
 def test_diff_of_non_utf8_file_does_not_crash(tmp_path: pathlib.Path) -> None:
     # A latin-1 text file put non-UTF-8 bytes in the diff, and the strict decode raised mid-run.
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     (tmp_path / "latin1.txt").write_bytes(b"caf\xe9 au lait\n")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "add latin1"], check=True)
-    sha = git_read.status(tmp_path).head_sha
+    sha = status_read.status(tmp_path).head_sha
 
     since = git_read.diff_since(tmp_path, base)
     assert "latin1.txt" in since  # the diff was produced, not dropped to a crash
@@ -1620,7 +1620,7 @@ def test_diff_of_non_utf8_file_does_not_crash(tmp_path: pathlib.Path) -> None:
 
 def test_list_run_commits_preserves_body_with_separator_bytes(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     body = "line A \x1f mid \x1e end\n\nCo-authored-by: Op <op@x>"
     _commit_file(tmp_path, "a.txt", "a\n", f"agent6 turn 1: add a\n\n{body}")
@@ -1715,7 +1715,7 @@ def test_chain_commit_brings_a_checked_out_run_branch_index_forward(tmp_path: pa
     )
 
     assert sha == _rev(tmp_path, "HEAD")
-    assert git_read.status(tmp_path).is_clean
+    assert status_read.status(tmp_path).is_clean
 
 
 def test_chain_merge_adds_a_child_to_a_checked_out_run_branch(tmp_path: pathlib.Path) -> None:
@@ -1749,7 +1749,7 @@ def test_chain_merge_adds_a_child_to_a_checked_out_run_branch(tmp_path: pathlib.
     assert sha is not None
     assert sha == _rev(tmp_path, "HEAD")
     assert (tmp_path / "child.txt").read_text(encoding="utf-8") == "child\n"
-    assert git_read.status(tmp_path).is_clean
+    assert status_read.status(tmp_path).is_clean
 
 
 def test_chain_commit_skips_identical_trees_and_survives_branch_switches(
@@ -2053,7 +2053,7 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
     (tmp_path / "notes.txt").write_text("mine\n", encoding="utf-8")
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "we ird:name.txt").write_text("mine too\n", encoding="utf-8")
-    mine = git_read.untracked_paths(tmp_path)
+    mine = status_read.untracked_paths(tmp_path)
     assert mine == {"notes.txt", "sub/we ird:name.txt"}
 
     assert git_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
@@ -2252,7 +2252,7 @@ def test_a_kept_worktree_names_only_what_no_commit_has(tmp_path: pathlib.Path) -
     _init_repo(tmp_path)
     (tmp_path / "README.md").write_text("the run's edit\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-qam", "the run's commit"], check=True)
-    tip = git_read.status(tmp_path).head_sha
+    tip = status_read.status(tmp_path).head_sha
     subprocess.run(["git", "-C", str(tmp_path), "reset", "-q", "--soft", "HEAD~1"], check=True)
     (tmp_path / "left.txt").write_text("x\n", encoding="utf-8")
 
@@ -2294,7 +2294,7 @@ def _linked_worktree(repo: pathlib.Path) -> tuple[pathlib.Path, str]:
     _init_repo(repo)
     wt = repo.parent / f"{repo.name}-wt"
     subprocess.run(["git", "worktree", "add", "-q", "--detach", str(wt)], cwd=repo, check=True)
-    return wt, git_read.head_commit(wt)[0]
+    return wt, status_read.head_commit(wt)[0]
 
 
 def test_a_worktree_whose_dirt_check_fails_on_the_disk_is_kept(
@@ -2328,7 +2328,7 @@ def test_a_worktree_whose_head_cannot_be_read_is_kept(
     def unread(_path: pathlib.Path) -> tuple[str, str]:
         raise errors.GitError("git branch failed: fatal: bad object HEAD")
 
-    monkeypatch.setattr(fork_worktrees.git_read, "head_commit", unread)
+    monkeypatch.setattr(fork_worktrees.status_read, "head_commit", unread)
     assert fork_worktrees.remove_fork_worktree(tmp_path, wt, (base,)) == (
         False,
         "may hold work git could not read: git branch failed: fatal: bad object HEAD",
@@ -2419,7 +2419,7 @@ def test_a_merge_tree_this_git_cannot_run_names_the_floor(
     from agent6 import kinds
 
     _init_repo(tmp_path)
-    base = git_read.status(tmp_path).head_sha
+    base = status_read.status(tmp_path).head_sha
     theirs = _child_commit(tmp_path, base, "README.md", "run change\n")
     _commit_file(tmp_path, "README.md", "main change\n", "main edit")
     real_run = git_command.run
@@ -2625,7 +2625,7 @@ def test_an_excluded_path_that_git_now_ignores_does_not_fail_the_tree(
     (tmp_path / "node_modules" / "left.js").write_text("x\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("the operator's\n", encoding="utf-8")
     (tmp_path / "kept.txt").write_text("the operator's too\n", encoding="utf-8")
-    exclude = git_read.untracked_paths(tmp_path)
+    exclude = status_read.untracked_paths(tmp_path)
     assert exclude  # the three untracked entries, as a run records them at its start
     (tmp_path / ".gitignore").write_text("node_modules/\nnotes.txt\n", encoding="utf-8")
     (tmp_path / "calc.py").write_text("def multiply(a, b):\n    return a * b\n", encoding="utf-8")
@@ -2662,13 +2662,13 @@ def test_a_name_handed_to_git_is_the_file_and_never_a_glob(tmp_path: pathlib.Pat
     _init_repo(tmp_path)
     (tmp_path / "a*.txt").write_text("star\n", encoding="utf-8")
     (tmp_path / "ab.txt").write_text("other\n", encoding="utf-8")
-    assert git_read.paths_dirty(tmp_path, ("a*.txt",))
+    assert status_read.paths_dirty(tmp_path, ("a*.txt",))
     index_ops.commit_paths(tmp_path, "one file", ("a*.txt",))
     tracked = subprocess.run(
         ["git", "-C", str(tmp_path), "ls-files"], capture_output=True, text=True, check=True
     ).stdout.split()
     assert "a*.txt" in tracked and "ab.txt" not in tracked
-    assert not git_read.paths_dirty(tmp_path, ("a*.txt",))
+    assert not status_read.paths_dirty(tmp_path, ("a*.txt",))
 
 
 def test_a_name_that_is_not_utf8_round_trips_through_every_listing(tmp_path: pathlib.Path) -> None:
@@ -2684,9 +2684,9 @@ def test_a_name_that_is_not_utf8_round_trips_through_every_listing(tmp_path: pat
     assert git_read.read_file_at(tmp_path, "HEAD", name) == "one\n"
     assert git_read.unignored(tmp_path, (name,)) == (name,)
     (tmp_path / name).write_bytes(b"two\n")
-    assert git_read.modified_paths(tmp_path) == [name]
+    assert status_read.modified_paths(tmp_path) == [name]
     worktree_ops.stash_tracked_changes(tmp_path, "m", [name])
-    assert git_read.modified_paths(tmp_path) == []
+    assert status_read.modified_paths(tmp_path) == []
     assert (tmp_path / name).read_bytes() == b"one\n"
 
 
@@ -2725,8 +2725,8 @@ def test_hidden_in_repo_keeps_the_entries_inside_the_repository(tmp_path: pathli
         str(tmp_path),
         str(tmp_path.parent / "elsewhere"),
     )
-    assert git_read.hidden_in_repo(tmp_path, hide) == frozenset({"secrets", "sub/.env"})
-    assert git_read.hidden_in_repo(tmp_path / "sub", hide) == frozenset({"secrets", "sub/.env"})
+    assert status_read.hidden_in_repo(tmp_path, hide) == frozenset({"secrets", "sub/.env"})
+    assert status_read.hidden_in_repo(tmp_path / "sub", hide) == frozenset({"secrets", "sub/.env"})
 
 
 def test_status_leaves_out_everything_under_an_excluded_directory(
@@ -2743,10 +2743,10 @@ def test_status_leaves_out_everything_under_an_excluded_directory(
     (tmp_path / "secrets" / "gone.txt").unlink()
     (tmp_path / "secrets" / "deep" / "key.txt").write_text("k\n", encoding="utf-8")
     (tmp_path / "secrets.txt").write_text("not under it\n", encoding="utf-8")
-    assert git_read.status(tmp_path, exclude={"secrets"}).untracked_count == 1
-    assert git_read.status(tmp_path, exclude={"secrets"}).modified_count == 0
-    assert git_read.status(tmp_path, exclude={"secrets", "secrets.txt"}).is_clean
-    assert git_read.status(tmp_path).modified_count == 2
+    assert status_read.status(tmp_path, exclude={"secrets"}).untracked_count == 1
+    assert status_read.status(tmp_path, exclude={"secrets"}).modified_count == 0
+    assert status_read.status(tmp_path, exclude={"secrets", "secrets.txt"}).is_clean
+    assert status_read.status(tmp_path).modified_count == 2
     assert git_read.excluded("secrets/deep/key.txt", {"secrets"})
     assert git_read.excluded("secrets/", {"secrets"})
     assert not git_read.excluded("secrets.txt", {"secrets"})

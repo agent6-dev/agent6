@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.models import validate
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, manifest
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, status_read
 from agent6.vcs.git import read as git_read
 
 
@@ -1163,7 +1163,7 @@ def test_resume_treats_a_file_that_arrived_between_executions_as_the_operators(
     def _broken(_cwd: pathlib.Path) -> frozenset[str]:
         raise errors.GitError("git status failed: index.lock exists")
 
-    monkeypatch.setattr(git_read, "untracked_paths", _broken)
+    monkeypatch.setattr(status_read, "untracked_paths", _broken)
     seen.clear()
     rc = resume_mod.resume_task(
         (), "run-U", started_at=time.time(), frontend=mock.MagicMock(), force=False

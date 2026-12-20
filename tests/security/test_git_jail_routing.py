@@ -28,7 +28,7 @@ from agent6.ui.cli import common, sessions_cmds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
-from agent6.vcs.git import jailed
+from agent6.vcs.git import jailed, status_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
@@ -141,7 +141,7 @@ def test_git_at_a_recorded_checkout_refuses_where_no_jail_was_handed_over(
     _record(checkout, "partial")
 
     with pytest.raises(errors.GitJailMissingError, match=f"the .git of {checkout},"):
-        git_read.status(checkout / "sub")
+        status_read.status(checkout / "sub")
 
 
 @pytest.mark.parametrize("isolation", _LEVELS)
@@ -206,7 +206,7 @@ def test_a_record_for_the_whole_filesystem_fails_git_loudly(tmp_path: pathlib.Pa
 
     def status() -> None:
         try:
-            git_read.status(checkout)
+            status_read.status(checkout)
         except errors.GitError as exc:
             failed.append(exc)
 
@@ -242,7 +242,7 @@ def test_a_jailed_git_inherits_only_the_identity_from_this_process(
 
 
 def _status(repo: pathlib.Path) -> str:
-    return git_read.status(repo).head_sha
+    return status_read.status(repo).head_sha
 
 
 def _grep(repo: pathlib.Path) -> str:
@@ -277,7 +277,7 @@ def test_the_per_turn_tree_and_blame_of_a_recorded_checkout_work_in_its_jail(
     _record(checkout, isolation)
     _jail_policy(isolation)
     (checkout / "b.txt").write_text("two\n", encoding="utf-8")
-    head = git_read.head_commit(checkout)[0]
+    head = status_read.head_commit(checkout)[0]
     assert head is not None
 
     tree = git_read.worktree_tree(checkout, head, ())

@@ -18,7 +18,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import common
-from agent6.vcs.git import merge_ops, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
@@ -241,7 +241,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
         return 2
     branches = git_read.list_run_branches(cwd)
     try:
-        current = git_read.head_commit(cwd)[1]
+        current = status_read.head_commit(cwd)[1]
     except errors.GitError as exc:
         common.error(f"{exc}")
         return 2

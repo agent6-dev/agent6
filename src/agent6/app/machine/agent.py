@@ -50,7 +50,7 @@ from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import execution_settings
 from agent6.viewmodel.machine import logs as machine_logs
 
@@ -130,7 +130,7 @@ def _machine_head_sha(root: pathlib.Path) -> str | None:
         The sha, or None for an unborn or unreadable repo.
     """
     try:
-        return git_read.head_commit(root)[0] or None
+        return status_read.head_commit(root)[0] or None
     except (errors.GitError, OSError):
         return None
 
@@ -590,7 +590,7 @@ def _drive_state(
             return _result("setup_command_failed", None, budget)
         if prepared.ran:
             # What the command left untracked is the environment, never the state's work.
-            setup_left = git_read.untracked_paths(req.root)
+            setup_left = status_read.untracked_paths(req.root)
     rm = cfg.models.resolve("worker")
     assert rm is not None
     compact_drop, compact_summarize, keep_recent = role_providers.resolve_compaction_thresholds(
@@ -607,7 +607,7 @@ def _drive_state(
             else None,
             fallback_parent=_machine_head_sha(req.root) if not read_only else None,
             untracked_at_start=setup_left,
-            hidden=git_read.hidden_in_repo(req.root, cfg.sandbox.hide_paths),
+            hidden=status_read.hidden_in_repo(req.root, cfg.sandbox.hide_paths),
             identity=run_chain.commit_identity(
                 cfg.git.commit,
                 commit_message.render_commit_trailer(cfg.git.commit.trailer, models=(rm.model,)),

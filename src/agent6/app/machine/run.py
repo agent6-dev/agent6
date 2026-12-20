@@ -36,7 +36,7 @@ from agent6.sessions import ipc, layout, lock, process
 from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 
@@ -89,7 +89,7 @@ def uncommitted_refusal(
         except ValueError:
             continue
         try:
-            dirty = git_read.paths_dirty(root, (rel,))
+            dirty = status_read.paths_dirty(root, (rel,))
         except errors.GitError as exc:
             # A review-discipline gate, not a security boundary: fail open, never silently.
             reporter.warn(f"could not check {rel} for uncommitted changes: {exc}")
@@ -569,7 +569,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                     return 2
                 base_commit = begin.base_commit
             else:
-                base_commit = git_read.head_commit(cwd)[0]
+                base_commit = status_read.head_commit(cwd)[0]
         except (errors.GitError, machine_journal.JournalError) as exc:
             reporter.refuse(f"cannot resolve the machine's starting commit: {exc}")
             return 2

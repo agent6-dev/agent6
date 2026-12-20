@@ -18,7 +18,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 
 
 class ChildRepoError(Exception):
@@ -153,7 +153,7 @@ def import_run(
     ref = tip = ""
     if model_control:
         try:
-            head_sha, branch_name = git_read.head_commit(child_worktree)
+            head_sha, branch_name = status_read.head_commit(child_worktree)
             chain = git_read.chain_ref_for(child_session_dir.name)
             worktree_ops.fetch_branch(origin, child_worktree, f"HEAD:{chain}", sender=sender)
             if branch_name and not git_read.branch_exists(origin, branch_name):

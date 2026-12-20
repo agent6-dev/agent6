@@ -20,7 +20,7 @@ from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import listing
 
 
@@ -154,7 +154,7 @@ def remove_fork_worktree(
         Whether it was removed, and the reason when not ("" on success).
     """
     try:
-        head = git_read.head_commit(worktree)[0] if worktree.is_dir() else ""
+        head = status_read.head_commit(worktree)[0] if worktree.is_dir() else ""
     except (errors.GitError, OSError) as exc:
         if worktree.is_dir():
             return False, _unread(exc)
@@ -279,7 +279,7 @@ def _still_needs_worktree(
         repo: The repository the worktree is linked to.
         session_dir: The session's directory.
         manifest: The session's manifest.
-        head: The worktree's HEAD sha and branch, as `git_read.head_commit` returns them.
+        head: The worktree's HEAD sha and branch, as `status_read.head_commit` returns them.
 
     Returns:
         "live", HEAD's unmerged commit count, "unmerged" for a chain without a covering
@@ -353,7 +353,7 @@ def sweep_fork_worktrees(
         if not worktree.exists():
             continue
         try:
-            head = git_read.head_commit(worktree)
+            head = status_read.head_commit(worktree)
         except (errors.GitError, OSError) as exc:
             kept.extend((d.name, _unread(exc)) for d, _ in sessions)
             continue

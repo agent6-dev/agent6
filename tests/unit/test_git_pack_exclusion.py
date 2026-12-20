@@ -7,7 +7,7 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 
 def _repo(path: pathlib.Path) -> pathlib.Path:
@@ -20,7 +20,7 @@ def _repo(path: pathlib.Path) -> pathlib.Path:
 def test_an_excluded_untracked_pack_passes(tmp_path: pathlib.Path) -> None:
     repo = _repo(tmp_path)
     (repo / ".git" / "info" / "exclude").write_text(".agent6/\n", encoding="utf-8")
-    assert git_read.pack_exclusion_error(repo) is None
+    assert status_read.pack_exclusion_error(repo) is None
 
 
 def test_a_tracked_pack_is_refused_before_the_ignore_rules_are_read(tmp_path: pathlib.Path) -> None:
@@ -28,12 +28,12 @@ def test_a_tracked_pack_is_refused_before_the_ignore_rules_are_read(tmp_path: pa
     repo = _repo(tmp_path)
     subprocess.run(["git", "add", ".agent6/pack.json"], cwd=repo, check=True)
     (repo / ".git" / "info" / "exclude").write_text(".agent6/\n", encoding="utf-8")
-    refusal = git_read.pack_exclusion_error(repo)
+    refusal = status_read.pack_exclusion_error(repo)
     assert refusal is not None
     assert "tracked paths must be removed from git's index" in refusal
 
 
 def test_a_pack_no_rule_ignores_is_refused(tmp_path: pathlib.Path) -> None:
-    refusal = git_read.pack_exclusion_error(_repo(tmp_path))
+    refusal = status_read.pack_exclusion_error(_repo(tmp_path))
     assert refusal is not None
     assert "is not ignored" in refusal

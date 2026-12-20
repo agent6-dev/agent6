@@ -15,7 +15,7 @@ import subprocess
 
 import pytest
 
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, status_read
 from agent6.vcs.git import read as git_read
 
 
@@ -117,4 +117,4 @@ def test_a_merge_brings_bytes_modes_and_deletions_to_the_checkout(tmp_path: path
     assert (root / "run.sh").stat().st_mode & stat.S_IXUSR
     assert (root / "keep.txt").read_text(encoding="utf-8") == "changed\n"
     assert not (root / "d").exists()
-    assert git_read.status(root).is_clean
+    assert status_read.status(root).is_clean

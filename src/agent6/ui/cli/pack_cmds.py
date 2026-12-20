@@ -7,7 +7,7 @@ import pathlib
 from agent6 import errors, grammar, pack, paths, portable
 from agent6.ui import keymap
 from agent6.ui.cli import common, steer_tty
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 
 def cmd_pack(*, repo_config: bool = False) -> int:
@@ -34,7 +34,7 @@ def cmd_pack(*, repo_config: bool = False) -> int:
         raise errors.PackError(f"{root} is not a git checkout; a pack carries a checkout's state")
     if (excluded := pack.keep_out_of_git(root)) is not None:
         print(f"Excluded .agent6/ in {excluded}; .gitignore is untouched.")
-    if refusal := git_read.pack_exclusion_error(root):
+    if refusal := status_read.pack_exclusion_error(root):
         raise errors.PackError(refusal)
     manifest = pack.pack(
         root,

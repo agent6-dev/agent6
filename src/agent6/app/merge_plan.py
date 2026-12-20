@@ -22,6 +22,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from agent6.viewmodel import listing, wire
 from agent6.viewmodel.session import log as session_log
 
@@ -265,7 +266,7 @@ def manual_merge_cmd(cwd: pathlib.Path, plan: MergePlan) -> str:
     """
     steps: list[str] = []
     with contextlib.suppress(errors.GitError):
-        st = git_read.status(cwd)
+        st = status_read.status(cwd)
         if st.modified_count:
             steps.append("git stash")
         if st.branch != plan.target:

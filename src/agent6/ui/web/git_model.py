@@ -22,7 +22,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, status_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
 
@@ -311,7 +311,7 @@ def refs_payload(repo: pathlib.Path) -> dict[str, Any]:
         The current HEAD, the selectable refs and the remotes.
     """
     _repo(repo)
-    sha, branch = git_read.head_commit(repo)
+    sha, branch = status_read.head_commit(repo)
     return {
         "head": {"sha": sha, "branch": branch},
         "refs": [_ref_row(r) for r in _refs_by_kind(repo)],
@@ -361,7 +361,7 @@ def graph_payload(
     page = min(_whole_number(limit, "limit", GRAPH_PAGE), GRAPH_PAGE_MAX)
     start = _whole_number(skip, "skip", 0)
     listed = _refs_by_kind(repo)
-    head_sha, _branch = git_read.head_commit(repo)
+    head_sha, _branch = status_read.head_commit(repo)
     known = {r.full: r.sha for r in listed}
     known["HEAD"] = head_sha
     if refs is None:
@@ -468,7 +468,7 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
         `base` (HEAD's sha, the empty tree on an unborn branch), `files` and `truncated`.
     """
     _repo(repo)
-    sha, _branch = git_read.head_commit(repo)
+    sha, _branch = status_read.head_commit(repo)
     base = sha or git_read.empty_tree(repo)
     files, truncated, _ = _files(repo, base, git_history.WORKTREE)
     return {"base": base, "files": files, "truncated": truncated}

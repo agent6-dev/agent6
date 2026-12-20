@@ -24,8 +24,7 @@ from agent6.config import io, layer, layer_data, write, write_validation
 from agent6.machine import schema as machine_schema
 from agent6.sessions import event_log, journal, layout, lock, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.machine import state as machine_state
 from agent6.viewmodel.session import status as session_status
@@ -131,7 +130,7 @@ def keep_out_of_git(root: pathlib.Path) -> pathlib.Path | None:
     Raises:
         PackError: The exclude file cannot be read or written.
     """
-    if git_read.pack_is_ignored(root):
+    if status_read.pack_is_ignored(root):
         return None
     try:
         excluded = worktree_ops.exclude_locally(root, ".agent6/")

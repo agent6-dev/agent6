@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from agent6 import errors, kinds, path_safety, review_records, terminal
 from agent6.vcs import review_rule_reader
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 _REPO_MAP_MAX_LINES = 60
 _REPO_MAP_MAX_FILES_PER_DIR = 6
@@ -314,7 +315,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         The layout, AGENTS.md, recent commits and the repo map.
     """
     in_git = git_read.is_git_repo(root)
-    head_sha, branch = git_read.head_commit(root) if in_git else ("", "")
+    head_sha, branch = status_read.head_commit(root) if in_git else ("", "")
     base, directories = ancestor_directories(root)
     sources = read_agents_md(base, directories, hide)
     workspace = path_safety.host_workspace(root, hide)

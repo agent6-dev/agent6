@@ -42,7 +42,7 @@ from agent6.ui.web import git_model
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops
+from agent6.vcs.git import index_ops, status_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -268,10 +268,10 @@ def test_the_worktree_status_fails_instead_of_reading_clean(tmp_path: pathlib.Pa
     """
     root = _rigged(tmp_path / "r")
     reads = (
-        lambda: git_read.status(root),
-        lambda: git_read.modified_paths(root),
-        lambda: git_read.untracked_paths(root),
-        lambda: git_read.paths_dirty(root, ("f.txt",)),
+        lambda: status_read.status(root),
+        lambda: status_read.modified_paths(root),
+        lambda: status_read.untracked_paths(root),
+        lambda: status_read.paths_dirty(root, ("f.txt",)),
         lambda: git_files.worktree_tree_files(root),
     )
     for read in reads:
@@ -304,7 +304,7 @@ def test_a_status_git_fails_reads_outside_git_only_where_no_repository_is(
     _git(root, "commit", "-qm", "base")
     (root / ".gitattributes").write_text("*.txt filter=h\n", encoding="utf-8")
     (root / "f.txt").write_text("b\n", encoding="utf-8")
-    for read in (lambda: git_read.status(root), lambda: git_read.porcelain_entries(root)):
+    for read in (lambda: status_read.status(root), lambda: git_read.porcelain_entries(root)):
         with pytest.raises(errors.GitError, match="clean filter 'h' failed"):
             read()
     assert git_read.porcelain_entries(tmp_path / "home") == []
@@ -414,8 +414,8 @@ def test_a_read_of_head_alone_does_not_need_the_worktree(tmp_path: pathlib.Path)
     head = _git(root, "rev-parse", "HEAD").strip()
     branch = _git(root, "branch", "--show-current").strip()
     with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
-        git_read.status(root)
-    assert git_read.head_commit(root) == (head, branch)
+        status_read.status(root)
+    assert status_read.head_commit(root) == (head, branch)
     summary = repo_context.load_repo_summary(root)
     assert (summary.head_sha, summary.branch) == (head, branch)
 

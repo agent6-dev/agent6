@@ -380,7 +380,7 @@ def _bring_index_forward(
 
     Each path the move changed is updated only where it still matches the old tip, so
     the operator's own staged or edited content stays as it is. Without the index half
-    `git git_read.status` shows a phantom staged reversal; without the worktree half a merge onto
+    `git status` shows a phantom staged reversal; without the worktree half a merge onto
     a reverted checkout leaves the files behind.
 
     Args:

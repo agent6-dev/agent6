@@ -36,7 +36,7 @@ from agent6.sessions import attachments, event_log, id, journal_gates, layout, o
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
@@ -594,7 +594,7 @@ def _materialize_fork(
     # The files the fork's commits leave out: observed in a fresh worktree, given for an
     # existing checkout (where the run's own work still reads untracked), else the source's.
     if fresh_checkout and checkout is not None:
-        excluded = git_read.untracked_paths(checkout.worktree)
+        excluded = status_read.untracked_paths(checkout.worktree)
     elif checkout_untracked is not None:
         excluded = checkout_untracked
     else:

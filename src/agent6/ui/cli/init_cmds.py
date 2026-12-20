@@ -11,7 +11,7 @@ from agent6 import errors, paths
 from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.ui.cli import common, init_wizard
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, status_read, worktree_ops
 from agent6.vcs.git import read as git_read
 
 _SCAFFOLD_COMMIT_MESSAGE = "chore: scaffold agent6 config"
@@ -39,7 +39,7 @@ def _scaffold_rel_paths(root: pathlib.Path, created: tuple[pathlib.Path, ...]) -
         The paths; empty when nothing is left to commit.
     """
     candidates = _workspace_rel_paths(root, created)
-    return tuple(rel for rel in candidates if git_read.paths_dirty(root, (rel,)))
+    return tuple(rel for rel in candidates if status_read.paths_dirty(root, (rel,)))
 
 
 def _offer_git_setup(
@@ -112,7 +112,7 @@ def _offer_scaffold_commit(
     if not rel:
         return
     try:
-        if not git_read.paths_dirty(root, rel):
+        if not status_read.paths_dirty(root, rel):
             # Already committed; a whole-tree check would false-trigger on unrelated work.
             return
     except errors.GitError:
@@ -188,7 +188,7 @@ def _cmd_init(
         try:
             # agent6's first git call reads the config, so it sits under the same handler.
             if git_read.is_git_repo(cwd):
-                theirs = git_read.paths_dirty(cwd, (agents.name,))
+                theirs = status_read.paths_dirty(cwd, (agents.name,))
             else:
                 theirs = agents.exists()
             rc = init_wizard.init_workspace(
@@ -208,7 +208,11 @@ def _cmd_init(
             # Only the repo-tracked scaffold; the per-repo config lives under the state dir.
             _offer_git_setup(cwd, () if theirs else (agents,), interactive=interactive)
             # Only where a scaffold commit was on the table: outside a repo nothing was left out.
-            if theirs and git_read.is_git_repo(cwd) and git_read.paths_dirty(cwd, (agents.name,)):
+            if (
+                theirs
+                and git_read.is_git_repo(cwd)
+                and status_read.paths_dirty(cwd, (agents.name,))
+            ):
                 print("  left uncommitted (already edited): AGENTS.md")
             _print_next_steps(cwd, config_paths)
         return rc

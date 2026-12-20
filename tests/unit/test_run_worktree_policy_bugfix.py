@@ -37,7 +37,7 @@ from agent6.sessions import layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import run
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, status_read
 from agent6.vcs.git import read as git_read
 
 
@@ -100,7 +100,7 @@ def _patch_common(
         return validate.ModelValidation(unknown=(), suggestions={}, can_validate=False)
 
     def _stop(*_a: object, **_k: object) -> object:
-        _seen_at_stop.append(git_read.status(pathlib.Path.cwd()).modified_count == 0)
+        _seen_at_stop.append(status_read.status(pathlib.Path.cwd()).modified_count == 0)
         raise _Stop
 
     monkeypatch.setattr(layer, "load_effective", _load_effective)
@@ -287,7 +287,7 @@ def test_auto_stash_stashes_without_asking(
     assert asked == []
     # auto_stash without auto_stash_pop: stashed for the run, left stashed after.
     assert _seen_at_stop[-1] is True
-    assert git_read.status(repo).is_clean
+    assert status_read.status(repo).is_clean
     assert "agent6 auto-stash before run" in _git(repo, "stash", "list")
 
 

@@ -15,6 +15,7 @@ from agent6.config import layer
 from agent6.sessions import manifest
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 _PATH_CHAR = r"[A-Za-z0-9_./\-]"
 _FRAGMENT_RE = re.compile(rf"(?<![\w@/])@({_PATH_CHAR}*)\Z")
@@ -118,7 +119,7 @@ def complete_paths(
         entries = git_files.worktree_tree_files(root)
     except errors.GitError:
         return PathCompletions((), 0, fragment)
-    hidden = git_read.hidden_in_repo(root, tuple(hide))
+    hidden = status_read.hidden_in_repo(root, tuple(hide))
     names = [
         entry.path
         for entry in entries

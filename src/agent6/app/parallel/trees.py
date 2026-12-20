@@ -14,7 +14,7 @@ from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -164,7 +164,7 @@ def preserve(
         )
         excluded = (
             sessions_layout.read_untracked_at_start(record)
-            | git_read.hidden_in_repo(clone, cfg.sandbox.hide_paths)
+            | status_read.hidden_in_repo(clone, cfg.sandbox.hide_paths)
             | {".agent6"}
         )
         work = git_read.worktree_tree(clone, seed, excluded)

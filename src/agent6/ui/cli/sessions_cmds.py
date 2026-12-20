@@ -25,7 +25,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import patches
 
@@ -170,7 +170,7 @@ def _dirty_worktree_note(cwd: pathlib.Path, run_branch: object) -> str:
     if not run_branch:
         return ""
     try:
-        status = git_read.status(cwd)
+        status = status_read.status(cwd)
     except (errors.GitError, OSError):
         return ""
     n = status.modified_count + status.untracked_count

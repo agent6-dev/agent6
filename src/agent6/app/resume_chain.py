@@ -20,7 +20,7 @@ from agent6.app import merge, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, merge_ops
+from agent6.vcs.git import commit_data, merge_ops, status_read
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import wire
 
@@ -63,7 +63,7 @@ def merged_start(
     if stamp is None or not stamp.into or manifest.git_control != "agent6":
         return None
     target_tip = stamp.into_tip if stamp.sha == sessions_manifest.NO_MERGE_COMMIT else stamp.sha
-    status = git_read.status(cwd)
+    status = status_read.status(cwd)
     if not target_tip or not status.head_sha:
         return None
     if not git_read.is_ancestor(cwd, target_tip, status.head_sha):

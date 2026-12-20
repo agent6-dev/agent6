@@ -46,7 +46,7 @@ from agent6.tools import operator_prompts
 from agent6.ui import parallel_preview
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
-from agent6.vcs.git import merge_ops, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, transcript
@@ -260,7 +260,7 @@ class _FakeSpawner:
             cost=self.cost_by_child.get(spec.number, 0.05),
             points=self.points_by_child.get(spec.number),
             read_at=self.read_at_by_child.get(spec.number, _READ_AT + spec.number),
-            base_sha=git_read.status(self.origin).head_sha,
+            base_sha=status_read.status(self.origin).head_sha,
         )
         if spec.number in self.pid_children:
             (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
@@ -1381,7 +1381,7 @@ def test_run_child_to_completion_records_what_the_import_retained(
     no commit, so the parent records `no_changes` and merges nothing.
     """
     origin_state = paths.state_dir(origin)
-    base = git_read.status(origin).head_sha
+    base = status_read.status(origin).head_sha
     spawner = _FakeSpawner(
         origin,
         origin_state,
@@ -2222,7 +2222,7 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
                 layout,
                 session_id=spec.session_id,
                 user_task="t",
-                base_sha=git_read.status(cwd).head_sha,
+                base_sha=status_read.status(cwd).head_sha,
                 base_branch="main",
                 run_branch=f"agent6/{spec.session_id}",
                 cfg=effective.config,
@@ -2655,7 +2655,7 @@ def test_model_parallel_import_keeps_child_commits(
     )
     tips: dict[str, str] = {}
     clones: list[pathlib.Path] = []
-    base = git_read.status(origin).head_sha
+    base = status_read.status(origin).head_sha
 
     class Provider:
         def call(self, **_kw: Any) -> provider_types.ProviderResponse:
@@ -2669,7 +2669,7 @@ def test_model_parallel_import_keeps_child_commits(
                 (cwd / "work.txt").write_text(name)
                 _git(cwd, "add", "work.txt")
                 _git(cwd, "commit", "-qm", "child work")
-                tips[name] = git_read.status(cwd).head_sha
+                tips[name] = status_read.status(cwd).head_sha
                 if head_kind == "taken":
                     _git(origin, "branch", name, base)
             tool = {

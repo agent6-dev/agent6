@@ -30,6 +30,7 @@ from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from agent6.viewmodel import format, listing
 
 
@@ -285,7 +286,7 @@ def git_preflight(
     try:
         git_read.verify_git_identity(cwd, identity)
         # Captured before a run branch exists: `sessions diff` needs the start point.
-        pre_status = git_read.status(cwd)
+        pre_status = status_read.status(cwd)
     except errors.GitError as exc:
         reporter.error(str(exc))
         raise SessionRefusedError(2) from exc

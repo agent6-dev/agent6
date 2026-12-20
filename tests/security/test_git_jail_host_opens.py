@@ -34,7 +34,7 @@ from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from tests.security import test_git_jail_routing as routing
 
 _LEVELS = routing._LEVELS
@@ -106,7 +106,7 @@ _INDEX_PATH = ("rev-parse", "--path-format=absolute", "--git-path", "index")
 
 _SITES: dict[str, Callable[[pathlib.Path], object]] = {
     "worktree_files": lambda repo: git_history.worktree_files(repo, "HEAD"),
-    "diff_since": lambda repo: git_read.diff_since(repo, git_read.head_commit(repo)[0]),
+    "diff_since": lambda repo: git_read.diff_since(repo, status_read.head_commit(repo)[0]),
     "comparison": lambda repo: review.comparison(repo, base="", head="", paths=()),
 }
 
@@ -171,7 +171,7 @@ def test_blames_work_tree_takes_no_link_from_the_jail(
         return str(sum(map(int, made)))
 
     planted = _after(monkeypatch, ("config", "--get-all"), plant)
-    head = git_read.head_commit(checkout)[0]
+    head = status_read.head_commit(checkout)[0]
 
     try:
         answer: object = [
@@ -300,7 +300,7 @@ def test_git_temp_folders_of_an_unrecorded_checkout_are_where_no_jail_writes(
     monkeypatch.setattr(tempfile, "mkdtemp", recorded)
     checkout = routing._repo(tmp_path / "repo")
     (checkout / "app.py").write_text("print('changed')\n", encoding="utf-8")
-    head = git_read.head_commit(checkout)[0]
+    head = status_read.head_commit(checkout)[0]
 
     for site in _SITES.values():
         site(checkout)

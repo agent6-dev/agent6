@@ -11,6 +11,7 @@ from agent6.harness.prompt import repo_context
 from agent6.prompts import review_directive as review_prompt
 from agent6.vcs import review
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 PATCH_MAX_BYTES = 64 * 1024
 NO_CHANGES = "no uncommitted changes to review"
@@ -79,7 +80,7 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
             paths=(),
             hide=hide,
         )
-        status = git_read.status(root)
+        status = status_read.status(root)
     except errors.GitError as exc:
         raise ReviewDirectiveError(
             f"/review {target}: could not resolve the review: {exc.safe_message}. "
@@ -144,7 +145,10 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
 
 
 def _head_branch(
-    root: pathlib.Path, resolved: review_records.ReviewTarget, status: git_read.GitStatus, name: str
+    root: pathlib.Path,
+    resolved: review_records.ReviewTarget,
+    status: status_read.GitStatus,
+    name: str,
 ) -> str:
     """Return the local branch the reviewed head is, or "" for a commit or a tag."""
     if resolved.head_commit is None or resolved.head_commit == status.head_sha:

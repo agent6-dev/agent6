@@ -13,6 +13,7 @@ from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 C_ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, '"': 34, "\\": 92}
 
@@ -299,7 +300,7 @@ def blame_lines(
     end_line = start_line + lines - 1
     working = rev == git_history.WORKTREE
     if working and (
-        git_history.worktree_entry(path, name) != "tracked" or not git_read.head_commit(path)[0]
+        git_history.worktree_entry(path, name) != "tracked" or not status_read.head_commit(path)[0]
     ):
         return tuple(
             BlameLine(n, "", "not committed", "", name, n) for n in range(start_line, end_line + 1)

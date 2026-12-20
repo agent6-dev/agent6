@@ -12,7 +12,7 @@ import pathlib
 
 from agent6 import errors, kinds, review_records
 from agent6.config import git_config
-from agent6.vcs.git import merge_ops, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
 
@@ -205,7 +205,7 @@ class RunChain:
             return git_read.chain_dirty(
                 self.root, self.ref, self.fallback_parent, exclude=self.excluded
             )
-        return not git_read.status(self.root, exclude=self.excluded).is_clean
+        return not status_read.status(self.root, exclude=self.excluded).is_clean
 
     def dirty_note(self) -> str:
         """Return a summary suffix naming an uncommitted or unreadable worktree.
@@ -276,7 +276,7 @@ class RunChain:
         if self.ref is not None:
             return self.tip()
         try:
-            return git_read.head_commit(self.root)[0]
+            return status_read.head_commit(self.root)[0]
         except (errors.GitError, OSError):
             return ""
 

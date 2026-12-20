@@ -18,6 +18,7 @@ from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from agent6.vcs.gitoxide import helper
 
 _CLOCK = {"n": 0}
@@ -146,14 +147,14 @@ def test_list_refs_names_kinds_and_peels_tags(tmp_path: pathlib.Path) -> None:
 
 def test_head_commit_names_the_branch_or_detaches(tmp_path: pathlib.Path) -> None:
     shas = build_history(tmp_path)
-    assert git_read.head_commit(tmp_path) == (shas["merge"], "main")
+    assert status_read.head_commit(tmp_path) == (shas["merge"], "main")
     _git(tmp_path, "checkout", "-q", "--detach", shas["root"])
-    assert git_read.head_commit(tmp_path) == (shas["root"], "")
+    assert status_read.head_commit(tmp_path) == (shas["root"], "")
 
 
 def test_head_commit_on_an_unborn_branch_is_empty(tmp_path: pathlib.Path) -> None:
     _git(tmp_path, "init", "-q", "-b", "main")
-    assert git_read.head_commit(tmp_path) == ("", "main")
+    assert status_read.head_commit(tmp_path) == ("", "main")
     assert git_history.list_refs(tmp_path) == ()
 
 

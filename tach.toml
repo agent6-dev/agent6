@@ -133,6 +133,7 @@ depends_on = [
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
+  "agent6.vcs.git.status_read",
   "agent6.vcs.git.worktree_ops",
   "agent6.vcs.review",
   "agent6.viewmodel",
@@ -245,6 +246,7 @@ depends_on = [
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
+  "agent6.vcs.git.status_read",
   "agent6.vcs.git.worktree_ops",
   "agent6.vcs.gitoxide.helper",
   "agent6.viewmodel",
@@ -339,6 +341,7 @@ depends_on = [
   "agent6.vcs.git.merge_ops",
   "agent6.vcs.git.read",
   "agent6.vcs.git.snapshots",
+  "agent6.vcs.git.status_read",
   "agent6.vcs.git.worktree_ops",
   "agent6.vcs.review",
   "agent6.vcs.review_rule_reader",
@@ -507,6 +510,7 @@ depends_on = [
   "agent6.sessions.manifest",
   "agent6.vcs.git.files",
   "agent6.vcs.git.read",
+  "agent6.vcs.git.status_read",
 ]
 
 [[modules]]
@@ -709,6 +713,7 @@ depends_on = [
   # Each Git page request installs the policy its own config gives.
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
+  "agent6.vcs.git.status_read",
   "agent6.vcs.git.worktree_ops",
   # One branch-tips snapshot per hub poll (the listing's unmerged mark).
   "agent6.viewmodel",
@@ -971,7 +976,7 @@ depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.terminal"
 
 [[modules]]
 path = "agent6.vcs.git.files"
-depends_on = ["agent6.errors", "agent6.path_safety", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.history", "agent6.vcs.git.read"]
+depends_on = ["agent6.errors", "agent6.path_safety", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.history", "agent6.vcs.git.read", "agent6.vcs.git.status_read"]
 
 [[modules]]
 path = "agent6.vcs.git.grep"
@@ -999,7 +1004,11 @@ depends_on = ["agent6.errors", "agent6.vcs.backend", "agent6.vcs.git.command", "
 
 [[modules]]
 path = "agent6.vcs.git.read"
-depends_on = ["agent6.errors", "agent6.paths", "agent6.vcs.backend", "agent6.vcs.commit_message", "agent6.vcs.git.command"]
+depends_on = ["agent6.errors", "agent6.vcs.backend", "agent6.vcs.commit_message", "agent6.vcs.git.command"]
+
+[[modules]]
+path = "agent6.vcs.git.status_read"
+depends_on = ["agent6.errors", "agent6.paths", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.read"]
 
 [[modules]]
 path = "agent6.vcs.git.policy"
@@ -1021,7 +1030,7 @@ depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox.j
 
 [[modules]]
 path = "agent6.vcs.review"
-depends_on = ["agent6.errors", "agent6.path_safety", "agent6.review_records", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.files", "agent6.vcs.git.history", "agent6.vcs.git.policy", "agent6.vcs.git.read", "agent6.vcs.review_submodules"]
+depends_on = ["agent6.errors", "agent6.path_safety", "agent6.review_records", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.files", "agent6.vcs.git.history", "agent6.vcs.git.policy", "agent6.vcs.git.read", "agent6.vcs.git.status_read", "agent6.vcs.review_submodules"]
 
 [[modules]]
 path = "agent6.vcs.review_submodules"
@@ -1112,7 +1121,7 @@ path = "agent6.pack"
 # `unpack` marks the keys machine.schema closes to an overlay; `keep_out_of_git` writes git's exclude file.
 # The name rule tells an installed skill or machine from a staging folder a refused install left;
 # `installs` names the install records' folder, which travels too.
-depends_on = ["agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.write", "agent6.config.write_validation", "agent6.errors", "agent6.installs", "agent6.machine.schema", "agent6.name_rule", "agent6.pack_manifest", "agent6.paths", "agent6.portable", "agent6.sessions.event_log", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.lock", "agent6.sessions.manifest", "agent6.sessions.process", "agent6.vcs.git.read", "agent6.vcs.git.worktree_ops", "agent6.viewmodel"]
+depends_on = ["agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.write", "agent6.config.write_validation", "agent6.errors", "agent6.installs", "agent6.machine.schema", "agent6.name_rule", "agent6.pack_manifest", "agent6.paths", "agent6.portable", "agent6.sessions.event_log", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.lock", "agent6.sessions.manifest", "agent6.sessions.process", "agent6.vcs.git.status_read", "agent6.vcs.git.worktree_ops", "agent6.viewmodel"]
 
 [[modules]]
 path = "agent6.path_safety"
@@ -1509,7 +1518,7 @@ depends_on = ["agent6.paths", "agent6.portable", "agent6.sessions.event_log", "a
 [[modules]]
 # Routing and lifecycle own the command helpers' inputs; execution stays jailed.
 path = "agent6.tools.dispatch"
-depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.skills", "agent6.directive", "agent6.errors", "agent6.evidence", "agent6.graph.curator", "agent6.kinds", "agent6.path_safety", "agent6.paths", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_gates", "agent6.sessions.journal_operator", "agent6.sessions.journal_tools", "agent6.sessions.shells", "agent6.tools", "agent6.tools.command_tools", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.read"]
+depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.skills", "agent6.directive", "agent6.errors", "agent6.evidence", "agent6.graph.curator", "agent6.kinds", "agent6.path_safety", "agent6.paths", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_gates", "agent6.sessions.journal_operator", "agent6.sessions.journal_tools", "agent6.sessions.shells", "agent6.tools", "agent6.tools.command_tools", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.read", "agent6.vcs.git.status_read"]
 
 [[modules]]
 path = "agent6.tools.command_tools"

@@ -25,7 +25,7 @@ from agent6.sessions import budget_events, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -117,7 +117,7 @@ def stranded_edits(
     dirty = False
     with contextlib.suppress(errors.GitError):
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
-        dirty = not git_read.status(cwd, exclude=exclude).is_clean
+        dirty = not status_read.status(cwd, exclude=exclude).is_clean
     return dirty
 
 
@@ -261,7 +261,7 @@ def _left_no_tree_of_its_own(
         if wire.commits_ref(manifest, cwd):
             return False
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
-        st = git_read.status(cwd, exclude=exclude)
+        st = status_read.status(cwd, exclude=exclude)
     except errors.GitError:
         return False
     return st.head_sha == manifest.base_sha and st.is_clean
@@ -520,7 +520,7 @@ def _print_run_branch_footer(
         # An operator who checked the run branch out should know how to leave it.
         current = ""
         with contextlib.suppress(errors.GitError):
-            current = git_read.head_commit(cwd)[1]
+            current = status_read.head_commit(cwd)[1]
         if run_branch and current == run_branch and base_branch and base_branch != run_branch:
             reporter.out(f"  you are on {run_branch}; return with: git switch {base_branch}")
     elif result.completed and manifest is not None and not manifest.policy.commit_per_turn:
@@ -572,10 +572,10 @@ def _print_model_git_footer(
     """
     if _left_no_tree_of_its_own(manifest, layout, cwd, hidden):
         return
-    st: git_read.GitStatus | None = None
+    st: status_read.GitStatus | None = None
     with contextlib.suppress(errors.GitError):
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
-        st = git_read.status(cwd, exclude=exclude)
+        st = status_read.status(cwd, exclude=exclude)
     where = wire.commits_ref(manifest, cwd) or _checkout_name(st, manifest.worktree)
     reporter.out(f'\ngit was model-controlled ([git].control = "model"); its work is on {where}')
     if st is not None and st.modified_count:
@@ -585,7 +585,7 @@ def _print_model_git_footer(
     reporter.out("  inspect it with plain git (status/log/diff); sessions merge does not apply")
 
 
-def _checkout_name(st: git_read.GitStatus | None, worktree: pathlib.Path | None) -> str:
+def _checkout_name(st: status_read.GitStatus | None, worktree: pathlib.Path | None) -> str:
     """Name a checkout by its branch, else by its detached commit and its worktree.
 
     Args:
@@ -663,7 +663,7 @@ def _print_no_commit_footer(
     """
     try:
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
-        tree_clean: bool | None = git_read.status(cwd, exclude=exclude).is_clean
+        tree_clean: bool | None = status_read.status(cwd, exclude=exclude).is_clean
     except errors.GitError as exc:
         tree_clean = None
         reporter.out(
@@ -721,7 +721,7 @@ def print_interrupt_end(
     if run_branch:
         current = ""
         with contextlib.suppress(errors.GitError):
-            current = git_read.head_commit(cwd)[1]
+            current = status_read.head_commit(cwd)[1]
         if current == run_branch and base_branch and base_branch != run_branch:
             reporter.out(f"  you are on {run_branch}; return with: git switch {base_branch}")
 
@@ -837,7 +837,7 @@ def _stash_apply_cmd(cwd: pathlib.Path, sha: str, base_branch: str, *, in_worktr
     apply = f"git stash apply {sha}"
     current = ""
     with contextlib.suppress(errors.GitError):
-        current = git_read.head_commit(cwd)[1]
+        current = status_read.head_commit(cwd)[1]
     return f"git checkout {base_branch} && {apply}" if current != base_branch else apply
 
 
@@ -899,7 +899,7 @@ def finalize_auto_stash(
         reporter.note(f"pre-run changes are stashed; restore them with: {recover}")
         return
     try:
-        st = git_read.status(cwd, exclude=exclude)
+        st = status_read.status(cwd, exclude=exclude)
     except errors.GitError as exc:
         reporter.note(f"could not read the worktree ({exc}); restore with: {recover}")
         return

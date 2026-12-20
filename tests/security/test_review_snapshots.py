@@ -14,7 +14,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log
 from agent6.vcs import review
 from agent6.vcs.git import files as git_files
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from tests import review_env, review_helpers
 from tests.unit import (
     test_review_gate,
@@ -233,7 +233,7 @@ def test_panel_classifies_immutable_bytes_before_its_single_record(
         ref="refs/agent6/test/head",
         fallback_parent=base,
         base_sha=base,
-        hidden=git_read.hidden_in_repo(tmp_path, hide),
+        hidden=status_read.hidden_in_repo(tmp_path, hide),
     )
     (tmp_path / "code.py").write_text("new\ncontext\n")
     tip = chain.commit("edit")
@@ -257,7 +257,7 @@ def test_panel_classifies_immutable_bytes_before_its_single_record(
     opened = mock.Mock(wraps=git_files._open_regular)
     monkeypatch.setattr(git_files, "_open_regular", opened)
     # The config files above are the operator's: untracked when the run started.
-    chain = dataclasses.replace(chain, untracked_at_start=git_read.untracked_paths(tmp_path))
+    chain = dataclasses.replace(chain, untracked_at_start=status_read.untracked_paths(tmp_path))
     index = (tmp_path / ".git" / "index").read_bytes()
     refs = review_helpers.git(tmp_path, "show-ref")
     sink = event_log.EventSink(tmp_path / "journal" / "logs.jsonl")

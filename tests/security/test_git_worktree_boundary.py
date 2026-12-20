@@ -26,7 +26,7 @@ import pytest
 from agent6 import errors, paths
 from agent6.app import fork_worktrees
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from tests import jail_cases
 from tests.security import test_git_jail_routing as routing
 
@@ -113,7 +113,7 @@ def test_a_recorded_repository_s_linked_worktree_is_added_used_and_removed(
     assert _record_text(dest) == f"{isolation}\n{git_dir}\n"
     with git_policy.jail_at(dest) as found:
         assert found is not None and git_dir in found.jail.policy.extra_rw_paths
-    assert git_read.status(dest).is_clean
+    assert status_read.status(dest).is_clean
     assert _head(dest) == sha
     assert fork_worktrees.remove_fork_worktree(repo, dest, (sha,)) == (True, "")
     assert not dest.exists()
@@ -176,7 +176,7 @@ def test_a_commondir_inside_the_checkout_gains_no_grant(
     assert made == fork_worktrees.Checkout(dest, repo / ".git")
     assert _record_text(dest) == f"{isolation}\n{repo / '.git'}\n"
     with pytest.raises(errors.GitJailUnavailableError, match="keeps no worktree entry for it"):
-        git_read.status(dest)
+        status_read.status(dest)
 
 
 def _worktrees_rig(repo: pathlib.Path, other: pathlib.Path) -> str:

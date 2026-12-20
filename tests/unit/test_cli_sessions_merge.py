@@ -17,7 +17,7 @@ from agent6.providers import provider_calls
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, status_read
 from agent6.vcs.git import read as git_read
 from tests.unit import test_child_tree_cleanup as cleanup
 
@@ -417,7 +417,7 @@ def test_merge_of_a_run_cut_from_a_detached_head_says_head_is_detached(
     ).manifest_path
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     # What the preflight records as the base on this checkout.
-    manifest["base_branch"] = git_read.status(tmp_path).branch
+    manifest["base_branch"] = status_read.status(tmp_path).branch
     manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
 
     assert entry.main(["sessions", "merge", "run-DETA11"]) == 2

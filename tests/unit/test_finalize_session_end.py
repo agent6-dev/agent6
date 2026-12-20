@@ -18,7 +18,7 @@ from agent6.app import reporter
 from agent6.harness import advice, loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 
 
 def _layout(
@@ -687,7 +687,7 @@ def test_end_banner_of_a_run_cut_from_a_detached_head_names_the_into_form(
         "session_id": "det",
         "run_branch": None,
         # What the preflight records as the base on this checkout.
-        "base_branch": git_read.status(repo).branch,
+        "base_branch": status_read.status(repo).branch,
     }
     out = _end_footer(tmp_path, repo, "det", manifest, capsys)
     assert "  merge with:  agent6 sessions merge det --into BRANCH\n" in out
@@ -707,7 +707,7 @@ def test_interrupt_end_prints_cost_resume_and_branch_hints(
     def _on_run_branch(_p: pathlib.Path) -> tuple[str, str]:
         return "x", "agent6/r4"
 
-    monkeypatch.setattr(git_read, "head_commit", _on_run_branch)
+    monkeypatch.setattr(status_read, "head_commit", _on_run_branch)
     _finalize.print_interrupt_end(
         layout=layout,
         cwd=tmp_path,
@@ -783,7 +783,7 @@ def test_a_run_that_stopped_with_nothing_committed_gets_no_verify_errand(
                     "mode": "run",
                     "session_id": session_id,
                     "base_branch": "main",
-                    "base_sha": git_read.status(repo).head_sha,
+                    "base_sha": status_read.status(repo).head_sha,
                 }
             ),
             encoding="utf-8",
@@ -1197,7 +1197,7 @@ def test_end_banner_admits_an_unreadable_tree_instead_of_claiming(
     def _boom(_path: pathlib.Path, **_kw: object) -> object:
         raise errors.GitError("git unreadable here")
 
-    monkeypatch.setattr(git_read, "status", _boom)
+    monkeypatch.setattr(status_read, "status", _boom)
     result = loop_snapshot.SessionResult(
         completed=True, reason="finish_session", summary="", turns=1, tool_calls=1
     )
@@ -1537,7 +1537,7 @@ def test_a_run_that_left_no_tree_of_its_own_gets_no_git_footer_and_no_verify_err
     """A run that changed nothing has nothing to inspect or verify, whoever controls git."""
     repo = _seeded_repo(tmp_path)
     monkeypatch.chdir(repo)
-    head = git_read.status(repo).head_sha
+    head = status_read.status(repo).head_sha
     model: dict[str, object] = {
         "session_id": "readonly",
         "run_branch": None,
@@ -1578,15 +1578,15 @@ def test_model_git_footer_names_the_detached_commit_and_its_worktree(
     subprocess.run(
         ["git", "worktree", "add", "-q", "--detach", str(worktree), "HEAD"], cwd=repo, check=True
     )
-    base = git_read.status(worktree).head_sha
+    base = status_read.status(worktree).head_sha
     (worktree / "seed.txt").write_text("model\n", encoding="utf-8")
     subprocess.run(["git", "commit", "-qam", "model commit"], cwd=worktree, check=True)
-    head = git_read.status(worktree).head_sha
+    head = status_read.status(worktree).head_sha
     monkeypatch.chdir(worktree)
     manifest: dict[str, object] = {
         "session_id": "detwt",
         "run_branch": None,
-        "base_branch": git_read.status(worktree).branch,
+        "base_branch": status_read.status(worktree).branch,
         "git_control": "model",
         "base_sha": base,
         "worktree": str(worktree),

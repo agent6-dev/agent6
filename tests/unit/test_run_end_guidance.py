@@ -14,6 +14,7 @@ from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -178,10 +179,10 @@ def test_unreadable_status_does_not_hide_verification_guidance(
 ) -> None:
     """Failure to read Git is not evidence that the run has nothing to verify."""
 
-    def unavailable(*_args: object, **_kwargs: object) -> git_read.GitStatus:
+    def unavailable(*_args: object, **_kwargs: object) -> status_read.GitStatus:
         raise errors.GitError("status unavailable")
 
-    monkeypatch.setattr(git_read, "status", unavailable)
+    monkeypatch.setattr(status_read, "status", unavailable)
     out = _end(repo, layout, policy=policy)
     assert "nothing verified the final tree" in out
 

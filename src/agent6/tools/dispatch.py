@@ -62,6 +62,7 @@ from agent6.tools import (
 )
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 # An MCP approval prompt carries the full arguments up to this bound, then a session-dir file.
 _PAYLOAD_IDS = itertools.count(1)
@@ -969,8 +970,8 @@ class ToolDispatcher:
         try:
             return git_read.worktree_tree(
                 self._root,
-                git_read.head_commit(self._root)[0] or None,
-                git_read.hidden_in_repo(self._root, self._config.sandbox.hide_paths),
+                status_read.head_commit(self._root)[0] or None,
+                status_read.hidden_in_repo(self._root, self._config.sandbox.hide_paths),
             )
         except (errors.GitError, OSError):
             return ""

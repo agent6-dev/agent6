@@ -32,7 +32,7 @@ from agent6.harness import run_chain
 from agent6.tools import git_jail
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, status_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from tests import jail_cases
@@ -310,8 +310,8 @@ def _surfaces(world: World) -> Answers:
         except errors.GitError as exc:
             answers[name] = exc
 
-    call("status", functools.partial(git_read.status, repo))
-    call("head_commit", functools.partial(git_read.head_commit, repo))
+    call("status", functools.partial(status_read.status, repo))
+    call("head_commit", functools.partial(status_read.head_commit, repo))
     call("list_refs", functools.partial(git_history.list_refs, repo))
     listed = answers["list_refs"]
     rows = listed if isinstance(listed, tuple) else ()
@@ -475,13 +475,13 @@ def test_a_hidden_tracked_file_keeps_its_commit_in_the_jail(
     hide = (str(checkout / "hidden"),)
     _record(checkout, isolation)
     _jail_policy(isolation, hide)
-    hidden = git_read.hidden_in_repo(checkout, hide)
+    hidden = status_read.hidden_in_repo(checkout, hide)
     chain = run_chain.RunChain(checkout, ref=_CHAIN, fallback_parent=head, hidden=hidden)
     (checkout / "app.py").write_text("print('turn')\n", encoding="utf-8")
 
-    status = git_read.status(checkout, exclude=chain.excluded)
+    status = status_read.status(checkout, exclude=chain.excluded)
     sha = chain.commit("turn")
-    unexcluded = git_read.status(checkout)
+    unexcluded = status_read.status(checkout)
     bare = merge_ops.chain_commit(
         checkout, "turn", ref="refs/agent6/bare/head", fallback_parent=head
     )

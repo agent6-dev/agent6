@@ -22,7 +22,7 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import merge_ops, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -99,7 +99,7 @@ def test_the_key_is_found_however_the_config_spells_it(
     )
     (root / "new.txt").write_text("new\n", encoding="utf-8")
 
-    assert git_read.untracked_paths(root) == {"new.txt"}
+    assert status_read.untracked_paths(root) == {"new.txt"}
 
 
 def _failing(monkeypatch: pytest.MonkeyPatch, flag: str, failure: str) -> None:
@@ -127,7 +127,7 @@ def test_a_config_git_cannot_list_runs_no_git(
     _git(root, "config", "core.worktree", str(_outside(tmp_path)))
     _failing(monkeypatch, "--show-scope", failure)
     with pytest.raises(errors.GitError, match="git could not list the repository's config"):
-        git_read.untracked_paths(root)
+        status_read.untracked_paths(root)
 
 
 @pytest.mark.parametrize("failure", ["timed out", "did not start", "killed"])
@@ -139,7 +139,7 @@ def test_a_checkout_git_cannot_name_runs_no_git(
     _git(root, "config", "core.worktree", str(_outside(tmp_path)))
     _failing(monkeypatch, "--absolute-git-dir", failure)
     with pytest.raises(errors.GitError, match=re.escape(f"agent6 runs no git in {root}: ")):
-        git_read.untracked_paths(root)
+        status_read.untracked_paths(root)
 
 
 def test_a_key_that_holds_a_line_break_runs_no_git(tmp_path: pathlib.Path) -> None:
@@ -152,7 +152,7 @@ def test_a_key_that_holds_a_line_break_runs_no_git(tmp_path: pathlib.Path) -> No
         config.write(f'[core]\n\tworktree = "{tmp_path}/out\\nside"\n')
     assert _git(root, "config", "core.worktree") == str(outside)
     with pytest.raises(errors.GitError, match="line break"):
-        git_read.untracked_paths(root)
+        status_read.untracked_paths(root)
 
 
 def test_a_repository_named_apart_from_the_directory_gets_the_checkout_query(
@@ -178,7 +178,7 @@ def test_a_checkpoint_stages_the_checkout_whatever_core_worktree_names(
     (root / "new.txt").write_text("new\n", encoding="utf-8")
 
     assert git_read.toplevel(root / "pkg") == root
-    assert git_read.untracked_paths(root) == {"new.txt"}
+    assert status_read.untracked_paths(root) == {"new.txt"}
     # From a directory below the root too: the work tree is the checkout, never that directory.
     sha = merge_ops.chain_commit(
         root / "pkg", "turn", ref="refs/agent6/s/head", fallback_parent=base
@@ -225,6 +225,6 @@ def test_a_linked_worktree_refuses_a_work_tree_that_is_not_its_own(
     _git(root, "config", "extensions.worktreeConfig", "true")
     _git(linked, "config", "--worktree", "core.worktree", str(_outside(tmp_path)))
     with pytest.raises(errors.GitError, match=r"core\.worktree"):
-        git_read.untracked_paths(linked)
+        status_read.untracked_paths(linked)
     with pytest.raises(errors.GitError, match=r"core\.worktree"):
         merge_ops.chain_commit(linked, "turn", ref="refs/agent6/s/head", fallback_parent=base)

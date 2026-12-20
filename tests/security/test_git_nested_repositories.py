@@ -23,7 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, merge_ops, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, status_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -111,9 +111,9 @@ def test_a_status_or_a_diff_runs_no_git_inside_a_nested_repository(
     _arm(nested, program)
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
 
-    assert git_read.status(root).is_clean
-    assert git_read.modified_paths(root) == []
-    assert not git_read.paths_dirty(root, ("vendor",))
+    assert status_read.status(root).is_clean
+    assert status_read.modified_paths(root) == []
+    assert not status_read.paths_dirty(root, ("vendor",))
     assert git_read.worktree_matches(root, "HEAD", ["vendor"])
     assert git_history.worktree_files(root, "HEAD") == ()
     assert git_history.worktree_patch(root, "HEAD", "vendor", max_bytes=None) == ("", False)
@@ -122,7 +122,7 @@ def test_a_status_or_a_diff_runs_no_git_inside_a_nested_repository(
 
     # The commit the nested repository is at still counts: git reads it without running there.
     _git(nested, "-c", "filter.x.clean=", "commit", "-qam", "edited")
-    assert git_read.modified_paths(root) == ["vendor"]
+    assert status_read.modified_paths(root) == ["vendor"]
     assert not git_read.worktree_matches(root, "HEAD", ["vendor"])
     assert not marker.exists(), "the nested repository's clean filter ran on the host"
 
@@ -268,7 +268,7 @@ def test_automatic_staging_skips_only_unborn_nested_repositories(
     """A repository created mid-run without a commit blocked the sibling edit."""
     root = _repo(tmp_path / "r")
     base = _git(root, "rev-parse", "HEAD")
-    exclude = git_read.untracked_paths(root)
+    exclude = status_read.untracked_paths(root)
     index = (root / ".git/index").read_bytes()
     for name in ("empty", "pkg/lib[1]"):
         _git(root, "init", "-q", name)

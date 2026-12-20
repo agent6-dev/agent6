@@ -12,7 +12,7 @@ import pytest
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 
 
 def _git(repo: pathlib.Path, *args: str) -> None:
@@ -126,7 +126,7 @@ def test_import_run_under_model_control_writes_the_hidden_chain_ref(
     (child_worktree / "new.txt").write_text("child\n", encoding="utf-8")
     _git(child_worktree, "add", "-A")
     _git(child_worktree, "commit", "-q", "-m", "child work")
-    head = git_read.status(child_worktree).head_sha
+    head = status_read.status(child_worktree).head_sha
     child_session_dir = tmp_path / "child-state" / "sessions" / "runs" / "01MC"
     child_session_dir.mkdir(parents=True)
     (child_session_dir / "manifest.json").write_text("{}\n", encoding="utf-8")

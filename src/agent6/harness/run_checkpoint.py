@@ -19,6 +19,7 @@ from agent6.providers import provider_calls, provider_types
 from agent6.sessions import journal_tools
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -166,7 +167,7 @@ class Checkpoints:
         self.log(f"  {label} failed: {exc}")
         worktree_status = ""
         try:
-            st = git_read.status(self.chain.root, exclude=self.chain.excluded)
+            st = status_read.status(self.chain.root, exclude=self.chain.excluded)
             worktree_status = (
                 f"branch={st.branch}"
                 f" head={st.head_sha[:12]}"

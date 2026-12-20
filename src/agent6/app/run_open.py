@@ -26,7 +26,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import status_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -90,10 +90,10 @@ def read_dirty_tree(
         preflight.SessionRefusedError: The run would have to ask about them and cannot.
     """
     cfg, cwd, layout = start.cfg, start.cwd, start.layout
-    hidden = git_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
+    hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
     # A hidden path's change is the operator's business: never asked about, never stashed.
     modified = (
-        [p for p in git_read.modified_paths(cwd) if not git_read.excluded(p, hidden)]
+        [p for p in status_read.modified_paths(cwd) if not git_read.excluded(p, hidden)]
         if start.mode == "run"
         else []
     )
@@ -413,7 +413,7 @@ def settle_checkout(
         if excluded is not None:
             reporter.note(f"excluded .agent6/ in {excluded}; .gitignore is untouched")
     # The operator's files, untracked after any stash; every commit leaves them out.
-    held.untracked_at_start = git_read.untracked_paths(cwd)
+    held.untracked_at_start = status_read.untracked_paths(cwd)
     sessions_layout.write_untracked_at_start(layout.session_dir, held.untracked_at_start)
     if not dirty.unmerged_run or held.stash is not None:
         return

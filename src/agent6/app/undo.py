@@ -27,7 +27,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import index_ops, merge_ops
+from agent6.vcs.git import index_ops, merge_ops, status_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -346,7 +346,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         ref = git_read.chain_ref_for(undone.session_id)
         where = manifest.run_branch or ref
         exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
-        left_alone = exclude | git_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
+        left_alone = exclude | status_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
         try:
             kept = merge_ops.chain_commit(
                 checkout,

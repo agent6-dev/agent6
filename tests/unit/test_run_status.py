@@ -19,6 +19,7 @@ from agent6.sessions import ipc as sessions_ipc
 from agent6.sessions import journal, process
 from agent6.ui.cli import common, entry, sessions_cmds, sessions_show
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import status_read
 from tests import child_env
 
 
@@ -1348,7 +1349,7 @@ def test_status_of_a_run_cut_from_a_detached_head_offers_merge_into(
     branch = "agent6/winsome-dawn-YWH5ZS"
     subprocess.run(["git", "branch", branch], cwd=cwd, check=True)
     # What the preflight records as the base on this checkout.
-    _stamp_manifest(d, run_branch=branch, base_branch=git_read.status(cwd).branch)
+    _stamp_manifest(d, run_branch=branch, base_branch=status_read.status(cwd).branch)
 
     assert sessions_show._cmd_status("winsome-dawn-YWH5ZS") == 0
     out = capsys.readouterr().out

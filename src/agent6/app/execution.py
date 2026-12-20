@@ -55,8 +55,7 @@ from agent6.tools import (
     target_policy,
 )
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import commit_data
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import commit_data, status_read
 from agent6.viewmodel.session import log as session_log
 
 
@@ -304,7 +303,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     session_net: jail_network.SessionNetwork | None = None
     noted = host_gate.Noted()
     mirror: run_chain.MirrorTarget | None = None
-    hidden = git_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
+    hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
     try:
         stream_text, console_stream = frontend.stream_modes(inputs.tui_enabled)
         if console_stream:
@@ -470,7 +469,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         )
         if runs_commands and worktree_setup.session_needs_setup(layout.session_dir):
             # The run's own earlier files read untracked too: the chain never moves the index.
-            before = git_read.untracked_paths(cwd) if mode == "run" else frozenset[str]()
+            before = status_read.untracked_paths(cwd) if mode == "run" else frozenset[str]()
             prepared = worktree_setup.prepare(cfg, cwd, runner=dispatcher, reporter=reporter)
             unready = prepared.problem
             if prepared.ran:
@@ -482,7 +481,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 except (sessions_manifest.ManifestError, OSError) as exc:
                     reporter.note(f"could not record that this workspace is set up: {exc}")
                 if mode == "run":
-                    untracked_at_start |= git_read.untracked_paths(cwd) - before
+                    untracked_at_start |= status_read.untracked_paths(cwd) - before
                     sessions_layout.write_untracked_at_start(layout.session_dir, untracked_at_start)
 
         after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = (
