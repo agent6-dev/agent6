@@ -857,6 +857,7 @@ def test_cli_child_roster_text(
     }[surface]
     assert entry.main(args) == 0
     out = capsys.readouterr().out
+    assert "stopped by its parent" not in out
     for words in (
         "co-p2 attempt 1",
         "co-p2-l1",
@@ -869,7 +870,6 @@ def test_cli_child_roster_text(
         "123 tokens",
         "$0.25",
         "elapsed",
-        "stopped",
         "refs/heads/stopped-work",
         "3 commits",
         "retained",
@@ -899,7 +899,7 @@ def test_cli_child_roster_json(
     obj = json.loads(capsys.readouterr().out)
     rows = (obj[0] if surface == "list" else obj)["children"]
     assert len(rows) == 7
-    merged, _, live, stopped, held, absent, reviewer = rows
+    merged, _, live, finished, held, absent, reviewer = rows
     assert (merged["status"], merged["merge"]["status"], merged["merged_into_parent"]) == (
         "passed",
         "merged",
@@ -932,11 +932,10 @@ def test_cli_child_roster_json(
         0.25,
     )
     assert live["elapsed_s"] > 0
-    for row, end_status, name, commits in [
-        (stopped, "stopped", "stopped", 3),
-        (held, "finished", "retained", 4),
-    ]:
-        assert (row["end"]["status"], row["merge"]["status"]) == (end_status, "retained")
+    # The dispatch says stopped, but the child's own finish passed its gate.
+    assert finished["status"] == "passed" and not finished["end"].get("stopped_by")
+    for row, name, commits in [(finished, "stopped", 3), (held, "retained", 4)]:
+        assert (row["end"]["status"], row["merge"]["status"]) == ("finished", "retained")
         assert (row["end"]["ref"], row["commits"]) == (f"refs/heads/{name}-work", commits)
     assert (
         not absent["launched"]

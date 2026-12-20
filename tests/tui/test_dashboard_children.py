@@ -176,7 +176,7 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
                 (
                     "atlas-p1-l2",
                     (
-                        "passed · stopped by its parent · retained",
+                        "passed · retained",
                         "1 commit",
                         "agent6/atlas-p1-l2",
                         "12s",
