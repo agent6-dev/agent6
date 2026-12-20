@@ -104,6 +104,11 @@ class Attempt:
                 raise launch.LaunchError("cannot open the launch directory") from bad
         else:
             fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
+            if tree:
+                with os.scandir(fd) as entries:
+                    if next(entries, None) is not None:
+                        self.keep(path, "the directory was not empty")
+                        raise launch.LaunchError(f"cannot reserve {path}")
             self._created.append(_Entry(path, parent, fd, "tree" if tree else "parent"))
         self._dirs[path] = fd
         return fd
@@ -164,8 +169,12 @@ class Attempt:
         """
         try:
             self._directory(state, tree=True)
-        except launch.LaunchError:
-            if not state.is_dir() or state.is_symlink():
+        except launch.LaunchError as exc:
+            if (
+                not isinstance(exc.__cause__, FileExistsError)
+                or not state.is_dir()
+                or state.is_symlink()
+            ):
                 raise
         else:
             if seed:

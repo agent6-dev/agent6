@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -523,3 +524,31 @@ def test_launch_links(
     else:
         assert result.pid == 0 and not list(target.iterdir())
     assert path.is_symlink()
+
+
+@pytest.mark.parametrize("swap", [True])
+def test_reservation_gap(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, swap: bool
+) -> None:
+    """A directory planted between mkdir and open does not belong to this launch."""
+    repo = tmp_path / "repo"
+    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    other = tmp_path / "older"
+    other.mkdir()
+    (other / "draft").write_text("keep")
+    mkdir = os.mkdir
+
+    def replace(path: str, mode: int = 0o777, *, dir_fd: int | None = None) -> None:
+        mkdir(path, mode, dir_fd=dir_fd)
+        if path == clone.name and dir_fd is not None:
+            clone.rename(tmp_path / "moved")
+            if swap:
+                other.rename(clone)
+            else:
+                clone.symlink_to(other)
+
+    monkeypatch.setattr(os, "mkdir", replace)
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "never_started"
+    assert (clone / "draft").read_text() == "keep"
+    assert f"kept {clone}:" in result.end.error
