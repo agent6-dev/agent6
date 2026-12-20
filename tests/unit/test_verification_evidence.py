@@ -61,6 +61,36 @@ def _events(journal: pathlib.Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in journal.read_text().splitlines()]
 
 
+def _gate_harness(
+    tmp_path: pathlib.Path,
+    build: Callable[..., dispatch.ToolDispatcher],
+    provider: mock.MagicMock,
+    gate: dict[str, object],
+) -> tuple[loop.Harness, sessions_layout.SessionLayout]:
+    """Give both the baseline and the run's own gates a known base commit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    head = gate_tests._git_seed(repo)
+    layout = sessions_layout.SessionLayout(tmp_path / "state", "run-check")
+    layout.session_dir.mkdir(parents=True)
+    events = event_log.EventSink(layout.logs_path)
+    cfg = config_model.Config.model_validate(
+        {"harness": {"verify": gate}, "sandbox": {"run_commands": "allow"}}
+    ).with_decompose("off")
+    chain = run_chain.RunChain(
+        repo, ref=git_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
+    )
+    harness = loop.Harness(
+        chain=chain,
+        config=cfg,
+        provider=provider,
+        dispatcher=build(root=repo, config=cfg, events=events),
+        events=events,
+        logger=lambda _: None,
+    )
+    return harness, layout
+
+
 @pytest.mark.parametrize(
     ("when", "outcome", "exit_code"),
     [
@@ -79,33 +109,21 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
     exit_code: int,
 ) -> None:
     """A timeout leaves no verdict, but the end still names the limit the gate hit."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    head = gate_tests._git_seed(repo)
-    layout = sessions_layout.SessionLayout(tmp_path / "state", "run-slow")
-    layout.session_dir.mkdir(parents=True)
-    events = event_log.EventSink(layout.logs_path)
     timeout = outcome == "timed_out"
-    gate = {"command": ["sleep", "3"], "timeout_s": 0.05} if timeout else {"command": ["false"]}
-    cfg = config_model.Config.model_validate(
-        {
-            "harness": {"verify": {**gate, "when": when, "retries": 0}},
-            "sandbox": {"run_commands": "allow"},
-        }
-    ).with_decompose("off")
+    gate: dict[str, object] = {"when": when, "retries": 0}
     provider = mock.MagicMock()
-    replies = [test_loop_parent._resp_tool("finish_session", {"summary": "done"}, "finish")]
+    replies = []
+    if timeout:
+        gate.update(command=["sleep", "3"], timeout_s=0.05)
+    else:
+        gate["command"] = ["grep", "-qx", "x", "a.txt"]
+        edit = {"path": "a.txt", "old_string": "x", "new_string": "changed"}
+        replies.append(test_loop_parent._resp_tool("apply_edit", edit, "edit"))
     if when == "never":
-        replies.insert(0, test_loop_parent._resp_tool("run_verify_command", {}, "verify"))
+        replies.append(test_loop_parent._resp_tool("run_verify_command", {}, "verify"))
+    replies.append(test_loop_parent._resp_tool("finish_session", {"summary": "done"}, "finish"))
     provider.call.side_effect = replies
-    harness = loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/check", fallback_parent=head),
-        config=cfg,
-        provider=provider,
-        dispatcher=build_dispatcher(root=repo, config=cfg, events=events),
-        events=events,
-        logger=lambda _: None,
-    )
+    harness, layout = _gate_harness(tmp_path, build_dispatcher, provider, gate)
     result = harness.run("Check the tree.")
     rows = _events(layout.logs_path)
     assert [r["outcome"] for r in rows if r["type"] == "verify.end"] == [outcome]
@@ -116,7 +134,7 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
     assert finalize.session_exit_code(result, harness_gate=when != "never") == exit_code
 
     label = "finished · gate timed out" if timeout else "finished · gate red"
-    _assert_gate_end(repo, layout, result, label, outcome)
+    _assert_gate_end(harness.chain.root, layout, result, label, outcome)
 
 
 @pytest.mark.parametrize(
@@ -134,18 +152,6 @@ def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
     label: str,
 ) -> None:
     """A red baseline cannot hide a timeout, but a stale gate keeps its headline."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    head = gate_tests._git_seed(repo)
-    layout = sessions_layout.SessionLayout(tmp_path / "state", "run-base")
-    layout.session_dir.mkdir(parents=True)
-    events = event_log.EventSink(layout.logs_path)
-    cfg = config_model.Config.model_validate(
-        {
-            "harness": {"verify": {"command": ["pytest"], "when": "never", "timeout_s": 1}},
-            "sandbox": {"run_commands": "allow"},
-        }
-    ).with_decompose("off")
     provider = mock.MagicMock()
     finish = {"summary": "done", "stale_gate": stale_gate}
     provider.call.side_effect = [
@@ -153,13 +159,11 @@ def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
         test_loop_parent._resp_tool("run_verify_command", {}, "retry"),
         test_loop_parent._resp_tool("finish_session", finish, "finish"),
     ]
-    harness = loop.Harness(
-        chain=run_chain.RunChain(repo, base_sha=head),
-        config=cfg,
-        provider=provider,
-        dispatcher=build_dispatcher(root=repo, config=cfg, events=events),
-        events=events,
-        logger=lambda _: None,
+    harness, layout = _gate_harness(
+        tmp_path,
+        build_dispatcher,
+        provider,
+        {"command": ["pytest"], "when": "never", "timeout_s": 1},
     )
     attempts = [gate_tests._exec(1), gate_tests._exec(124, timed_out=True)]
     with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=attempts):
@@ -171,7 +175,7 @@ def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
         (reason, "unverified")
     ]
     assert finalize.session_exit_code(result, harness_gate=False) == 0
-    _assert_gate_end(repo, layout, result, label, "timed_out", limit="1")
+    _assert_gate_end(harness.chain.root, layout, result, label, "timed_out", limit="1")
 
 
 def _assert_gate_end(
