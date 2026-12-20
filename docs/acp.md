@@ -58,6 +58,8 @@ An edit shows as a diff.
 - after `sessions prune` removed a run's stored texts, a replayed edit carries its summary and `diff unavailable: its stored text is gone`
 
 Worker text and thinking arrive as they stream; output from side calls stays out of the conversation.
+Text chunks carry `messageId` live and on replay.
+The worker's text and thinking share the id of their model call.
 
 Session updates:
 
@@ -69,6 +71,7 @@ Session updates:
 - `usage_update` shows the last call's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
   It includes cumulative USD when every call was priced, even at zero; a run metered only in plan points carries no cost.
 - `plan`: the run's task list in depth-first order.
+  A v1 editor advertising `clientCapabilities.plan: {}` receives `plan_update` with `planId: "tasks"` instead.
   The editor gets the complete list when the entries change, even to an empty list.
   Clearing the focus at the run's end sends a plan only if the entries change; `session/load` replays those updates.
     - the content is the task's title with its note in parentheses when present; every entry has `medium` priority

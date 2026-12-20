@@ -16,6 +16,7 @@ import pytest
 
 from agent6 import directive
 from agent6.ui.acp import updates as acp_updates
+from agent6.ui.acp import wire
 from agent6.viewmodel import transcript, transcript_items
 from tests.acp import v1
 
@@ -389,6 +390,39 @@ def test_a_tool_call_id_is_unique_across_a_runs_executions() -> None:
     assert first.startswith("brave-oak-AAAAAA:")
     (announced,) = v1.updates_for(item, acp_session_id="s", wire_id=first)
     assert announced["params"]["update"]["toolCallId"] == first
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_tool_frames_withhold_raw_arguments_and_output(
+    version: int, tmp_path: pathlib.Path
+) -> None:
+    frames: list[dict[str, Any] | None] = []
+    rows = [
+        {
+            "type": "tool.call",
+            "call_id": 1,
+            "name": "read_file",
+            "args_preview": {"path": "a"},
+            "args": {"path": "withheld-in"},
+        },
+        {
+            "type": "tool.result",
+            "call_id": 1,
+            "name": "read_file",
+            "summary": "ok",
+            "ok": True,
+            "output": "withheld-out",
+        },
+    ]
+    acp_updates.replay(
+        rows,
+        session_id="s",
+        cwd=tmp_path,
+        objects_dir=tmp_path,
+        notify=lambda u: frames.append(wire.render(version, u)),
+    )
+    assert len(frames) == 2 and "completed" in json.dumps(frames)
+    assert not any(key in json.dumps(frames) for key in ("rawInput", "rawOutput", "withheld"))
 
 
 def test_a_tools_output_is_wrapped_in_acps_tagged_content() -> None:

@@ -150,7 +150,8 @@
     "content": {
      "type": "text",
      "text": "Let me read the file."
-    }
+    },
+    "messageId": "2026-07-14T10:00:01.000000+00:00"
    }
   }
  },
@@ -164,7 +165,8 @@
     "content": {
      "type": "text",
      "text": "Reading now"
-    }
+    },
+    "messageId": "2026-07-14T10:00:01.000000+00:00"
    }
   }
  },
@@ -322,7 +324,8 @@
     "content": {
      "type": "text",
      "text": "[agent6] committed 29251c4be62e · 3 lines\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:07.100000+00:00"
    }
   }
  },
@@ -336,7 +339,8 @@
     "content": {
      "type": "text",
      "text": "also add a -n alias"
-    }
+    },
+    "messageId": "2026-07-14T10:00:11.500000+00:00"
    }
   }
  },
@@ -350,7 +354,8 @@
     "content": {
      "type": "text",
      "text": "[agent6] dispatched 2 parallel tasks (group p1); children run detached, listed under this session\n• fix the race\n• add a test\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:12.000000+00:00"
    }
   }
  },
@@ -364,7 +369,8 @@
     "content": {
      "type": "text",
      "text": "[agent6] group p1 complete: 2 children\nmerged into parent chain  co-p1-l1  agent6/co-p1-l1  1 commit  abcdef123456\nconflict  co-p1-l2  agent6/co-p1-l2  2 commits  merge conflict in a.py\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:13.000000+00:00"
    }
   }
  },
@@ -406,7 +412,8 @@
     "content": {
      "type": "text",
      "text": "[agent6] Final tree not certified\nunrecorded id: failed, exit 1, full gate\nCommand: pytest -x -q\nTested tree: unknown; after: unknown\nSelected paths: none\nDuration: 1.71s; timeout: 600s\nOutput: capture completeness unknown\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:18.500000+00:00:tree"
    }
   }
  },
@@ -420,7 +427,8 @@
     "content": {
      "type": "text",
      "text": "all green\n\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:18.500000+00:00"
    }
   }
  },
@@ -434,7 +442,8 @@
     "content": {
      "type": "text",
      "text": "[agent6] Session passed - 0pt + $0 · 2s · 0 tool calls · 0 commits\n"
-    }
+    },
+    "messageId": "2026-07-14T10:00:18.500000+00:00:status"
    }
   }
  },

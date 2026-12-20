@@ -91,6 +91,7 @@ class ACPServer:
     _next_id: int = 0
     _asks: int = 0  # under `_pending_lock`; numbers the calls v1 makes up for a bare prompt
     _used: bool = False  # a request other than `initialize` arrived
+    _plan_updates: bool = False
     _gone: bool = False  # the client's end of the pipe is closed
 
     def __post_init__(self) -> None:
@@ -594,6 +595,7 @@ class ACPServer:
             )
         self.protocol_version = served[-1]
         raw = params.get("clientCapabilities" if self.protocol_version == 1 else "capabilities")
+        self._plan_updates = json_shape.is_object(raw) and json_shape.is_object(raw.get("plan"))
         self.client_capabilities = capabilities_from(raw if json_shape.is_object(raw) else {})
         return wire.initialize_result(self.protocol_version, __version__)
 
@@ -615,7 +617,7 @@ class ACPServer:
 
     def update(self, acp_session_id: str, update: model.Update) -> None:
         """Send one session update as the connection's version reads it, when it has a form."""
-        body = wire.render(self.protocol_version, update)
+        body = wire.render(self.protocol_version, update, plan_updates=self._plan_updates)
         if body is not None:
             self.notify_raw(wire.notification(acp_session_id, body))
 

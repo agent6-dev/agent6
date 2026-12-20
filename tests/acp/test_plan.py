@@ -5,8 +5,11 @@
 from __future__ import annotations
 
 import io
+import json
 import pathlib
 from typing import Any
+
+import pytest
 
 from agent6.sessions import event_log, journal
 from agent6.ui.acp import runner, stream, updates
@@ -43,7 +46,10 @@ def _entries(sent: list[dict[str, Any]]) -> list[list[tuple[str, str]]]:
     for body in sent:
         assert not schema_check.errors("SessionNotification", body["params"]), body
         update = body["params"]["update"]
-        if update["sessionUpdate"] == "plan":
+        if update["sessionUpdate"] == "plan_update":
+            update = update["plan"]
+            assert update["planId"] == "tasks" and update["type"] == "items"
+        if "entries" in update:
             assert all(entry["priority"] == "medium" for entry in update["entries"])
             plans.append([(entry["content"], entry["status"]) for entry in update["entries"]])
     return plans
@@ -113,7 +119,8 @@ def test_a_task_title_is_scrubbed_like_every_model_written_string() -> None:
     ]
 
 
-def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("plan", [None, {}, True])
+def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path, plan: object) -> None:
     """`session/load` rebuilds the plan from the journal the live tail read."""
     log = tmp_path / "logs.jsonl"
     sink = event_log.EventSink(log)
@@ -136,16 +143,21 @@ def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path) -> No
 
     live: list[dict[str, Any]] = []
     server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
+    params = {"protocolVersion": 1, "clientCapabilities": {"plan": plan}}
+    server._handle(
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}).encode()
+    )
     server.notify_raw = live.append  # pyrefly: ignore[bad-assignment, method-assign]
     session = session_mod.Session(acp_id="run-x", cwd=tmp_path, session_id="run-x")
     stream.project(server, session, log, lambda: True, 0, runner.Announced())
     replayed: list[dict[str, Any]] = []
+    server.notify_raw = replayed.append  # pyrefly: ignore[bad-assignment, method-assign]
     updates.replay(
         tail.tail_events(log, follow=False),
         session_id="run-x",
         cwd=tmp_path,
         objects_dir=tmp_path / "objects",
-        notify=v1.collector("run-x", replayed),
+        notify=lambda update: server.update("run-x", update),
     )
 
     assert _entries(live) == [
@@ -154,3 +166,8 @@ def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path) -> No
         [("Root", "in_progress"), ("Step", "pending")],
     ]
     assert _entries(replayed) == _entries(live)
+    for frames in (live, replayed):
+        kinds = [frame["params"]["update"]["sessionUpdate"] for frame in frames]
+        assert [k for k in kinds if k.startswith("plan")] == [
+            "plan_update" if plan == {} else "plan"
+        ] * 3

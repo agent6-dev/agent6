@@ -37,7 +37,14 @@ def _normal(frames: list[dict[str, Any]], names: dict[str, str]) -> list[dict[st
     for value, name in names.items():
         text = text.replace(json.dumps(value)[1:-1], name)
     stable: list[dict[str, Any]] = json.loads(text)
+    ids: dict[str, str] = {}
     for frame in stable:
+        update = frame.get("params", {}).get("update", {})
+        if update.get("sessionUpdate", "").endswith("_chunk"):
+            key = update["messageId"]
+            assert key
+            if len(key) == 32 and all(c in "0123456789abcdef" for c in key):
+                update["messageId"] = ids.setdefault(key, f"<message-{len(ids) + 1}>")
         # The release number changes with every release; the frame's shape is what is pinned.
         if "agentInfo" in frame.get("result", {}):
             frame["result"]["agentInfo"]["version"] = "<version>"

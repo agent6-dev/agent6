@@ -41,9 +41,13 @@ def notification(acp_session_id: str, update: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render(version: int, update: model.Update) -> dict[str, Any] | None:
+def render(
+    version: int, update: model.Update, *, plan_updates: bool = False
+) -> dict[str, Any] | None:
     """Return the update as the version's `update` object, or None when it has no form."""
-    return v1(update) if version == 1 else v2(update)
+    if version == 1 and not (plan_updates and isinstance(update, model.PlanUpdate)):
+        return v1(update)
+    return v2(update)
 
 
 def _text(text: str) -> dict[str, Any]:
@@ -231,6 +235,7 @@ def v1(update: model.Update) -> dict[str, Any] | None:
             body = None
         case model.Message() | model.MessageChunk():
             body = {"sessionUpdate": _CHUNK[update.role], "content": _text(update.text)}
+            body["messageId"] = update.message_id
         case model.ToolCallUpdate():
             body = _v1_tool_call(update)
         case model.PlanUpdate():
