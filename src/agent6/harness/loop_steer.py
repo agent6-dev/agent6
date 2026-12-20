@@ -16,7 +16,7 @@ from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
 from agent6.sessions import child_dispatch, ipc, journal, journal_operator
 from agent6.tools import operator_prompts, tool_errors, waits
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data
 
 if TYPE_CHECKING:
     from agent6.harness import loop, loop_conversation
@@ -375,7 +375,7 @@ def resume_opening(
         conversation.notice(pending_notice(pending))
 
 
-def merged_in_notice(merged: git_ops.ChainMerge) -> str:
+def merged_in_notice(merged: commit_data.ChainMerge) -> str:
     """Return the opening notice for a branch merged into the run's work before this execution.
 
     Args:

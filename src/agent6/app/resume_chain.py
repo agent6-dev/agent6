@@ -20,6 +20,7 @@ from agent6.app import merge, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import wire
@@ -220,7 +221,7 @@ def branch_off_the_chain(
     return branch, tip, git_read.is_ancestor(cwd, chain, tip)
 
 
-def merged_in_line(merged: git_ops.ChainMerge) -> str:
+def merged_in_line(merged: commit_data.ChainMerge) -> str:
     """Return the console line for a branch merged into the run's chain at a resume."""
     if not merged.merged:
         return f"the run's work already contains {merged.branch}; nothing merged in"

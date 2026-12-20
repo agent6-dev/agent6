@@ -23,10 +23,10 @@ from agent6 import errors, kinds, paths, terminal
 from agent6.sandbox import jail, jail_launcher
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import commit_data, upload_pack
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import upload_pack
 
 
 @backend.routed
@@ -582,7 +582,7 @@ def commit_paths(
     ).ok:
         raise errors.GitError("nothing to commit: the paths hold no change")
     env_extra = {**(git_policy.identity_env(identity) or {}), **literal}
-    full_message = _full_message(message, trailers, identity)
+    full_message = commit_data.full_message(message, trailers, identity)
     git_command.run(
         path, "commit", "--allow-empty", "-m", full_message, "--", *paths, env_extra=env_extra
     )
@@ -779,20 +779,6 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
     git_command.run(path, "switch", name, env_extra=git_policy.ref_env())
 
 
-def _full_message(
-    message: str, trailers: dict[str, str] | None, identity: git_read.CommitIdentity | None
-) -> str:
-    """Return the message with the identity trailer and any extra trailers appended once."""
-    merged = dict(trailers or {})
-    if identity is not None and identity.trailer and identity.trailer not in message:
-        key, _, value = identity.trailer.partition(": ")
-        merged[key] = value
-    if not merged:
-        return message
-    trailer_lines = "\n".join(f"{k}: {v}" for k, v in merged.items())
-    return f"{message}\n\n{trailer_lines}"
-
-
 @backend.routed
 def chain_commit(
     path: pathlib.Path,
@@ -834,7 +820,7 @@ def chain_commit(
         if git_read.tree_sha(path, parent) == tree:
             return None
         parent_args = ["-p", parent]
-    full_message = _full_message(message, trailers, identity)
+    full_message = commit_data.full_message(message, trailers, identity)
     # The message holds model text, so it goes on stdin; `-F` keeps the bytes `-m` would complete.
     if full_message and not full_message.endswith("\n"):
         full_message += "\n"
@@ -878,27 +864,6 @@ def _advance_run_branch(
     if expected is not None and current == expected:
         git_command.run(path, "update-ref", ref, sha, expected)
         _bring_index_forward(path, branch, expected, sha)
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ChainMerge:
-    """What merging a branch into the run's chain left behind.
-
-    Attributes:
-        branch: The rev merged in, as the operator named it.
-        sha: The chain's tip after the merge: the merge commit, or the unchanged tip when the
-            chain already held the rev.
-        merged: Whether a merge commit was made.
-        conflicts: The paths git could not merge; a text conflict carries both sides between
-            markers, a binary or a modify/delete keeps one side.
-        notes: Git's `CONFLICT (...)` lines, one per conflict, naming its kind.
-    """
-
-    branch: str
-    sha: str
-    merged: bool
-    conflicts: tuple[str, ...] = ()
-    notes: tuple[str, ...] = ()
 
 
 @backend.routed
@@ -970,7 +935,7 @@ def chain_merge_with_markers(
     fallback_parent: str | None = None,
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
-) -> ChainMerge:
+) -> commit_data.ChainMerge:
     """Merge a rev into the chain, committing a conflict's markers for the run to resolve.
 
     The merge commit's tree is what `git merge` would leave in a worktree: the clean merge
@@ -1018,7 +983,7 @@ def _chain_merge(
     identity: git_read.CommitIdentity | None,
     also_branch: str | None,
     keep_conflicts: bool,
-) -> ChainMerge | None:
+) -> commit_data.ChainMerge | None:
     """Merge a rev into the chain; a conflict is kept as markers or returned as None.
 
     Args:
@@ -1044,8 +1009,8 @@ def _chain_merge(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
     if git_read.is_ancestor(path, theirs, ours):
-        return ChainMerge(merge_rev, ours, merged=False)
-    merged = MergedTree("", False)
+        return commit_data.ChainMerge(merge_rev, ours, merged=False)
+    merged = commit_data.MergedTree("", False)
     if git_read.is_ancestor(path, ours, theirs):
         sha = theirs
     else:
@@ -1061,7 +1026,7 @@ def _chain_merge(
             "-p",
             theirs,
             "-m",
-            _full_message(message, None, identity),
+            commit_data.full_message(message, None, identity),
             env_extra=git_policy.identity_env(identity),
         ).stdout.strip()
     # The worktree first: a file it cannot move (an edit the run never committed) refuses
@@ -1069,7 +1034,9 @@ def _chain_merge(
     sync_worktree(path, ours, sha)
     git_command.run(path, "update-ref", ref, sha)
     _advance_run_branch(path, also_branch, sha, expected=ours)
-    return ChainMerge(merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes)
+    return commit_data.ChainMerge(
+        merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
+    )
 
 
 @backend.routed
@@ -1115,7 +1082,7 @@ def chain_continue_from(
             "-p",
             head,
             "-m",
-            _full_message(message, None, identity),
+            commit_data.full_message(message, None, identity),
             env_extra=git_policy.identity_env(identity),
         ).stdout.strip()
     git_command.run(path, "update-ref", ref, sha)
@@ -1179,24 +1146,6 @@ def tree_with_paths_from(path: pathlib.Path, tree: str, rev: str, paths: Sequenc
                 path, "restore", "--staged", f"--source={rev}", "--", *specs, env_extra=env
             )
         return git_command.run(path, "write-tree", env_extra=env).stdout.strip()
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class MergeResult:
-    """The outcome of merging a run branch into a target.
-
-    Attributes:
-        merged_sha: The target's new tip; "" on a conflict, where nothing moved.
-        conflicted: Whether the merge conflicted.
-        conflicts: The conflicted paths.
-        left_behind: Paths the checkout keeps its own version of, so it does not hold
-            what was merged.
-    """
-
-    merged_sha: str
-    conflicted: bool
-    conflicts: tuple[str, ...]
-    left_behind: tuple[str, ...] = ()
 
 
 @backend.routed
@@ -1338,25 +1287,9 @@ def _fetch_local(
         )
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class MergedTree:
-    """What `git merge-tree` wrote for two commits.
-
-    Attributes:
-        tree: The merged tree's oid; a conflicted tree holds both sides between markers
-            where git could, one side where it could not (a binary, a modify/delete).
-        conflicted: Git's own verdict, whatever the path list says.
-        paths: The conflicted paths git listed.
-        notes: Git's `CONFLICT (...)` lines, one per conflict, naming its kind.
-    """
-
-    tree: str
-    conflicted: bool
-    paths: tuple[str, ...] = ()
-    notes: tuple[str, ...] = ()
-
-
-def _merge_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | None) -> MergedTree:
+def _merge_tree(
+    path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
+) -> commit_data.MergedTree:
     """Merge two commits into a tree without touching the worktree.
 
     Args:
@@ -1384,19 +1317,21 @@ def _merge_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | No
                 break
             paths.append(line)
         notes = tuple(line.strip() for line in rest if line.startswith("CONFLICT"))
-        return MergedTree(lines[0].strip(), True, tuple(paths), notes)
+        return commit_data.MergedTree(lines[0].strip(), True, tuple(paths), notes)
     if res.returncode != 0 or not lines:
         error = git_command.failure(
             args, res.returncode, res.stdout, res.stderr, argv=res.argv, cwd=path
         )
         raise error
-    return MergedTree(lines[0].strip(), False)
+    return commit_data.MergedTree(lines[0].strip(), False)
 
 
-def _merged_tree(path: pathlib.Path, ours: str, theirs: str, merge_base: str | None) -> MergedTree:
+def _merged_tree(
+    path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
+) -> commit_data.MergedTree:
     """Return the tree for merging theirs into ours; a fast-forward takes their tree."""
     if git_read.is_ancestor(path, ours, theirs):
-        return MergedTree(git_read.tree_sha(path, theirs), False)
+        return commit_data.MergedTree(git_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
 
@@ -1435,7 +1370,7 @@ def plumb_merge(
     message: str | None = None,
     identity: git_read.CommitIdentity | None = None,
     merge_base: str | None = None,
-) -> MergeResult:
+) -> commit_data.MergeResult:
     """Merge a rev into a branch with plumbing only: no checkout, no clean-tree requirement.
 
     The operator's worktree is never the medium, so a worktree carrying the run's own
@@ -1466,7 +1401,7 @@ def plumb_merge(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
     if git_read.is_ancestor(path, theirs, ours):
-        return MergeResult(ours, False, ())
+        return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
         if not git_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
@@ -1488,7 +1423,7 @@ def plumb_merge(
         sha = made.merged_sha
     # Compare-and-swap: refuses when the target moved concurrently.
     git_command.run(path, "update-ref", ref, sha, ours)
-    return MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
+    return commit_data.MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
 
 
 @backend.routed
@@ -1501,7 +1436,7 @@ def merge_commit(
     message: str,
     identity: git_read.CommitIdentity | None = None,
     merge_base: str | None = None,
-) -> MergeResult:
+) -> commit_data.MergeResult:
     """Make a squash or two-parent merge commit without moving any ref.
 
     `merge_tasks` chains these commits off the target and moves it once at the end, so
@@ -1522,10 +1457,10 @@ def merge_commit(
     """
     merged = _merged_tree(path, ours, theirs, merge_base)
     if merged.conflicted:
-        return MergeResult("", True, merged.paths)
+        return commit_data.MergeResult("", True, merged.paths)
     tree = merged.tree
     if tree == git_read.tree_sha(path, ours):
-        return MergeResult(ours, False, ())  # Same content: no new commit.
+        return commit_data.MergeResult(ours, False, ())  # Same content: no new commit.
     text = message
     trailer = identity.trailer if identity else None
     if trailer and trailer not in text:
@@ -1540,7 +1475,7 @@ def merge_commit(
         text,
         env_extra=git_policy.identity_env(identity),
     ).stdout.strip()
-    return MergeResult(sha, False, ())
+    return commit_data.MergeResult(sha, False, ())
 
 
 def _bring_index_forward(

@@ -30,6 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc, journal, lock
 from agent6.sessions import manifest as sessions_manifest
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -379,7 +380,7 @@ def merge_in(
     *,
     merge_from: str,
     reporter: app_reporter.Reporter,
-) -> git_ops.ChainMerge | None:
+) -> commit_data.ChainMerge | None:
     """Merge the `--merge` branch into the run's chain, its conflicts left as markers.
 
     Args:

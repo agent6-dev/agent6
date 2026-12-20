@@ -36,7 +36,7 @@ from agent6.harness.prompt import repo_context
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data
 
 
 def replay_gate(
@@ -101,7 +101,7 @@ def resume_inputs(
     *,
     base_sha: str,
     kept: tuple[str, ...],
-    merged_in: git_ops.ChainMerge | None,
+    merged_in: commit_data.ChainMerge | None,
     config_paths: tuple[pathlib.Path, ...],
     steer: str,
     interactive: bool,

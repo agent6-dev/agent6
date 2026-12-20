@@ -20,6 +20,7 @@ from agent6.ui.cli import entry
 from agent6.ui.tui import home
 from agent6.ui.web import server
 from agent6.vcs import review
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from tests import review_helpers
@@ -253,7 +254,7 @@ def test_auto_merge_keeps_its_worker_lock_until_the_merge_finishes(
     assert fd is not None
     plumb = git_ops.plumb_merge
 
-    def merge_while_locked(*args: Any, **kwargs: Any) -> git_ops.MergeResult:
+    def merge_while_locked(*args: Any, **kwargs: Any) -> commit_data.MergeResult:
         with pytest.raises(review_actions.ReviewActionError, match="writer is busy"):
             review_actions.act(
                 run.session_dir,
@@ -288,7 +289,7 @@ def test_moving_source_ref_cannot_merge_or_stamp_an_unchecked_tip(
     later = _git(tmp_path, "commit-tree", "main^{tree}", "-p", checked, "-m", "unchecked")
     plumb = git_ops.plumb_merge
 
-    def move_then_merge(*args: Any, **kwargs: Any) -> git_ops.MergeResult:
+    def move_then_merge(*args: Any, **kwargs: Any) -> commit_data.MergeResult:
         _git(tmp_path, "update-ref", "refs/heads/agent6/review-run", later)
         return plumb(*args, **kwargs)
 

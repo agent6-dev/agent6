@@ -61,7 +61,7 @@ from agent6.prompts import notices
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import ipc, journal, journal_gates
 from agent6.tools import dispatch, operator_prompts
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data
 
 if TYPE_CHECKING:
     from agent6.sessions import event_log
@@ -163,7 +163,7 @@ class Harness:
     initial_pins: Sequence[str] = ()
     resume_state_path: pathlib.Path | None = None
     operator_edits: Sequence[str] = ()
-    merged_in: git_ops.ChainMerge | None = None
+    merged_in: commit_data.ChainMerge | None = None
     standing_goal: str = ""
     base_rules: str | None = None
     review_target: tuple[review_records.ReviewTarget, str] | None = None

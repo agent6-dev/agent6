@@ -29,6 +29,7 @@ from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -164,7 +165,7 @@ def dispatch_merge(
     merge_base: str | None = None,
     finish_summaries: tuple[str, ...] = (),
     tasks: Mapping[str, graph_models.TaskNode] | None = None,
-) -> git_ops.MergeResult:
+) -> commit_data.MergeResult:
     """Run the method on the target through `plumb_merge`.
 
     A squash builds its message per `[git.commit].squash_message`; an operator message
@@ -271,7 +272,7 @@ def merge_tasks(
     tasks: Mapping[str, graph_models.TaskNode],
     identity: git_read.CommitIdentity,
     range_message: Callable[[str, str, graph_models.TaskNode | None], str | None],
-) -> git_ops.MergeResult:
+) -> commit_data.MergeResult:
     """Merge the chain as one squash per task range, in chain order.
 
     Each range's squash is parented on the previous one, with the previous range's tip as
@@ -313,7 +314,7 @@ def merge_tasks(
             return made
         squash_tip, previous = made.merged_sha, range_tip
     if squash_tip == start:
-        return git_ops.MergeResult(start, False, ())
+        return commit_data.MergeResult(start, False, ())
     return git_ops.plumb_merge(cwd, target, squash_tip, method="ff_only", identity=identity)
 
 

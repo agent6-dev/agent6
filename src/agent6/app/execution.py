@@ -55,7 +55,7 @@ from agent6.tools import (
     target_policy,
 )
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 
@@ -137,7 +137,7 @@ class ExecutionInputs:
     resuming: bool = False
     resume_steer: str = ""
     operator_edits: tuple[str, ...] = ()
-    merged_in: git_ops.ChainMerge | None = None
+    merged_in: commit_data.ChainMerge | None = None
     worktree_git_dir: pathlib.Path | None = None
     mirror_into: pathlib.Path | None = None
     worker_lock_fd: int | None = None

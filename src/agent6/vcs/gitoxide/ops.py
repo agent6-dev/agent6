@@ -17,7 +17,7 @@ import pydantic
 
 from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
@@ -109,7 +109,7 @@ def _advance_run_branch(
 
 def _merge_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
-) -> git_ops.MergedTree:
+) -> commit_data.MergedTree:
     merged = helper.run(
         path,
         "merge_tree",
@@ -118,7 +118,7 @@ def _merge_tree(
         theirs=os.fsencode(theirs),
         base=None if merge_base is None else os.fsencode(merge_base),
     )
-    return git_ops.MergedTree(
+    return commit_data.MergedTree(
         merged.tree,
         merged.conflicted,
         tuple(os.fsdecode(p) for p in merged.paths),
@@ -128,9 +128,9 @@ def _merge_tree(
 
 def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
-) -> git_ops.MergedTree:
+) -> commit_data.MergedTree:
     if gitoxide_read.is_ancestor(path, ours, theirs):
-        return git_ops.MergedTree(gitoxide_read.tree_sha(path, theirs), False)
+        return commit_data.MergedTree(gitoxide_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
 
@@ -447,15 +447,15 @@ def _chain_merge(
     identity: git_read.CommitIdentity | None,
     also_branch: str | None,
     keep_conflicts: bool,
-) -> git_ops.ChainMerge | None:
+) -> commit_data.ChainMerge | None:
     ours = gitoxide_read.chain_tip(path, ref) or fallback_parent
     if ours is None:
         raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
     theirs = _commit_of(path, merge_rev)
     if gitoxide_read.is_ancestor(path, theirs, ours):
-        return git_ops.ChainMerge(merge_rev, ours, merged=False)
+        return commit_data.ChainMerge(merge_rev, ours, merged=False)
     who = gitoxide_read.request_identity(path, identity)
-    merged = git_ops.MergedTree("", False)
+    merged = commit_data.MergedTree("", False)
     if gitoxide_read.is_ancestor(path, ours, theirs):
         sha = theirs
     else:
@@ -467,7 +467,7 @@ def _chain_merge(
     sync_worktree(path, ours, sha)
     _update_ref(path, who, ref, sha)
     _advance_run_branch(path, who, also_branch, sha, expected=ours)
-    return git_ops.ChainMerge(
+    return commit_data.ChainMerge(
         merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
     )
 
@@ -510,7 +510,7 @@ def chain_merge_with_markers(
     fallback_parent: str | None = None,
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
-) -> git_ops.ChainMerge:
+) -> commit_data.ChainMerge:
     """Return a rev's merge into the chain, a conflict's markers committed."""
     merged = _chain_merge(
         path,
@@ -674,7 +674,7 @@ def plumb_merge(
     message: str | None = None,
     identity: git_read.CommitIdentity | None = None,
     merge_base: str | None = None,
-) -> git_ops.MergeResult:
+) -> commit_data.MergeResult:
     """Merge a rev into a branch with plumbing only: no checkout, no clean-tree requirement.
 
     Args:
@@ -698,7 +698,7 @@ def plumb_merge(
     ours = _commit_of(path, ref)
     theirs = _commit_of(path, merge_rev)
     if gitoxide_read.is_ancestor(path, theirs, ours):
-        return git_ops.MergeResult(ours, False, ())
+        return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
         if not gitoxide_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
@@ -719,7 +719,7 @@ def plumb_merge(
             return made
         sha = made.merged_sha
     _update_ref(path, gitoxide_read.request_identity(path, identity), ref, sha, ours)
-    return git_ops.MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
+    return commit_data.MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
 
 
 def merge_commit(
@@ -731,13 +731,13 @@ def merge_commit(
     message: str,
     identity: git_read.CommitIdentity | None = None,
     merge_base: str | None = None,
-) -> git_ops.MergeResult:
+) -> commit_data.MergeResult:
     """Return a squash or two-parent merge commit made without moving a ref."""
     merged = _merged_tree(path, ours, theirs, merge_base)
     if merged.conflicted:
-        return git_ops.MergeResult("", True, merged.paths)
+        return commit_data.MergeResult("", True, merged.paths)
     if merged.tree == gitoxide_read.tree_sha(path, ours):
-        return git_ops.MergeResult(ours, False, ())
+        return commit_data.MergeResult(ours, False, ())
     text = message
     trailer = identity.trailer if identity else None
     if trailer and trailer not in text:
@@ -746,4 +746,4 @@ def merge_commit(
     sha = _commit_tree(
         path, gitoxide_read.request_identity(path, identity), merged.tree, parents, text
     )
-    return git_ops.MergeResult(sha, False, ())
+    return commit_data.MergeResult(sha, False, ())
