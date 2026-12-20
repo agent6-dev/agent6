@@ -529,25 +529,28 @@ class ProviderCaller:
         elapsed: float,
         cuts: list[float],
     ) -> bool:
-        """Check a transient failure against earlier cuts of this call.
+        """Check for repeated failures without an HTTP status, excluding agent6's idle stops.
 
         Args:
             exc: The provider error for this attempt.
             context: The attempt's request context.
             elapsed: The attempt's duration in seconds.
-            cuts: Long cut durations in seconds, extended on a new duration.
+            cuts: Durations of qualifying attempts in seconds.
 
         Returns:
-            Whether the attempt exhausted retries or repeated a long cut.
+            Whether the attempt exhausted retries or repeated a long failure.
         """
         closed = closes_call(exc, context)
+        if isinstance(exc, provider_types.ProviderIdleError):
+            return closed
         if exc.status_code is not None or elapsed < CUT_MIN_SECONDS:
             return closed
         for earlier in cuts:
             if abs(earlier - elapsed) <= CUT_TOLERANCE_SECONDS:
                 exc.args = (
-                    f"the endpoint closed the response after {earlier:.0f} s twice,"
-                    f" so the answer does not fit one response: {exc}",
+                    f"two attempts failed without an HTTP status after {earlier:.0f} s"
+                    f" and {elapsed:.0f} s; a failure that repeats at the same length"
+                    f" is not retried: {exc}",
                 )
                 # The provider already settled the last allowed attempt.
                 if not closed:
