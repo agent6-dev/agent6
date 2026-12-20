@@ -589,7 +589,7 @@ def _write_shown_values(
     return 0
 
 
-def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
+def _credential_step(name: str, backend: str, flow: str, verify: bool, *, to_repo: bool) -> int:
     """Store what the provider signs requests with: a sign-in, a key, or nothing.
 
     Args:
@@ -597,37 +597,45 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
         backend: The format the prompt settled.
         flow: The `--flow` value for ChatGPT or a configured issuer.
         verify: Use the key or configured-issuer grant once after storing it.
+        to_repo: Save a new issuer in the repo config instead of the global one.
 
     Returns:
         The exit code.
+
+    Raises:
+        ConfigError: The credential choice is invalid or the sign-in settings do not load.
     """
     entry = _current_entry(name)
     if backend == "claude_code":
         _claude_code_check(name)
-    elif (
-        entry is not None
-        and not isinstance(entry, provider_config.ClaudeCodeProviderEntry)
-        and entry.token_command
-    ):
-        print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
-    elif isinstance(entry, provider_config.ChatGPTProviderEntry) or (
-        isinstance(
-            entry,
-            (
-                provider_config.AnthropicProviderEntry,
-                provider_config.OpenAIProviderEntry,
-                provider_config.ResponsesProviderEntry,
-            ),
-        )
-        and entry.oauth is not None
-    ):
-        return _sign_in(name, entry, flow, verify)
-    elif backend == "chatgpt":
-        common.error("the provider config does not load; run `agent6 check config`.")
-        return 2
-    else:
+        return 0
+    if entry is None or isinstance(entry, provider_config.ClaudeCodeProviderEntry):
+        if backend == "chatgpt":
+            raise validation.ConfigError(
+                "the provider config does not load; run `agent6 check config`."
+            )
         return _store_key(name, backend, entry, verify)
-    return 0
+    if entry.token_command:
+        print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
+        return 0
+    if not isinstance(entry, provider_config.ChatGPTProviderEntry) and entry.oauth is None:
+        choice = "key"
+        if name not in provider_templates.PROVIDER_TEMPLATES:
+            choice = connect_oauth.prompt_credential(name, to_repo=to_repo)
+        if choice == "none":
+            return 0
+        if choice == "key":
+            return _store_key(name, backend, entry, verify)
+        entry = _current_entry(name)
+        if (
+            entry is None
+            or isinstance(entry, provider_config.ClaudeCodeProviderEntry)
+            or entry.oauth is None
+        ):
+            raise validation.ConfigError(
+                "the provider config does not load; run `agent6 check config`."
+            )
+    return _sign_in(name, entry, flow, verify)
 
 
 def _store_key(
@@ -760,7 +768,13 @@ def _cmd_connect(  # noqa: PLR0911
     _shadow_notice(current, "backend", to_repo, backend)
     rc = _write_shown_values(name, backend, current, template, target, to_repo)
     if rc == 0:
-        rc = _credential_step(name, backend, flow or "auto", verify is not False)
+        try:
+            rc = _credential_step(
+                name, backend, flow or "auto", verify is not False, to_repo=to_repo
+            )
+        except validation.ConfigError as exc:
+            common.error(str(exc))
+            return 2
     if rc == 0:
         model.offer_default_model(config_paths, name, to_repo=to_repo)
     return rc

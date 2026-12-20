@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import http.server
 import os
+import pathlib
 import secrets
 import shutil
 import socket
@@ -22,7 +23,8 @@ import time
 from typing import override
 from urllib import parse
 
-from agent6 import child_env
+from agent6 import child_env, paths
+from agent6.config import io, layer, provider_config, validation, write
 from agent6.providers import (
     oauth_chatgpt,
     oauth_profile,
@@ -175,6 +177,71 @@ class CallbackServer:
         """Stop serving and release the port."""
         self._server.shutdown()
         self._server.server_close()
+
+
+def prompt_credential(name: str, *, to_repo: bool) -> str:
+    """Choose a credential for a custom endpoint and save a new issuer before sign-in.
+
+    Args:
+        name: The provider being connected.
+        to_repo: Write the issuer to the repo config instead of the global one.
+
+    Returns:
+        The choice: `key`, `none` or `oauth`.
+
+    Raises:
+        ConfigError: The choice or the proposed entry is invalid.
+    """
+    choice = common.safe_input(f"Credential for {name} (key/oauth/none) [key]: ") or "key"
+    if choice in ("key", "none"):
+        return choice
+    if choice != "oauth":
+        raise validation.ConfigError("expected key, oauth or none.")
+    issuer = common.safe_input("issuer (blank for a key): ")
+    if not issuer:
+        return "key"
+    settings: dict[str, io.ConfigLeafValue] = {
+        "issuer": issuer,
+        "client_id": common.safe_input("client_id: ") or "",
+        "token_endpoint": common.safe_input("token_endpoint: ") or "",
+        "authorization_endpoint": common.safe_input("authorization_endpoint (blank for device): ")
+        or None,
+        "device_authorization_endpoint": common.safe_input(
+            "device_authorization_endpoint (blank for none): "
+        )
+        or None,
+        "scopes": (common.safe_input("scopes (space-separated, blank for none): ") or "").split()
+        or None,
+    }
+    repo = pathlib.Path.cwd()
+    target = paths.repo_config_path(repo) if to_repo else paths.global_config_path()
+    key = f"providers.{name}"
+    with write.writing_config(target):
+        effective = layer.load_effective(repo)
+        entry = effective.config.providers.get(name)
+        if (
+            not isinstance(
+                entry,
+                (
+                    provider_config.AnthropicProviderEntry,
+                    provider_config.OpenAIProviderEntry,
+                    provider_config.ResponsesProviderEntry,
+                ),
+            )
+            or entry.oauth is not None
+        ):
+            raise validation.ConfigError(
+                f"[providers.{name}] changed during sign-in; rerun `agent6 connect`."
+            )
+        text = write.editable_text(target)
+        # Write the bearer style and issuer together so a refused issuer cannot change auth.
+        style = f"{key}.auth_style"
+        if effective.origin(style) is None and entry.auth_style != "bearer":
+            text = io.upsert_leaf_text(text, style, "bearer", path=target)
+        text = io.upsert_table_text(text, f"{key}.oauth", settings)
+        if refusal := write.write_validated(repo, target, text, to_repo=to_repo):
+            raise validation.ConfigError(refusal)
+    return "oauth"
 
 
 def gui_browser_available() -> bool:

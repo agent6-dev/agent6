@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import pty
 import subprocess
 import sys
 import tomllib
+from collections.abc import Generator
 from unittest import mock
 
 import pytest
@@ -58,17 +60,18 @@ def test_connect_lists_and_completes_the_templates(
     assert "ant" in completers._complete_providers("an")
 
 
-@pytest.mark.parametrize("answer", ["n", "y"])
-def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
-    config.write_text("# keep\n")
+@contextlib.contextmanager
+def _connect_on_terminal(
+    *args: str, setup: str = ""
+) -> Generator[tuple[int, subprocess.Popen[bytes]]]:
     master, slave = pty.openpty()
     proc = subprocess.Popen(
         [
             sys.executable,
             "-c",
-            "from agent6.ui.cli import entry; raise SystemExit(entry.main())",
+            setup + "\nfrom agent6.ui.cli import entry; raise SystemExit(entry.main())",
             "connect",
-            "ant",
+            *args,
         ],
         stdin=slave,
         stdout=slave,
@@ -76,6 +79,18 @@ def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
     )
     os.close(slave)
     try:
+        yield master, proc
+    finally:
+        os.close(master)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@pytest.mark.parametrize("answer", ["n", "y"])
+def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
+    config.write_text("# keep\n")
+    with _connect_on_terminal("ant") as (master, proc):
         shown = terminal.read_pty(master, b"]: ")
         assert "api.anthropic.com" in shown and "outside the sandbox" in shown
         assert "ant auth print-credentials --access-token" in shown
@@ -88,11 +103,6 @@ def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
             assert "API key for" not in after and "No default model yet; pick one for ant" in after
             os.write(master, b"\n")
         code = proc.wait(timeout=20)
-    finally:
-        os.close(master)
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
     if answer == "n":
         assert code == 2 and config.read_text() == "# keep\n"
     else:
@@ -150,7 +160,7 @@ def test_repo_connect_keeps_a_global_sign_in(
 def test_custom_anthropic_url_only_pins_an_explicit_answer(
     config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
-    prompts = mock.Mock(side_effect=["anthropic", url])
+    prompts = mock.Mock(side_effect=["anthropic", url, "key"])
     monkeypatch.setattr("builtins.input", prompts)
     monkeypatch.setattr(connect.common, "read_secret", mock.Mock(return_value=""))
     assert cli_entry.main(["connect", "bedrock-claude"]) == 0
@@ -160,3 +170,72 @@ def test_custom_anthropic_url_only_pins_an_explicit_answer(
     entry = connect._current_entry("bedrock-claude")
     assert isinstance(entry, provider_config.AnthropicProviderEntry)
     assert entry.server_compaction is (not url)
+
+
+@pytest.mark.parametrize("issuer", ["https://login.example", ""])
+def test_custom_oauth_walk_on_a_terminal(config: pathlib.Path, issuer: str) -> None:
+    """Only the grant exchange and the model picker are offline doubles."""
+    setup = """
+from unittest import mock
+from agent6.ui.cli import connect
+from agent6.providers import oauth_protocol
+connect.connect_oauth.sign_in_grant = mock.Mock(
+    return_value=oauth_protocol.TokenGrant('test-access', 'test-refresh', 3600.0)
+)
+connect.model.offer_default_model = mock.Mock()
+"""
+    with _connect_on_terminal("work", "--no-verify", setup=setup) as (master, proc):
+
+        def reply(prompt: str, answer: str) -> None:
+            seen = terminal.read_pty(master, b": ")
+            assert prompt in seen
+            os.write(master, (answer + "\n").encode())
+
+        reply("Backend for 'work'", "anthropic")
+        reply("Base URL [https://api.anthropic.com/v1]: ", "https://models.example/v1")
+        reply("Credential for work (key/oauth/none) [key]: ", "oauth")
+        reply("issuer (blank for a key): ", issuer)
+        if issuer:
+            reply("client_id: ", "example-client")
+            reply("token_endpoint: ", issuer + "/token")
+            reply("authorization_endpoint (blank for device): ", "")
+            reply("device_authorization_endpoint (blank for none): ", issuer + "/device")
+            reply("scopes (space-separated, blank for none): ", "read write")
+            assert "Signed in; the grant is saved" in terminal.read_pty(master, b"(0600)")
+        else:
+            reply("API key for work (input masked, blank for none): ", "")
+        assert proc.wait(timeout=20) == 0
+    saved = tomllib.loads(config.read_text())["providers"]["work"]
+    assert config.with_name("secrets.toml").exists() == bool(issuer)
+    if issuer:
+        assert saved["auth_style"] == "bearer"
+        assert saved["oauth"] == {
+            "issuer": issuer,
+            "client_id": "example-client",
+            "token_endpoint": issuer + "/token",
+            "device_authorization_endpoint": issuer + "/device",
+            "scopes": ["read", "write"],
+        }
+    else:
+        assert "oauth" not in saved and "auth_style" not in saved
+
+
+def test_refusing_an_insecure_issuer_leaves_the_auth_style_alone(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = [
+        "anthropic",
+        "",
+        "oauth",
+        "https://issuer.example",
+        "client",
+        "http://issuer.example/token",
+        "https://issuer.example/auth",
+        "",
+        "",
+    ]
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=answers))
+    monkeypatch.setattr(connect, "_sign_in", mock.Mock(side_effect=AssertionError))
+    assert cli_entry.main(["connect", "work"]) == 2
+    assert "is plain http off a loopback address" in capsys.readouterr().err
+    assert tomllib.loads(config.read_text())["providers"]["work"] == {"backend": "anthropic"}

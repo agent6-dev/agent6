@@ -21,7 +21,7 @@ agent6 check                         # check the configuration and the provider 
 agent6 model                         # the role assignments
 ```
 
-The key lands in `~/.config/agent6/secrets.toml` (mode `0600`), shared across every repository.
+An API key lands in `~/.config/agent6/secrets.toml` (mode `0600`), shared across every repository.
 `connect` prompts locally and executes nothing a remote returns.
 On a terminal it ends by offering the default model when none is set, so `agent6 model default` is the second command only off a terminal or when you skip the pick.
 For subscriptions, use [`agent6 connect chatgpt`](config.md#chatgpt-subscription-backend-chatgpt) or, with your installed, signed-in Claude Code binary, [`agent6 connect claude`](config.md#claude-code-subscription-backend-claude_code).
@@ -38,7 +38,8 @@ chatgpt     chatgpt      ChatGPT sign-in  ok <account-id> expires in 9d 19h  ver
 claude      claude_code  none             ok                                 verified
 ```
 
-A provider whose sign-in is not built in takes a hand-written [`[providers.<name>].oauth`](config.md#configured-oauth) table; `agent6 connect <name>` then signs in at that issuer and stores the grant, bound to the entry's settings.
+For a custom HTTP endpoint, choose `key` (the default), `oauth` to [configure a sign-in](config.md#configured-oauth), or `none` to skip storing credentials.
+With a `[providers.<name>.oauth]` table, `agent6 connect <name>` signs in at that issuer and stores the grant, bound to the entry's settings.
 `--flow browser|device|paste` picks the way in (default `auto`), including for `agent6 connect chatgpt`.
 
 `--logout` attempts revocation only for a bound grant at its issuer's revocation endpoint and removes it locally either way.

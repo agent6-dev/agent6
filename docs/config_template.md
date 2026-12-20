@@ -175,6 +175,12 @@ The transport owns `authorization`, `proxy-authorization`, `x-api-key`, `api-key
 
 ### Configured OAuth
 
+For a custom `anthropic`, `openai` or `responses` endpoint without a sign-in or `token_command`, choose `oauth` at the credential prompt.
+Enter the issuer, public client ID, token endpoint and at least one of the browser and device authorization endpoints.
+Separate scopes with spaces or leave them blank for none.
+A blank issuer returns to the key prompt.
+`connect` saves the table before signing in and sets `auth_style = "bearer"` if needed unless you set a different style explicitly.
+
 `[providers.<name>.oauth]` names an issuer and the public-client registration the operator made there; `agent6 connect <name>` signs in with authorization code and PKCE (`authorization_endpoint`, a loopback redirect or a pasted callback) or the device grant (`device_authorization_endpoint`), and stores the grant in `secrets.toml`.
 Every endpoint is https, or plain http on `127.0.0.1` or `[::1]` for a local service; nothing is discovered, no client secret exists, and no redirect is followed.
 A stored grant is bound to the entry's transport settings (`backend`, `deployment`, `base_url`, `auth_style`, `extra_query`, `extra_headers`) and its issuer settings: change any of them and the next run refuses until `agent6 connect <name>` runs again.
@@ -303,7 +309,7 @@ agent6 does not sign requests with SigV4.
 To store the key instead of setting [`api_key_env`](#environment-variables), run `agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify`.
 Choose `anthropic` for Claude or `openai` for Chat Completions.
 Enter the Bedrock Runtime base URL from the matching example with your Region.
-Paste the key when prompted.
+Choose `key` and paste the key when prompted.
 Only Mantle offers `GET /models`.
 Runtime has no model list for key verification or completion.
 

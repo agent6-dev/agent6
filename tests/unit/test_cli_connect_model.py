@@ -184,7 +184,7 @@ def test_enter_at_the_base_url_prompt_keeps_the_url_it_shows(
         gc = iso / "agent6" / "config.toml"
         gc.parent.mkdir(parents=True)
         gc.write_text(block, encoding="utf-8")
-    prompts = _scripted_input(monkeypatch, "openai", "")
+    prompts = _scripted_input(monkeypatch, "openai", "", "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-az\n"))
     probed: list[str] = []
 
@@ -195,7 +195,7 @@ def test_enter_at_the_base_url_prompt_keeps_the_url_it_shows(
     monkeypatch.setattr("agent6.models.cache.probe_provider_key", probe)
     assert cli_entry.main(["connect", "az"]) == 0
     saved = tomllib.loads(paths.global_config_path().read_text())["providers"]["az"]
-    assert (prompts[-1], saved.get("base_url", "https://api.openai.com/v1"), probed) == (
+    assert (prompts[1], saved.get("base_url", "https://api.openai.com/v1"), probed) == (
         f"Base URL [{host}]: ",
         host,
         [] if "bogus_key" in block else [host],
@@ -213,7 +213,7 @@ def test_enter_at_the_backend_prompt_keeps_an_existing_blocks_format(
     gc = iso / "agent6" / "config.toml"
     gc.parent.mkdir(parents=True)
     gc.write_text(_AZURE_BLOCK + ("[budget]\nbogus_key = 1\n" if broken else ""), encoding="utf-8")
-    prompts = _scripted_input(monkeypatch, "", "")
+    prompts = _scripted_input(monkeypatch, "", "", "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-az\n"))
     rc = cli_entry.main(["connect", "az"])
     backend = tomllib.loads(gc.read_text())["providers"]["az"]["backend"]
@@ -246,7 +246,7 @@ def test_connect_checks_effective_host_after_target_layer_edit(
         path.write_text(
             f'[providers.custom]\nbackend = "openai"\nbase_url = "https://{host}.example/v1"\n'
         )
-    prompts = _scripted_input(monkeypatch, "", replacement)
+    prompts = _scripted_input(monkeypatch, "", replacement, "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-test\n"))
     monkeypatch.setattr(cache, "probe_provider_key", _REAL_PROBE)
     requested: list[str] = []
@@ -258,7 +258,7 @@ def test_connect_checks_effective_host_after_target_layer_edit(
     monkeypatch.setattr(transport, "http_request", get)
     assert cli_entry.main(["connect", "custom", *(["--repo"] if to_repo else [])]) == 0
     out = capsys.readouterr().out
-    assert prompts[-1] == "Base URL [https://repo.example/v1]: "
+    assert prompts[1] == "Base URL [https://repo.example/v1]: "
     notice = (
         "note: the repo config sets base_url = https://repo.example/v1, above the global config"
         " this command writes; a run here keeps reading it."
@@ -287,7 +287,7 @@ def test_connect_says_when_a_typed_url_is_kept_out_by_the_repo_layer(
     for path in (paths.global_config_path(), paths.repo_config_path(tmp_path)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(same)
-    _scripted_input(monkeypatch, "", "https://typed.example/v1")
+    _scripted_input(monkeypatch, "", "https://typed.example/v1", "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-test\n"))
     assert cli_entry.main(["connect", "custom"]) == 0
     out = capsys.readouterr().out
@@ -323,7 +323,7 @@ def test_connect_writes_a_repo_only_providers_url_to_the_global_file(
     repo_path.write_text(
         '[providers.custom]\nbackend = "openai"\nbase_url = "https://repo.example/v1"\n'
     )
-    _scripted_input(monkeypatch, "", "")
+    _scripted_input(monkeypatch, "", "", "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-test\n"))
     assert cli_entry.main(["connect", "custom"]) == 0
     saved = tomllib.loads(paths.global_config_path().read_text())["providers"]["custom"]
@@ -380,7 +380,7 @@ def test_connect_auth_none_skips_key_check(
     gc = paths.global_config_path()
     gc.parent.mkdir(parents=True)
     gc.write_text('[providers.local]\nbackend = "openai"\nauth_style = "none"\n')
-    _scripted_input(monkeypatch, "", "")
+    _scripted_input(monkeypatch, "", "", "")
     monkeypatch.setattr("sys.stdin", io.StringIO("sk-test\n"))
     monkeypatch.setattr(cache, "probe_provider_key", _REAL_PROBE)
     requested: list[str] = []
