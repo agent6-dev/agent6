@@ -15,6 +15,7 @@ import pathlib
 
 import pytest
 
+from agent6 import kinds
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
@@ -57,6 +58,52 @@ def test_the_failure_reaches_the_journal(tmp_path: pathlib.Path) -> None:
     assert len(unavailable) == 1
     assert unavailable[0]["server"] == "notes"
     assert unavailable[0]["error"]
+
+
+def test_skips_reach_the_conversation_even_when_no_server_can_start(tmp_path: pathlib.Path) -> None:
+    """A rejected name cannot go in the journal, but its position identifies the missing tools."""
+    from tests.acp import v1
+
+    cfg = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "acp_stdio_servers": True,
+                "servers": {"notes": {"command": ["disabled"], "enabled": False}},
+            }
+        }
+    )
+    servers = (
+        kinds.AcpMcpServer(name="../private", transport="stdio", command="/private"),
+        kinds.AcpMcpServer(name="notes", transport="stdio", command="/private"),
+        kinds.AcpMcpServer(name="web", transport="http", url="https://private.invalid"),
+    )
+    logs = tmp_path / "logs.jsonl"
+    mgr = session_setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=servers, events=event_log.EventSink(logs)
+    )
+    assert mgr is None
+    text = logs.read_text(encoding="utf-8")
+    assert "private" not in text
+    events = [json.loads(line) for line in text.splitlines()]
+    assert [(e["type"], e["server"]) for e in events] == [
+        ("mcp.server_unavailable", f"mcpServers[{i}]") for i in range(3)
+    ]
+    fold = transcript.TranscriptFold()
+    for event, reason in zip(
+        events,
+        (
+            "invalid MCP server name",
+            "config reserves the name 'notes'",
+            "mcp.acp_http_servers is false",
+        ),
+        strict=True,
+    ):
+        (item,) = fold.feed(event)
+        assert item.kind == "marker"
+        assert item.body == f"Editor MCP server {event['server']}: {reason}; its tools are missing"
+        (update,) = v1.updates_for(item, acp_session_id="s")
+        assert item.body in update["params"]["update"]["content"]["text"]
 
 
 def test_a_server_that_starts_emits_nothing(

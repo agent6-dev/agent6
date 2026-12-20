@@ -700,10 +700,12 @@ class LoopParkedResumed(Event):
 
 
 class McpServerUnavailable(Event):
-    """A configured MCP server could not start."""
+    """An MCP server was rejected or failed to start."""
 
     TYPE: ClassVar[str] = "mcp.server_unavailable"
-    server: str = pydantic.Field(description="Configured MCP server name.")
+    server: str = pydantic.Field(
+        description="MCP server name or, for a rejected editor entry, its position in `mcpServers`."
+    )
     error: str = pydantic.Field(description="The failure diagnostic.")
 
 
@@ -718,7 +720,9 @@ class McpToolsSkipped(Event):
     """A started MCP server listed tools that are not offered to the model."""
 
     TYPE: ClassVar[str] = "mcp.tools_skipped"
-    server: str = pydantic.Field(description="Configured MCP server name.")
+    server: str = pydantic.Field(
+        description="MCP server name or, for a rejected editor entry, its position in `mcpServers`."
+    )
     count: int = pydantic.Field(description="How many listed tools are not offered.")
     tools: tuple[McpSkippedTool, ...] = pydantic.Field(
         description="The first 20 of them, in listing order."

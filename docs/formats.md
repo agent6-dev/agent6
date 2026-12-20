@@ -104,7 +104,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `selected_paths` (`list`): Paths selected for scoped verification.
 - `served_model` (`str`): Model that served this attempt, when reported.
 - `served_service_tier` (`str`): Processing tier the endpoint reported.
-- `server` (`str`): Configured MCP server name.
+- `server` (`str`): MCP server name or, for a rejected editor entry, its position in `mcpServers`.
 - `session_id` (`str`): Session identifier.
 - `sha` (`str`): The commit identifier, possibly abbreviated.
 - `source` (`str`): Where the request or result came from.
@@ -575,7 +575,7 @@ Shared fields: `turn`.
 
 ### mcp.server_unavailable
 
-A configured MCP server could not start.
+An MCP server was rejected or failed to start.
 
 Shared fields: `server`, `error`.
 

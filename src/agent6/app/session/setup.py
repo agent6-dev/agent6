@@ -681,6 +681,10 @@ def start_mcp_manager_if_enabled(
         The manager, or None when a run starts no server.
     """
     roster = mcp_roster.build(cfg, editor_servers)
+    for skip in roster.skips:
+        reporter.err(f"[mcp] {skip.error}")
+        if events is not None:
+            events.emit(journal.McpServerUnavailable(server=skip.name, error=skip.error))
     if not roster.starts:
         return None
     configs = [
