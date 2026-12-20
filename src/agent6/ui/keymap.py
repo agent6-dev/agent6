@@ -236,7 +236,6 @@ SCREEN_KEYS: dict[str, dict[str, str]] = {
         "message_child": "m",
         "retire_task": "r",
         "history_search": "ctrl+r",
-        "view_findings": "ctrl+f",
         "focus_next_pane": "tab",
         "focus_prev_pane": "shift+tab",
         "page_up": "pageup",

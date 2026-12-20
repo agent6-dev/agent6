@@ -27,6 +27,14 @@ async def _open_findings(pilot: textual_pilot.Pilot[tui_app.TuiExit]) -> None:
     await waits.mounted(pilot, review.FindingsScreen)
 
 
+async def _dashboard_findings(pilot: textual_pilot.Pilot[tui_app.TuiExit]) -> None:
+    await pilot.press("ctrl+p", *"findings")
+    hits = pilot.app.screen.query_one(widgets.OptionList)
+    await waits.wait_for(pilot, lambda: hits.option_count == 1, "Findings result")
+    await pilot.pause()
+    await pilot.press("enter")
+
+
 def _shown(widget: widgets.Static) -> str:
     return str(widget.content)
 
@@ -69,7 +77,11 @@ def test_open_select_and_preview_recorded_trees(
             if entry == "dashboard":
                 await pilot.press("ctrl+d")
                 await waits.mounted(pilot, dashboard.DashboardScreen)
-            await pilot.press("v" if entry == "hub" else "ctrl+f")
+                await pilot.press("ctrl+f")
+                assert isinstance(app.screen, dashboard.DashboardScreen)
+                await _dashboard_findings(pilot)
+            else:
+                await pilot.press("v")
             await waits.mounted(pilot, review.FindingsScreen)
             table = app.screen.query_one("#findings", widgets.DataTable)
             assert table.row_count == 2
@@ -546,7 +558,7 @@ def test_preview_names_trees_another_checkout_holds(
             await pilot.pause()
             await pilot.press("ctrl+d")
             await waits.mounted(pilot, dashboard.DashboardScreen)
-            await pilot.press("ctrl+f")
+            await _dashboard_findings(pilot)
             await waits.mounted(pilot, review.FindingsScreen)
             await pilot.press("down")
             await pilot.pause()

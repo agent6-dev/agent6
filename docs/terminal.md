@@ -98,7 +98,7 @@ The task graph for a selected commit is read-only.
 
 ## Findings
 
-Open Findings from the hub's View menu (`v`) or the run dashboard's View menu (`Ctrl+F`).
+Open Findings from the hub's View menu (`v`) or the run dashboard's View menu or command palette (`Ctrl+P`, then `Findings`).
 
 ![The findings screen](screenshots/out/06-findings.png)
 
