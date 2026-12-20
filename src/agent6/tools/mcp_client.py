@@ -9,8 +9,8 @@ requests: `ping` gets `{}` and other requests get -32601. Notifications are drop
 
 Threat model: a server is a jailed child by default (its own `[mcp.servers.<name>.sandbox]`
 policy; `unconfined = true` opts out) under a curated env that never carries the provider API
-keys; `pass_env` adds named vars, and config refuses one naming a provider key. The argv comes
-from the operator's config alone. The LLM influences only the arguments of `tools/call`, which
+keys; `pass_env` adds named vars, and config refuses one naming a provider key. The execution
+roster supplies the argv. The LLM influences only the arguments of `tools/call`, which
 the server validates and agent6 forwards verbatim. A crashing, hanging, malformed or oversized
 server never takes the agent down: every call has a timeout and surfaces an `MCPError`, which
 the dispatcher turns into a failed tool result.
@@ -30,12 +30,13 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import IO, Any, TypeIs
+from typing import IO, Any, Literal, TypeIs
 
 from agent6 import child_env, json_input, json_shape, kinds, portable
 from agent6.mcp import headers as mcp_headers
-from agent6.mcp import protocol
+from agent6.mcp import names, protocol
 from agent6.sandbox import jail
+from agent6.sessions import ipc
 from agent6.tools import mcp_http
 
 # JSON-RPC 2.0's error codes, as the MCP schema names them.
@@ -414,7 +415,7 @@ def _continuation(name: str, result: dict[str, object]) -> _CallState:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MCPStartFailure:
-    """A configured server that did not start.
+    """A server that did not start.
 
     Recorded rather than only logged: under an editor, stderr is a pane nobody watches.
     """
@@ -567,12 +568,17 @@ def _is_version_list(value: object) -> TypeIs[list[str]]:
     return json_shape.is_array(value) and all(isinstance(v, str) for v in value)
 
 
+type MCPOrigin = Literal["config", "editor"]
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class MCPServerSpec:
-    """What starting one MCP server needs: the config's shape, at the boundary.
+    """The startup and approval policy for one MCP server.
 
     Attributes:
-        name: The server's name in config.
+        name: The server's tool namespace.
+        origin: Who supplied the server.
+        approve: The call policy after execution overrides.
         command: The argv to spawn.
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
@@ -590,6 +596,20 @@ class MCPServerSpec:
     http: mcp_http.HttpTransport | None = None
     policy: kinds.JailPolicy | None = None
     protocol_version: str = "auto"
+    origin: MCPOrigin = "config"
+    approve: Literal["ask", "allow"] = "ask"
+
+    def __post_init__(self) -> None:
+        if problem := names.server_name_problem(self.name):
+            raise MCPError(problem)
+        if self.origin == "editor" and self.approve != "ask":
+            raise MCPError("Editor MCP servers require approval")
+
+    @property
+    def scope(self) -> str:
+        """The standing answer belongs to this origin and this name."""
+        prefix = ipc.EDITOR_MCP_SCOPE_PREFIX if self.origin == "editor" else ipc.MCP_SCOPE_PREFIX
+        return prefix + self.name
 
 
 @dataclasses.dataclass
@@ -1597,12 +1617,13 @@ class MCPManager:
     """The MCP servers of one run, closed by the lifecycle that built it.
 
     Attributes:
-        failures: The configured servers that did not start, in configuration order.
+        failures: The servers that failed during startup, in roster order.
         networks: The network each started server got, by name: the resolved word,
             `unconfined`, or `remote (not jailed)` for a `url` server.
     """
 
     _servers: dict[str, _MCPServer] = dataclasses.field(default_factory=dict)
+    _roster: dict[str, MCPServerSpec] = dataclasses.field(default_factory=dict)
     # A failed start's survivors, handed back by the next close.
     _survivors: set[int] = dataclasses.field(default_factory=set)
     failures: tuple[MCPStartFailure, ...] = ()
@@ -1658,6 +1679,7 @@ class MCPManager:
                 mgr._survivors |= srv.close()
                 continue
             mgr._servers[name] = srv
+            mgr._roster[name] = spec
             mgr.networks[name] = (
                 "remote (not jailed)"
                 if srv.http is not None
@@ -1674,6 +1696,10 @@ class MCPManager:
                     logger(f"[mcp] {line}")
         mgr.failures = tuple(failures)
         return mgr
+
+    def server_spec(self, name: str) -> MCPServerSpec | None:
+        """Return the spec the running server started with, never one for a failed start."""
+        return self._roster.get(name)
 
     def protocol_version(self, name: str) -> str:
         """Return the revision in use by a started server."""
@@ -1722,6 +1748,7 @@ class MCPManager:
         for srv in self._servers.values():
             self._survivors |= srv.close()
         self._servers.clear()
+        self._roster.clear()
         out = frozenset(self._survivors)
         self._survivors.clear()
         return out

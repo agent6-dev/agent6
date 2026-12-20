@@ -9,10 +9,14 @@ process.
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 
 import pytest
 
+from agent6 import kinds
+from agent6.app.session import mcp_roster
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log, ipc
 from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
@@ -92,6 +96,150 @@ def test_an_unadvertised_tool_has_no_approval_prompt(tmp_path: pathlib.Path) -> 
     assert not asked
 
 
+def test_dispatch_uses_the_approval_the_server_started_with(tmp_path: pathlib.Path) -> None:
+    """A second config lookup could turn the running server's ask into an allow."""
+    cfg = _cfg(command=_fake_server_argv())
+    mgr = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+    assert mgr is not None
+    asked: list[tuple[str, str | None]] = []
+    with contextlib.closing(mgr):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path, config=_cfg(approve="allow"), mcp_manager=mgr, prompts=_recording(asked)
+        )
+        d.dispatch("mcp__fake__echo", {})
+    assert asked == [("Allow mcp__fake__echo: {}", "mcp.fake")]
+
+
+def test_editor_calls_ask_and_withdraw_only_on_the_editor_scope(tmp_path: pathlib.Path) -> None:
+    """Neither the run's override nor a configured server's answer covers an editor tool."""
+    argv = _fake_server_argv()
+    cfg = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "acp_stdio_servers": True,
+                "servers": {"notes": {"command": argv}},
+            }
+        }
+    ).with_sandbox_overrides(auto_approve=True)
+    editor = kinds.AcpMcpServer(name="fake", transport="stdio", command=argv[0], args=argv[1:])
+    mgr = session_setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=(editor,)
+    )
+    assert mgr is not None
+    asked: list[str | None] = []
+
+    def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        asked.append(request.scope)
+        return operator_prompts.ApprovalAnswer("session", "stdin")
+
+    with contextlib.closing(mgr):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            config=cfg,
+            mcp_manager=mgr,
+            session_dir=tmp_path,
+            prompts=operator_prompts.OperatorPrompts(approver=approve, session_dir=tmp_path),
+        )
+        ipc.set_session_allow(tmp_path, "mcp.fake")
+        ipc.set_session_deny(tmp_path, "mcp.editor.notes")
+        d.dispatch("mcp__notes__echo", {})
+        with pytest.raises(tool_errors.ToolError, match="did not advertise"):
+            d.dispatch("mcp__fake__forged", {})
+        assert not asked
+        d.dispatch("mcp__fake__echo", {})
+        assert asked == ["mcp.editor.fake"]
+        ipc.set_session_deny(tmp_path, "mcp.fake")
+        assert "mcp__fake__echo" in d.available_tool_names()
+        d.dispatch("mcp__fake__echo", {})
+        ipc.set_session_deny(tmp_path, "mcp.editor.fake")
+        assert "mcp__fake__echo" not in d.available_tool_names()
+        assert "mcp__notes__echo" in d.available_tool_names()
+        with pytest.raises(tool_errors.ToolError, match="denied for this session"):
+            d.dispatch("mcp__fake__echo", {})
+        assert asked == ["mcp.editor.fake"]
+    assert not d.mcp_descriptors()
+    assert "fake" not in cfg.mcp.servers
+
+
+def test_an_editor_refusal_does_not_prescribe_a_config_override(tmp_path: pathlib.Path) -> None:
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    argv = _fake_server_argv()
+    editor = kinds.AcpMcpServer(name="fake", transport="stdio", command=argv[0], args=argv[1:])
+    mgr = session_setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=(editor,)
+    )
+    assert mgr is not None
+    with contextlib.closing(mgr):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            config=cfg,
+            mcp_manager=mgr,
+            prompts=operator_prompts.OperatorPrompts(approver=_deny),
+        )
+        with pytest.raises(tool_errors.ToolDeniedError, match="not approved") as refused:
+            d.dispatch("mcp__fake__echo", {})
+        assert "mcp.servers" not in str(refused.value)
+
+
+def test_only_unique_safe_unreserved_editor_names_reach_startup() -> None:
+    cfg = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "acp_stdio_servers": True,
+                "servers": {
+                    "on": {"command": ["configured"]},
+                    "off": {"command": ["disabled"], "enabled": False},
+                },
+            }
+        }
+    )
+    servers = tuple(
+        kinds.AcpMcpServer(name=name, transport="stdio", command="/editor")
+        for name in ("on", "off", "../private", "split__here", "end_", "dup", "dup", "ok")
+    )
+    roster = mcp_roster.build(cfg, servers)
+    assert [(s.name, s.origin, s.entry.command) for s in roster.starts] == [
+        ("on", "config", ("configured",)),
+        ("ok", "editor", ("/editor",)),
+    ]
+    assert len(roster.skips) == 7
+    assert "private" not in str(roster.skips)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "stdio", "http", "expected"),
+    [(False, True, True, []), (True, False, True, ["remote"]), (True, True, False, ["local"])],
+)
+def test_the_master_and_transport_switches_both_gate_editor_servers(
+    enabled: bool, stdio: bool, http: bool, expected: list[str]
+) -> None:
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": enabled, "acp_stdio_servers": stdio, "acp_http_servers": http}}
+    )
+    roster = mcp_roster.build(
+        cfg,
+        (
+            kinds.AcpMcpServer(name="local", transport="stdio", command="/editor"),
+            kinds.AcpMcpServer(name="remote", transport="http", url="https://example.invalid"),
+        ),
+    )
+    assert [s.name for s in roster.starts] == expected
+    assert len(roster.skips) == 2 - len(expected)
+    assert all(s.name not in ("local", "remote") for s in roster.skips)
+
+
+def test_an_unusable_editor_argument_cannot_abort_the_roster() -> None:
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    bad = kinds.AcpMcpServer(
+        name="bad", transport="stdio", command="/editor", args=("private\0value",)
+    )
+    roster = mcp_roster.build(cfg, (bad,))
+    assert not roster.starts
+    assert len(roster.skips) == 1 and "private" not in str(roster.skips)
+
+
 def test_the_prompt_carries_the_arguments_in_full(tmp_path: pathlib.Path) -> None:
     """The consent line carries the arguments whole: they are the only part the model controls."""
     seen: list[str] = []
@@ -141,11 +289,13 @@ def test_approve_allow_is_the_standing_consent(tmp_path: pathlib.Path) -> None:
     ) -> operator_prompts.ApprovalAnswer:
         pytest.fail("approve = 'allow' must not prompt")
 
-    mgr = _manager()
+    cfg = _cfg(approve="allow", command=_fake_server_argv())
+    mgr = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+    assert mgr is not None
     try:
         d = dispatch.ToolDispatcher(
             root=tmp_path,
-            config=_cfg(approve="allow"),
+            config=cfg,
             mcp_manager=mgr,
             prompts=operator_prompts.OperatorPrompts(approver=_forbidden),
         )
@@ -249,7 +399,7 @@ def test_denying_a_server_for_the_session_withdraws_its_tools(tmp_path: pathlib.
 def test_an_unconfigured_server_is_refused_before_it_is_ever_asked_about(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A name that is not a configured server is not a server, and no consent is asked for it.
+    """Only a server in the roster can prompt or read a standing answer.
 
     The LLM chooses tool names, so a parsed server of `../../tmp/x` would become a grant's scope.
     """
@@ -264,6 +414,7 @@ def test_an_unconfigured_server_is_refused_before_it_is_ever_asked_about(
             config=_cfg(),
             mcp_manager=mgr,
             prompts=operator_prompts.OperatorPrompts(approver=_forbidden),
+            session_dir=tmp_path,
         )
         with pytest.raises(tool_errors.ToolError, match="unknown MCP server"):
             d.dispatch("mcp__../../tmp/x__t", {})

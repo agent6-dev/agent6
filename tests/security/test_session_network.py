@@ -491,6 +491,7 @@ def test_an_mcp_server_reaches_the_dev_server_only_on_the_private_network(
             mcp_client.MCPServerSpec(
                 name="browser",
                 command=srv.command,
+                approve=srv.approve,
                 startup_timeout_s=15.0,
                 call_timeout_s=20.0,
                 policy=session_setup.mcp_server_policy(cfg, tmp_path, "full", srv),

@@ -854,13 +854,17 @@ There is no auto-update or remote control plane.
 ### 6. Approvals
 
 - `[sandbox].run_commands` (`ask` default, `allow`, `deny`) gates every command tool; an `ask` prompt shows the argv
-- Each `mcp__<server>__<tool>` call prompts with its arguments (`[mcp.servers.<name>].approve`, default `ask`).
+- Under `ask`, each `mcp__<server>__<tool>` call prompts with its arguments unless a standing answer applies.
+  Configured servers take `[mcp.servers.<name>].approve` (default `ask`) and the scope `mcp.<name>`.
+  The execution roster reserves every configured name, even for a disabled server.
+  A server supplied by the front-end always takes `ask` and the separate scope `mcp.editor.<name>`, even under `--auto-approve`.
+  ACP supplies none.
 - An "allow all" answer to an MCP prompt covers that server, never the command tools or another server.
 - At a terminal, "allow all" and "allow host" last through follow-ups at `next` until the `agent6` command exits.
   The first execution of a new terminal command clears the session's grants, even for `agent6 resume`.
   A "deny all" answer lasts for the session.
 - A "deny all" answer to an MCP prompt withdraws that server's tools from the next turn.
-- A tool name matching no tool advertised by a configured server is refused before approval.
+- A tool name matching no tool advertised by a running server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
   The CLI accepts an offered answer's label as well as its letter or alias.
   Typing "deny" refuses this call only.

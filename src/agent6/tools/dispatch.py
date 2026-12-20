@@ -428,15 +428,18 @@ class ToolDispatcher:
         the model still has the previous turn's list in context.
 
         Args:
-            server: The server's name in config.
+            server: The server's name in this execution.
 
         Returns:
             Whether its session deny marker is set; False when no session dir is wired.
         """
-        if self._session_dir is None:
+        if self._session_dir is None or self._mcp_manager is None:
             return False
-        scope = f"{ipc.MCP_SCOPE_PREFIX}{server}"
-        return ipc.standing_answer(self._session_dir, scope) == "session-deny"
+        spec = self._mcp_manager.server_spec(server)
+        return (
+            spec is not None
+            and ipc.standing_answer(self._session_dir, spec.scope) == "session-deny"
+        )
 
     def mcp_descriptors(self) -> tuple[mcp_client.MCPToolDescriptor, ...]:
         """Return the MCP tools on offer right now, minus any server denied for the session."""
@@ -748,20 +751,20 @@ class ToolDispatcher:
             raw_input: The model's arguments.
 
         Raises:
-            ToolError: The server is not configured (the scope becomes a filename, and the LLM
+            ToolError: The server did not start (the scope becomes a filename, and the LLM
                 chooses tool names), the server did not advertise the tool, or consent was denied
                 for the session.
             ToolDeniedError: The operator did not approve.
         """
         server = mcp_client.server_of(name)
-        entry = self._config.mcp.servers.get(server)
-        if entry is None:
+        spec = self._mcp_manager.server_spec(server) if self._mcp_manager else None
+        if spec is None:
             raise tool_errors.ToolError(f"unknown MCP server in {name!r}")
         if self.mcp_denied(server):
             raise tool_errors.ToolError(f"not available ({server!r} was denied for this session)")
         if not any(d.qualified_name == name for d in self.mcp_descriptors()):
             raise tool_errors.ToolError(f"server {server!r} did not advertise {name!r}")
-        if entry.approve == "allow":
+        if spec.approve == "allow":
             return
         args = json.dumps(raw_input, ensure_ascii=False, sort_keys=True)
         if len(args) > _APPROVAL_PROMPT_MAX_CHARS and self._session_dir is not None:
@@ -775,7 +778,7 @@ class ToolDispatcher:
             )
         answer = self._prompts.approve(
             f"Allow {name}: {args}",
-            scope=f"{ipc.MCP_SCOPE_PREFIX}{server}",
+            scope=spec.scope,
             call_id=self._gating_call_id(),
         )
         if answer.approved:
@@ -786,6 +789,8 @@ class ToolDispatcher:
                 f'{name} not approved: the operator answered "deny all" for server'
                 f" {server!r} this session"
             )
+        if spec.origin == "editor":
+            raise tool_errors.ToolDeniedError(f"{name} not approved")
         raise tool_errors.ToolDeniedError(
             f"{name} not approved (set [mcp.servers.{server}].approve = 'allow' to stop asking)"
         )

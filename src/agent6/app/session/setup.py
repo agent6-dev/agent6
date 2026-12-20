@@ -20,6 +20,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_env, kinds
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
+from agent6.app.session import mcp_roster
 from agent6.config import (
     child_snapshot,
     io,
@@ -591,6 +592,7 @@ def mcp_server_spec(
     name: str,
     srv: sandbox_config.MCPServerEntry,
     *,
+    origin: mcp_client.MCPOrigin = "config",
     readonly: bool = False,
 ) -> mcp_client.MCPServerSpec:
     """Return what starting the server takes; every surface spawns it the same way.
@@ -601,17 +603,24 @@ def mcp_server_spec(
         isolation: The isolation level.
         name: The server's name.
         srv: The server's config block.
+        origin: Only a configured server can use the operator's sign-in.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
 
     Returns:
-        The spec the manager starts the server from. A `url` server's requests carry the
+        The spec the manager starts the server from. A configured `url` server carries the
         operator's sign-in, unless it has `token_env` or is plain http off this machine.
     """
-    signs_in = not srv.token_env and (
-        not sandbox_config.is_cleartext_url(srv.url) or sandbox_config.is_loopback_url(srv.url)
+    signs_in = (
+        origin == "config"
+        and not srv.token_env
+        and (
+            not sandbox_config.is_cleartext_url(srv.url) or sandbox_config.is_loopback_url(srv.url)
+        )
     )
     return mcp_client.MCPServerSpec(
         name=name,
+        origin=origin,
+        approve=srv.approve,
         command=srv.command,
         protocol_version=srv.protocol_version,
         startup_timeout_s=srv.startup_timeout_s,
@@ -650,6 +659,7 @@ def start_mcp_manager_if_enabled(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     *,
+    editor_servers: tuple[kinds.AcpMcpServer, ...] = (),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     events: event_log.EventSink | None = None,
     session_net: jail.SessionNetwork | None = None,
@@ -660,6 +670,7 @@ def start_mcp_manager_if_enabled(
         cfg: The resolved config.
         root: The workspace.
         isolation: The isolation level.
+        editor_servers: The front-end's servers for this execution.
         reporter: Where a failed server is logged.
         events: The run's event sink; a skipped server becomes an `mcp.server_unavailable`
             event there and a server's skipped tools one `mcp.tools_skipped` event, since
@@ -669,13 +680,14 @@ def start_mcp_manager_if_enabled(
     Returns:
         The manager, or None when a run starts no server.
     """
-    configs = [
-        mcp_server_spec(cfg, root, isolation, name, srv)
-        for name, srv in cfg.mcp.enabled_servers.items()
-    ]
-    if not configs:
+    roster = mcp_roster.build(cfg, editor_servers)
+    if not roster.starts:
         return None
-    _warn_servers_that_keep_the_network(cfg, isolation, reporter=reporter)
+    configs = [
+        mcp_server_spec(cfg, root, isolation, s.name, s.entry, origin=s.origin)
+        for s in roster.starts
+    ]
+    _warn_servers_that_keep_the_network(roster, isolation, reporter=reporter)
     manager = mcp_client.MCPManager.start(configs, logger=reporter.err, session_net=session_net)
     if events is not None:
         for failure in manager.failures:
@@ -695,24 +707,29 @@ def start_mcp_manager_if_enabled(
 
 
 def _warn_servers_that_keep_the_network(
-    cfg: config_model.Config, isolation: kinds.IsolationLevel, *, reporter: app_reporter.Reporter
+    roster: mcp_roster.Roster, isolation: kinds.IsolationLevel, *, reporter: app_reporter.Reporter
 ) -> None:
     """Warn per jailed server whose `network = "auto"` degrades to the host's network.
 
     An explicit `none` or `session` refused before this.
 
     Args:
-        cfg: The resolved config.
+        roster: The servers selected for startup.
         isolation: The resolved isolation level; nothing degrades on `full`.
         reporter: Where the warnings go.
     """
     if isolation == "full":
         return
-    for name, srv in sorted(cfg.mcp.enabled_servers.items()):
+    for server in sorted(roster.starts, key=lambda s: s.name):
+        name, srv = server.name, server.entry
         if srv.jailed and srv.effective_network == "auto":
-            reporter.warn(
+            warning = (
                 f"MCP server {name!r} uses the host network, including 127.0.0.1 and the cloud"
                 " metadata address 169.254.169.254. Keeping it off the host network requires"
                 f" sandbox.isolation = 'full', but this host resolved to {isolation!r}."
-                " Under 'partial', set its sandbox.network = 'none' to refuse the run instead."
             )
+            if server.origin == "config":
+                warning += (
+                    " Under 'partial', set its sandbox.network = 'none' to refuse the run instead."
+                )
+            reporter.warn(warning)

@@ -475,6 +475,7 @@ def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
 # start drops the allow markers with the away mode.
 COMMAND_SCOPE = "command"
 MCP_SCOPE_PREFIX = "mcp."
+EDITOR_MCP_SCOPE_PREFIX = "mcp.editor."
 HOST_SCOPE_PREFIX = "host."
 UNLISTED_HOSTS_SCOPE = "host"
 SESSION_ALLOW_FILE = "session.allow"

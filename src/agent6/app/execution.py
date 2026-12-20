@@ -412,6 +412,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 cfg,
                 cwd,
                 inputs.isolation,
+                editor_servers=frontend.mcp_servers,
                 reporter=reporter,
                 events=events,
                 session_net=session_net,

@@ -192,6 +192,8 @@ The graph is a side store: it never picks the next tool.
 - Every tool call passes the same gates: audit events wrap it, the mode backstop refuses an out-of-surface name, MCP calls take an approval, and the handler table routes the rest by name.
 - `tools/schema.py` is the fixed tool surface, and `harness/toolset.py` picks the subset each mode exposes.
 - `tools/dispatch.py` owns routing, approvals, verification evidence and the jail session lifecycle.
+- `app/session/mcp_roster.py` selects the MCP servers for one execution.
+  The dispatcher reads each running server's approval policy from the spec `MCPManager` started it with.
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
 - Commands and verification share the [execution target](#execution-targets).
   File tools resolve paths on the host through the workspace boundary.

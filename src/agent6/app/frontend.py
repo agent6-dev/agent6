@@ -59,7 +59,7 @@ class SteerHooks(Protocol):
 
 
 def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:
-    """Return the scopes an approve-all grants: the commands, plus one per MCP server, never a host.
+    """Return the command and configured MCP scopes, never a host or an editor server.
 
     A grant is per scope, so an approve-all with only the command scope granted would block
     on the first MCP call.
@@ -68,7 +68,7 @@ def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:
         cfg: The resolved config.
 
     Returns:
-        `command`, then `mcp.<name>` for each server a run starts.
+        `command`, then `mcp.<name>` for each enabled server in config.
     """
     servers = tuple(f"{ipc.MCP_SCOPE_PREFIX}{name}" for name in cfg.mcp.enabled_servers)
     return (ipc.COMMAND_SCOPE, *servers)
@@ -166,6 +166,7 @@ class SessionFrontend:
             activity. The watch answers child prompts and counts spend.
         agent6_exe: The agent6 executable to spawn.
         worker_registered: Delivers a cancel that arrived before the worker registered.
+        mcp_servers: Editor servers for this execution only.
         spawn_detached_resume: (cwd, session_id, flags) -> spawns the detached execution under
             this invocation's overrides as CLI options (see `session_setup.override_flags`).
     """
@@ -212,3 +213,4 @@ class SessionFrontend:
     agent6_exe: Callable[[], str]
     spawn_detached_resume: Callable[[pathlib.Path, str, Sequence[str]], str]
     worker_registered: Callable[[], None] = lambda: None
+    mcp_servers: tuple[kinds.AcpMcpServer, ...] = ()
