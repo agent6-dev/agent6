@@ -159,6 +159,9 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
 Existing settings take precedence.
+For a name without a template, `connect` asks for the backend and, unless you choose `claude_code`, the base URL.
+Enter keeps the offered URL and leaves a backend default implicit.
+`responses` has no default URL.
 
 | Name | Settings |
 |---|---|
@@ -358,9 +361,9 @@ Bedrock offers Responses for gpt-oss only on Mantle.
 The IAM principal still needs inference permission.
 agent6 does not sign requests with SigV4.
 
-To store the key instead, omit [`api_key_env`](#environment-variables) and save the entry first.
-Run `agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify`.
-Keep the offered backend and, if asked, the base URL.
+To store the key instead of setting [`api_key_env`](#environment-variables), run `agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify`.
+Choose `anthropic` for Claude or `openai` for Chat Completions.
+Enter the Bedrock Runtime base URL from the matching example with your Region.
 Paste the key when prompted.
 Only Mantle offers `GET /models`.
 Runtime has no model list for key verification or completion.

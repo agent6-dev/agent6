@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from agent6.config import model, provider_templates
+from agent6.config import model, provider_config, provider_templates
 from agent6.ui.cli import completers, connect
 from agent6.ui.cli import entry as cli_entry
 from tests.unit import test_sessions_remove_confirm as terminal
@@ -142,3 +142,21 @@ def test_repo_connect_keeps_a_global_sign_in(
     monkeypatch.setattr("builtins.input", pytest.fail)
     assert cli_entry.main(["connect", "ant", "--repo"]) == 0
     sign_in.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "url", ["", "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1"]
+)
+def test_custom_anthropic_url_only_pins_an_explicit_answer(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    prompts = mock.Mock(side_effect=["anthropic", url])
+    monkeypatch.setattr("builtins.input", prompts)
+    monkeypatch.setattr(connect.common, "read_secret", mock.Mock(return_value=""))
+    assert cli_entry.main(["connect", "bedrock-claude"]) == 0
+    assert prompts.call_args_list[1] == mock.call("Base URL [https://api.anthropic.com/v1]: ")
+    saved = tomllib.loads(config.read_text())["providers"]["bedrock-claude"]
+    assert saved == ({"backend": "anthropic", "base_url": url} if url else {"backend": "anthropic"})
+    entry = connect._current_entry("bedrock-claude")
+    assert isinstance(entry, provider_config.AnthropicProviderEntry)
+    assert entry.server_compaction is (not url)

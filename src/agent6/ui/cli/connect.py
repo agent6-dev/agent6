@@ -179,8 +179,8 @@ def _shadow_notice(current: _Current, leaf: str, to_repo: bool, written: str) ->
     )
 
 
-def _prompt_base_url(offered: str) -> str:
-    """Prompt for an OpenAI-compatible base URL and validate it.
+def _prompt_base_url(offered: str) -> tuple[str, bool]:
+    """Prompt for a provider base URL and validate it.
 
     Validated before any secret or config write, so a scheme-less value (an API key pasted
     into the wrong prompt) is rejected up front rather than surfaced later as an opaque HTTP
@@ -190,17 +190,15 @@ def _prompt_base_url(offered: str) -> str:
         offered: The URL Enter keeps: the one a run reads, else the template's or the default.
 
     Returns:
-        The URL typed, or `offered`.
+        The URL to use and whether the operator typed one.
 
     Raises:
-        ValueError: The URL is invalid, by the `OpenAIProviderEntry.base_url` check.
+        ValueError: The URL is invalid.
     """
-    try:
-        url = input(f"Base URL [{offered}]: ").strip() or offered
-    except EOFError:
-        url = offered
+    answer = common.safe_input(f"Base URL [{offered}]: ")
+    url = answer or offered
     sandbox_config.validate_base_url(url)
-    return url
+    return url, bool(answer)
 
 
 def _write_provider_block(
@@ -530,7 +528,7 @@ def _write_shown_values(
 ) -> int:
     """Prompt for the base URL when the format takes one, then write what the prompts showed.
 
-    Enter writes the shown value to the target unless the target already holds it.
+    Enter on a backend default keeps it implicit for a custom provider.
 
     Args:
         name: The provider name.
@@ -549,14 +547,18 @@ def _write_shown_values(
     held = current.effective.base_url if current.effective.backend == backend else ""
     default = provider_config._default_base_url(backend, "direct") or ""
     url = held or str(template.get("base_url", "")) or default
-    if backend in ("openai", "responses"):
+    if backend in ("openai", "responses") or (not template and backend != "claude_code"):
         try:
-            url = _prompt_base_url(url)
+            url, typed = _prompt_base_url(url)
         except ValueError as exc:
             common.error(f"{exc}")
             return 2
         _shadow_notice(current, "base_url", to_repo, url)
-        fields["base_url"] = url if url != current.target.base_url else None
+        # A written URL disables Anthropic's default server compaction.
+        if url != current.target.base_url and (
+            template or typed or url != default or current.target.base_url
+        ):
+            fields["base_url"] = url
     command = template.get("token_command")
     explicit = current.effective.explicit | current.target.explicit
     if (

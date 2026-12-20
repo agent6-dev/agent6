@@ -311,7 +311,7 @@ def test_a_broken_config_still_offers_the_default_url_for_a_bare_openai_block(
     assert cli_entry.main(["connect", "az"]) == 0
     assert prompts[-1] == "Base URL [https://api.openai.com/v1]: "
     saved = tomllib.loads(gc.read_text())["providers"]["az"]
-    assert saved["base_url"] == "https://api.openai.com/v1"
+    assert "base_url" not in saved
 
 
 def test_connect_writes_a_repo_only_providers_url_to_the_global_file(
@@ -1570,16 +1570,14 @@ def test_connect_chatgpt_format_under_another_name_signs_in_as_itself(
     monkeypatch.setattr("agent6.providers.oauth_chatgpt.start_device_auth", fake_start)
     monkeypatch.setattr("agent6.providers.oauth_chatgpt.poll_device_auth", fake_poll)
 
-    def backend(prompt: str = "") -> str:
-        return "chatgpt"
-
     def no_browser(_url: str) -> None:
         return
 
-    monkeypatch.setattr("builtins.input", backend)
+    prompts = _scripted_input(monkeypatch, "chatgpt", "")
     monkeypatch.setattr("webbrowser.open", no_browser)
 
     assert cli_entry.main(["connect", "codex"]) == 0
+    assert prompts[-1] == "Base URL [https://chatgpt.com/backend-api/codex]: "
     assert told == ["codex"]
     tokens = secret_store.load_oauth_grant("codex")
     assert tokens is not None and tokens.refresh_token == "RT9"
