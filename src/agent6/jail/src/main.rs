@@ -34,6 +34,8 @@ mod session;
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
 mod system;
+#[cfg(test)]
+mod tests;
 
 // Each stop has its own deadline, for the direct child and for the descendant sweep.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -287,6 +289,20 @@ struct ChildSpec<'a> {
     checkin_s: f64,
 }
 
+impl ChildSpec<'_> {
+    /// A spawn can supply non-UTF-8 names and values. Even an empty value counts.
+    fn environment(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
+        let defaults = [
+            (OsStr::new("PATH"), OsStr::new("/usr/bin:/bin")),
+            (OsStr::new("HOME"), OsStr::new("/home")),
+        ];
+        let missing = defaults
+            .into_iter()
+            .filter(|(key, _)| !self.env.iter().any(|(name, _)| name == key));
+        self.env.iter().copied().chain(missing)
+    }
+}
+
 impl Policy {
     fn workspace(&self) -> PathBuf {
         self.cwd.canonicalize().unwrap_or_else(|e| {
@@ -320,20 +336,7 @@ fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &impl CommandOwner) ->
     let mut cmd = Command::new(spec.argv[0]);
     cmd.args(&spec.argv[1..]);
     cmd.env_clear();
-    for (k, v) in &spec.env {
-        cmd.env(k, v);
-    }
-    // Minimal PATH so basic tools work inside the jail; the policy may extend it so
-    // operator-installed tools outside /usr/bin (e.g. /usr/local/bin, ~/.local/bin)
-    // resolve. Policy env is operator-side input.
-    if !spec.env.iter().any(|(k, _)| *k == "PATH") {
-        cmd.env("PATH", "/usr/bin:/bin");
-    }
-    // HOME default; the policy may override it (e.g. a writable /tmp path so
-    // toolchain caches like go-build work). Policy env is operator-side input.
-    if !spec.env.iter().any(|(k, _)| *k == "HOME") {
-        cmd.env("HOME", "/home");
-    }
+    cmd.envs(spec.environment());
     cmd.current_dir(cwd);
     owner.prepare_child(&mut cmd, spec.memory_limit_mib);
     cmd

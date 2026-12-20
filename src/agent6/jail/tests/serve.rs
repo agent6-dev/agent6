@@ -30,6 +30,7 @@ fn start() -> (Child, BufReader<UnixStream>, Value) {
         .unwrap();
     let policy = json!({
         "mode": "serve", "isolation": "none", "cwd": "/", "argv": [], "memory_limit_mib": 0,
+        "env": [["PATH", "/policy"], ["HOME", "/policy"]],
     });
     writeln!(child.stdin.as_mut().unwrap(), "{policy}").unwrap();
     let ready = frame(&mut reader);
@@ -37,6 +38,25 @@ fn start() -> (Child, BufReader<UnixStream>, Value) {
     assert_eq!(ready["spawn"], false);
     assert_eq!(ready["instance"].as_str().unwrap().len(), 32);
     (child, reader, ready)
+}
+
+#[test]
+fn defaults_use_neither_the_policy_nor_the_previous_command() {
+    let (mut child, mut reader, _) = start();
+    for (id, env, expected) in [
+        (1, json!([["HOME", "/first"]]), "/usr/bin:/bin /first"),
+        (2, json!([["PATH", "/second"]]), "/second /home"),
+        (3, json!([]), "/usr/bin:/bin /home"),
+    ] {
+        let request = json!({
+            "kind": "run", "id": id, "env": env, "memory_limit_mib": 0,
+            "argv": ["/bin/sh", "-c", r#"printf '%s %s' "$PATH" "$HOME""#],
+        });
+        writeln!(child.stdin.as_mut().unwrap(), "{request}").unwrap();
+        let answer = frame(&mut reader);
+        assert_eq!(answer["stdout"], expected, "{answer}");
+    }
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]

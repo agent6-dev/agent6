@@ -441,6 +441,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
   Local macOS sessions use the [native supervisor](installation.md#platforms) through the same `spawn_launcher` and `JailSession.connect` handshake as local Linux sessions.
   Preparation failure stops execution with the launcher's error; no other runner takes over.
 - `jail/src/main.rs` reads the policy and dispatches commands.
+  `ChildSpec` supplies `PATH=/usr/bin:/bin` and `HOME=/home` only for names missing from that command's environment.
   The build selects the `system` module for the target OS.
 - `jail/src/linux/` prepares the Linux session.
   In `linux/plan.rs`, `decide` turns the policy into one `Plan` without system calls.
