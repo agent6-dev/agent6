@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import tempfile
 
 import pytest
 
@@ -528,11 +529,9 @@ def test_a_skill_grant_is_a_row_of_the_command_table(
         sandbox_paths.Row("ro", demo / "SKILL.md", "skill demo", "skill"),
         sandbox_paths.Row("ro", demo / "scripts", "skill demo", "skill"),
     ]
-    # Under pytest's default temp folder `linked` is inside /tmp: the table reads the jail's own.
-    mode = "rw" if linked.is_relative_to(tools_policy.HOST_TMP) else "--"
     assert [row for row in rows if row.path == linked] == [
         sandbox_paths.Row(
-            mode,
+            "--",
             linked,
             "skill linked: commands cannot reach this skill's folder: its path passes through"
             f" {workspace}, which commands write, so it gets no grant of its own",
@@ -540,6 +539,37 @@ def test_a_skill_grant_is_a_row_of_the_command_table(
     ]
     # A skill inside the workspace is the workspace's: no row of its own.
     assert not [row for row in rows if row.path.is_relative_to(workspace / "own")]
+
+
+@pytest.mark.parametrize(("grant", "mode"), [(False, "--"), (True, "ro")])
+def test_private_tmp_does_not_grant_a_skill_in_the_hosts_tmp(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    grant: bool,
+    mode: str,
+) -> None:
+    """A skill behind a writable link inherited the jail's private /tmp in the report."""
+    _force(monkeypatch, "full")
+    monkeypatch.chdir(tmp_path)
+    with tempfile.TemporaryDirectory(dir=tools_policy.HOST_TMP) as store:
+        folder = pathlib.Path(store) / "demo"
+        folder.mkdir()
+        (folder / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing.\n---\n", encoding="utf-8"
+        )
+        link = tmp_path / "skills"
+        link.symlink_to(store, target_is_directory=True)
+        cfg = config_model.Config.model_validate(
+            {
+                "sandbox": {"isolation": "full", "extra_read_paths": [store] if grant else []},
+                "skills": {"extra_dirs": [str(link)]},
+            }
+        )
+        check_sandbox.check_sandbox_section(cfg)
+        commands = capsys.readouterr().out.split("jailed commands (run_command", 1)[1]
+        assert "    rw        /tmp  (a private tmpfs" in commands
+        assert f"    {mode}        {folder}  (skill demo:" in commands, commands
 
 
 def test_boundaries_report_says_withheld_rather_than_unapproved(

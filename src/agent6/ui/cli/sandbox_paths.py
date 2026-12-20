@@ -34,6 +34,7 @@ class Row:
     note: str = ""
     tag: str = ""
     warning: bool = False
+    exact_only: bool = False
 
 
 def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
@@ -90,7 +91,9 @@ def _home_row(
 ) -> Row:
     persistent = tools_policy.persistent_jail_home(cfg, selected, root, git_grant)
     if persistent is None:
-        return Row("rw", tools_policy.JAIL_TMP_HOME, "HOME, inside the private /tmp")
+        return Row(
+            "rw", tools_policy.JAIL_TMP_HOME, "HOME, inside the private /tmp", exact_only=True
+        )
     why = (
         "sandbox.home = 'cache'"
         if selected == "full"
@@ -245,7 +248,12 @@ def _system_rows(
             for p in FULL_SYSTEM_BINDS
         ]
         rows += [
-            Row("rw", _TMP, "a private tmpfs the run's commands share, gone at teardown"),
+            Row(
+                "rw",
+                _TMP,
+                "a private tmpfs the run's commands share, gone at teardown",
+                exact_only=True,
+            ),
             Row("rw", _DEV_SHM, "private shared memory, gone at teardown"),
             Row("rw", _DEV_PTS, "private pseudo-terminals, gone at teardown"),
             Row(
@@ -345,14 +353,14 @@ def command_rows(
     )
     rows.append(logs)
     rules.append(logs)
-    # A rule covers a path when it names the path or a parent of it, as `is_relative_to` says.
-    by_path: dict[pathlib.Path, list[tuple[int, str]]] = {}
+    # Private tmpfs rows name jail paths, not grants on the host files below the same names.
+    by_path: dict[pathlib.Path, list[tuple[int, Row]]] = {}
     for order, rule in enumerate(rules):
-        by_path.setdefault(rule.path, []).append((order, rule.mode))
+        by_path.setdefault(rule.path, []).append((order, rule))
 
     def access(path: pathlib.Path) -> str:
         found = sorted(hit for p in (path, *path.parents) for hit in by_path.get(p, ()))
-        matching = [mode for _order, mode in found]
+        matching = [r.mode for _order, r in found if not r.exact_only or r.path == path]
         if selected == "full":
             return matching[-1] if matching else "--"
         return "rw" if "rw" in matching else "ro" if "ro" in matching else "--"
