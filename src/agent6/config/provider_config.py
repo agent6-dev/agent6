@@ -35,9 +35,8 @@ _WEB_SEARCH_BACKEND_NAMES = " or ".join(
 )
 
 _WEB_SEARCH_DESCRIPTION = (
-    "Offer the provider's hosted web search on the worker's run and ask turns; billed by the "
-    f"provider apart from tokens; true needs backend {_WEB_SEARCH_BACKEND_NAMES}, and the "
-    "vendor's own address for anthropic and responses"
+    "Offer the provider's hosted web search on the worker's run and ask turns; needs "
+    "`chatgpt`, or `anthropic` or `responses` at the vendor's own address"
 )
 
 
@@ -120,10 +119,8 @@ def _default_auth_style(backend: str, deployment: str) -> str:
 
 
 _BACKEND_DESCRIPTION = (
-    "Provider backend; Chat Completions supports OpenAI, OpenRouter, Ollama, vLLM, LM Studio, "
-    "llama.cpp and Gemini's OpenAI endpoint; ChatGPT subscriptions use the Codex Responses "
-    "backend; configured Responses endpoints require `base_url`; Claude Code uses a Claude "
-    "subscription without an HTTP endpoint or key"
+    "The wire dialect; `openai` (Chat Completions) also serves OpenRouter, Ollama, vLLM, LM "
+    "Studio, llama.cpp and Gemini's OpenAI endpoint"
 )
 
 
@@ -179,9 +176,9 @@ IdleCompactSeconds = Annotated[
     pydantic.Field(
         allow_inf_nan=False,
         description=(
-            "Seconds from worker request start to compact during a wait or treat a resume as "
-            "cold; -1 for no idle limit; defaults: 240 for anthropic and responses, "
-            "-1 for openai and chatgpt; neither idle setting applies to claude_code"
+            "Seconds after a worker request starts before agent6 compacts during the wait, or "
+            "treats a resume as cold; `-1`: no limit; default `240` on `anthropic` and "
+            "`responses`, `-1` on `openai` and `chatgpt`"
         ),
     ),
 ]
@@ -226,10 +223,8 @@ class _ProviderBase(pydantic.BaseModel):
     base_url: str = pydantic.Field(
         default="",
         description=(
-            "provider API endpoint's host and path prefix (`https://api.anthropic.com/v1`); "
-            'required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`; '
-            "a ChatGPT sign-in also dials its fixed OAuth authority, and a configured `oauth` "
-            "table its issuer and exchange endpoints"
+            "The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; "
+            'required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`'
         ),
     )
     auth_style: AuthStyle = pydantic.Field(
@@ -252,9 +247,8 @@ class _ProviderBase(pydantic.BaseModel):
         default=None,
         min_length=1,
         description=(
-            "environment variable holding the API key; precedence over `secrets.toml`; unset "
-            "for a key stored by `agent6 connect` or an unauthenticated local endpoint; a "
-            "start refuses when the named variable is unset and no key is stored"
+            "The environment variable holding the API key, read before `secrets.toml`; unset: the "
+            "key `agent6 connect` stored, or none for a local endpoint"
         ),
     )
     token_command: validation.Argv = pydantic.Field(
@@ -273,9 +267,8 @@ class _ProviderBase(pydantic.BaseModel):
     extra_headers: dict[str, str | header_config.HeaderTemplate] = pydantic.Field(
         default_factory=dict,
         description=(
-            "extra HTTP headers: a literal string rides every API request; a template table"
-            " (`template`, `targets`, `when`) renders from request facts for the request classes"
-            " it names; no secrets, config file not `0600`"
+            "Extra HTTP headers: a literal string rides every API request, and a template table "
+            "renders from request facts; the config file is not `0600`, so no secrets"
         ),
     )
     extra_body: dict[str, Any] = pydantic.Field(
@@ -296,10 +289,8 @@ class _ProviderBase(pydantic.BaseModel):
     oauth: oauth_config.OAuthConfig | None = pydantic.Field(
         default=None,
         description=(
-            "a configured OAuth issuer and public-client registration: `agent6 connect <name>`"
-            " signs in there and stores the grant in `secrets.toml`; requires"
-            ' `auth_style = "bearer"`, replaces `api_key_env` and `token_command`; a stored'
-            " grant is bound to these settings and the entry's transport settings"
+            "An OAuth issuer and public-client registration that `agent6 connect <name>` signs in "
+            'at; needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command`'
         ),
     )
     # The connect phase is bounded by providers.transport.CONNECT_TIMEOUT_S instead.
@@ -512,9 +503,9 @@ class PricedProviderEntry(_ProviderBase):
     price_list_fallback: str = pydantic.Field(
         default="",
         description=(
-            "Address of a public model list in OpenRouter's format, fetched without a key; its "
-            "token rates price a model this entry's own listing does not; empty for none; "
-            f"default: {DEFAULT_PRICE_LIST} for direct Anthropic and OpenAI endpoints"
+            "A public model list in OpenRouter's format whose rates price a model this entry's "
+            "own listing does not; empty: none; default: OpenRouter's list on direct Anthropic "
+            "and OpenAI endpoints"
         ),
     )
 
@@ -579,10 +570,9 @@ class AnthropicProviderEntry(PricedProviderEntry):
     server_compaction: bool = pydantic.Field(
         default=True,
         description=(
-            "true on a supported model: the endpoint clears old tool results and writes "
-            "the summary; agent6 changes no earlier message there; false or an unsupported "
-            'model: agent6 compacts by itself; default: true for `deployment = "direct"` '
-            "without a configured `base_url`, false otherwise"
+            "`true`: on a supported model, the endpoint clears old tool results and writes the "
+            "summary; `false` or another model: agent6 compacts; default: `true` on a direct "
+            "deployment without `base_url`"
         ),
     )
 

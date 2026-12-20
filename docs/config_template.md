@@ -260,6 +260,7 @@ agent6 model default chatgpt/gpt-5.6-sol
 ### Claude Code subscription (`backend = "claude_code"`)
 
 Runs model calls inside the installed, signed-in Claude Code binary: a Claude subscription (Pro/Max) instead of an API key.
+Config load refuses `idle_compact_s` and `idle_compact_min_chars` on a `claude_code` entry.
 
 ```bash
 claude auth login                        # once, in Claude Code itself
@@ -648,4 +649,6 @@ None of them is reachable by the model.
 | `AGENT6_WEB_SECRET` | browser sign-in secret for `agent6 web`; at least 12 characters after lowercasing and joining words with single hyphens; overridden by `--secret`; unset: fresh secret generated and printed per launch |
 
 A provider's `api_key_env` names the env var supplying its key; omit it to read `secrets.toml`.
+If the named variable is empty or unset, a start refuses without a stored key or `token_command`.
+`auth_style = "none"` refuses `api_key_env` at config load.
 The bench and development switches are listed in [architecture.md](architecture.md#bench-and-development-switches).

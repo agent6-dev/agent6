@@ -49,8 +49,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             provider_config.OpenAIProviderEntry,
             "base_url",
             (
-                "a ChatGPT sign-in also dials its fixed OAuth authority",
-                "its issuer and exchange endpoints",
+                "The endpoint's address and path prefix",
+                'required for `deployment = "vertex"` or `"azure"`',
             ),
         ),
         (
@@ -99,7 +99,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         "command-timeout",
         "temperature",
         "responses-url",
-        "oauth-hosts",
+        "deployment-url",
         "parallel-refusal",
         "git-name",
         "worker-consumers",

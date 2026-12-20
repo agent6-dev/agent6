@@ -87,12 +87,12 @@ def test_every_leaf_reaches_the_page() -> None:
         (
             "providers.<name>.extra_headers",
             "providers.<name>",
-            "no secrets, config file not `0600`",
+            "the config file is not `0600`, so no secrets",
         ),
         (
             "providers.<name>.oauth",
             "providers.<name>",
-            'requires `auth_style = "bearer"`, replaces `api_key_env` and `token_command`',
+            'needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command`',
         ),
         ("models.worker", "models", "machine agent states"),
     ],

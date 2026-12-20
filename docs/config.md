@@ -132,24 +132,24 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | Field | Default | Meaning |
 |---|---|---|
 | `providers` | `{}` | provider endpoints by name (`[providers.<name>]`), referenced by `[models.*]` roles; names: one or more ASCII letters, digits, `-` or `_`; written by `agent6 connect` |
-| `<name>.backend` | *(required)* | Provider backend; Chat Completions supports OpenAI, OpenRouter, Ollama, vLLM, LM Studio, llama.cpp and Gemini's OpenAI endpoint; ChatGPT subscriptions use the Codex Responses backend; configured Responses endpoints require `base_url`; Claude Code uses a Claude subscription without an HTTP endpoint or key<ul><li><code>anthropic</code>: Use Anthropic Messages API</li><li><code>openai</code>: Use OpenAI Chat Completions API</li><li><code>chatgpt</code>: Use ChatGPT subscription API</li><li><code>responses</code>: Use OpenAI Responses API</li><li><code>claude_code</code>: Use installed signed-in Claude Code binary</li></ul> |
-| `<name>.idle_compact_s` | per backend | Seconds from worker request start to compact during a wait or treat a resume as cold; -1 for no idle limit; defaults: 240 for anthropic and responses, -1 for openai and chatgpt; neither idle setting applies to claude_code |
+| `<name>.backend` | *(required)* | The wire dialect; `openai` (Chat Completions) also serves OpenRouter, Ollama, vLLM, LM Studio, llama.cpp and Gemini's OpenAI endpoint<ul><li><code>anthropic</code>: Use Anthropic Messages API</li><li><code>openai</code>: Use OpenAI Chat Completions API</li><li><code>chatgpt</code>: Use ChatGPT subscription API</li><li><code>responses</code>: Use OpenAI Responses API</li><li><code>claude_code</code>: Use installed signed-in Claude Code binary</li></ul> |
+| `<name>.idle_compact_s` | per backend | Seconds after a worker request starts before agent6 compacts during the wait, or treats a resume as cold; `-1`: no limit; default `240` on `anthropic` and `responses`, `-1` on `openai` and `chatgpt` |
 | `<name>.idle_compact_min_chars` | `240000` | Character floor for compaction during a wait, including system and tools; does not apply on resume |
 | `<name>.deployment` | `"direct"` | Provider URL shape and placement of model name and API version; Azure supports only the OpenAI format<ul><li><code>direct</code>: Connect directly to provider</li><li><code>vertex</code>: Route through Google Vertex AI</li><li><code>azure</code>: Route through Microsoft Azure</li></ul> |
-| `<name>.base_url` | per (format, deployment) | provider API endpoint's host and path prefix (`https://api.anthropic.com/v1`); required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`; a ChatGPT sign-in also dials its fixed OAuth authority, and a configured `oauth` table its issuer and exchange endpoints |
+| `<name>.base_url` | per (format, deployment) | The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"` |
 | `<name>.auth_style` | per (format, deployment) | Authentication header style; resolved per format and deployment when omitted; Anthropic uses x-api-key, compatible APIs use bearer, and Azure uses api-key<ul><li><code>x_api_key</code>: Send x-api-key authentication header</li><li><code>bearer</code>: Send Authorization Bearer header</li><li><code>api_key_header</code>: Send api-key authentication header</li><li><code>none</code>: Send no authentication header</li></ul> |
-| `<name>.api_key_env` | none | environment variable holding the API key; precedence over `secrets.toml`; unset for a key stored by `agent6 connect` or an unauthenticated local endpoint; a start refuses when the named variable is unset and no key is stored |
+| `<name>.api_key_env` | none | The environment variable holding the API key, read before `secrets.toml`; unset: the key `agent6 connect` stored, or none for a local endpoint |
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
 | `<name>.token_command_ttl_s` | `300.0` | Seconds a `token_command` token is reused before the command runs again. |
-| `<name>.extra_headers` | `{}` | extra HTTP headers: a literal string rides every API request; a template table (`template`, `targets`, `when`) renders from request facts for the request classes it names; no secrets, config file not `0600` |
+| `<name>.extra_headers` | `{}` | Extra HTTP headers: a literal string rides every API request, and a template table renders from request facts; the config file is not `0600`, so no secrets |
 | `<name>.extra_body` | `{}` | provider-specific JSON merged last into every request body: a table key by key, any other value in place of agent6's; a key on a request path a role setting writes (`temperature`, `reasoning.effort`) replaces that setting for this provider; a key agent6 controls (messages, model, stream, tools, tool choice, response shape) refused at load; JSON-shaped values only, non-finite floats and TOML dates and times refused; OpenRouter routing options here |
 | `<name>.extra_query` | `{}` | Extra URL query parameters on every request (Azure's `api-version`). |
-| `<name>.oauth` | none | a configured OAuth issuer and public-client registration: `agent6 connect <name>` signs in there and stores the grant in `secrets.toml`; requires `auth_style = "bearer"`, replaces `api_key_env` and `token_command`; a stored grant is bound to these settings and the entry's transport settings |
+| `<name>.oauth` | none | An OAuth issuer and public-client registration that `agent6 connect <name>` signs in at; needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command` |
 | `<name>.http_timeout_s` | `600.0` | Seconds one HTTP call may take to read or write; the connect phase is capped at 20s. |
-| `<name>.web_search` | `false` | Offer the provider's hosted web search on the worker's run and ask turns; billed by the provider apart from tokens; true needs backend anthropic, chatgpt or responses, and the vendor's own address for anthropic and responses |
-| `<name>.price_list_fallback` | per endpoint | Address of a public model list in OpenRouter's format, fetched without a key; its token rates price a model this entry's own listing does not; empty for none; default: https://openrouter.ai/api/v1/models for direct Anthropic and OpenAI endpoints |
+| `<name>.web_search` | `false` | Offer the provider's hosted web search on the worker's run and ask turns; needs `chatgpt`, or `anthropic` or `responses` at the vendor's own address |
+| `<name>.price_list_fallback` | per endpoint | A public model list in OpenRouter's format whose rates price a model this entry's own listing does not; empty: none; default: OpenRouter's list on direct Anthropic and OpenAI endpoints |
 | `<name>.prompt_caching` | `true` | prompt caching for `backend = "anthropic"` only; system prompt, tools and growing conversation re-read at 0.1x the input price |
-| `<name>.server_compaction` | per (deployment, base_url) | true on a supported model: the endpoint clears old tool results and writes the summary; agent6 changes no earlier message there; false or an unsupported model: agent6 compacts by itself; default: true for `deployment = "direct"` without a configured `base_url`, false otherwise |
+| `<name>.server_compaction` | per (deployment, base_url) | `true`: on a supported model, the endpoint clears old tool results and writes the summary; `false` or another model: agent6 compacts; default: `true` on a direct deployment without `base_url` |
 | `<name>.service_tier` | per endpoint | Processing tier on Chat Completions and Responses: standard, flex, fast, or auto, OpenAI's own value for the project's setting (not agent6's `auto`); default: standard at api.openai.com, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 
@@ -175,7 +175,7 @@ The transport owns `authorization`, `proxy-authorization`, `x-api-key`, `api-key
 
 | Field | Default | Meaning |
 |---|---|---|
-| `template` | *(required)* | literal text with `{fact}` placeholders (`{{` and `}}` are literal braces); the facts: `request_id`, `agent6_version` on every request, and on a model call `model`, `conversation_id`, `initiator`, `is_first_turn`, `is_subagent`, `has_tool_results`, `has_images` |
+| `template` | *(required)* | Header text with `{fact}` placeholders, `{{` and `}}` for literal braces; facts: `request_id`, `agent6_version`, and on a model call `model`, `conversation_id`, `initiator`, `is_first_turn`, `is_subagent`, `has_tool_results`, `has_images` |
 | `targets` | `["inference"]` | Request classes the header reaches; OAuth and exchange targets require an `oauth` setting on the entry<ul><li><code>exchange</code>: Configured second token exchange</li><li><code>inference</code>: Model inference requests</li><li><code>models</code>: Model catalog listing requests</li><li><code>oauth</code>: Device, token and revocation requests</li><li><code>usage</code>: Subscription plan usage requests</li></ul> |
 | `when` | none | a Boolean fact; the header is sent only while it is true (model calls only)<ul><li><code>has_images</code>: Request includes image content</li><li><code>has_tool_results</code>: Request includes tool results</li><li><code>is_first_turn</code>: Request starts the first turn</li><li><code>is_subagent</code>: Request comes from a subagent</li></ul> |
 
@@ -314,6 +314,7 @@ agent6 model default chatgpt/gpt-5.6-sol
 ### Claude Code subscription (`backend = "claude_code"`)
 
 Runs model calls inside the installed, signed-in Claude Code binary: a Claude subscription (Pro/Max) instead of an API key.
+Config load refuses `idle_compact_s` and `idle_compact_min_chars` on a `claude_code` entry.
 
 ```bash
 claude auth login                        # once, in Claude Code itself
@@ -852,4 +853,6 @@ None of them is reachable by the model.
 | `AGENT6_WEB_SECRET` | browser sign-in secret for `agent6 web`; at least 12 characters after lowercasing and joining words with single hyphens; overridden by `--secret`; unset: fresh secret generated and printed per launch |
 
 A provider's `api_key_env` names the env var supplying its key; omit it to read `secrets.toml`.
+If the named variable is empty or unset, a start refuses without a stored key or `token_command`.
+`auth_style = "none"` refuses `api_key_env` at config load.
 The bench and development switches are listed in [architecture.md](architecture.md#bench-and-development-switches).
