@@ -681,7 +681,8 @@ def test_a_description_renders_one_point_per_line_everywhere(tmp_path: pathlib.P
     points = json.loads(config_view.render_show(eff, as_json=True))["sandbox.extra_read_paths"][
         "description_points"
     ]
-    assert points == list(config_view.description_points(leaf.description)) and len(points) >= 3
+    assert points == list(config_view.description_points(leaf.description))
+    assert points[1:] == ["grant only what the build needs"]
     shown = config_view.render_show(eff, descriptions=True)
     assert "      " + points[1] in shown
 

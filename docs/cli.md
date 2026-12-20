@@ -13,6 +13,8 @@ This page is the reference for the command-line surface; the patterns behind the
   Place it before the session or command in `exec`; it overrides recorded isolation for that command only.
   `AGENT6_DISABLE_SANDBOX=1` applies the same opt-out across verbs.
 
+- `--auto-approve`: approve every sandboxed command and MCP tool call for the session; `sandbox.run_commands = "deny"` still refuses commands.
+- `--no-commands`: set `sandbox.run_commands` to `deny`, with no `run_command`, verify gate or background commands.
 - `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset).
   Resumes keep the last `--preset` from `run` or `resume`; without one they reread the preset from config.
 - `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own

@@ -41,11 +41,8 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Jailed-command confinement; explicit full or partial isolation refuses "
-            "unsupported hosts; `--disable-sandbox` or `AGENT6_DISABLE_SANDBOX=1` disables "
-            "confinement; `container` runs every command inside the `[container]` selection, "
-            "where the runtime is the boundary and agent6 adds no confinement; filling "
-            "`[container]` alone changes nothing."
+            "How jailed commands are confined; an explicit `full` or `partial` refuses a host that "
+            "cannot provide it"
         ),
     )
     # A jailed child never out-reaches the process that launches it.
@@ -62,12 +59,8 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Jailed-command network; session and listed networking refuse unenforceable "
-            "isolation; under listed, agent6's proxy is a command's one way out: https on port "
-            "443 to `sandbox.hosts` and to hosts the session allows, every other host refused; "
-            "commands share one launcher and can reach each other, with no per-command "
-            "network isolation; machine-state overrides in its `config` table cannot widen "
-            "this setting."
+            "The network jailed commands join; `session` and `listed` need `full` isolation and "
+            "refuse otherwise"
         ),
     )
     run_commands: Literal["allow", "deny", "ask"] = pydantic.Field(
@@ -80,11 +73,8 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            "Permission for `run_command`, `run_verify_command` and `run_metric_command`; "
-            "`deny` also prevents `stop_background` from stopping commands; "
-            "`ask` requires someone to answer and permits session-wide answers; "
-            "`allow` becomes `ask` in `ask` and `plan` modes; `--auto-approve` never "
-            "overrides a configured `deny`; `--no-commands` withholds commands."
+            "Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` "
+            "acts as `ask` in `ask` and `plan` modes"
         ),
     )
     # Hosts, never URL prefixes: a prefix invites `evil.com/docs.python.org`.
@@ -166,12 +156,9 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Protect `.git/` against jailed commands planting filters for host-side "
-            "commits; explicit protection requires full isolation and refuses model-owned "
-            "git; automatic protection warns below full isolation; in-process git writes "
-            "are refused unless protection is off; a linked worktree's recorded repository "
-            "git directory is always granted read-only; write grants inside it refuse "
-            "startup."
+            "Keep `.git` read-only to jailed commands, so none can plant a filter that agent6's "
+            "own commit then runs on the host; `on` needs `full` isolation and refuses "
+            '`git.control = "model"`'
         ),
     )
     # The cache dir is paths.jail_cache_home, keyed on the repository.
@@ -186,13 +173,9 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "HOME for jailed commands; temporary home uses `/tmp/agent6-home` in private "
-            "tmpfs and requires full isolation; cached home uses "
-            "`$XDG_CACHE_HOME/agent6/homes/<repo-id>`, created `0700`, refused if loosened, "
-            "bound read-write at its real path, under no isolation a directory by convention "
-            "only; host home is the operator's own and refuses under a jail; persistent HOME "
-            "retains build caches but permits poisoned caches or git aliases to affect later "
-            "jailed runs in this repo, never other repos or operator tools."
+            "HOME for jailed commands; `tmp` needs `full` isolation and `host` refuses under a "
+            "jail; a `cache` home persists, so a file one run leaves there reaches later jailed "
+            "runs in this repository"
         ),
     )
     # RLIMIT_DATA rather than RLIMIT_AS so V8, the JVM and ASAN, which reserve address space
@@ -201,19 +184,17 @@ class SandboxConfig(pydantic.BaseModel):
     memory_limit_mib: validation.NoLimitOrPositive = pydantic.Field(
         default=-1,
         description=(
-            "per-process `RLIMIT_DATA` data-segment cap in MiB (1024 * 1024 bytes) for jailed "
-            "processes and their children; `sandbox.memory_limit_mib = -1`: no cap; explicit cap "
-            "to bound a task; cap exceeded: ordinary command error"
+            "Per-process data-segment cap (`RLIMIT_DATA`) in MiB for jailed commands and their "
+            "children; `-1`: no cap; going over it is an ordinary command error"
         ),
     )
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
     extra_read_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "absolute paths outside the repo readable and executable at their real locations "
-            "(toolchains, conda/Go/Rust/Node interpreters, shared data dirs); mounted for "
-            "jailed commands, readable by in-process tools; wider sandbox, only paths needed by "
-            "the build"
+            "Paths outside the repository that jailed commands and the file tools may read and "
+            "run, at their real locations, such as toolchains and shared data; grant only what the "
+            "build needs"
         ),
     )
 
@@ -243,9 +224,9 @@ class SandboxConfig(pydantic.BaseModel):
     extra_write_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "absolute paths outside the repo readable and writable at their real locations "
-            "(build caches, output dirs, sibling checkouts edited by the task); read access "
-            "included with write access; wider sandbox, only paths written by the task"
+            "Paths outside the repository that jailed commands and the file tools may read and "
+            "write, at their real locations, such as build caches and sibling checkouts; grant "
+            "only what the task writes"
         ),
     )
 
@@ -273,11 +254,9 @@ class SandboxConfig(pydantic.BaseModel):
     extra_device_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "device nodes under `/dev` exposed read-write (GPU compute: `/dev/nvidiactl`, "
-            "`/dev/nvidia0`, `/dev/nvidia-uvm`); default device access only to `/dev/null`, "
-            "`/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`; existing character or "
-            "block devices required at run start, otherwise startup refused; wider sandbox, "
-            "direct hardware access"
+            "Device nodes under `/dev` that jailed commands may read and write directly, such as "
+            "`/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must "
+            "exist as a character or block device, or the run refuses"
         ),
     )
 
@@ -304,16 +283,8 @@ class SandboxConfig(pydantic.BaseModel):
     hide_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "absolute paths never readable or writable by the run, even under a broader grant; "
-            "an entry inside the repository stays out of every tree agent6 commits or compares, "
-            "and is hidden at the same path in a run's own worktree; "
-            "agent6 config dir and state base always hidden, `secrets.toml` and run history "
-            "excluded even from `sandbox.extra_read_paths` granting `$HOME`; data dir and cache "
-            "readable for installed skills; in-process refusal at every isolation level; "
-            "jailed-command masking: empty dirs and files, mount namespace required; under "
-            '`sandbox.isolation = "partial"`: run refused for an unmaskable entry, loud warning '
-            "instead for a grant exposing always-hidden dirs; a grant inside an entry: run "
-            "refused at every jailed level"
+            "Paths the run can never read or write, even inside a wider grant; an entry inside the "
+            "repository also stays out of every tree agent6 commits or compares"
         ),
     )
 
