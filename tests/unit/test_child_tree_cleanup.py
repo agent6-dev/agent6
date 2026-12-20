@@ -9,9 +9,9 @@ import subprocess
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, errors, paths
 from agent6.app import worktrees
-from agent6.app.parallel import launch
+from agent6.app.parallel import launch, trees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import child_dispatch
@@ -58,6 +58,36 @@ def inside(
     )
     session_setup.apply_git_ops_policy(cfg)
     return repo, cfg
+
+
+def test_object_exists_by_tree_pin_and_id(inside: tuple[pathlib.Path, config_model.Config]) -> None:
+    """Gitoxide rejected the child's tree pin even when it held the recorded tree."""
+    repo, _ = inside
+    tree = cli._git(repo, "rev-parse", "HEAD^{tree}")
+    ref = trees.pin("child", tree)
+    cli._git(repo, "update-ref", ref, tree)
+
+    assert git_read.object_exists(repo, tree)
+    assert not git_read.object_exists(repo, "1" * len(tree))
+    assert not git_read.object_exists(repo, trees.pin("other", tree))
+    assert git_read.object_exists(repo, ref)
+    trees.verify_pin(repo, "child", "end", tree)
+    with pytest.raises(
+        errors.GitError, match="recorded end tree is missing from refs/agent6/other/"
+    ):
+        trees.verify_pin(repo, "other", "end", tree)
+
+
+def test_commit_is_reachable_by_ref_and_id(
+    inside: tuple[pathlib.Path, config_model.Config],
+) -> None:
+    """Gitoxide compared the ref name directly to commit ids in the log."""
+    repo, _ = inside
+    tip = cli._git(repo, "rev-parse", "HEAD")
+    ref = cli._git(repo, "symbolic-ref", "HEAD")
+    assert git_read.commit_is_reachable(repo, tip)
+    assert not git_read.commit_is_reachable(repo, git_read.chain_ref_for("missing"))
+    assert git_read.commit_is_reachable(repo, ref)
 
 
 def _child(

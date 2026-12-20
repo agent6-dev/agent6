@@ -858,17 +858,9 @@ def chain_tip(path: pathlib.Path, ref: str) -> str | None:
 
 
 @backend.routed
-def object_exists(path: pathlib.Path, sha: str) -> bool:
-    """Return whether the repository holds the object (a commit, tree or blob id).
-
-    Args:
-        path: The repository.
-        sha: The object id.
-
-    Returns:
-        True when `git cat-file -e` finds it.
-    """
-    return git_command.run(path, "cat-file", "-e", sha, check=False).returncode == 0
+def object_exists(path: pathlib.Path, rev: str) -> bool:
+    """Return whether the repository holds the object named by a ref or a full object id."""
+    return git_command.run(path, "cat-file", "-e", "--", rev, check=False).ok
 
 
 @backend.routed
@@ -889,21 +881,21 @@ def commit_tips(path: pathlib.Path) -> tuple[str, ...]:
 
 
 @backend.routed
-def commit_is_reachable(path: pathlib.Path, sha: str) -> bool:
-    """Return whether any ref reaches the commit.
+def commit_is_reachable(path: pathlib.Path, rev: str) -> bool:
+    """Return whether any ref reaches the commit named by a ref or a full commit id.
 
     Existence is a different question: a loose commit no ref reaches is one `git gc`
     from gone, and a sweep deleting the last copy of work asks this one.
 
     Args:
         path: The repository.
-        sha: The commit.
+        rev: The commit to check.
 
     Returns:
         True when a ref contains it; False also for a commit the repository lacks.
     """
     res = git_command.run(
-        path, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", check=False
+        path, "for-each-ref", "--contains", rev, "--count=1", "--format=%(refname)", check=False
     )
     return res.ok and bool(res.stdout.strip())
 

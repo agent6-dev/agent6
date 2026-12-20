@@ -364,8 +364,14 @@ def chain_tip(path: pathlib.Path, ref: str) -> str | None:
     return _resolves(path, f"{ref}^{{commit}}")
 
 
-def object_exists(path: pathlib.Path, sha: str) -> bool:
-    """Return whether the repository holds the object (a commit, tree or blob id)."""
+_FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+def object_exists(path: pathlib.Path, rev: str) -> bool:
+    """Return whether the repository holds the object named by a ref or a full object id."""
+    sha = rev if _FULL_ID.fullmatch(rev) else _resolves(path, rev)
+    if sha is None:
+        return False
     try:
         return helper.run(path, "object_exists", _FLAG, sha=sha)
     except (helper.NoAnswer, helper.NotARepository):
@@ -377,8 +383,11 @@ def commit_tips(path: pathlib.Path) -> tuple[str, ...]:
     return tuple(helper.run(path, "commit_tips", _SHAS, head=True))
 
 
-def commit_is_reachable(path: pathlib.Path, sha: str) -> bool:
-    """Return whether any ref reaches the commit."""
+def commit_is_reachable(path: pathlib.Path, rev: str) -> bool:
+    """Return whether any ref reaches the commit named by a ref or a full commit id."""
+    sha = rev if _FULL_ID.fullmatch(rev) else chain_tip(path, rev)
+    if sha is None:
+        return False
     try:
         tips = helper.run(path, "commit_tips", _SHAS, head=False)
         return bool(tips) and any(c.sha == sha for c in _log(path, tips))
