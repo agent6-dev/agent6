@@ -2,7 +2,7 @@
 name = "agent6-jail"
 version = "0.1.0"
 edition = "2021"
-description = "Linux namespace + Landlock + seccomp launcher for agent6 child processes."
+description = "Command supervisor for agent6 with namespace, Landlock and seccomp isolation on Linux."
 license = "Apache-2.0"
 
 [[bin]]

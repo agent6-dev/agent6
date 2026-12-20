@@ -141,7 +141,7 @@ An explicit command path skips this advisory lookup, not command approval or con
 |---|---|
 | `full` | user namespace (one uid, the operator's own) + mount + PID + IPC + UTS namespaces (hostname `agent6`), a network namespace unless `sandbox.network = "host"`, `pivot_root` rootfs, private `/proc` and `/tmp`, curated `/dev`, Landlock where the kernel has it, seccomp, `NO_NEW_PRIVS`, capability drop, timeout |
 | `partial` | Landlock, seccomp, `NO_NEW_PRIVS`, capability drop, timeout. No namespaces, no rootfs |
-| `none` | No confinement: no namespaces, Landlock or seccomp. The timeout and `memory_limit_mib` still apply |
+| `none` | No confinement: no namespaces, Landlock or seccomp. The timeout still applies. Linux supports `memory_limit_mib`; the macOS launcher refuses a positive cap |
 | `container` | None from agent6: commands run inside the selected container through the launcher's `none` branch; the runtime and the container's mounts bound them ([container transport boundary](#container-transport-boundary)) |
 | `auto` *(default)* | The strongest of `full`, `partial` and `none` this host supports; never `container` |
 
@@ -196,6 +196,9 @@ A write grant includes both.
 | Other processes | Commands share the run's PID namespace and, unless on the host network, its network namespace | Host processes and network, subject to [signal limits](#owned-process-cleanup) |
 
 `none` adds no command boundary; under `container` the [runtime and its mounts](#container-transport-boundary) decide access.
+The native macOS supervisor requires explicit `isolation = "none"` and `mode = "serve"` on the wire.
+Neither `network = "none"` nor `network = "host"` restricts network access under `none`.
+The supervisor cannot verify memory cap enforcement on macOS, so it requires `memory_limit_mib = 0` in the policy and each command request.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
 See [Command check-in](usage.md#command-check-in) for deadlines and background jobs.
 
@@ -346,9 +349,11 @@ Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`.
 
 ### Captured output
 
-The launcher opens each capture with `O_TMPFILE | O_CLOEXEC` in its own temp directory (`/tmp` locally, the private installation directory for a container transport), before applying the job's Landlock ruleset.
-Installation state selects that directory; inherited `TMPDIR` cannot redirect capture storage.
-Commands inherit only their output pipes, not the capture descriptor; there is no log pathname to replace or symlink.
+The Linux launcher opens each capture with `O_TMPFILE | O_CLOEXEC` in its own temp directory (`/tmp` locally, the private installation directory for a container transport), before applying the job's Landlock ruleset.
+On macOS the launcher creates a mode `0600` file exclusively under `/tmp` with a random name and close-on-exec set.
+It unlinks the file and verifies the link count is zero before starting the worker.
+Neither inherited `TMPDIR` nor a command request selects the capture path.
+Commands inherit only their output pipes, not the capture descriptor or supervisor channels.
 The supervisor reads only its owned capture by handle and bounds each response to 64 KiB of raw bytes.
 Host persistence uses descriptors opened with exclusive creation and no symlink following, outside command grants.
 A replaced host log path never selects bytes to read or a destination to write.
@@ -390,6 +395,7 @@ A lost transport leaves cleanup unconfirmed even if the remaining subreaper succ
 Under `full`, destruction of the namespace's init additionally makes the kernel kill its remaining processes.
 
 The macOS job owner provides **no sandbox**, subreaper or parent-death signal.
+If the supervisor dies, EOF on the private channel tells a surviving worker to stop the group.
 Each worker starts a private session so a sibling job cannot join the command's process group.
 On command exit, timeout, stop or channel loss, the worker sends SIGKILL to that group before reaping its leader.
 `waitid` with `WNOWAIT` keeps the leader's pid reserved through the signal.

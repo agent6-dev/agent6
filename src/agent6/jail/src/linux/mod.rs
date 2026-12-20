@@ -2,7 +2,7 @@
 //! Linux setup and process ownership for the shared command launcher.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::RawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
@@ -193,11 +193,7 @@ pub fn partial(policy: &Policy) -> Session {
 
 /// Only the literal isolation level `none` reaches this path.
 pub fn unconfined() -> Session {
-    eprintln!(
-        "[agent6-jail] WARNING: running UNCONFINED (isolation = \"none\"): no namespaces, \
-         no Landlock, no seccomp. Commands run with this process's own access."
-    );
-    let _ = io::stderr().flush();
+    crate::warn_unconfined();
     Session::new(Rules::Unconfined)
 }
 

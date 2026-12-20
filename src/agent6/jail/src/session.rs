@@ -6,13 +6,15 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::num::NonZeroU64;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::system::{self, wait};
-use crate::{default_timeout, jobs, ChildSpec};
+#[cfg(target_os = "linux")]
+use crate::system::wait;
+use crate::{default_timeout, jobs, system, ChildSpec};
 
 pub const PROTOCOL_VERSION: u32 = 5;
 pub const FRAME_LIMIT: usize = 1024 * 1024;
@@ -76,8 +78,10 @@ enum Request {
     /// Stop the job and its owned descendants, retaining the result.
     Stop { id: NonZeroU64, handle: String },
     /// Observe the environment and mounts without running target utilities.
+    #[cfg(target_os = "linux")]
     Probe { id: NonZeroU64 },
     /// Prove shared mapping with independent host and target nonces.
+    #[cfg(target_os = "linux")]
     Mapping {
         id: NonZeroU64,
         name: String,
@@ -91,9 +95,9 @@ impl Request {
     fn id(&self) -> u64 {
         match self {
             Self::Run(child) | Self::Background(child) => child.id.get(),
-            Self::Probe { id }
-            | Self::Mapping { id, .. }
-            | Self::Read { id, .. }
+            #[cfg(target_os = "linux")]
+            Self::Probe { id } | Self::Mapping { id, .. } => id.get(),
+            Self::Read { id, .. }
             | Self::Status { id, .. }
             | Self::Stop { id, .. }
             | Self::Cancel { id } => id.get(),
@@ -223,11 +227,13 @@ pub fn write_answer(answer: &serde_json::Value) -> io::Result<()> {
 }
 
 /// The spawn socket and the workers started from its messages.
+#[cfg(target_os = "linux")]
 struct Spawns {
     socket: OwnedFd,
     workers: Vec<wait::Watch>,
 }
 
+#[cfg(target_os = "linux")]
 impl Spawns {
     /// Wait for stdin, a spawn message or a worker's end; reap ended workers and start new ones.
     fn wait(
@@ -254,7 +260,7 @@ impl Spawns {
         while let Some(fds) = system::fdpass::receive_spawn(self.socket.as_raw_fd())? {
             let mut inherited: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
             inherited.push(self.socket.as_raw_fd());
-            let worker = jobs::start_spawned(fds, session, &inherited)?;
+            let worker = jobs::spawn::start(fds, session, &inherited)?;
             self.workers.push(worker);
         }
         Ok(())
@@ -265,17 +271,25 @@ impl Spawns {
 ///
 /// With `spawn`, the loop also starts a command per message on that socket. It parses nothing of
 /// a message, writes nothing on stdout for it, and its worker answers on the passed channel.
-pub fn serve(cwd: &Path, session: &system::Session, spawn: Option<OwnedFd>) -> ! {
+pub fn serve(
+    cwd: &Path,
+    session: &system::Session,
+    #[cfg(target_os = "linux")] spawn: Option<OwnedFd>,
+) -> ! {
     #[cfg(target_os = "linux")]
     let mut children = system::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
+    #[cfg(target_os = "linux")]
     let mut spawns = spawn.map(|socket| Spawns {
         socket,
         workers: Vec::new(),
     });
+    #[cfg(target_os = "linux")]
     let outcome = session
         .validate()
         .and_then(|_| serve_requests(cwd, session, &mut jobs, spawns.as_mut()));
+    #[cfg(target_os = "macos")]
+    let outcome = serve_requests(cwd, session, &mut jobs);
     let mut confirmed = true;
     for job in jobs.values_mut() {
         confirmed &= job.stop()["stopped"] == true;
@@ -283,6 +297,7 @@ pub fn serve(cwd: &Path, session: &system::Session, spawn: Option<OwnedFd>) -> !
     drop(jobs);
     #[cfg(target_os = "linux")]
     let cleanup = children.stop();
+    #[cfg(target_os = "linux")]
     system::probe::cleanup_installation();
     if let Err(e) = outcome {
         crate::die(format!("serve: {e}"));
@@ -303,7 +318,7 @@ fn serve_requests(
     cwd: &Path,
     session: &system::Session,
     jobs: &mut HashMap<String, jobs::Job>,
-    mut spawns: Option<&mut Spawns>,
+    #[cfg(target_os = "linux")] mut spawns: Option<&mut Spawns>,
 ) -> io::Result<()> {
     // No second descriptor or reader: the active command polls this same stream.
     unsafe {
@@ -319,11 +334,15 @@ fn serve_requests(
         error: None,
     };
     let instance = system::random_hex(16)?;
+    #[cfg(target_os = "linux")]
+    let spawn = spawns.is_some();
+    #[cfg(target_os = "macos")]
+    let spawn = false;
     write_answer(&serde_json::json!({
         "ready": true,
         "protocol": PROTOCOL_VERSION,
         "instance": instance,
-        "spawn": spawns.is_some(),
+        "spawn": spawn,
     }))?;
     let mut last_id = 0;
     loop {
@@ -332,12 +351,12 @@ fn serve_requests(
                 return Ok(());
             }
             // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
-            match spawns.as_deref_mut() {
-                Some(spawns) => spawns.wait(jobs, session)?,
-                None => {
-                    crate::poll::until(&[0], None)?;
-                }
+            #[cfg(target_os = "linux")]
+            if let Some(spawns) = spawns.as_deref_mut() {
+                spawns.wait(jobs, session)?;
+                continue;
             }
+            crate::poll::until(&[0], None)?;
             continue;
         };
         if matches!(request, Request::Cancel { .. }) {
@@ -350,9 +369,13 @@ fn serve_requests(
         last_id = id;
         let mut answer = match request {
             Request::Run(ref child) | Request::Background(ref child) => {
+                #[cfg(target_os = "macos")]
+                system::check_memory(child.memory_limit_mib)?;
                 let background = matches!(request, Request::Background(_));
-                let mut fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
-                fds.extend(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
+                let fds = jobs.values().filter_map(jobs::Job::fd);
+                #[cfg(target_os = "linux")]
+                let fds = fds.chain(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
+                let fds: Vec<_> = fds.collect();
                 let spec = child.child_spec();
                 let mut job = jobs::Job::spawn(&spec, cwd, background, session, &fds)?;
                 let mut active = Active {
@@ -390,7 +413,9 @@ fn serve_requests(
                 Some(job) => job.stop(),
                 None => serde_json::json!({"stopped": false, "error": "unknown job handle"}),
             },
+            #[cfg(target_os = "linux")]
             Request::Probe { .. } => serde_json::json!({"probe": system::probe::facts()?}),
+            #[cfg(target_os = "linux")]
             Request::Mapping { name, nonce, .. } => match system::probe::mapping(cwd, &name, &nonce)
             {
                 Ok(nonce) => serde_json::json!({"nonce": nonce}),
@@ -413,6 +438,33 @@ fn serve_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn framing_counts_the_newline_and_leaves_the_next_request_unread() {
+        let mut bytes = vec![b' '; FRAME_LIMIT - 1];
+        bytes.extend_from_slice(b"\nnext\n");
+        let mut reader = bytes.as_slice();
+        let mut line = Vec::new();
+        let progress = read_frame(&mut reader, &mut line).unwrap();
+        assert_eq!(progress, Progress::Complete);
+        assert_eq!(line.len(), FRAME_LIMIT);
+        assert_eq!(reader, b"next\n");
+        bytes[FRAME_LIMIT - 1] = b' ';
+        assert!(read_frame(&mut bytes.as_slice(), &mut Vec::new()).is_err());
+        assert!(read_frame(&mut &b"partial"[..], &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn commands_cannot_select_a_capture_or_omit_the_cap() {
+        for kind in ["run", "background"] {
+            let mut request = serde_json::json!({"kind": kind, "id": 1, "argv": ["true"]});
+            assert!(serde_json::from_value::<Request>(request.clone()).is_err());
+            request["memory_limit_mib"] = 0.into();
+            assert!(serde_json::from_value::<Request>(request.clone()).is_ok());
+            request["capture"] = "/tmp/file".into();
+            assert!(serde_json::from_value::<Request>(request).is_err());
+        }
+    }
 
     #[test]
     fn run_requests_carry_an_id() {

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A private session separates job groups. It does not confine the command.
 
-use std::io;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
 use std::time::Instant;
@@ -9,10 +12,81 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use crate::owner::{CommandOwner, Completion};
+use crate::Policy;
 
 #[cfg(test)]
 mod tests;
 pub mod wait;
+
+/// Only a validated serving policy can enter the shared supervisor.
+pub struct Session(());
+
+impl Session {
+    pub fn new(policy: &Policy) -> io::Result<Self> {
+        if policy.isolation != "none" || policy.mode != "serve" {
+            return Err(io::Error::other(
+                "macOS requires isolation = \"none\" and mode = \"serve\"",
+            ));
+        }
+        if !matches!(policy.network.as_str(), "host" | "none") {
+            return Err(io::Error::other(
+                "macOS accepts network = \"host\" or \"none\"; neither restricts access",
+            ));
+        }
+        check_memory(policy.memory_limit_mib)?;
+        Ok(Self(()))
+    }
+}
+
+/// Refuse Linux services before waiting for policy bytes on stdin.
+pub fn check_args(args: &[OsString]) -> io::Result<()> {
+    if !args.is_empty() {
+        return Err(io::Error::other("the macOS launcher takes no arguments"));
+    }
+    Ok(())
+}
+
+/// Serde also accepts positional arrays, which name no isolation field.
+pub fn check_frame(input: &[u8]) -> io::Result<()> {
+    if !input.trim_ascii_start().starts_with(b"{") || !input.ends_with(b"\n") {
+        return Err(io::Error::other(
+            "macOS requires a newline-terminated JSON policy object",
+        ));
+    }
+    Ok(())
+}
+
+pub fn check_memory(limit: u64) -> io::Result<()> {
+    if limit != 0 {
+        return Err(io::Error::other(
+            "macOS requires memory_limit_mib = 0 (no cap)",
+        ));
+    }
+    Ok(())
+}
+
+pub fn random_hex(bytes: usize) -> io::Result<String> {
+    let mut nonce = vec![0u8; bytes];
+    File::open("/dev/urandom")?.read_exact(&mut nonce)?;
+    Ok(nonce.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub fn open_capture() -> io::Result<File> {
+    // No O_TMPFILE on macOS. Never consult TMPDIR or the command's workspace.
+    let path = format!("/tmp/agent6-{}", random_hex(16)?);
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_CLOEXEC)
+        .mode(0o600)
+        .open(&path)?;
+    std::fs::remove_file(path)?;
+    if file.metadata()?.nlink() != 0 {
+        return Err(io::Error::other("capture file still has a link"));
+    }
+    Ok(file)
+}
 
 pub struct Owner {
     leader: Option<i32>,

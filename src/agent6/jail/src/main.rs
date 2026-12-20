@@ -4,18 +4,24 @@
 //! Setup failures exit with status 2 and a diagnostic on stderr.
 
 use std::ffi::OsStr;
-use std::io::{self, BufRead, Read};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::io::{self, BufRead, Read, Write};
+use std::os::fd::AsRawFd;
+#[cfg(target_os = "linux")]
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use nix::sys::wait::WaitStatus;
 use serde::Deserialize;
 
 use owner::{CommandOwner, ExitWatch};
+#[cfg(target_os = "linux")]
 use system::wait;
 
 mod capture;
@@ -25,8 +31,8 @@ mod macos;
 mod owner;
 mod poll;
 mod session;
-#[cfg(target_os = "linux")]
-#[path = "linux/mod.rs"]
+#[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
 mod system;
 
 // Each stop has its own deadline, for the direct child and for the descendant sweep.
@@ -37,14 +43,16 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 // restriction it would silently drop, so refuse instead of running weaker.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+// The shared wire policy includes Linux grants even for unconfined sessions.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 struct Policy {
-    #[serde(default = "default_isolation")]
+    #[cfg_attr(target_os = "linux", serde(default = "default_isolation"))]
     isolation: String,
     cwd: PathBuf,
     argv: Vec<String>,
     #[serde(default)]
     env: Vec<(String, String)>,
-    /// Which network this child joins: "host" (the machine's), "session" (the
+    /// Under `full`, which network this child joins: "host" (the machine's), "session" (the
     /// run's own, shared with its siblings, no route off the box) or "none" (its
     /// own, alone). "session" needs --userns-fd/--netns-fd naming the run's
     /// holder; joining needs both (see `join_network` in `linux/namespaces.rs`).
@@ -101,13 +109,12 @@ struct Policy {
     extra_protect_paths: Vec<PathBuf>,
     #[serde(default = "default_timeout")]
     timeout_s: f64,
-    /// Per-process memory cap in MiB, applied via RLIMIT_DATA in the child
-    /// before exec and inherited by every descendant. 0 disables it, as the
-    /// Python side's default does: the kernel already handles a memory bomb, and
-    /// a cap costs real builds more than it buys. Required, so a writer that
-    /// drops the key is refused rather than run without a cap.
+    /// Linux applies this per-process cap in MiB via RLIMIT_DATA before exec.
+    /// 0 disables the cap and is the only value macOS accepts.
+    /// Required so a writer that drops the key cannot silently disable the cap.
     memory_limit_mib: u64,
-    /// "once" (default): run `argv` and exit. "serve": after the same setup,
+    /// Only "serve" runs on macOS. On Linux, "once" (default) runs `argv` and exits.
+    /// "serve": after the same setup,
     /// read newline-delimited JSON requests from stdin and run each in THESE
     /// namespaces, so a run's commands share one netns, one PID namespace and
     /// one /tmp -- and a backgrounded server outlives the command that started
@@ -115,14 +122,16 @@ struct Policy {
     /// "exec": same setup, then run ONE long-lived child on our own stdio and
     /// exit with its status -- for a process agent6 talks to (an MCP server)
     /// rather than collects. Requires --policy-fd, since stdin is the child's.
-    #[serde(default = "default_mode")]
+    #[cfg_attr(target_os = "linux", serde(default = "default_mode"))]
     mode: String,
 }
 
+#[cfg(target_os = "linux")]
 fn default_mode() -> String {
     "once".to_string()
 }
 
+#[cfg(target_os = "linux")]
 fn default_isolation() -> String {
     "full".to_string()
 }
@@ -137,10 +146,48 @@ fn default_timeout() -> f64 {
 
 fn die(msg: impl AsRef<str>) -> ! {
     eprintln!("agent6-jail: {}", msg.as_ref());
+    #[cfg(target_os = "linux")]
     system::probe::cleanup_installation();
     std::process::exit(2);
 }
 
+fn read_policy(reader: impl BufRead) -> Policy {
+    let mut input = Vec::new();
+    let read = reader
+        .take((session::FRAME_LIMIT + 1) as u64)
+        .read_until(b'\n', &mut input);
+    if read.is_err() || input.is_empty() {
+        die("failed to read policy");
+    }
+    if input.len() > session::FRAME_LIMIT {
+        die("policy frame exceeds 1048576 bytes");
+    }
+    #[cfg(target_os = "macos")]
+    system::check_frame(&input).unwrap_or_else(|e| die(e.to_string()));
+    serde_json::from_slice(&input).unwrap_or_else(|e| die(format!("invalid policy JSON: {e}")))
+}
+
+fn warn_unconfined() {
+    eprintln!(
+        "[agent6-jail] WARNING: running UNCONFINED (isolation = \"none\"): no namespaces, \
+         no Landlock, no seccomp. Commands run with this process's own access."
+    );
+    let _ = io::stderr().flush();
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    system::initialize();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    system::check_args(&args).unwrap_or_else(|e| die(e.to_string()));
+    let policy = read_policy(io::stdin().lock());
+    let session = system::Session::new(&policy).unwrap_or_else(|e| die(e.to_string()));
+    let cwd = policy.workspace();
+    warn_unconfined();
+    session::serve(&cwd, &session);
+}
+
+#[cfg(target_os = "linux")]
 fn fd_arg(args: &[String], name: &str) -> Option<RawFd> {
     match args.iter().position(|a| a == name) {
         Some(i) => match args.get(i + 1).and_then(|n| n.parse::<RawFd>().ok()) {
@@ -151,22 +198,19 @@ fn fd_arg(args: &[String], name: &str) -> Option<RawFd> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn main() {
     system::initialize();
     // `--policy-fd N` reads the policy from an inherited fd instead of stdin,
     // for exec mode where stdin belongs to the child (its JSON-RPC pipe).
     // Without it, the policy is the FIRST LINE of stdin -- not the whole
     // stream: in serve mode the same pipe then carries one request per line.
-    let mut input = Vec::new();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--installed") {
         system::probe::installed().unwrap_or_else(|e| die(format!("installation: {e}")));
     }
     if args.iter().any(|a| a == "--hold-netns") {
-        #[cfg(target_os = "linux")]
         system::namespaces::hold_netns(&args);
-        #[cfg(not(target_os = "linux"))]
-        die("--hold-netns requires Linux");
     }
     let userns_fd = fd_arg(&args, "--userns-fd");
     let netns_fd = fd_arg(&args, "--netns-fd");
@@ -174,31 +218,14 @@ fn main() {
     // `--spawn-fd N`: one end of a datagram socket pair, on which a serving launcher receives
     // the descriptors of each command to start. Close-on-exec at once: no command inherits it.
     let spawn = fd_arg(&args, "--spawn-fd").map(system::fdpass::spawn_socket);
-    let read_ok = match policy_fd {
+    let mut policy = match policy_fd {
         // from_raw_fd owns the fd and closes it at end of scope, so the child
         // never inherits the policy channel.
         Some(fd) => {
             let file = unsafe { std::fs::File::from_raw_fd(fd) };
-            io::BufReader::new(file)
-                .take((session::FRAME_LIMIT + 1) as u64)
-                .read_until(b'\n', &mut input)
-                .is_ok()
+            read_policy(io::BufReader::new(file))
         }
-        None => io::stdin()
-            .lock()
-            .take((session::FRAME_LIMIT + 1) as u64)
-            .read_until(b'\n', &mut input)
-            .is_ok(),
-    };
-    if !read_ok || input.is_empty() {
-        die("failed to read policy");
-    }
-    if input.len() > session::FRAME_LIMIT {
-        die("policy frame exceeds 1048576 bytes");
-    }
-    let mut policy: Policy = match serde_json::from_slice(&input) {
-        Ok(p) => p,
-        Err(e) => die(format!("invalid policy JSON: {e}")),
+        None => read_policy(io::stdin().lock()),
     };
     if spawn.is_some() && policy.mode != "serve" {
         die("--spawn-fd needs mode = \"serve\"");
@@ -210,13 +237,7 @@ fn main() {
         system::probe::open_directory(&policy.cwd)
             .unwrap_or_else(|e| die(format!("workspace mapping directory: {e}")));
     }
-    policy.cwd = match policy.cwd.canonicalize() {
-        Ok(real) => real,
-        Err(e) => die(format!(
-            "workspace {} cannot be resolved: {e}",
-            policy.cwd.display()
-        )),
-    };
+    policy.cwd = policy.workspace();
     if matches!(policy.isolation.as_str(), "full" | "partial") {
         refuse_whole_filesystem(&policy);
     }
@@ -259,17 +280,9 @@ fn main() {
         ("session", _, _) => die("network = session needs --userns-fd and --netns-fd"),
         _ => None,
     };
-    #[cfg(not(target_os = "linux"))]
-    if join.is_some() {
-        die("network = session requires Linux");
-    }
     let session = match policy.isolation.as_str() {
-        #[cfg(target_os = "linux")]
         "full" => system::full(&policy, join),
-        #[cfg(target_os = "linux")]
         "partial" => system::partial(&policy),
-        #[cfg(not(target_os = "linux"))]
-        "full" | "partial" => die(format!("isolation = {} requires Linux", policy.isolation)),
         "none" => system::unconfined(),
         other => die(format!("unknown sandbox isolation: {other}")),
     };
@@ -278,6 +291,7 @@ fn main() {
 
 /// Refuse a jail whose workspace or a write grant is `/`: under `partial` every
 /// folder of the host would be writable.
+#[cfg(target_os = "linux")]
 fn refuse_whole_filesystem(policy: &Policy) {
     let root = Path::new("/");
     if policy.cwd == root {
@@ -294,6 +308,7 @@ fn refuse_whole_filesystem(policy: &Policy) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn dispatch(policy: &Policy, spawn: Option<OwnedFd>, session: system::Session) -> ! {
     if policy.mode == "serve" {
         session::serve(&policy.cwd, &session, spawn);
@@ -336,6 +351,16 @@ struct ChildSpec<'a> {
     checkin_s: f64,
 }
 
+impl Policy {
+    fn workspace(&self) -> PathBuf {
+        self.cwd.canonicalize().unwrap_or_else(|e| {
+            let path = self.cwd.display();
+            die(format!("workspace {path} cannot be resolved: {e}"))
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl Policy {
     /// The path a grant is bound from: its resolved path when the policy
     /// carries one, else the grant itself.
@@ -397,6 +422,7 @@ fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &impl CommandOwner) ->
 /// namespace outlives no one.
 ///
 /// A command a signal ended exits 128 plus the signal, as a shell reports it.
+#[cfg(target_os = "linux")]
 fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path, owner: &system::Owner<'_>) -> io::Result<()> {
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
@@ -452,6 +478,7 @@ fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path, owner: &system::Owner<'_>) -
 /// would stop it, and the terminal's signals (Ctrl-C, Ctrl-Z) would reach the
 /// launcher. A terminal that is not this session's controlling terminal has
 /// no foreground to take (ENOTTY), and the command starts as it is.
+#[cfg(target_os = "linux")]
 fn take_terminal_foreground(cmd: &mut Command) {
     unsafe {
         cmd.pre_exec(|| {
@@ -485,6 +512,7 @@ enum Streams<'a> {
     /// `/dev/null` on stdin; stdout and stderr drained into the launcher's capture.
     Captured(&'a capture::Capture),
     /// The caller's stdin, stdout and stderr, given to the command as they are.
+    #[cfg(target_os = "linux")]
     Given([OwnedFd; 3]),
 }
 
@@ -510,6 +538,7 @@ fn run_child<O: CommandOwner>(
             cmd.stderr(Stdio::piped());
             Some(captured)
         }
+        #[cfg(target_os = "linux")]
         Streams::Given([stdin, stdout, stderr]) => {
             cmd.stdin(stdin);
             cmd.stdout(stdout);
@@ -632,6 +661,7 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 
 /// The exit code a wait status carries, in the shape run_child reports it.
 /// None means the child is not gone (stopped, traced), never "exited 0".
+#[cfg(target_os = "linux")]
 fn wait_code(status: WaitStatus) -> Option<i32> {
     match status {
         WaitStatus::Exited(_, code) => Some(code),

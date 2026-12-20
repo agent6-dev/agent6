@@ -5,20 +5,100 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{wait, Owner};
 use crate::owner::ExitWatch;
 use crate::{jobs, ChildSpec};
 
 const WORKER: &str = "AGENT6_TEST_GROUP_WORKER";
+
+#[test]
+fn policy_needs_named_fields_and_a_newline() {
+    let positional = b"[\"none\",\"/\",[],[],\"none\",[],[],[],[],[],[],[],600,0,\"serve\"]\n";
+    assert!(super::check_frame(positional).is_err());
+    assert!(super::check_frame(b"{}").is_err());
+    assert!(super::check_frame(b" \t{}\n").is_ok());
+}
+
+#[test]
+fn only_an_explicit_uncapped_none_session_can_start() {
+    let valid = json!({
+        "mode": "serve", "isolation": "none", "cwd": "/", "argv": [], "memory_limit_mib": 0,
+        "network": "host", "hide_paths": ["/private/config"],
+    });
+    let allowed = |value| {
+        let Ok(policy) = serde_json::from_value::<crate::Policy>(value) else {
+            return false;
+        };
+        super::Session::new(&policy).is_ok()
+    };
+    assert!(allowed(valid.clone()));
+    for key in ["mode", "isolation", "memory_limit_mib"] {
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(!allowed(missing), "missing {key}");
+    }
+    for (field, value) in [
+        ("isolation", json!("full")),
+        ("isolation", json!("partial")),
+        ("isolation", json!("auto")),
+        ("isolation", json!("NONE")),
+        ("isolation", Value::Null),
+        ("mode", json!("once")),
+        ("mode", json!("exec")),
+        ("network", json!("session")),
+        ("network", json!("unknown")),
+        ("memory_limit_mib", json!(1)),
+        ("memory_limit_mib", json!(-1)),
+        ("spawn_fd", json!(3)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[field] = value;
+        assert!(!allowed(invalid), "{field}");
+    }
+}
+
+#[test]
+fn no_launcher_options_are_accepted() {
+    assert!(super::check_args(&[]).is_ok());
+    for flag in [
+        "--hold-netns",
+        "--installed",
+        "--netns-fd",
+        "--policy-fd",
+        "--spawn-fd",
+        "--userns-fd",
+    ] {
+        assert!(super::check_args(&[flag.into()]).is_err(), "{flag}");
+    }
+}
+
+#[test]
+fn instance_uses_sixteen_random_bytes() {
+    let first = super::random_hex(16).unwrap();
+    assert_eq!(first.len(), 32);
+    assert!(first.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_ne!(first, super::random_hex(16).unwrap());
+}
+
+#[test]
+fn capture_is_private_anonymous_and_close_on_exec() {
+    let log = super::open_capture().unwrap();
+    let meta = log.metadata().unwrap();
+    assert!(meta.is_file());
+    assert_eq!(meta.mode() & 0o777, 0o600);
+    assert_eq!(meta.nlink(), 0);
+    let flags = unsafe { libc::fcntl(log.as_raw_fd(), libc::F_GETFD) };
+    assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+}
 
 /// Re-exec the test binary to avoid forking a threaded test runner into worker code.
 #[test]
@@ -59,16 +139,7 @@ impl Worker {
     fn start(script: &str, background: bool, timeout: f64) -> Self {
         let (host, worker) = UnixStream::pair().unwrap();
         host.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
-        let name = format!("group-{}-{}", std::process::id(), host.as_raw_fd());
-        let path = std::env::temp_dir().join(name);
-        let log = File::options()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-            .unwrap();
-        std::fs::remove_file(path).unwrap();
+        let log = super::open_capture().unwrap();
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["group_worker", "--nocapture"])
             .stdin(Stdio::from(OwnedFd::from(worker)))

@@ -220,16 +220,20 @@ Built-in tools: <!-- generated: tool-names -->.
 
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
   Preparation failure stops execution with the launcher's error; no other runner takes over.
-- `jail/src/main.rs` reads the policy and dispatches commands at every isolation level.
+- `jail/src/main.rs` reads the policy and dispatches commands.
   The build selects the `system` module for the target OS.
 - `jail/src/linux/` prepares the Linux session.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
   `linux/probe.rs` handles container installation, inspection and workspace mapping.
+- `jail/src/macos/` requires a newline-terminated JSON policy object with `mode = "serve"` and `isolation = "none"`.
+  The native launcher takes no arguments, joins no namespaces and has no spawn socket, installation, `probe` or `mapping` service.
+  Container commands use a Linux launcher inside the container.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
   One nonblocking reader owns stdin even during a foreground command; only the serve loop writes responses to stdout.
   The launcher refuses unknown policy and request fields.
 - The initial policy selects `mode = "serve"` and, like a `run` or `background` request, must carry `memory_limit_mib` (0 is no cap).
-- After confinement setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
+  The macOS launcher refuses a positive value at startup or before starting a job.
+- After setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
 - Python refuses malformed readiness or another protocol version before it sends a command.
 - `spawn` says whether the launcher holds a spawn socket: one end of a datagram socket pair, passed as `--spawn-fd N`.
 - Each `run`, `background`, `status`, `read`, `stop`, `probe` or `mapping` request carries a positive, increasing `id`.
@@ -244,9 +248,9 @@ Built-in tools: <!-- generated: tool-names -->.
 - `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr independently, keeping its last 64 KiB so diagnostics cannot block a response.
 - Foreground and background commands get `/dev/null` on stdin and separate stdout and stderr pipes.
   They inherit neither protocol streams nor private job channels.
-  Both supervisor layers set dumpable to 0; after the capability drop an unprivileged same-user child cannot reopen those descriptors through `/proc/<pid>/fd`.
+  On Linux both supervisor layers set dumpable to 0; after the capability drop an unprivileged same-user child cannot reopen those descriptors through `/proc/<pid>/fd`.
 
-A spawn starts one command on the caller's own descriptors.
+On Linux a spawn starts one command on the caller's own descriptors.
 
 - Each message on the spawn socket carries exactly four descriptors, each a pipe or a socket: the command's stdin, stdout and stderr, then the call's channel.
   `jail/src/linux/fdpass.rs` receives them close-on-exec.
@@ -282,10 +286,11 @@ A spawn starts one command on the caller's own descriptors.
 - On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
   `linux/process.rs` ties each command to its parent, drops capabilities and applies the memory limit before exec.
   `linux/wait.rs` uses pidfds to wake the worker on exit.
-- A Linux spawn gets a private subreaper too, which kills what the command left before it writes the end frame.
+- A Linux spawn (`jail/src/jobs/spawn.rs`) gets a private subreaper too, which kills what the command left before it writes the end frame.
   The worker receives the channel close-on-exec, so the command never holds it.
 - The macOS owner (`jail/src/macos/`) starts a private session and puts the command in its own process group.
   `macos/wait.rs` checks for exit between waits of at most 20 ms, even for background jobs with no pending request.
+  The worker signals the group before reaping its leader but cannot stop a descendant that left the group.
   Only tests can use this owner on Linux.
 - `jail/src/capture.rs` drains stdout and stderr into the anonymous file the system opens for each captured job.
 - A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65,536 bytes.
