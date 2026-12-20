@@ -7,7 +7,8 @@ Each module holds the twins of one git module's routed functions, with the same 
 signatures.
 `helper` starts the agent6-gitoxide program and checks its reply.
 Nothing here starts git, and no module under `agent6.vcs.git` imports this package.
-Main modules: `helper`, `read`, `ops`, `index_ops`, `history`, `files`, `fetch`, `review`.
+Main modules: `helper`, `read`, `ops`, `index_ops`, `worktree_ops`, `history`, `files`, `fetch`,
+`review`.
 """
 
 from __future__ import annotations

@@ -177,7 +177,7 @@ graph TD
     - Each module holds the twins of one git module's routed functions, with the same names and signatures.
     - `helper` starts the agent6-gitoxide program and checks its reply.
     - Nothing here starts git, and no module under `agent6.vcs.git` imports this package.
-    - Main modules: `helper`, `read`, `ops`, `index_ops`, `history`, `files`, `fetch`, `review`.
+    - Main modules: `helper`, `read`, `ops`, `index_ops`, `worktree_ops`, `history`, `files`, `fetch`, `review`.
 - **[`viewmodel`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/viewmodel)**: Fold the JSONL event stream into the render-ready state every front-end paints.
     - A shared package: any layer may import it, and it imports no layer.
     - The CLI, the TUI, the web UI and ACP fold the same `<session-dir>/logs.jsonl` through it.
