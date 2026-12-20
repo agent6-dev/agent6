@@ -134,7 +134,6 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     APPROVAL_DOCK_BEFORE: ClassVar = "Footer"
     APPROVAL_FOCUS_AFTER: ClassVar = "#mw-states"
     APPROVAL_LOST: ClassVar = tui_prompts.MACHINE_ANSWER_LOST
-    APPROVAL_ROW_HINT: ClassVar = "(or click)"
     CSS = (
         theme.PALETTE_CSS
         + """

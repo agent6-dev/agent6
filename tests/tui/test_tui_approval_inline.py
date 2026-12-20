@@ -131,6 +131,20 @@ async def _open_approval(app: tui_app.Agent6TUI, pilot: Any, run: pathlib.Path) 
     assert await _row_shown(app, pilot)
 
 
+_TYPING_HINT = (
+    "(Press Tab to shift focus from the message box, then the answer key; or click an answer.)"
+)
+_ANSWER_HINT = "(Press the answer key; or click an answer.)"
+
+
+async def _check_wrapped_hint(row: composer.ApprovalRow, pilot: Any) -> widgets.Static:
+    hint = row.query_one(".answer-hint", widgets.Static)
+    await waits.wait_for(pilot, lambda: hint.region.height == 2, "the hint on two lines")
+    lines = row.screen._compositor.render_strips()[hint.region.y : hint.region.bottom]
+    assert " ".join(line.text.strip() for line in lines) == _TYPING_HINT
+    return hint
+
+
 def test_a_narrow_approval_shows_how_to_answer(tmp_path: pathlib.Path) -> None:
     """The end of the keyboard hint must not disappear beyond the answer row."""
     _live_run(tmp_path)
@@ -139,8 +153,7 @@ def test_a_narrow_approval_shows_how_to_answer(tmp_path: pathlib.Path) -> None:
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(80, 24)) as pilot:
             await _open_approval(app, pilot, tmp_path)
-            hint = app._conv.query_one(".answer-hint", widgets.Static)
-            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
+            await _check_wrapped_hint(app._conv.query_one(composer.ApprovalRow), pilot)
 
     asyncio.run(scenario())
 
@@ -526,7 +539,7 @@ def test_deny_unlisted_answers_on_a_click_and_binds_no_key(tmp_path: pathlib.Pat
     asyncio.run(scenario())
 
 
-def test_a_hosts_ask_at_80_columns_keeps_its_hint_on_one_line(tmp_path: pathlib.Path) -> None:
+def test_a_hosts_ask_at_80_columns_wraps_only_the_hint(tmp_path: pathlib.Path) -> None:
     """Five answers left the hint a strip seven columns wide and seven rows tall beside them."""
     run = tmp_path / "live-run-NNNNNN"
     _live_run(run)
@@ -549,13 +562,13 @@ def test_a_hosts_ask_at_80_columns_keeps_its_hint_on_one_line(tmp_path: pathlib.
             app._conv._poll()
             assert await _row_shown(app, pilot)
             row = app._conv.query_one(composer.ApprovalRow)
-            hint = row.query_one(".answer-hint", widgets.Static)
-            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
-            assert hint.region.height == 1
+            hint = await _check_wrapped_hint(row, pilot)
             answers = row.query(composer._AnswerLabel)
             assert {label.region.y for label in answers} == {hint.region.y - 1}
             assert answers.last().region.right <= row.region.right
-            assert str(answers.last().render()) == "deny unlisted"
+            line = app.screen._compositor.render_strips()[hint.region.y - 1].text
+            expected = "[y] allow [a] allow host [n] deny [d] deny host deny unlisted"
+            assert " ".join(line.split()) == expected
 
     asyncio.run(scenario())
 
@@ -583,8 +596,7 @@ def test_a_hosts_ask_at_60_columns_wraps_its_answers_whole(tmp_path: pathlib.Pat
             app._conv._poll()
             assert await _row_shown(app, pilot)
             row = app._conv.query_one(composer.ApprovalRow)
-            hint = row.query_one(".answer-hint", widgets.Static)
-            await waits.painted(pilot, hint, composer.ApprovalKeys.APPROVAL_ROW_HINT)
+            await _check_wrapped_hint(row, pilot)
             answers = list(row.query(composer._AnswerLabel))
             assert len(answers) == 5
             drawn = [strip.text for strip in app.screen._compositor.render_strips()]
@@ -622,8 +634,9 @@ def test_a_non_standing_approvals_session_keys_type_the_letter(tmp_path: pathlib
     asyncio.run(scenario())
 
 
-def test_a_key_answers_from_the_transcript(tmp_path: pathlib.Path) -> None:
-    """With focus tabbed out of the composer, the letters answer from the transcript too."""
+@pytest.mark.parametrize("tab", [False, True])
+def test_a_key_answers_outside_the_message_box(tmp_path: pathlib.Path, tab: bool) -> None:
+    """The hint drops Tab when letters answer, even from the transcript."""
     run = tmp_path / "live-run-FFFFFF"
     _live_run(run)
 
@@ -631,8 +644,15 @@ def test_a_key_answers_from_the_transcript(tmp_path: pathlib.Path) -> None:
         app = tui_app.Agent6TUI(run)
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_approval(app, pilot, run)
-            app._conv.query_one("#conv-scroll").focus()
-            await pilot.pause()
+            row = app._conv.query_one(composer.ApprovalRow)
+            if tab:
+                await pilot.press("tab")
+            else:
+                app._conv.query_one("#conv-scroll").focus()
+                await pilot.pause()
+                assert app.focused is app._conv.query_one("#conv-scroll")
+            assert app._conv.query_one(composer.ApprovalRow) is row
+            await waits.painted(pilot, row.query_one(".answer-hint", widgets.Static), _ANSWER_HINT)
             await pilot.press("y")
             assert await waits.answer_written(run, pilot) == "yes"
             bar = app._conv.query_one("#conv-input", composer.SteerInput)
@@ -641,7 +661,10 @@ def test_a_key_answers_from_the_transcript(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
-def test_a_letter_typed_as_the_approval_appears_types(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("return_to_input", [False, True])
+def test_a_letter_typed_in_the_message_box_does_not_answer(
+    tmp_path: pathlib.Path, return_to_input: bool
+) -> None:
     """An approval takes neither the focus nor the keys: `yes…` into the composer is a message."""
     run = tmp_path / "live-run-JJJJJJ"
     _live_run(run)
@@ -650,10 +673,18 @@ def test_a_letter_typed_as_the_approval_appears_types(tmp_path: pathlib.Path) ->
         app = tui_app.Agent6TUI(run)
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_approval(app, pilot, run)
+            row = app._conv.query_one(composer.ApprovalRow)
+            bar = app._conv.query_one("#conv-input", composer.SteerInput)
+            if return_to_input:
+                await pilot.press("tab")
+                assert app.focused is not bar
+                await pilot.click(bar)
+            assert app.focused is bar
+            assert app._conv.query_one(composer.ApprovalRow) is row
+            await waits.painted(pilot, row.query_one(".answer-hint", widgets.Static), _TYPING_HINT)
             await pilot.press("y", "e", "s")
             await pilot.pause()
             assert not (run / "approvals" / "ap1.answer").exists()
-            bar = app._conv.query_one("#conv-input", composer.SteerInput)
             assert bar.text == "yes"
 
     asyncio.run(scenario())

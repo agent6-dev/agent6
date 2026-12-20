@@ -1037,6 +1037,8 @@ def test_watch_approval_needs_focus_for_each_answer(tmp_path: pathlib.Path, key:
             screen = app.screen
             assert isinstance(screen, machmod.MachineWatchScreen)
             await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+            hint = screen.query_one(".answer-hint", widgets.Static)
+            await waits.painted(pilot, hint, "(Press the answer key; or click an answer.)")
             name = "ap1"
             if key == "enter":
                 await waits.focus_answers(screen, pilot)

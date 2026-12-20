@@ -300,6 +300,11 @@ APPROVAL_KEY_BINDINGS: tuple[binding.Binding, ...] = tuple(
 )
 
 
+def _text_field_focused(focused: widget.Widget | None) -> bool:
+    """Return whether a text field keeps the approval letters."""
+    return isinstance(focused, widgets.TextArea | widgets.Input)
+
+
 class ApprovalKeys:
     """The approval row's lifecycle, mixed into a session view before its Screen base.
 
@@ -313,14 +318,12 @@ class ApprovalKeys:
         APPROVAL_FOCUS_AFTER: The selector to focus after an answer.
         APPROVAL_ROW_SHOWS_PROMPT: The row carries the command when the screen shows it nowhere.
         APPROVAL_LOST: The notice for an answer to a run that no longer takes one.
-        APPROVAL_ROW_HINT: The row's hint on reaching the keys.
     """
 
     APPROVAL_DOCK_BEFORE: ClassVar[str] = ""
     APPROVAL_FOCUS_AFTER: ClassVar[str] = ""
     APPROVAL_ROW_SHOWS_PROMPT: ClassVar[bool] = True
     APPROVAL_LOST: ClassVar[str] = "the run is gone: the answer reached nothing"
-    APPROVAL_ROW_HINT: ClassVar[str] = "(Tab out of the bar for the keys; or click)"
 
     _prompts: tui_prompts.PromptDispatcher | None = None
     _row: ApprovalRow | None = None
@@ -370,7 +373,6 @@ class ApprovalKeys:
         self._row = ApprovalRow(
             choices=keymap.offered(current.answers, host=ipc.is_host_scope(current.scope)),
             prompt=prompt,
-            hint=self.APPROVAL_ROW_HINT,
         )
         self._row_id = current.id
         screen.mount(self._row, before=screen.query_one(self.APPROVAL_DOCK_BEFORE))
@@ -406,8 +408,8 @@ class ApprovalKeys:
             return True
         screen = cast(textual_screen.Screen[Any], self)
         rows = screen.query(ApprovalRow)
-        if not rows or isinstance(screen.focused, widgets.TextArea | widgets.Input):
-            return False  # a text field keeps its letters
+        if not rows or _text_field_focused(screen.focused):
+            return False
         return rows.first().offers(str(parameters[0]))
 
 
@@ -747,17 +749,11 @@ class ApprovalRow(containers.Vertical):
             super().__init__()
             self.answer = answer
 
-    def __init__(
-        self,
-        *,
-        choices: tuple[keymap.Answer, ...],
-        prompt: str = "",
-        hint: str = ApprovalKeys.APPROVAL_ROW_HINT,
-    ) -> None:
+    def __init__(self, *, choices: tuple[keymap.Answer, ...], prompt: str = "") -> None:
         super().__init__()  # no fixed id: a superseded row may still be unmounting
         self._choices = choices
         self._prompt = prompt
-        self._hint = hint
+        self._hint = widgets.Static(classes="answer-hint")
 
     @override
     def compose(self) -> app.ComposeResult:
@@ -766,7 +762,20 @@ class ApprovalRow(containers.Vertical):
             yield widgets.Static(approval_text(self._prompt))
         yield _Answers(*(_AnswerLabel(e) for e in self._choices), id="approval-answers")
         # Under the answers: beside five of them an 80-column row leaves it seven columns.
-        yield widgets.Static(rich_text.Text(self._hint, style="dim"), classes="answer-hint")
+        yield self._hint
+
+    def on_mount(self) -> None:
+        """Keep the hint in step with the screen's focus."""
+        self.watch(self.screen, "focused", self._update_hint)
+
+    def _update_hint(self, focused: widget.Widget | None) -> None:
+        hint = (
+            "(Press Tab to shift focus from the message box, then the answer key; "
+            "or click an answer.)"
+            if _text_field_focused(focused)
+            else "(Press the answer key; or click an answer.)"
+        )
+        self._hint.update(rich_text.Text(hint, style="dim"))
 
     def offers(self, answer: str) -> bool:
         """Return whether the prompt offers the answer."""
