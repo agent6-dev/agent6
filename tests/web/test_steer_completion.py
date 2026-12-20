@@ -31,6 +31,14 @@ def test_the_served_page_offers_the_registered_commands_for_each_composer() -> N
     }
 
 
+def test_help_opens_locally_with_the_same_rows_as_completion() -> None:
+    encoded = page.CLIENT_JS.split("const composerCommands = ", 1)[1].split(";\n", 1)[0]
+    for rows in json.loads(encoded).values():
+        assert ["/help", "list the commands at this prompt"] in rows
+    for script in ("client_docks.js", "client_composer.js"):
+        assert "openCommandHelp(commandRows())" in page.client_script(script)
+
+
 def test_a_typed_stop_posts_the_one_stop() -> None:
     """`/stop` in the web composer calls the stop route, not a steer text."""
     assert "if (text === '/stop') {" in page.CLIENT_JS

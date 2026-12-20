@@ -33,8 +33,12 @@ def test_clear_is_offered_where_compact_is() -> None:
 
 
 def test_a_task_is_not_a_steer() -> None:
-    assert {row.name for row in directive.commands_for("start")} == {"/parallel", "/review"}
-    assert {row.name for row in directive.commands_for("plan/ask")} == {"/review"}
+    assert {row.name for row in directive.commands_for("start")} == {
+        "/parallel",
+        "/review",
+        "/help",
+    }
+    assert {row.name for row in directive.commands_for("plan/ask")} == {"/review", "/help"}
     assert {row.name for row in directive.commands_for("child")} == {"/review"}
     assert not directive.commands_for("parent")
     for row in directive.COMMANDS:

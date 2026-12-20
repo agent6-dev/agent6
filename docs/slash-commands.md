@@ -38,7 +38,7 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/exit</code> | stop the session and leave the prompt | controls the run | ask -i, next, pause, run -i | - |
 | <code>/findings [--all]</code> | list this run's open review findings | opens a view | acp | acp start |
 | <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | resume an idle session to reproduce stored findings; leaves them open | starts a session | acp | acp start |
-| <code>/help</code> | list the commands at this prompt | opens a view | pause, run -i | - |
+| <code>/help</code> | list the commands at this prompt | opens a view | pause, plan/ask, resume, run -i, start, steer | - |
 | <code>/init</code> | run the setup wizard in the current directory | sets state | run -i | - |
 | <code>/mcp</code> | list the MCP servers and tools in this run | opens a view | run -i | - |
 | <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | sets state | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |

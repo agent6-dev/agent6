@@ -303,6 +303,7 @@ class HelpScreen(textual_screen.Screen[None]):
         *,
         title: str = "Keys & actions",
         hints: tuple[str, ...] = (),
+        commands: list[tuple[str, str]] | None = None,
     ) -> None:
         """Build the page.
 
@@ -311,11 +312,13 @@ class HelpScreen(textual_screen.Screen[None]):
             source: The screen, or app, whose live bindings the page reflects.
             title: The page's title line.
             hints: Interaction lines the bindings cannot express, such as widget keys.
+            commands: The submitting composer's command names and descriptions.
         """
         super().__init__()
         self._menus = menus
         self._title = title
         self._hints = hints
+        self._commands = commands
         self._keys = action_keys(source)
         self._extra = _footer_only_rows(source, menus, self._keys)
 
@@ -383,10 +386,14 @@ class HelpScreen(textual_screen.Screen[None]):
             The title, the columns and the footer line.
         """
         yield widgets.Static(self._title, id="help-title")
-        with containers.VerticalScroll(id="help-scroll"), containers.Horizontal(id="help-columns"):
-            for column in self._columns():
-                with containers.Vertical(classes="help-col"):
-                    yield from column
+        with containers.VerticalScroll(id="help-scroll"):
+            if self._commands:
+                for name, description in self._commands:
+                    yield widgets.Static(text.Text.assemble((name, "bold"), "  ", description))
+            with containers.Horizontal(id="help-columns"):
+                for column in self._columns():
+                    with containers.Vertical(classes="help-col"):
+                        yield from column
         yield widgets.Static(
             text.Text("F10 or Alt+<letter> opens a menu · Esc/q closes this page", style="dim"),
             id="help-foot",

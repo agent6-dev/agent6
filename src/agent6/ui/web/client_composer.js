@@ -1,6 +1,15 @@
 // A fork created by /undo restores the text in its own composer.
 let pendingComposerFill = '';
 
+function openCommandHelp(rows) {
+  const dialog = openDialog('/help', 'wide');
+  if (!dialog) return;
+  for (const [name, description] of rows) {
+    const line = dialog.appendChild(el('p'));
+    line.append(el('strong', null, name), '  ', description);
+  }
+}
+
 function openRestate(text) {
   const dialog = openDialog('Since your last message', 'wide');
   if (!dialog) return;
@@ -83,12 +92,13 @@ function makeComposer(id) {
   let busy = false;
   let modelGit = false;
   let actions;
-  const suggest = attachCommandSuggest(ta, root, () => {
+  const commandRows = () => {
     const rows = finished === false ? composerCommands.steer : composerCommands.resume;
     return rows.filter(([command]) => !(modelGit && command === '/undo') &&
       (command !== '/clear' || actions?.clear === true) &&
       (command !== '/compact' || actions?.compact === true));
-  });
+  };
+  const suggest = attachCommandSuggest(ta, root, commandRows);
   const models = attachParallelSuggest(ta, root);
   const refs = attachRefSuggest(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
@@ -168,6 +178,10 @@ function makeComposer(id) {
   const send = runOnce(sendBtn, (now) => {
     const typed = ta.value.trim();
     const text = now && !finished && typed && !typed.startsWith('/') ? '/now ' + typed : typed;
+    if (text === '/help') {
+      clearDraft();
+      return openCommandHelp(commandRows());
+    }
     if (text === '/stop') {
       // The typed stop is already deliberate; the Stop button asks for confirmation.
       if (finished) { toast('nothing to stop: the session is not live', true); return; }

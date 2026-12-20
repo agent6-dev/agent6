@@ -25,7 +25,7 @@ from agent6 import directive
 from agent6.config import validation
 from agent6.sessions import ipc
 from agent6.ui import keymap, parallel_preview, path_completion
-from agent6.ui.tui import forms, menubar, modals
+from agent6.ui.tui import forms, menubar, modals, screen_chrome
 from agent6.viewmodel import tail, transcript
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as viewmodel_state
@@ -533,7 +533,19 @@ class SteerInput(widgets.TextArea):
             event.prevent_default()
             event.stop()
             text = self.text.strip()
-            if text or self.allow_empty:
+            if (
+                text == "/help"
+                and self.mode != "draft"
+                and isinstance(self.screen, screen_chrome.ScreenChrome)
+            ):
+                rows = steer_suggestion_rows(
+                    "/",
+                    mode=self.mode,
+                    context=self.mode != "steer" or self.app.check_action("clear", ()) is True,
+                )
+                self.clear()
+                self.screen.action_help(rows)
+            elif text or self.allow_empty:
                 self.post_message(self.Submitted(text))
                 self.clear()
         elif event.key in ("ctrl+j", "shift+enter"):

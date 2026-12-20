@@ -200,11 +200,17 @@ class ScreenChrome:
         """Open the menu with the mnemonic."""
         cast(textual_screen.Screen[Any], self).query_one(menubar.MenuBar).open(mnemonic)
 
-    def action_help(self) -> None:
-        """Push the help page."""
+    def action_help(self, commands: list[tuple[str, str]] | None = None) -> None:
+        """Push the help page with command rows when opened from a composer."""
         screen = cast(textual_screen.Screen[Any], self)
         screen.app.push_screen(
-            menubar.HelpScreen(self.menus(), screen, title=self.HELP_TITLE, hints=self.HELP_HINTS)
+            menubar.HelpScreen(
+                self.menus(),
+                screen,
+                title=self.HELP_TITLE,
+                hints=self.HELP_HINTS,
+                commands=commands,
+            )
         )
 
     def action_choose_theme(self) -> None:

@@ -701,7 +701,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "/help",
         "list the commands at this prompt",
         "opens a view",
-        _at("pause", "run -i"),
+        _at("pause", "run -i", "start", "plan/ask", "steer", "resume"),
         "agent6.ui.cli.steer_menu._print_help",
     ),
     SlashCommand(

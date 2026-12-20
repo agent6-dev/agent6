@@ -78,6 +78,10 @@ function newWorkDock(presets, presetDefault, sessions) {
   const attached = attachImages(task, root, () => go.sync());
   // Running a picked plan as written needs no task text.
   runOnce(go, async () => {
+    if (task.value.trim() === '/help') {
+      task.value = ''; task.dispatchEvent(new Event('input', { bubbles: true }));
+      return openCommandHelp(commandRows());
+    }
     task.readOnly = true;
     try {
       const d = await postJSON('/api/new', attached.into({
@@ -101,7 +105,8 @@ function newWorkDock(presets, presetDefault, sessions) {
   };
   root.addEventListener('input', save); root.addEventListener('change', save);
   const ac = attachParallelSuggest(task, root);
-  const commands = attachCommandSuggest(task, root, () => mode.value === 'run' ? composerCommands.start : composerCommands['plan/ask']);
+  const commandRows = () => mode.value === 'run' ? composerCommands.start : composerCommands['plan/ask'];
+  const commands = attachCommandSuggest(task, root, commandRows);
   const refs = attachRefSuggest(task, root);
   task.onkeydown = (e) => {
     if (composing(e)) return;

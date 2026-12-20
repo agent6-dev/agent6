@@ -12,10 +12,11 @@ import subprocess
 import warnings
 
 import pytest
+from textual import widgets
 
 from agent6 import directive
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import composer
+from agent6.ui.tui import composer, menubar
 
 
 def test_each_composer_offers_its_registered_rows() -> None:
@@ -51,6 +52,7 @@ def test_compact_and_btw_are_live_only() -> None:
         "/undo",
         "/task",
         "/shells",
+        "/help",
     ]
     assert composer.complete_steer("/c", mode="resume") is None  # Tab keeps its focus-move meaning
     assert composer.complete_steer("/c", mode="steer") == "/c"
@@ -58,10 +60,11 @@ def test_compact_and_btw_are_live_only() -> None:
     assert composer.complete_steer("/co", mode="steer") == "/compact "
 
 
-def test_a_start_offers_parallel_and_review() -> None:
+def test_a_start_offers_parallel_review_and_help() -> None:
     assert [c for c, _ in composer.steer_suggestion_rows("/", mode="start")] == [
         "/parallel",
         "/review",
+        "/help",
     ]
     assert composer.complete_steer("/p", mode="start") == "/parallel "
     assert composer.complete_steer("/rev", mode="start") == "/review "
@@ -101,6 +104,17 @@ def test_typing_slash_shows_hints_and_tab_completes(tmp_path: pathlib.Path) -> N
             await pilot.pause()
             assert app.screen.query_one("#conv-input", composer.SteerInput).text == "/pin "
             assert not sug.display  # a space follows the word: hints gone
+            bar = app.screen.query_one("#conv-input", composer.SteerInput)
+            bar.load_text("/help")
+            await pilot.press("enter")
+            await pilot.pause()
+            assert isinstance(app.screen, menubar.HelpScreen)
+            shown = "\n".join(str(w.render()) for w in app.screen.query(widgets.Static))
+            for cmd, description in composer.steer_suggestion_rows("/", mode="steer"):
+                assert cmd in shown and description in shown
+            assert "F10" in shown and "/exit" not in shown
+            await pilot.press("escape")
+            assert not bar.text and bar.has_focus
 
     asyncio.run(scenario())
 
