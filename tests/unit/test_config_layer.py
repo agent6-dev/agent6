@@ -240,6 +240,22 @@ def test_loader_refuses_a_settled_stop_key(repo: pathlib.Path, layered: bool, ke
     assert "removed config key; a run ends when the model finishes" in text
 
 
+def test_loader_names_what_replaces_two_filled_defaults_of_0_0_47(repo: pathlib.Path) -> None:
+    """A config `config fill` wrote at 0.0.47 got generic refusals for these two keys."""
+    paths_mod.repo_config_path(repo).write_text(
+        '[harness]\nmemory_advisory = true\n\n[harness.prompt]\ndecompose = "auto"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    text = str(exc.value)
+    assert (
+        "harness.memory_advisory: removed config key; a passing verify sends no reminder to save"
+        " a memory (type=extra_forbidden)"
+    ) in text
+    assert 'harness.prompt.decompose: Value error, removed value "auto"; set "off"' in text
+
+
 def test_render_show_json(repo: pathlib.Path) -> None:
     eff = layer.load_effective(repo)
     import json

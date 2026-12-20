@@ -222,7 +222,7 @@ def test_decompose_defaults_off_and_refuses_auto(tmp_path: pathlib.Path) -> None
     with pytest.raises(validation.ConfigError) as caught:
         config_model.load_config(path)
     reason = str(caught.value)
-    assert "harness.prompt.decompose" in reason and "'off'" in reason and "'on'" in reason
+    assert "harness.prompt.decompose" in reason and '"off"' in reason and '"on"' in reason
     assert config_model.Config().harness.prompt.decompose == "off"
 
 

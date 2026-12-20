@@ -251,6 +251,24 @@ class PromptConfig(pydantic.BaseModel):
         ),
     )
 
+    @pydantic.field_validator("decompose", mode="before")
+    @classmethod
+    def _refuse_removed_auto(cls, value: object) -> object:
+        """Refuse the removed `auto`, which `config fill` wrote as the default before `off`.
+
+        Args:
+            value: The raw setting.
+
+        Returns:
+            The value unchanged.
+
+        Raises:
+            ValueError: The value is `auto`.
+        """
+        if value == "auto":
+            raise ValueError('removed value "auto"; set "off" (the default) or "on"')
+        return value
+
     @pydantic.model_validator(mode="after")
     def _check_system_prompt_file(self) -> PromptConfig:
         """Refuse an override path that is not a file, at config time rather than at run start.
