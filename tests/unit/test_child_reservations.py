@@ -9,17 +9,22 @@ import pathlib
 import sys
 import threading
 from typing import Literal
+from unittest import mock
 
 import pytest
 
 from agent6 import child_records, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, directories, launch, wait
+from agent6.app.parallel import children, directories, launch, trees, wait
+from agent6.app.session import setup
 from agent6.config import model
+from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import lock
 from agent6.ui.cli import parallel
-from agent6.vcs.git import ops
+from agent6.vcs.git import ops, read
+from agent6.vcs.gitoxide import helper
+from tests import child_env
 from tests.unit import test_children_background as background
 
 
@@ -180,6 +185,95 @@ def test_swapped_reservation(
         group.close()
     assert background._git(root, "branch", "--show-current")
     assert "reserved checkout was replaced" in result.end.error
+
+
+@pytest.mark.parametrize(
+    ("backend", "after", "before"),
+    [
+        ("git", "clone_worktree", "checkout_detached"),
+        ("git", "checkout_detached", "fetch_branch"),
+        ("git", "fetch_branch", "create_branch_at"),
+        ("git", "create_branch_at", "restore_child_trees"),
+        ("git", "restore_child_trees", "capture"),
+        ("gitoxide", "clone_worktree", "checkout_detached"),
+        ("gitoxide", "checkout_detached", "fetch_branch"),
+        ("gitoxide", "fetch_branch", "create_branch_at"),
+        ("gitoxide", "create_branch_at", "capture"),
+    ],
+)
+def test_swapped_continuation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, backend: str, after: str, before: str
+) -> None:
+    """Every restore step must reject a different but valid checkout before writing to it."""
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate(
+        {"git": {"backend": backend, "worktree": {"base_dir": str(tmp_path / "clones")}}}
+    )
+    setup.apply_git_ops_policy(cfg)
+    sid = "co-p1-l1"
+    directory = child_env.create_record(repo, sid, parent="co")
+    manifest = directory / "manifest.json"
+    base = background._git(repo, "rev-parse", "HEAD")
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "base_sha": base}))
+    snapshot = loop_snapshot.SessionSnapshot(
+        system="",
+        messages=[],
+        tool_calls=0,
+        next_turn=1,
+        root_task_id=None,
+        original_task="work",
+        verify_command=(),
+    )
+    (directory / "loop_state.json").write_text(snapshot.model_dump_json())
+    background._git(repo, "checkout", "-qb", read.run_branch_for(sid))
+    background._git(repo, "commit", "-qm", "child", "--allow-empty")
+    background._git(repo, "checkout", "-q", "-")
+    if backend == "git":
+        # Gitoxide cannot verify a pin by ref. A killed child can lack its end tree.
+        tree = background._git(repo, "rev-parse", "HEAD^{tree}")
+        background._git(repo, "update-ref", trees.pin(sid, tree), tree)
+        with (directory / "logs.jsonl").open("a") as log:
+            log.write(json.dumps({"type": "session.stop", "tree": tree}) + "\n")
+
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    other = tmp_path / "other"
+    ops.clone_repo(repo, other)
+    source = child_repo if after == "clone_worktree" else ops
+    operation = getattr(source, after)
+
+    def swap(*args: object, **kwargs: object) -> None:
+        operation(*args, **kwargs)
+        root.rename(tmp_path / "moved")
+        other.rename(root)
+
+    monkeypatch.setattr(source, after, swap)
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        paths.state_dir(repo),
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    continuation = child_records.ChildContinuation(1, "finish", fresh=True, commits=1)
+    try:
+        with (
+            mock.patch.object(ops, before, wraps=getattr(ops, before))
+            if before != "capture"
+            else contextlib.nullcontext() as write,
+            pytest.raises(children.ParallelError, match="reserved checkout was replaced"),
+        ):
+            group([child_records.ChildTask("work", None, continuation=continuation)], "p1")
+        if write is not None:
+            write.assert_not_called()
+    finally:
+        group.close()
+    assert (root / "README.md").is_file()
+    assert not list((tmp_path / "moved").iterdir())
 
 
 def test_another_worker_wins_the_journal(
