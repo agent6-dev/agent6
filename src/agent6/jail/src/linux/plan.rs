@@ -136,7 +136,7 @@ pub enum RootStep<'a> {
     CheckedDevice(MountSpec<'a>),
     Symlink(&'static str, PathBuf),
     Grants(paths::GrantPass),
-    Protect(PathBuf),
+    Protect(&'a [PathBuf], PathBuf),
     Hide,
     Pivot(PathBuf),
 }
@@ -231,7 +231,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     let cwd = workspace.target.clone();
     steps.push(Tree(workspace, None, RW_FLOOR, Required));
     steps.push(Grants(paths::GrantPass::Inside));
-    steps.push(Protect(cwd));
+    steps.push(Protect(&policy.extra_protect_paths, cwd));
     steps.push(Hide);
     steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));
     steps

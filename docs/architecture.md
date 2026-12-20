@@ -446,7 +446,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
   `linux/plan.rs` selects namespaces and Landlock scopes and formats the identity maps.
   For `full`, it orders the fixed mounts and grant steps and selects the flags for each bind remount.
   It orders the filesystem rules and decides where the `partial` workspace walk descends.
-  `linux/plan/paths.rs` selects grant sources and the names to mask from the paths the launcher resolves.
+  `linux/plan/paths.rs` selects grant sources, protected mounts and the names to mask.
   `linux/filesystem.rs` builds the root, pivots into it and removes the stage.
   `linux/filesystem/grants.rs` reads each grant's mount point after earlier binds have landed.
   `linux/filesystem/mounts.rs` reads each bind's flags at its destination just before remounting it.

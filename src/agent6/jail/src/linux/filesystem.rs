@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use nix::mount::{mount, umount2, MntFlags, MsFlags};
 use nix::unistd::{chdir, pivot_root};
 
-use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure, RO_FLOOR};
+use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure};
 use crate::{io_err, Policy};
 use grants::{bind_grant, mask_hidden_paths};
 use mounts::{floor_submounts, read_mounts, remount_bind};
@@ -97,75 +97,49 @@ fn bind_device(bind: &MountSpec, checked: bool) -> io::Result<()> {
     apply_mount(bind).map_err(io_err)
 }
 
-fn protect_paths(policy: &Policy, cwd_in: &Path) -> io::Result<()> {
-    // Re-bind each protect path RO, after every grant bind: a grant at or
-    // above a protect path would cover a bind made before it. Subdirs
-    // and individual files are both supported; non-existent entries are
-    // skipped silently so a project without (e.g.) a `.git` dir is not
-    // a fatal config error.
-    for src in &policy.extra_protect_paths {
-        // Canonicalize so a symlink at .git/ can't trick us into bind-mounting
-        // a target outside cwd into the jail. If the path doesn't exist yet,
-        // canonicalize fails and there is nothing to protect.
-        let canon_src = match src.canonicalize() {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        // Reject paths outside cwd defensively (Python side filters them too,
-        // but the launcher is its own trust boundary).
-        let rel = match canon_src.strip_prefix(&policy.cwd) {
-            Ok(r) => r,
-            Err(_) => {
-                eprintln!(
-                    "agent6-jail: skipping protect_path {} (canonical {} not under cwd {})",
-                    src.display(),
-                    canon_src.display(),
-                    policy.cwd.display(),
-                );
-                continue;
-            }
-        };
-        let target = cwd_in.join(rel);
-        // Ensure the mount point exists inside our new rootfs (it should,
-        // via the cwd bind, but be defensive for first-run-on-fresh-repo).
-        if canon_src.is_dir() {
-            fs::create_dir_all(&target)?;
+fn protect_paths(names: &[PathBuf], cwd: &Path, workspace: &Path) -> io::Result<()> {
+    use plan::paths::Protection;
+    for name in names {
+        let resolved = name.canonicalize().ok();
+        let (bind, directory, floor) =
+            match plan::paths::protect(cwd, workspace, resolved.as_deref(), Path::is_dir) {
+                Protection::Skip => continue,
+                Protection::Escape(source) => {
+                    eprintln!(
+                        "agent6-jail: skipping protect_path {} (canonical {} not under cwd {})",
+                        name.display(),
+                        source.display(),
+                        cwd.display(),
+                    );
+                    continue;
+                }
+                Protection::Bind {
+                    mount,
+                    directory,
+                    floor,
+                } => (mount, directory, floor),
+            };
+        let target = &bind.target;
+        if directory {
+            fs::create_dir_all(target)?;
         } else if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
             if !target.exists() {
-                fs::File::create(&target)?;
+                fs::File::create(target)?;
             }
         }
-        // Bind the canonical host path onto the target inside the new rootfs,
-        // then remount read-only. Binding from the host path (rather than
-        // self-binding inside the new mount) avoids EPERM on kernels that
-        // refuse re-binding paths already covered by a recursive parent
-        // bind in a user namespace. RECURSIVE: a plain bind of a subtree
-        // holding a locked child mount (`.git/objects` on its own bind) is
-        // EINVAL in a user namespace, and the nested mount's content stays
-        // visible rather than covered by an empty directory.
-        mount(
-            Some(canon_src.as_path()),
-            &target,
-            Some(""),
-            MsFlags::MS_BIND | MsFlags::MS_REC,
-            Some(""),
-        )
-        .map_err(|e| {
+        apply_mount(&bind).map_err(|e| {
             io::Error::other(format!(
                 "protect bind {} -> {}: {e}",
-                canon_src.display(),
+                bind.source.display(),
                 target.display()
             ))
         })?;
-        remount_bind(Some(""), &target, RO_FLOOR).map_err(|e| {
+        remount_bind(Some(""), target, floor).map_err(|e| {
             io::Error::other(format!("protect remount-ro {}: {e}", target.display()))
         })?;
-        // The recursive bind carries a mount nested below this protect path with
-        // its own flags, and a remount does not recurse: floor each one.
-        floor_submounts(&target, RO_FLOOR)?;
+        floor_submounts(target, floor)?;
     }
-
     Ok(())
 }
 
@@ -188,7 +162,7 @@ fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result
                     bind_grant(grant.map_err(io::Error::other)?, new_root, &sources)?;
                 }
             }
-            Protect(cwd) => protect_paths(policy, &cwd)?,
+            Protect(names, workspace) => protect_paths(names, &policy.cwd, &workspace)?,
             Hide => mask_hidden_paths(policy, new_root, &sources)?,
             Pivot(put_old) => {
                 fs::create_dir_all(&put_old)?;

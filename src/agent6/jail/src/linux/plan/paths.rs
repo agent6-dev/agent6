@@ -175,3 +175,36 @@ impl Grant<'_> {
         }
     }
 }
+
+#[derive(Debug, PartialEq)]
+pub enum Protection<'a> {
+    Skip,
+    Escape(&'a Path),
+    Bind {
+        mount: MountSpec<'a>,
+        directory: bool,
+        floor: MsFlags,
+    },
+}
+
+/// Bind from the host, not through a recursive parent bind. A user namespace
+/// can reject the latter or a plain bind over a locked child mount.
+pub fn protect<'a>(
+    cwd: &Path,
+    workspace: &Path,
+    resolved: Option<&'a Path>,
+    is_dir: impl FnOnce(&Path) -> bool,
+) -> Protection<'a> {
+    let Some(source) = resolved else {
+        return Protection::Skip;
+    };
+    // A link at the protected name must not bring an outside tree into the jail.
+    let Ok(rel) = source.strip_prefix(cwd) else {
+        return Protection::Escape(source);
+    };
+    Protection::Bind {
+        mount: recursive_bind(source, workspace.join(rel)),
+        directory: is_dir(source),
+        floor: RO_FLOOR,
+    }
+}

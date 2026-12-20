@@ -130,7 +130,8 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
     let policy: Policy = serde_json::from_str(
         r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
             "extra_rw_paths":["/write"], "extra_ro_paths":["/ws/read"],
-            "tool_paths":["/tmp/bin"], "extra_device_paths":["/dev/fuse"]}"#,
+            "tool_paths":["/tmp/bin"], "extra_device_paths":["/dev/fuse"],
+            "extra_protect_paths":["/ws/.git", "/ws/file"]}"#,
     )
     .unwrap();
     let stage = Path::new("/stage");
@@ -198,7 +199,7 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
             Grants(GrantPass::Outside),
             Tree(bind("/ws", recursive), None, rw, Required),
             Grants(GrantPass::Inside),
-            Protect(root.join("ws")),
+            Protect(&["/ws/.git".into(), "/ws/file".into()], root.join("ws")),
             Hide,
             Pivot(root.join(".old_root")),
         ]
@@ -304,6 +305,40 @@ fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
         .starts_with("write grant /g (bound from /real): a symbolic link"));
     assert_eq!(read.floor(), RO_FLOOR);
     assert_eq!(write.floor(), RW_FLOOR);
+}
+
+#[test]
+fn protection_checks_containment_before_kind_and_binds_the_resolved_source() {
+    use paths::Protection::*;
+    let cwd = Path::new("/ws");
+    let workspace = Path::new("/stage/root/ws");
+    let unexpected_stat = |_: &Path| panic!("unexpected stat");
+    assert_eq!(paths::protect(cwd, workspace, None, unexpected_stat), Skip);
+    let outside = Path::new("/ws2/.git");
+    assert_eq!(
+        paths::protect(cwd, workspace, Some(outside), unexpected_stat),
+        Escape(outside)
+    );
+    let source = Path::new("/ws/actual/.git");
+    for directory in [true, false] {
+        assert_eq!(
+            paths::protect(cwd, workspace, Some(source), |path| {
+                assert_eq!(path, source);
+                directory
+            }),
+            Bind {
+                mount: MountSpec {
+                    source,
+                    target: workspace.join("actual/.git"),
+                    fs_type: "",
+                    flags: MsFlags::MS_BIND | MsFlags::MS_REC,
+                    options: "",
+                },
+                directory,
+                floor: RO_FLOOR,
+            }
+        );
+    }
 }
 
 #[test]
