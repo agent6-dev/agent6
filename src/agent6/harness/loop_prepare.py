@@ -46,8 +46,6 @@ def clear_context(
         starting_task = ""
     elif not starting_task or context.compact_requested() is not None:
         return False
-    else:
-        state.skip_remaining_compaction = True
     if not isinstance(harness.compactor, strategy.ClearContextStrategy):
         harness.emit(journal_context.CompactRefused(reason="this strategy does not support /clear"))
         return False
@@ -69,6 +67,8 @@ def clear_context(
         context, strict=strict, starting_task=starting_task, request=request
     ):
         return False
+    if starting_task:
+        state.skip_remaining_compaction = True
     state.cold_start = None
     loop_steer.after_clear(harness, context.conversation, state)
     return True
@@ -127,12 +127,7 @@ def turn_pre_call(
             harness, state, action, before - compaction_window.context_chars(conversation)
         )
     # An endpoint summary covers a request already sent, so it follows the reply instead.
-    if (
-        not endpoint
-        and not cleared
-        and not state.skip_remaining_compaction
-        and action in (None, "resend", "drop")
-    ):
+    if not endpoint and not cleared and action in (None, "resend", "drop"):
         restarted = harness.compactor.compact(context)
     # A request can arrive while a summary writer is running.
     cleared = cleared or (context.clear_requested() and clear_context(harness, state, context))

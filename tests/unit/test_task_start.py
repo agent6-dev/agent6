@@ -257,10 +257,18 @@ def test_size_and_cold_resume(tmp_path: pathlib.Path) -> None:
     assert "read-5" in sent and "read-1" not in sent
 
 
-def test_refusal_keeps_history(tmp_path: pathlib.Path) -> None:
-    """A strict signature leaves the whole request and no retry."""
+@pytest.mark.parametrize("endpoint", [False, True])
+def test_refusal_keeps_history(tmp_path: pathlib.Path, endpoint: bool) -> None:
+    """A refused task clear keeps the history without suppressing endpoint edits."""
     finish = opening._finish(4)
     run = _run(tmp_path)
+    if endpoint:
+        run.worker.compactor = driver.Endpoint()
+        run.worker.compaction = dataclasses.replace(
+            run.worker.compaction,
+            endpoint=provider_types.EndpointCompaction(True, True),
+            drop_at_chars=1,
+        )
     thinking = {"type": "thinking", "thinking": "Reasoning", "signature": "bound"}
     finish.raw["content"].insert(0, thinking)
     extra = {
@@ -284,6 +292,9 @@ def test_refusal_keeps_history(tmp_path: pathlib.Path) -> None:
     (refusal,) = run.events("compact.refused")
     assert "prefix_mismatch_behavior" in refusal["reason"]
     assert "read-1" in str(run.provider.call.call_args.kwargs["messages"])
+    if endpoint:
+        first_on_task = run.provider.call.call_args_list[4].kwargs
+        assert isinstance(first_on_task.get("compaction"), provider_types.ClearToolResults)
 
 
 def test_empty_clear(tmp_path: pathlib.Path) -> None:

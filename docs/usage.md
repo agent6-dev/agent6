@@ -898,9 +898,9 @@ Children, including `--parallel` attempts, use the same setting but cannot recei
 `agent6 plan`, `agent6 ask`, judges and reviewers have no current task.
 
 A pending `/clear` or `/compact` takes precedence.
-A task-start clear replaces that turn's size checks.
-With nothing to drop, agent6 does nothing.
-On refusal it reports why, keeps the history and does not retry that start.
+Only a successful task-start clear replaces that turn's size checks.
+With nothing to drop, agent6 skips the clear silently.
+On refusal, agent6 reports why and does not retry that start.
 
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
