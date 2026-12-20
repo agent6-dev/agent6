@@ -1335,6 +1335,25 @@ def test_the_end_item_carries_its_reason() -> None:
     assert items[-1].kind == "done" and items[-1].arg == "budget_exhausted"
 
 
+def test_a_bad_options_field_keeps_the_queued_questions_in_both_folds() -> None:
+    event = {
+        "type": "question.prompt",
+        "id": "q1",
+        "wait": False,
+        "questions": [
+            {"question": "Where?", "options": 1},
+            {"question": "When?", "options": ["now", "later"]},
+        ],
+    }
+    (prompt,) = viewmodel_state.fold_session([event]).questions
+    assert [(q.question, q.options) for q in prompt.questions] == [
+        ("Where?", ()),
+        ("When?", ("now", "later")),
+    ]
+    (marker,) = transcript.fold_transcript([event])
+    assert marker.body == "q1 queued: Where?; When? (options: now, later)"
+
+
 def test_a_queued_question_and_its_late_answer_read_as_markers() -> None:
     """A queued question gates no call: the transcript names it, and names its answer later."""
     from agent6.viewmodel import transcript

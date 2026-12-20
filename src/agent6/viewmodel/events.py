@@ -14,10 +14,10 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
-from agent6 import child_records, evidence, kinds
+from agent6 import child_records, evidence, json_shape, kinds
 from agent6.sessions import ipc, journal
 
 # The calls that end a session rather than work on it; literals, so no tools import.
@@ -125,18 +125,18 @@ class EventQuestion:
     options: tuple[str, ...]
 
 
-def question_rows(questions: Any) -> tuple[EventQuestion, ...]:
+def question_rows(questions: object) -> tuple[EventQuestion, ...]:
     """Return a question.prompt's questions as typed rows; a malformed entry is skipped."""
-    if not isinstance(questions, (list, tuple)):
+    if not json_shape.is_sequence(questions):
         return ()
-    return tuple(
-        EventQuestion(
-            question=str(q.get("question", "")),
-            options=tuple(str(o) for o in (q.get("options", ()) or ())),
-        )
-        for q in questions
-        if isinstance(q, dict)
-    )
+    rows: list[EventQuestion] = []
+    for q in questions:
+        if not json_shape.is_object(q):
+            continue
+        raw = q.get("options")
+        options: Iterable[object] = raw if isinstance(raw, Iterable) else ()
+        rows.append(EventQuestion(str(q.get("question", "")), tuple(str(o) for o in options)))
+    return tuple(rows)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

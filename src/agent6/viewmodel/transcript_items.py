@@ -126,10 +126,8 @@ def _pending_key(event: dict[str, Any], name: str) -> int | str:
 def queued_question_line(event: Mapping[str, Any]) -> str:
     """Return the line naming a question the model queued: its id, each question, its options."""
     asked = "; ".join(
-        str(q.get("question", ""))
-        + (f" (options: {', '.join(str(o) for o in q['options'])})" if q.get("options") else "")
-        for q in (event.get("questions") or [])
-        if isinstance(q, dict)
+        q.question + (f" (options: {', '.join(q.options)})" if q.options else "")
+        for q in viewmodel_events.question_rows(event.get("questions"))
     )
     return f"{event.get('id', '')} queued: {asked}"
 
