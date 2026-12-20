@@ -78,7 +78,19 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
                     },
                     {"type": "tool.call", "turn": 2, "name": "read_file", "call_id": 1},
                 )
-                if panel or number > 1:
+                if not panel and number == 2:
+                    _events(
+                        child.session_dir,
+                        {
+                            "type": "session.stop",
+                            "reason": "steer_abort",
+                            "stopped_by": "parent",
+                            "summary": "stopped by its parent after turn 2",
+                            "verification": "unverified",
+                            "ts": start + 12,
+                        },
+                    )
+                elif panel or number > 1:
                     _events(
                         child.session_dir,
                         {
@@ -176,7 +188,7 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
                 (
                     "atlas-p1-l2",
                     (
-                        "passed · retained",
+                        "stopped by its parent · retained",
                         "1 commit",
                         "agent6/atlas-p1-l2",
                         "12s",
