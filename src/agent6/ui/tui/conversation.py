@@ -218,7 +218,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     COMMANDS: ClassVar = {screen_chrome.MenuCommands}
     HELP_TITLE: ClassVar = "agent6 — conversation"
     APPROVAL_DOCK_BEFORE: ClassVar = "#conv-suggest"
-    APPROVAL_FOCUS_AFTER: ClassVar = "#conv-scroll"  # the transcript, where the command is
+    APPROVAL_FOCUS_AFTER: ClassVar = "#conv-input"
     APPROVAL_ROW_SHOWS_PROMPT: ClassVar = False  # the transcript item carries it
     HELP_HINTS: ClassVar = (
         "Steer bar: Enter sends the instruction",

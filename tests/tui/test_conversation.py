@@ -318,9 +318,11 @@ def test_resumed_execution_is_live_and_steers_over_the_bridge(tmp_path: pathlib.
 def test_live_run_auto_focuses_the_steer_bar(tmp_path: pathlib.Path) -> None:
     async def scenario() -> None:
         app = _hosted(tmp_path / "run", _EVENTS[:-1], live=True)  # bar ready to type
-        async with app.run_test() as pilot:
+        async with app.run_test(size=(160, 40)) as pilot:
             await pilot.pause()
+            await pilot.press("/", "t")
             assert isinstance(app.focused, composer.SteerInput)
+            assert app.focused.text == "/t"
 
     asyncio.run(scenario())
 

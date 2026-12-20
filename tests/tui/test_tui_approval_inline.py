@@ -88,7 +88,6 @@ def test_an_approval_is_an_inline_item_with_a_key_row(tmp_path: pathlib.Path) ->
             assert mark.bold and head.bold and not command.bold
             assert mark.color == _ANSI_YELLOW
             assert head.color == command.color != mark.color
-            # The composer keeps focus: an empty one lets the row's keys answer.
             assert app.focused is app._conv.query_one("#conv-input", composer.SteerInput)
             await waits.focus_answers(app._conv, pilot)
             await pilot.press("y")
@@ -101,6 +100,7 @@ def test_an_approval_is_an_inline_item_with_a_key_row(tmp_path: pathlib.Path) ->
             app._conv._poll()
             assert await waits.row_gone(app._conv, pilot)
             assert "allowed" in str(item.render())
+            assert app.focused is app._conv.query_one("#conv-input", composer.SteerInput)
 
     asyncio.run(scenario())
 
@@ -682,14 +682,10 @@ def test_tab_reaches_the_answers_and_enter_answers(tmp_path: pathlib.Path) -> No
     asyncio.run(scenario())
 
 
-def test_the_dashboard_answers_inline_and_keeps_the_focus_on_the_answers(
+def test_the_dashboard_returns_focus_to_the_composer_after_an_answer(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The dashboard popped a modal, which took the focus mid-sentence.
-
-    It shows the same row, with the command (it has no transcript), and answering from the row
-    leaves the focus there, so the next approval answers too.
-    """
+    """The next approval stole focus from the operator typing a follow-up."""
     run = tmp_path / "live-run-KKKKKK"
     _live_run(run)
 
@@ -724,10 +720,12 @@ def test_the_dashboard_answers_inline_and_keeps_the_focus_on_the_answers(
             )
             await waits.wait_for(
                 pilot,
-                lambda: app.focused is not None and "answer-yes" in app.focused.classes,
-                "the next approval's answers to keep the focus",
+                lambda: app._dash._row_id == "ap2" and waits.answerable(app._dash),
+                "the next approval",
                 pump=app._tick,
             )
+            assert app.focused is bar
+            await waits.focus_answers(app._dash, pilot)
             await pilot.press("n")
             assert await waits.answer_written(run, pilot, "ap2") == "no"
 

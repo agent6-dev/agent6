@@ -122,7 +122,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
     COMMANDS: ClassVar = screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
     APPROVAL_DOCK_BEFORE: ClassVar = "#dash-suggest"
-    APPROVAL_FOCUS_AFTER: ClassVar = "#stream"
+    APPROVAL_FOCUS_AFTER: ClassVar = "#dash-input"
     HELP_HINTS: ClassVar = (
         "Tab focuses a pane · PgUp/PgDn, Home/End scroll it",
         "Enter on a tool row opens its full detail",

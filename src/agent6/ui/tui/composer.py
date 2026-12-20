@@ -313,7 +313,7 @@ class ApprovalKeys:
 
     Attributes:
         APPROVAL_DOCK_BEFORE: The selector the row mounts before.
-        APPROVAL_FOCUS_AFTER: Where the focus goes after an answer from the row; "" keeps it.
+        APPROVAL_FOCUS_AFTER: The composer to focus after an answer, "" without one.
         APPROVAL_ROW_SHOWS_PROMPT: The row carries the command when the screen shows it nowhere.
         APPROVAL_LOST: The notice for an answer to a run that no longer takes one.
         APPROVAL_ROW_HINT: The row's hint on reaching the keys.
@@ -355,8 +355,8 @@ class ApprovalKeys:
         """Dock one row for the open approval, or none.
 
         A new id gets a fresh row, since a resumed execution reuses prompt ids and the
-        old row may still be unmounting. After an answer from the row, the focus goes
-        to the next row too.
+        old row may still be unmounting. Without a composer, the focus can follow
+        the answers to the next row.
 
         Args:
             current: The open approval; None for none, or a run that takes no answer.
@@ -386,8 +386,8 @@ class ApprovalKeys:
         """Deliver an answer from a label's click or its key."""
         if self._row is None:
             return
-        # Answered from the row, the focus stays out of the composer for the next approval.
-        self._answered_from_row = self._row.holds_focus()
+        # A machine view has no composer, so keep the focus on its answers.
+        self._answered_from_row = not self.APPROVAL_FOCUS_AFTER and self._row.holds_focus()
         screen = cast(textual_screen.Screen[Any], self)
         verdict = deliver_answer(
             screen,
@@ -401,7 +401,7 @@ class ApprovalKeys:
         if not verdict:
             return
         self.approval_answered(verdict)
-        if self._answered_from_row and self.APPROVAL_FOCUS_AFTER:
+        if self.APPROVAL_FOCUS_AFTER:
             with contextlib.suppress(query.NoMatches):
                 screen.query_one(self.APPROVAL_FOCUS_AFTER).focus()
 
@@ -723,7 +723,7 @@ class ApprovalRow(containers.Vertical):
     """The open approval docked above the composer: the command, when carried, over the answers.
 
     Nothing here takes the focus; Tab or a click moves it in, where every answer is
-    a tab stop, and answering leaves it there for the next approval.
+    a tab stop. An answer returns focus to the composer when there is one.
     """
 
     DEFAULT_CSS = """
