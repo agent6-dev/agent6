@@ -1,0 +1,70 @@
+"""Siblings can share a group even when no worker starts."""
+
+from __future__ import annotations
+
+import pathlib
+import threading
+
+import pytest
+
+from agent6 import child_records, paths
+from agent6.app import worktrees
+from agent6.app.parallel import children, preparation
+from agent6.config import model
+from agent6.harness.parallel import repo as child_repo
+from agent6.ui.cli import parallel
+from tests.unit import test_children_background as background
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_failed_siblings_release_the_group(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pause: bool
+) -> None:
+    """The last failed launch removes the group even if the creator left first."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    root.parent.mkdir(parents=True)
+    both = threading.Barrier(2, timeout=10)
+    first_done = threading.Event()
+    reserved = threading.Event()
+    directory = preparation.Attempt._directory
+
+    def ordered(attempt: preparation.Attempt, path: pathlib.Path, *, tree: bool = False) -> int:
+        if attempt.spec.number == 2:
+            assert reserved.wait(10)
+            if tree and pause:
+                both.wait()
+                assert first_done.wait(10)
+        return directory(attempt, path, tree=tree)
+
+    monkeypatch.setattr(preparation.Attempt, "_directory", ordered)
+
+    def refuse(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+        if dest.resolve().name == "child-1":
+            reserved.set()
+            both.wait()
+        elif not pause:
+            both.wait()
+            assert first_done.wait(10)
+        raise child_repo.ChildRepoError("clone refused")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", refuse)
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        paths.state_dir(repo),
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    try:
+        children_started = group([child_records.ChildTask("work", None)] * 2, "p1")
+        first = children_started[0].result.result(timeout=15)
+        first_done.set()
+        second = children_started[1].result.result(timeout=15)
+    finally:
+        group.close()
+    assert first.end.error == second.end.error == "clone refused"
+    assert not root.exists() and root.parent.is_dir()

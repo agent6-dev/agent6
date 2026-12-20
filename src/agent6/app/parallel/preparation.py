@@ -10,6 +10,7 @@ import pathlib
 import secrets
 import shutil
 import sys
+import threading
 from collections.abc import Generator
 from typing import Literal
 
@@ -51,6 +52,11 @@ class _Entry:
             os.rmdir(self.path.name, dir_fd=self.parent)
 
 
+# Each launching thread holds its own descriptors. Only the last can remove a parent.
+_parents: dict[pathlib.Path, set[_Entry]] = {}
+_parent_lock = threading.Lock()
+
+
 @dataclasses.dataclass(slots=True)
 class Attempt:
     """Record exclusive creations, including a continuation's restored checkout."""
@@ -88,12 +94,21 @@ class Attempt:
         return fd
 
     def _directory(self, path: pathlib.Path, *, tree: bool = False) -> int:
-        parent = self._dirs.get(path.parent)
-        if parent is None:
-            try:
-                parent = self._hold(os.open(path.parent, _DIR))
-            except FileNotFoundError:
-                parent = self._directory(path.parent)
+        with _parent_lock:
+            return self._open(path, tree=tree)
+
+    def _parent(self, path: pathlib.Path) -> int:
+        if path in self._dirs:
+            return self._dirs[path]
+        if path in _parents:
+            return self._open(path)
+        try:
+            return self._hold(os.open(path, _DIR))
+        except FileNotFoundError:
+            return self._open(path)
+
+    def _open(self, path: pathlib.Path, *, tree: bool = False) -> int:
+        parent = self._parent(path.parent)
         try:
             os.mkdir(path.name, 0o700, dir_fd=parent)
         except FileExistsError as exc:
@@ -105,6 +120,11 @@ class Attempt:
             except NotADirectoryError as bad:
                 self.keep(path, "a symlink or not a directory")
                 raise launch.LaunchError("cannot open the launch directory") from bad
+            if path in _parents:
+                held = next(iter(_parents[path]))
+                if not os.path.samestat(os.fstat(held.fd), os.fstat(fd)):
+                    raise launch.LaunchError(f"launch directory replaced: {path}") from exc
+                self._share(path, parent, fd)
         else:
             try:
                 fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
@@ -115,9 +135,35 @@ class Attempt:
             except (OSError, launch.LaunchError) as exc:
                 self.keep(path, str(exc))
                 raise launch.LaunchError(f"cannot reserve {path}") from exc
-            self._created.append(_Entry(path, parent, fd, "tree" if tree else "parent"))
+            if tree:
+                self._created.append(_Entry(path, parent, fd, "tree"))
+            else:
+                self._share(path, parent, fd)
         self._dirs[path] = fd
         return fd
+
+    def _share(self, path: pathlib.Path, parent: int, fd: int) -> None:
+        entry = _Entry(path, parent, fd, "parent")
+        _parents.setdefault(path, set()).add(entry)
+        self._created.append(entry)
+
+    def _release(self, *, undo: bool) -> None:
+        for entry in reversed(self._created):
+            try:
+                if entry.kind == "parent":
+                    with _parent_lock:
+                        users = _parents[entry.path]
+                        users.remove(entry)
+                        if not users:
+                            del _parents[entry.path]
+                            if undo:
+                                entry.remove()
+                elif undo:
+                    entry.remove()
+            except FileNotFoundError:
+                continue
+            except (OSError, launch.LaunchError) as exc:
+                self.keep(entry.path, str(exc))
 
     def keep(self, path: pathlib.Path, why: str) -> None:
         """Name a path this attempt does not own in a failure notice."""
@@ -241,6 +287,7 @@ class Attempt:
                 if directory is None and pid and self._started(pid):
                     directory = self.session
             except (OSError, ValueError) as exc:
+                self._release(undo=False)
                 self._unknown_start(exc)
                 return child_records.ChildResult(
                     self.spec,
@@ -249,16 +296,9 @@ class Attempt:
                     child_records.ChildEnd("failed", error="; ".join([error, *self._kept])),
                     pid=pid,
                 )
-            if directory is None:
-                if self.session.exists():
-                    self.keep(self.session, "child session record")
-                for entry in reversed(self._created):
-                    try:
-                        entry.remove()
-                    except FileNotFoundError:
-                        continue
-                    except (OSError, launch.LaunchError) as exc:
-                        self.keep(entry.path, str(exc))
+            if directory is None and self.session.exists():
+                self.keep(self.session, "child session record")
+            self._release(undo=directory is None)
             for fd, path, backup in reversed(self._previous):
                 try:
                     if directory is None:
