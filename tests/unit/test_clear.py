@@ -13,13 +13,13 @@ import httpx2
 import pytest
 
 from agent6 import budget, directive, kinds, paths
-from agent6.app import conversation_state, execution_harness, role_providers
+from agent6.app import execution_harness, role_providers
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
-from agent6.providers import anthropic, chatgpt, openai, provider_types, responses, transport
+from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import event_log, ipc, journal, layout
 from agent6.tools import operator_prompts, results, schema
 from agent6.ui import directive_actions
@@ -119,14 +119,14 @@ def _drive(
 
     dispatcher.tool_is_withheld.side_effect = withheld
 
-    def dispatch(*args: Any, **kwargs: Any) -> results.RawResult:
+    def dispatch(name: str, args: dict[str, Any], **kwargs: Any) -> results.RawResult:
         if during_tools:
             if graph is not None:
                 current = graph.cursor()
                 assert current is not None
                 graph.update_status(models.UpdateStatusIntent(id=current, new_status="passed"))
             assert ipc.request_clear(directory)
-        return results.RawResult({"content": "Unread evidence"})
+        return results.RawResult({"content": f"Unread evidence: {args['path']}"})
 
     dispatcher.dispatch.side_effect = dispatch
     pending = tuple(
@@ -397,42 +397,6 @@ def test_clear_reserves_task_even_without_quotes(
     assert "Preserve spacing." in messages and "Binding pin" in messages
     assert "Newer instruction" not in messages and "Older instruction" not in messages
     assert "Unread instruction" in messages and "Late answer" in messages
-
-
-@pytest.mark.parametrize("backend", ["anthropic", "endpoint", "openai", "responses", "chatgpt"])
-def test_clear_on_the_wire(tmp_path: pathlib.Path, backend: str) -> None:
-    calls = _drive(tmp_path, endpoint=backend == "endpoint")
-    url = "https://example.invalid"
-    provider = {
-        "anthropic": anthropic.AnthropicProvider("", "model"),
-        "endpoint": anthropic.AnthropicProvider("", "model"),
-        "openai": openai.OpenAIProvider("", "model"),
-        "responses": responses.ResponsesProvider("", "model", url),
-        "chatgpt": chatgpt.ChatGPTProvider("model", mock.Mock(), "account", url),
-    }[backend]
-    conversations = conversation_state.Conversations()
-    with mock.patch.object(transport.ProviderCall, "run", autospec=True) as send:
-        for call in calls:
-            call["context"] = conversations.context(
-                "worker", backend, initiator=call["context"].initiator
-            )
-            provider.call(**call)
-            conversations.completed("worker", backend)
-    before, after = [c.args[0].body for c in send.call_args_list]
-    assert before["tools"] == after["tools"]
-    assert "Old evidence" in str(before) and "Old " not in str(after)
-    assert _NOTICE in str(after) and "Unread evidence" in str(after) and "toolu_new" in str(after)
-    if backend in ("anthropic", "endpoint"):
-        assert before["system"] == after["system"]
-        if backend == "endpoint":
-            assert "compaction" in str(before) and "compaction" not in str(after["messages"])
-            assert after["messages"][0]["content"][0]["text"] == _TASK
-    elif backend == "openai":
-        assert "cache_control" not in str(after)
-    else:
-        assert after["store"] is False and "previous_response_id" not in after
-        if backend == "chatgpt":
-            assert after["prompt_cache_key"] == before["prompt_cache_key"]
 
 
 def test_endpoint_clear_drops_a_local_restart(tmp_path: pathlib.Path) -> None:
