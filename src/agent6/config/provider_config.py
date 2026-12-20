@@ -12,7 +12,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.config import header_config, oauth_config, sandbox_config, validation
 
 _BACKEND_MEANINGS: dict[str, pydantic.JsonValue] = {
@@ -81,7 +81,7 @@ _OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _CHATGPT_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex"
 
 
-def _default_base_url(backend: str, deployment: str) -> str | None:
+def _default_base_url(backend: str, deployment: object) -> str | None:
     """Return the default `base_url` for a format and deployment.
 
     Args:
@@ -101,7 +101,7 @@ def _default_base_url(backend: str, deployment: str) -> str | None:
     return _CHATGPT_DEFAULT_BASE_URL if backend == "chatgpt" else _OPENAI_DEFAULT_BASE_URL
 
 
-def _default_auth_style(backend: str, deployment: str) -> str:
+def _default_auth_style(backend: str, deployment: object) -> str:
     """Return the default `auth_style` for a format and deployment.
 
     Args:
@@ -125,11 +125,11 @@ _BACKEND_DESCRIPTION = (
 
 
 # A refused value under `extra_body`: its path in the table, the value, and why.
-def _unjsonable(value: Any, path: tuple[str | int, ...]) -> Iterator[validation.Refusal]:
+def _unjsonable(value: object, path: tuple[object, ...]) -> Iterator[validation.Refusal]:
     """Yield each value JSON cannot carry, recursively.
 
     Args:
-        value: The parsed TOML value.
+        value: The parsed TOML or Python value.
         path: The value's path under `extra_body`.
 
     Yields:
@@ -138,10 +138,10 @@ def _unjsonable(value: Any, path: tuple[str | int, ...]) -> Iterator[validation.
     shown = "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in path)
     if isinstance(value, float) and not math.isfinite(value):
         yield path, value, f"extra_body{shown} holds a non-finite float, which JSON cannot carry"
-    elif isinstance(value, list):
+    elif json_shape.is_array(value):
         for i, item in enumerate(value):
             yield from _unjsonable(item, (*path, i))
-    elif isinstance(value, dict):
+    elif validation.is_input_dict(value):
         for key, item in value.items():
             yield from _unjsonable(item, (*path, key))
     elif value is not None and not isinstance(value, (str, int, float, bool)):
@@ -302,7 +302,7 @@ class _ProviderBase(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="before")
     @classmethod
-    def _fill_defaults(cls, data: Any) -> Any:
+    def _fill_defaults(cls, data: object) -> object:
         """Fill `base_url` and `auth_style` from the format and deployment, refusing bad pairs.
 
         Args:
@@ -315,7 +315,7 @@ class _ProviderBase(pydantic.BaseModel):
             ValueError: Anthropic on azure, chatgpt off `direct`, a deployment with no default
                 `base_url` and none configured, or azure without `extra_query["api-version"]`.
         """
-        if not isinstance(data, dict):
+        if not validation.is_input_dict(data):
             return data
         fmt = data.get("backend")
         dep = data.get("deployment", "direct")
@@ -335,7 +335,11 @@ class _ProviderBase(pydantic.BaseModel):
         if not data.get("auth_style") and isinstance(fmt, str):
             data["auth_style"] = _default_auth_style(fmt, dep)
         extra_query = data.get("extra_query", {})
-        if dep == "azure" and isinstance(extra_query, dict) and "api-version" not in extra_query:
+        if (
+            dep == "azure"
+            and validation.is_input_dict(extra_query)
+            and "api-version" not in extra_query
+        ):
             raise ValueError("deployment 'azure' requires extra_query['api-version']")
         return data
 

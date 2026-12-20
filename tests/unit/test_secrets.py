@@ -41,6 +41,32 @@ def test_bound_grant_round_trips_optional_account(gcfg: pathlib.Path, account: s
     assert "id_token" not in text and "plan" not in text
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("oauth_version", "2"),
+        ("oauth_binding", ""),
+        ("oauth_access_token", False),
+        ("oauth_account_id", 1),
+        ("oauth_issued_at", "later"),
+        ("oauth_exchange_expires_at", "later"),
+    ],
+)
+def test_a_malformed_bound_grant_loads_as_absent(
+    gcfg: pathlib.Path, field: str, value: object
+) -> None:
+    """An invalid field invalidates the whole grant without raising a parse error."""
+    entry: dict[str, object] = {
+        "oauth_version": 1,
+        "oauth_binding": "binding",
+        "oauth_access_token": "access",
+    }
+    grant = secret_store.load_oauth_grant("alias", secrets={"providers": {"alias": entry}})
+    assert grant is not None and grant.expires_at is None
+    entry[field] = value
+    assert secret_store.load_oauth_grant("alias", secrets={"providers": {"alias": entry}}) is None
+
+
 def test_save_secret_is_0600(gcfg: pathlib.Path) -> None:
     p = secret_store.save_secret("anthropic", "sk-ant-xyz")
     assert p.is_file()

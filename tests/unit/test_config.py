@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 import re
 from typing import get_args
@@ -842,6 +843,54 @@ def test_provider_timeout_rejects_non_finite(tmp_path: pathlib.Path) -> None:
     )
     with pytest.raises(validation.ConfigError, match="http_timeout_s"):
         config_model.load_config(_write(tmp_path, body))
+
+
+def test_extra_body_keeps_python_keys_and_checks_their_values() -> None:
+    """Nested Python dictionaries need not have TOML keys, even inside arrays of tables."""
+    body = {"routes": [{3: "fast"}]}
+    entry = {"backend": "openai", "extra_body": body}
+    cfg = config_model.validate_config({"providers": {"gw": entry}})
+    gw = cfg.providers["gw"]
+    assert isinstance(gw, provider_config.OpenAIProviderEntry)
+    assert gw.extra_body == body
+    assert '[[providers.gw.extra_body.routes]]\n3 = "fast"\n' in layer.materialize(cfg)
+    with pytest.raises(validation.ConfigError, match=r"extra_body.routes\[0\]\[3\].*non-finite"):
+        config_model.validate_config(
+            {"providers": {"gw": {**entry, "extra_body": {"routes": [{3: float("inf")}]}}}}
+        )
+
+
+def test_extra_body_reports_the_python_key_at_the_bad_value() -> None:
+    """The error location uses the key's repr, the explanation its display text."""
+    key = datetime.date(2026, 1, 1)
+    entry = {"backend": "openai", "extra_body": {"weights": {key: float("inf")}}}
+    with pytest.raises(validation.ConfigError) as exc:
+        config_model.validate_config({"providers": {"gw": entry}})
+    assert f'providers.gw.extra_body.weights."{key!r}"' in str(exc.value)
+    assert f"extra_body.weights.{key} holds a non-finite float" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"api_format": "openai", 1: False}, "api_format was renamed"),
+        ({"backend": "responses", 1: False}, "base_url is required for backend 'responses'"),
+        (
+            {
+                "backend": "openai",
+                "deployment": "azure",
+                "base_url": "https://example.com",
+                "extra_query": {1: "v"},
+            },
+            "deployment 'azure' requires extra_query['api-version']",
+        ),
+    ],
+)
+def test_provider_diagnostics_precede_key_validation(entry: object, message: str) -> None:
+    """An unrelated non-text key cannot hide a provider's settings error."""
+    with pytest.raises(validation.ConfigError) as exc:
+        config_model.validate_config({"providers": {"gw": entry}})
+    assert message in str(exc.value)
 
 
 def test_extra_body_rejects_a_toml_date(tmp_path: pathlib.Path) -> None:

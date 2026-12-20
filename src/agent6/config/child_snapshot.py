@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.config import harness_config, layer, layer_data, layer_presets, validation
 from agent6.config import model as config_model
 
@@ -83,10 +83,14 @@ def load(
     layers = layer_data.discover_layers(repo_root, (path,))
     models = layers[-1].data.get("models")
     if (
-        not isinstance(models, dict)
+        not json_shape.is_object(models)
         or set(models) != set(kinds.MODEL_ROLES)
-        or any(not isinstance(entry, dict) or not entry.get("model") for entry in models.values())
-        or set(models["default"]) != {"model"}
+        or any(
+            not json_shape.is_object(entry)
+            or not entry.get("model")
+            or (role == "default" and set(entry) != {"model"})
+            for role, entry in models.items()
+        )
     ):
         raise validation.ConfigError(
             "internal child snapshot must contain every resolved model role and only the"

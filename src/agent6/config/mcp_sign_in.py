@@ -12,10 +12,11 @@ from __future__ import annotations
 import dataclasses
 import math
 import pathlib
+from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent6 import paths
-from agent6.config import io, secret_store
+from agent6 import json_shape, paths
+from agent6.config import io, secret_store, validation
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -109,9 +110,9 @@ def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> p
             entry[field] = value
     with secret_store.writing_secrets(user) as data:
         mcp = data.get("mcp")
-        mcp = mcp if isinstance(mcp, dict) else {}
+        mcp = mcp if json_shape.is_object(mcp) else {}
         servers = mcp.get("servers")
-        servers = servers if isinstance(servers, dict) else {}
+        servers = servers if json_shape.is_object(servers) else {}
         servers[name] = entry
         data["mcp"] = {**mcp, "servers": servers}
     return paths.secrets_path(user)
@@ -120,7 +121,7 @@ def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> p
 def load(
     name: str,
     *,
-    secrets: dict[str, Any] | None = None,
+    secrets: Mapping[str, object] | None = None,
     user: paths.RealUser | None = None,
 ) -> SignIn | None:
     """Return a server's stored sign-in, or None when there is none.
@@ -139,8 +140,8 @@ def load(
     """
     data = secrets if secrets is not None else secret_store.load_secrets(user)
     mcp = data.get("mcp")
-    servers = mcp.get("servers") if isinstance(mcp, dict) else None
-    entry = servers.get(name) if isinstance(servers, dict) else None
+    servers = mcp.get("servers") if validation.is_input_dict(mcp) else None
+    entry = servers.get(name) if validation.is_input_dict(servers) else None
     if entry is None:
         return None
     try:
@@ -148,6 +149,21 @@ def load(
     except ValueError as exc:
         where = f"[mcp.servers.{io.toml_key(name)}] in {paths.secrets_path(user)}"
         raise secret_store.SecretsError(f"{where} does not parse: {exc}") from exc
+
+
+def _read_field(field: str, value: object) -> str | bool | float:
+    if field == "iss_supported":
+        if not isinstance(value, bool):
+            raise ValueError(f"`{field}` has the wrong type")
+        return value
+    if not isinstance(value, str):
+        raise ValueError(f"`{field}` has the wrong type")
+    if field not in ("issued_at", "expires_at"):
+        return value
+    try:
+        return float(value)
+    except ValueError:
+        raise ValueError(f"`{field}` is not a number") from None
 
 
 def _parse(entry: object) -> SignIn:
@@ -163,7 +179,7 @@ def _parse(entry: object) -> SignIn:
         ValueError: The entry is not a table, lacks a field, has an unknown one, or holds a
             value of the wrong type or out of range; the message names the field, never a value.
     """
-    if not isinstance(entry, dict):
+    if not json_shape.is_object(entry):
         raise ValueError("it is not a table")
     unknown = sorted(set(entry) - set(_FIELDS))
     if unknown:
@@ -174,15 +190,7 @@ def _parse(entry: object) -> SignIn:
             if field == "expires_at":
                 continue
             raise ValueError(f"`{field}` is missing")
-        value = entry[field]
-        if not isinstance(value, bool if field == "iss_supported" else str):
-            raise ValueError(f"`{field}` has the wrong type")
-        if field in ("issued_at", "expires_at"):
-            try:
-                value = float(value)
-            except ValueError:
-                raise ValueError(f"`{field}` is not a number") from None
-        values[field] = value
+        values[field] = _read_field(field, entry[field])
     return SignIn(**values)
 
 
@@ -204,8 +212,8 @@ def delete(name: str, *, user: paths.RealUser | None = None) -> bool:
         return False  # before the lock, whose parent walk would create the config dir
     with secret_store.writing_secrets(user) as data:
         mcp = data.get("mcp")
-        servers = mcp.get("servers") if isinstance(mcp, dict) else None
-        if not isinstance(servers, dict) or name not in servers:
+        servers = mcp.get("servers") if json_shape.is_object(mcp) else None
+        if not json_shape.is_object(servers) or name not in servers:
             return False
         del servers[name]
     return True

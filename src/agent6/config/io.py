@@ -15,7 +15,7 @@ import tomllib
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from agent6 import portable
+from agent6 import json_shape, portable
 from agent6.config import validation
 
 _KEY_PART = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*')"""
@@ -41,17 +41,17 @@ def split_key(key: str) -> list[str]:
     if _KEY_RE.fullmatch(key) is None:
         raise validation.ConfigError(message)
     try:
-        value = tomllib.loads(f"{key} = 0")
+        value: object = tomllib.loads(f"{key} = 0")
     except tomllib.TOMLDecodeError as exc:
         raise validation.ConfigError(f"{message}: {exc}") from exc
     parts: list[str] = []
-    while isinstance(value, dict):
+    while json_shape.is_object(value):
         part, value = next(iter(value.items()))
         parts.append(part)
     return parts
 
 
-def render_key(parts: Iterable[str]) -> str:
+def render_key(parts: Iterable[object]) -> str:
     """Render components as a TOML dotted key.
 
     Args:
@@ -162,9 +162,9 @@ def format_toml_value(value: object, *, dates: bool = False) -> str:  # noqa: PL
         return repr(value)
     if isinstance(value, (str, pathlib.Path)):
         return _toml_value(str(value))
-    if isinstance(value, (list, tuple)):
+    if json_shape.is_sequence(value):
         return "[" + ", ".join(format_toml_value(v, dates=dates) for v in value) + "]"
-    if isinstance(value, dict):
+    if validation.is_input_dict(value):
         # One line, so the leaf surgery replaces it whole; a nested `[table]` would collide.
         if not value:
             return "{}"
@@ -621,9 +621,9 @@ def undeclared_table_ancestor(text: str, dotted_key: str) -> str | None:
         val = read_toml_leaf(data, prefix)
         if val is None:
             continue  # absent: the surgery declares the [table] itself
-        if isinstance(val, list):
+        if json_shape.is_array(val):
             return prefix  # an array-of-tables: a leaf can't be set on it
-        if not isinstance(val, dict):
+        if not json_shape.is_object(val):
             # A scalar where a table belongs; `_drop_top_region_key` replaces a bare top-level one.
             if i > 1:
                 return prefix
@@ -634,7 +634,7 @@ def undeclared_table_ancestor(text: str, dotted_key: str) -> str | None:
     return None
 
 
-def read_toml_leaf(data: dict[str, Any], dotted_key: str) -> object:
+def read_toml_leaf(data: dict[str, object], dotted_key: str) -> object:
     """Walk the parsed data by a dotted key.
 
     Args:
@@ -646,7 +646,7 @@ def read_toml_leaf(data: dict[str, Any], dotted_key: str) -> object:
     """
     cur: object = data
     for part in split_key(dotted_key):
-        if not isinstance(cur, dict) or part not in cur:
+        if not validation.is_input_dict(cur) or part not in cur:
             return None
         cur = cur[part]
     return cur

@@ -886,7 +886,7 @@ depends_on = []
 
 [[modules]]
 path = "agent6.config.provider_config"
-depends_on = ["agent6.config.header_config", "agent6.config.oauth_config", "agent6.config.sandbox_config", "agent6.config.validation", "agent6.kinds"]
+depends_on = ["agent6.config.header_config", "agent6.config.oauth_config", "agent6.config.sandbox_config", "agent6.config.validation", "agent6.json_shape", "agent6.kinds"]
 
 [[modules]]
 # The [container] model: which container runs the commands, and its start and stop.
@@ -974,24 +974,24 @@ depends_on = ["agent6.errors"]
 
 [[modules]]
 path = "agent6.config.secret_store"
-depends_on = ["agent6.config.io", "agent6.paths", "agent6.portable"]
+depends_on = ["agent6.config.io", "agent6.config.validation", "agent6.json_shape", "agent6.paths", "agent6.portable"]
 
 [[modules]]
 # A `url` MCP server's sign-in, in the secrets file `secret_store` owns.
 path = "agent6.config.mcp_sign_in"
-depends_on = ["agent6.config.io", "agent6.config.secret_store", "agent6.paths"]
+depends_on = ["agent6.config.io", "agent6.config.secret_store", "agent6.config.validation", "agent6.json_shape", "agent6.paths"]
 
 [[modules]]
 path = "agent6.config.io"
-depends_on = ["agent6.config.validation", "agent6.portable"]
+depends_on = ["agent6.config.validation", "agent6.json_shape", "agent6.portable"]
 
 [[modules]]
 path = "agent6.config.child_snapshot"
-depends_on = ["agent6.config.harness_config", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.validation", "agent6.kinds"]
+depends_on = ["agent6.config.harness_config", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.validation", "agent6.json_shape", "agent6.kinds"]
 
 [[modules]]
 path = "agent6.config.layer"
-depends_on = ["agent6.config.io", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.provider_config", "agent6.config.validation", "agent6.paths"]
+depends_on = ["agent6.config.io", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.provider_config", "agent6.config.validation", "agent6.json_shape", "agent6.paths"]
 
 [[modules]]
 path = "agent6.config.notices"
@@ -999,7 +999,7 @@ depends_on = ["agent6.config.io", "agent6.config.layer", "agent6.config.validati
 
 [[modules]]
 path = "agent6.config.write"
-depends_on = ["agent6.config.harness_config", "agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.provider_config", "agent6.config.validation", "agent6.errors", "agent6.paths", "agent6.portable"]
+depends_on = ["agent6.config.harness_config", "agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.layer_presets", "agent6.config.model", "agent6.config.provider_config", "agent6.config.validation", "agent6.errors", "agent6.json_shape", "agent6.paths", "agent6.portable"]
 
 [[modules]]
 path = "agent6.models.cache"
@@ -1331,11 +1331,11 @@ depends_on = ["agent6.json_input", "agent6.machine.contracts", "agent6.machine.j
 
 [[modules]]
 path = "agent6.config.layer_data"
-depends_on = ["agent6.config.io", "agent6.config.model", "agent6.config.validation", "agent6.kinds", "agent6.paths"]
+depends_on = ["agent6.config.io", "agent6.config.model", "agent6.config.validation", "agent6.json_shape", "agent6.kinds", "agent6.paths"]
 
 [[modules]]
 path = "agent6.config.layer_presets"
-depends_on = ["agent6.config.layer_data", "agent6.config.model", "agent6.config.validation"]
+depends_on = ["agent6.config.layer_data", "agent6.config.model", "agent6.config.validation", "agent6.json_shape"]
 
 [[modules]]
 path = "agent6.evidence"
@@ -1363,7 +1363,7 @@ depends_on = []
 
 [[modules]]
 path = "agent6.config.model_roles"
-depends_on = ["agent6.config.harness_config", "agent6.config.validation", "agent6.kinds"]
+depends_on = ["agent6.config.harness_config", "agent6.config.validation", "agent6.json_shape", "agent6.kinds"]
 
 [[modules]]
 # Local control resolution is shared by policy assembly and passive reporting.

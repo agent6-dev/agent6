@@ -117,6 +117,8 @@ def test_a_delete_on_a_fresh_machine_creates_nothing(gcfg: pathlib.Path) -> None
         ('issued_at = "soon"', "issued_at"),
         ('expires_at = "inf"', "expires_at"),
         ("issued_at = 1000.5", "issued_at"),
+        ("expires_at = false", "expires_at"),
+        ("scope_wanted = true", "scope_wanted"),
     ],
 )
 def test_a_damaged_sign_in_names_its_field_and_no_value(

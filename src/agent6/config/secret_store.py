@@ -19,11 +19,11 @@ import pathlib
 import re
 import stat
 import tomllib
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from typing import Any
 
-from agent6 import paths, portable
-from agent6.config import io
+from agent6 import json_shape, paths, portable
+from agent6.config import io, validation
 
 # What a header value may hold on the wire: visible ASCII and spaces.
 _HEADER_VALUE = re.compile(r"[\x20-\x7e]+")
@@ -33,7 +33,7 @@ class SecretsError(Exception):
     """The secrets file is malformed, unreadable or unsafely permitted."""
 
 
-def _read_secrets_toml(path: pathlib.Path, user: paths.RealUser) -> dict[str, Any]:
+def _read_secrets_toml(path: pathlib.Path, user: paths.RealUser) -> dict[str, object]:
     """Parse the secrets file, the one reader; the file is judged by the descriptor read.
 
     The open follows no link and the checks run on the opened descriptor, so a path
@@ -110,11 +110,17 @@ def load_secrets(user: paths.RealUser | None = None) -> dict[str, Any]:
         return {}
 
 
+def _provider_entry(data: Mapping[str, object], provider_name: str) -> dict[object, object] | None:
+    providers = data.get("providers")
+    entry = providers.get(provider_name) if validation.is_input_dict(providers) else None
+    return entry if validation.is_input_dict(entry) else None
+
+
 def resolve_api_key(
     provider_name: str,
     api_key_env: str | None,
     *,
-    secrets: dict[str, Any] | None = None,
+    secrets: Mapping[str, object] | None = None,
     user: paths.RealUser | None = None,
 ) -> str | None:
     """Return one provider's API key, the env variable first, then the secrets file, else None."""
@@ -123,20 +129,18 @@ def resolve_api_key(
         if env_val:
             return env_val
     data = secrets if secrets is not None else load_secrets(user)
-    providers = data.get("providers")
-    if isinstance(providers, dict):
-        entry = providers.get(provider_name)
-        if isinstance(entry, dict):
-            key = entry.get("api_key")
-            if isinstance(key, str) and key.strip():
-                return key.strip()
+    entry = _provider_entry(data, provider_name)
+    if entry is not None:
+        key = entry.get("api_key")
+        if isinstance(key, str) and key.strip():
+            return key.strip()
     return None
 
 
 def telemetry_headers(
     names: Iterable[str],
     *,
-    secrets: dict[str, Any] | None = None,
+    secrets: Mapping[str, object] | None = None,
     user: paths.RealUser | None = None,
 ) -> dict[str, str]:
     """Return the telemetry export's headers, each value from `[telemetry.headers]`.
@@ -154,10 +158,11 @@ def telemetry_headers(
     """
     data = secrets if secrets is not None else load_secrets(user)
     table = data.get("telemetry")
-    values = table.get("headers") if isinstance(table, dict) else None
+    values = table.get("headers") if validation.is_input_dict(table) else None
+    headers = values if validation.is_input_dict(values) else {}
     out: dict[str, str] = {}
     for name in names:
-        value = values.get(name) if isinstance(values, dict) else None
+        value = headers.get(name)
         if not isinstance(value, str) or not value.strip():
             raise SecretsError(
                 f'telemetry header {name!r} has no value: add `{name} = "..."` under'
@@ -214,7 +219,7 @@ def writing_secrets(user: paths.RealUser) -> Generator[dict[str, Any]]:
         if not held:
             raise SecretsError(_lock_refusal(path))
         try:
-            data: dict[str, Any] = _read_secrets_toml(path, user)
+            data: dict[str, object] = _read_secrets_toml(path, user)
         except FileNotFoundError:
             data = {}
         before = _render_secrets_toml(data)
@@ -243,8 +248,8 @@ def _save_provider_entry(
     user = user or paths.effective_user()
     with writing_secrets(user) as data:
         providers = data.get("providers")
-        if not isinstance(providers, dict):
-            providers = dict[str, Any]()
+        if not json_shape.is_object(providers):
+            providers = dict[str, object]()
         providers[provider_name] = entry
         data["providers"] = providers
     return paths.secrets_path(user)
@@ -275,8 +280,8 @@ def write_telemetry_header(
         return path
     with writing_secrets(user) as data:
         telemetry = data.setdefault("telemetry", {})
-        headers = telemetry.setdefault("headers", {}) if isinstance(telemetry, dict) else None
-        if not isinstance(headers, dict):
+        headers = telemetry.setdefault("headers", {}) if json_shape.is_object(telemetry) else None
+        if not json_shape.is_object(headers):
             raise SecretsError("[telemetry.headers] in secrets.toml must be a table")
         if value is None:
             headers.pop(name, None)
@@ -304,7 +309,7 @@ def delete_provider_secrets(provider_name: str, *, user: paths.RealUser | None =
         return False  # before the lock, whose parent walk would create the config dir
     with writing_secrets(user) as data:
         providers = data.get("providers")
-        if not isinstance(providers, dict) or provider_name not in providers:
+        if not json_shape.is_object(providers) or provider_name not in providers:
             return False
         del providers[provider_name]
     return True
@@ -373,7 +378,7 @@ def save_oauth_grant(
     return _save_provider_entry(provider_name, entry, user)
 
 
-def _optional_time(entry: dict[str, Any], key: str) -> float | None:
+def _optional_time(entry: Mapping[object, object], key: str) -> float | None:
     """Return a stored Unix time field, None when absent."""
     raw = entry.get(key)
     return float(str(raw)) if raw not in (None, "") else None
@@ -382,7 +387,7 @@ def _optional_time(entry: dict[str, Any], key: str) -> float | None:
 def load_oauth_grant(
     provider_name: str,
     *,
-    secrets: dict[str, Any] | None = None,
+    secrets: Mapping[str, object] | None = None,
     user: paths.RealUser | None = None,
 ) -> StoredGrant | None:
     """Return one provider's stored bound OAuth grant, or None when absent or mangled.
@@ -397,9 +402,8 @@ def load_oauth_grant(
         `agent6 connect` repairs.
     """
     data = secrets if secrets is not None else load_secrets(user)
-    providers = data.get("providers")
-    entry = providers.get(provider_name) if isinstance(providers, dict) else None
-    if not isinstance(entry, dict) or str(entry.get("oauth_version", "")) != GRANT_VERSION:
+    entry = _provider_entry(data, provider_name)
+    if entry is None or str(entry.get("oauth_version", "")) != GRANT_VERSION:
         return None
     access = entry.get("oauth_access_token")
     binding = entry.get("oauth_binding")
@@ -424,7 +428,7 @@ def load_oauth_grant(
         return None
 
 
-def _table(header: str, entry: dict[str, Any]) -> list[str]:
+def _table(header: str, entry: dict[str, object]) -> list[str]:
     """Return one TOML table: its header, then its string and boolean fields in key order."""
     lines = [header]
     for field in sorted(entry):
@@ -436,7 +440,7 @@ def _table(header: str, entry: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
-def _render_secrets_toml(data: dict[str, Any]) -> str:
+def _render_secrets_toml(data: dict[str, object]) -> str:
     """Return provider entries, MCP sign-ins and telemetry headers as TOML tables."""
     lines = [
         "# agent6 secrets. Written by `agent6 connect` and `agent6 config set --secret`.",
@@ -444,16 +448,16 @@ def _render_secrets_toml(data: dict[str, Any]) -> str:
         "",
     ]
     providers = data.get("providers")
-    for name, entry in sorted(providers.items()) if isinstance(providers, dict) else ():
-        if isinstance(entry, dict):
+    for name, entry in sorted(providers.items()) if json_shape.is_object(providers) else ():
+        if json_shape.is_object(entry):
             lines += _table(f"[providers.{io.toml_key(name)}]", entry)
     mcp = data.get("mcp")
-    servers = mcp.get("servers") if isinstance(mcp, dict) else None
-    for name, entry in sorted(servers.items()) if isinstance(servers, dict) else ():
-        if isinstance(entry, dict):
+    servers = mcp.get("servers") if json_shape.is_object(mcp) else None
+    for name, entry in sorted(servers.items()) if json_shape.is_object(servers) else ():
+        if json_shape.is_object(entry):
             lines += _table(f"[mcp.servers.{io.toml_key(name)}]", entry)
     telemetry = data.get("telemetry")
-    headers = telemetry.get("headers") if isinstance(telemetry, dict) else None
-    if isinstance(headers, dict) and headers:
+    headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
+    if json_shape.is_object(headers) and headers:
         lines += _table("[telemetry.headers]", headers)
     return "\n".join(lines).rstrip("\n") + "\n"

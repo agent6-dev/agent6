@@ -25,7 +25,7 @@ import pydantic.fields
 import pydantic_core
 
 from agent6 import errors as agent6_errors
-from agent6 import paths, portable
+from agent6 import json_shape, paths, portable
 from agent6.config import (
     harness_config,
     io,
@@ -253,7 +253,7 @@ def unknown_key_error(
     return f"unknown config key {key!r}{hint} (see `agent6 config show`)"
 
 
-def _section_leaves(doc: dict[str, Any], key: str) -> dict[str, Any]:
+def _section_leaves(doc: dict[str, object], key: str) -> dict[str, object]:
     """Return the scalar leaves of a key's own section as the document holds them.
 
     A cross-leaf rule is a `model_validator` on the section, so the standalone check needs
@@ -267,14 +267,14 @@ def _section_leaves(doc: dict[str, Any], key: str) -> dict[str, Any]:
         The siblings by name; {} when the section is absent.
     """
     parts = io.split_key(key)[:-1]
-    cur: Any = doc
+    cur: object = doc
     for part in parts:
-        if not isinstance(cur, dict) or part not in cur:
+        if not json_shape.is_object(cur) or part not in cur:
             return {}
         cur = cur[part]
-    if not isinstance(cur, dict):
+    if not json_shape.is_object(cur):
         return {}
-    return {k: v for k, v in cur.items() if not isinstance(v, dict)}
+    return {k: v for k, v in cur.items() if not json_shape.is_object(v)}
 
 
 def _provider_key_refusal(key: str, value: object = None) -> str | None:
@@ -286,7 +286,7 @@ def _provider_key_refusal(key: str, value: object = None) -> str | None:
         return None
     if len(parts) >= 2:
         return provider_config.provider_name_refusal(parts[1]) or None
-    if isinstance(value, dict):
+    if json_shape.is_object(value):
         for name in value:
             if refusal := provider_config.provider_name_refusal(name):
                 return refusal
@@ -298,7 +298,7 @@ def written_value_error(
     value: object,
     *,
     repo_root: pathlib.Path,
-    section: dict[str, Any] | None = None,
+    section: dict[str, object] | None = None,
     to_repo: bool = False,
     allow_pack: bool = False,
 ) -> str | None:
@@ -638,7 +638,7 @@ def set_config_value(
     target = _prepare_write_target(repo_root, to_repo=to_repo)
     with writing_config(target):
         text = _seed_builtin_preset(repo_root, editable_text(target), dotted_key, path=target)
-        if isinstance(parsed, dict) and names_a_section(dotted_key):
+        if json_shape.is_object(parsed) and names_a_section(dotted_key):
             if not parsed:
                 raise validation.ConfigError(
                     f"{dotted_key} = {{}} sets nothing; name the leaves to set"
@@ -892,7 +892,7 @@ def preset_remove_layer(repo_root: pathlib.Path, preset: str) -> str:
         `repo` if the repo defines the preset table, otherwise `global`.
     """
     tables = io.read_toml_file(paths.repo_config_path(repo_root)).get("presets")
-    return "repo" if isinstance(tables, dict) and preset in tables else "global"
+    return "repo" if json_shape.is_object(tables) and preset in tables else "global"
 
 
 def remove_reviewer(
@@ -1090,7 +1090,7 @@ def preset_layer(repo_root: pathlib.Path, name: str) -> bool | None:
     for to_repo in (True, False):
         target = _write_target(repo_root, to_repo=to_repo)
         tables = io.read_toml_file(target).get("presets") if target.is_file() else None
-        if isinstance(tables, dict) and name in tables:
+        if json_shape.is_object(tables) and name in tables:
             return to_repo
     return None
 

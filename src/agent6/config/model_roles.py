@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pydantic
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.config import harness_config, validation
 
 
@@ -57,7 +55,7 @@ class ModelsConfig(pydantic.BaseModel):
 
     @pydantic.field_validator("default", "helper", "worker", "reviewer", "planner", mode="before")
     @classmethod
-    def _parse_route(cls, data: Any, info: pydantic.ValidationInfo) -> Any:
+    def _parse_route(cls, data: object, info: pydantic.ValidationInfo) -> object:
         """Resolve a role's scalar route while accepting resolved objects internally.
 
         Args:
@@ -74,9 +72,9 @@ class ModelsConfig(pydantic.BaseModel):
         validation.refuse_split_model(data, f"models.{info.field_name}")
         if data == {}:
             return None
-        if isinstance(data, dict) and isinstance(data.get("model"), str):
+        if validation.is_input_dict(data) and isinstance(model := data.get("model"), str):
             try:
-                route = validation.model_route(data["model"])
+                route = validation.model_route(model)
             except ValueError as exc:
                 # Writers validate the leaf even when a higher layer masks it.
                 error = pydantic.ValidationError.from_exception_data(
@@ -85,7 +83,7 @@ class ModelsConfig(pydantic.BaseModel):
                         {
                             "type": "value_error",
                             "loc": ("model",),
-                            "input": data["model"],
+                            "input": model,
                             "ctx": {"error": exc},
                         }
                     ],
@@ -97,7 +95,7 @@ class ModelsConfig(pydantic.BaseModel):
     @pydantic.model_serializer(mode="wrap")
     def _serialize_settings(
         self, handler: pydantic.SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Keep unset fields absent so config copies preserve inheritance.
 
         Args:
@@ -105,14 +103,19 @@ class ModelsConfig(pydantic.BaseModel):
 
         Returns:
             Only the fields each role explicitly sets.
+
+        Raises:
+            TypeError: The serializer did not return a table.
         """
-        data = handler(self)
+        data: object = handler(self)
+        if not json_shape.is_object(data):
+            raise TypeError("Serialized model settings must be a table")
         for role in kinds.MODEL_ROLES:
             entry = getattr(self, role)
-            if entry is not None and role in data:
+            if entry is not None and json_shape.is_object(fields := data.get(role)):
                 data[role] = {
                     field: value
-                    for field, value in data[role].items()
+                    for field, value in fields.items()
                     if field in entry.model_fields_set
                 }
         return data

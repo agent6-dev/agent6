@@ -600,7 +600,10 @@ def test_repeated_flag_layers_land_in_order(repo: pathlib.Path, tmp_path: pathli
 
 
 def test_overlay_is_highest_layer(repo: pathlib.Path) -> None:
-    overlay = {"sandbox": {"run_commands": "deny"}, "review": {"when": "periodic"}}
+    overlay: dict[str, object] = {
+        "sandbox": {"run_commands": "deny"},
+        "review": {"when": "periodic"},
+    }
     eff = layer.load_effective_with_overlay(repo, overlay)
     # Overlay beats the repo value.
     assert eff.config.sandbox.run_commands == "deny"
@@ -635,14 +638,16 @@ def test_deep_merge_replaces_provider_when_kind_changes() -> None:
     base = {"providers": {"p": {"backend": "anthropic", "api_key_env": "X"}}}
     override = {"providers": {"p": {"backend": "openai", "base_url": "Y"}}}
     merged = layer_data.deep_merge(base, override)
-    assert merged["providers"]["p"] == {"backend": "openai", "base_url": "Y"}
+    assert merged == {"providers": {"p": {"backend": "openai", "base_url": "Y"}}}
 
 
 def test_deep_merge_still_merges_when_kind_unchanged() -> None:
     base = {"providers": {"p": {"backend": "openai", "base_url": "Y", "api_key_env": "X"}}}
     override = {"providers": {"p": {"base_url": "Z"}}}
     merged = layer_data.deep_merge(base, override)
-    assert merged["providers"]["p"] == {"backend": "openai", "base_url": "Z", "api_key_env": "X"}
+    assert merged == {
+        "providers": {"p": {"backend": "openai", "base_url": "Z", "api_key_env": "X"}}
+    }
 
 
 def test_fix_finds_a_preset_definition_that_is_not_a_table(repo: pathlib.Path) -> None:

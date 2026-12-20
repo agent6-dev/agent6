@@ -126,7 +126,7 @@ class Config(pydantic.BaseModel):
 
     @pydantic.field_validator("providers", mode="before")
     @classmethod
-    def _refuse_old_backend_key(cls, entries: Any) -> Any:
+    def _refuse_old_backend_key(cls, entries: object) -> object:
         """Refuse the old discriminator with the replacement line.
 
         Args:
@@ -138,7 +138,7 @@ class Config(pydantic.BaseModel):
         Raises:
             pydantic.ValidationError: Each entry's old key, at that key.
         """
-        if isinstance(entries, dict):
+        if validation.is_input_dict(entries):
             validation.refuse_at_keys(
                 cls.__name__,
                 (
@@ -149,14 +149,14 @@ class Config(pydantic.BaseModel):
                         f" {io.format_toml_value(entry['api_format'], dates=True)}",
                     )
                     for name, entry in entries.items()
-                    if isinstance(entry, dict) and "api_format" in entry
+                    if validation.is_input_dict(entry) and "api_format" in entry
                 ),
             )
         return entries
 
     @pydantic.field_validator("notify", mode="before")
     @classmethod
-    def _refuse_old_notify_key(cls, table: Any) -> Any:
+    def _refuse_old_notify_key(cls, table: object) -> object:
         """Refuse the renamed hook key with the replacement line.
 
         Args:
@@ -168,7 +168,7 @@ class Config(pydantic.BaseModel):
         Raises:
             pydantic.ValidationError: The table holds `on_complete`, refused at that key.
         """
-        if isinstance(table, dict) and "on_complete" in table:
+        if validation.is_input_dict(table) and "on_complete" in table:
             old = table["on_complete"]
             replacement = io.format_toml_value(old, dates=True)
             why = f"[notify] on_complete was renamed: on_event = {replacement}"
@@ -177,7 +177,7 @@ class Config(pydantic.BaseModel):
 
     @pydantic.field_validator("machine", mode="before")
     @classmethod
-    def _refuse_moved_machine_notify(cls, table: Any) -> Any:
+    def _refuse_moved_machine_notify(cls, table: object) -> object:
         """Refuse the moved `[machine.notify]` table, naming its one replacement.
 
         Args:
@@ -189,7 +189,7 @@ class Config(pydantic.BaseModel):
         Raises:
             pydantic.ValidationError: The table holds `notify`, refused at that key.
         """
-        if isinstance(table, dict) and "notify" in table:
+        if validation.is_input_dict(table) and "notify" in table:
             why = (
                 "[machine.notify] moved: set [notify] on_event, the one hook for every notification"
             )

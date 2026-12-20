@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import pathlib
 from collections.abc import Iterable
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, NoReturn, TypeIs
 
 import pydantic
 import pydantic.fields
@@ -21,7 +21,12 @@ class ConfigError(errors.OperatorError):
 
 
 # A refused value: its key path inside the validated field, the value and why.
-Refusal = tuple[tuple[str | int, ...], Any, str]
+Refusal = tuple[tuple[object, ...], object, str]
+
+
+def is_input_dict(value: object) -> TypeIs[dict[object, object]]:
+    """Return whether the raw input is a dictionary, without assuming text keys."""
+    return isinstance(value, dict)
 
 
 def _refusal_error(title: str, refusals: list[Refusal]) -> pydantic.ValidationError:
@@ -36,7 +41,11 @@ def _refusal_error(title: str, refusals: list[Refusal]) -> pydantic.ValidationEr
     """
     errors = [
         pydantic_core.InitErrorDetails(
-            type="value_error", loc=path, input=value, ctx={"error": ValueError(why)}
+            type="value_error",
+            # Pydantic shows a Python key outside its str | int location type by repr.
+            loc=tuple(key if isinstance(key, (str, int)) else repr(key) for key in path),
+            input=value,
+            ctx={"error": ValueError(why)},
         )
         for path, value, why in refusals
     ]
@@ -94,7 +103,7 @@ def model_route(spec: str) -> kinds.ModelRoute:
     return kinds.ModelRoute(provider, model)
 
 
-def refuse_split_model(data: Any, where: str) -> None:
+def refuse_split_model(data: object, where: str) -> None:
     """Refuse a settings table holding the old provider leaf.
 
     Args:
@@ -104,7 +113,7 @@ def refuse_split_model(data: Any, where: str) -> None:
     Raises:
         ValueError: The table holds provider, with or without model.
     """
-    if isinstance(data, dict) and "provider" in data:
+    if is_input_dict(data) and "provider" in data:
         route = f"{data['provider']}/{data.get('model', '<model>')}"
         raise ValueError(
             f"[{where}] provider and model are one setting now: model = {json.dumps(route)}"

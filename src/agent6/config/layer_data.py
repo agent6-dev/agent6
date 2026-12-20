@@ -8,12 +8,12 @@ import dataclasses
 import pathlib
 import shlex
 import tomllib
-from collections.abc import Callable
-from typing import Any, Literal, cast
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, TypeIs
 
 import pydantic
 
-from agent6 import kinds, paths
+from agent6 import json_shape, kinds, paths
 from agent6.config import io, validation
 from agent6.config import model as config_model
 
@@ -109,10 +109,10 @@ class Candidate:
     """
 
     path: pathlib.Path
-    data: dict[str, Any]
+    data: dict[str, object]
 
 
-def read_toml(path: pathlib.Path) -> dict[str, Any]:
+def read_toml(path: pathlib.Path) -> dict[str, object]:
     """Parse a config file.
 
     Args:
@@ -134,7 +134,7 @@ def read_toml(path: pathlib.Path) -> dict[str, Any]:
         raise validation.ConfigError(f"Config file cannot be read ({path}): {exc}") from exc
 
 
-def own_selector(data: dict[str, Any]) -> object:
+def own_selector(data: Mapping[str, object]) -> object:
     """Return a raw config table's own `agent6.preset`, or None when it sets none.
 
     Args:
@@ -144,10 +144,10 @@ def own_selector(data: dict[str, Any]) -> object:
         The value as written, of whatever type.
     """
     table = data.get("agent6")
-    return cast("dict[str, Any]", table).get("preset") if isinstance(table, dict) else None
+    return table.get("preset") if validation.is_input_dict(table) else None
 
 
-def forbid_layer_preset(layer_name: str, data: dict[str, Any]) -> None:
+def forbid_layer_preset(layer_name: str, data: Mapping[str, object]) -> None:
     """Refuse `agent6.preset` in a layer that cannot select a preset.
 
     Only the global and repo configs and `--preset` select one; merged in from elsewhere the
@@ -228,15 +228,15 @@ def format_changed(val: object, existing: object) -> bool:
         True when both are dicts whose `backend` differs.
     """
     return (
-        isinstance(val, dict)
-        and isinstance(existing, dict)
+        validation.is_input_dict(val)
+        and validation.is_input_dict(existing)
         and "backend" in val
         and "backend" in existing
         and val.get("backend") != existing.get("backend")
     )
 
 
-def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+def deep_merge[K](base: Mapping[K, object], override: Mapping[K, object]) -> dict[K, object]:
     """Merge an override into a base, recursing into dicts unless `format_changed`.
 
     Args:
@@ -249,14 +249,14 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
     out = dict(base)
     for key, val in override.items():
         existing = out.get(key)
-        if isinstance(val, dict) and isinstance(existing, dict):
+        if validation.is_input_dict(val) and validation.is_input_dict(existing):
             out[key] = val if format_changed(val, existing) else deep_merge(existing, val)
         else:
             out[key] = val
     return out
 
 
-def merge_layers(layers: list[Layer]) -> tuple[dict[str, Any], dict[str, str]]:
+def merge_layers(layers: list[Layer]) -> tuple[dict[str, object], dict[str, str]]:
     """Deep-merge the layers and stamp per-leaf provenance in the same walk.
 
     One walk, so the two never diverge: on a wholesale replace the stale sub-provenance dies
@@ -268,19 +268,22 @@ def merge_layers(layers: list[Layer]) -> tuple[dict[str, Any], dict[str, str]]:
     Returns:
         The merged table, and the layer name that set each dotted leaf.
     """
-    merged: dict[str, Any] = {}
+    merged: dict[str, object] = {}
     sources: dict[str, str] = {}
 
-    def walk(
-        base: dict[str, Any], override: dict[str, Any], layer_name: str, prefix: tuple[str, ...]
-    ) -> dict[str, Any]:
+    def walk[K](
+        base: dict[K, object],
+        override: dict[K, object],
+        layer_name: str,
+        prefix: tuple[object, ...],
+    ) -> dict[K, object]:
         out = dict(base)
         for key, val in override.items():
             path = io.render_key((*prefix, key))
             existing = out.get(key)
             if (
-                isinstance(val, dict)
-                and isinstance(existing, dict)
+                validation.is_input_dict(val)
+                and validation.is_input_dict(existing)
                 and not format_changed(val, existing)
             ):
                 out[key] = walk(existing, val, layer_name, (*prefix, key))
@@ -288,7 +291,7 @@ def merge_layers(layers: list[Layer]) -> tuple[dict[str, Any], dict[str, str]]:
                 for stale in [k for k in sources if k == path or k.startswith(f"{path}.")]:
                     del sources[stale]
                 out[key] = val
-                if isinstance(val, dict) and val:
+                if validation.is_input_dict(val) and val:
                     for leaf in flatten_leaves(val, prefix=(*prefix, key)):
                         sources[leaf] = layer_name
                 else:
@@ -300,7 +303,7 @@ def merge_layers(layers: list[Layer]) -> tuple[dict[str, Any], dict[str, str]]:
     return merged, sources
 
 
-def flatten_leaves(data: dict[str, Any], prefix: tuple[str, ...] = ()) -> dict[str, Any]:
+def flatten_leaves[K](data: dict[K, object], prefix: tuple[object, ...] = ()) -> dict[str, object]:
     """Flatten nested dicts to dotted leaf paths.
 
     A list, an array of tables included, is one leaf.
@@ -312,17 +315,21 @@ def flatten_leaves(data: dict[str, Any], prefix: tuple[str, ...] = ()) -> dict[s
     Returns:
         The leaves by dotted path.
     """
-    out: dict[str, Any] = {}
+    out: dict[str, object] = {}
     for key, val in data.items():
         path = io.render_key((*prefix, key))
-        if isinstance(val, dict) and val:
+        if validation.is_input_dict(val) and val:
             out.update(flatten_leaves(val, prefix=(*prefix, key)))
         else:
             out[path] = val
     return out
 
 
-def config_leaves(config: config_model.Config) -> dict[str, Any]:
+def _is_tuple(value: object) -> TypeIs[tuple[object, ...]]:
+    return isinstance(value, tuple)
+
+
+def config_leaves(config: config_model.Config) -> dict[str, object]:
     """Flatten a validated config to dotted leaves.
 
     A name-keyed section of models (`providers`) is traversed.
@@ -335,23 +342,23 @@ def config_leaves(config: config_model.Config) -> dict[str, Any]:
     Returns:
         The leaves by dotted path.
     """
-    out: dict[str, Any] = {}
+    out: dict[str, object] = {}
 
     def walk(model: pydantic.BaseModel, prefix: tuple[str, ...]) -> None:
-        serialized = model.model_dump()
-        for name in serialized:
-            value = getattr(model, name)
+        serialized: dict[str, object] = model.model_dump()
+        for name, dumped in serialized.items():
+            value: object = getattr(model, name)
             parts = (*prefix, name)
             path = io.render_key(parts)
             if isinstance(value, pydantic.BaseModel):
                 walk(value, parts)
-            elif isinstance(value, dict) and value:
+            elif json_shape.is_object(value) and value:
                 for key, entry in value.items():
                     if isinstance(entry, pydantic.BaseModel):
                         walk(entry, (*parts, key))
                     else:
                         out[io.render_key((*parts, key))] = entry
-            elif isinstance(value, tuple):
+            elif _is_tuple(value):
                 out[path] = tuple(
                     entry.model_dump(exclude_none=True)
                     if isinstance(entry, pydantic.BaseModel)
@@ -359,7 +366,7 @@ def config_leaves(config: config_model.Config) -> dict[str, Any]:
                     for entry in value
                 )
             else:
-                out[path] = serialized[name]
+                out[path] = dumped
 
     walk(config, ())
     for role in kinds.MODEL_ROLES:

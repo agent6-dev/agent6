@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from typing import Any
+from collections.abc import Sequence
+from typing import TypeGuard
 
 import pydantic
 
-from agent6 import paths
+from agent6 import json_shape, paths
 from agent6.config import io, layer_data, layer_presets, provider_config, validation
 from agent6.config import model as config_model
 
@@ -109,10 +110,10 @@ def load_global_only() -> layer_data.EffectiveConfig:
 
 def load_effective_with_overlay(
     repo_root: pathlib.Path,
-    overlay: dict[str, Any],
+    overlay: dict[str, object],
     *,
     explicit_paths: tuple[pathlib.Path, ...] = (),
-    state_overlay: dict[str, Any] | None = None,
+    state_overlay: dict[str, object] | None = None,
 ) -> layer_data.EffectiveConfig:
     """Load the effective config with a machine's overlays as the highest layers.
 
@@ -141,8 +142,8 @@ def resolve_layers(
     layers: list[layer_data.Layer],
     *,
     preset: str = "",
-    overlay: dict[str, Any] | None = None,
-    state_overlay: dict[str, Any] | None = None,
+    overlay: dict[str, object] | None = None,
+    state_overlay: dict[str, object] | None = None,
 ) -> layer_data.EffectiveConfig:
     """Resolve already-read layers with the selected preset and optional machine overlays.
 
@@ -191,7 +192,7 @@ class InvalidEntry:
     """
 
     leaf: str
-    value: Any
+    value: object
     layer: layer_data.LayerName
     path: pathlib.Path
     file_key: str
@@ -233,7 +234,7 @@ def _fix_scope_layers(
     layers = layer_data.discover_layers(repo_root, ())
     if machine is not None:
         overlay = io.read_toml_file(machine).get("config", {})
-        if isinstance(overlay, dict) and overlay:
+        if json_shape.is_object(overlay) and overlay:
             layer_data.forbid_layer_preset("machine overlay", overlay)
             layers = [*layers, layer_data.Layer("machine", machine, overlay)]
     return layer_presets.apply_preset(layers, "")
@@ -241,7 +242,7 @@ def _fix_scope_layers(
 
 def _merge_with_origin(
     layers: list[layer_data.Layer],
-) -> tuple[dict[str, Any], dict[str, layer_data.Layer]]:
+) -> tuple[dict[str, object], dict[str, layer_data.Layer]]:
     """Deep-merge the layers and map each dotted leaf to the layer that set it.
 
     Args:
@@ -387,10 +388,10 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
     by_name: dict[str, list[layer_data.Layer]] = {}
     for layer in layer_data.discover_layers(repo_root, ()):
         presets = layer.data.get("presets")
-        if not isinstance(presets, dict):
+        if not json_shape.is_object(presets):
             continue
         for name, body in presets.items():
-            if not isinstance(body, dict):
+            if not json_shape.is_object(body):
                 if layer.path is None:  # layer_data.discover_layers always attaches file paths
                     continue
                 return ConfigDiagnosis(
@@ -497,7 +498,7 @@ def leaf_keys(eff: layer_data.EffectiveConfig) -> list[str]:
     return sorted(layer_data.config_leaves(eff.config))
 
 
-def effective_leaf(eff: layer_data.EffectiveConfig, dotted_key: str) -> tuple[Any, str] | None:
+def effective_leaf(eff: layer_data.EffectiveConfig, dotted_key: str) -> tuple[object, str] | None:
     """Return a leaf's value and the layer that set it, as `config show` reports them.
 
     Args:
@@ -516,7 +517,10 @@ def effective_leaf(eff: layer_data.EffectiveConfig, dotted_key: str) -> tuple[An
         name, leaf = parts[1], io.render_key(parts[2:])
         for layer in reversed(eff.layers):
             table = _file_presets(layer.path).get(name)
-            if isinstance(table, dict) and (value := io.read_toml_leaf(table, leaf)) is not None:
+            if (
+                json_shape.is_object(table)
+                and (value := io.read_toml_leaf(table, leaf)) is not None
+            ):
                 return value, f"preset {name} ({layer.name})"
         if leaf in leaves:
             return None, "unset"
@@ -530,7 +534,7 @@ def effective_leaf(eff: layer_data.EffectiveConfig, dotted_key: str) -> tuple[An
     return nested[dotted_key], sources.get(dotted_key, "default")
 
 
-def _emit_table(path: str, data: dict[str, Any], lines: list[str]) -> None:
+def _emit_table[K](path: str, data: dict[K, object], lines: list[str]) -> None:
     """Emit one TOML table, recursing into its subtables and arrays of tables.
 
     A None value is skipped: an unset optional field materializes as absent.
@@ -540,13 +544,17 @@ def _emit_table(path: str, data: dict[str, Any], lines: list[str]) -> None:
         data: The table.
         lines: The output, appended to.
     """
-    scalars = {
-        k: v
-        for k, v in data.items()
-        if v is not None and not isinstance(v, dict) and not _is_table_array(v)
-    }
-    subtables = {k: v for k, v in data.items() if isinstance(v, dict) and v}
-    arraytables = {k: v for k, v in data.items() if _is_table_array(v)}
+    scalars: dict[K, object] = {}
+    subtables: dict[K, dict[object, object]] = {}
+    arraytables: dict[K, Sequence[dict[object, object]]] = {}
+    for key, value in data.items():
+        if validation.is_input_dict(value):
+            if value:
+                subtables[key] = value
+        elif _is_table_array(value):
+            arraytables[key] = value
+        elif value is not None:
+            scalars[key] = value
     # A pure parent table ([providers], [models]) stays implicit: no empty header.
     is_leaf = not subtables and not arraytables
     if scalars or is_leaf:
@@ -558,27 +566,24 @@ def _emit_table(path: str, data: dict[str, Any], lines: list[str]) -> None:
     for key, sub in subtables.items():
         _emit_table(io.render_key((*parts, key)), sub, lines)
     for key, arr in arraytables.items():
-        for item in arr:
-            lines.append(f"[[{io.render_key((*parts, key))}]]")
-            for k2, v2 in item.items():
-                if v2 is not None:
-                    lines.append(f"{io.toml_key(k2)} = {io.format_toml_value(v2)}")
-            lines.append("")
+        _emit_array(io.render_key((*parts, key)), arr, lines)
 
 
-def _is_table_array(value: Any) -> bool:
-    """Return whether the value is a non-empty list of dicts.
+def _emit_array(path: str, tables: Sequence[dict[object, object]], lines: list[str]) -> None:
+    for table in tables:
+        lines.append(f"[[{path}]]")
+        for key, value in table.items():
+            if value is not None:
+                lines.append(f"{io.toml_key(key)} = {io.format_toml_value(value)}")
+        lines.append("")
 
-    Args:
-        value: Any config value.
 
-    Returns:
-        True for an array of tables.
-    """
+def _is_table_array(value: object) -> TypeGuard[Sequence[dict[object, object]]]:
+    """Return whether the value is a non-empty list or tuple of dicts."""
     return (
-        isinstance(value, (list, tuple))
+        json_shape.is_sequence(value)
         and len(value) > 0
-        and all(isinstance(v, dict) for v in value)
+        and all(validation.is_input_dict(v) for v in value)
     )
 
 
@@ -605,7 +610,7 @@ def materialize(
     Returns:
         The TOML text.
     """
-    data = config.model_dump(mode="python")
+    data: dict[str, object] = config.model_dump(mode="python")
     if explicit_leaves is not None:
         defaults = layer_data.config_leaves(config_model.Config())
         selected = {
@@ -614,19 +619,19 @@ def materialize(
             if leaf in explicit_leaves or leaf not in defaults or value != defaults[leaf]
         }
 
-        def select_leaves(table: dict[str, Any], prefix: str = "") -> dict[str, Any]:
-            out: dict[str, Any] = {}
+        def select_leaves(table: dict[str, object], prefix: str = "") -> dict[str, object]:
+            out: dict[str, object] = {}
             for key, value in table.items():
                 path = f"{prefix}{key}"
                 if path in selected:
                     out[key] = value
-                elif isinstance(value, dict) and (sub := select_leaves(value, f"{path}.")):
+                elif json_shape.is_object(value) and (sub := select_leaves(value, f"{path}.")):
                     out[key] = sub
             return out
 
         data = select_leaves(data)
-    if not keep_preset_selector:
-        data.get("agent6", {}).pop("preset", None)
+    if not keep_preset_selector and json_shape.is_object(settings := data.get("agent6")):
+        settings.pop("preset", None)
     lines: list[str] = [
         "# agent6 effective config."
         if explicit_leaves is not None
@@ -636,23 +641,18 @@ def materialize(
     ]
     for section in sorted(data):
         value = data[section]
-        if isinstance(value, dict):
+        if json_shape.is_object(value):
             if not value:
                 continue
             _emit_table(section, value, lines)
         elif _is_table_array(value):
-            for item in value:
-                lines.append(f"[[{section}]]")
-                for k2, v2 in item.items():
-                    if v2 is not None:
-                        lines.append(f"{io.toml_key(k2)} = {io.format_toml_value(v2)}")
-                lines.append("")
+            _emit_array(section, value, lines)
     if kept := _file_presets(keep_presets_from):
         _emit_table("presets", kept, lines)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def _file_presets(path: pathlib.Path | None) -> dict[str, Any]:
+def _file_presets(path: pathlib.Path | None) -> dict[str, object]:
     """Return the `[presets.*]` tables a file defines itself.
 
     Args:
@@ -664,4 +664,4 @@ def _file_presets(path: pathlib.Path | None) -> dict[str, Any]:
     if path is None or not path.is_file():
         return {}
     presets = layer_data.read_toml(path).get("presets")
-    return presets if isinstance(presets, dict) else {}
+    return presets if json_shape.is_object(presets) else {}

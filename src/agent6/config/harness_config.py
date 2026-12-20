@@ -9,7 +9,7 @@ and `[budget]`.
 from __future__ import annotations
 
 import pathlib
-from typing import Any, Literal
+from typing import Literal
 
 import pydantic
 
@@ -107,7 +107,7 @@ class ReviewerConfig(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="before")
     @classmethod
-    def _check_route(cls, data: Any) -> Any:
+    def _check_route(cls, data: object) -> object:
         """Refuse the split route and validate a qualified model setting.
 
         Args:
@@ -120,8 +120,8 @@ class ReviewerConfig(pydantic.BaseModel):
             ValueError: A split or unqualified route.
         """
         validation.refuse_split_model(data, "review.reviewers")
-        if isinstance(data, dict) and isinstance(data.get("model"), str):
-            validation.model_route(data["model"])
+        if validation.is_input_dict(data) and isinstance(model := data.get("model"), str):
+            validation.model_route(model)
         return data
 
     def resolve(self, reviewer: RoleModel | None) -> RoleModel | None:

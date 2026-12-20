@@ -8,8 +8,8 @@ import contextlib
 import dataclasses
 import pathlib
 from collections.abc import Iterable
-from typing import Any, cast
 
+from agent6 import json_shape
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
 
@@ -21,7 +21,7 @@ BUILTIN_PRESET_NOTES: dict[str, str] = {
 }
 
 
-BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
+BUILTIN_PRESETS: dict[str, dict[str, object]] = {
     "no_review": {
         "review": {"when": "never"},
     },
@@ -51,7 +51,15 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
-def resolve_preset(name: str, user_presets: dict[str, Any]) -> dict[str, Any]:
+def _preset_table(name: str, value: object) -> dict[str, object]:
+    if not json_shape.is_object(value):
+        raise validation.ConfigError(
+            f"[presets.{name}] must be a table, got {type(value).__name__}"
+        )
+    return value
+
+
+def resolve_preset(name: str, user_presets: dict[str, object]) -> dict[str, object]:
     """Return the overrides a preset applies.
 
     A user preset replaces a built-in of the same name wholesale.
@@ -71,12 +79,8 @@ def resolve_preset(name: str, user_presets: dict[str, Any]) -> dict[str, Any]:
     if name == "none":
         return {}
     if name in user_presets:
-        prof = user_presets[name]
-        if not isinstance(prof, dict):
-            raise validation.ConfigError(
-                f"[presets.{name}] must be a table, got {type(prof).__name__}"
-            )
-        if layer_data.own_selector(cast("dict[str, Any]", prof)) is not None:
+        prof = _preset_table(name, user_presets[name])
+        if layer_data.own_selector(prof) is not None:
             raise validation.ConfigError(
                 f"[presets.{name}] sets agent6.preset, and a preset cannot name another"
                 f" preset; delete the key under [presets.{name}.agent6]."
@@ -100,7 +104,7 @@ def preset_names(layers: Iterable[layer_data.Layer]) -> list[str]:
     names: set[str] = {"none", *BUILTIN_PRESETS}
     for layer in layers:
         prof = layer.data.get("presets")
-        if isinstance(prof, dict):
+        if json_shape.is_object(prof):
             names.update(prof.keys())
     return sorted(names)
 
@@ -138,7 +142,7 @@ class PresetInfo:
     """
 
     name: str
-    overrides: dict[str, Any]
+    overrides: dict[str, object]
     origin: str
     replaces_builtin: bool
 
@@ -182,24 +186,21 @@ def preset_catalog(
     origins: dict[str, str] = {}
     for layer in layers:
         prof = layer.data.get("presets")
-        if not isinstance(prof, dict):
+        if not json_shape.is_object(prof):
             continue
         for name, body in prof.items():
-            if not isinstance(body, dict):
-                raise validation.ConfigError(
-                    f"[presets.{name}] must be a table, got {type(body).__name__}"
-                )
+            _preset_table(name, body)
             origins[name] = f"{origins[name]}+{layer.name}" if name in origins else layer.name
     selected, source = select_preset(layers, "")
     resolve_preset(selected, user)
     builtins = tuple(
-        PresetInfo(name, user[name], origins[name], replaces_builtin=True)
+        PresetInfo(name, _preset_table(name, user[name]), origins[name], replaces_builtin=True)
         if name in user
         else PresetInfo(name, body, "built-in", replaces_builtin=False)
         for name, body in BUILTIN_PRESETS.items()
     )
     customs = tuple(
-        PresetInfo(name, user[name], origins[name], replaces_builtin=False)
+        PresetInfo(name, _preset_table(name, user[name]), origins[name], replaces_builtin=False)
         for name in sorted(user)
         if name not in BUILTIN_PRESETS
     )
@@ -222,7 +223,7 @@ def own_preset(layer: layer_data.Layer) -> str:
     if raw is None:
         return ""
     if not isinstance(raw, str):
-        shape = "a table" if isinstance(raw, dict) else f"a {type(raw).__name__}"
+        shape = "a table" if validation.is_input_dict(raw) else f"a {type(raw).__name__}"
         raise validation.ConfigError(
             f"`agent6.preset` in the {layer.name} config must be a preset name"
             f' string (e.g. agent6.preset = "review"), got {shape};'
@@ -286,7 +287,7 @@ def insert_preset(
 
 def strip_presets(
     layers: list[layer_data.Layer],
-) -> tuple[list[layer_data.Layer], dict[str, Any]]:
+) -> tuple[list[layer_data.Layer], dict[str, object]]:
     """Strip the `[presets.*]` tables out of the layers and merge them.
 
     Presets are meta-config the Config schema forbids, so every path that validates a layer
@@ -302,11 +303,11 @@ def strip_presets(
         ConfigError: A layer defines the reserved `[presets.none]` table.
     """
     cleaned: list[layer_data.Layer] = []
-    user_presets: dict[str, Any] = {}
+    user_presets: dict[str, object] = {}
     for layer in layers:
         data = dict(layer.data)
         prof = data.pop("presets", None)
-        if isinstance(prof, dict):
+        if json_shape.is_object(prof):
             if "none" in prof:
                 raise validation.ConfigError(
                     '[presets.none] is refused: "none" is reserved for selecting no preset.'
@@ -342,8 +343,8 @@ def apply_preset(layers: list[layer_data.Layer], preset_override: str) -> list[l
     fragments: list[layer_data.Layer] = []
     for lyr in layers:
         table = lyr.data.get("presets", {})
-        definition = table.get(name) if isinstance(table, dict) else None
-        if isinstance(definition, dict):
+        definition = table.get(name) if json_shape.is_object(table) else None
+        if json_shape.is_object(definition):
             fragments.append(layer_data.Layer(lyr.name, lyr.path, definition))
     _, origins = layer_data.merge_layers(fragments)
     by_source = {lyr.source: lyr for lyr in fragments}
