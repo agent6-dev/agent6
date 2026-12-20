@@ -193,8 +193,9 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
       frame.onload = () => viewState(true);
       theme.observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
       filesState.previewScroll = query => {
-        if (query.has('line')) return false;
-        anchor = query.get('anchor') || ''; viewState(true); return true;
+        const target = query.get('anchor');
+        if (query.has('line') || (!target && recall(MARKDOWN_MODE_KEY, 'rendered') === 'source')) return false;
+        anchor = target || ''; viewState(true); return true;
       };
     } else {
       if (opened.rev === GIT_WORKTREE) { frame.sandbox.add('allow-forms'); asking = setTimeout(ask, 1000); }
@@ -566,7 +567,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     blame.setAttribute('aria-pressed', 'false'); blame.disabled = true; head.insertBefore(blame, note);
     const rendersMarkdown = /\.(md|markdown)$/i.test(f.path);
     const modes = el('span', 'gview files-md-mode'), sourceBox = el('div', 'files-source');
-    const markdownMode = line ? 'source' : recall(MARKDOWN_MODE_KEY, 'rendered');
+    const markdownMode = line ? 'source' : anchor ? 'rendered' : recall(MARKDOWN_MODE_KEY, 'rendered');
     let md = null;
     const selectMode = mode => {
       const rendered = mode !== 'source';

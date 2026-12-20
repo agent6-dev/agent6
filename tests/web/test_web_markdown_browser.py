@@ -8,7 +8,7 @@ import pytest
 
 from agent6.ui.web import git_model
 from tests.unit import test_git_history
-from tests.web import signin, test_files_preview_browser, test_web_browser
+from tests.web import captures, signin, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
@@ -123,6 +123,39 @@ def test_markdown_opens_rendered_and_remembers_both_toggle_choices(
     page.reload()
     expect(heading).to_be_visible()
     expect(rendered).to_have_attribute("aria-pressed", "true")
+    assert not errors
+
+
+def test_heading_link_overrides_remembered_source_for_one_opening(
+    markdown_repo: tuple[int, str], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A heading link opens rendered without changing the saved Source choice."""
+    from playwright.sync_api import expect
+
+    port, _ = markdown_repo
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    url = f"http://127.0.0.1:{port}/#/files/HEAD/docs/guide%20%23%25.md"
+    source = page.get_by_role("button", name="Source", exact=True)
+    rendered = page.get_by_role("button", name="Rendered", exact=True)
+    heading = page.frame_locator(".files-preview iframe").get_by_role("heading", name="Details")
+    page.goto(url)
+    source.click()
+    assert page.evaluate("localStorage.getItem('a6-markdown-mode')") == "source"
+
+    page.goto(url + "?anchor=details")
+    expect(rendered).to_be_enabled()
+    try:
+        expect(rendered).to_have_attribute("aria-pressed", "true")
+        expect(heading).to_be_in_viewport()
+    finally:
+        assert page.context.browser
+        captures.save(page, "markdown-heading-" + page.context.browser.browser_type.name)
+    assert page.evaluate("localStorage.getItem('a6-markdown-mode')") == "source"
+
+    page.goto(url)
+    expect(source).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".files-view .src")).to_be_visible()
     assert not errors
 
 
