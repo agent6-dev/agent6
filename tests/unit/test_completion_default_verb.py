@@ -11,6 +11,8 @@ import sys
 
 import pytest
 
+import agent6
+
 _AGENT6 = pathlib.Path(sys.executable).with_name("agent6")
 
 
@@ -39,6 +41,33 @@ def workdir(tmp_path: pathlib.Path) -> pathlib.Path:
     (tmp_path / "shots").mkdir()
     (tmp_path / "shots" / "a.png").write_bytes(b"")
     return tmp_path
+
+
+@pytest.mark.parametrize("complete", [False, True], ids=["version", "tab"])
+def test_simple_queries_skip_run_preparation(workdir: pathlib.Path, complete: bool) -> None:
+    """Importing the resume reader at parser startup loaded the run loop on every Tab."""
+    env = os.environ.copy()
+    out = workdir / "completions.txt"
+    args = [sys.executable, "-X", "importtime", str(_AGENT6)]
+    if complete:
+        env.update(
+            _ARGCOMPLETE="1",
+            _ARGCOMPLETE_STDOUT_FILENAME=str(out),
+            COMP_LINE="agent6 ru",
+            COMP_POINT="9",
+        )
+    else:
+        args.append("--version")
+    done = subprocess.run(
+        args, cwd=workdir, env=env, capture_output=True, text=True, check=True, timeout=60
+    )
+    if complete:
+        assert out.read_text(encoding="utf-8") == "run "
+    else:
+        assert done.stdout.strip() == f"agent6 {agent6.__version__}"
+    assert "agent6.ui.cli.entry" in done.stderr
+    for module in ("agent6.app.resume_record", "agent6.app.session.prepare", "agent6.harness.loop"):
+        assert module not in done.stderr
 
 
 @pytest.mark.parametrize(
