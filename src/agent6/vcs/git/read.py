@@ -922,13 +922,14 @@ def gitlinks(path: pathlib.Path, specs: Sequence[str] = (":/",)) -> tuple[str, .
     Raises:
         GitError: git could not list the index.
     """
-    return _gitlinks(path, specs)
+    links, _ = _nested_repositories(path, specs)
+    return links
 
 
-def _gitlinks(
+def _nested_repositories(
     path: pathlib.Path, specs: Sequence[str], env_extra: dict[str, str] | None = None
-) -> tuple[str, ...]:
-    """Return the gitlinks an index records under the pathspecs.
+) -> tuple[tuple[str, ...], list[str]]:
+    """List gitlinks and, for automatic staging, untracked nested repositories.
 
     Args:
         path: Any directory of the checkout.
@@ -936,15 +937,37 @@ def _gitlinks(
         env_extra: Environment entries, the index to read among them.
 
     Returns:
-        The gitlinks' paths from the repository root, sorted.
+        The sorted gitlinks and the untracked repositories, relative to the root.
 
     Raises:
         GitError: git could not list the index.
     """
+    automatic = env_extra is not None and "GIT_INDEX_FILE" in env_extra
+    others = ("--others", "--exclude-standard") if automatic else ()
     entries = git_command.nul_fields(
-        path, "ls-files", "--stage", "--full-name", "-z", "--", *specs, env_extra=env_extra
+        path,
+        "ls-files",
+        "--cached",
+        "--stage",
+        "--full-name",
+        "-t",
+        "-z",
+        *others,
+        "--",
+        *specs,
+        env_extra=env_extra,
     )
-    return tuple(sorted({e.partition("\t")[2] for e in entries if e.startswith("160000 ")}))
+    # Without --directory, only untracked repositories end in a slash.
+    links: set[str] = set()
+    untracked: list[str] = []
+    for entry in entries:
+        tag, _, value = entry.partition(" ")
+        if tag == "?":
+            if value.endswith("/"):
+                untracked.append(value[:-1])
+        elif value.startswith("160000 "):
+            links.add(value.partition("\t")[2])
+    return tuple(sorted(links)), untracked
 
 
 # The line `git add` prints, at exit status 1, above the ignored paths its pathspecs name.
@@ -981,10 +1004,29 @@ def add_to_index(
     """
     if not specs:
         return  # exclude pathspecs alone would select the whole tree
-    links = _gitlinks(path, specs, env_extra)
-    left_out = (*exclude, *links)
-    # Unwarned: git's warning for a repository it adds would follow the notice compared below.
+    links, untracked = _nested_repositories(path, specs, env_extra)
+    left_out = [*exclude, *links]
+    # Git's embedded repository warning would follow the ignored paths notice compared below.
     unwarned = "--no-warn-embedded-repo"
+    for rel in untracked:
+        if excluded(rel, exclude) or f"{rel}/" in exclude:
+            continue
+        # Ask the outer git whether it can record this directory, never the nested repository.
+        try:
+            git_command.run(
+                path,
+                "add",
+                "--dry-run",
+                unwarned,
+                "--",
+                f":(top,literal){rel}",
+                env_extra=env_extra,
+            )
+        except errors.GitError as exc:
+            name = os.fsencode(rel).decode(errors="replace")
+            if not exc.reason.startswith(f"error: '{name}/' does not have a commit checked out\n"):
+                raise
+            left_out.append(rel)
     args = ("add", *flags, unwarned, "--pathspec-from-file=-", "--pathspec-file-nul")
     added = git_command.run(
         path,

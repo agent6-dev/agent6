@@ -260,6 +260,42 @@ def test_a_review_runs_no_filter_whose_name_holds_an_equals_sign(tmp_path: pathl
 _RAN = "the nested repository's clean filter ran on the host"
 
 
+@pytest.mark.parametrize("snapshot", ["commit", "diff"])
+def test_automatic_staging_skips_only_unborn_nested_repositories(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, snapshot: str
+) -> None:
+    """A repository created mid-run without a commit blocked the sibling edit."""
+    root = _repo(tmp_path / "r")
+    base = _git(root, "rev-parse", "HEAD")
+    exclude = git_read.untracked_paths(root)
+    index = (root / ".git/index").read_bytes()
+    for name in ("empty", "pkg/lib[1]"):
+        _git(root, "init", "-q", name)
+    (root / "pkg/lib1").write_text("sibling\n")
+    (root / "f.txt").write_text("v2\n")
+    nested = _nested(root)
+    at = _git(nested, "rev-parse", "HEAD")
+    trace = tmp_path / "trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+
+    if snapshot == "commit":
+        tip = git_ops.chain_commit(
+            root, "turn", ref="refs/agent6/s/head", fallback_parent=base, exclude=exclude
+        )
+        assert tip is not None
+        assert git_read.tree_paths(root, tip) == {"f.txt", "pkg/lib1", "vendor"}
+        assert git_read.tree_entry(root, tip, "vendor") == f"160000 commit {at}"
+        assert _git(root, "show", f"{tip}:f.txt") == "v2"
+    else:
+        diff = git_read.diff_since(root, base, exclude=exclude)
+        assert "+sibling" in diff and "+v2" in diff and f"+Subproject commit {at}" in diff
+        assert "empty" not in diff and "lib[1]" not in diff
+    assert (root / ".git/index").read_bytes() == index
+    assert "cd empty" not in trace.read_text()
+    with pytest.raises(errors.GitError, match="does not have a commit checked out"):
+        git_ops.stage_paths(root, ["empty"])
+
+
 def test_a_checkpoint_runs_no_git_inside_the_nested_repository_it_recorded(
     tmp_path: pathlib.Path,
 ) -> None:

@@ -1035,6 +1035,7 @@ Every other clone keeps the hard links.
     - `checkout`, `switch` and `stash apply` run quiet, without their list of local changes
     - `git add` (the per-turn commit, a run's diff, the Git page's stage) leaves out, by pathspec, each nested repository the index records; `git update-index` then records the commit it is at, which git reads without running there.
       Where a directory above one is ignored, git names the directory and exits 1 with the add done: agent6 takes the add as done when git's error output is that notice alone.
+      For a per-turn commit or run diff, the outer repository's `git add --dry-run` identifies untracked repositories with no commit checked out so agent6 can leave them out too.
       Where a directory above one becomes a symbolic link, git refuses the pathspec (`beyond a symbolic link`) and the per-turn commit fails
     - `git stash push` (the auto-stash) leaves them out the same way, and no stash moves a nested checkout
     - git refuses an empty commit by printing a status, which runs git there: agent6 refuses an empty commit itself, and tells git to allow one (`--allow-empty`).
