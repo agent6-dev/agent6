@@ -1245,11 +1245,18 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - after an import, the dispatcher reads the child's decisions and memory from the state directory in the private launch receipt, even if the clone's `.git` moved
     - the launch must match the group, child number, session, worktree path and record store
     - without a matching receipt, the dispatcher skips the memory and decision merge and keeps the clone and state
-    - cleanup uses the same receipt to remove the child's state directory and jail home
+    - cleanup opens existing directories from the same roots as launch and checks the open checkout and its `.git` against the receipt's device and inode pairs
+    - if `.git` was renamed within the checkout, cleanup restores the recorded directory before checking work, so Git cannot mistake the enclosing repository for the child
+    - the work checks use the open checkout through procfs on Linux, except that Git in a recorded checkout's jail uses the checked name
+    - the sender of each tree fetch still runs by the checked name under the child's isolation floor
+    - a live descendant, a stopped child awaiting continuation, a queued continuation or a failed work or identity check keeps the checkout and its state
+    - cleanup descends through the open checkout, the state directory named by the receipt and the corresponding jail home, even if a command moves an ancestor during removal
+    - cleanup unlinks the child's config and launch file relative to the open private group
     - cleanup then removes the emptied group and its launch directory, never the shared repo directories above them
     - after all launches settle, the dispatcher tries to remove the empty groups it created, leaving shared repo directories in place
     - a fresh continuation moves the earlier clone between open directories, so a link in place of the group cannot redirect the move
-    - if a sibling swaps the last name after the check, `rmdir` can remove an empty replacement and `rename` can move a replacement, but neither follows a link
+    - if a writer swaps the last name after the check, `rmdir` can remove an empty replacement, `rename` can move a replacement and `unlink` can remove a replacement file in the private group
+    - none of these operations follows a link at that name
     - the launcher checks the checkout name before each Git step and against the worker receipt, so a replacement fails the launch before the worker starts
     - a reviewer also enforces its deadline inside its own process
     - a work child runs while its parent takes turns and ends with the parent's execution at the latest: the execution's end stops it and charges what it used; a child's commits merge automatically only when its first execution ended by itself and its parent, or its parent's resume, merges its task, and a stopped child's commits stay on its branch

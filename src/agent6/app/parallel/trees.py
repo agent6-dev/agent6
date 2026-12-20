@@ -53,7 +53,7 @@ def verify_pin(repo: pathlib.Path, session_id: str, kind: str, tree: str) -> Non
         raise errors.GitError(f"the child's recorded {kind} tree is missing from {ref}")
 
 
-def awaits_steer(record: pathlib.Path, group: str) -> bool:
+def awaits_steer(record: pathlib.Path, group: str, *, importing: bool = False) -> bool:
     """Return whether the parent still owns a pending or stopped child in this checkout."""
     parent_id, _, _ = group.rpartition("-p")
     if not parent_id or not sessions_layout.is_safe_session_id(parent_id):
@@ -62,6 +62,12 @@ def awaits_steer(record: pathlib.Path, group: str) -> bool:
     if not path.is_file():
         return False
     dispatch = child_dispatch.read_record(path)
+    if importing:
+        # The parent records this import's own end and merge only after cleanup returns.
+        return any(
+            c.session_id == record.name and (c.stopped_unmerged or (c.continuation and c.queued))
+            for c in dispatch.children
+        )
     return any(
         c.session_id == record.name and (c.merge is None or c.stopped_unmerged)
         for c in dispatch.children
@@ -69,7 +75,12 @@ def awaits_steer(record: pathlib.Path, group: str) -> bool:
 
 
 def preserve(
-    origin: pathlib.Path, clone: pathlib.Path, record: pathlib.Path, cfg: config_model.Config
+    origin: pathlib.Path,
+    clone: pathlib.Path,
+    record: pathlib.Path,
+    cfg: config_model.Config,
+    *,
+    sender_root: pathlib.Path | None = None,
 ) -> str:
     """Pin both end trees and return what still needs the clone, or an empty reason.
 
@@ -79,6 +90,7 @@ def preserve(
         record: Its session directory.
         cfg: Supplies the same hidden-path exclusions as the end measurement, and the jail
             the clone's side of each fetch runs under.
+        sender_root: The checked checkout name when the host uses an open descriptor.
 
     Returns:
         Why cleanup cannot proceed. A lost measurement does not prove the clone clean.
@@ -88,8 +100,9 @@ def preserve(
         for kind, tree in (("end", scan.end_tree), ("index", scan.index_tree)):
             if tree:
                 ref = pin(record.name, tree)
-                sender = child_repo.sender_jail(clone, record, cfg)
-                git_ops.fetch_branch(origin, clone, f"{tree}:{ref}", sender=sender)
+                source = sender_root or clone
+                sender = child_repo.sender_jail(source, record, cfg)
+                git_ops.fetch_branch(origin, source, f"{tree}:{ref}", sender=sender)
                 verify_pin(origin, record.name, kind, tree)
         head = git_read.tree_sha(clone, "HEAD")
         index = git_read.index_tree(clone)

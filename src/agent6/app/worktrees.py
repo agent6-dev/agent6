@@ -451,6 +451,34 @@ def write_child_config(
     return ChildConfig(config_path, snapshot.notes)
 
 
+def _child_files(
+    held: directories.Existing,
+    state: pathlib.Path,
+    private: pathlib.Path,
+    number: int,
+) -> tuple[list[directories.Entry], directories.Entry | None]:
+    """Return the held child files and launch group, skipping absent entries."""
+    files: list[directories.Entry] = []
+    home = paths.jail_cache_home_of(state.name)
+    with contextlib.suppress(FileNotFoundError):
+        cache = held.base(home.parent.parent)
+        homes = held.open(cache, home.parent)
+        files.append(held.open(homes.fd, home))
+    group = None
+    with contextlib.suppress(FileNotFoundError):
+        files.append(held.open(held.base(state.parent), state))
+    with contextlib.suppress(FileNotFoundError):
+        base = held.base(private.parents[2])
+        owner = held.open(base, private.parents[1])
+        launch = held.open(owner.fd, private.parent)
+        group = held.open(launch.fd, private)
+        child_launch.private_dir(private, fd=group.fd)
+        for suffix in ("-config.toml", ".json"):
+            with contextlib.suppress(FileNotFoundError):
+                files.append(held.open(group.fd, private / f"child-{number}{suffix}", file=True))
+    return files, group
+
+
 def cleanup(
     spec: child_records.ChildSpec,
     receipt: child_launch.CloneReceipt,
@@ -471,7 +499,7 @@ def cleanup(
         receipt: The same grant that supplied the child's memory.
         origin: The repository that must reach every clone tip.
         record_state: The state dir holding the child's record, which stays.
-        note_keep: Receives the kept clone and reason.
+        note_keep: Receives the path and reason when cleanup stops.
         launch_dir: The group's private launch dir.
         cfg: The run's config.
     """
@@ -484,31 +512,53 @@ def cleanup(
         if records
         else sessions_layout.bucket_dir(record_state, "runs") / spec.session_id
     )
-    # A reviewer's end records no tree, and its clone holds no work to keep.
-    if spec.mode == "run" and (why := child_trees.preserve(origin, spec.worktree, session, cfg)):
-        note_keep(spec.worktree, why)
-        return
-    try:
-        tips = git_read.commit_tips(spec.worktree)
-        if any(
-            tip
-            and not git_read.commit_is_reachable(origin, tip)
-            and not recorded_merged(origin, spec.worktree, tip)
-            for tip in tips
-        ):
-            note_keep(
-                spec.worktree,
-                "commits this repo cannot reach; merge or archive the clone first",
-            )
-            return
-    except errors.GitError as exc:
-        note_keep(spec.worktree, f"git could not check its commits: {exc}")
-        return
-    shutil.rmtree(receipt.state, ignore_errors=True)
-    shutil.rmtree(paths.jail_cache_home_of(receipt.state.name), ignore_errors=True)
-    shutil.rmtree(spec.worktree, ignore_errors=True)
-    (launch_dir / f"child-{spec.number}-config.toml").unlink(missing_ok=True)
-    (launch_dir / f"child-{spec.number}.json").unlink(missing_ok=True)
-    for level in (launch_dir, spec.worktree.parent):
-        with contextlib.suppress(OSError):
-            level.rmdir()  # succeeds only when nothing was kept
+    with contextlib.ExitStack() as handles:
+        held = directories.Existing(handles, cfg, origin)
+        path = spec.worktree
+        try:
+            if child_trees.awaits_steer(session, launch_dir.name, importing=True):
+                note_keep(path, "the parent still needs the checkout for continuation")
+                return
+            if receipt.state.parent != paths.state_base() or receipt.state in (
+                record_state,
+                launch_dir.parent.parent,
+            ):
+                note_keep(path, f"invalid child state directory: {receipt.state}")
+                return
+            group, clone = held.checkout(path, receipt)
+            files, private = _child_files(held, receipt.state, launch_dir, spec.number)
+            held.check()
+            root = git_read.toplevel(clone.checkout())
+            if root is None or not root.samefile(clone.destination()):
+                note_keep(path, "Git did not identify this directory as the checkout root")
+                return
+            # A reviewer's end records no tree, and its clone holds no work to keep.
+            if spec.mode == "run" and (
+                why := child_trees.preserve(
+                    origin, clone.checkout(), session, cfg, sender_root=path
+                )
+            ):
+                note_keep(path, why)
+                return
+            held.check()
+            tips = git_read.commit_tips(clone.checkout())
+            if any(
+                tip
+                and not git_read.commit_is_reachable(origin, tip)
+                and not recorded_merged(origin, clone.checkout(), tip)
+                for tip in tips
+            ):
+                note_keep(path, "commits this repo cannot reach; merge or archive the clone first")
+                return
+            held.check()
+            for entry in (clone, *files):
+                path = entry.path
+                entry.remove()
+            for level in (private, group):
+                if level is not None:
+                    path = level.path
+                    level.remove_group()
+        except errors.GitError as exc:
+            note_keep(path, f"git could not check its commits: {exc}")
+        except (OSError, child_dispatch.DispatchRecordError, child_launch.LaunchError) as exc:
+            note_keep(path, str(exc))

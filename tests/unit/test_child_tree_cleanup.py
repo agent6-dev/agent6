@@ -12,7 +12,11 @@ import pytest
 from agent6 import child_records, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.sessions import child_dispatch
+from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
 
@@ -39,6 +43,269 @@ def _launch(
         ),
     )
     return private, launch.import_receipt(spec, group=group, own_state=state, record_state=state)
+
+
+@pytest.fixture(params=["git", "gitoxide"])
+def inside(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path
+) -> tuple[pathlib.Path, config_model.Config]:
+    if request.param == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = config_model.Config.model_validate(
+        {"git": {"backend": request.param, "worktree": {"base_dir": str(repo / "inside")}}}
+    )
+    session_setup.apply_git_ops_policy(cfg)
+    return repo, cfg
+
+
+def _child(
+    repo: pathlib.Path, cfg: config_model.Config, number: int = 1
+) -> tuple[child_records.ChildSpec, pathlib.Path, launch.CloneReceipt]:
+    group = worktrees.place(cfg, repo, "parent-p1")
+    clone = group / f"child-{number}"
+    cli._git(repo, "clone", str(repo), str(clone))
+    spec = child_records.ChildSpec(number, f"parent-p1-l{number}", clone, None)
+    private, receipt = _launch(paths.state_dir(repo), spec)
+    worktrees.write_child_config(cfg, spec, explicit_leaves=frozenset(), into=private)
+    receipt.state.mkdir(parents=True)
+    paths.jail_cache_home_of(receipt.state.name).mkdir(mode=0o700, parents=True)
+    return spec, private, receipt
+
+
+@pytest.mark.parametrize("target", ["checkout", "group", "state", "home", "launch", "config"])
+@pytest.mark.parametrize("link", [False, True], ids=["replacement", "link"])
+def test_cleanup_refuses_a_swap_after_the_last_reachability_check(
+    inside: tuple[pathlib.Path, config_model.Config],
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    link: bool,
+) -> None:
+    """A sibling could redirect removal after the last proof, even through a group link."""
+    repo, cfg = inside
+    spec, private, receipt = _child(repo, cfg)
+    original = {
+        "checkout": spec.worktree,
+        "group": spec.worktree.parent,
+        "state": receipt.state,
+        "home": paths.jail_cache_home_of(receipt.state.name),
+        "launch": private,
+        "config": private / "child-1-config.toml",
+    }[target]
+    replacement = repo.parent / "outside" if link else original
+    sentinel = replacement / {
+        "group": "child-1/sentinel",
+        "launch": "child-1.json",
+        "config": "",
+    }.get(target, "sentinel")
+    reachable = git_read.commit_is_reachable
+
+    def swap(path: pathlib.Path, sha: str) -> bool:
+        assert reachable(path, sha)
+        original.rename(original.with_name("moved"))
+        sentinel.parent.mkdir(parents=True, exist_ok=True)
+        sentinel.write_text("replacement")
+        if link:
+            original.symlink_to(replacement)
+        return True
+
+    monkeypatch.setattr(git_read, "commit_is_reachable", swap)
+    kept: list[str] = []
+    worktrees.cleanup(
+        spec,
+        receipt,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+        launch_dir=private,
+        cfg=cfg,
+        note_keep=lambda path, why: kept.append(f"{path}: {why}"),
+    )
+    assert sentinel.read_text() == "replacement"
+    assert any(str(original) in note and "replaced" in note for note in kept)
+    assert original.is_symlink() is link
+    assert original.with_name("moved").exists()
+
+
+def test_cleanup_cannot_redirect_a_later_removal_during_descent(
+    inside: tuple[pathlib.Path, config_model.Config], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checking every path before the first deletion still left later removals exposed."""
+    repo, cfg = inside
+    spec, private, receipt = _child(repo, cfg)
+    replacement = repo.parent / "outside"
+    replacement.mkdir()
+    sentinel = replacement / "child-1.json"
+    sentinel.write_text("keep")
+    unlink = os.unlink
+
+    def swap(name: str, *, dir_fd: int | None = None) -> None:
+        unlink(name, dir_fd=dir_fd)
+        if name == "README.md" and dir_fd is not None:
+            private.rename(private.with_name("moved"))
+            private.symlink_to(replacement)
+
+    monkeypatch.setattr(os, "unlink", swap)
+    kept: list[str] = []
+    worktrees.cleanup(
+        spec,
+        receipt,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+        launch_dir=private,
+        cfg=cfg,
+        note_keep=lambda path, why: kept.append(f"{path}: {why}"),
+    )
+    assert private.is_symlink() and sentinel.read_text() == "keep"
+    assert not spec.worktree.exists()
+    assert any(str(private) in note and "replaced" in note for note in kept)
+
+
+@pytest.mark.parametrize("swap", ["new-clone", "group-link", "missing"])
+def test_cleanup_opens_only_the_original_checkout_below_the_launch_anchor(
+    inside: tuple[pathlib.Path, config_model.Config], swap: str
+) -> None:
+    """A fresh clean clone or a group link back to the original passed Git's checks."""
+    repo, cfg = inside
+    spec, private, receipt = _child(repo, cfg)
+    group = spec.worktree.parent
+    moved = group.rename(group.with_name("moved"))
+    if swap == "new-clone":
+        cli._git(repo, "clone", str(repo), str(spec.worktree))
+    elif swap == "group-link":
+        group.symlink_to(moved, target_is_directory=True)
+    kept: list[str] = []
+    worktrees.cleanup(
+        spec,
+        receipt,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+        launch_dir=private,
+        cfg=cfg,
+        note_keep=lambda path, why: kept.append(f"{path}: {why}"),
+    )
+    assert (moved / "child-1/.git").is_dir()
+    assert group.exists() is (swap != "missing")
+    if swap != "missing":
+        assert (spec.worktree / ".git").is_dir()
+    assert receipt.state.exists() and (private / "child-1.json").is_file()
+    assert any(str(group) in note for note in kept)
+
+
+def test_cleanup_removes_only_one_sibling_at_a_time(
+    inside: tuple[pathlib.Path, config_model.Config],
+) -> None:
+    """The group directories go only when both children have been removed."""
+    repo, cfg = inside
+    first, private, one = _child(repo, cfg)
+    second, _, two = _child(repo, cfg, 2)
+    group = first.worktree.parent
+    state = paths.state_dir(repo)
+    for spec, receipt in ((first, one), (second, two)):
+        assert (spec.worktree / ".git").is_dir() and receipt.state.is_dir()
+        home = paths.jail_cache_home_of(receipt.state.name)
+        assert home.is_dir()
+        config = private / f"child-{spec.number}-config.toml"
+        grant = private / f"child-{spec.number}.json"
+        assert config.is_file() and grant.is_file()
+        worktrees.cleanup(
+            spec,
+            receipt,
+            origin=repo,
+            record_state=state,
+            launch_dir=private,
+            cfg=cfg,
+            note_keep=lambda path, why: pytest.fail(f"kept {path}: {why}"),
+        )
+        assert not spec.worktree.exists() and not receipt.state.exists() and not home.exists()
+        assert not config.exists() and not grant.exists()
+    assert not group.exists() and not private.exists()
+    assert group.parent.is_dir() and private.parent.is_dir()
+
+
+@pytest.mark.parametrize("swap", ["temporary", "git-moved", "head-moved"])
+def test_cleanup_cannot_prove_a_child_commit_safe_in_another_repository(
+    inside: tuple[pathlib.Path, config_model.Config], monkeypatch: pytest.MonkeyPatch, swap: str
+) -> None:
+    """The origin's tips or a clean replacement's tips hid an unreachable commit."""
+    repo, cfg = inside
+    spec, private, receipt = _child(repo, cfg)
+    clone = spec.worktree
+    (clone / "only-here").write_text("keep me")
+    cli._git(clone, "add", "only-here")
+    cli._git(clone, "commit", "-qm", "work")
+    tips = git_read.commit_tips
+
+    def temporary(path: pathlib.Path) -> tuple[str, ...]:
+        moved = clone.rename(clone.with_name("moved"))
+        clone.symlink_to(repo, target_is_directory=True)
+        try:
+            return tips(path)
+        finally:
+            clone.unlink()
+            moved.rename(clone)
+
+    if swap == "temporary":
+        monkeypatch.setattr(git_read, "commit_tips", temporary)
+    elif swap == "head-moved":
+        (clone / ".git/HEAD").rename(clone / ".git/saved")
+    else:
+        (clone / ".git").rename(clone / "moved")
+    kept: list[str] = []
+    worktrees.cleanup(
+        spec,
+        receipt,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+        launch_dir=private,
+        cfg=cfg,
+        note_keep=lambda path, why: kept.append(f"{path}: {why}"),
+    )
+    assert (clone / "only-here").read_text() == "keep me"
+    assert receipt.state.is_dir() and (private / "child-1.json").is_file()
+    assert any(str(clone) in note for note in kept)
+    if swap != "head-moved":
+        assert "cannot reach" in kept[0]
+
+
+def test_cleanup_keeps_a_checkout_for_a_queued_continuation(
+    inside: tuple[pathlib.Path, config_model.Config],
+) -> None:
+    """A queued continuation needs its previous checkout before it has a live worker."""
+    repo, cfg = inside
+    spec, private, receipt = _child(repo, cfg)
+    state = paths.state_dir(repo)
+    child = child_dispatch.ChildRecord(
+        session_id=spec.session_id,
+        number=1,
+        task="work",
+        queue_order=2,
+        continuation=child_dispatch.ContinuationRecord(
+            sequence=1, instruction="continue", usage_before=child_dispatch.UsageRecord(usd=1)
+        ),
+    )
+    dispatch = child_dispatch.DispatchRecord(
+        identity="parent-p1",
+        source="operator",
+        owner="parent",
+        turn=1,
+        base=cli._git(repo, "rev-parse", "HEAD"),
+        children=(child,),
+        state="running",
+    )
+    child_dispatch.write_record(state / "sessions/runs/parent", dispatch, now=1)
+    kept: list[str] = []
+    worktrees.cleanup(
+        spec,
+        receipt,
+        origin=repo,
+        record_state=state,
+        launch_dir=private,
+        cfg=cfg,
+        note_keep=lambda path, why: kept.append(f"{path}: {why}"),
+    )
+    assert spec.worktree.is_dir() and receipt.state.is_dir() and private.is_dir()
+    assert any(str(spec.worktree) in note and "continuation" in note for note in kept)
 
 
 def test_cleanup_removes_the_state_its_receipt_names(tmp_path: pathlib.Path) -> None:

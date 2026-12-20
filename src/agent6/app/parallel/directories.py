@@ -18,6 +18,7 @@ from agent6 import paths
 from agent6.app.parallel import launch
 from agent6.config import model
 from agent6.tools import policy
+from agent6.vcs.git import policy as git_policy
 
 _DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
@@ -103,16 +104,53 @@ class Entry:
             return pathlib.Path(f"/proc/{os.getpid()}/fd/{self.fd}")
         return self.path
 
+    def checkout(self) -> pathlib.Path:
+        """Return the held checkout for host Git or its checked name for jailed Git.
+
+        Returns:
+            The path Git can enter.
+
+        Raises:
+            LaunchError: The checkout name was replaced.
+        """
+        if not self.current():
+            raise launch.LaunchError(f"reserved checkout was replaced: {self.path}")
+        # A jailed git cannot enter the launcher's procfs; the jail bounds where a link leads.
+        if git_policy.current_policy().backend == "git" and paths.recorded_checkout(self.path):
+            return self.path
+        return self.destination()
+
     def current(self) -> bool:
         """Return whether this name still denotes the held object."""
         current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
         return os.path.samestat(current, os.fstat(self.fd))
+
+    def matches(self, identity: tuple[int, int]) -> bool:
+        """Return whether the held directory matches its launch receipt."""
+        held = os.fstat(self.fd)
+        return (held.st_dev, held.st_ino) == identity
 
     def held(self) -> str:
         """Return where the held directory is now, for a notice."""
         with contextlib.suppress(OSError):
             return f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
         return ""
+
+    def remove_group(self) -> None:
+        """Remove only the empty group, never a sibling's files.
+
+        Raises:
+            LaunchError: The group was replaced.
+            OSError: The group moved or could not be removed.
+        """
+        if not self.current():
+            made = "the directory this dispatch made remains"
+            raise launch.LaunchError(f"the entry was replaced; {made}{self.held()}")
+        try:
+            os.rmdir(self.path.name, dir_fd=self.parent)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
 
     def remove(self) -> None:
         """Empty only a reserved tree, then remove the original name if it still matches.
@@ -186,6 +224,114 @@ def directory(
         reason = "a symlink or not a directory" if isinstance(exc, NotADirectoryError) else str(exc)
         raise launch.LaunchError(f"kept {path}: {reason}") from exc
     return Entry(path, parent, fd), created
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Existing:
+    """Hold existing names from the launch anchors through the last cleanup check."""
+
+    handles: contextlib.ExitStack
+    cfg: model.Config
+    origin: pathlib.Path
+    _chain: list[Entry] = dataclasses.field(default_factory=list)
+
+    def base(self, path: pathlib.Path) -> int:
+        """Return the open base without creating it or following links below the anchor."""
+        anchor, base = location(self.cfg, self.origin, path)
+        parent = os.open(anchor, _DIR)
+        self.handles.callback(os.close, parent)
+        for name in base.relative_to(anchor).parts:
+            anchor /= name
+            parent = self.open(parent, anchor).fd
+        return parent
+
+    def open(self, parent: int, path: pathlib.Path, *, file: bool = False) -> Entry:
+        """Hold one directory or private file under its open parent.
+
+        Args:
+            parent: The parent descriptor.
+            path: The path for notices. Only its last component is opened.
+            file: Require a regular file instead of a directory.
+
+        Returns:
+            The open entry.
+
+        Raises:
+            LaunchError: The name is unsafe or does not hold the expected kind.
+            FileNotFoundError: The entry is absent.
+        """
+        if path.name in ("", ".."):
+            raise launch.LaunchError(f"invalid child path: {path}")
+        try:
+            flags = os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK if file else _DIR
+            fd = os.open(path.name, flags, dir_fd=parent)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(exc.errno, exc.strerror, str(path)) from exc
+        except OSError as exc:
+            raise launch.LaunchError(f"cannot open {path}: {exc}") from exc
+        self.handles.callback(os.close, fd)
+        if file and not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise launch.LaunchError(f"not a regular file: {path}")
+        entry = Entry(path, parent, fd)
+        self._chain.append(entry)
+        return entry
+
+    def checkout(self, path: pathlib.Path, receipt: launch.CloneReceipt) -> tuple[Entry, Entry]:
+        """Hold the group and the checkout named by the receipt.
+
+        Args:
+            path: The worktree from the launch.
+            receipt: The directories the launcher granted.
+
+        Returns:
+            The open group and checkout.
+
+        Raises:
+            LaunchError: The checkout or its Git directory was replaced.
+        """
+        group = path.parent
+        repo = self.open(self.base(group.parent.parent), group.parent)
+        parent = self.open(repo.fd, group)
+        clone = self.open(parent.fd, path)
+        if not clone.matches(receipt.directory):
+            raise launch.LaunchError("checkout does not match the launch receipt")
+        try:
+            git = self.open(clone.fd, path / ".git")
+        except FileNotFoundError:
+            # Without .git, Git can walk up to the origin and prove the wrong work safe.
+            self.check()
+            _restore_git(clone.fd, receipt.git)
+            git = self.open(clone.fd, path / ".git")
+        if not git.matches(receipt.git):
+            raise launch.LaunchError(".git does not match the launch receipt")
+        return parent, clone
+
+    def check(self) -> None:
+        """Refuse a moved entry before Git uses a name or cleanup starts.
+
+        Raises:
+            LaunchError: An entry moved or was replaced.
+        """
+        for entry in self._chain:
+            try:
+                if not entry.current():
+                    reason = f"{entry.path} was replaced; kept the original{entry.held()}"
+                    raise launch.LaunchError(reason)
+            except OSError as exc:
+                raise launch.LaunchError(f"cannot check {entry.path}: {exc}{entry.held()}") from exc
+
+
+def _restore_git(fd: int, identity: tuple[int, int]) -> None:
+    """Restore a Git directory renamed within the checkout, without following links."""
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            if entry.inode() != identity[1] or not entry.is_dir(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if (info.st_dev, info.st_ino) == identity:
+                # Trailing slashes require directories even if a file wins the last name.
+                os.rename(entry.name + "/", ".git/", src_dir_fd=fd, dst_dir_fd=fd)
+                return
 
 
 @dataclasses.dataclass(slots=True)
@@ -266,14 +412,8 @@ class Group:
         with self._handles:
             for entry in reversed(self._created):
                 try:
-                    if entry.current():
-                        os.rmdir(entry.path.name, dir_fd=entry.parent)
-                    else:
-                        made = "the directory this dispatch made remains"
-                        keep(entry.path, f"the entry was replaced; {made}{entry.held()}")
+                    entry.remove_group()
                 except FileNotFoundError:
                     keep(entry.path, f"directory moved or removed{entry.held()}")
-                except OSError as exc:
-                    # A sibling may have started in this group.
-                    if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                        keep(entry.path, str(exc))
+                except (OSError, launch.LaunchError) as exc:
+                    keep(entry.path, str(exc))
