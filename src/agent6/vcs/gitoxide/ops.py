@@ -269,7 +269,13 @@ def init_repo(path: pathlib.Path) -> None:
     helper.run(None, "init_repo", _NOTHING, path=path.absolute(), default_branch=b"main")
 
 
-def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
+def clone_repo(
+    origin: pathlib.Path,
+    dest: pathlib.Path,
+    *,
+    holding: str | None = None,
+    copy_objects: bool = True,
+) -> None:
     """Clone one local repository into a destination.
 
     The clone's reflogs take the identity in force in the origin.
@@ -277,9 +283,11 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
     Args:
         origin: The repository to clone.
         dest: Where the clone goes.
+        holding: Unused: the helper copies every object file, so the clone holds every
+            commit the origin holds.
         copy_objects: Unused: the helper always copies the object files.
     """
-    del copy_objects
+    del holding, copy_objects
     helper.run(
         None,
         "clone_repo",

@@ -65,11 +65,12 @@ class Attempt:
         """Name a path this attempt does not own in a failure notice."""
         self._kept.append(f"kept {path}: {why}")
 
-    def clone(self, origin: pathlib.Path, *, copy_objects: bool) -> None:
+    def clone(self, origin: pathlib.Path, *, holding: str | None, copy_objects: bool) -> None:
         """Reserve the checkout before either backend can populate or clear it.
 
         Args:
             origin: The parent's repository.
+            holding: The commit the caller checks out in the clone next; None for none.
             copy_objects: Whether to copy the repository's object files.
 
         Raises:
@@ -84,7 +85,7 @@ class Attempt:
         # Both clones run on the host: only its procfs exposes the launcher's descriptor.
         dest = self._clone.destination()
         try:
-            child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
+            child_repo.clone_worktree(origin, dest, holding=holding, copy_objects=copy_objects)
         except child_repo.ChildRepoError as exc:
             raise child_repo.ChildRepoError(str(exc).replace(str(dest), str(root))) from exc
 

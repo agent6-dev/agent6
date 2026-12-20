@@ -74,12 +74,14 @@ row = {"type": "session.start", "worker_pid": os.getpid()}
         launch, "bootstrap_argv", lambda: [sys.executable, "-c", script, str(session)]
     )
 
-    def refuse(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+    def refuse(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
         if dest.resolve().name == "child-1":
             reserved.set()
             both.wait()
             if started:
-                clone(origin, dest, copy_objects=copy_objects)
+                clone(origin, dest, holding=holding, copy_objects=copy_objects)
                 return
         elif not pause:
             both.wait()
@@ -119,7 +121,9 @@ def test_another_dispatch_can_use_the_repo_directory(
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
     opened: list[int] = []
 
-    def refuse(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+    def refuse(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
         opened.append(os.open(root.parent, os.O_DIRECTORY))
         raise child_repo.ChildRepoError("clone refused")
 
@@ -161,8 +165,10 @@ def test_swapped_reservation(
         root.rename(tmp_path / "moved")
         other.rename(root)
 
-    def after_clone(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
-        clone(origin, dest, copy_objects=copy_objects)
+    def after_clone(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
+        clone(origin, dest, holding=holding, copy_objects=copy_objects)
         if when == "checkout":
             swap()
 

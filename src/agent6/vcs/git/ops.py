@@ -19,12 +19,13 @@ import shutil
 import tempfile
 from collections.abc import Collection, Sequence
 
-from agent6 import errors, kinds, terminal
+from agent6 import errors, kinds, paths, terminal
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import upload_pack
 
 
 @backend.routed
@@ -358,18 +359,38 @@ def init_repo(path: pathlib.Path) -> None:
 
 
 @backend.routed
-def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
-    """Clone one local repository into a destination.
+def clone_repo(
+    origin: pathlib.Path,
+    dest: pathlib.Path,
+    *,
+    holding: str | None = None,
+    copy_objects: bool = True,
+) -> None:
+    """Clone one local repository into a destination, with git on the host as the receiver.
 
-    Both are plain paths, so git takes the origin's object files as they are, unreachable
-    objects included. Run from "/", so a missing origin fails as a GitError from git itself.
+    git runs from "/", so a missing origin fails as a GitError from git itself. A recorded
+    origin (`paths.git_exposure_record`) is cloned by git's transfer protocol
+    (`git clone --no-local`): its `git upload-pack` runs in its git jail, so the clone holds
+    only what that jail can read. Any other origin is cloned locally: git takes its object
+    files as they are, unreachable objects included.
 
     Args:
         origin: The repository to clone.
         dest: Where the clone goes.
-        copy_objects: Copy the object files. False lets git share them by hard link on one
-            filesystem, and a write to a shared file changes the origin's stored object.
+        holding: The commit the caller checks out in the clone next; a clone by transfer
+            fetches it when no ref brought it. None for none.
+        copy_objects: Copy the object files of a local clone. False lets git share them by
+            hard link on one filesystem, and a write to a shared file changes the origin's
+            stored object. A clone by transfer writes a pack of its own either way.
+
+    Raises:
+        GitError: The clone or a fetch failed, or the origin's git jail cannot open.
+        GitJailMissingError: A record covers the origin, and this process set up no jail.
     """
+    with git_policy.jail_at(origin) as found:
+        if found is not None:
+            _clone_by_transfer(origin, dest, found.jail.policy, holding)
+            return
     git_command.run(
         pathlib.Path("/"),
         "clone",
@@ -378,6 +399,55 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
         str(dest.absolute()),
         env_extra=git_policy.ref_env(),
     )
+
+
+def _clone_by_transfer(
+    origin: pathlib.Path, dest: pathlib.Path, sender: kinds.JailPolicy, holding: str | None
+) -> None:
+    """Clone a recorded repository, its `git upload-pack` under the policy of its git jail.
+
+    `git clone` brings the branches and tags. Two fetches bring the commits the origin's
+    `refs/agent6/` refs hold, then `holding`; the clone gains none of their refs.
+
+    Args:
+        origin: The repository.
+        dest: Where the clone goes.
+        sender: The policy of the origin's git jail, which the caller holds open.
+        holding: The commit the clone must hold; None for none.
+
+    Raises:
+        GitError: The clone or a fetch failed, or agent6's temp folder cannot be made.
+    """
+    url = str(origin.absolute())
+    try:
+        # The sender's record goes where no jail reaches.
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-clone-", dir=paths.private_temp()))
+    except OSError as exc:
+        raise errors.GitError(f"cannot make a folder for the clone's sender: {exc}") from exc
+    try:
+        serving = upload_pack.command(sender, origin, folder / "sender.json")
+        cloned = git_command.run(
+            pathlib.Path("/"),
+            "clone",
+            "--no-local",
+            f"--upload-pack={serving}",
+            url,
+            str(dest.absolute()),
+            check=False,
+            env_extra={**(git_policy.ref_env() or {}), "GIT_ALLOW_PROTOCOL": "file"},
+        )
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if not cloned.ok:
+        said = cloned.stderr.strip() or f"git clone exited {cloned.returncode}"
+        raise errors.GitError(f"the clone of {origin} failed: {said}")
+    # A jailed git cannot enter this process's procfs, where a child's clone is reserved;
+    # where a record covers the clone, the jail bounds where its resolved name leads.
+    into = dest.resolve() if paths.recorded_checkout(dest) else dest
+    hidden = ["+refs/agent6/*:refs/agent6/*"]
+    git_fetch.scratch_fetch(into, url, hidden, protocols="file", source=url, sender=sender)
+    if holding is not None and not git_read.object_exists(into, holding):
+        git_fetch.scratch_fetch(into, url, [holding], protocols="file", source=url, sender=sender)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

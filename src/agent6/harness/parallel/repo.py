@@ -28,12 +28,13 @@ class ChildRepoError(Exception):
 def copies_objects(
     config: config_model.Config, isolation: kinds.IsolationLevel | None = None
 ) -> bool:
-    """Return whether a clone for a session under this config holds its own object files.
+    """Return whether a clone for a session under this config copies its repository's objects.
 
     A hard-linked object file is the repository's own file, so a write to it in the clone
     changes the repository. A copy keeps that write in the clone where a sandbox confines
     the commands that can write the clone's `.git`. Under `none` nothing confines them, and
-    the clone shares.
+    the clone shares. A clone of a recorded repository holds a pack of its own whatever this
+    returns (`git_ops.clone_repo`).
 
     Args:
         config: The config the clone's session runs under.
@@ -57,19 +58,27 @@ def copies_objects(
     return evidence.git_writable_in_sandbox(target_policy.effective_controls(config, isolation))
 
 
-def clone_worktree(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:
+def clone_worktree(
+    origin: pathlib.Path,
+    dest: pathlib.Path,
+    *,
+    holding: str | None = None,
+    copy_objects: bool = True,
+) -> None:
     """Clone the origin repo into a child's own worktree.
 
     Args:
         origin: The repo to clone.
         dest: The worktree's path, absent or an empty directory reserved by the caller.
+        holding: The commit the caller checks out in the clone next (`git_ops.clone_repo`);
+            None for none.
         copy_objects: Copy the object files; False shares them by hard link (`copies_objects`).
 
     Raises:
         ChildRepoError: When the clone fails.
     """
     try:
-        git_ops.clone_repo(origin, dest, copy_objects=copy_objects)
+        git_ops.clone_repo(origin, dest, holding=holding, copy_objects=copy_objects)
     except errors.GitError as exc:
         raise ChildRepoError(f"clone {origin} -> {dest} failed: {exc}") from exc
 

@@ -246,9 +246,8 @@ def bridge_spawner(
             if continuation:
                 clone = workspace.checked(spec.worktree)
             else:
-                attempt.clone(origin, copy_objects=child_repo.copies_objects(cfg))
+                attempt.clone(origin, holding=at, copy_objects=child_repo.copies_objects(cfg))
                 if at is not None:
-                    # A local clone takes the whole odb, so the chain's commits are present.
                     git_ops.checkout_detached(attempt.checkout(), at)
                 clone = attempt.receipt()
             attempt.prepare_private(private, reuse=bool(continuation))

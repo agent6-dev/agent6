@@ -99,6 +99,11 @@ class Open:
     spawner: jail_spawn.Spawner
 
     @property
+    def policy(self) -> kinds.JailPolicy:
+        """The jail's policy, naming no command; the checkout's side of a transfer runs under it."""
+        return self.jail.policy
+
+    @property
     def temp(self) -> pathlib.Path:
         """The jail's own temp folder, read-write inside it, where agent6 makes git's."""
         return self.jail.folder / "tmp"

@@ -1012,7 +1012,8 @@ Agent6 does not screen its argv.
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
     - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
       With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
-    - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
+    - a clone of the repository holds only what the repository's git jail can read (**A clone's object files**, below)
+    - seeding reads the repository on the host: a fetch from the repository into its clone
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
@@ -1035,8 +1036,8 @@ Agent6 does not screen its argv.
 
 A `git clone` on one filesystem shares each object file with its repository by hard link.
 A write to such a file in the clone rewrites the repository's stored object: the repository then shows the written content under the stored id, and only `git fsck` reports it.
-Where a jailed command or a container's command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
-Every other clone keeps the hard links.
+A clone of a repository with a `.git` access record shares no object file: git's transfer protocol makes it, and it holds a pack of its own at every row of the table.
+Any other clone copies the object files where a jailed command or a container's command can write the clone's `.git` (`git clone --no-hardlinks`), and keeps the hard links at every other row.
 
 | `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files |
 |---|---|---|---|---|
@@ -1051,6 +1052,10 @@ Every other clone keeps the hard links.
 
 - The rows hold for every clone agent6 makes: a `run --worktree` run's, a fork's, a child's, a machine state's.
   Under `git.backend = "gitoxide"` the helper copies the object files at every row.
+- A clone of a recorded repository runs the repository's `git upload-pack` in the repository's git jail, and `git clone --no-local` on the host receives what it sends.
+    - the clone holds only what that jail can read: an alternate, a `gitdir:` file, a `commondir` or a symlinked ref that names another repository brings none of that repository's objects
+    - two fetches with the same jailed sender then bring the commits the repository's `refs/agent6/` refs hold, and the commit the clone's session starts at, when no ref brought it; the clone gains none of those refs
+    - measured once at `partial`, on a 101 MB `.git` on a shared 4-core machine: the clone took 17.7 s by transfer against 5.4 s for a local clone with copies, and its `.git` holds 37 MB against 101 MB
 - `sandbox.isolation = "auto"` takes the row of the level it resolves to.
 - `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.
 - Under `none` a command reaches the repository's `.git` whatever the clone holds: with no jail it writes every file you can.

@@ -15,12 +15,17 @@ import pathlib
 from collections.abc import Callable, Generator, Sequence
 from typing import IO, Protocol
 
-from agent6 import errors, paths
+from agent6 import errors, kinds, paths
 from agent6.sandbox import detect, jail, jail_spawn
 
 
 class Jail(Protocol):
     """The open jail of one recorded checkout."""
+
+    @property
+    def policy(self) -> kinds.JailPolicy:
+        """The jail's policy, naming no command; the checkout's side of a transfer runs under it."""
+        ...
 
     @property
     def temp(self) -> pathlib.Path:

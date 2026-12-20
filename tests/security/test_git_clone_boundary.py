@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A clone of a recorded repository holds nothing that repository's jailed commands could not read.
+
+A model's commands can write a recorded repository's `.git` and point it at another repository
+on the machine. The clone runs the recorded repository's `git upload-pack` in its git jail,
+where that other repository is out of reach. Each rigging is first shown to reach the other
+repository through the same clone with no record, as the import tests do.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Iterator
+
+import pytest
+
+from agent6 import errors, paths
+from agent6.app import fork_worktrees
+from agent6.vcs.git import ops as git_ops
+from tests import jail_cases
+from tests.security import test_git_import_boundary as import_boundary
+from tests.security import test_git_jail_routing as routing
+
+
+@pytest.fixture
+def elsewhere(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
+    """A directory no isolation level grants: `partial` grants the host's /tmp wholesale."""
+    base = pathlib.Path("/var/tmp")
+    if not (base.is_dir() and os.access(base, os.W_OK)):
+        base = tmp_path
+    if base.resolve().is_relative_to("/tmp"):
+        pytest.skip("no writable directory outside /tmp")
+    made = pathlib.Path(tempfile.mkdtemp(prefix="agent6-clone-", dir=base)).resolve()
+    try:
+        yield made
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+
+
+def _origin(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Return a repository with one commit and a branch `_rig` can point elsewhere."""
+    origin = import_boundary._repo(tmp_path / "origin", "app.py", "print('origin')\n")
+    import_boundary._git(origin, "branch", import_boundary._BRANCH)
+    return origin
+
+
+def _recorded(origin: pathlib.Path, isolation: str) -> None:
+    """Record that commands could write the origin's `.git`, and give agent6's git its jails."""
+    routing._record(origin, isolation)
+    routing._jail_policy(isolation)
+
+
+def _stray(repo: pathlib.Path) -> str:
+    """Write an object no ref holds: a local clone copies it, and a clone by transfer does not."""
+    return subprocess.run(
+        ["git", "-C", str(repo), "hash-object", "-w", "--stdin"],
+        input="no ref holds this\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def _files(repo: pathlib.Path) -> dict[pathlib.Path, bytes]:
+    """Return each file under a repository's `.git` with its content."""
+    git_dir = repo / ".git"
+    return {p.relative_to(git_dir): p.read_bytes() for p in git_dir.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+@pytest.mark.parametrize("rigging", ["alternates", "symlinked-ref", "gitdir", "commondir"])
+def test_a_rigged_origin_s_clone_holds_nothing_of_another_repository(
+    tmp_path: pathlib.Path, elsewhere: pathlib.Path, rigging: str, isolation: str
+) -> None:
+    """A clone of a recorded repository ran `git clone` on the host, which followed its `.git`.
+
+    The clone then held another repository's objects, and the clone's session reads them.
+    The other repository lies where neither level's commands can read.
+    """
+    origin = _origin(tmp_path)
+    other = import_boundary._repo(elsewhere / "other", "notes.txt", "another repository's file\n")
+    listed = import_boundary._git(other, "rev-list", "--objects", "--all").split("\n")
+    theirs = [line.split(" ", 1)[0] for line in listed]
+    import_boundary._rig(rigging, origin, other)
+    before = _files(other)
+
+    # The rigging is live: the same clone of a repository with no record takes the commit.
+    git_ops.clone_repo(origin, tmp_path / "host")
+    assert import_boundary._has(tmp_path / "host", theirs[0]), "the rigging reaches nothing"
+
+    _recorded(origin, isolation)
+    clone = tmp_path / "clone"
+    with contextlib.suppress(errors.GitError):
+        git_ops.clone_repo(origin, clone)
+    held = (clone / ".git").is_dir()
+    arrived = [sha for sha in theirs if held and import_boundary._has(clone, sha)]
+    assert not arrived, f"the clone holds another repository's objects: {arrived}"
+    assert _files(other) == before
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_recorded_origin_s_clone_holds_the_commits_of_its_hidden_refs(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """A clone by transfer took the branches alone, so a commit only `refs/agent6/` held was absent.
+
+    A child's clone then could not check out its parent's chain tip. The clone gains no
+    `refs/agent6/` ref, and an object no ref holds stays behind.
+    """
+    origin = _origin(tmp_path)
+    import_boundary._git(origin, "commit", "-q", "--allow-empty", "-m", "a turn on the chain")
+    hidden = import_boundary._git(origin, "rev-parse", "HEAD")
+    import_boundary._git(origin, "update-ref", "refs/agent6/chains/s1", hidden)
+    import_boundary._git(origin, "reset", "-q", "--hard", "HEAD~1")
+    stray = _stray(origin)
+    _recorded(origin, isolation)
+    clone = tmp_path / "clone"
+
+    git_ops.clone_repo(origin, clone)
+    git_ops.checkout_detached(clone, hidden)
+
+    assert import_boundary._git(clone, "rev-parse", "HEAD") == hidden
+    assert import_boundary._git(clone, "for-each-ref", "refs/agent6/") == ""
+    assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_fork_s_clone_of_a_recorded_repository_checks_out_an_undone_turn(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """A clone by transfer took no commit that no ref holds: a fork at an undone turn failed.
+
+    `/undo` moves the chain back and leaves the turn's commit with no ref.
+    """
+    origin = _origin(tmp_path)
+    tree = import_boundary._git(origin, "rev-parse", "HEAD^{tree}")
+    undone = import_boundary._git(origin, "commit-tree", "-m", "an undone turn", "-p", "HEAD", tree)
+    stray = _stray(origin)
+    _recorded(origin, isolation)
+    fork = tmp_path / "fork"
+
+    made = fork_worktrees.add_session_worktree(origin, fork, undone, "clone")
+
+    assert made == fork_worktrees.Checkout(fork, None)
+    assert import_boundary._git(fork, "rev-parse", "HEAD") == undone
+    assert not import_boundary._has(fork, stray), "a local clone: the test pins nothing"
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_clone_by_transfer_leaves_no_trace_of_its_sender(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """The sender's command in the clone's config would run at the operator's next fetch there.
+
+    The sender's record, the jail policy the command reads, stays in no file either.
+    """
+    origin = _origin(tmp_path)
+    stray = _stray(origin)
+    _recorded(origin, isolation)
+    clone = tmp_path / "clone"
+
+    git_ops.clone_repo(origin, clone)
+
+    assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
+    keys = import_boundary._git(clone, "config", "--local", "--name-only", "--list").split("\n")
+    assert [key for key in keys if "uploadpack" in key.lower()] == []
+    assert list(paths.state_base().rglob("sender.json")) == []
+    assert import_boundary._git(clone, "config", "remote.origin.url") == str(origin)

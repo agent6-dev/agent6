@@ -69,8 +69,7 @@ def add_session_worktree(
         OSError: The clone or its origin could not be recorded.
     """
     if kind == "clone":
-        # A local clone takes the whole object store, so a commit only a hidden ref holds is there.
-        git_ops.clone_repo(repo, path, copy_objects=copy_objects)
+        git_ops.clone_repo(repo, path, holding=sha, copy_objects=copy_objects)
         # Until the origin record is complete, nothing else owns cleanup of this clone.
         with contextlib.ExitStack() as rollback:
             rollback.callback(shutil.rmtree, path)

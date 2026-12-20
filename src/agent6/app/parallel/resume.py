@@ -346,7 +346,7 @@ def prepare(
             note += f"; earlier clone kept at {archive}"
             attempt.keep(archive, "earlier checkout")
         try:
-            attempt.clone(origin, copy_objects=copy_objects)
+            attempt.clone(origin, holding=end.tip, copy_objects=copy_objects)
             git_ops.checkout_detached(attempt.checkout(), end.tip)
             if end.record.git_control != "model" and end.tip != end.record.base_sha:
                 tip = end.tip

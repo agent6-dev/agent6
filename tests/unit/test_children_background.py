@@ -1346,7 +1346,9 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
     wf, _children, graph = _listed_task(tmp_path)
     repo = tmp_path / "repo"
 
-    def no_clone(origin: pathlib.Path, worktree: pathlib.Path, *, copy_objects: bool) -> None:
+    def no_clone(
+        origin: pathlib.Path, worktree: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
         raise child_repo.ChildRepoError("git clone failed: disk full")
 
     monkeypatch.setattr(child_repo, "clone_worktree", no_clone)

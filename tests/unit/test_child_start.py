@@ -28,7 +28,7 @@ from agent6.tools import policy
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.gitoxide import helper
-from tests import child_env, launch_env
+from tests import child_env, jail_cases, launch_env
 from tests.unit import test_children_background as background
 
 
@@ -908,8 +908,10 @@ def test_recorded_clone_is_checked_out_by_name(
     clone = child_repo.clone_worktree
     seen: list[pathlib.Path] = []
 
-    def record(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
-        clone(origin, dest, copy_objects=copy_objects)
+    def record(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
+        clone(origin, dest, holding=holding, copy_objects=copy_objects)
         paths.write_git_exposure(dest, paths.GitExposure("partial", None))
 
     def observe(path: pathlib.Path, rev: str) -> None:
@@ -929,20 +931,22 @@ def test_recorded_clone_is_checked_out_by_name(
 def test_reserved_clone_runs_on_host(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The clone needs the launcher's procfs, even at a recorded origin."""
+    """The clone needs the launcher's procfs: at a recorded origin only the sender is jailed."""
     repo = tmp_path / "repo"
     clone = child_repo.clone_worktree
-    seen: list[str] = []
+    seen: list[list[str]] = []
 
-    def observe(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+    def observe(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
         assert dest.parent == pathlib.Path(f"/proc/{os.getpid()}/fd")
         record = paths.git_exposure_record(origin)
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text("full\n")
+        record.write_text("partial\n")
         try:
             with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as started:
-                clone(origin, dest, copy_objects=copy_objects)
-            seen.extend(started.call_args.args[0])
+                clone(origin, dest, holding=holding, copy_objects=copy_objects)
+            seen.extend(list(call.args[0]) for call in started.call_args_list)
         finally:
             record.unlink()
 
@@ -951,7 +955,36 @@ def test_reserved_clone_runs_on_host(
     result = _dispatch(cfg, repo)
     assert "failed to start" in result.end.error, result.end.error
     if cfg.git.backend == "git":
-        assert pathlib.Path(seen[0]).name == "git" and "clone" in seen
-        assert seen[-1].startswith(f"/proc/{os.getpid()}/fd/")
+        (cloned,) = [argv for argv in seen if "clone" in argv]
+        assert pathlib.Path(cloned[0]).name == "git" and "--no-local" in cloned
+        assert cloned[-1].startswith(f"/proc/{os.getpid()}/fd/")
     else:
-        assert seen == [str(helper.HELPER)]
+        assert seen == [[str(helper.HELPER)]]
+
+
+@jail_cases.needs_partial
+def test_a_clone_reserved_in_a_recorded_origin_fetches_by_its_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clone by transfer fetched into its reserved folder in the origin's jail, by procfs.
+
+    The folder lies in the recorded origin, so that fetch's git ran in the origin's jail, which
+    cannot enter the launcher's procfs: the child's clone failed.
+    """
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = config_model.Config.model_validate(
+        {
+            "git": {"worktree": {"base_dir": str(repo / "clones")}},
+            "models": {"default": {"model": "p/local"}},
+            "providers": {"p": {"backend": "openai", "base_url": "http://127.0.0.1:1/v1"}},
+            "sandbox": {"isolation": "partial", "protect_git": "off"},
+        }
+    )
+    session_setup.apply_git_ops_policy(cfg)
+    paths.write_git_exposure(repo, paths.GitExposure("partial", None))
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+
+    result = _dispatch(cfg, repo)
+
+    assert "failed to start" in result.end.error, result.end.error
