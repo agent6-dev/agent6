@@ -149,7 +149,7 @@ def _write_fake_run(
         events.append(
             {"type": "session.stop", "reason": "finish_session", "verification": "failed"}
         )
-    else:  # "finished": a deliberate finish without a gate
+    elif status != "running":  # "finished": a deliberate finish without a gate
         events.append(
             {"type": "session.stop", "reason": "finish_session", "verification": "not_applicable"}
         )
@@ -1632,7 +1632,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         spawner=spawner2,
         poll_interval_s=0.01,
     )
-    assert not res2.end.has_result
+    assert res2.end.status == "finished" and res2.import_error
     assert spec2.worktree.exists()  # unimported child retains its workspace
     assert (origin_state / "sessions" / "runs" / "co-p8-l1").is_dir()  # and its record
 
