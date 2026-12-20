@@ -15,11 +15,12 @@ import subprocess
 import pytest
 
 from agent6 import errors, paths
-from agent6.app import fork_worktrees, reporter, undo
+from agent6.app import fork_worktrees, reporter, stamps, undo
 from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, process
 from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -254,6 +255,34 @@ def test_undo_puts_the_checkout_back_and_keeps_the_tree_as_it_stood(
     assert "a.txt" in text and "gen.txt" in text and "more.txt" in text
     assert f"commit {tip[:12]} on agent6/run-AAAA11" in text
     assert "HEAD and the index are untouched" in text
+
+
+def test_undo_commits_under_the_undone_runs_flag_preset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo commit used the caller's hooks and identity instead of the run's preset."""
+    repo, _, _ = _run_that_moved_on(tmp_path, monkeypatch)
+    layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-AAAA11")
+    stamps.stamp_preset(layout.session_dir, "strict")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        "[presets.strict.git]\nrun_repo_hooks = false\n"
+        '[presets.strict.git.commit]\nname = "Strict"\nemail = "strict@example.org"\n'
+    )
+    hook = repo / ".git/hooks/reference-transaction"
+    hook.write_text("#!/bin/sh\ntouch .git/hook-ran\n")
+    hook.chmod(0o755)
+    caller = git_policy.GitPolicy(honor_repo_hooks=True)
+    with git_policy.use(caller):
+        assert undo.undo_fork((config,), layout.session_id, cwd=repo) is not None
+        assert git_policy.current_policy() is caller
+
+    ref = git_read.chain_ref_for(layout.session_id)
+    assert _git(repo, "log", "-1", "--format=%an %ae %cn %ce", ref) == (
+        "Strict strict@example.org Strict strict@example.org"
+    )
+    assert not (repo / ".git/hook-ran").exists()
+    assert (repo / "a.txt").read_text() == "one\n"
 
 
 def test_undo_of_a_finished_run_journals_its_undone_end(
@@ -696,7 +725,6 @@ def test_an_undo_resolved_in_an_ancestor_keeps_the_undone_sessions_checkout(
 
     Recording the parent's checkout handed the child's model a writable checkout it was never given.
     """
-    from agent6.app import stamps
     from agent6.config import model as config_model
 
     repo = tmp_path / "repo"

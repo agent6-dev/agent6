@@ -20,6 +20,7 @@ from agent6 import errors, grammar, task_text, terminal
 from agent6 import paths as agent6_paths
 from agent6.app import fork, fork_worktrees, resume_record
 from agent6.app import reporter as app_reporter
+from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.graph import storage
 from agent6.harness import loop_snapshot
@@ -27,6 +28,7 @@ from agent6.sessions import event_log, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 
@@ -332,21 +334,23 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         reporter.refuse(refusal)
         return None
     try:
-        cfg = layer.load_effective(cwd, config_paths).config
+        cfg = layer.load_effective(cwd, config_paths, preset=manifest.harness.replay_preset).config
     except validation.ConfigError as exc:
         reporter.error(str(exc))
         return None
-    lock_fd, refusal = _checkout_writer_lock(checkout, undone)
-    if refusal:
-        reporter.refuse(refusal)
-        return None
-    # A live source's own loop journals its undone end; a finished one gets it here.
-    offline = process.read_worker_pid(undone.session_dir) != os.getpid()
-    ref = git_read.chain_ref_for(undone.session_id)
-    where = manifest.run_branch or ref
-    exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
-    left_alone = exclude | git_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
-    try:
+    with contextlib.ExitStack() as cleanup:
+        cleanup.enter_context(git_policy.use(session_setup.git_ops_policy(cfg)))
+        lock_fd, refusal = _checkout_writer_lock(checkout, undone)
+        if refusal:
+            reporter.refuse(refusal)
+            return None
+        cleanup.callback(lock.release_single_writer, lock_fd)
+        # A live source's own loop journals its undone end; a finished one gets it here.
+        offline = process.read_worker_pid(undone.session_dir) != os.getpid()
+        ref = git_read.chain_ref_for(undone.session_id)
+        where = manifest.run_branch or ref
+        exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
+        left_alone = exclude | git_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
         try:
             kept = git_ops.chain_commit(
                 checkout,
@@ -399,8 +403,6 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
                 f"the checkout was not put back to {turn}: {exc}."
                 f" Fork {child} continues from the tree as it is."
             )
-    finally:
-        lock.release_single_writer(lock_fd)
     if rewound is not None:
         _report_rewind(reporter, rewound, turn=turn, kept=kept, where=where)
     # The fork exists either way, so the source reads undone even when the rewind failed.
