@@ -14,11 +14,11 @@ import pathlib
 import sys
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds
 from agent6.sessions import journal
-from agent6.ui.acp import updates
+from agent6.ui.acp import history, model, updates
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import transcript, transcript_items
 from agent6.viewmodel.session import status as session_status
@@ -90,6 +90,28 @@ class Sending:
     cancelled: bool = False
 
 
+def _send_info(
+    server: acp_server.ACPServer,
+    session: acp_session.Session,
+    directory: pathlib.Path,
+    info: updates.RunInfo | None,
+    event: dict[str, Any],
+) -> None:
+    """Publish the editor's title in place of a generated headline."""
+    if event.get("type") in journal.SESSION_START_EVENTS:
+        with session.title_lock:
+            if session.pending_title:
+                history.store_title(directory, session.pending_title)
+                session.pending_title = ""
+    for update in info.feed(event) if info is not None else ():
+        if isinstance(update, model.SessionInfoUpdate):
+            with session.title_lock:
+                title = history.title(directory) or update.title
+                server.update(session.acp_id, model.SessionInfoUpdate(title))
+        else:
+            server.update(session.acp_id, update)
+
+
 def project(  # noqa: PLR0912
     server: acp_server.ACPServer,
     session: acp_session.Session,
@@ -146,8 +168,7 @@ def project(  # noqa: PLR0912
                 if session.turn is not None:
                     # The engine holds the prompt: recorded as its task, or queued as its steer.
                     session.turn.begin(prompt)
-            for update in info.feed(event) if info is not None else ():
-                server.update(session.acp_id, update)
+            _send_info(server, session, logs_path.parent, info, event)
             for update in plan.feed(event):
                 server.update(session.acp_id, update)
             paths = updates.result_paths(event) if event_type == "tool.result" else ()

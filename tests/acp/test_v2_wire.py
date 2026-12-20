@@ -253,7 +253,9 @@ def test_initialize_selects_the_highest_version_at_most_the_one_requested(
         assert "agentCapabilities" in reply["result"]
     else:
         assert not schema_check.v2_errors("InitializeResponse", reply["result"])
-        assert reply["result"]["capabilities"] == {"session": {"prompt": {"image": {}}}}
+        assert reply["result"]["capabilities"] == {
+            "session": {"prompt": {"image": {}}, "title": {}}
+        }
 
 
 def test_a_version_below_every_served_one_is_refused_with_the_served_list() -> None:

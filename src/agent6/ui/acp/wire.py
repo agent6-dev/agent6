@@ -26,7 +26,7 @@ PLAN_ID = "tasks"
 _V1_STATUS = {"paused": "pending", "cancelled": "failed"}
 # v1 tags the input of these two commands as text; its schema makes the tag optional.
 _V1_TEXT_INPUTS = frozenset({"pin", "review"})
-# v1 has no code for a missing session: it is a bad parameter.
+# Older v1 methods report a missing session as a bad parameter.
 _V1_CODES = {rpc.RESOURCE_NOT_FOUND: rpc.INVALID_PARAMS}
 # The bytes Git escapes by name in a quoted path.
 _GIT_ESCAPES = {0x07: "a", 0x08: "b", 0x09: "t", 0x0A: "n", 0x0B: "v", 0x0C: "f", 0x0D: "r"}
@@ -337,9 +337,13 @@ def result(version: int, result: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def error(version: int, error: rpc.RpcError) -> dict[str, Any]:
-    """Return the error object: v1 has its own code for a missing session, and no data for it."""
-    code = _V1_CODES.get(error.code, error.code) if version == 1 else error.code
+def error(version: int, error: rpc.RpcError, *, method: str = "") -> dict[str, Any]:
+    """Return the error object with the code the method defines."""
+    code = (
+        _V1_CODES.get(error.code, error.code)
+        if version == 1 and method != "session/set_title"
+        else error.code
+    )
     body: dict[str, Any] = {"code": code, "message": error.message}
     if error.data is not None and code == error.code:
         body["data"] = error.data
@@ -368,7 +372,7 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
                 # An image block's inline data is taken; its uri is never opened.
                 "promptCapabilities": {"embeddedContext": False, "image": True},
                 # An editor lists recorded runs, reopens one after a restart and closes a thread.
-                "sessionCapabilities": {"list": {}, "resume": {}, "close": {}},
+                "sessionCapabilities": {"list": {}, "resume": {}, "close": {}, "title": {}},
             },
             "agentInfo": info,
             "authMethods": [],
@@ -376,7 +380,7 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
     return {
         "protocolVersion": version,
         "info": info,
-        "capabilities": {"session": {"prompt": {"image": {}}}},
+        "capabilities": {"session": {"prompt": {"image": {}}, "title": {}}},
         "authMethods": [],
     }
 

@@ -13,7 +13,6 @@ from __future__ import annotations
 import builtins
 import contextlib
 import dataclasses
-import datetime
 import pathlib
 import sys
 import threading
@@ -28,7 +27,7 @@ from agent6.config import layer, validation
 from agent6.sessions import id, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
-from agent6.ui.acp import model, options, prompt, rpc, updates
+from agent6.ui.acp import history, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import listing, tail
 
@@ -70,6 +69,8 @@ class Session:
         model: The route the editor picked for this session's next prompts; "" runs the
             recorded or configured one.
         effort: The effort the editor picked; None takes the config's.
+        pending_title: The editor title until the run directory exists.
+        title_lock: Orders a rename against the journal tail announcing the title.
         config_options: The config options the editor holds, as last sent to it.
     """
 
@@ -89,6 +90,8 @@ class Session:
     settled: Callable[[], None] = lambda: None
     model: str = ""
     effort: kinds.EffortSetting | None = None
+    pending_title: str = ""
+    title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
 
     def is_running(self) -> bool:
@@ -120,6 +123,7 @@ class Sessions:
     build_options: Callable[[Session], builtins.list[dict[str, Any]]] = lambda _session: []
     config_paths: tuple[pathlib.Path, ...] = ()
     _by_id: dict[str, Session] = dataclasses.field(default_factory=dict)
+    _listed: dict[str, set[pathlib.Path]] = dataclasses.field(default_factory=dict)
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
     def new(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -263,7 +267,7 @@ class Sessions:
 
         Returns:
             The reply: `sessions`, each with agent6's run id as its `sessionId`, its `cwd`,
-            its task as `title` and its last activity as `updatedAt`; one page, no cursor.
+            its display title as `title` and its last activity as `updatedAt`; one page, no cursor.
 
         Raises:
             RpcError: The cwd is relative, a directory's config does not load, or a cursor
@@ -282,14 +286,15 @@ class Sessions:
             state_dir = self.state_dir_for(cwd)
             with self.git_under_config(cwd):
                 rows, _winners = listing.rows_for(cwd, buckets=(bucket,))
-            for row in _flat(rows):
+            for row in history.flat(rows):
                 saved = sessions_layout.SessionLayout(
                     state_dir, row.summary.session_id, subdir=bucket
                 )
                 if listing.resume_blocker(saved.session_dir):
                     continue  # a parent, a child, a run without a checkpoint: not reopened
+                self._listed.setdefault(saved.session_id, set()).add(saved.session_dir)
                 activity = row.group_last_activity
-                info = _info(row)
+                info = history.info(row, saved.session_dir)
                 entry = {
                     "sessionId": row.summary.session_id,
                     "cwd": str(cwd),
@@ -299,6 +304,48 @@ class Sessions:
                 ranked.append((activity, entry))
         ranked.sort(key=lambda pair: pair[0], reverse=True)
         return {"sessions": [entry for _, entry in ranked]}
+
+    def set_title(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Rename an open or listed session.
+
+        Args:
+            params: The sessionId and title.
+
+        Returns:
+            The stored title.
+
+        Raises:
+            RpcError: The title is blank or the id names no unique session.
+        """
+        sid, title = params.get("sessionId"), params.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "title must be a non-blank string")
+        title = title.strip()
+        if not isinstance(sid, str) or not sid:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "sessionId must be a non-empty string")
+        session = self._by_id.get(sid)
+        if session is not None and not session.closed:
+            with session.title_lock:
+                saved = session.layout(self.state_dir_for(session.cwd))
+                if not session.session_id or (
+                    session.is_running() and not saved.manifest_path.exists()
+                ):
+                    session.pending_title = title
+                    return {"title": title}
+                if saved.manifest_path.is_file():
+                    history.store_title(saved.session_dir, title)
+                    session.pending_title = ""
+                    return {"title": title}
+                directories = set()
+        else:
+            directories = self._listed.get(sid, set())
+        matches = {d for d in directories if (d / "manifest.json").is_file()}
+        if len(matches) != 1:
+            raise rpc.RpcError(
+                rpc.RESOURCE_NOT_FOUND, f"no unique session {sid!r}", {"sessionId": sid}
+            )
+        history.store_title(matches.pop(), title)
+        return {"title": title}
 
     def resume(
         self, params: dict[str, Any], *, notify: Callable[[str, model.Update], None]
@@ -341,10 +388,12 @@ class Sessions:
             rows, _winners = listing.rows_for(
                 session.cwd, buckets=(kinds.session_bucket(ACP_MODE),)
             )
-        row = next((r for r in _flat(rows) if r.summary.session_id == session.session_id), None)
+        row = next(
+            (r for r in history.flat(rows) if r.summary.session_id == session.session_id), None
+        )
         if row is None:
             row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
-        notify(session.acp_id, _info(row))
+        notify(session.acp_id, history.info(row, saved.session_dir))
         notify(session.acp_id, model.StateUpdate("idle"))
         return self._setup(session)
 
@@ -602,23 +651,3 @@ def _refuse_editor_extras(params: dict[str, Any]) -> None:
             rpc.INVALID_PARAMS,
             "agent6 does not support additionalDirectories; remove them from this session",
         )
-
-
-def _flat(rows: list[listing.ListingRow]) -> list[listing.ListingRow]:
-    """Return the rows and their children, each once, in listing order."""
-    out: list[listing.ListingRow] = []
-    for row in rows:
-        out.append(row)
-        out.extend(_flat(list(row.children)))
-    return out
-
-
-def _info(row: listing.ListingRow) -> model.SessionInfoUpdate:
-    """Return the same headline and group activity for listing and reopening."""
-    activity = row.group_last_activity
-    when = (
-        datetime.datetime.fromtimestamp(activity, tz=datetime.UTC).isoformat(timespec="seconds")
-        if activity
-        else None
-    )
-    return model.SessionInfoUpdate(row.summary.task_label.line(), when)

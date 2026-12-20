@@ -427,11 +427,14 @@ def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     repo = tmp_path / "repo"
     editor = connect(1)
     session = _open(editor, repo)
+    rename = editor.send("session/set_title", {"sessionId": session, "title": "Display"})
+    assert editor.reply_to(rename)["result"] == {"title": "Display"}
     prompt = {"sessionId": session, "prompt": _text("Finish.")}
 
     first = editor.send("session/prompt", prompt)
     ended = editor.until(lambda f: f.get("id") == first)
     assert ended[-1]["result"] == {"stopReason": "end_turn"}
+    assert [u["title"] for u in _updates(ended, "session_info_update")] == ["Display"]
     assert not _updates(ended, "user_message_chunk"), "v1 never echoes the editor's own prompt"
 
     provider.hold.clear()
@@ -454,6 +457,7 @@ def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     load = again.send("session/load", {"sessionId": session, "cwd": str(repo), "mcpServers": []})
     replayed = again.until(lambda f: f.get("id") == load)
     assert "configOptions" in replayed[-1]["result"]
+    assert _updates(replayed, "session_info_update")[-1]["title"] == "Display"
     said = [u["content"]["text"] for u in _updates(replayed, "user_message_chunk")]
     assert said[:2] == ["Finish.", "Wait here."]
     for frames in (replayed, editor.frames):

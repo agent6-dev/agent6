@@ -13,7 +13,8 @@
     "sessionCapabilities": {
      "list": {},
      "resume": {},
-     "close": {}
+     "close": {},
+     "title": {}
     }
    },
    "agentInfo": {

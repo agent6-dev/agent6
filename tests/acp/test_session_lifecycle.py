@@ -87,8 +87,45 @@ def test_the_handshake_advertises_the_session_lifecycle() -> None:
         _msg(1, "initialize", protocolVersion=1, clientCapabilities={}) + b"\n", _sessions(None)
     )
     capabilities = reply["result"]["agentCapabilities"]
-    assert capabilities["sessionCapabilities"] == {"list": {}, "resume": {}, "close": {}}
+    assert capabilities["sessionCapabilities"] == {
+        "list": {},
+        "resume": {},
+        "close": {},
+        "title": {},
+    }
     assert capabilities["loadSession"] is True
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_set_title_renames_a_listed_run_without_opening_or_rewriting_it(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "Original task", mtime=1_700_000_000)
+    records = {p: p.read_bytes() for p in saved.iterdir()}
+    init = _msg(1, "initialize", protocolVersion=version)
+    listing = _msg(2, "session/list", cwd=str(cwd))
+
+    def rename(req: int, title: str, sid: str = saved.name) -> bytes:
+        return _msg(req, "session/set_title", sessionId=sid, title=title)
+
+    sessions = _sessions(None)
+    frames = [init, listing, rename(3, "  My title "), rename(4, " \t"), rename(5, "x", "gone")]
+    _, listed, renamed, blank, gone = _drive(b"\n".join(frames), sessions)
+    assert renamed["result"] == {"title": "My title"}
+    assert blank["error"]["code"] == -32602
+    assert gone["error"]["code"] == -32002
+    assert sessions.list({}) == {"sessions": []}
+    reopen = _msg(3, "session/resume", sessionId=saved.name, cwd=str(cwd))
+    _, after, info, *_, reply, changed = _drive(
+        b"\n".join([init, listing, reopen, rename(4, "Second")]), _sessions(None)
+    )
+    original = listed["result"]["sessions"][0]
+    assert after["result"]["sessions"] == [original | {"title": "My title"}]
+    assert info["params"]["update"]["title"] == "My title"
+    assert "result" in reply and changed["result"] == {"title": "Second"}
+    assert _sessions(None).list({"cwd": str(cwd)})["sessions"][0]["title"] == "Second"
+    assert records == {p: p.read_bytes() for p in records}
 
 
 def test_list_names_the_repositorys_resumable_runs_newest_first(tmp_path: pathlib.Path) -> None:

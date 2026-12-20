@@ -98,6 +98,7 @@ class ACPServer:
             "initialize": self._initialize,
             "session/new": self._session_new,
             "session/list": self._session_list,
+            "session/set_title": self._session_set_title,
             "session/load": self._session_load,
             "session/resume": self._session_resume,
             "session/close": self._session_close,
@@ -155,7 +156,7 @@ class ACPServer:
             result = handler(params, req_id)
         except rpc.RpcError as exc:
             if req_id is not None:
-                self.reply(req_id, error=exc)
+                self.reply(req_id, error=exc, method=method)
             return
         except Exception as exc:  # a handler bug never kills the connection
             print(f"[agent6] {method}: {traceback.format_exc()}", file=sys.stderr)
@@ -390,6 +391,10 @@ class ACPServer:
         """Return the reply to `session/list`: the recorded runs, newest first."""
         return self._sessions().list(params)
 
+    def _session_set_title(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
+        """Return the stored display title."""
+        return self._sessions().set_title(params)
+
     def _session_load(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to v1's `session/load`: a resume that replays from the start."""
         replaying = {**params, "replayFrom": {"type": "start"}}
@@ -591,11 +596,12 @@ class ACPServer:
         *,
         result: dict[str, Any] | None = None,
         error: rpc.RpcError | None = None,
+        method: str = "",
     ) -> None:
         """Send a reply carrying the result, or the error as the connection's version reads it."""
         body: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
         if error is not None:
-            body["error"] = wire.error(self.protocol_version, error)
+            body["error"] = wire.error(self.protocol_version, error, method=method)
         else:
             body["result"] = result if result is not None else {}
         self.notify_raw(body)

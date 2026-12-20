@@ -61,7 +61,7 @@ Worker text and thinking arrive as they stream; output from side calls stays out
 
 Session updates:
 
-- `session_info_update`: the task's headline as the session title, the line `agent6 sessions list` shows
+- `session_info_update`: the editor's title or, by default, the task's headline
 - `available_commands_update`: the [slash commands](slash-commands.md) the editor can offer for this run's mode.
   The front end handles [finding actions](#review-findings) without sending their text to the model.
   `abort`, `exit` and `detach` are task text over ACP, not terminal commands.
@@ -159,10 +159,13 @@ A session is one conversation in one directory.
   After an undo on another surface, the next prompt follows the run's continuation.
 - under v1 a busy session refuses a prompt rather than queueing it; under v2 the prompt [steers the run](#a-prompt-during-a-run)
 - one connection runs one prompt at a time across its sessions, and a prompt on another session queues and says for which session it waits
-- `session/list` (`cwd` optional, absolute) names the repository's resumable runs, newest first: agent6's run id as `sessionId`, the task as `title`, the last activity as `updatedAt`; one page, no cursor.
+- `session/list` (`cwd` optional, absolute) names the repository's resumable runs, newest first: agent6's run id as `sessionId`, the display title as `title`, the last activity as `updatedAt`; one page, no cursor.
   A run with no resumable state (a child, a run whose worktree is gone, a run with no checkpoint) is left out.
   A run with a live worker can be listed, but `session/resume` cannot open it yet.
   Without `cwd` it covers every repository the connection has a session open in.
+- `session/set_title` trims and returns the `title` of an open session or a run listed on this connection.
+  It stores the title beside the journal when the run exists, without changing the task.
+  A blank title gets `-32602`; a missing session gets `-32002`.
 - `session/resume` opens a conversation on a recorded run by that id, so an editor reopens its thread after a restart.
   Both `session/resume` and `session/load` send the listing's `title` and `updatedAt` in `session_info_update` after any replay.
   `session/resume` refuses a plan, an ask, a run whose worker is alive, or a run `agent6 resume` would refuse.

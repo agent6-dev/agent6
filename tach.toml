@@ -514,6 +514,7 @@ depends_on = [
   # The model picker offers the routes every other front-end's picker offers.
   "agent6.models.choices",
   "agent6.paths",
+  "agent6.portable",
   "agent6.review_records",
   "agent6.sessions.event_log",
   "agent6.sessions.id",
