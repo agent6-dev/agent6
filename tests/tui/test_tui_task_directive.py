@@ -2,8 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """`/task` on the TUI composer queues work into the run's graph.
 
-The run is not steered and not interrupted: the point of queueing is that the
-turn in flight never sees it.
+The next model call sees the queue count without a steer or an interrupt.
 """
 
 from __future__ import annotations

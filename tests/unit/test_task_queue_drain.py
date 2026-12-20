@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A queued task joins the graph, and only the graph.
+"""A queued task joins the graph without steering the run.
 
-The point of queueing rather than steering is that the turn in flight never
-sees it: no message, no notice, nothing the model reads until the frontier
-reaches the task and its focus banner names it.
+The next model call sees the queue count even before the opening job ends.
 """
 
 from __future__ import annotations

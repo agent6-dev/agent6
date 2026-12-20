@@ -3,7 +3,8 @@
 """Write the tasks the operator gives a run to its task graph.
 
 The root task a fresh run starts on, the standing goal (`run --standing`, `/standing`) and
-what `/task` and `/retire` queue. The turn in flight never sees a queued request.
+what `/task` and `/retire` queue. The next model call sees the count (`queued tasks=N`)
+on the `[harness queue]` line even while the opening job runs.
 """
 
 from __future__ import annotations
