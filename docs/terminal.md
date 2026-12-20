@@ -1,8 +1,7 @@
 # Terminal UI
 
 `agent6 tui` opens the full-screen interface on this repository; `agent6 tui <id>` opens one session.
-This page shows it screen by screen; the plain CLI is on [Command line](cli.md).
-Click an image to enlarge it.
+For plain terminal output, [run without the full-screen interface](cli.md#foreground-runs).
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
        poster="/screenshots/out/02-run-dashboard.png">
@@ -169,8 +168,7 @@ On the Machines page, select an authored file to see its start keys; each asks f
 - **Resume** (`u`) continues a stopped machine that has not finished.
 - **Restart** (`S`) archives a stopped or finished instance and starts from the initial state.
 
-An [agent state machine](state-machines.md) runs in the terminal like anything else: author the file, read its graph, watch it execute.
-Here `code-fixer` runs a fix loop: an agent state edits the repo to make a failing check pass, a tool state re-runs it, and the machine routes on the result until the check is green or the attempt budget is spent.
+In the [`code-fixer` workflow](state-machines.md#a-first-workflow), watch the agent edit the repository and the tool check each attempt:
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox">
   <source src="/screenshots/out/machine-demo.webm" type="video/webm">

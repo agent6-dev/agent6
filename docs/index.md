@@ -7,7 +7,7 @@ hide:
 
 <div class="a6-home" markdown>
 
-# Know what your coding agent can reach and spend.
+# What agent6 can reach and spend
 
 **Commands.** With `full` isolation on Linux, commands can't read agent6's keys or reach the internet by default.
 agent6 itself contacts your model provider.
@@ -16,7 +16,7 @@ Run `agent6 check sandbox` before approving commands.
 Linux can fall back to `partial` or `none`.
 [macOS defaults to `none`](installation.md#platforms).
 At either level, commands share your network.
-On this machine, `isolation: partial` meant `[SKIP] jail_blocks_network`: the [network test](security.md#5-network) didn't run.
+With `isolation: partial`, `[SKIP] jail_blocks_network` means the [network test](security.md#5-network) didn't run.
 
 **Git.** By default, agent6 edits your working tree but commits on a separate branch.
 For the fix below, `git status` showed an unstaged change to `parser.py` and `agent6 sessions show` reported `passed · unmerged`.
@@ -45,7 +45,7 @@ agent6 run "Fix the parser"
 By default, agent6 asks before running commands.
 You can approve one command or the whole session.
 
-## A coding agent that can ask without stopping.
+## Waiting and queued questions
 
 The run queued "Update the examples?" and kept working.
 It paused for "Default port?"
@@ -91,7 +91,7 @@ agent6 sessions diff
 `agent6 sessions merge` brings the latest run's commits onto your branch.
 For an older run, use [its session ID](cli.md#inspect-and-merge-a-session).
 
-## Two tries
+## Compare two attempts
 
 To compare fixes, start this way instead:
 

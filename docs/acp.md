@@ -1,6 +1,7 @@
 # Editor integration
 
-Two ways in, both spawned by the editor over stdio: ACP drives whole runs, and `agent6 mcp serve` exposes a few tools to another agent (see [As an MCP server](#as-an-mcp-server)).
+Configure your editor to start `agent6 acp` to drive a run or [`agent6 mcp serve`](#as-an-mcp-server) to give another agent access to tools.
+Both use stdio.
 
 ## Agent Client Protocol
 
@@ -29,13 +30,11 @@ agent6 serves ACP v1 and v2, one version per connection.
 Reusing a request id before its reply gets `-32600` under a null id, leaving the original request in flight.
 v1 accepts a null request id; v2 refuses one, including on `initialize`.
 
-The sections below describe v1.
-[What v2 changes](#what-v2-changes) lists each difference.
+The message names and examples use v1 unless [v2](#what-v2-changes) is specified.
 
 ## What the editor sees
 
-Every run writes one event journal; the CLI, TUI, web UI, and ACP all render it the same way.
-An editor sees what `agent6 attach` shows: reasoning, each tool call and its outcome, auto-commits, and how the run ended.
+ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.
 
 ACP v1 carries a tool call as two messages.
 
@@ -62,7 +61,7 @@ Worker text and thinking arrive as they stream; output from side calls stays out
 
 Inspect persisted [line-origin evidence](usage.md#session-findings) with `/findings`, `agent6 sessions findings <id>` or the web Findings card.
 
-Four more updates ride the journal.
+Session updates:
 
 - `session_info_update`: the task's headline as the session title, the line `agent6 sessions list` shows
 - `available_commands_update`: the [slash commands](slash-commands.md) the editor can offer for this run's mode.
@@ -306,7 +305,7 @@ An unsupported revision gets `-32022` with the requested and supported revisions
 
 For a handshake client, `initialize` answers with the requested revision when it is one of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, and with 2025-11-25 otherwise.
 
-Five tools, of which a default config publishes two:
+By default, the server publishes only `get_task_graph` and `list_sessions`.
 
 | Tool | Withheld when |
 | --- | --- |

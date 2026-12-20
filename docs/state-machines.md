@@ -1,23 +1,19 @@
 # Workflows
 
 A workflow is a TOML state machine that combines agent runs, sandboxed commands, timed waits, and branches.
-The `agent6 machine` subcommands run it: `list`, `create`, `check`, `test`, `graph`, `run`, `status`, `poke`, `stop`, and `replay` ([CLI surface](#cli-surface)).
-It changes neither the security model nor the tool surface [AGENTS.md](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md) binds; [Security considerations](#security-considerations) records how each invariant holds.
+Use [`agent6 machine`](#cli-surface) to check, run and monitor a workflow under your [sandbox and budget limits](#security-considerations).
 
 ## A first workflow
 
-`code-fixer.asm.toml` is the loop the [Terminal UI guide](terminal.md#watching-a-state-machine) records: an agent state edits the repository until a failing check passes, a tool state re-runs the check, and a branch routes on the result until it is green or the attempt budget is spent.
+In `code-fixer.asm.toml`, the worker edits the repository and a tool checks the committed fix with Python's standard library.
+The `route` state stops on success or when the retry counter reaches `max_attempts`.
+Otherwise, `bump` increments the counter before the next attempt.
+You can [watch the loop in the terminal](terminal.md#watching-a-state-machine).
 
 ```toml
 machine = "code-fixer"
 version = 1
 initial = "attempt"
-
-# A real coding loop as a state machine, for the docs demo: an `agent` state
-# (mode="run") edits the repo to make a failing check pass, a `tool` state
-# verifies with a stdlib-only checker, and a `branch` loops until green or the
-# attempt budget is spent. The agent does the work inside one state; the operator
-# owns the control flow. The agent state inherits the operator's worker model.
 
 [budget]
 max_transitions = 40
@@ -95,7 +91,7 @@ status = "failed"
 reason = "could not make the check pass within the attempt budget"
 ```
 
-Its graph, as `agent6 machine graph` draws it:
+`agent6 machine graph code-fixer.asm.toml`:
 
 ```mermaid
 stateDiagram-v2
@@ -127,30 +123,13 @@ agent6 machine graph code-fixer.asm.toml    # the states and transitions as a di
 agent6 machine run code-fixer.asm.toml      # start an instance; status, poke and stop follow it
 ```
 
-The rest of this page is the reference.
-
----
-
-## Non-goals
-
-- Not a general programming language
-    - the branch/predicate grammar is non-Turing-complete: no loops inside a predicate, no arbitrary code
-    - loops exist only as graph edges
-- Not a distributed scheduler
-    - one supervisor process per machine (systemd / cron-friendly), each `agent` state a child process; restartable
-    - one active state at a time; compose by running independent machines
-- Not a new network surface
-    - anything that talks to the outside world is a *tool*, gated by the existing audit rules
-- Not run unreviewed
-    - `machine create` may draft a machine; in a repository `machine run` refuses the draft until the operator commits it
-
----
+One supervisor runs one state at a time, each `agent` state in a child process.
+Run independent machines for concurrent work, or [schedule starts with systemd or cron](cli.md#a-machine-on-a-timer).
 
 ## The format
 
-A machine is a single TOML file, suffix `.asm.toml` ("agent6 state machine").
-
-> **Naming.** `load_machine` accepts any path; shell completion globs `*.asm.toml`.
+Name the TOML file `*.asm.toml` for shell completion.
+The loader accepts other suffixes.
 
 ### Top-level shape
 
@@ -197,13 +176,11 @@ A `[vars.code]` or `[vars.agent]` variable without a `default` has no value unti
 - a reference in a `notify`, `prompt`, `command`, `delay_s`, `until`, `if` or `reason` is a read; a reference inside `has()` is not, nor is one after `has()` of the same variable in one `and` (`has(verdict) and verdict.label == "bug"`) or after `not has()` of it in one `or`
 
 Allowed types (all three subtables): `str`, `int`, `float` (finite: `nan` and `inf` refuse), `bool`, `list[<scalar>]`, `json`, and any **named record type** declared in `[schemas.*]` (see [Record schemas](#record-schemas-schemas)).
-The two structured types differ on one axis, **navigability**:
 
-- `json` is an **opaque** blob: read or written wholesale only
-    - passable to a tool/agent (`{{ x | json }}`) or written whole as an output, never dotted (`x.key` on `json` is a load-time error)
-    - use it only when the machine never inspects the value's internals
-- a **record type** (e.g. `classification`) is **navigable**
-    - every `.field` read in a predicate or template checks against the schema at `machine check` time
+- Use `json` to pass a whole value (`{{ x | json }}`) or store a whole output.
+  `x.key` on `json` is a load error.
+- Use a record such as `classification` to read individual fields.
+  `machine check` validates each `.field` in predicates and templates against the schema.
 
 ### State kinds
 
@@ -421,7 +398,8 @@ when = [
 ```
 
 - `when` is ordered; the first matching `if` wins; a final `else = true` is required (total function, no stuck state)
-- the predicate grammar is restricted and non-Turing-complete ([Execution semantics](#execution-semantics)): comparisons, `and`/`or`/`not`, membership, `len()`, `has()`, literals, blackboard references
+- Predicates accept comparisons, `and`/`or`/`not`, membership, `len()`, `has()`, literals and blackboard references.
+  To loop, route back to a state instead of writing a loop in a [predicate](#execution-semantics).
 - comparisons between two known scalar types require the same type; `int` versus `str`, `bool` or `float` fails at load
   JSON and unknown operand types keep their runtime checks.
 - `has()` tests presence: the guard an `optional` record field needs before a read (`has(out.score) and out.score > 0` is safe; `and` short-circuits)
@@ -505,7 +483,7 @@ A state writes one variable. When a step yields more than that one value:
 
 ### Secrets
 
-A secret is never an output and never printed.
+Never print a secret or return it as an output.
 
 - every output is written as plain text to the instance's `journal.jsonl` and `snapshots/`, and `agent6 machine status` prints the blackboard
 - a `tool` state's stdout and stderr are journaled whether or not it names an `output`
@@ -546,22 +524,16 @@ There are two filters, both zero-argument:
 
 ### Names, references, and namespaces
 
-The rules for naming, writing, and reading variables.
-`agent6 machine check` enforces each one, `machine run` re-checks them, and a violation is a load-time error.
+`agent6 machine check` and `machine run` reject invalid names and references at load time.
 
 **Identifier grammar.** A *variable name* and a *state name* each match `^[a-z][a-z0-9_]*$` (ASCII snake_case).
 TOML quoted/dotted keys that would smuggle other characters (`"last-seen"`, `"a.b"`) are a load error.
 
-**Three owners, one flat reference namespace.** The `[vars.operator]`, `[vars.code]`, and `[vars.agent]` subtables decide *who may write* a variable.
-Every variable is referenced everywhere (templates and predicates alike) by its bare name only: `positions`, never `vars.code.positions` and never `code.positions`.
+Declare each variable in exactly one [owner subtable](#variables-and-write-permissions), never directly under `[vars]`.
+The names `vars`, `operator`, `code` and `agent` are reserved.
+In templates and predicates, use the bare name `positions`, never `vars.code.positions` or `code.positions`.
 
-Three consequences, each a `machine check` error:
-
-- **Global uniqueness across owners.** A name is declared in one of the three subtables only.
-- **No bare top-level vars.** Every variable must live under one of the three owner subtables.
-- **Reserved names.** The bare names `vars`, `operator`, `code`, and `agent` may not be used as variable names.
-
-**Reference grammar (one grammar, used identically in predicates and templates).**
+**Reference grammar**
 
 ```
 ref  := name ("." key)*
@@ -590,8 +562,6 @@ label      = { type = "str", enum = ["urgent", "normal", "spam"] }
 confidence = "float"
 note       = { type = "str", optional = true }
 ```
-
-Rules:
 
 | Rule | Behavior |
 |---|---|
@@ -668,8 +638,6 @@ extra_read_paths = ["/srv/inbox"]
 - a grant bounds what a state touches directly, not what it passes on to later states ([security](security.md#11-state-machines))
 - a state's grant below a folder in your write grants is refused, exists or not: a state writing there can replace it with a link; grant the folder itself instead
 - the configs are resolved when `machine run` starts and hold until it exits
-
----
 
 ## Execution semantics
 
@@ -792,8 +760,6 @@ Moving the directory by hand preserves its journal and recorded bundle, but does
 - the posture is at-least-once: a `tool` with an external side effect must be idempotent (the examples move a file or write `$AGENT6_MACHINE_DATA_DIR`, so a re-run is a no-op)
 - the journal is crash-tolerant: a torn final line drops on read and heals on the next append
 
----
-
 ## Command-session jobs
 
 Command-session jobs retain observed exit codes across status and stop.
@@ -867,8 +833,8 @@ The verdict counts script files that ran and files skipped, not individual test 
 
 ### `machine create`
 
-Describe a loop in plain language and get a first-cut bundle back.
-It is an ordinary agent6 run handed this document's grammar, writing the `.asm.toml` and every `scripts/...` file with `apply_edit` in a drafting workspace of its own.
+Describe a loop in plain language.
+`agent6 machine create` gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
 
 - The drafting run uses the worker model's configured effort, or `off` when unset.
 - `sandbox.run_commands` governs the drafting run: the default (`ask`) requires approval; `deny` withholds command tools
@@ -914,8 +880,6 @@ Any repository runs it by name: `agent6 machine run <name>`.
     - under `none` `sandbox.isolation` no jail runs, so nothing holds
 - making one by hand: create the folder, copy the file in as `machine.asm.toml` and copy `scripts/` beside it; a folder with no install record works, and `update` skips it
 
----
-
 ## Module boundaries
 
 The layering is `ui → app → harness → tools → sandbox`, with `agent6.machine` a top-level package beside them.
@@ -942,17 +906,15 @@ Files:
 - `machine/live_world.py`: the production `World` (the jail for a tool state, the injected runner for an agent state, the clock for a wait).
 - `machine/authoring.py`: the per-attempt prompt builder for `machine create`, around the grammar guide in `agent6.prompts.machine`; it imports nothing from the harness.
 
----
-
 ## Security considerations
 
-- **No new LLM tool surface**
-    - the fixed set in `tools/schema.py` is unchanged; machines orchestrate existing capabilities
-    - [`machine create`](#machine-create) is no exception: the drafting agent has the same edit tools any run has, pointed at a drafting workspace of its own
-- **No arbitrary code execution from a file**
+- **Agent tools**
+    - Machines use the tools in `tools/schema.py`.
+    - [`machine create`](#machine-create) gives the worker a run's edit tools in a separate drafting workspace.
+- **Predicates and templates**
     - predicates and templates are parsed-then-walked against an allow-list; never `eval`/`exec`, never `getattr`
     - dotted references are agent6-interpreted data navigation
-- **All side effects stay jailed**
+- **Command isolation**
     - `tool` states go through `run_in_jail`; each `agent` state is an ordinary run in its own subprocess, commands jailed like any run's; like a child, it starts from a fixed `python -P -m` argv with its request in a private file (`request.json` for a state, the launch file for a child), and a state's timeout ends its process as a child's deadline does
     - `mode = "run"` machines never touch the operator's checkout: fresh clones per state, commits on `agent6/machine-<id>`, tool-state tree writes discarded with the clone
     - per-state network and refusals: [security.md, Network](security.md#5-network)
@@ -967,5 +929,3 @@ Files:
     - `create` writes into its own workspace, publishes one validated bundle into the working tree, and never auto-runs
     - `run` records the bundle under the instance dir at first run and refuses a continuation whose bundle drifted from the recorded bytes
     - a live instance runs the logic it recorded; an edit takes effect on a new instance
-
----

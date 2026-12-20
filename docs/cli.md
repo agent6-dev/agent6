@@ -1,7 +1,7 @@
 # Command line
 
 `agent6 --help` lists every command, and `agent6 <command> --help` its flags.
-This page is the reference for the command-line surface; the patterns behind the commands are on [Usage](usage.md).
+To connect a provider and start your first run, see [Usage](usage.md).
 
 ## Run options
 
@@ -9,7 +9,7 @@ This page is the reference for the command-line surface; the patterns behind the
 `--tui` without a terminal continues in CLI mode; `-i` requires a foreground terminal and cannot be combined with `--tui`.
 
 - `--disable-sandbox`: run commands on the host without filesystem, syscall or namespace confinement; use only on a disposable or already-isolated machine.
-  Commands that can run commands share this opt-out: `run`, `resume`, `fork`, `plan`, `ask`, `exec` (including `--new`) and `machine run`.
+  `run`, `resume`, `fork`, `plan`, `ask`, `exec` (including `--new`) and `machine run` accept this flag.
   Place it before the session or command in `exec`; it overrides recorded isolation for that command only.
   `AGENT6_DISABLE_SANDBOX=1` applies the same opt-out across verbs.
 
@@ -295,7 +295,6 @@ agent6 forward ID 8000        # reach a port inside the run's network; --local-p
 ## Scheduled runs
 
 agent6 has no scheduler: cron or a systemd user timer starts it, with no terminal and no login shell.
-Three things differ from your shell:
 
 - **PATH** is not your shell's: name agent6 by the full path `command -v agent6` prints.
   A run's own commands get the sandbox's PATH either way.
@@ -351,7 +350,7 @@ The same start as a crontab line, which keeps the output in a file:
 
 ### A run on a timer
 
-A scheduled run has nobody to answer it, so its line decides three things:
+Set the away mode, command permissions and checkout for each unattended run:
 
 - `AGENT6_DETACHED_AWAY=deny` answers for the absent operator: an approval is refused and a waiting question returns unanswered, so the run never waits ([approvals](security.md#6-approvals)).
   With no away mode, a run under `sandbox.run_commands = "ask"` refuses to start (exit 2).
@@ -394,7 +393,7 @@ It must not fabricate an answer or automatically resume the chain.
 
 Queued questions (`wait=false`), answered questions and questions from earlier executions do not meet this condition.
 `operator_blocked` alone is insufficient: approvals can also block a run.
-This is a contract for external chain drivers, not a change to interactive group waits; no such external development-chain driver is included in this repository.
+The repository includes no external chain driver.
 
 ## Exit codes and end reasons
 
@@ -469,7 +468,7 @@ A failed write can leave the count and the list out of step.
 - a completed run that made no commit and left uncommitted edits exits `5` in place of `0` (automatic commits under `git.control = "agent6"`)
   - `finish_session` reads `passed · not committed` over a green gate and `finished · not committed` with no gate
   - `silent_finish` and `metric_plateau` also add `· not committed` to their status
-- a session an earlier release ended on its settled stop keeps that reason: `verify_settled` reads `finished · settled`, `settled` reads `finished · gate red`, `finished · gate timed out` or `finished · unverified`, and `agent6 resume ID` continues either
+- `agent6 resume ID` also continues sessions recorded as `verify_settled` (`finished · settled`) or `settled` (`finished · gate red`, `finished · gate timed out` or `finished · unverified`).
 
 ## Telemetry export
 
@@ -477,7 +476,7 @@ A failed write can leave the count and the list out of step.
 Each execution records the settings that differ from their defaults.
 `sessions show` and `sessions receipt` name their sources and files.
 The telemetry log signal carries only the [settings allowed for export](security.md#5-network).
-A resume reads its config files again. It never applies settings from this record.
+A resume reads settings from the config files, not this record.
 Machine worker executions are children of their state spans, and machine waits produce log records.
 Model-call and tool spans follow OpenTelemetry's GenAI conventions (semantic conventions 1.45.0, status Development): they are named `chat {model}` and `execute_tool {tool}` and carry `gen_ai.*` attributes.
 `gen_ai.usage.input_tokens` includes the cached tokens, as the convention defines it.

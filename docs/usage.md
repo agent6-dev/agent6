@@ -1,14 +1,12 @@
 # Usage
 
-Assumes agent6 is installed (see [installation](installation.md)).
+## Start agent6
 
-This page holds the patterns every surface shares; the commands and flags are on [Command line](cli.md).
-
-## Start a surface
+After [installation](installation.md), choose how to work:
 
 - `agent6 tui` opens the full-screen hub in this terminal ([Terminal UI](terminal.md))
 - `agent6 web` serves the browser UI on 127.0.0.1:7658, behind a secret it prints ([Web UI](web.md))
-- `agent6 run "your task"` and the other commands work from any shell ([Command line](cli.md); `agent6 --help` lists them)
+- `agent6 run "your task"` starts a run in your shell ([commands and flags](cli.md))
 - `agent6 acp` speaks the Agent Client Protocol to an editor ([Editor integration](acp.md))
 
 ## Connect a provider
@@ -71,7 +69,7 @@ agent6 model all openrouter/moonshotai/kimi-k2.6   # write the default and every
 `--model` on run or ask overrides the worker role above every config layer; on plan it overrides the planner role.
 It does not replace the required default.
 `agent6 config show` names the key an inherited leaf takes its value from: `models.default.effort (global)`.
-An old worker-only config refuses without migration: rename `[models.worker]` to `[models.default]`.
+If your only model table is `[models.worker]`, rename it to `[models.default]`.
 
 ### Sign in to an MCP server
 
@@ -305,9 +303,9 @@ A resumed run opens with the verify fact: the last verification's command, verdi
 
 ## A row's merge note
 
-Every listing row says what stands before a clean merge, derived from the journal on each read and never stored:
-
-- `open findings: 2 block, 1 warn`: the run's open findings by severity; `agent6 sessions findings <id>` lists them
+The merge note counts open findings by severity, for example `open findings: 2 block, 1 warn`.
+Each listing reads the counts from the journal rather than storing the note.
+Run `agent6 sessions findings <id>` to list the findings.
 
 The status beside the note carries the rest: what a waiting run waits on, the gate's word, `unmerged`, and the questions pending or the answers saved for the resume.
 Every listing orders sessions by last activity, newest first.
@@ -601,8 +599,9 @@ These rules apply to the in-loop panel, not to `sessions review` or the worker's
 
 `/parallel [SPEC --] TASK` runs a task in isolated children, including as the first prompt to `agent6 run`, through the same dispatch as `run --parallel SPEC TASK`.
 With `git.commit_per_turn = false`, `/parallel` refuses a working tree with uncommitted changes.
-A child belongs to the run that dispatched it: the parent hands down, the child pushes up, and the root is the one owner.
-The child gets its config, task and remaining budget from its parent; its approvals, questions and spend go up to the parent while it runs; its work and memory reach the repository only when the parent imports it at its end.
+Each child gets its config, task and remaining budget from its parent.
+The parent handles approvals, waiting questions and spend while the child runs.
+The child's work and memory reach the repository only when the parent imports them after the child ends.
 Inspect the parent with `agent6 sessions list --children`, `agent6 sessions show <parent>` or `agent6 attach <parent>`.
 The children list labels each work child by its attempt number within its task: two separate tasks each start with `attempt 1`.
 It gives each child's task, model, status, current tool, turn, tokens, spend and elapsed time.
@@ -691,7 +690,8 @@ A stopped child never merges by itself, whoever stopped it: its parent, the oper
 Its end notice and its line say what stopped it, that it did not merge, what holds its work, its conversation size at the last measured provider call, and how long ago it last ran; the model decides what to do with it.
 Missing measurements read as unknown.
 If the repository has neither a child's branch nor its chain, `agent6 sessions diff <child>` prints the available checkpoint patches in journal order.
-These are recorded previews, not a cumulative diff. The command marks truncated previews and says when no patch was recorded.
+These are recorded previews, not a cumulative diff.
+The command marks truncated previews and says when no patch was recorded.
 `--stat` and `--path` need a local child ref.
 Stopped children are ineligible for ranking.
 If every attempt stopped, the notice says `Every child stopped: nothing merged.`
@@ -811,7 +811,7 @@ Each child's spend is settled once.
 The receipt's `Children` section names the settled spend already included in the run's total.
 The end summary splits this execution's fresh input and output tokens between the parent and its settled children, including ranking reviewers.
 The receipt shows the same counts across all executions; `unreported` means an older record lacks the count.
-The refusal names the child session IDs.
+
 While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
 Steers sent while one waits queue in order, one per subsequent step; `exit`, `/undo` and `detach` take the slot at once.
 `abort` requests an immediate stop without taking a steer slot.
@@ -819,9 +819,7 @@ The pending label clears when the worker consumes the last steer.
 
 ## Compaction
 
-**Clear a live conversation.** In some agents `/clear` starts a new session.
-Here `/clear` drops earlier turns and summaries without a model call.
-The session continues.
+**Clear a live conversation.** `/clear` drops earlier turns and summaries without a model call or a new session.
 Start a new session for an empty conversation and task list, or use `/compact [focus]` to keep a summary.
 `/clear` takes no argument and applies before the next worker call, after the current turn's tools finish.
 It takes precedence over a pending `/compact`.

@@ -16,9 +16,9 @@ Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astr
     pipx install agent6
     ```
 
-Both install agent6 outside your projects and put the `agent6` entry point in `~/.local/bin`.
-A run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#4-commands-and-environment)).
-If that directory is not on your `PATH`:
+Both tools install agent6 outside your projects.
+By default, a run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#4-commands-and-environment)).
+If the directory containing the `agent6` command (normally `~/.local/bin`) is not on your `PATH`, add it:
 
 === "uv"
 
@@ -36,13 +36,13 @@ Restart the shell afterwards.
 
 ## Shell completion
 
-- rerunning is safe and refreshes it
+Install or refresh completion for the detected shell, or specify `bash`, `zsh`, `fish` or `xonsh`:
 
 ```sh
-agent6 completions          # or: agent6 completions bash|zsh|fish|xonsh
+agent6 completions
 ```
 
-- `--print bash` emits the script instead, for `eval` or a dotfiles repo
+To print the script for `eval` or a dotfiles repository without installing it, use `agent6 completions bash --print`.
 
 ## Check the install
 

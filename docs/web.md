@@ -1,6 +1,6 @@
 # Web UI
 
-`agent6 web` serves a browser front-end for driving agent6 from a desktop or a phone: start and watch runs, steer them, answer their prompts, run state machines, and browse the repository's commits and files.
+Use `agent6 web` to start, watch and steer runs, answer prompts, run state machines and browse commits and files from a desktop or phone.
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
        poster="/screenshots/out/web-shot.png">
@@ -12,7 +12,7 @@
   <source src="/screenshots/out/web-desktop.webm" type="video/webm">
 </video>
 
-The same UI on a phone (single column, bottom nav):
+On a phone, navigation sits below a single column:
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
        style="max-width: 390px">
@@ -72,7 +72,7 @@ Above 780px wide a left rail lists the pages: by name from 1024px wide, as icons
 The page follows the browser's font size and zoom: text, controls, spacing and these widths (given at the default 16px) scale together.
 The rail's last button folds it to its icons, then hides it; the menu button at the top bar's left brings it back, and the browser remembers the choice.
 
-Buttons do what the matching CLI command does, and prompts are answered inline on every page that shows a run.
+Answer prompts on any page that shows the run.
 A run's approvals and questions wait after its conversation's last line, over the composer, and scroll with the conversation.
 On a phone, a run's or a machine's page opens at the conversation's end while a prompt waits there.
 While you stay at the page's end, it scrolls on as new lines and prompts land.
@@ -208,7 +208,11 @@ Start a machine on the State machines page and watch the current state stream, a
   The graph also walks from the base and the head, so a compared commit outside the selected refs shows too.
   When a compare opens, the head's row scrolls into view, unless you scrolled the graph while it loaded.
   While part of the range is below the loaded commits, the toolbar says so and points to **Load more**.
-- your own hands, file by file: the working-tree panel stages and unstages a file, discards one tracked file's unstaged edits after a confirm (restored from the index; no untracked file is ever deleted), and commits the index with the message you type under the repository's own identity; the toolbar switches branches, creates one at HEAD, and **Review…** fills the new-work composer with `/review <branch>`
+- In the working-tree panel, stage or unstage a file, or commit the index with your message and the repository's Git identity.
+- Confirm a discard to restore one tracked file from the index, losing its unstaged edits.
+  Discard never deletes untracked files.
+- Use the toolbar to switch branches or create one at HEAD.
+  **Review…** fills the new-work composer with `/review <branch>`.
 - each working-tree row says when its changes are staged or partly staged, and an untracked file reads `U`
 - every write is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block); push, pull, rebase, amend and reset stay in your terminal
 - **Fetch** brings the chosen remote's branches into `<remote>/<branch>` and prunes deleted branches there
@@ -247,7 +251,8 @@ Start a machine on the State machines page and watch the current state stream, a
 - it lists the field names the submit writes, then the saved names Save removes because the submit lacks them; each list shows at most 20 names, cut at 60 characters
 - Save writes `<page name>.answers.json` instead of editing the HTML, and the tree lists it; Cancel writes nothing
 - after a submit, the page keeps what was typed and ticked, whether you then save or cancel
-- after Save, the message offers **Tell <session>** for each live session working in this checkout, the sessions that refuse Git page writes; the click sends that session an ordinary message, `Saved form answers from <page> to <answers file>.`, and with no such session the message offers nothing
+- After Save, choose **Tell &lt;session&gt;** to send `Saved form answers from <page> to <answers file>.` as an ordinary message.
+  Only live sessions working in this checkout appear, the same sessions that block Git page writes.
 - one field value becomes a string; repeated names become lists in submission order
 - **Saved answers:** each time the frame loads a working-tree page, its answer forms show what `<page name>.answers.json` holds; neither file changes
   - only a control with a `name`, not `disabled`, inside a `<form method="post">` with no `action` shows saved values
@@ -324,7 +329,7 @@ For a phone not open on the page, point [`[notify].on_event`](config.md#notify-o
 ## The HTTP API
 
 The page reads the same wire form as `agent6 attach --json`.
-[Formats](formats.md#web-api) owns the request and response field lists.
+See [request and response fields](formats.md#web-api).
 
 <details markdown="1">
 <summary>HTTP endpoints and finding actions</summary>
