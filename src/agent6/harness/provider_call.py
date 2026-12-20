@@ -28,6 +28,9 @@ RETRY_AFTER_CEILING_S = 120.0
 # The longest a retry wait runs between two polls for an operator stop or steer.
 RETRY_WAIT_TICK_S = 0.25
 
+CUT_MIN_SECONDS = 60
+CUT_TOLERANCE_SECONDS = 30
+
 # The stop reasons that promise a tool call.
 TOOL_CALL_STOP_REASONS = frozenset({"tool_calls", "tool_use"})
 
@@ -376,7 +379,8 @@ class ProviderCaller:
     """Call the provider with at most `retry_count + 1` attempts.
 
     A transient `ProviderError` backs off with full jitter, waiting at least the upstream
-    Retry-After; a permanent one re-raises at once. An empty tool-call response is re-asked
+    Retry-After. A permanent error or a repeated long cut ends the call.
+    An empty tool-call response is re-asked
     after a short delay within the first `EMPTY_TOOL_CALL_ATTEMPTS` attempts, and the last
     empty one is returned for the went-quiet handler. An abort, an interrupt and
     `BudgetExceededError` are never retried. An operator stop or steer ends a wait between
@@ -448,15 +452,17 @@ class ProviderCaller:
             options["web_search"] = True
         attempts = max(1, self.retry_count + 1)
         attempt = 1
+        cuts: list[float] = []
         # One logical call: its retries share the call id, each attempt with its own request id.
         call_context = call_context or kinds.CallContext()
         context = request_headers.RequestContext.initiated_by(initiator, call_context=call_context)
         while True:
             context = dataclasses.replace(context, attempt=attempt, attempts=attempts)
             self.counter.attempts += 1
+            started = time.monotonic()
             try:
                 if not isinstance(compaction, provider_types.Summarize):
-                    self.counter.request_started = time.monotonic()
+                    self.counter.request_started = started
                 resp = self.provider.call(
                     system=system,
                     messages=messages,
@@ -475,6 +481,7 @@ class ProviderCaller:
             ):
                 raise  # an operator stop or steer is handled, never retried
             except provider_types.ProviderError as exc:
+                elapsed = time.monotonic() - started
                 if is_permanent(exc):
                     self.log(
                         f"LOOP: provider error {exc.status_code or 'fatal'} is permanent;"
@@ -484,15 +491,16 @@ class ProviderCaller:
                         journal.ProviderFatal(status_code=exc.status_code, error=str(exc)[:200])
                     )
                     raise
-                if closes_call(exc, context):
+                if self._ends_call(exc, context, elapsed, cuts):
                     exc.attempts = attempt
                     raise
                 delay = self._backoff(attempt, exc.retry_after_s)
+                error = f"after {elapsed:.0f} s: {exc}"
                 self.log(
-                    f"LOOP: provider error attempt {attempt}/{attempts}: {exc}"
+                    f"{error} - LOOP: provider error attempt {attempt}/{attempts}"
                     f" - retrying in {delay:.2f}s"
                 )
-                self.emit(journal.ProviderRetry(attempt=attempt, error=str(exc)[:200]))
+                self.emit(journal.ProviderRetry(attempt=attempt, error=error[:200]))
                 serving, usage = exc.serving, exc.usage
             else:
                 self.counter.output_tokens += resp.output_tokens
@@ -516,11 +524,50 @@ class ProviderCaller:
             try:
                 self._wait(delay)
             except (provider_types.ProviderAborted, provider_types.ProviderInterrupted) as stopped:
-                record = getattr(self.provider, "record_stopped_call", None)
-                if callable(record):
-                    record(call_context, stopped, serving, usage)
+                self._record_stop(call_context, stopped, serving, usage)
                 raise
             attempt += 1
+
+    def _ends_call(
+        self,
+        exc: provider_types.ProviderError,
+        context: request_headers.RequestContext,
+        elapsed: float,
+        cuts: list[float],
+    ) -> bool:
+        """Check a transient failure against earlier cuts of this call.
+
+        Returns:
+            Whether the attempt exhausted retries or repeated a long cut.
+        """
+        closed = closes_call(exc, context)
+        if exc.status_code is not None or elapsed < CUT_MIN_SECONDS:
+            return closed
+        for earlier in cuts:
+            if abs(earlier - elapsed) <= CUT_TOLERANCE_SECONDS:
+                exc.args = (
+                    f"the endpoint closed the response after {earlier:.0f} s twice,"
+                    f" so the answer does not fit one response: {exc}",
+                )
+                # The provider already settled the last allowed attempt.
+                if not closed:
+                    assert context.call_context is not None
+                    self._record_stop(context.call_context, exc, exc.serving, exc.usage)
+                return True
+        cuts.append(elapsed)
+        return closed
+
+    def _record_stop(
+        self,
+        call_context: kinds.CallContext,
+        reason: provider_types.ProviderError,
+        serving: kinds.Serving,
+        usage: provider_types.ProviderUsage | None,
+    ) -> None:
+        """Settle a call after the provider recorded an attempt expecting another retry."""
+        record = getattr(self.provider, "record_stopped_call", None)
+        if callable(record):
+            record(call_context, reason, serving, usage)
 
     def _wait(self, delay: float) -> None:
         """Wait out the delay before the next attempt, polling for an operator stop or steer.

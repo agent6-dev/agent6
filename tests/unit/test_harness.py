@@ -54,6 +54,7 @@ from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
 from agent6.viewmodel.session import status as session_status
 from tests import child_env
+from tests.unit import test_instrumented_provider
 from tests.unit.turn_context import turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
@@ -565,6 +566,99 @@ def _call(caller: provider_call.ProviderCaller) -> provider_types.ProviderRespon
 def one_sleep_per_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make each retry wait one sleep, so a test reads the schedule off the sleeps."""
     monkeypatch.setattr(provider_call, "RETRY_WAIT_TICK_S", float("inf"))
+
+
+_CUT = "HTTP error streaming: peer closed connection"
+_TWICE = (
+    "the endpoint closed the response after 900 s twice, so the answer does not fit one response: "
+    + _CUT
+)
+
+
+def _cut_provider(
+    monkeypatch: pytest.MonkeyPatch, errors: list[tuple[float, int | None]]
+) -> mock.MagicMock:
+    clock = mock.Mock()
+    clock.monotonic.return_value = 0.0
+    monkeypatch.setattr(provider_call, "time", clock)
+    attempts = iter(errors)
+
+    def send(**_kwargs: Any) -> provider_types.ProviderResponse:
+        failure = next(attempts, None)
+        if failure is None:
+            return _resp("ok")
+        seconds, status = failure
+        clock.monotonic.return_value += seconds
+        raise provider_types.ProviderError("busy" if status else _CUT, status_code=status)
+
+    provider = mock.MagicMock()
+    provider.call.side_effect = send
+    return provider
+
+
+@pytest.mark.parametrize("between", [[], [(900, 503)], [(1200, None)]])
+def test_repeated_cut_ends_one_call(
+    monkeypatch: pytest.MonkeyPatch, between: list[tuple[float, int | None]]
+) -> None:
+    """A different failure between two matching cuts must not hide the repeat."""
+    provider = _cut_provider(monkeypatch, [(900, None), *between, (905, None)])
+    caller = _caller(provider, retry_count=5)
+    with pytest.raises(provider_types.ProviderError) as caught:
+        _call(caller)
+    assert str(caught.value) == _TWICE
+    assert caught.value.attempts == provider.call.call_count == 2 + len(between)
+    assert _call(caller).text == "ok"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "status"),
+    [(900, 1200, None), (1, 1, None), (900, 900, 503), (60, 90.1, None), (59.9, 61, None)],
+)
+def test_different_or_short_cuts_and_http_errors_retry_with_elapsed_time(
+    monkeypatch: pytest.MonkeyPatch, first: float, second: float, status: int | None
+) -> None:
+    """A retry must name the failed attempt's duration, excluding prior attempts."""
+    provider = _cut_provider(monkeypatch, [(first, status), (second, status)])
+    logs: list[str] = []
+    events: list[journal.ProviderRetry] = []
+    caller = dataclasses.replace(
+        _caller(provider, retry_count=4), log=logs.append, emit=events.append
+    )
+    assert _call(caller).text == "ok" and provider.call.call_count == 3
+    expected = [f"after {s:.0f} s: {'busy' if status else _CUT}" for s in (first, second)]
+    assert [event.error for event in events] == expected
+    for line, error in zip(logs, expected, strict=True):
+        assert line.startswith(error)
+
+
+@pytest.mark.parametrize("retries", [1, 4])
+def test_repeated_cut_closes_the_journal_once(
+    monkeypatch: pytest.MonkeyPatch, retries: int
+) -> None:
+    """An early end needs a result; the final allowed attempt already records one."""
+    provider = _cut_provider(monkeypatch, [(60, None), (90, None)])
+    worker = test_instrumented_provider._wrap(provider)
+    with pytest.raises(provider_types.ProviderError, match="after 60 s twice"):
+        _call(_caller(worker, retry_count=retries))
+    (result,) = test_instrumented_provider._emitted(worker.events, "model.result")
+    assert not result["ok"] and _CUT in result["error"]
+    assert len(test_instrumented_provider._emitted(worker.events, "model.attempt")) == 2
+
+
+def test_repeated_cut_ends_the_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The end summary must explain why a transient worker error stopped the run."""
+    provider = _cut_provider(monkeypatch, [(900, None), (905, None)])
+    wf = _wf(root=tmp_path, provider=provider, config=_loop_config(), max_turns=1)
+    result = wf._drive_loop(
+        system="system",
+        conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
+        tool_calls=0,
+        start_turn=1,
+        root_task_id=None,
+        original_task="t",
+    )
+    assert result.reason == "provider_error"
+    assert result.summary == f"provider error after 2 attempts at turn 1: {_TWICE}"
 
 
 def test_caller_first_try_returns() -> None:
