@@ -54,14 +54,12 @@ class UndoTarget:
     """Say where `/undo` forks a session.
 
     Attributes:
-        session: The session being undone.
         source_session_id: The session holding the checkpoint: itself or a fork ancestor.
         at_turn: The checkpoint file.
         turn: The turn the checkpoint stands before.
         undone_text: The message taken back, refilled into the composer.
     """
 
-    session: sessions_layout.SessionLayout
     source_session_id: str
     at_turn: int
     turn: int
@@ -79,9 +77,9 @@ def _snapshot_at(
 
 
 def undo_target(  # noqa: PLR0911 - each refusal names its own reason
-    state_dir: pathlib.Path,
-    session_id: str,
+    src: sessions_layout.SessionLayout,
     *,
+    user_task: str | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> UndoTarget | None:
     """Resolve the checkpoint `/undo` forks a session at.
@@ -90,16 +88,13 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
     before the last operator message. With only the opening task, the earliest checkpoint.
 
     Args:
-        state_dir: The repo's state directory.
-        session_id: The session to undo.
+        src: The session to undo.
+        user_task: The manifest's opening message, or None to use the checkpoint's.
         reporter: Where a refusal is printed.
 
     Returns:
         The target, or None with the reason printed.
     """
-    src = fork.resolve_source(state_dir, session_id, reporter=reporter)
-    if src is None:
-        return None
     turns = sorted(storage.list_checkpoint_turns(src))
     if not turns:
         reporter.err(f"nothing to undo: {src.session_id} has no checkpoints.")
@@ -119,16 +114,14 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
         if first is None:
             reporter.error(f"cannot read checkpoint {turns[0]} of {src.session_id}.")
             return None
-        try:
-            task = sessions_manifest.read_manifest(src.session_dir).user_task
-        except sessions_manifest.ManifestError:
-            task = snap.operator_task or task_text.operator_task_text(snap.original_task)
-        return UndoTarget(src, src.session_id, turns[0], first.next_turn, task)
+        if user_task is None:
+            user_task = snap.operator_task or task_text.operator_task_text(snap.original_task)
+        return UndoTarget(src.session_id, turns[0], first.next_turn, user_task)
     target = _newest_checkpoint_below(src, count)
     if target is None:
         reporter.err(f"nothing to undo: no state before the last message of {src.session_id}.")
         return None
-    return UndoTarget(src, target.session_id, target.at_turn, target.turn, last_text)
+    return UndoTarget(target.session_id, target.at_turn, target.turn, last_text)
 
 
 def _newest_checkpoint_below(
@@ -320,10 +313,9 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         The fork's id and the text taken back, or None with the reason printed.
     """
     state = agent6_paths.state_dir(cwd)
-    target = undo_target(state, session_id, reporter=reporter)
-    if target is None:
+    undone = fork.resolve_source(state, session_id, reporter=reporter)
+    if undone is None:
         return None
-    undone = target.session
     try:
         manifest = sessions_manifest.read_manifest(undone.session_dir)
     except sessions_manifest.ManifestError as exc:
@@ -332,6 +324,9 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
     checkout = manifest.worktree or cwd
     if refusal := _manifest_refusal(cwd, checkout, undone.session_id, manifest):
         reporter.refuse(refusal)
+        return None
+    target = undo_target(undone, user_task=manifest.user_task, reporter=reporter)
+    if target is None:
         return None
     try:
         cfg = layer.load_effective(cwd, config_paths, preset=manifest.harness.replay_preset).config

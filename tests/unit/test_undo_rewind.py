@@ -172,10 +172,11 @@ def test_undo_refuses_a_required_filter_before_moving_any_file(
     assert f"Fork {child} continues from the tree as it is." in message
 
 
+@pytest.mark.parametrize("checkpoints", [True, False])
 def test_undo_of_a_model_controlled_run_refuses_before_committing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, checkpoints: bool
 ) -> None:
-    """A `git.control = "model"` run has no agent6 chain.
+    """A `git.control = "model"` run has no agent6 chain, with or without checkpoints.
 
     The refusal sat in the fork step, after the undo commit, so a chain ref holding the tree was
     left behind: `auto_merge` merged it into the base, and the next run offered a merge that
@@ -208,8 +209,9 @@ def test_undo_of_a_model_controlled_run_refuses_before_committing(
         ),
         encoding="utf-8",
     )
-    _checkpoint(layout, 1, head_sha=c1, ops=1)
-    _checkpoint(layout, 2, head_sha=c1, ops=2)
+    if checkpoints:
+        _checkpoint(layout, 1, head_sha=c1, ops=1)
+        _checkpoint(layout, 2, head_sha=c1, ops=2)
     (repo / "a.txt").write_text("two\n", encoding="utf-8")  # the model's own uncommitted edit
     said: list[str] = []
     got = undo.undo_fork(

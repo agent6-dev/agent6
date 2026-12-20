@@ -84,7 +84,7 @@ def test_undo_walks_back_one_operator_message(tmp_path: pathlib.Path) -> None:
             _assistant("done"),
         ],
     )
-    target = undo.undo_target(tmp_path, "run-a")
+    target = undo.undo_target(layout)
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-a", 1)
     assert target.undone_text == "focus the parser"
@@ -112,7 +112,7 @@ def test_undo_finds_the_last_message_across_a_compacted_checkpoint(tmp_path: pat
         delivery=(2, "second steer"),
     )
 
-    target = undo.undo_target(tmp_path, "run-compacted")
+    target = undo.undo_target(layout)
 
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-compacted", 2)
@@ -127,7 +127,7 @@ def test_undo_with_only_the_task_restarts_from_the_first_checkpoint(tmp_path: pa
     layout = _layout(tmp_path, "run-b")
     _checkpoint(layout, 1, [_task(composed)])
     _checkpoint(layout, 2, [_task(composed), _assistant("lots of work")])
-    target = undo.undo_target(tmp_path, "run-b")
+    target = undo.undo_target(layout)
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-b", 1)
     assert target.undone_text == "do the thing"
@@ -140,7 +140,7 @@ def test_undo_refuses_at_the_opening_message(tmp_path: pathlib.Path) -> None:
     from agent6.app import reporter as app_reporter
 
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
-    assert undo.undo_target(tmp_path, "run-c", reporter=reporter) is None
+    assert undo.undo_target(layout, reporter=reporter) is None
     assert any("nothing to undo" in line for line in said)
 
 
@@ -166,7 +166,7 @@ def test_repeated_undo_follows_the_fork_lineage(tmp_path: pathlib.Path) -> None:
         preset_from_flag=False,
         parent_session_id="run-p",
     )
-    target = undo.undo_target(tmp_path, "run-q")
+    target = undo.undo_target(child)
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-p", 1)
     assert target.undone_text == "first steer"
@@ -194,7 +194,7 @@ def test_a_cyclic_lineage_does_not_crash(tmp_path: pathlib.Path) -> None:
     from agent6.app import reporter as app_reporter
 
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
-    assert undo.undo_target(tmp_path, "cyclic-run", reporter=reporter) is None
+    assert undo.undo_target(layout, reporter=reporter) is None
     assert any("nothing to undo" in line for line in said)
 
 
@@ -216,5 +216,5 @@ def test_undo_uses_the_last_delivery_even_after_a_restart(tmp_path: pathlib.Path
             wf, state, conv.to_wire(snapshot=True), next_turn=n, write_checkpoint=True
         )
         conv.assistant([{"type": "text", "text": "done"}])
-    target = undo.undo_target(tmp_path, "compacted")
+    target = undo.undo_target(layout)
     assert target is not None and (target.at_turn, target.undone_text) == (2, "check two")
