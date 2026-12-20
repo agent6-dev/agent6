@@ -63,8 +63,6 @@ Sleep 5s
 Type@55ms "agent6 attach --raw --since 14"
 Enter
 Sleep 7s
-Ctrl+C
-Sleep 1.5s
 
 # 4. Final liveness + cost.
 Type@55ms "agent6 sessions show"
