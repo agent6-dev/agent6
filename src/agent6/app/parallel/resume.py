@@ -304,50 +304,56 @@ def prepare(
     )
     directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
     attempt = preparation.Attempt(spec, directory)
-    if not continuation.fresh:
-        attempt.keep(spec.worktree, "earlier checkout")
-        return Workspace(
-            check_workspace(spec, private, parent=parent, record_state=record_state),
-            "its kept clone",
-            attempt,
+    with attempt.guard():
+        if not continuation.fresh:
+            attempt.keep(spec.worktree, "earlier checkout")
+            return Workspace(
+                check_workspace(spec, private, parent=parent, record_state=record_state),
+                "its kept clone",
+                attempt,
+            )
+        note = (
+            "a fresh clone restored to its end tree"
+            if end.end_tree
+            else (
+                "a fresh clone at its last commit; no end tree was recorded;"
+                " uncommitted files could not be restored"
+            )
         )
-    note = (
-        "a fresh clone restored to its end tree"
-        if end.end_tree
-        else (
-            "a fresh clone at its last commit; no end tree was recorded;"
-            " uncommitted files could not be restored"
-        )
-    )
-    if spec.worktree.exists() or spec.worktree.is_symlink():
-        # Keep an unmeasured checkout that holds the only copy, outside the group sweep.
-        check_workspace(spec, private, parent=parent, record_state=record_state)
-        archive = (
-            pathlib.Path(tempfile.mkdtemp(prefix="kept-", dir=spec.worktree.parent.parent))
-            / spec.session_id
-        )
-        spec.worktree.rename(archive)
-        note += f"; earlier clone kept at {archive}"
-        attempt.keep(archive, "earlier checkout")
-    try:
-        attempt.clone(origin, copy_objects=copy_objects)
-        git_ops.checkout_detached(spec.worktree, end.tip)
-        if end.record.git_control != "model" and end.tip != end.record.base_sha:
-            tip = end.tip
-            chain = git_read.chain_ref_for(spec.session_id)
-            ref = git_read.run_branch_for(spec.session_id)
-            # The parent's repository is the sender: the clone step read it on the host already.
-            git_ops.fetch_branch(spec.worktree, origin, f"{tip}:{chain}", sender=None)
-            git_ops.create_branch_at(spec.worktree, ref, tip)
-        if end.end_tree:
-            git_ops.restore_child_trees(spec.worktree, end.end_tree, end.index_tree)
-        clone = child_launch.CloneReceipt.capture(spec.worktree)
-        stamps.write_manifest(
-            directory / manifest.MANIFEST_NAME,
-            end.record.model_copy(update={"worktree_set_up": False}),
-        )
-    except (OSError, errors.GitError, child_launch.LaunchError, child_repo.ChildRepoError) as exc:
-        result = attempt.finish(None, 0, str(exc))
-        assert isinstance(result, child_records.ChildResult)
-        raise child_launch.LaunchError(result.end.error) from exc
-    return Workspace(clone, note, attempt)
+        if spec.worktree.exists() or spec.worktree.is_symlink():
+            # Keep an unmeasured checkout that holds the only copy, outside the group sweep.
+            check_workspace(spec, private, parent=parent, record_state=record_state)
+            archive = (
+                pathlib.Path(tempfile.mkdtemp(prefix="kept-", dir=spec.worktree.parent.parent))
+                / spec.session_id
+            )
+            spec.worktree.rename(archive)
+            note += f"; earlier clone kept at {archive}"
+            attempt.keep(archive, "earlier checkout")
+        try:
+            attempt.clone(origin, copy_objects=copy_objects)
+            git_ops.checkout_detached(spec.worktree, end.tip)
+            if end.record.git_control != "model" and end.tip != end.record.base_sha:
+                tip = end.tip
+                chain = git_read.chain_ref_for(spec.session_id)
+                ref = git_read.run_branch_for(spec.session_id)
+                # The parent's repository is the sender: the clone step read it on the host already.
+                git_ops.fetch_branch(spec.worktree, origin, f"{tip}:{chain}", sender=None)
+                git_ops.create_branch_at(spec.worktree, ref, tip)
+            if end.end_tree:
+                git_ops.restore_child_trees(spec.worktree, end.end_tree, end.index_tree)
+            clone = child_launch.CloneReceipt.capture(spec.worktree)
+            stamps.write_manifest(
+                directory / manifest.MANIFEST_NAME,
+                end.record.model_copy(update={"worktree_set_up": False}),
+            )
+        except (
+            OSError,
+            errors.GitError,
+            child_launch.LaunchError,
+            child_repo.ChildRepoError,
+        ) as exc:
+            result = attempt.finish(None, 0, str(exc))
+            assert isinstance(result, child_records.ChildResult)
+            raise child_launch.LaunchError(result.end.error) from exc
+        return Workspace(clone, note, attempt)

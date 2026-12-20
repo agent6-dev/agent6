@@ -10,14 +10,14 @@ import tempfile
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, errors, paths
 from agent6.app import worktrees
 from agent6.app.parallel import children, launch, wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch
+from agent6.sessions import child_dispatch, process
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.gitoxide import helper
@@ -338,7 +338,50 @@ Path('work').write_text('keep')
     assert (result.spec.worktree / "work").read_text() == "keep"
 
 
-@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed"])
+def _fds() -> set[str]:
+    return {path.name for path in pathlib.Path("/proc/self/fd").iterdir()}
+
+
+@pytest.mark.parametrize("callback", [True, False])
+def test_launch_exception(
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    callback: bool,
+) -> None:
+    """A preparation or readiness exception unwinds the launch after reaping the worker."""
+    repo = tmp_path / "repo"
+    private = launch.launch_dir(paths.state_dir(repo), "co-p1")
+    launch.private_dir(private)
+    marker = private / "older"
+    marker.write_text("keep")
+    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    state = paths.state_base() / paths.repo_id(clone)
+    if callback:
+        monkeypatch.setattr(
+            launch, "bootstrap_argv", lambda: [sys.executable, "-c", "import time; time.sleep(2)"]
+        )
+
+        def fail_read(directory: pathlib.Path) -> None:
+            assert state.is_dir()
+            raise errors.OperatorError("lost worker")
+
+        monkeypatch.setattr(process, "read_worker_pid", fail_read)
+    else:
+
+        def fail_checkout(root: pathlib.Path, rev: str) -> None:
+            raise errors.OperatorError("lost helper")
+
+        monkeypatch.setattr(git_ops, "checkout_detached", fail_checkout)
+    before = _fds()
+    with pytest.raises(errors.OperatorError, match="lost"):
+        _dispatch(cfg, repo)
+    assert _fds() == before
+    assert not clone.exists() and not state.exists()
+    assert list(private.iterdir()) == [marker] and marker.read_text() == "keep"
+
+
+@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed", "abandoned"])
 def test_continuation_start_failure(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -408,7 +451,14 @@ def test_continuation_start_failure(
     continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
     tasks = [child_records.ChildTask("work", None, continuation=continuation)]
     try:
-        if case == "removed":
+        if case == "abandoned":
+            missing = child_records.ChildContinuation(2, "finish", fresh=True)
+            before_fds = _fds()
+            with pytest.raises(children.ParallelError):
+                group([*tasks, child_records.ChildTask("other", None, continuation=missing)], "p1")
+            assert _fds() == before_fds
+            assert not clone.exists()
+        elif case == "removed":
             shutil.rmtree(clone)
         elif case == "restore":
             with monkeypatch.context() as patch:

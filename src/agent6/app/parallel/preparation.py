@@ -10,6 +10,7 @@ import pathlib
 import secrets
 import shutil
 import sys
+from collections.abc import Generator
 from typing import Literal
 
 from agent6 import child_records, journal_tail, paths
@@ -59,6 +60,25 @@ class Attempt:
     _created: list[_Entry] = dataclasses.field(default_factory=list)
     _kept: list[str] = dataclasses.field(default_factory=list)
     _previous: list[tuple[int, pathlib.Path, str]] = dataclasses.field(default_factory=list)
+
+    pid: int = 0
+    _finished: bool = False
+
+    @contextlib.contextmanager
+    def guard(self) -> Generator[None]:
+        """Unwind an exceptional exit before or during launch."""
+        try:
+            yield
+        except BaseException as exc:
+            self.abort(exc)
+            raise
+
+    def abort(self, exc: BaseException) -> None:
+        """Attach retained paths to the exception leaving the launch."""
+        if not self._finished:
+            self.finish(None, self.pid, str(exc))
+            for note in self._kept:
+                exc.add_note(note)
 
     def _hold(self, fd: int) -> int:
         self._handles.callback(os.close, fd)
@@ -184,8 +204,9 @@ class Attempt:
         Returns:
             The worker to follow or the failure with any paths kept.
         """
-        branch = git_read.run_branch_for(self.spec.session_id)
+        self._finished = True
         with self._handles:
+            branch = git_read.run_branch_for(self.spec.session_id)
             try:
                 if directory is None and pid and self._started(pid):
                     directory = self.session

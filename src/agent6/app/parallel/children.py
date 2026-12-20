@@ -240,89 +240,96 @@ def bridge_spawner(
             spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
         )
     )
-    child_dir = attempt.session
-    private = child_launch.launch_dir(paths.state_dir(origin), group_id)
-    try:
-        if continuation:
-            if workspace is None:
-                attempt.keep(spec.worktree, "earlier checkout")
-            clone = (
-                workspace.checked(spec.worktree)
-                if workspace
-                else child_resume.check_workspace(
-                    spec, private, parent=parent, record_state=record_state
+    with attempt.guard():
+        child_dir = attempt.session
+        private = child_launch.launch_dir(paths.state_dir(origin), group_id)
+        try:
+            if continuation:
+                if workspace is None:
+                    attempt.keep(spec.worktree, "earlier checkout")
+                clone = (
+                    workspace.checked(spec.worktree)
+                    if workspace
+                    else child_resume.check_workspace(
+                        spec, private, parent=parent, record_state=record_state
+                    )
                 )
+            else:
+                attempt.clone(origin, copy_objects=child_repo.copies_objects(cfg))
+                if at is not None:
+                    # A local clone takes the whole odb, so the chain's commits are present.
+                    git_ops.checkout_detached(spec.worktree, at)
+                clone = child_launch.CloneReceipt.capture(spec.worktree)
+            attempt.prepare_private(private, reuse=bool(continuation))
+            config = worktrees.write_child_config(
+                cfg, spec, explicit_leaves=explicit_leaves, into=private, publish=attempt.write
             )
-        else:
-            attempt.clone(origin, copy_objects=child_repo.copies_objects(cfg))
-            if at is not None:
-                # A local clone takes the whole odb, so the chain's commits are present.
-                git_ops.checkout_detached(spec.worktree, at)
-            clone = child_launch.CloneReceipt.capture(spec.worktree)
-        attempt.prepare_private(private, reuse=bool(continuation))
-        config = worktrees.write_child_config(
-            cfg, spec, explicit_leaves=explicit_leaves, into=private, publish=attempt.write
-        )
-        launch_path = child_launch.write(
-            private,
-            child_launch.ChildLaunch(
-                worktree=spec.worktree,
-                clone=clone,
-                record_state=record_state,
-                session_id=spec.session_id,
-                task=task,
-                task_source=spec.task_source,
-                sibling_notice=spec.sibling_notice,
-                pins=tuple(pins),
-                max_usd=max_usd,
-                auto_approve=auto_approve,
-                away=child_away,
-                standing_dir=standing_dir,
-                config=config.path,
-                notes=config.notes,
-                parent=parent,
-                group=group_id,
-                number=spec.number,
-                gate_source=gate_source,
-                operator_task=operator_task,
-                limits=limits,
-                allowance=allowance,
-                contract=contract,
-                continuation=continuation,
-            ),
-            publish=attempt.write,
-        )
-        attempt.prepare_state(origin, clone.state, seed=cfg.harness.memory != "off")
-    except (child_launch.LaunchError, child_repo.ChildRepoError, errors.GitError, OSError) as exc:
-        return attempt.finish(None, 0, str(exc))
-    reader = tail.LogTail(child_dir / sessions_layout.LOGS_NAME)
-    start_at = attempt.start_at
-    report = journal.SessionResume.TYPE if continuation else journal.SessionStart.TYPE
+            launch_path = child_launch.write(
+                private,
+                child_launch.ChildLaunch(
+                    worktree=spec.worktree,
+                    clone=clone,
+                    record_state=record_state,
+                    session_id=spec.session_id,
+                    task=task,
+                    task_source=spec.task_source,
+                    sibling_notice=spec.sibling_notice,
+                    pins=tuple(pins),
+                    max_usd=max_usd,
+                    auto_approve=auto_approve,
+                    away=child_away,
+                    standing_dir=standing_dir,
+                    config=config.path,
+                    notes=config.notes,
+                    parent=parent,
+                    group=group_id,
+                    number=spec.number,
+                    gate_source=gate_source,
+                    operator_task=operator_task,
+                    limits=limits,
+                    allowance=allowance,
+                    contract=contract,
+                    continuation=continuation,
+                ),
+                publish=attempt.write,
+            )
+            attempt.prepare_state(origin, clone.state, seed=cfg.harness.memory != "off")
+        except (
+            child_launch.LaunchError,
+            child_repo.ChildRepoError,
+            errors.GitError,
+            OSError,
+        ) as exc:
+            return attempt.finish(None, 0, str(exc))
+        reader = tail.LogTail(child_dir / sessions_layout.LOGS_NAME)
+        start_at = attempt.start_at
+        report = journal.SessionResume.TYPE if continuation else journal.SessionStart.TYPE
 
-    def ready(pid: int) -> pathlib.Path | None:
-        if process.read_worker_pid(child_dir) not in (None, pid):
-            return None
-        rows = reader.read(start_at=start_at)
-        return (
-            child_dir
-            if any(row.get("type") == report and row.get("worker_pid") == pid for row in rows)
-            else None
-        )
+        def ready(pid: int) -> pathlib.Path | None:
+            attempt.pid = pid
+            if process.read_worker_pid(child_dir) not in (None, pid):
+                return None
+            rows = reader.read(start_at=start_at)
+            return (
+                child_dir
+                if any(row.get("type") == report and row.get("worker_pid") == pid for row in rows)
+                else None
+            )
 
-    # A child's model cannot dispatch work; only the harness may dispatch reviewers.
-    markers = {
-        "AGENT6_STREAM_TO_LOG": "1",
-        "AGENT6_CHILD": "1",
-        child_launch.ENV: str(launch_path),
-    }
-    session_dir, pid, err = runtime.spawn(
-        child_launch.bootstrap_argv(),
-        spec.worktree,
-        ready=ready,
-        stop_reason=lambda pid: stop_reason(child_watch.ChildStartup(pid, start_at)),
-        env={**os.environ, **markers},
-    )
-    return attempt.finish(session_dir, pid, err)
+        # A child's model cannot dispatch work; only the harness may dispatch reviewers.
+        markers = {
+            "AGENT6_STREAM_TO_LOG": "1",
+            "AGENT6_CHILD": "1",
+            child_launch.ENV: str(launch_path),
+        }
+        session_dir, pid, err = runtime.spawn(
+            child_launch.bootstrap_argv(),
+            spec.worktree,
+            ready=ready,
+            stop_reason=lambda pid: stop_reason(child_watch.ChildStartup(pid, start_at)),
+            env={**os.environ, **markers},
+        )
+        return attempt.finish(session_dir, pid, err)
 
 
 def run_child_to_completion(
@@ -1095,6 +1102,53 @@ def _specs_with_siblings(
     return launches
 
 
+@contextlib.contextmanager
+def _prepared_workspaces(
+    specs: list[child_records.ChildSpec],
+    children: list[child_records.ChildTask],
+    cfg: config_model.Config,
+    origin: pathlib.Path,
+    group: str,
+    parent: str,
+    record_state: pathlib.Path,
+) -> Generator[list[child_resume.Workspace | None]]:
+    """Own restored checkouts until each watch thread takes over.
+
+    Yields:
+        The pending workspace per child, cleared on handoff.
+
+    Raises:
+        ParallelError: A continuation could not be prepared.
+    """
+    pending: list[child_resume.Workspace | None] = [None] * len(specs)
+    try:
+        try:
+            for index, (spec, child) in enumerate(zip(specs, children, strict=True)):
+                if child.continuation is not None:
+                    pending[index] = child_resume.prepare(
+                        spec,
+                        child.continuation,
+                        origin=origin,
+                        private=child_launch.launch_dir(paths.state_dir(origin), group),
+                        parent=parent,
+                        record_state=record_state,
+                        copy_objects=child_repo.copies_objects(cfg),
+                    )
+        except (
+            child_launch.LaunchError,
+            child_repo.ChildRepoError,
+            errors.GitError,
+            OSError,
+        ) as exc:
+            raise ParallelError(str(exc)) from exc
+        yield pending
+    except BaseException as exc:
+        for workspace in reversed(pending):
+            if workspace:
+                workspace.attempt.abort(exc)
+        raise
+
+
 def build_child_spawner(
     cfg: config_model.Config,
     origin: pathlib.Path,
@@ -1196,113 +1250,103 @@ def build_child_spawner(
         )
         specs = _specs_with_siblings(parent_dir, specs, children)
 
-        workspaces: dict[int, child_resume.Workspace] = {}
-        try:
-            for spec, child in zip(specs, children, strict=True):
-                if child.continuation is not None:
-                    workspaces[spec.number] = child_resume.prepare(
-                        spec,
-                        child.continuation,
-                        origin=origin,
-                        private=child_launch.launch_dir(paths.state_dir(origin), group_id),
-                        parent=parent_session_id,
-                        record_state=record_state,
-                        copy_objects=child_repo.copies_objects(cfg),
+        with _prepared_workspaces(
+            specs, children, cfg, origin, group_id, parent_session_id, record_state
+        ) as workspaces:
+            # The parent's manifest pins the gate the children's config carries.
+            gate_source = ""
+            if cfg.harness.verify.argv:
+                try:
+                    gate_source = sessions_manifest.read_manifest(parent_dir).harness.gate.source
+                except sessions_manifest.ManifestError:
+                    gate_source = ""
+
+            def one(
+                spec: child_records.ChildSpec,
+                child: child_records.ChildTask,
+                asked: threading.Event,
+                workspace: child_resume.Workspace | None,
+            ) -> child_records.ChildResult:
+                def should_stop() -> bool:
+                    # Both stop channels interrupt the wait; the loop consumes their markers after.
+                    return (
+                        hard_stop.is_set()
+                        or asked.is_set()
+                        or ipc.steer_answer_is_abort(parent_dir)
+                        or ipc.stop_request_pending(parent_dir)
                     )
-        except (
-            child_launch.LaunchError,
-            child_repo.ChildRepoError,
-            errors.GitError,
-            OSError,
-        ) as exc:
-            raise ParallelError(str(exc)) from exc
-        # The parent's manifest pins the gate the children's config carries.
-        gate_source = ""
-        if cfg.harness.verify.argv:
-            try:
-                gate_source = sessions_manifest.read_manifest(parent_dir).harness.gate.source
-            except sessions_manifest.ManifestError:
-                gate_source = ""
 
-        def one(
-            spec: child_records.ChildSpec, child: child_records.ChildTask, asked: threading.Event
-        ) -> child_records.ChildResult:
-            def should_stop() -> bool:
-                # Both stop channels interrupt the wait; the loop consumes their markers after.
-                return (
-                    hard_stop.is_set()
-                    or asked.is_set()
-                    or ipc.steer_answer_is_abort(parent_dir)
-                    or ipc.stop_request_pending(parent_dir)
-                )
+                def stop_is_now() -> bool:
+                    return (
+                        hard_stop.is_set()
+                        or ipc.immediate_stop(parent_dir)
+                        or (asked.is_set() and not ipc.stop_request_pending(parent_dir))
+                    )
 
-            def stop_is_now() -> bool:
-                return (
-                    hard_stop.is_set()
-                    or ipc.immediate_stop(parent_dir)
-                    or (asked.is_set() and not ipc.stop_request_pending(parent_dir))
-                )
+                with (
+                    workspace.attempt.guard() if workspace else contextlib.nullcontext(),
+                    runtime.observing(
+                        spec, record_state, child.continuation is not None, parent_events, watch
+                    ) as poll,
+                ):
+                    return run_child_to_completion(
+                        spec,
+                        child.task,
+                        pins=child.pins,
+                        at=at,
+                        cfg=cfg,
+                        gate_source=gate_source,
+                        explicit_leaves=explicit_leaves,
+                        origin=origin,
+                        record_state=record_state,
+                        group=group_id,
+                        parent=parent_session_id,
+                        runtime=runtime,
+                        max_usd=max_usd,
+                        auto_approve=auto_approve,
+                        child_away=child_away,
+                        standing_dir=shared_standing,
+                        import_lock=import_lock,
+                        reporter=reporter,
+                        should_stop=should_stop,
+                        stop_is_now=stop_is_now,
+                        hard_stop=hard_stop,
+                        limits=child.limits,
+                        allowance=child.allowance,
+                        contract=child.contract,
+                        continuation=child.continuation.instruction
+                        if child.continuation is not None
+                        else "",
+                        workspace=workspace,
+                        watch=poll,
+                        parent_events=parent_events,
+                    )
 
-            with runtime.observing(
-                spec, record_state, child.continuation is not None, parent_events, watch
-            ) as poll:
-                return run_child_to_completion(
-                    spec,
-                    child.task,
-                    pins=child.pins,
-                    at=at,
-                    cfg=cfg,
-                    gate_source=gate_source,
-                    explicit_leaves=explicit_leaves,
-                    origin=origin,
-                    record_state=record_state,
-                    group=group_id,
-                    parent=parent_session_id,
-                    runtime=runtime,
-                    max_usd=max_usd,
-                    auto_approve=auto_approve,
-                    child_away=child_away,
-                    standing_dir=shared_standing,
-                    import_lock=import_lock,
-                    reporter=reporter,
-                    should_stop=should_stop,
-                    stop_is_now=stop_is_now,
-                    hard_stop=hard_stop,
-                    limits=child.limits,
-                    allowance=child.allowance,
-                    contract=child.contract,
-                    continuation=child.continuation.instruction
-                    if child.continuation is not None
-                    else "",
-                    workspace=workspaces.get(spec.number),
-                    watch=poll,
-                    parent_events=parent_events,
+            started: list[child_records.StartedChild] = []
+            for index, (spec, child) in enumerate(zip(specs, children, strict=True)):
+                workspace = workspaces[index]
+                asked = threading.Event()
+                result: concurrent.futures.Future[child_records.ChildResult] = (
+                    concurrent.futures.Future()
                 )
-
-        started: list[child_records.StartedChild] = []
-        for spec, child in zip(specs, children, strict=True):
-            asked = threading.Event()
-            result: concurrent.futures.Future[child_records.ChildResult] = (
-                concurrent.futures.Future()
-            )
-            # The kernel ties a child to the thread that forked it: its watch outlives it.
-            threading.Thread(
-                target=_watch_child,
-                args=(
-                    functools.partial(one, spec, child, asked),
-                    result,
-                    spec.session_id,
-                    parent_events,
-                ),
-                name=f"agent6-child-{spec.session_id}",
-                daemon=True,
-            ).start()
-            workspace = workspaces.get(spec.number)
-            started.append(
-                child_records.StartedChild(
-                    spec.session_id, result, asked.set, workspace.notice if workspace else ""
+                # The kernel ties a child to the thread that forked it: its watch outlives it.
+                threading.Thread(
+                    target=_watch_child,
+                    args=(
+                        functools.partial(one, spec, child, asked, workspace),
+                        result,
+                        spec.session_id,
+                        parent_events,
+                    ),
+                    name=f"agent6-child-{spec.session_id}",
+                    daemon=True,
+                ).start()
+                workspaces[index] = None
+                started.append(
+                    child_records.StartedChild(
+                        spec.session_id, result, asked.set, workspace.notice if workspace else ""
+                    )
                 )
-            )
         return started
 
     return GroupSpawner(dispatch, hard_stop)

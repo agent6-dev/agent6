@@ -8,6 +8,7 @@ the work in-process.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import pathlib
@@ -17,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import IO, Any
 
 from agent6 import directive, kinds, paths, unicode_text
@@ -665,30 +666,43 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
             )
         except (OSError, subprocess.SubprocessError) as exc:
             return None, 0, f"failed to start agent6 {label}: {exc}"
-        jail.keep_out_of_the_sweep(proc.pid)
-        started = time.monotonic()
-        while True:
-            if (found := ready(proc.pid)) is not None:
-                return found, proc.pid, ""
-            rc = proc.poll()
-            if rc is not None:
-                # The child can write its report between the readiness check and exit.
+        with _reap_on_error(proc) if stop_reason is not None else contextlib.nullcontext():
+            jail.keep_out_of_the_sweep(proc.pid)
+            started = time.monotonic()
+            while True:
                 if (found := ready(proc.pid)) is not None:
                     return found, proc.pid, ""
-                if rc == 0 and clean_exit is not None:
-                    return clean_exit, proc.pid, ""
-                error = _child_exit_message(label, rc, _stderr_tail(err))
-                break
-            if stop_reason is not None and (reason := stop_reason(proc.pid)):
-                if (found := ready(proc.pid)) is None:
-                    how = child_wait.stop_child(proc.pid)
-                    proc.wait()
+                rc = proc.poll()
+                if rc is not None:
+                    # The child can write its report between the readiness check and exit.
+                    if (found := ready(proc.pid)) is not None:
+                        return found, proc.pid, ""
+                    if rc == 0 and clean_exit is not None:
+                        return clean_exit, proc.pid, ""
+                    error = _child_exit_message(label, rc, _stderr_tail(err))
+                    break
+                if stop_reason is not None and (reason := stop_reason(proc.pid)):
                     if (found := ready(proc.pid)) is None:
-                        error = f"{reason} before reporting its start; its process {how}"
-                        break
-                return found, proc.pid, ""
-            if timeout_s is not None and time.monotonic() - started >= timeout_s:
-                error = _not_started_message(label, timeout_s, _stderr_tail(err))
-                break
-            time.sleep(0.2)
-        return None, proc.pid, error
+                        how = child_wait.stop_child(proc.pid)
+                        proc.wait()
+                        if (found := ready(proc.pid)) is None:
+                            error = f"{reason} before reporting its start; its process {how}"
+                            break
+                    return found, proc.pid, ""
+                if timeout_s is not None and time.monotonic() - started >= timeout_s:
+                    error = _not_started_message(label, timeout_s, _stderr_tail(err))
+                    break
+                time.sleep(0.2)
+            return None, proc.pid, error
+
+
+@contextlib.contextmanager
+def _reap_on_error(proc: subprocess.Popen[bytes]) -> Generator[None]:
+    """Stop the worker before the launcher unwinds a failed callback."""
+    try:
+        yield
+    except BaseException:
+        if proc.poll() is None:
+            child_wait.stop_child(proc.pid)
+            proc.wait()
+        raise
