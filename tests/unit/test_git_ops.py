@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import subprocess
+from collections.abc import Sequence
 from unittest import mock
 
 import pytest
@@ -960,6 +961,40 @@ def test_timeout_clears_the_lock_its_own_child_created(tmp_path: pathlib.Path) -
         git_command.run(tmp_path, "commit", "-m", "x", check=False)
     assert fake.calls == ["terminate", "kill"]  # TERM tried before KILL
     assert not lock.exists()  # the dead child's own lock is cleared
+
+
+def test_stuck_lock_cleanup_gets_only_the_term_grace(tmp_path: pathlib.Path) -> None:
+    """A stuck unlink after SIGKILL must not double the wait or mask the git timeout."""
+    _init_repo(tmp_path)
+    lock = tmp_path / ".git/index.lock"
+    fake = _HungGit(lock=lock, ignores_term=True)
+    query = git_policy.fixed_query
+    waits: list[float | None] = []
+
+    def stuck(
+        argv: Sequence[str],
+        *,
+        timeout: float | None,
+        cwd: pathlib.Path | None = None,
+        repo: pathlib.Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "/bin/sh":
+            assert repo == tmp_path
+            waits.append(timeout)
+            raise subprocess.TimeoutExpired(argv, timeout or 0)
+        return query(argv, timeout=timeout, cwd=cwd, repo=repo)
+
+    with (
+        mock.patch.object(git_policy, "start", return_value=fake),
+        mock.patch.object(git_policy, "fixed_query", stuck),
+    ):
+        with pytest.raises(errors.GitTimeoutError, match="git status timed out after 120s"):
+            git_command.run(tmp_path, "status")
+        with pytest.raises(errors.GitTimeoutError, match="within 120s"):
+            git_command.file_command(tmp_path, "true")
+    assert fake.calls == ["terminate", "kill"]
+    assert lock.exists()
+    assert waits == [5.0, 120.0]
 
 
 def test_find_stash_missing_returns_none(tmp_path: pathlib.Path) -> None:

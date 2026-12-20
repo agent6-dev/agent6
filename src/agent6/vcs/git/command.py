@@ -106,7 +106,9 @@ def spawn(
         # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
         if killed and "GIT_INDEX_FILE" not in extra and not lock_preexisted:
             with contextlib.suppress(OSError, errors.GitError):
-                file_command(repo or cwd, 'rm -f -- "$1"', str(index_lock))
+                file_command(
+                    repo or cwd, 'rm -f -- "$1"', str(index_lock), timeout=GIT_TERM_GRACE_S
+                )
         if isinstance(exc, subprocess.TimeoutExpired):
             reason = (
                 f"timed out after {GIT_TIMEOUT_S:.0f}s"
@@ -191,7 +193,9 @@ def read_only_root(repo: pathlib.Path) -> pathlib.Path:
     return paths.private_temp() if found is None else found.jail.config
 
 
-def file_command(repo: pathlib.Path, script: str, *args: str) -> str:
+def file_command(
+    repo: pathlib.Path, script: str, *args: str, timeout: float = GIT_TIMEOUT_S
+) -> str:
     """Run one fixed `sh` script on a repository's own files, where its git runs.
 
     Under a record, a jailed command can turn any name in the checkout, its `.git` or the
@@ -201,22 +205,23 @@ def file_command(repo: pathlib.Path, script: str, *args: str) -> str:
         repo: The repository.
         script: The script, which reads its operands as `$1`, `$2` and so on.
         *args: The operands.
+        timeout: Seconds to wait for the script.
 
     Returns:
         The script's stdout.
 
     Raises:
         OSError: The script failed; its stderr is the reason.
-        GitTimeoutError: It got no answer within `GIT_TIMEOUT_S`.
+        GitTimeoutError: The script exceeded its timeout.
         GitError: The jail cannot open or run it.
     """
     try:
         done = git_policy.fixed_query(
-            ["/bin/sh", "-c", script, "sh", *args], repo=repo, timeout=GIT_TIMEOUT_S
+            ["/bin/sh", "-c", script, "sh", *args], repo=repo, timeout=timeout
         )
     except subprocess.TimeoutExpired as exc:
         raise errors.GitTimeoutError(
-            f"a file command on {repo} got no answer within {GIT_TIMEOUT_S:.0f}s"
+            f"a file command on {repo} got no answer within {timeout:.0f}s"
         ) from exc
     if done.returncode != 0:
         raise OSError(done.stderr.strip() or f"sh exited {done.returncode}")
