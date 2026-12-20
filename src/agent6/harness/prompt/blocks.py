@@ -294,7 +294,6 @@ def build_system_prompt(
     if mode == "run" and override:
         base = pathlib.Path(override).expanduser().read_text(encoding="utf-8")
     # The DAG-rules sentinel exists only in the run-mode default base; an override file has none.
-    # "auto" is pinned before the harness starts; an unresolved "auto" renders the optional block.
     # A run with no curator (a machine agent state) has no DAG tools to teach.
     dag_block = (
         loop.dag_rules_block(config.harness.prompt.decompose == "on") if dag_available else ""

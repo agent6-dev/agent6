@@ -31,10 +31,16 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 def test_decompose_describes_a_prompt_not_a_gate() -> None:
     field = harness_config.PromptConfig.model_json_schema()["properties"]["decompose"]
     assert field["default"] == "off"
-    assert set(field["enum"]) == set(field["choice_meanings"]) == {"on", "off"}
+    assert set(field["enum"]) == {"on", "off"}
     description = field["description"]
     assert "bench/coreagent" in description and "mistral-small-3.2" in description
-    assert "<decompose-first>" in field["choice_meanings"]["on"]
+    assert field["choice_meanings"] == {
+        "off": "Add nothing",
+        "on": (
+            "Use the decompose-first block in place of dag-rules, with a plan-first line in the"
+            " first message and the focus banner"
+        ),
+    }
     assert "<decompose-first>" in description and "require" not in str(field).lower()
 
 

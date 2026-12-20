@@ -247,8 +247,11 @@ class PromptConfig(pydantic.BaseModel):
     decompose: Literal["off", "on"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
-                "off": "Leave the task graph optional",
-                "on": "Add the `<decompose-first>` block to the run prompt",
+                "off": "Add nothing",
+                "on": (
+                    "Use the decompose-first block in place of dag-rules, with a plan-first line in"
+                    " the first message and the focus banner"
+                ),
             }
         },
         default="off",
