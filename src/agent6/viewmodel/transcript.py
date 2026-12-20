@@ -145,10 +145,13 @@ class TranscriptFold:
             self._ended = False
             self._finish = ""
             self._provider_error = ""
-        if notices := review.notice_texts(event):
+        if notices := review.notices(event):
             self._deferred.extend(self._flush_message())
             self._deferred.extend(
-                transcript_items.TranscriptItem("marker", body=t) for t in notices
+                transcript_items.TranscriptItem(
+                    "marker", body=notice.text, finding_spans=notice.finding_spans
+                )
+                for notice in notices
             )
             return True
         if etype == "budget.update":

@@ -130,7 +130,7 @@ def test_panel_notices_use_words_and_short_ids(
     """Panel notices expose each fact without Python flag syntax or full-length ids."""
     panel = _panel("60caa1e5c123456789abcdef0123456789", findings=False)
     panel.update(block_on=rule, blocked=blocked, disarmed=disarmed)
-    notice = review.notice_texts(panel)[0]
+    notice = review.notices(panel)[0].text
     expected = ["Panel 60caa1e5c123: complete"]
     if blocked or disarmed:
         expected.append(f"Blocks on {words}.")
@@ -581,8 +581,8 @@ def test_a_reused_panel_covers_the_trees_of_the_panel_it_names() -> None:
     assert compared.freshness == "current"
     assert compared.summary == "reused · freshness: current"
     assert compared.findings[0].anchor_state == "current"
-    assert review.notice_texts(_reused()) == (
-        "Review p2 reused panel p1: the reviewed trees are unchanged",
+    assert review.notices(_reused()) == (
+        review.Notice("Review p2 reused panel p1: the reviewed trees are unchanged"),
     )
     stranger = state.fold_session([_panel(), _reused(reused="p9")]).review
     assert stranger.read_failure and "unknown" in stranger.read_failure

@@ -11,7 +11,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "thinking",
@@ -25,7 +26,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "text",
@@ -39,7 +41,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "tool",
@@ -53,7 +56,8 @@
     "call_id": "read_file",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "tool",
@@ -67,7 +71,8 @@
     "call_id": "run_command",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "tool",
@@ -81,7 +86,8 @@
     "call_id": "apply_patch",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "verify",
@@ -95,7 +101,8 @@
     "call_id": "verify:1",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "commit",
@@ -109,7 +116,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": "29251c4be62e06bd4de05693aeff4472db5c5626"
+    "sha": "29251c4be62e06bd4de05693aeff4472db5c5626",
+    "finding_spans": []
   },
   {
     "kind": "operator",
@@ -123,7 +131,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "marker",
@@ -137,7 +146,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "marker",
@@ -151,7 +161,8 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   },
   {
     "kind": "done",
@@ -165,6 +176,7 @@
     "call_id": "",
     "args_detail": "",
     "changes": [],
-    "sha": ""
+    "sha": "",
+    "finding_spans": []
   }
 ]

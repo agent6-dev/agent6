@@ -78,6 +78,7 @@ _STYLE_RICH: dict[transcript_style.StyleName, str] = {
     "tail": "dim",
     "commit": "magenta",
     "marker": "dim italic",
+    "finding-id": "dim italic",
     "done-ok": "bold green",
     "done-fail": "bold red",
     "done-neutral": "bold",

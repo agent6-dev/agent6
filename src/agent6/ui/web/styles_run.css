@@ -75,7 +75,7 @@
 .conv .s-verify-ok { color: var(--ok); font-weight: 600; }
 .conv .s-verify-fail { color: var(--err); font-weight: 600; }
 .conv .s-arg, .conv .s-detail, .conv .s-tail, .conv .s-done-detail { color: var(--muted); }
-.conv .s-more, .conv .s-marker { color: var(--muted); font-style: italic; }
+.conv .s-more, .conv .s-marker, .conv .s-finding-id { color: var(--muted); font-style: italic; }
 .conv .s-ok { color: var(--ok); }
 .conv .s-fail { color: var(--err); }
 .conv .s-commit { color: var(--accent2); }

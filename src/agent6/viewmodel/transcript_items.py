@@ -107,6 +107,7 @@ class TranscriptItem:
         call_id: The tool call or verification attempt identity, retained through its result.
         changes: The files a settled edit or patch wrote, with references to their text.
         sha: A commit's full hash, which `detail` shows cut; empty when the journal holds it cut.
+        finding_spans: Ordered half-open ranges of finding IDs in a review marker's body.
     """
 
     kind: ItemKind
@@ -121,6 +122,7 @@ class TranscriptItem:
     args_detail: str = ""
     changes: tuple[StoredChange, ...] = ()
     sha: str = ""
+    finding_spans: tuple[tuple[int, int], ...] = ()
 
 
 def _pending_key(event: dict[str, Any], name: str) -> int | str:

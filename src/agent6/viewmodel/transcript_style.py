@@ -30,6 +30,7 @@ StyleName = Literal[
     "more",
     "commit",
     "marker",
+    "finding-id",
     "done-ok",
     "done-fail",
     "done-neutral",
@@ -130,6 +131,29 @@ def _thinking_lines(item: transcript_items.TranscriptItem, *, expanded: bool) ->
     return [line]
 
 
+def _marker_lines(item: transcript_items.TranscriptItem) -> list[Line]:
+    """Return framed marker lines with only the recorded ID ranges marked."""
+    spans = iter(item.finding_spans)
+    span = next(spans, None)
+    lines: list[Line] = []
+    offset = 0
+    for text in item.body.split("\n"):
+        line: Line = []
+        prefix, suffix = ("   ", "") if lines else ("── ", " ──")
+        end = offset + len(text)
+        while span and span[0] < end:
+            start, stop = span
+            line.append((prefix + item.body[offset:start], "marker"))
+            line.append((item.body[start:stop], "finding-id"))
+            prefix = ""
+            offset = stop
+            span = next(spans, None)
+        line.append((prefix + item.body[offset:end] + suffix, "marker"))
+        lines.append(line)
+        offset = end + 1
+    return lines
+
+
 def item_lines(item: transcript_items.TranscriptItem, *, detail: DetailLevel) -> list[Line]:
     """Render one folded conversation item as styled lines.
 
@@ -177,9 +201,7 @@ def item_lines(item: transcript_items.TranscriptItem, *, detail: DetailLevel) ->
         if detail == "expanded" and item.tail:
             lines.extend([(f"  {line}", "tail")] for line in item.tail.split("\n"))
     elif item.kind == "marker":
-        body_lines = item.body.split("\n")
-        lines.append([(f"── {body_lines[0]} ──", "marker")])
-        lines.extend([(f"   {ln}", "marker")] for ln in body_lines[1:])
+        lines.extend(_marker_lines(item))
     elif item.kind == "done":
         # Neutral for an end no gate judged: a gateless finish, a stop, an undo.
         badge: Line = [

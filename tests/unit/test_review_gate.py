@@ -1030,7 +1030,7 @@ def test_a_group_shows_its_block_before_reuse_and_a_folded_warning_can_return(
                 row = {"type": "review.panel", **state.review_panels[-1].model_dump(mode="json")}
                 view = review.apply_event(view, row)
                 assert label in [f.title for f in view.listed_findings]
-                notices = "\n".join(review.notice_texts(row))
+                notices = "\n".join(notice.text for notice in review.notices(row))
                 assert label in notices
                 if i == 0:
                     assert "Also reported: f0" in notices and titles[0] in notices

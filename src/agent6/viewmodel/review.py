@@ -581,67 +581,91 @@ def _report_text(finding: review_records.Finding, label: str) -> str:
     )
 
 
-def _panel_notices(panel: review_records.ReviewPanel) -> tuple[str, ...]:
-    lines = [panel_text(panel)]
+@dataclasses.dataclass(frozen=True, slots=True)
+class Notice:
+    """Keep finding ID ranges separate from identical text in a report or reason."""
+
+    text: str = ""
+    finding_spans: tuple[tuple[int, int], ...] = ()
+
+    def with_finding(self, prefix: str, finding_id: str, suffix: str) -> Notice:
+        """Return the notice with a labelled finding appended and its ID marked."""
+        start = len(self.text) + len(prefix)
+        spans = self.finding_spans
+        if finding_id and "\n" not in finding_id:
+            spans = (*spans, (start, start + len(finding_id)))
+        return Notice(self.text + prefix + finding_id + suffix, spans)
+
+
+def _panel_notices(panel: review_records.ReviewPanel) -> tuple[Notice, ...]:
+    lines = [Notice(panel_text(panel))]
     merge = panel.repeat_merge
     labels = merge.labels() if merge else {}
     if merge and merge.skipped:
-        lines.append(f"Repeat grouping skipped: {merge.skipped}")
+        lines.append(Notice(f"Repeat grouping skipped: {merge.skipped}"))
     by_id = {o.finding_id: o.finding for o in panel.findings}
     groups = {g.kept: g.folded for g in merge.groups} if merge else {}
     for fid, finding in by_id.items():
         if (label := labels.get(fid, "")) is None:
             continue
-        line = f"Finding {fid} · {_report_text(finding, label)}"
+        line = Notice().with_finding("Finding ", fid, f" · {_report_text(finding, label)}")
         for folded in groups.get(fid, ()):
             if folded in by_id:
-                line += f"\nAlso reported: {folded} · {_report_text(by_id[folded], '')}"
+                line = line.with_finding(
+                    "\nAlso reported: ", folded, f" · {_report_text(by_id[folded], '')}"
+                )
         lines.append(line)
     return tuple(lines)
 
 
-def notice_texts(event: Mapping[str, Any]) -> tuple[str, ...]:
+def _action_notice(action: ActionRecord) -> Notice:
+    kind = action.type
+    if kind == "review.finding.resolved" and action.resolution is not None:
+        resolution = action.resolution
+        suffix = f" resolved as {resolution.disposition}"
+        if resolution.duplicate_of:
+            notice = Notice().with_finding("Finding ", action.finding_id, suffix)
+            return notice.with_finding(
+                " (duplicate of ", resolution.duplicate_of, f"): {resolution.reason}"
+            )
+        suffix += f": {resolution.reason}"
+    elif kind == "review.finding.reopened":
+        suffix = f" reopened: {action.reason}"
+    else:
+        detail = {
+            "review.fix.requested": (
+                "Fix requested; delivery unknown until submission is recorded"
+            ),
+            "review.fix.submitted": "steer submitted; finding stays open",
+            "review.fix.failed": f"Fix delivery failed: {action.error}",
+        }.get(kind, "incomplete disposition record")
+        suffix = f": {detail}"
+    return Notice().with_finding("Finding ", action.finding_id, suffix)
+
+
+def notices(event: Mapping[str, Any]) -> tuple[Notice, ...]:
     """Render review evidence and dispositions as shared transcript notices.
 
     Args:
         event: The journal event to render.
 
     Returns:
-        Plain text notices, or none for events without an operator-facing result.
+        Notices, or none for events without an operator-facing result.
     """
     kind = event.get("type")
     try:
         if kind == "review.panel":
             if "target" not in event:
-                return ("Review has legacy count-only evidence; findings are unavailable.",)
+                return (Notice("Review has legacy count-only evidence; findings are unavailable."),)
             panel = review_records.ReviewPanel.model_validate(event_log.payload(event))
             return _panel_notices(panel)
         if kind in ("review.skipped", "review.reused"):
-            return (_panel_fate_text(kind, event),)
+            return (Notice(_panel_fate_text(kind, event)),)
         if kind not in _ACTION_EVENTS:
             return ()
-        action = ActionRecord.model_validate(event)
-        label = f"Finding {action.finding_id}"
-        if kind == "review.finding.resolved" and action.resolution is not None:
-            resolution = action.resolution
-            duplicate = (
-                f" (duplicate of {resolution.duplicate_of})" if resolution.duplicate_of else ""
-            )
-            body = f"{label} resolved as {resolution.disposition}{duplicate}: {resolution.reason}"
-        elif kind == "review.finding.reopened":
-            body = f"{label} reopened: {action.reason}"
-        else:
-            detail = {
-                "review.fix.requested": (
-                    "Fix requested; delivery unknown until submission is recorded"
-                ),
-                "review.fix.submitted": "steer submitted; finding stays open",
-                "review.fix.failed": f"Fix delivery failed: {action.error}",
-            }.get(kind, "incomplete disposition record")
-            body = f"{label}: {detail}"
-        return (body,)
+        return (_action_notice(ActionRecord.model_validate(event)),)
     except pydantic.ValidationError as exc:
-        return (f"Cannot read review notice: {exc}",)
+        return (Notice(f"Cannot read review notice: {exc}"),)
 
 
 def _serialized_rows(value: object) -> Iterator[dict[str, object]]:

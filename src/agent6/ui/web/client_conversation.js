@@ -78,9 +78,13 @@ function makeConv(url, box, body, empty = {}) {
         const ln = el('div');
         for (const [text, style] of line) {
           // A commit's line copies its full hash, which the line shows cut.
-          const span = it.sha && style === 'commit' ? copyText('commit hash', it.sha, text)
-            : el('span', null, technical ? text : null);
-          if (!technical) span.append(prose(text));
+          let span;
+          if (it.sha && style === 'commit') span = copyText('commit hash', it.sha, text);
+          else if (style === 'finding-id') span = copyText('finding ID', text);
+          else {
+            span = el('span');
+            span.append(technical ? text : prose(text));
+          }
           span.classList.add('s-' + style);
           ln.appendChild(span);
         }

@@ -54,6 +54,7 @@ _STYLE_ANSI: dict[transcript_style.StyleName, str] = {
     "tail": _ANSI["dim"],
     "commit": _ANSI["magenta"],
     "marker": _ANSI["dim"] + _ANSI["italic"],
+    "finding-id": _ANSI["dim"] + _ANSI["italic"],
     "done-ok": _ANSI["bold"] + _ANSI["green"],
     "done-fail": _ANSI["bold"] + _ANSI["red"],
     "done-neutral": _ANSI["bold"],
