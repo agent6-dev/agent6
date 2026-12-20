@@ -533,6 +533,16 @@ def test_omission_labels_the_payload_from_the_model_facing_sentence() -> None:
     assert '"source_path": "shot.png"' in flattened and "aGVsbG8=" not in json.dumps(out)
 
 
+@pytest.mark.parametrize("other", [None, {"type": "text"}])
+def test_media_omission_keeps_malformed_tool_content_as_a_list(other: object) -> None:
+    """One media block did not guarantee that its siblings could be flattened as text."""
+    image = {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="}
+    result = {"type": "tool_result", "content": [other, image]}
+    clean = media.omit_payloads(result)
+    assert clean["content"] == [other, media.omit_payloads(image)]
+    assert "aGVsbG8=" not in json.dumps(clean)
+
+
 def test_omission_reads_a_text_past_the_parse_limit_as_no_label() -> None:
     """A text nested past the parse limit names no source path; it raised RecursionError."""
     value = [{"type": "text", "text": "[" * 100_000 + "]" * 100_000}]

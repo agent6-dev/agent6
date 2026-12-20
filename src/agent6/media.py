@@ -66,6 +66,24 @@ def _source_path(text: str) -> str:
     return ""
 
 
+def _flatten(content: list[object]) -> str | list[object]:
+    """Return tool result text, keeping the scrubbed list if a block is malformed."""
+    lines: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            return content
+        if block.get("type") == "text":
+            if "text" not in block:
+                return content
+            lines.append(str(block["text"]))
+        else:
+            lines.append(
+                json.dumps(block, ensure_ascii=False)
+                + " Media payload omitted; use read_file for a fresh image."
+            )
+    return "\n".join(lines)
+
+
 def omit_payloads(value: Any) -> Any:
     """Copy a wire value with media metadata and scrub echoes of its payloads.
 
@@ -108,15 +126,7 @@ def omit_payloads(value: Any) -> Any:
             and isinstance(obj.get("content"), list)
             and any(isinstance(b, dict) and _source(b) for b in obj["content"])
         ):
-            out["content"] = "\n".join(
-                str(b["text"])
-                if b.get("type") == "text"
-                else (
-                    json.dumps(b, ensure_ascii=False)
-                    + " Media payload omitted; use read_file for a fresh image."
-                )
-                for b in out["content"]
-            )
+            out["content"] = _flatten(out["content"])
         return out
 
     clean = walk(value)
