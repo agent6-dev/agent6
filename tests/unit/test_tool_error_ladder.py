@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The tool-error ladder: a streak of identical tool errors draws a nudge, an escalation, a stop.
+"""The tool-error ladder: matching error signatures draw a nudge, an escalation, a stop.
 
 A denial streak is named a refusal; a metric run and the other modes keep their own machinery.
 """
@@ -24,10 +24,12 @@ def _turn(turn: int = 3) -> loop_state.TurnState:
 def _climb(
     state: loop_state.LoopState, failures: int, *, denial: bool = False
 ) -> list[advice.Nudge | advice.Stop]:
-    """The ladder's answers over *failures* identical errors in one turn."""
+    """The ladder's answers to errors with different numbers and the same signature."""
     answers: list[advice.Nudge | advice.Stop] = []
-    for _ in range(failures):
-        state.spiral.note_error("read_file:bad path", denial=denial, content="{}")
+    for index in range(failures):
+        error = f"bad path: file{index}"
+        signature = nudges.tool_error_signature("read_file", error)
+        state.spiral.note_error(signature, denial=denial, content=error)
         answer = guards.tool_error_ladder(_turn(), state, turn_context())
         if answer is not None:
             answers.append(answer)
@@ -47,7 +49,10 @@ def test_the_ladder_nudges_escalates_then_stops() -> None:
     assert escalation.event.level == 2
     assert isinstance(stop, advice.Stop) and stop.end().reason == "tool_error_stuck"
     assert stop.soft == "" and stop.declared == ""
-    assert f"failed {nudges.TOOL_ERROR_STOP_AFTER} times" in stop.end().summary
+    assert stop.end().summary == (
+        f"stopped after two harness notices: {nudges.TOOL_ERROR_STOP_AFTER} consecutive tool"
+        " errors had the same signature."
+    )
     assert stop.log == f"LOOP: tool_error stop at turn 3 (streak {nudges.TOOL_ERROR_STOP_AFTER})"
 
 

@@ -275,7 +275,7 @@ class StagnationGuard:
 def tool_error_ladder(
     turn: loop_state.TurnState, state: loop_state.LoopState, ctx: advice.TurnContext
 ) -> advice.Nudge | advice.Stop | None:
-    """Nudge, escalate, then stop on a streak of identical tool errors.
+    """Nudge, escalate, then stop on a streak of matching tool error signatures.
 
     Judged after each failed call. A plain run's guard: a metric run's own
     machinery owns its end. A denial streak is a policy outcome, so its nudge
@@ -298,9 +298,8 @@ def tool_error_ladder(
     if rung == "stop":
         end = loop_snapshot.End(
             "tool_error_stuck",
-            f"stopped: the same tool call failed {streak} times with the identical"
-            " error despite two harness interventions; resume with a different"
-            " approach",
+            f"stopped after two harness notices: {streak} consecutive tool errors had the"
+            " same signature.",
         )
         return advice.Stop(
             lambda: end, log=f"LOOP: tool_error stop at turn {turn.number} (streak {streak})"
