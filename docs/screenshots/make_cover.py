@@ -16,7 +16,7 @@ from tour.tape, web-shot.png from web_demo.py's desktop tour, and a frame
 pulled out of temps-demo.webm. Output: out/cover.png (1600x900, RGBA). Runs in
 the pages workflow after the media steps; needs Pillow and ffmpeg.
 
-  python3 docs/screenshots/make_cover.py [--out PATH]
+  uv run python docs/screenshots/make_cover.py [--out PATH]
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from pathlib import Path
 try:
     from PIL import Image, ImageDraw, ImageFont
 except ImportError:  # pragma: no cover - docs tool
-    sys.exit("make_cover.py needs Pillow: pip install pillow")
+    sys.exit("make_cover.py needs Pillow: uv run python docs/screenshots/make_cover.py")
 
 OUT_DIR = Path(__file__).parent / "out"
 

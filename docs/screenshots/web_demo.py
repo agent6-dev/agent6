@@ -528,9 +528,7 @@ def main() -> None:
     try:
         from playwright.sync_api import sync_playwright  # noqa: PLC0415 - only recording needs it
     except ImportError:  # pragma: no cover - dev tool
-        sys.exit(
-            "web_demo.py needs playwright: pip install playwright && playwright install chromium"
-        )
+        sys.exit("web_demo.py needs playwright: uv sync, then uv run playwright install chromium")
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", required=True)

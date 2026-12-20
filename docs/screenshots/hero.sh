@@ -26,7 +26,7 @@
 # Sources (record first):
 #   bash docs/screenshots/hero_run.sh                       # -> hero-src-tui.webm
 #   bash docs/screenshots/hero_cli.sh                       # -> hero-src-cli.webm
-#   WEB_DEMO_PY=… bash docs/screenshots/web_demo.sh hero    # -> hero-src-web.webm
+#   bash docs/screenshots/web_demo.sh hero                  # -> hero-src-web.webm
 #
 # Each segment cuts a window from its source and retimes it onto a target
 # length, so the pace comes from how much happens in the window; a per-segment
@@ -155,7 +155,7 @@ if [ "$fail" != 0 ]; then
 hero.sh: a build failed; see the error above. To record missing sources:
   bash docs/screenshots/hero_run.sh                       # -> hero-src-tui.webm
   bash docs/screenshots/hero_cli.sh                       # -> hero-src-cli.webm
-  WEB_DEMO_PY=… bash docs/screenshots/web_demo.sh hero    # -> hero-src-web.webm
+  bash docs/screenshots/web_demo.sh hero                  # -> hero-src-web.webm
 EOF
   exit 1
 fi

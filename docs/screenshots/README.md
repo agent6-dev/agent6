@@ -48,7 +48,7 @@ Supporting files:
 - `sync_theme.py`: copies the terminal palette into each tape's `Set Theme` line.
 
 Run a headless TUI snapshot with `uv run python docs/screenshots/tui_snapshot.py <session_dir> <out.(svg|png)> [screen]`.
-Browser recordings need a Playwright-capable Python with Chromium installed; set `$WEB_DEMO_PY` as described in `web_demo.sh`.
+Browser recordings use Playwright from the dev group; install its Chromium once with `uv run playwright install chromium`.
 
 ## Web assertion tours
 
@@ -134,10 +134,10 @@ bash docs/screenshots/rename_demo.sh     # -> rename-demo.webm (replay, no key)
 bash docs/screenshots/machine_demo.sh    # -> machine-demo.webm (replay, no key)
 bash docs/screenshots/hero_run.sh        # -> hero-src-tui.webm (replay, no key)
 bash docs/screenshots/hero_cli.sh        # -> hero-src-cli.webm (replay, no key)
-WEB_DEMO_PY=… bash docs/screenshots/web_demo.sh       # -> web-desktop.webm + web-phone.webm + web-shot.png
-WEB_DEMO_PY=… bash docs/screenshots/web_machine_demo.sh # -> web-machine.webm
-WEB_DEMO_PY=… bash docs/screenshots/web_workflow_demo.sh # -> web-workflow.webm + .vtt + .png
-WEB_DEMO_PY=… bash docs/screenshots/web_demo.sh hero   # -> hero-src-web.webm
+bash docs/screenshots/web_demo.sh        # -> web-desktop.webm + web-phone.webm + web-shot.png
+bash docs/screenshots/web_machine_demo.sh # -> web-machine.webm
+bash docs/screenshots/web_workflow_demo.sh # -> web-workflow.webm + .vtt + .png
+bash docs/screenshots/web_demo.sh hero   # -> hero-src-web.webm
 bash docs/screenshots/hero.sh            # -> hero-{tui,cli,web}.webm + .gif (needs the three sources)
 ```
 

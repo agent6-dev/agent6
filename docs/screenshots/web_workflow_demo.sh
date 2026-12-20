@@ -7,10 +7,10 @@
 # workflow) as out/web-workflow.webm, with its chapter track out/web-workflow.vtt
 # and its poster out/web-workflow.png; no API key.
 #
-#   WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_workflow_demo.sh
+#   bash docs/screenshots/web_workflow_demo.sh
 #
-# Needs `agent6`, `python3` (agent6 importable), `ffmpeg`, and a
-# Playwright-capable Python in $WEB_DEMO_PY (see web_demo.sh's header).
+# Needs `agent6`, `python3` with agent6 and Playwright importable, `ffmpeg`, and
+# Playwright's Chromium (see web_demo.sh's header).
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -20,7 +20,6 @@ OUT="$SS/out"
 PROXY_PORT=8907
 WEB_PORT="${WEB_WORKFLOW_DEMO_PORT:-8991}"
 CASSETTE="$SS/seed/temps-cassette.jsonl"
-PW_PY="${WEB_DEMO_PY:-python3}"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
 export AGENT6_FORCE_STREAM=1
@@ -28,8 +27,8 @@ export AGENT6_FORCE_STREAM=1
 for bin in agent6 python3 ffmpeg ffprobe; do
   command -v "$bin" >/dev/null 2>&1 || { echo "web_workflow_demo.sh: missing tool: $bin" >&2; exit 1; }
 done
-"$PW_PY" -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
-  echo "web_workflow_demo.sh: \$WEB_DEMO_PY ($PW_PY) has no playwright; see web_demo.sh." >&2; exit 1; }
+python3 -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
+  echo "web_workflow_demo.sh: python3 has no playwright; see web_demo.sh." >&2; exit 1; }
 
 # The children's commands run jailed; the jail needs unprivileged userns
 # (Ubuntu 24.04 AppArmor blocks it by default).
@@ -75,7 +74,7 @@ curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1 || {
 
 mkdir -p "$OUT"
 rm -f "$OUT"/web-workflow.webm "$OUT"/web-workflow.vtt "$OUT"/web-workflow.png
-"$PW_PY" "$SS/web_demo.py" --url "http://127.0.0.1:$WEB_PORT" --out "$OUT/web-workflow.webm" --mode workflow
+python3 "$SS/web_demo.py" --url "http://127.0.0.1:$WEB_PORT" --out "$OUT/web-workflow.webm" --mode workflow
 rm -rf "$OUT"/_web_workflow_raw
 for f in web-workflow.webm web-workflow.vtt web-workflow.png; do
   [ -s "$OUT/$f" ] || { echo "web_workflow_demo.sh: failed to produce $f" >&2; exit 1; }

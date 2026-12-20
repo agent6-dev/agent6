@@ -8,26 +8,24 @@
 # Playwright (web_demo.py) to capture web-desktop.webm + web-phone.webm under
 # docs/screenshots/out/ (gitignored). No live LLM calls, no network, no API key.
 #
-# Needs `agent6`, `python3` (agent6 importable), `ffmpeg` (trims the loading-screen
-# head so each video opens on the hub), and a Playwright-capable Python with
-# Chromium installed. Point $WEB_DEMO_PY at it, e.g.:
-#   python3 -m venv /tmp/pw && /tmp/pw/bin/pip install playwright \
-#     && /tmp/pw/bin/playwright install chromium
-#   WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_demo.sh
+# Needs `agent6`, `python3` with agent6 and Playwright importable (the dev group, `uv sync`),
+# `ffmpeg` (trims the loading-screen head so each video opens on the hub), and Playwright's
+# Chromium, installed once with `uv run playwright install chromium`.
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$ROOT"
 OUT="$ROOT/docs/screenshots/out"
 PORT="${WEB_DEMO_PORT:-8987}"
-PW_PY="${WEB_DEMO_PY:-python3}"
 mkdir -p "$OUT"
+
+[ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
 
 for bin in agent6 python3 ffmpeg ffprobe; do
   command -v "$bin" >/dev/null 2>&1 || { echo "web_demo.sh: missing tool: $bin" >&2; exit 1; }
 done
-"$PW_PY" -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
-  echo "web_demo.sh: \$WEB_DEMO_PY ($PW_PY) has no playwright; see the header." >&2; exit 1; }
+python3 -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
+  echo "web_demo.sh: python3 has no playwright; see the header." >&2; exit 1; }
 
 TMP="$(mktemp -d)"
 trap 'kill "${SERVER:-0}" 2>/dev/null || true; rm -rf "$TMP"' EXIT
@@ -76,7 +74,7 @@ tour() {
   }
 
   rm -f "$out"
-  "$PW_PY" docs/screenshots/web_demo.py --url "http://127.0.0.1:$PORT" --out "$out" --mode "$mode" "$@"
+  python3 docs/screenshots/web_demo.py --url "http://127.0.0.1:$PORT" --out "$out" --mode "$mode" "$@"
   kill "$SERVER"
   wait "$SERVER" 2>/dev/null || true
   rm -rf "$OUT/_web_${mode}_raw"

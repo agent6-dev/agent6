@@ -5,10 +5,10 @@
 # but recorded from `agent6 web` with Playwright (web_demo.py --mode machine)
 # instead of the TUI with vhs. Produces out/web-machine.webm; no API key.
 #
-#   WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_machine_demo.sh
+#   bash docs/screenshots/web_machine_demo.sh
 #
-# Needs `agent6`, `python3` (agent6 importable), `ffmpeg`, and a
-# Playwright-capable Python in $WEB_DEMO_PY (see web_demo.sh's header).
+# Needs `agent6`, `python3` with agent6 and Playwright importable, `ffmpeg`, and
+# Playwright's Chromium (see web_demo.sh's header).
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -18,7 +18,6 @@ OUT="$SS/out"
 PROXY_PORT=8905
 WEB_PORT="${WEB_MACHINE_DEMO_PORT:-8989}"
 CASSETTE="$SS/seed/machine-cassette.jsonl"
-PW_PY="${WEB_DEMO_PY:-python3}"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
 export AGENT6_FORCE_STREAM=1
@@ -26,8 +25,8 @@ export AGENT6_FORCE_STREAM=1
 for bin in agent6 python3 ffmpeg ffprobe; do
   command -v "$bin" >/dev/null 2>&1 || { echo "web_machine_demo.sh: missing tool: $bin" >&2; exit 1; }
 done
-"$PW_PY" -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
-  echo "web_machine_demo.sh: \$WEB_DEMO_PY ($PW_PY) has no playwright; see web_demo.sh." >&2; exit 1; }
+python3 -c "from playwright.sync_api import sync_playwright" 2>/dev/null || {
+  echo "web_machine_demo.sh: python3 has no playwright; see web_demo.sh." >&2; exit 1; }
 [ -s "$CASSETTE" ] || { echo "web_machine_demo.sh: missing cassette $CASSETTE" >&2; exit 1; }
 
 # The machine's agent state runs jailed; its Chromium-style userns needs match
@@ -109,7 +108,7 @@ curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1 || {
 
 mkdir -p "$OUT"
 rm -f "$OUT/web-machine.webm"
-"$PW_PY" "$SS/web_demo.py" --url "http://127.0.0.1:$WEB_PORT" --out "$OUT/web-machine.webm" --mode machine
+python3 "$SS/web_demo.py" --url "http://127.0.0.1:$WEB_PORT" --out "$OUT/web-machine.webm" --mode machine
 rm -rf "$OUT"/_web_machine_raw
 [ -s "$OUT/web-machine.webm" ] || { echo "web_machine_demo.sh: failed to produce web-machine.webm" >&2; exit 1; }
 echo "web machine demo: done -> $OUT/web-machine.webm"
