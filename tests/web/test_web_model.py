@@ -869,19 +869,19 @@ def test_a_parked_runs_policy_names_the_configured_gates_origin(tmp_path: pathli
     )
 
 
-def test_run_snapshot_labels_a_dead_worker_stale(tmp_path: pathlib.Path) -> None:
+def test_run_snapshot_labels_a_dead_worker_dead(tmp_path: pathlib.Path) -> None:
     """A run whose recorded worker is gone and that never logged session.stop folds to "running".
 
-    The hub calls it stale off the same pid probe; the one-shot payload the page first paints from
+    The hub calls it dead off the same pid probe; the one-shot payload the page first paints from
     has to say so too, not only the SSE frame.
     """
     d = _run(tmp_path, "crashed1", [{"type": "session.start", "mode": "run", "user_task": "t"}])
     (d / "worker.pid").write_text("999999 12345678", encoding="utf-8")  # dead pid
-    assert wire.session_snapshot(d)["status_label"] == "stale"
+    assert wire.session_snapshot(d)["status_label"] == "dead"
 
 
 def test_run_snapshot_labels_waiting_starting_created(tmp_path: pathlib.Path) -> None:
-    """The run page speaks every listing word: waiting, starting, created, parked, stale.
+    """The run page speaks every listing word: waiting, starting, created, parked, dead.
 
     A run blocked on an operator answer read "running", sending the operator off to wait on the
     model while the run waited on them.
@@ -972,7 +972,7 @@ def test_run_snapshot_marks_a_parked_run_not_live(tmp_path: pathlib.Path) -> Non
 def test_the_states_that_offer_resume_are_not_live(tmp_path: pathlib.Path) -> None:
     """The composer's resume-takeover poll waits for the run to come alive.
 
-    It polled `finished === false`, which is ALREADY true for the parked and stale runs it routes
+    It polled `finished === false`, which is ALREADY true for the parked and dead runs it routes
     into resume mode, so takeover was declared on the first poll and a resume that died on spawn was
     reported as success: the spawn's stderr goes to DEVNULL, so nothing else could surface it.
     `live` is what separates the two, and both these states must read false.
@@ -982,12 +982,10 @@ def test_the_states_that_offer_resume_are_not_live(tmp_path: pathlib.Path) -> No
     (parked / "manifest.json").write_text(
         json.dumps({"session_id": "parked-live", "parked_task": "t"}), encoding="utf-8"
     )
-    stale = _run(
-        tmp_path, "stale-live", [{"type": "session.start", "mode": "run", "user_task": "t"}]
-    )
-    (stale / "worker.pid").write_text("999999 12345678", encoding="utf-8")  # dead pid
+    dead = _run(tmp_path, "dead-live", [{"type": "session.start", "mode": "run", "user_task": "t"}])
+    (dead / "worker.pid").write_text("999999 12345678", encoding="utf-8")  # dead pid
 
-    for d in (parked, stale):
+    for d in (parked, dead):
         snap = wire.session_snapshot(d)
         assert snap["finished"] is False, d.name  # why the old poll fired at once
         assert snap["live"] is False, d.name  # ...and what actually distinguishes them

@@ -124,7 +124,7 @@ def _status_state(
         return word, cell, end
     detail = {
         "waiting": "needs answer; attach to respond",
-        "stale": format.dead_run_note("stale", "")[0],
+        "dead": format.dead_run_note("dead", "")[0],
         "parked": f"{reason}; resume to start" if reason else "resume to start",
         # A log holding preflight events from a worker that died launching is "never started".
         "created": "no events yet" if scan.last_type is None else "never started",
@@ -135,7 +135,7 @@ def _status_state(
 
 
 # The status words of a session that stopped short of its end, which `agent6 resume` continues.
-_RESUMABLE = frozenset({"stale", "stopped", "failed"})
+_RESUMABLE = frozenset({"dead", "stopped", "failed"})
 
 # What a long-running step is doing, by the event the journal recorded last.
 _IN_FLIGHT = {

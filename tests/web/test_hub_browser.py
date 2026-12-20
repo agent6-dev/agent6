@@ -1369,7 +1369,7 @@ def test_an_unreadable_instance_names_no_state(
 def test_a_row_names_its_mode_once(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
-    """A plan's row read "plan · stale · plan", and a draft's "machine · stale · draft"."""
+    """A plan's row read "plan · dead · plan", and a draft's "machine · dead · draft"."""
     from playwright.sync_api import expect
 
     _run(tmp_path, "steady-AAAAAA", "Lay it out", mode="plan")

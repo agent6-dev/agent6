@@ -176,7 +176,7 @@ def test_the_machine_page_offers_stop() -> None:
 
 
 def test_the_in_flight_mark_needs_a_live_run() -> None:
-    """A stale run's Overview card shows no working ellipsis.
+    """A dead run's Overview card shows no working ellipsis.
 
     A killed worker leaves a `model.call` with no `model.result`, so `in_flight` stays true.
     """

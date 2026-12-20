@@ -317,12 +317,12 @@ def test_a_conversation_at_its_tail_follows_lines_that_land_before_its_scroll_ev
     assert not errors
 
 
-def test_a_stale_run_says_why_under_its_conversation(
+def test_a_dead_run_says_why_under_its_conversation(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
     """A run whose worker is gone says why under its conversation, in the read model's words.
 
-    Only an empty conversation's note gave the reason, so a stale run with items read "stale"
+    Only an empty conversation's note gave the reason, so a dead run with items read "dead"
     and nothing more; "the composer below resumes it" then showed on a draft, which has none.
     With no items above it, the note sat under a rule that parted it from nothing.
     """
@@ -332,12 +332,12 @@ def test_a_stale_run_says_why_under_its_conversation(
         {"type": "tool.call", "name": "read_file", "args_preview": {"path": "a.py"}},
         {"type": "tool.result", "name": "read_file", "ok": True, "summary": "1 byte"},
     ]
-    session_logs.write_run(tmp_path, "stale-AAA111", rows)
+    session_logs.write_run(tmp_path, "dead-AAA111", rows)
     created = paths.state_dir(tmp_path) / "sessions" / "runs" / "created-AAA111"
     created.mkdir(parents=True)
     (created / "logs.jsonl").write_text("")
     page, errors = open_page(port)
-    page.goto(f"http://127.0.0.1:{port}/#/session/stale-AAA111")
+    page.goto(f"http://127.0.0.1:{port}/#/session/dead-AAA111")
     expect(page.locator(".card-conv .ci").first).to_be_visible()
     note = page.locator(".card-conv .conv-live")
     expect(note).to_have_text("worker exited without finishing (crashed or killed)")

@@ -9,6 +9,7 @@ dispatch under `<session_dir>/dispatch/`. The harness writes it; every other rea
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import re
 from typing import Literal
@@ -178,6 +179,13 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     settled: bool = False
     merge: child_records.ChildMerge | None = None
     merge_request: MergeRequest | None = None
+
+    @pydantic.field_validator("end")
+    @classmethod
+    def _read_end(cls, end: child_records.ChildEnd | None) -> child_records.ChildEnd | None:
+        if end is not None and end.status == "failed":
+            return dataclasses.replace(end, error=child_records.failure_label(end.error))
+        return end
 
     @property
     def queued(self) -> bool:

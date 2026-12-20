@@ -6,7 +6,7 @@ Before this, the TUI derived status three separate ways (a pure event fold for
 the label, a one-way run_ended latch for liveness, the conversation's own
 event-tracked _live) and each lied somewhere: a parked run rendered a blank
 label over "(waiting for the model…)" with a steer composer nobody would ever
-read; a dead worker was labelled "worker exited" where the hub says "stale";
+read; a dead worker was labelled "worker exited" where the hub says "dead";
 a crash->resume kept "worker exited" painted over the live execution forever; and
 the two composer bars disagreed with each other live.
 """
@@ -696,8 +696,8 @@ def test_the_resume_rows_name_what_a_bare_resume_runs_under(
     asyncio.run(scenario())
 
 
-def test_dead_worker_leads_with_the_hub_word_stale(tmp_path: pathlib.Path) -> None:
-    """The top-line label for a lost worker is "stale", the hub row's word for the same probe."""
+def test_dead_worker_leads_with_the_hub_word_dead(tmp_path: pathlib.Path) -> None:
+    """The top-line label for a lost worker is "dead", the hub row's word for the same probe."""
     _mk_crashed(tmp_path / "crashed1")
 
     async def scenario() -> None:
@@ -708,7 +708,7 @@ def test_dead_worker_leads_with_the_hub_word_stale(tmp_path: pathlib.Path) -> No
             app._tick()
             await pilot.pause()
             top = str(app._dash.query_one("#top", widgets.Static).render())
-            assert "stale" in top
+            assert "dead" in top
             assert "worker exited" not in top  # the label is the hub's word
             body = str(app._dash.query_one("#stream-body", widgets.Static).render())
             assert "worker exited without finishing" in body  # the detail stays
@@ -776,7 +776,7 @@ def test_crash_then_resume_recovers_liveness(tmp_path: pathlib.Path) -> None:
             app._tick()
             await pilot.pause()
             top = str(app._dash.query_one("#top", widgets.Static).render())
-            assert "stale" not in top and "worker exited" not in top
+            assert "dead" not in top and "worker exited" not in top
             # Both bars agree on the live mode, the covered conversation's too.
             assert app._dash.query_one("#dash-input", composer.SteerInput).mode == "steer"
             assert app._conv.query_one("#conv-input", composer.SteerInput).mode == "steer"
@@ -1478,7 +1478,7 @@ def test_a_parked_sessions_empty_view_names_the_reason() -> None:
         "", "", ended=False
     )
     # A crashed run and one that never started are named, as on the dashboard.
-    assert "crashed or killed" in conversation.empty_conversation_note("stale", "", ended=True)
+    assert "crashed or killed" in conversation.empty_conversation_note("dead", "", ended=True)
     assert "has not started" in conversation.empty_conversation_note("created", "", ended=True)
 
 
@@ -1509,7 +1509,7 @@ def test_both_run_views_word_a_dead_state_the_same(tmp_path: pathlib.Path, make:
 
     asyncio.run(scenario())
     word, detail = status[0]
-    assert word in ("created", "parked", "stale")
+    assert word in ("created", "parked", "dead")
     first = out[0].split("\n")[0].strip()
     assert first and first in conversation.empty_conversation_note(word, detail, ended=True)
 

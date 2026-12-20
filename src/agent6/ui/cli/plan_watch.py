@@ -489,7 +489,7 @@ def _print_crashed_line(target: pathlib.Path) -> None:
     """Print the crashed-or-killed line for a run no session end settled."""
     print(
         f"[agent6] {target.name}: "
-        f"{format.status_label('stale', format.dead_run_note('stale', '')[0])};"
+        f"{format.status_label('dead', format.dead_run_note('dead', '')[0])};"
         f" see `agent6 sessions show {target.name}`.",
         file=sys.stderr,
     )

@@ -7,7 +7,7 @@ its dir; listings (``summarize_session_dir``) and every header feed it facts fro
 either producer -- the tolerant scanner (``LogScan``) or the typed fold
 (``SessionState``). The matrix pins the word per dir state for BOTH producers and
 for the listing, so no two surfaces can disagree about any non-``session.stop``
-state (parked/created/starting/stale/waiting each shipped a real
+state (parked/created/starting/dead/waiting each shipped a real
 surface-disagreement bug before this existed).
 """
 
@@ -90,7 +90,7 @@ MATRIX: list[
     # The start question about uncommitted changes comes before session.start.
     ("waiting-before-start", [_QUESTION], "", LIVE, "waiting", "needs answer"),
     # ... and a worker that died on it is not "waiting" for anyone.
-    ("died-on-start-question", [_QUESTION], "", DEAD, "stale", "died launching"),
+    ("died-on-start-question", [_QUESTION], "", DEAD, "dead", "died launching"),
     (
         "answered-runs-on",
         [_START, _APPROVAL, _ANSWER],
@@ -125,10 +125,10 @@ MATRIX: list[
     # keying "started" on that alone left every forked run "starting" while alive
     # and "created" (the never-started word) once it died.
     ("forked-live", [_RESUME, _TOOL], "", LIVE, "running", ""),
-    ("forked-dead", [_RESUME, _TOOL], "", DEAD, "stale", ""),
+    ("forked-dead", [_RESUME, _TOOL], "", DEAD, "dead", ""),
     ("forked-waiting", [_RESUME, _APPROVAL], "", LIVE, "waiting", "needs answer"),
-    ("stale", [_START, _TOOL], "", DEAD, "stale", ""),
-    ("stale-beats-waiting", [_START, _APPROVAL], "", DEAD, "stale", ""),
+    ("dead", [_START, _TOOL], "", DEAD, "dead", ""),
+    ("dead-beats-waiting", [_START, _APPROVAL], "", DEAD, "dead", ""),
     # A worker killed during PREFLIGHT (its pid file survives a kill; no
     # session.start ever lands) used to read "created" -- the fork --no-run
     # word -- beside the real dollars its verify-inference call spent.
@@ -137,10 +137,10 @@ MATRIX: list[
         [{"type": "budget.update", "usd_total": 0.02}],
         "",
         DEAD,
-        "stale",
+        "dead",
         "died launching",
     ),
-    ("killed-in-preflight-no-log", None, "", DEAD, "stale", "died launching"),
+    ("killed-in-preflight-no-log", None, "", DEAD, "dead", "died launching"),
     ("passed", [_START, _end("finish_session", "passed")], "", None, "passed", ""),
     (
         "passed-scoped",
@@ -286,7 +286,7 @@ def test_harness_end_labels_agree_across_the_scan_and_both_folds(
     [
         ([_START, _TOOL], LIVE, False, "running", "stopping after this turn"),
         ([_START, _TOOL], LIVE, True, "running", ""),
-        ([_START, _TOOL], DEAD, False, "stale", ""),
+        ([_START, _TOOL], DEAD, False, "dead", ""),
         ([_START, _end("steer_abort")], LIVE, False, "stopped", ""),
         ([], LIVE, False, "starting", "stopping after this turn"),
         ([_START, _QUESTION], LIVE, False, "waiting", "needs answer · stopping after this turn"),
@@ -476,9 +476,9 @@ def test_pending_questions_are_counted_in_both_producers(tmp_path: pathlib.Path)
     ):
         word, reason = session_status.status_for_session_dir(d, facts)
         assert word != "waiting" and str(reason).endswith("1 question pending")
-    stale = _mk(tmp_path, "stale-pending", running, parked="", pid=999_999_999)
-    facts = session_log.scan_session_log(stale / "logs.jsonl").status_facts()
-    assert session_status.status_for_session_dir(stale, facts) == ("stale", "1 question pending")
+    dead = _mk(tmp_path, "dead-pending", running, parked="", pid=999_999_999)
+    facts = session_log.scan_session_log(dead / "logs.jsonl").status_facts()
+    assert session_status.status_for_session_dir(dead, facts) == ("dead", "1 question pending")
 
 
 def test_a_saved_answer_reads_as_saved_not_pending(tmp_path: pathlib.Path) -> None:

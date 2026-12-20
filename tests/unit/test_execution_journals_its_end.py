@@ -1227,7 +1227,7 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
 ) -> None:
     """The tree is read with git inside the escape handler; another Ctrl-C can land there.
 
-    Escaping the handler there would skip the end, and the run would read stale.
+    Escaping the handler there would skip the end, and the run would read dead.
     """
     state = tmp_path / "state"
     layout = sessions_layout.SessionLayout(state_dir=state, session_id="sess-TERM11")

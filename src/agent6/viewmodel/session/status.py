@@ -375,7 +375,7 @@ def status_for_session_dir(
     elif not facts.started:
         word, reason = unstarted_status(session_dir)
     elif not live:
-        return "stale", " · ".join(
+        return "dead", " · ".join(
             _pending_notes(facts.pending_questions, session_dir, " for the resume")
         )
     else:
@@ -426,7 +426,7 @@ def unstarted_status(session_dir: pathlib.Path) -> tuple[str, str]:
 
     A live worker is still in preflight ("starting"). Without one, the dir is a parked
     submission, a manifest that fails to parse ("unreadable"), a worker that died
-    launching (its pid file survives the kill: "stale", since a killed preflight spent
+    launching (its pid file survives the kill: "dead", since a killed preflight spent
     real dollars) or a never-started dir ("created").
 
     Args:
@@ -445,12 +445,12 @@ def unstarted_status(session_dir: pathlib.Path) -> tuple[str, str]:
         if manifest.parked_task:
             return PARKED_WORD, manifest.parked_reason
     if process.read_worker_pid(session_dir) is not None:
-        return "stale", "died launching"
+        return "dead", "died launching"
     return "created", ""
 
 
 # Terminal without a session.stop: the group's await accepts them so it cannot hang.
-DIED_WITHOUT_END = frozenset({"stale", "created", "parked", "unreadable", "?"})
+DIED_WITHOUT_END = frozenset({"dead", "created", "parked", "unreadable", "?"})
 
 
 def died_without_end(status: str) -> bool:

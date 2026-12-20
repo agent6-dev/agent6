@@ -380,7 +380,8 @@ def test_a_stop_that_finds_nothing_to_signal_says_so(tmp_path: pathlib.Path) -> 
     d = _live_run(tmp_path, "self-run-AAAAAA")
     process.write_worker_pid(d, os.getpid())
     out = stop.stop_session(d, wait_s=0.0, grace_s=0.1)
-    assert (out.ok, out.how) == (True, "stale"), out
+    assert (out.ok, out.how) == (True, "dead"), out
+    assert "it reads dead" in out.message
     assert "nothing of it is left to signal" in out.message and "killed" not in out.message
 
 

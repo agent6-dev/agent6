@@ -7025,7 +7025,7 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
     assert "forked-child-ID" in result.summary
     undone = [e for e in events if e["type"] == "session.undone"]
     assert undone and undone[-1]["new_session_id"] == "forked-child-ID"
-    # An undo journals a session.stop (undone -> "stopped"), so the run never reads "stale".
+    # An undo journals a session.stop (undone -> "stopped"), so the run never reads "dead".
     ends = [e for e in events if e["type"] == "session.stop"]
     assert ends and ends[-1]["reason"] == "undone" and ends[-1]["verification"] == "not_applicable"
 

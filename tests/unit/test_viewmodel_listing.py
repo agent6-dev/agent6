@@ -744,12 +744,12 @@ def test_summary_resume_unfinishes(tmp_path: pathlib.Path) -> None:
     assert listing.summarize_session_dir(rd).status == "running"
 
 
-def test_summary_running_and_stale(tmp_path: pathlib.Path) -> None:
-    """Liveness is the worker, not log silence: a live pid file separates running from stale."""
+def test_summary_running_and_dead(tmp_path: pathlib.Path) -> None:
+    """Liveness is the worker, not log silence: a live pid file separates running from dead."""
     rd = _write_run(tmp_path, "runs", "r2", [{"type": "session.start", "mode": "plan"}])
     assert listing.summarize_session_dir(rd).status == "running"
     (rd / "worker.pid").unlink()  # the worker's finally cleared it on the way out
-    assert listing.summarize_session_dir(rd).status == "stale"
+    assert listing.summarize_session_dir(rd).status == "dead"
 
 
 def test_summary_unanswered_approval_reads_waiting(tmp_path: pathlib.Path) -> None:
@@ -773,19 +773,19 @@ def test_summary_unanswered_approval_reads_waiting(tmp_path: pathlib.Path) -> No
     assert listing.summarize_session_dir(rd).status == "running"
 
 
-def test_summary_dead_worker_reads_stale_at_once(tmp_path: pathlib.Path) -> None:
+def test_summary_dead_worker_reads_dead_at_once(tmp_path: pathlib.Path) -> None:
     # A killed run (worker.pid points at a dead process, no session.stop) must not
     # read "running" for the whole silence window; the pid probe settles it now.
     rd = _write_run(tmp_path, "runs", "r3", [{"type": "session.start", "mode": "run"}])
     (rd / "worker.pid").write_text(
         "999999999\nturn", encoding="utf-8"
     )  # beyond pid_max: never alive
-    assert listing.summarize_session_dir(rd).status == "stale"
+    assert listing.summarize_session_dir(rd).status == "dead"
 
 
 def test_summary_live_worker_with_a_silent_log_stays_running(tmp_path: pathlib.Path) -> None:
     # The converse: a live worker blocked in a long provider call emits no
-    # events for minutes, and must not read stale for it.
+    # events for minutes, and must not read dead for it.
     import os
 
     rd = _write_run(tmp_path, "runs", "r4", [{"type": "session.start", "mode": "run"}])
@@ -1032,7 +1032,7 @@ def test_summary_launching_run_reads_starting(tmp_path: pathlib.Path) -> None:
 
 
 def test_summary_pre_start_dead_worker_says_it_died_launching(tmp_path: pathlib.Path) -> None:
-    """A worker killed during preflight reads with its own reason, not "created" or a bare "stale".
+    """A worker killed during preflight reads with its own reason, not "created" or a bare "dead".
 
     Its pid file survives with preflight events and real spend; a dir with no pid file ever stays
     "created".
@@ -1045,7 +1045,7 @@ def test_summary_pre_start_dead_worker_says_it_died_launching(tmp_path: pathlib.
     )
     (rd / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # never alive
     s = listing.summarize_session_dir(rd)
-    assert (s.status, s.detail) == ("stale", "died launching")
+    assert (s.status, s.detail) == ("dead", "died launching")
 
     never_launched = _write_run(tmp_path, "runs", "husk", [])
     (never_launched / "worker.pid").unlink(missing_ok=True)
@@ -1385,7 +1385,7 @@ def test_a_crashed_run_reads_dead_at_once(tmp_path: pathlib.Path) -> None:
     """A loop that escaped records session.stop reason=crashed, so every surface agrees.
 
     Without it the dying process cleared worker.pid and every surface showed a dead run as
-    "running" for ten minutes; a SIGKILLed run leaves its pid file and reads stale at once.
+    "running" for ten minutes; a SIGKILLed run leaves its pid file and reads dead at once.
     """
     session_dir = tmp_path / "sessions" / "runs" / "gone"
     session_dir.mkdir(parents=True)

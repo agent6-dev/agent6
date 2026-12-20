@@ -217,7 +217,7 @@ def test_write_manifest_bytes_stamped_child(tmp_path: pathlib.Path) -> None:
 def test_reading_a_newer_manifest_is_refused(tmp_path: pathlib.Path) -> None:
     """A manifest a newer agent6 wrote refuses to read, naming both versions and the upgrade.
 
-    `extra="ignore"` read it as a plain older record, so a dead worker read "stale (worker
+    `extra="ignore"` read it as a plain older record, so a dead worker read "dead (worker
     exited without finishing)" and a stamp would have silently downgraded the record.
     """
     _write(

@@ -178,7 +178,7 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
 
 
 def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(tmp_path: pathlib.Path) -> None:
-    """The worker pid is cleared after the spawn, so a detaching run never reads as stale."""
+    """The worker pid is cleared after the spawn, so a detaching run never reads as dead."""
     calls: list[tuple[str, Any]] = []
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()

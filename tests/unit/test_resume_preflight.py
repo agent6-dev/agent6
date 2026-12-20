@@ -667,7 +667,7 @@ def test_a_parked_resumes_detach_leaves_the_pid_with_the_spawned_child(
 
     A parked submission resumed by `agent6 resume` runs through run_task, whose teardown keeps
     worker.pid through a detach; a second clear in resume_task's teardown makes every listing read
-    the live child as stale until its loop writes the pid again.
+    the live child as dead until its loop writes the pid again.
     """
     import subprocess
     from unittest import mock

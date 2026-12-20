@@ -573,7 +573,7 @@ def steer_outcome(
             return None
         new_id, undone_text = forked
         harness.emit(journal.SessionUndone(new_session_id=new_id, undone_text=undone_text))
-        # An undo is the operator's own end; without a session.stop the run reads stale.
+        # An undo is the operator's own end; without a session.stop the run reads dead.
         return harness.finish(
             state,
             loop_snapshot.End(

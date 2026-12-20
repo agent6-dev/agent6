@@ -140,7 +140,7 @@ def _write_fake_run(
     elif status in ("failed", "setup_command_failed", "budget_exhausted"):
         reason = "provider_error" if status == "failed" else status
         events.append({"type": "session.stop", "reason": reason, "verification": "unverified"})
-    elif status == "stale":
+    elif status == "dead":
         # Died without a session.stop (OOM/SIGKILL): a recorded pid that is gone.
         (session_dir / "worker.pid").write_text("999999999", encoding="utf-8")
     elif status == "gated_fail":
@@ -1500,14 +1500,14 @@ def test_a_failed_child_never_merges_into_the_parent(
 def test_a_crashed_child_never_merges_into_the_parent(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
 ) -> None:
-    """The died-without-end half of the same gate (a child with no session.stop folds "stale").
+    """The died-without-end half of the same gate (a child with no session.stop folds "dead").
 
     Imported, named in the error, never merged.
     """
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
     spawner = _FakeSpawner(
-        origin, origin_state, tmp_path / "child-state", status_by_child={1: "stale"}
+        origin, origin_state, tmp_path / "child-state", status_by_child={1: "dead"}
     )
     spec = child_records.ChildSpec(
         number=1,
@@ -1533,7 +1533,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
 
     assert res.end.status == "failed"
     shown = parallel_merge.end_notice(res)
-    assert "stale" in shown and "agent6/co-ps-l1" in shown
+    assert "dead" in shown and "agent6/co-ps-l1" in shown
     assert git_read.branch_exists(origin, "agent6/co-ps-l1")
 
 

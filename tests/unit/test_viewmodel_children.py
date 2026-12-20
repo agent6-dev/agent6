@@ -18,7 +18,7 @@ from agent6.sessions import child_dispatch, completion, process
 from agent6.ui.cli import ps_cmd, sessions_children
 from agent6.ui.tui import dashboard_children
 from agent6.viewmodel import children as vm_children
-from agent6.viewmodel import listing, receipt, wire
+from agent6.viewmodel import listing, receipt, transcript_text, wire
 
 
 def _session(
@@ -104,6 +104,48 @@ def _merged(sha: str = "b" * 40) -> _Outcome:
 
 
 _NEVER: _Outcome = (child_records.ChildEnd("never_started"), child_records.ChildMerge("no_changes"))
+
+
+@pytest.mark.parametrize(
+    ("saved", "shown"),
+    [
+        ("stale", "dead"),
+        ("stale · died launching", "dead · died launching"),
+        ("stale · 1 question pending", "dead · 1 question pending"),
+        ("stale · 2 answers saved for the resume", "dead · 2 answers saved for the resume"),
+        (
+            "stale · 2 questions pending · 1 answer saved for the resume",
+            "dead · 2 questions pending · 1 answer saved for the resume",
+        ),
+        ("stale · build cache", "stale · build cache"),
+        ("gate stale", "gate stale"),
+    ],
+)
+def test_old_child_status_labels(tmp_path: pathlib.Path, saved: str, shown: str) -> None:
+    """Only a failed child's generated worker label changes on read."""
+    parent = _session(tmp_path, "parent")
+    sid = "parent-p1-l1"
+    end = child_records.ChildEnd("failed", error=saved)
+    record = _record("parent-p1", [(sid, None, None)])
+    path = child_dispatch.record_path(parent, record.identity)
+    path.parent.mkdir()
+    data = record.model_dump()
+    data["children"][0]["end"] = dataclasses.asdict(end)
+    original = json.dumps(data).encode()
+    path.write_bytes(original)
+    (row,) = vm_children.children_of(parent)
+    assert row.error == shown
+    assert row.end and row.end.words == f"no result ({shown})"
+    assert path.read_bytes() == original
+    event = {
+        "group": "parent-p1",
+        "children": [{"session_id": sid, "end": dataclasses.asdict(end)}],
+    }
+    assert transcript_text.parallel_returned_body(event).endswith(shown)
+    activity = {"child": sid, "activity": "failed", "detail": f"no result ({saved})"}
+    assert transcript_text.child_activity_body(activity).endswith(f"no result ({shown})")
+    activity["activity"] = "finished"
+    assert transcript_text.child_activity_body(activity).endswith(f"no result ({saved})")
 
 
 @pytest.mark.parametrize("surface", ["cli", "tui", "json"])

@@ -25,7 +25,7 @@ SEED = Path(__file__).resolve().parent / "seed" / "runs"
 # Newest first: the order the hub lists runs (we space mtimes so the sort is
 # stable regardless of copy order). The featured run sits on top.
 ORDER = [
-    # The featured run: passed, with a full dashboard to show. The stale one
+    # The featured run: passed, with a full dashboard to show. The dead one
     # (no session.stop, "worker exited") stays in the list a row down, where it
     # documents the state without being the site's first impression.
     "ready-rowan-A5P972",

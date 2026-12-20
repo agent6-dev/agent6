@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import pathlib
+import re
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, runtime_checkable
 
@@ -35,6 +36,26 @@ STOP_WORDS: dict[str, str] = {
     "deadline": "ended at its deadline",
     "budget": "stopped at the run's budget",
 }
+
+
+# A failed child's error can be a generated worker label or arbitrary prose.
+_OLD_WORKER_LABEL = re.compile(
+    r"stale(?: · died launching|"
+    r"(?: · (?:1 question|(?:[2-9]|[1-9][0-9]+) questions) pending)?"
+    r"(?: · (?:1 answer|(?:[2-9]|[1-9][0-9]+) answers) saved for the resume)?)"
+)
+
+
+def failure_label(error: str) -> str:
+    """Read a failed child's saved worker label.
+
+    Args:
+        error: The child end's error, without a surrounding notice.
+
+    Returns:
+        The current label for a generated status, or the original free-form error.
+    """
+    return error.replace("stale", "dead", 1) if _OLD_WORKER_LABEL.fullmatch(error) else error
 
 
 def number_label(number: int, *, reviewer: bool) -> str:

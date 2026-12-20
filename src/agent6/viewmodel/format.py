@@ -125,7 +125,7 @@ def dead_run_note(word: str, detail: StatusReason) -> tuple[str, str]:
         return f"parked at submission{why}", "type the go-ahead below (Enter resumes)"
     if word == "created":
         return "the run has not started", "type a follow-up below (Enter resumes)"
-    if word == "stale":
+    if word == "dead":
         return (
             "worker exited without finishing (crashed or killed)",
             "type a follow-up below (Enter resumes)",
@@ -520,7 +520,7 @@ STATUS_LEVEL: dict[str, StatusLevel] = {
     "parked": "warn",
     "created": "warn",
     "stopped": "warn",
-    "stale": "error",
+    "dead": "error",
     "failed": "error",
     "never started": "error",
     "unreadable": "error",

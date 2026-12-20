@@ -342,7 +342,7 @@ def test_compare_excludes_a_run_that_never_finished(
         status="crashed",  # no session.stop
         cost=0.01,
     )
-    # A recorded-but-dead worker pid is what makes an unfinished run read "stale".
+    # A recorded-but-dead worker pid is what makes an unfinished run read "dead".
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-FFFF66")
     (layout.session_dir / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
 
@@ -351,7 +351,7 @@ def test_compare_excludes_a_run_that_never_finished(
     assert "1. run-EEEE55" in out
     assert "1. run-FFFF66" not in out
     assert "agent6 sessions merge run-FFFF66" not in out
-    assert "run-FFFF66" in out and "stale" in out  # named as excluded, not hidden
+    assert "run-FFFF66" in out and "dead" in out  # named as excluded, not hidden
 
 
 def test_compare_excludes_a_run_that_is_still_live(

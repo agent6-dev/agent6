@@ -847,7 +847,7 @@ def test_a_long_switcher_row_ends_in_an_ellipsis_and_its_ids_line_up(
     page, errors = open_page(port)
     rows = _sessions(2)
     rows[0].update(task="parse " * 60, status_label="passed · unmerged")
-    rows[1].update(status="stale", status_label="stale", status_level="error")
+    rows[1].update(status="dead", status_label="dead", status_level="error")
     _open_switcher(page, port, rows)
     lines = page.evaluate("""() => ['run-0', 'run-1'].map(id => {
       const text = [...document.querySelectorAll('dialog[open] span')]

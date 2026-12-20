@@ -388,7 +388,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     @property
     def worker_lost(self) -> bool:
         """The worker is gone without a session.stop, and the fold has caught up to the log."""
-        return self.dir_status[0] == "stale" and self.state.log_count >= self._seed_log_count
+        return self.dir_status[0] == "dead" and self.state.log_count >= self._seed_log_count
 
     def _refresh_dir_status(self) -> None:
         """Recompute dir_status; a change repaints and relabels both composer bars.
@@ -973,7 +973,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def session_controllable(self) -> bool:
         """Return whether the run can receive operator input over the file bridge.
 
-        Parked, stale and every end word route the composer to resume instead.
+        Parked, dead and every end word route the composer to resume instead.
 
         Returns:
             True while the status word is running, starting or waiting.

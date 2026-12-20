@@ -33,7 +33,7 @@ class StopOutcome:
     Attributes:
         session_id: The stopped session.
         ok: Whether the stop took.
-        how: `after_turn`, `requested`, `stopped`, `killed`, `stale` (no answer and nothing
+        how: `after_turn`, `requested`, `stopped`, `killed`, `dead` (no answer and nothing
             left to signal), `children_stopped` (the session itself had ended; its live children
             were stopped), `not_live` (nothing to stop) or `failed` (a request could not be
             written).
@@ -214,9 +214,9 @@ def _ended(
         return StopOutcome(
             rid,
             True,
-            "stale",
+            "dead",
             f"{rid} did not answer within {wait_s:g}s and nothing of it is left to signal;"
-            f" it reads stale{continues}",
+            f" it reads dead{continues}",
             resumable=resumable,
         )
     killed = ["its worker"] if worker_killed else []

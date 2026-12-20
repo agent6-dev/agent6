@@ -1379,7 +1379,7 @@ def test_the_first_stream_frame_folds_the_whole_log(
     """The first frame folds the log as it stands at connect, however slowly the tailer reads.
 
     A tailer that fell behind on a loaded machine sent a frame folded from the log's first
-    line: the page painted a finished run as stale until the next frame.
+    line: the page painted a finished run as dead until the next frame.
     """
     from agent6.ui.web import sse
 
@@ -1447,7 +1447,7 @@ def test_sse_run_dead_worker_frame_is_terminal(
 ) -> None:
     """A run whose worker died without a session.stop closes its stream with a terminal frame.
 
-    The frame carries `stream_dead=True` and `status_label="stale"`; `finished` stays False, so
+    The frame carries `stream_dead=True` and `status_label="dead"`; `finished` stays False, so
     the client closes on either signal and never reconnects forever over a dead run.
     """
     from agent6.ui.web import sse
@@ -1473,36 +1473,37 @@ def test_sse_run_dead_worker_frame_is_terminal(
     last = json.loads(frames[-1][len(b"data:") :])
     assert last["stream_dead"] is True
     assert last["finished"] is False  # the fold truth is not overwritten
-    assert last["status_label"] == "stale"
+    assert last["status"] == "dead" and last["status_level"] == "error"
+    assert last["status_label"] == "dead"
 
 
-def test_sse_run_pidless_stale_frame_is_terminal(
+def test_sse_run_pidless_dead_frame_is_terminal(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A crashed run that never recorded worker.pid closes its stream on the same frame.
 
-    The dir decision already calls a pid-less run silent past its window stale.
+    A started run with no worker and no end reads dead even without a pid file.
     """
     from agent6.ui.web import sse
 
     monkeypatch.setattr(sse, "SESSION_POLL_S", 0.2)
     _make_run(
         tmp_path,
-        "pidless-stale",
+        "pidless-dead",
         [{"type": "session.start", "user_task": "x"}, {"type": "model.call", "actor": "worker"}],
     )
-    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "pidless-stale"
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "pidless-dead"
     assert not (session_dir / "worker.pid").exists()
-    old = 1_000_000_000.0  # silent far past the stale window
+    old = 1_000_000_000.0
     os.utime(session_dir / "logs.jsonl", (old, old))
     _srv, port = server
     conn = signin.SignedIn(port, timeout=1)
     seen = b""
     eof = False
     try:
-        conn.request("GET", "/api/session/pidless-stale/events")
+        conn.request("GET", "/api/session/pidless-dead/events")
         resp = conn.getresponse()
         assert resp.status == 200
         # Bounded read: the buggy stream keeps heartbeating, so a plain read() would hang on pings.
@@ -1520,12 +1521,12 @@ def test_sse_run_pidless_stale_frame_is_terminal(
             seen += chunk
     finally:
         conn.close()
-    assert eof, "stream never closed for a pid-less stale run"
+    assert eof, "stream never closed for a pid-less dead run"
     frames = [f for f in seen.split(b"\n\n") if f.startswith(b"data:")]
     last = json.loads(frames[-1][len(b"data:") :])
     assert last["stream_dead"] is True
     assert last["finished"] is False  # the fold truth is not overwritten
-    assert last["status_label"] == "stale"
+    assert last["status_label"] == "dead"
 
 
 def test_sse_run_created_frame_is_terminal(
@@ -2856,11 +2857,11 @@ def test_the_web_names_a_crashed_run_where_it_paints_no_conversation(
     from agent6.ui.web import page
 
     _, port = server
-    _make_run(tmp_path, "stale-run1", [{"type": "session.start", "mode": "run", "user_task": "t"}])
-    d = paths.state_dir(tmp_path) / "sessions" / "runs" / "stale-run1"
+    _make_run(tmp_path, "dead-run1", [{"type": "session.start", "mode": "run", "user_task": "t"}])
+    d = paths.state_dir(tmp_path) / "sessions" / "runs" / "dead-run1"
     (d / "worker.pid").write_text("999999999", encoding="utf-8")
 
-    status, body, _ = _get(port, "/api/session/stale-run1")
+    status, body, _ = _get(port, "/api/session/dead-run1")
 
     assert status == 200
     assert json.loads(body)["dead_state"].startswith("worker exited without finishing")

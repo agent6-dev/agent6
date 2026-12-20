@@ -950,7 +950,7 @@ def _writer(directory: pathlib.Path) -> str | None:
             word = listing.summarize_session_dir(session_dir).status
             if word in session_status.LIVE_STATUS_WORDS:
                 return f"Session {session_dir.name} is live in {checkout}, so that session"
-            if word == "stale":
+            if word == "dead":
                 return (
                     f"Session {session_dir.name} died in {checkout} without an end, so that session"
                 )

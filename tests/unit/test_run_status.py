@@ -226,7 +226,7 @@ def test_status_names_what_a_long_step_waits_on(
 def test_status_crashed_when_pid_dead_and_no_run_end(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dead worker without a session.stop leads with the hub's word "stale".
+    """A dead worker without a session.stop leads with the hub's word "dead".
 
     This surface adds its diagnostic detail after it. "stopped" is the hub's word for an operator
     stop, so leading with it reads a crash as deliberate.
@@ -243,12 +243,12 @@ def test_status_crashed_when_pid_dead_and_no_run_end(
     assert not process.worker_is_alive(d)
     sessions_show._cmd_status("winsome-dawn-YWH5ZS")
     out = capsys.readouterr().out
-    assert "status:     stale (worker exited without finishing (crashed or killed))" in out
+    assert "status:     dead (worker exited without finishing (crashed or killed))" in out
     assert "stopped" not in out
 
 
 @pytest.mark.parametrize("pid_file", [False, True])
-def test_show_stale_run_offers_resume(
+def test_show_dead_run_offers_resume(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -270,7 +270,7 @@ def test_show_stale_run_offers_resume(
     assert sessions_show._cmd_status("winsome-dawn") == 0
 
     out = capsys.readouterr().out
-    assert "status:     stale (worker exited without finishing (crashed or killed))" in out
+    assert "status:     dead (worker exited without finishing (crashed or killed))" in out
     assert f"resume with:  agent6 resume {d.name}\n" in out
 
 
@@ -279,7 +279,7 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
 ) -> None:
     """The `sessions show --json` status is exactly the hub row's word for the same dir.
 
-    For every state without a session.stop: "created", "starting", "waiting", "stale". One decision,
+    For every state without a session.stop: "created", "starting", "waiting", "dead". One decision,
     `status_for_session_dir`, so the two cannot drift.
     """
     from agent6.viewmodel import listing
@@ -299,7 +299,7 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
     # A dead pid file with no session.start: a worker died LAUNCHING (the pid
     # survives a kill; a clean refusal clears it) -- not the never-ran word.
     (d / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
-    assert state_word() == "stale"
+    assert state_word() == "dead"
     (d / "worker.pid").unlink()
     assert state_word() == "created"
     (d / "logs.jsonl").write_text(
@@ -312,7 +312,7 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
     process.write_worker_pid(d, os.getpid())
     assert state_word() == "waiting"
     (d / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
-    assert state_word() == "stale"
+    assert state_word() == "dead"
 
 
 def test_status_prints_the_final_turn_count_from_the_receipt(
@@ -1082,7 +1082,7 @@ def test_a_started_session_with_no_pid_file_is_not_running(
     A worker writes its pid before session.start, so a missing pid file means the worker cleared it
     on the way out, whatever the log says. Reachable by `agent6 run ... | head`: SIGPIPE unwinds
     through the finally, which clears the pid but writes no session.stop. Treating the absence as
-    weaker evidence than a dead pid inverts the two: `kill -9` leaves the pid file and reads "stale"
+    weaker evidence than a dead pid inverts the two: `kill -9` leaves the pid file and reads "dead"
     at once, while the tidier death reads "running" for the whole 600s silence window.
     """
     d = _make_run(
@@ -1098,13 +1098,13 @@ def test_a_started_session_with_no_pid_file_is_not_running(
     assert sessions_show._cmd_status("winsome-dawn-YWH5ZS") == 0
     out = capsys.readouterr().out
     assert "running" not in out, "a session with no live worker must never render as running"
-    assert "stale" in out
+    assert "dead" in out
 
 
 def test_a_start_event_is_never_readable_before_the_pid_file(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The invariant `_running_is_stale` rests on.
+    """The worker writes its pid before session.start.
 
     No pid file under a started session means the worker cleared it, not that it has not written it
     yet. Emitting session.start first opens a window where a live session reads as dead on every
@@ -1543,7 +1543,7 @@ def test_show_says_a_timed_out_gate_timed_out(
     assert json.loads(capsys.readouterr().out)["verification"] == verification
 
 
-def test_show_says_why_a_stale_run_with_no_snapshot_cannot_be_resumed(
+def test_show_says_why_a_dead_run_with_no_snapshot_cannot_be_resumed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A missing resume snapshot says nothing about how many turns ran."""

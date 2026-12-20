@@ -35,7 +35,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry, exec_cmds
 from agent6.vcs.git import read as git_read
-from agent6.viewmodel import log_line, transcript
+from agent6.viewmodel import listing, log_line, transcript
 
 _MANIFEST = (
     json.dumps(
@@ -740,6 +740,8 @@ def test_a_start_after_a_killed_session_sets_its_pack_aside_and_runs(
     worker = _worker(repo, "pk-KILL01", "killed", _FORGE, nested)
     said = worker.communicate(timeout=120)[0]
     assert worker.returncode == -signal.SIGKILL, said
+    run = paths.state_dir(repo, allow_pack=True) / "sessions" / "runs" / "pk-KILL01"
+    assert listing.summarize_session_dir(run).status == "dead"
     assert _names(repo / ".agent6") == ["pack.json"] and _UNPACK_IT not in said
     with pytest.raises(errors.PackError, match=_UNPACK_IT):
         paths.project_root(repo)

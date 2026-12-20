@@ -123,7 +123,7 @@ class SessionSummary:
         session_id: The session's id.
         mode: "run", "plan", "ask", "reviewer" or "?".
         task_label: The original task and latest continuation, before display clipping.
-        status: The status word (created, starting, running, waiting, stale, passed,
+        status: The status word (created, starting, running, waiting, dead, passed,
             answered, planned, finished, stopped, undone, failed).
         detail: The detail beside the word: the end reason when failed, what it waits
             on when waiting, or a pending stop after the step.

@@ -239,7 +239,7 @@ def session_snapshot(
 ) -> dict[str, Any]:
     """Fold a session's state into the wire dict.
 
-    The dict carries the dir-aware status (parked, stale, waiting, not the fold's
+    The dict carries the dir-aware status (parked, dead, waiting, not the fold's
     blanket "running"), the dir-backed identity fill and the manifest header. A
     session with no log yet (a parked submission, a `fork --no-run`) folds nothing
     and lets the dir supply the word.

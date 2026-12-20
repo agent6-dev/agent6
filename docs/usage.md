@@ -292,7 +292,7 @@ A request the provider refuses (a 4xx other than 408, 409, 425 and 429, as a sta
 A `Retry-After` header sets the minimum wait between attempts, up to 120 seconds.
 A stop or a `/now` steer ends the wait between two attempts.
 
-A run whose worker exited without recording an end reads `stale`, for example after SIGKILL or a machine crash.
+A run whose worker exited without recording an end reads `dead`, for example after SIGKILL or a machine crash.
 `agent6 resume <id>` continues it from its last snapshot, and `agent6 sessions show <id>` prints that command.
 A resumed run opens with the verify fact: the last verification's command, verdict and tree, and whether the tree changed since; every compaction restart carries the same fact.
 

@@ -879,7 +879,7 @@ def test_hub_repaints_a_dying_run_without_a_keypress(
             await waits.wait_for(pilot, lambda: "running" in status_cell(), "the running row")
             (rd / "worker.pid").write_text("999999999", encoding="utf-8")  # dies
             # No keypress, no screen change: the poll alone must repaint.
-            await waits.wait_for(pilot, lambda: "stale" in status_cell(), "the stale repaint")
+            await waits.wait_for(pilot, lambda: "dead" in status_cell(), "the dead repaint")
 
     asyncio.run(scenario())
 
@@ -910,7 +910,7 @@ def test_attention_notice_names_a_wait_and_an_end() -> None:
     ended = tui_home.attention_notice("running", summary("passed"))
     assert tui_home._status_cell(summary("passed")).style == ""
     assert ended is not None and ended[0] == "r1 passed"
-    assert tui_home.attention_notice("passed", summary("stale")) is None
+    assert tui_home.attention_notice("passed", summary("dead")) is None
 
 
 def test_the_hub_announces_a_run_that_starts_waiting(

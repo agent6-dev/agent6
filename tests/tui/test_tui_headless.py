@@ -1940,7 +1940,7 @@ def test_conversation_is_the_primary_view(tmp_path: pathlib.Path) -> None:
 def test_dashboard_detects_a_dead_worker_and_tells_the_truth(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """A worker killed without a session.stop reads stale, and the composer routes to resume.
+    """A worker killed without a session.stop reads dead, and the composer routes to resume.
 
     The heartbeat probe flips the dir status; without it the dashboard spun "working…" forever,
     accepted steer with a toast and refused resume, the one correct action.
@@ -2284,7 +2284,7 @@ def test_dashboard_does_not_call_a_dead_driverless_run_idle(
 ) -> None:
     """A missing driver supplies no actor label, not an idle state.
 
-    A worker that died launching reads stale, while the unknown actor label is cached from the
+    A worker that died launching reads dead, while the unknown actor label is cached from the
     manifest rather than a manifest read on every heartbeat.
     """
     (tmp_path / "manifest.json").write_text(
@@ -2312,7 +2312,7 @@ def test_dashboard_does_not_call_a_dead_driverless_run_idle(
             assert lines == {"(unknown)"}
             assert len(reads) - before <= 1
             top = str(app._dash.query_one("#top", widgets.Static).render())
-            assert "stale" in top
+            assert "dead" in top
             assert "idle" not in top
 
     asyncio.run(scenario())

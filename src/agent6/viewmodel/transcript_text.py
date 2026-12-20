@@ -236,7 +236,10 @@ def _returned_child(row: dict[str, object], *, panel: bool) -> str:
     conflicts = merge.get("conflicts")
     if merge_status == "conflict" and json_shape.is_array(conflicts) and conflicts:
         parts.append(f"merge conflict in {', '.join(str(c) for c in conflicts)}")
-    parts.extend((str(end.get("error") or "").strip(), str(merge.get("error") or "").strip()))
+    error = str(end.get("error") or "")
+    if end_status == "failed":
+        error = child_records.failure_label(error)
+    parts.extend((error.strip(), str(merge.get("error") or "").strip()))
     return "  ".join(part for part in parts if part)
 
 
@@ -244,6 +247,12 @@ def child_activity_body(event: dict[str, Any]) -> str:
     """Return what happened to a child; a stop's cause stands in for the bare verb."""
     child, detail = event.get("child", "?"), str(event.get("detail") or "")
     activity = str(event.get("activity", "?"))
+    if activity == "failed" and detail.endswith(")"):
+        head, _, error = detail.partition(" (")
+        if head == "no result" or head in (
+            f"{stop}: no result" for stop in child_records.STOP_WORDS.values()
+        ):
+            detail = f"{head} ({child_records.failure_label(error[:-1])})"
     if activity == "stopped" and detail in child_records.STOP_WORDS.values():
         return f"child {child} {detail}"
     return f"child {child} {activity.replace('_', ' ')}" + (f": {detail}" if detail else "")

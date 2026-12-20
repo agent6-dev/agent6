@@ -216,13 +216,13 @@ def test_runs_list_marks_a_partial_cost(
     assert "~$0.01" in capsys.readouterr().out
 
 
-def test_styled_status_colors_stale_red_and_parked_yellow() -> None:
+def test_styled_status_colors_dead_red_and_parked_yellow() -> None:
     """The CLI status colors mirror the TUI and web: a lost worker is red.
 
     A parked submission is yellow.
     """
-    stale, _ = common.styled_status("stale", "", color=True)
-    assert "\x1b[1;31m" in stale  # the error level, like failed: the run header + web pill agree
+    dead, _ = common.styled_status("dead", "", color=True)
+    assert "\x1b[1;31m" in dead  # the error level, like failed: the run header + web pill agree
     parked, _ = common.styled_status("parked", "resume to start", color=True)
     assert "\x1b[33m" in parked  # yellow: attention, not a neutral done
     assert common.styled_status("passed", "", color=True) == ("passed", "passed")

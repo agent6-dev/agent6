@@ -359,7 +359,7 @@ def test_attach_to_a_crashed_run_ends_readonly_with_a_truthful_line(
     assert not t.is_alive(), "attach failed to terminate on a crashed run"
     assert result == [1]
     out = capsys.readouterr()
-    assert "stale · worker exited without finishing (crashed or killed)" in out.err
+    assert "dead · worker exited without finishing (crashed or killed)" in out.err
     # The tool call left open when the worker died is not silently dropped: the
     # web snapshot (`conversation_items(..., worker_dead=True)`) settles it as
     # "no result", and the CLI replay must show the same fact, not omit it.
@@ -431,7 +431,7 @@ def test_attach_to_a_launching_run_says_starting_not_resume(
 def test_attach_to_a_run_whose_pid_file_is_gone_does_not_follow_forever(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A worker that cleared worker.pid without a session.stop reads stale to attach as to the list.
+    """A worker that cleared worker.pid without a session.stop reads dead to attach as to the list.
 
     attach's own liveness rule, "no pid is not dead", followed a log nothing would append to.
     """

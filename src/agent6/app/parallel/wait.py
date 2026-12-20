@@ -58,7 +58,7 @@ def child_terminal(
     """Return whether an awaited child is terminal: the fold left "running" and the worker is gone.
 
     `session.stop` is written before the teardown clears `worker.pid`, so status alone races it. A
-    child that dies without a `session.stop` cannot hang the gate: the fold reads it "stale".
+    child that dies without a `session.stop` cannot hang the gate: the fold reads it "dead".
 
     Args:
         session_dir: The child's session dir.

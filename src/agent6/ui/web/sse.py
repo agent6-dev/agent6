@@ -125,7 +125,7 @@ def stream_session(chan: SseChannel, session_dir: pathlib.Path, *, repo: pathlib
 
     header = wire.manifest_header(session_dir, repo=repo)
 
-    # A frame folded from part of the log reads a finished run as stale: started, no end, no worker.
+    # A frame folded from part of the log reads a finished run as dead: started, no end, no worker.
     state, read_to = _fold_log(src)
     threading.Thread(target=tail, args=(read_to,), daemon=True).start()
 

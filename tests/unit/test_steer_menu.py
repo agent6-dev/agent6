@@ -308,7 +308,7 @@ def test_pause_menu_compact_requests_compaction(
 def test_pause_menu_status_tells_the_truth_about_a_dead_worker(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """/status on an attached run whose worker died prints the hub's word, 'stale'.
+    """/status on an attached run whose worker died prints the hub's word, 'dead'.
 
     The fold-only label sent the operator back to waiting on a run nothing was executing.
     """
@@ -321,7 +321,7 @@ def test_pause_menu_status_tells_the_truth_about_a_dead_worker(
     (tmp_path / "worker.pid").write_text("999999999", encoding="utf-8")  # dead
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/status", "/continue"])) == ""
     printed = capsys.readouterr().out
-    assert "stale" in printed
+    assert "dead" in printed
     assert "running" not in printed
 
 

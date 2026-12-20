@@ -150,10 +150,10 @@ def test_show_on_a_parent_lists_each_children_route(
     assert all(child["model_from_flag"] is True for child in children)
 
 
-def test_stale_parent_does_not_offer_resume(
+def test_dead_parent_does_not_offer_resume(
     group: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A stale group parent has no loop for a resume command to continue."""
+    """A dead group parent has no loop for a resume command to continue."""
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(group), session_id="fan")
     layout.logs_path.write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
@@ -163,7 +163,7 @@ def test_stale_parent_does_not_offer_resume(
     assert entry.main(["sessions", "show", "fan"]) == 0
 
     out = capsys.readouterr().out
-    assert "status:     stale" in out
+    assert "status:     dead" in out
     assert "resume with:" not in out
 
 
@@ -574,7 +574,7 @@ def _stopped_short(repo: pathlib.Path, session_id: str, reason: str) -> None:
 def test_show_offers_resume_for_a_run_that_stopped_short(
     group: pathlib.Path, capsys: pytest.CaptureFixture[str], reason: str
 ) -> None:
-    """A stopped or failed run prints the resume command, as a stale one does."""
+    """A stopped or failed run prints the resume command, as a dead one does."""
     _session(group, "solo-1", {})
     _stopped_short(group, "solo-1", reason)
 
