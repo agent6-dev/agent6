@@ -110,6 +110,16 @@ reviewers = [
 ]
 ```
 
+This preset pairs a smaller model with verification at finish:
+
+```toml
+[presets.small.models.default]
+model = "openrouter/mistralai/mistral-small-3.2-24b-instruct"
+
+[presets.small.harness.verify]
+when = "finish"
+```
+
 The first write under a built-in's name (`agent6 config set presets.review.sandbox.network host`, or a page edit with `agent6.preset = "review"`) copies the built-in's values into the table first, so the rest of it stays.
 
 ## `[budget]`

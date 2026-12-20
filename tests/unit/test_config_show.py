@@ -830,3 +830,20 @@ def test_an_entry_prints_its_own_default_for_a_key_it_leaves_out(
     assert model.config_payload(tmp_path)[key]["default_display"] == "false"
     view = config_view.build_config_view(layer.load_effective(tmp_path))
     assert next(s for s in view.settings if s.key == key).default is False
+
+
+def test_small_preset_example(tmp_path: pathlib.Path) -> None:
+    """The documented preset supplies both the smaller model and the finish gate."""
+    page = (pathlib.Path(__file__).resolve().parents[2] / "docs/config.md").read_text()
+    examples = [block.split("```", 1)[0] for block in page.split("```toml\n")[1:]]
+    (example,) = [block for block in examples if "[presets.small.models.default]" in block]
+    path = tmp_path / "small.toml"
+    path.write_text(example)
+    effective = layer.load_effective(tmp_path, (path,), preset="small")
+    data = json.loads(config_view.render_show(effective, as_json=True))
+    for key, value in (
+        ("models.default.model", "openrouter/mistralai/mistral-small-3.2-24b-instruct"),
+        ("harness.verify.when", "finish"),
+    ):
+        assert data[key]["value"] == value
+        assert data[key]["source"] == "preset"
