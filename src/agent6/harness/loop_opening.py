@@ -129,6 +129,9 @@ def prepare_rulings_file(harness: loop.Harness) -> None:
     Every execution does this before its first turn: a resumed pre-upgrade session would
     otherwise leave `memory/DECISIONS.md` writable, and the next start would read what the
     model wrote there as the operator's rulings.
+
+    Args:
+        harness: The execution's harness.
     """
     if harness.state_dir is None:
         return
@@ -178,6 +181,9 @@ def emit_graph_snapshot(harness: loop.Harness) -> None:
 
     Each node projects to the fields the viewers render; a full dump would carry
     unbounded model text into the event log.
+
+    Args:
+        harness: The execution's harness.
     """
     if harness.curator is None:
         return
@@ -241,6 +247,9 @@ def checkpoint_graph_version(harness: loop.Harness) -> int:
 def load_memory_index(harness: loop.Harness) -> str:
     """Return the repo memory index for the system prompt.
 
+    Args:
+        harness: The execution's harness.
+
     Returns:
         The index text; "" without a state dir, in read_only mode, or when unreadable.
     """
@@ -287,6 +296,9 @@ def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
 
     The dispatcher's resolution is reused, so the index and what use_skill serves
     cannot diverge.
+
+    Args:
+        harness: The execution's harness.
 
     Returns:
         The resolved skills, or None when nothing renders.

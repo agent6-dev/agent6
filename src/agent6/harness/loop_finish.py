@@ -299,6 +299,9 @@ def pass_pending_root_tasks(harness: loop.Harness) -> None:
 
     The worker finishes without touching the root it was seeded, so a completed
     execution would otherwise read `tasks 0/1`; open subtasks stay as they are.
+
+    Args:
+        harness: The execution's harness.
     """
     if harness.curator is None:
         return
