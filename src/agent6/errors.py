@@ -27,14 +27,18 @@ class PackError(OperatorError):
 class GitError(Exception):
     """Generic git failure."""
 
-    def __init__(self, message: str, *, safe_message: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, safe_message: str | None = None, reason: str | None = None
+    ) -> None:
         """Keep a diagnostic and a reason safe to record in model-visible review evidence.
 
         Args:
             message: The full diagnostic for the operator.
+            reason: The failure without the invocation or stdout, for the operator.
             safe_message: A reason without subprocess output, or None for a checked message.
         """
         super().__init__(message)
+        self.reason = message if reason is None else reason
         self.safe_message = message if safe_message is None else safe_message
 
 

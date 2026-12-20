@@ -38,7 +38,10 @@ def diff_event(repo: pathlib.Path, sha: str) -> journal.DiffUpdated:
     try:
         patch = git_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
     except (errors.GitError, OSError) as exc:
-        return journal.DiffUpdated(sha=sha, patch="", truncated=False, error=str(exc)[:2000])
+        reason = exc.reason if isinstance(exc, errors.GitError) else str(exc)
+        if len(reason) > 2000:
+            reason = reason[:1999] + "…"
+        return journal.DiffUpdated(sha=sha, patch="", truncated=False, error=reason)
     return journal.DiffUpdated(sha=sha, patch=patch[:cap], truncated=len(patch) > cap, error="")
 
 

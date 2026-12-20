@@ -108,10 +108,11 @@ def spawn(
             with contextlib.suppress(OSError, errors.GitError):
                 file_command(repo or cwd, 'rm -f -- "$1"', str(index_lock))
         if isinstance(exc, subprocess.TimeoutExpired):
-            raise errors.GitTimeoutError(
-                f"git {' '.join(args)} timed out after {GIT_TIMEOUT_S:.0f}s"
+            reason = (
+                f"timed out after {GIT_TIMEOUT_S:.0f}s"
                 " (a stuck filesystem or a held .git/index.lock?)"
-            ) from exc
+            )
+            raise errors.GitTimeoutError(f"git {' '.join(args)} {reason}", reason=reason) from exc
         raise
     return full_argv, proc.wait(), out, err
 
@@ -312,6 +313,7 @@ def failure(
     tail = f"\n{cause}" if cause else ""
     return errors.GitError(
         f"{lead}git {' '.join(args)} failed: {detail}{tail}",
+        reason=stderr_msg or f"exit {returncode}",
         safe_message=(
             f"{lead}git {args[0]} failed (exit {returncode}); its diagnostic is withheld"
             f" because it may quote hidden file content.{tail}"
