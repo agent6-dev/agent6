@@ -522,8 +522,8 @@ def rank(
 ) -> child_dispatch.DispatchRecord:
     """Rank a task's ended attempts, or start or await the judges that will.
 
-    Called at a turn boundary once every attempt has ended. A stopped attempt is no
-    candidate. With two candidates or more and a judge configured, the judges start in the
+    Only finished attempts that imported are candidates. With two candidates or more
+    and a judge configured, the judges start in the
     background and the ranking is written at the boundary after they end; otherwise the
     mechanical order ranks at once.
 
@@ -548,7 +548,9 @@ def rank(
         [
             res
             for child in record.children
-            if (res := by_id.get(child.session_id)) is not None and res.end.status == "finished"
+            if (res := by_id.get(child.session_id)) is not None
+            and res.end.status == "finished"
+            and not res.import_error
         ],
         base=record.base,
         task=record.children[0].task if record.children else "",

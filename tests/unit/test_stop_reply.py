@@ -37,6 +37,7 @@ def run(
     reply: Callable[[dict[str, Any]], launch_env.Reply],
     *flags: str,
     resume: bool = False,
+    judges: tuple[str, ...] = (),
 ) -> int:
     """Run or resume a parent against a hand-driven provider, with child dispatch enabled."""
     tmp_path = pathlib.Path.cwd().parent
@@ -47,7 +48,10 @@ def run(
                 "models": {"default": {"model": "p/m"}},
                 "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
+                "harness": {
+                    "parallel": {"tool": True, "judges": judges},
+                    "verify": {"command": []},
+                },
                 "review": {"when": "never"},
             }
         )

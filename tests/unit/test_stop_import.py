@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
+import re
 import threading
 from typing import Any
 
 import pytest
 
+from agent6 import child_records
 from agent6.app import stop
 from agent6.app.parallel import results, wait
 from agent6.harness.parallel import repo
@@ -59,3 +62,43 @@ def test_end_survives_missing_import(
     assert own["reason"] == ("interrupted" if timeout else "finish_session")
     assert saved.end and saved.end.status == ("stopped" if timeout else "finished")
     assert ("not imported" if timeout else "cannot import") in saved.import_error
+
+
+def test_rank_skips_a_finished_child_that_failed_to_import(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A judge could crown work that never reached the parent, so nothing merged."""
+    parent = runs.prepare(tmp_path, monkeypatch)
+    import_child = results.import_child
+    judged: list[str] = []
+
+    def import_second(
+        res: child_records.Launched, *args: Any, **kwargs: Any
+    ) -> child_records.Imported:
+        if res.session_dir.name == f"{parent.name}-p1-l1":
+            raise repo.ChildRepoError("cannot import")
+        return import_child(res, *args, **kwargs)
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        task = children_cli._first_task(body)
+        if ids := re.findall(r"^ATTEMPT (\S+)$", task, re.MULTILINE):
+            judged.extend(ids)
+            return json.dumps({"order": ids, "summary": "the first reads best"})
+        if not children_cli._turn(body):
+            return "apply_edit", {"path": "work", "new_string": "done"}
+        return launch_env.FINISH
+
+    monkeypatch.setattr(results, "import_child", import_second)
+    code = runs.run(parent, reply, "--parallel", "2", judges=("default",))
+    (record,) = [r for r in child_dispatch.read_records(parent) if r.ranking]
+    failed, good = record.children
+    assert failed.end and failed.end.status == "finished"
+    assert "cannot import" in failed.import_error
+    assert failed.merge and failed.merge.status == "failed"
+    assert record.ranking
+    assert not judged, (judged, record.ranking, good.merge)
+    assert record.ranking.order == (good.session_id,)
+    assert record.ranking.winner == good.session_id
+    assert good.merge and good.merge.status == "merged"
+    assert pathlib.Path("work").read_text() == "done"
+    assert code == 0
