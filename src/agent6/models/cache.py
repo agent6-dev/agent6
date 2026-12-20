@@ -16,8 +16,8 @@ import json
 import math
 import pathlib
 import time
-from collections.abc import Callable
-from typing import Any, Literal
+from collections.abc import Callable, Iterator, Mapping
+from typing import Literal
 from urllib import parse
 
 import httpx2
@@ -80,23 +80,6 @@ def _write_cache(
         pass  # The cache is throwaway; a write failure must not break completion.
 
 
-def _parse_modalities(payload: object) -> dict[str, list[str]]:
-    data = payload.get("data") if isinstance(payload, dict) else None
-    out: dict[str, list[str]] = {}
-    if not isinstance(data, list):
-        return out
-    for item in data:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
-            continue
-        architecture = item.get("architecture")
-        modalities = (
-            architecture.get("input_modalities") if isinstance(architecture, dict) else None
-        )
-        if isinstance(modalities, list) and all(isinstance(m, str) for m in modalities):
-            out[item["id"]] = modalities
-    return out
-
-
 def cached_input_capabilities(
     provider_name: str, entry: provider_config.ProviderEntry, model: str
 ) -> media.InputCapabilities:
@@ -123,9 +106,9 @@ def cached_input_capabilities(
     body = listing_store.read(path)
     if body.get("binding") != listing_store.binding(entry):
         return unknown
-    modalities = body.get("modalities")
-    values = modalities.get(model) if isinstance(modalities, dict) else None
-    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+    modalities = listing_store.fields(body.get("modalities"))
+    values = listing_store.strings(modalities.get(model))
+    if values is None:
         return unknown
     return media.InputCapabilities(
         unknown.route,
@@ -134,135 +117,100 @@ def cached_input_capabilities(
     )
 
 
-def _parse_models(payload: object) -> list[str]:
-    """Return the model ids of an OpenAI- or Anthropic-style `{"data": [...]}` body."""
-    data = payload.get("data") if isinstance(payload, dict) else None
-    out: list[str] = []
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict):
-                mid = item.get("id")
-                if isinstance(mid, str) and mid:
-                    out.append(mid)
-    return list(dict.fromkeys(out))
+def _response_fields(response: httpx2.Response) -> dict[str, object]:
+    body: object = json_input.loads(response.content)
+    return listing_store.fields(body)
 
 
-def _per_mtok(pricing: dict[str, Any], key: str) -> float | None:
-    """Return one OpenRouter per-token rate as USD per 1M tokens.
+def _listing_rows(data: object, id_field: str) -> Iterator[tuple[str, dict[str, object]]]:
+    """Yield each string model ID and its listing fields in wire order."""
+    if not isinstance(data, list):
+        return
+    rows: list[object] = data
+    for row in rows:
+        item = listing_store.fields(row)
+        model = item.get(id_field)
+        if isinstance(model, str):
+            yield model, item
 
-    Args:
-        pricing: The listing's pricing block.
-        key: The rate's key.
 
-    Returns:
-        The rate, or None when absent, boolean (float(True) is $1) or unparseable.
-    """
-    raw = pricing.get(key)
-    if raw is None or isinstance(raw, bool):
+def _live_rate(raw: object) -> float | None:
+    """Return a provider rate, accepting numbers and numeric strings but not booleans."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
         return None
     try:
-        value = float(raw) * 1_000_000
-    except (OverflowError, TypeError, ValueError):
+        return float(raw)
+    except (OverflowError, ValueError):
         return None
-    return value if value >= 0 else None
 
 
-def _parse_pricing(payload: object, *, tier: str | None = None) -> dict[str, models_pricing.Price]:
-    """Return per-model prices from an OpenRouter-style `{"data": [...]}` body.
+def _per_mtok(raw: object) -> float | None:
+    """Return a nonnegative per-token rate in USD per 1M tokens."""
+    rate = _live_rate(raw)
+    return rate * 1_000_000 if rate is not None and rate >= 0 else None
 
-    A model without a usable prompt and completion pair is absent (unknown beats wrong); the
-    cache rates ride along only when both parse.
 
-    Args:
-        payload: The decoded JSON of a `/models` response.
-        tier: The wire tier on the price row; None reads unqualified rates.
+def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
+    """Return the token price, keeping cache rates only when both parse."""
+    in_mtok = _per_mtok(rates.get("prompt"))
+    out_mtok = _per_mtok(rates.get("completion"))
+    if in_mtok is None or out_mtok is None:
+        return None
+    read = _per_mtok(rates.get("input_cache_read"))
+    write = _per_mtok(rates.get("input_cache_write"))
+    if read is None or write is None:
+        return models_pricing.Price(in_mtok, out_mtok)
+    return models_pricing.Price(in_mtok, out_mtok, read, write)
 
-    Returns:
-        The prices in USD per 1M tokens, keyed by model id.
-    """
-    data = payload.get("data") if isinstance(payload, dict) else None
-    out: dict[str, models_pricing.Price] = {}
-    if not isinstance(data, list):
-        return out
-    for item in data:
-        if not isinstance(item, dict) or item.get("service_tier") != tier:
+
+def _context_window(value: object) -> int | None:
+    # JSON true would cache a 1-token window and collapse compaction.
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _parse_listing(payload: Mapping[str, object]) -> Listing:
+    """Return the model IDs and independently usable facts from a `{"data": [...]}` body."""
+    models: dict[str, None] = {}
+    prices: dict[str, models_pricing.Price] = {}
+    context: dict[str, int] = {}
+    modalities: dict[str, list[str]] = {}
+    tiers: dict[str, dict[str, models_pricing.Price]] = {"default": {}, "flex": {}, "priority": {}}
+    search: dict[str, float] = {}
+    for model, item in _listing_rows(payload.get("data"), "id"):
+        # Modalities and search fees are keyed by the exact string, even an empty one.
+        architecture = listing_store.fields(item.get("architecture"))
+        inputs = listing_store.strings(architecture.get("input_modalities"))
+        if inputs is not None:
+            modalities[model] = inputs
+
+        rates = listing_store.fields(item.get("pricing"))
+        fee = _live_rate(rates.get("web_search"))
+        if fee is not None and fee > 0 and math.isfinite(fee):
+            search.setdefault(model, fee)
+        if not model:
             continue
-        mid = item.get("id")
-        pricing = item.get("pricing")
-        if not (isinstance(mid, str) and mid and isinstance(pricing, dict)):
+        models[model] = None
+        window = _context_window(item.get("context_length"))
+        if window is not None:
+            context[model] = window
+        price = _token_price(rates)
+        if price is None:
             continue
-        in_mtok, out_mtok = _per_mtok(pricing, "prompt"), _per_mtok(pricing, "completion")
-        if in_mtok is None or out_mtok is None:
-            continue
-        read, write = (
-            _per_mtok(pricing, "input_cache_read"),
-            _per_mtok(pricing, "input_cache_write"),
-        )
-        if read is None or write is None:
-            out[mid] = models_pricing.Price(in_mtok, out_mtok)
-        else:
-            out[mid] = models_pricing.Price(in_mtok, out_mtok, read, write)
-    return out
-
-
-def _parse_search_pricing(payload: object) -> dict[str, float]:
-    """Return per-model web search rates from an OpenRouter-style `{"data": [...]}` body.
-
-    A model without a positive `pricing.web_search` is absent: a listed zero reads as no
-    rate, since unknown beats wrong.
-
-    Args:
-        payload: The decoded JSON of a `/models` response.
-
-    Returns:
-        The rates in USD per search, keyed by model id.
-    """
-    data = payload.get("data") if isinstance(payload, dict) else None
-    out: dict[str, float] = {}
-    for item in data if isinstance(data, list) else ():
-        pricing = item.get("pricing") if isinstance(item, dict) else None
-        raw = pricing.get("web_search") if isinstance(pricing, dict) else None
-        if raw is None or isinstance(raw, bool) or not isinstance(item.get("id"), str):
-            continue
-        try:
-            rate = float(raw)
-        except (OverflowError, TypeError, ValueError):
-            continue
-        if rate > 0 and math.isfinite(rate):
-            out.setdefault(item["id"], rate)
-    return out
-
-
-def _parse_context(payload: object) -> dict[str, int]:
-    """Return per-model context windows in tokens from a `{"data": [...]}` body.
-
-    A model without a positive integer `context_length` is absent (unknown beats wrong).
-
-    Args:
-        payload: The decoded JSON of a `/models` response.
-
-    Returns:
-        The windows, keyed by model id.
-    """
-    data = payload.get("data") if isinstance(payload, dict) else None
-    out: dict[str, int] = {}
-    if not isinstance(data, list):
-        return out
-    for item in data:
-        if not isinstance(item, dict):
-            continue
-        mid = item.get("id")
-        ctx = item.get("context_length")
-        # bool subclasses int: JSON `true` would cache a 1-token window and collapse compaction.
-        if (
-            isinstance(mid, str)
-            and mid
-            and isinstance(ctx, int)
-            and not isinstance(ctx, bool)
-            and ctx > 0
-        ):
-            out[mid] = ctx
-    return out
+        tier = item.get("service_tier")
+        if tier is None:
+            prices[model] = price
+        elif isinstance(tier, str) and tier in tiers:
+            tiers[tier][model] = price
+    return Listing(
+        list(models),
+        prices,
+        context,
+        modalities,
+        {name: table for name, table in tiers.items() if table},
+        search,
+    )
 
 
 def _models_endpoint(
@@ -354,7 +302,7 @@ def chatgpt_headers(
     return headers
 
 
-def _chatgpt_listing(payload: object) -> tuple[list[str], dict[str, int]]:
+def _chatgpt_listing(payload: Mapping[str, object]) -> tuple[list[str], dict[str, int]]:
     """Return the (ids, context windows) of a ChatGPT `{"models": [...]}` body.
 
     Hidden entries are left out; a typed hidden slug still works, the backend validates.
@@ -366,20 +314,14 @@ def _chatgpt_listing(payload: object) -> tuple[list[str], dict[str, int]]:
         The model slugs in body order, and the context window in tokens of each slug whose
         `context_window` is a positive integer.
     """
-    models = payload.get("models") if isinstance(payload, dict) else None
     ids: list[str] = []
     context: dict[str, int] = {}
-    if not isinstance(models, list):
-        return ids, context
-    for item in models:
-        if not isinstance(item, dict):
-            continue
-        slug = item.get("slug")
-        if not isinstance(slug, str) or not slug or item.get("visibility") == "hide":
+    for slug, item in _listing_rows(payload.get("models"), "slug"):
+        if not slug or item.get("visibility") == "hide":
             continue
         ids.append(slug)
-        ctx = item.get("context_window")
-        if isinstance(ctx, int) and not isinstance(ctx, bool) and ctx > 0:
+        ctx = _context_window(item.get("context_window"))
+        if ctx is not None:
             context[slug] = ctx
     return ids, context
 
@@ -413,7 +355,7 @@ def _fetch(
         url, headers = _chatgpt_models_endpoint(provider_name, entry)
         resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
         resp.raise_for_status()
-        ids, context = _chatgpt_listing(json_input.loads(resp.content))
+        ids, context = _chatgpt_listing(_response_fields(resp))
         return Listing(ids, {}, context, {})  # A subscription prices nothing.
     if entry.oauth is not None:
         api_key = oauth.OAuthCredential(provider_name, entry).token(refresh=refresh)
@@ -422,19 +364,7 @@ def _fetch(
     url, headers = _models_endpoint(entry, api_key)
     resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
     resp.raise_for_status()
-    payload = json_input.loads(resp.content)
-    return Listing(
-        _parse_models(payload),
-        _parse_pricing(payload),
-        _parse_context(payload),
-        _parse_modalities(payload),
-        {
-            tier: rates
-            for tier in ("default", "flex", "priority")
-            if (rates := _parse_pricing(payload, tier=tier))
-        },
-        _parse_search_pricing(payload),
-    )
+    return _parse_listing(_response_fields(resp))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -506,7 +436,8 @@ def probe_provider_key(
     if resp.status_code >= 400:
         return KeyProbeResult(ok=False, status="unreachable", detail=f"HTTP {resp.status_code}")
     try:
-        n = len(_parse_models(json_input.loads(resp.content)))
+        rows = _listing_rows(_response_fields(resp).get("data"), "id")
+        n = len({model for model, _ in rows if model})
         detail = f"provider returned {n} models" if n else "provider accepted the key"
     except ValueError:
         detail = "provider accepted the key"
@@ -584,10 +515,11 @@ def fetch_models_live(
             resp = exc.response
             detail = resp.text
             with contextlib.suppress(ValueError):
-                payload = json_input.loads(resp.content)
-                error = payload.get("error", payload) if isinstance(payload, dict) else None
-                if isinstance(error, dict) and isinstance(error.get("message"), str):
-                    detail = error["message"]
+                payload = _response_fields(resp)
+                error = listing_store.fields(payload.get("error", payload))
+                message = error.get("message")
+                if isinstance(message, str):
+                    detail = message
             sent = dict(exc.request.headers)
             excerpt = transport.error_excerpt(
                 resp, detail, lambda text: provider_types.scrub_secret_values(text, sent)
@@ -626,11 +558,10 @@ def cached_context_window(provider_name: str, keys: tuple[str, ...]) -> int | No
     Returns:
         The window in tokens, or None on any miss.
     """
-    ctx = listing_store.read(listing_store.cache_path(provider_name)).get("context")
-    if not isinstance(ctx, dict):
-        return None
+    data = listing_store.read(listing_store.cache_path(provider_name))
+    ctx = listing_store.fields(data.get("context"))
     for key in keys:
-        val = ctx.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
+        window = _context_window(ctx.get(key))
+        if window is not None:
+            return window
     return None

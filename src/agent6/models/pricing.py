@@ -182,6 +182,22 @@ def _cached_rate(value: object) -> float | None:
         return None
 
 
+def _cached_price(row: object) -> Price | None:
+    """Return a price only for a complete pair or a pair with both cache rates."""
+    if not isinstance(row, list):
+        return None
+    values: list[object] = row
+    if len(values) not in (2, 4):
+        return None
+    rates: list[float] = []
+    for value in values:
+        rate = _cached_rate(value)
+        if rate is None:
+            return None
+        rates.append(rate)
+    return Price(*rates)
+
+
 def _listed_price(
     route: kinds.ModelRoute,
     entry: provider_config.PricedProviderEntry,
@@ -215,22 +231,18 @@ def _listed_price(
         model = _reference_id(model, entry, models)
     if model is None or model not in models:
         return None
-    tiers = data.get("tier_pricing")
-    listed = tiers.get(tier) if tier is not None and isinstance(tiers, dict) else None
-    row = listed.get(model) if isinstance(listed, dict) else None
+    tiers = listing_store.fields(data.get("tier_pricing"))
+    listed = listing_store.fields(tiers.get(tier)) if tier is not None else {}
+    row = listed.get(model)
     if row is None and tier in (None, "default"):
-        prices = data.get("pricing")
-        row = prices.get(model) if isinstance(prices, dict) else None
-    if (
-        not isinstance(row, list)
-        or len(row) not in (2, 4)
-        or any(_cached_rate(x) is None for x in row)
-    ):
+        row = listing_store.fields(data.get("pricing")).get(model)
+    price = _cached_price(row)
+    if price is None:
         return None
-    search = data.get("search_pricing")
-    fee = _cached_rate(search.get(model)) if isinstance(search, dict) else None
+    search = listing_store.fields(data.get("search_pricing"))
+    fee = _cached_rate(search.get(model))
     return Quote(
-        Price(*row),
+        price,
         kinds.ModelRoute(source, model),
         web_search_usd=float(fee) if fee is not None and fee > 0 else None,
     )

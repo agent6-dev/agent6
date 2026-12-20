@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The path and provider binding shared by cached listing facts."""
+"""The cache path, provider binding and readers for model listing facts."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import pathlib
-from typing import Any
 
 from agent6 import paths
 from agent6.config import provider_config
@@ -36,7 +35,25 @@ def binding(entry: provider_config.ProviderEntry) -> str:
     ).hexdigest()
 
 
-def read(path: pathlib.Path | None) -> dict[str, Any]:
+def fields(value: object) -> dict[str, object]:
+    """Return the fields of a decoded JSON object, or no fields for any other value."""
+    return value if isinstance(value, dict) else {}
+
+
+def strings(value: object) -> list[str] | None:
+    """Return a complete string list, including an empty one, or None for a malformed list."""
+    if not isinstance(value, list):
+        return None
+    items: list[object] = value
+    result: list[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            return None
+        result.append(item)
+    return result
+
+
+def read(path: pathlib.Path | None) -> dict[str, object]:
     """Read the cached listing facts.
 
     Args:
@@ -48,15 +65,12 @@ def read(path: pathlib.Path | None) -> dict[str, Any]:
     if path is None:
         return {}
     try:
-        body = json.loads(path.read_text(encoding="utf-8"))
+        body: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return body if isinstance(body, dict) else {}
+    return fields(body)
 
 
-def model_ids(data: dict[str, Any]) -> list[str] | None:
-    """Return all model ids, including models without rates, or None for a missing list."""
-    models = data.get("models")
-    if isinstance(models, list) and all(isinstance(m, str) for m in models):
-        return models
-    return None
+def model_ids(data: dict[str, object]) -> list[str] | None:
+    """Return all model ids, including models without rates, or None for an unusable list."""
+    return strings(data.get("models"))

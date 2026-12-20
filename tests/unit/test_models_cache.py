@@ -108,6 +108,75 @@ def test_fetches_and_caches_openai(
     assert cached["models"] == ["gpt-x", "gpt-y"]
 
 
+def test_listing_skips_bad_rows_without_losing_other_facts(cache_home: pathlib.Path) -> None:
+    """Bad IDs cannot supply facts, and a bad field does not discard a valid model."""
+    entry = provider_config.OpenAIProviderEntry(backend="openai", base_url="https://models.example")
+    rates = {"prompt": "1e-6", "completion": 0, "web_search": "0.01"}
+    rows = [
+        None,
+        {"id": ["bad"], "pricing": rates, "architecture": {"input_modalities": ["image"]}},
+        {"id": "mixed", "pricing": rates, "architecture": {"input_modalities": ["image", 1]}},
+        {"id": "empty", "architecture": {"input_modalities": list[str]()}, "context_length": 0},
+        {"id": "overflow", "pricing": {"prompt": "1e400", "completion": 0}},
+        {
+            "id": "mixed",
+            "service_tier": "flex",
+            "context_length": 2048,
+            "pricing": {
+                "prompt": 0.000002,
+                "completion": "0.000003",
+                "input_cache_read": "1e-6",
+                "input_cache_write": 0,
+                "web_search": 0.02,
+            },
+        },
+    ]
+    response = httpx2.Response(
+        200, json={"data": rows}, request=httpx2.Request("GET", f"{entry.base_url}/models")
+    )
+    with mock.patch.object(transport, "http_request", return_value=response):
+        assert models_cache.fetch_models_live("p", entry, None) == ["mixed", "empty", "overflow"]
+    assert json.loads((cache_home / "models/p.json").read_text()) == {
+        "models": ["mixed", "empty", "overflow"],
+        "binding": listing_store.binding(entry),
+        "context": {"mixed": 2048},
+        "modalities": {"empty": []},
+        "pricing": {"mixed": [1, 0], "overflow": [float("inf"), 0]},
+        "tier_pricing": {"flex": {"mixed": [2, 3, 1, 0]}},
+        "search_pricing": {"mixed": 0.01},
+    }
+    assert models_cache.cached_input_capabilities("p", entry, "mixed").image == "unknown"
+    assert models_cache.cached_input_capabilities("p", entry, "empty").image == "unsupported"
+    providers = {"p": entry}
+    route = kinds.ModelRoute("p", "mixed")
+    assert pricing.lookup_price(route, providers, served_tier="default") == pricing.Quote(
+        pricing.Price(1, 0), route, 0.01
+    )
+    assert pricing.lookup_price(route, providers, served_tier="flex") == pricing.Quote(
+        pricing.Price(2, 3, 1, 0), route, 0.01
+    )
+    assert pricing.lookup_price(route, providers, served_tier="priority") is None
+    assert pricing.lookup_price(kinds.ModelRoute("p", "overflow"), providers) is None
+
+
+def test_mixed_cached_lists_are_not_partial_facts(cache_home: pathlib.Path) -> None:
+    """Filtering nonstrings would trust an incomplete catalog or assert image support."""
+    entry = provider_config.OpenAIProviderEntry(backend="openai")
+    path = cache_home / "models/p.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "binding": listing_store.binding(entry),
+                "models": ["m", 1],
+                "modalities": {"m": ["image", False]},
+            }
+        )
+    )
+    assert listing_store.model_ids(listing_store.read(path)) is None
+    assert models_cache.cached_input_capabilities("p", entry, "m").image == "unknown"
+
+
 @pytest.mark.parametrize(
     "entry",
     [
@@ -432,12 +501,9 @@ def test_boolean_context_and_pricing_values_are_rejected(tmp_path: pathlib.Path)
             },
         ]
     }
-    ctx = models_cache._parse_context(payload)
-    assert "vendor/x" not in ctx
-    assert ctx["vendor/y"] == 200_000
-    pricing = models_cache._parse_pricing(payload)
-    assert "vendor/x" not in pricing
-    assert "vendor/y" in pricing
+    listing = models_cache._parse_listing(payload)
+    assert listing.context == {"vendor/y": 200_000}
+    assert listing.pricing == {"vendor/y": pricing.Price(3_000_000, 15_000_000)}
 
 
 def test_pricing_catalog_refresh_prices_a_bare_claude_id(
@@ -509,8 +575,11 @@ def test_chatgpt_listing_fetches_with_the_sign_in(
         seen["headers"] = headers
         body = {
             "models": [
+                None,
+                {"slug": ["malformed"]},
                 {"slug": "gpt-5.6-sol", "context_window": 272000, "visibility": "list"},
                 {"slug": "codex-auto-review", "context_window": 272000, "visibility": "hide"},
+                {"slug": "unknown-window", "context_window": True},
             ]
         }
         return httpx2.Response(200, json=body, request=httpx2.Request("GET", url))
@@ -518,13 +587,16 @@ def test_chatgpt_listing_fetches_with_the_sign_in(
     monkeypatch.setattr(transport, "http_request", _get)
     entry = provider_config.ChatGPTProviderEntry(backend="chatgpt")
     ids = models_cache.list_models("chatgpt", entry, None, ttl_s=0)
-    assert ids == ["gpt-5.6-sol"]
+    assert ids == ["gpt-5.6-sol", "unknown-window"]
     assert str(seen["url"]).endswith("/models?client_version=1.0.0")
     headers = seen["headers"]
     assert isinstance(headers, dict)
     assert headers["authorization"] == "Bearer AT"
     assert headers["chatgpt-account-id"] == "acct-1"
     assert models_cache.cached_context_window("chatgpt", ("gpt-5.6-sol",)) == 272000
+    assert listing_store.read(cache_home / "models/chatgpt.json")["context"] == {
+        "gpt-5.6-sol": 272000
+    }
 
 
 def test_chatgpt_listing_without_sign_in_fails_soft(

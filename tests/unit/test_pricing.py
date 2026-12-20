@@ -74,6 +74,28 @@ def test_an_overflowing_search_fee_keeps_the_token_quote(
     )
 
 
+@pytest.mark.parametrize("row", [["1", 2], [1, True], [1, 2, 3], [1, 2, 0, float("nan")]])
+def test_a_malformed_default_row_does_not_fall_back(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, row: list[object]
+) -> None:
+    """Only a missing default row can use the unqualified price."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    path = tmp_path / "agent6/models/testprovider.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "binding": listing_store.binding(price_env.ENTRY),
+                "models": ["m"],
+                "pricing": {"m": [1, 2]},
+                "tier_pricing": {"default": {"m": row}},
+            }
+        )
+    )
+    route = kinds.ModelRoute("testprovider", "m")
+    assert models_pricing.lookup_price(route, price_env.PROVIDERS, served_tier="default") is None
+
+
 def test_parse_pricing_openrouter_shape() -> None:
     # OpenRouter reports USD per TOKEN as strings; normalized to per-MTok.
     payload = {
@@ -86,7 +108,7 @@ def test_parse_pricing_openrouter_shape() -> None:
             {"id": "bad-pricing", "pricing": {"prompt": "free", "completion": "0"}},
         ]
     }
-    got = models_cache._parse_pricing(payload)
+    got = models_cache._parse_listing(payload).pricing
     assert (got["moonshotai/kimi-k2.6"].input, got["moonshotai/kimi-k2.6"].output) == (
         pytest.approx(0.68),
         pytest.approx(3.41),
@@ -260,7 +282,7 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
     """
     from agent6 import budget as agent6_budget
 
-    got = models_cache._parse_pricing(
+    listing = models_cache._parse_listing(
         {
             "data": [
                 {
@@ -275,7 +297,7 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
             ]
         }
     )
-    price = got["openai/gpt-x"]
+    price = listing.pricing["openai/gpt-x"]
     assert (price.cache_read, price.cache_write) == (pytest.approx(1.0), pytest.approx(2.0))
     assert price.as_list() == pytest.approx([2.0, 8.0, 1.0, 2.0])
 
