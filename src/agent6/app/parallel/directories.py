@@ -1,0 +1,238 @@
+"""Open child launch directories from the first root a command can write."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import errno
+import os
+import pathlib
+import shutil
+import stat
+import sys
+import threading
+from collections.abc import Callable
+from typing import Literal
+
+from agent6 import paths
+from agent6.app.parallel import launch
+from agent6.config import model
+from agent6.tools import policy
+
+_DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+
+
+def location(
+    cfg: model.Config, origin: pathlib.Path, base: pathlib.Path
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Return the anchor and the base, following only operator links.
+
+    A link outside the checkout can lead back into it, even through another link.
+
+    Raises:
+        OSError: A link loops or the path backs out of a writable directory.
+    """
+    root = paths.checkout_root(origin)
+    grants = policy.write_grants(cfg, root, policy.resolve_grants(cfg, root))
+    anchors = {root, policy.HOST_TMP, *(grant.real for grant in grants)}
+    current = pathlib.Path("/")
+    pending = list(reversed(base.absolute().parts[1:]))
+    links = 0
+    while pending:
+        if current in anchors:
+            if ".." in pending:
+                raise OSError(f"cannot use '..' below {current}: {base}")
+            return current, current.joinpath(*reversed(pending))
+        name = pending.pop()
+        if name == "..":
+            current = current.parent
+            continue
+        step = current / name
+        if not step.is_symlink():
+            current = step
+            continue
+        links += 1
+        if links > 40:
+            raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(base))
+        target = step.readlink()
+        if target.is_absolute():
+            current = pathlib.Path("/")
+            target = target.relative_to(target.anchor)
+        pending.extend(reversed(target.parts))
+    return current, current
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Entry:
+    """A name under an open parent and the object we opened there."""
+
+    path: pathlib.Path
+    parent: int
+    fd: int
+
+    def destination(self) -> pathlib.Path:
+        """Return a host path to the held directory on Linux, its name elsewhere."""
+        if sys.platform == "linux":
+            return pathlib.Path(f"/proc/{os.getpid()}/fd/{self.fd}")
+        return self.path
+
+    def current(self) -> bool:
+        """Return whether this name still denotes the held object."""
+        current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
+        return os.path.samestat(current, os.fstat(self.fd))
+
+    def remove(self, *, group: bool = False) -> None:
+        """Empty only a reserved tree, then remove the original name if it still matches.
+
+        Raises:
+            LaunchError: The reservation moved or was replaced.
+            OSError: A file or directory could not be removed.
+        """
+        file = stat.S_ISREG(os.fstat(self.fd).st_mode)
+        tree = not file and not group
+        if tree:
+            with os.scandir(self.fd) as entries:
+                for entry in entries:
+                    with contextlib.suppress(FileNotFoundError):
+                        if entry.is_dir(follow_symlinks=False):
+                            shutil.rmtree(entry.name, dir_fd=self.fd)
+                        else:
+                            os.unlink(entry.name, dir_fd=self.fd)
+        try:
+            if not self.current():
+                if tree:
+                    raise launch.LaunchError("replacement left intact, removed the reserved files")
+                raise launch.LaunchError("the entry was replaced")
+            if file:
+                os.unlink(self.path.name, dir_fd=self.parent)
+            else:
+                os.rmdir(self.path.name, dir_fd=self.parent)
+        except FileNotFoundError as exc:
+            if tree:
+                reason = "directory moved or removed, emptied the reservation"
+                with contextlib.suppress(OSError):
+                    reason += f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
+                raise launch.LaunchError(reason) from exc
+        except OSError as exc:
+            # A sibling may have started in this group.
+            if not group or exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
+
+
+def directory(
+    handles: contextlib.ExitStack,
+    parent: int,
+    path: pathlib.Path,
+    *,
+    reserve: Literal["clone", "state"] | None = None,
+) -> tuple[Entry, bool]:
+    """Create or open one plain directory relative to its parent.
+
+    Returns:
+        The open entry and whether mkdir succeeded.
+
+    Raises:
+        LaunchError: A reservation was taken, linked or populated before open.
+    """
+    created = True
+    try:
+        os.mkdir(path.name, 0o700, dir_fd=parent)
+    except FileExistsError as exc:
+        if reserve == "clone":
+            raise launch.LaunchError(f"kept {path}: it already existed") from exc
+        created = False
+    try:
+        fd = os.open(path.name, _DIR, dir_fd=parent)
+        handles.callback(os.close, fd)
+        if created and reserve:
+            with os.scandir(fd) as entries:
+                if next(entries, None) is not None:
+                    raise launch.LaunchError(f"kept {path}: the directory was not empty")
+    except OSError as exc:
+        reason = "a symlink or not a directory" if isinstance(exc, NotADirectoryError) else str(exc)
+        raise launch.LaunchError(f"kept {path}: {reason}") from exc
+    return Entry(path, parent, fd), created
+
+
+@dataclasses.dataclass(slots=True)
+class Group:
+    """Hold the dispatcher's directories until every attempt settles, not until workers exit."""
+
+    remaining: int
+    _handles: contextlib.ExitStack = dataclasses.field(default_factory=contextlib.ExitStack)
+    _lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    _created: list[Entry] = dataclasses.field(default_factory=list)
+    _chain: list[Entry] = dataclasses.field(default_factory=list)
+    worktrees: Entry = dataclasses.field(init=False)
+    private: Entry = dataclasses.field(init=False)
+    state: int = dataclasses.field(init=False)
+    error: str = ""
+
+    def open(
+        self,
+        cfg: model.Config,
+        origin: pathlib.Path,
+        anchor: pathlib.Path,
+        group: pathlib.Path,
+        private: pathlib.Path,
+    ) -> None:
+        """Prepare both groups before starting any thread, deferring refusals to the launches."""
+        try:
+            base = self._base(anchor, group.parent.parent)
+            repo, _ = directory(self._handles, base, group.parent)
+            self._chain.append(repo)
+            self.worktrees = self._group(repo.fd, group)
+            self.state = self._base(*location(cfg, origin, paths.state_base()))
+            parent = self.state
+            for path in (private.parents[1], private.parent):
+                entry, _ = directory(self._handles, parent, path)
+                self._chain.append(entry)
+                parent = entry.fd
+            self.private = self._group(parent, private)
+            launch.private_dir(private, fd=self.private.fd)
+        except (OSError, launch.LaunchError) as exc:
+            self.error = str(exc)
+
+    def _base(self, anchor: pathlib.Path, base: pathlib.Path) -> int:
+        if base == anchor and not anchor.exists():
+            anchor.mkdir(parents=True, mode=0o700, exist_ok=True)
+        parent = os.open(anchor, _DIR)
+        self._handles.callback(os.close, parent)
+        for name in base.relative_to(anchor).parts:
+            anchor /= name
+            entry, _ = directory(self._handles, parent, anchor)
+            self._chain.append(entry)
+            parent = entry.fd
+        return parent
+
+    def _group(self, parent: int, path: pathlib.Path) -> Entry:
+        entry, created = directory(self._handles, parent, path)
+        self._chain.append(entry)
+        if created:
+            self._created.append(entry)
+        return entry
+
+    def check(self) -> None:
+        """Refuse a replaced name before passing a path to Git or the bootstrap.
+
+        Raises:
+            LaunchError: A launch directory could not be opened or has moved.
+        """
+        if self.error:
+            raise launch.LaunchError(self.error)
+        for entry in self._chain:
+            if not entry.current():
+                raise launch.LaunchError(f"launch directory replaced: {entry.path}")
+
+    def settle(self, keep: Callable[[pathlib.Path, str], None]) -> None:
+        """Release only empty groups this dispatch made, never shared repo directories."""
+        with self._lock:
+            self.remaining -= 1
+            if self.remaining:
+                return
+        with self._handles:
+            for entry in reversed(self._created):
+                try:
+                    entry.remove(group=True)
+                except (OSError, launch.LaunchError) as exc:
+                    keep(entry.path, str(exc))

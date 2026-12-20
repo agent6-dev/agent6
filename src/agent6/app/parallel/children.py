@@ -20,8 +20,8 @@ from agent6 import child_records, errors, kinds, paths, task_text
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
 from agent6.app import stop, worktrees
+from agent6.app.parallel import directories, preparation
 from agent6.app.parallel import launch as child_launch
-from agent6.app.parallel import preparation
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import results as parallel_results
 from agent6.app.parallel import resume as child_resume
@@ -233,17 +233,24 @@ def bridge_spawner(
         The launched child once its session dir is located, the run still going; the result
         of a child that never started when the clone or spawn failed.
     """
-    attempt = (
-        workspace.attempt
-        if workspace
-        else preparation.Attempt(
-            spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+    private = child_launch.launch_dir(paths.state_dir(origin), group_id)
+    if workspace:
+        attempt = workspace.attempt
+    else:
+        group = directories.Group(1)
+        attempt = preparation.Attempt(
+            spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode), group
         )
-    )
     with attempt.guard():
         child_dir = attempt.session
-        private = child_launch.launch_dir(paths.state_dir(origin), group_id)
         try:
+            if not workspace:
+                root = spec.worktree.parent
+                anchor, base = directories.location(cfg, origin, root.parent.parent)
+                attempt.group.open(
+                    cfg, origin, anchor, base / root.parent.name / root.name, private
+                )
+            attempt.group.check()
             if continuation:
                 if workspace is None:
                     attempt.keep(spec.worktree, "earlier checkout")
@@ -295,7 +302,7 @@ def bridge_spawner(
             )
             attempt.prepare_state(
                 origin,
-                worktrees.launch_base(cfg, origin, clone.state.parent) / clone.state.name,
+                clone.state,
                 seed=cfg.harness.memory != "off",
             )
         except (
@@ -1112,6 +1119,7 @@ def _prepared_workspaces(
     children: list[child_records.ChildTask],
     cfg: config_model.Config,
     origin: pathlib.Path,
+    anchor: pathlib.Path,
     group: str,
     parent: str,
     record_state: pathlib.Path,
@@ -1124,16 +1132,33 @@ def _prepared_workspaces(
     Raises:
         ParallelError: A continuation could not be prepared.
     """
-    pending: list[child_resume.Workspace | None] = [None] * len(specs)
+    owner = directories.Group(len(specs))
+    pending: list[child_resume.Workspace | None] = [
+        child_resume.Workspace(
+            preparation.Attempt(
+                spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode), owner
+            )
+        )
+        for spec in specs
+    ]
     try:
         try:
-            for index, (spec, child) in enumerate(zip(specs, children, strict=True)):
+            private = child_launch.launch_dir(paths.state_dir(origin), group)
+            if specs:
+                root = specs[0].worktree.parent
+                owner.open(cfg, origin, anchor, root, private)
+                # Git rejects even an ignore probe beyond a link.
+                if not owner.error:
+                    worktrees.exclude_base(cfg, origin, root.parent.parent)
+            for index, child in enumerate(children):
                 if child.continuation is not None:
+                    workspace = pending[index]
+                    assert workspace is not None
                     pending[index] = child_resume.prepare(
-                        spec,
+                        workspace.attempt,
                         child.continuation,
                         origin=origin,
-                        private=child_launch.launch_dir(paths.state_dir(origin), group),
+                        private=private,
                         parent=parent,
                         record_state=record_state,
                         copy_objects=child_repo.copies_objects(cfg),
@@ -1142,6 +1167,7 @@ def _prepared_workspaces(
             child_launch.LaunchError,
             child_repo.ChildRepoError,
             errors.GitError,
+            errors.OperatorError,
             OSError,
         ) as exc:
             raise ParallelError(str(exc)) from exc
@@ -1230,7 +1256,7 @@ def build_child_spawner(
         # the clone path from it.
         group_id = f"{parent_session_id}-{group}"
         try:
-            worktree_root = worktrees.place(cfg, origin, group_id)
+            anchor, worktree_root = worktrees.placement(cfg, origin, group_id)
         except (errors.OperatorError, errors.GitError, OSError) as exc:
             raise ParallelError(str(exc)) from exc
         specs = [
@@ -1255,7 +1281,7 @@ def build_child_spawner(
         specs = _specs_with_siblings(parent_dir, specs, children)
 
         with _prepared_workspaces(
-            specs, children, cfg, origin, group_id, parent_session_id, record_state
+            specs, children, cfg, origin, anchor, group_id, parent_session_id, record_state
         ) as workspaces:
             # The parent's manifest pins the gate the children's config carries.
             gate_source = ""
@@ -1269,7 +1295,7 @@ def build_child_spawner(
                 spec: child_records.ChildSpec,
                 child: child_records.ChildTask,
                 asked: threading.Event,
-                workspace: child_resume.Workspace | None,
+                workspace: child_resume.Workspace,
             ) -> child_records.ChildResult:
                 def should_stop() -> bool:
                     # Both stop channels interrupt the wait; the loop consumes their markers after.
@@ -1288,7 +1314,7 @@ def build_child_spawner(
                     )
 
                 with (
-                    workspace.attempt.guard() if workspace else contextlib.nullcontext(),
+                    workspace.attempt.guard(),
                     runtime.observing(
                         spec, record_state, child.continuation is not None, parent_events, watch
                     ) as poll,
@@ -1329,6 +1355,7 @@ def build_child_spawner(
             started: list[child_records.StartedChild] = []
             for index, (spec, child) in enumerate(zip(specs, children, strict=True)):
                 workspace = workspaces[index]
+                assert workspace is not None
                 asked = threading.Event()
                 result: concurrent.futures.Future[child_records.ChildResult] = (
                     concurrent.futures.Future()
@@ -1347,9 +1374,7 @@ def build_child_spawner(
                 ).start()
                 workspaces[index] = None
                 started.append(
-                    child_records.StartedChild(
-                        spec.session_id, result, asked.set, workspace.notice if workspace else ""
-                    )
+                    child_records.StartedChild(spec.session_id, result, asked.set, workspace.notice)
                 )
         return started
 

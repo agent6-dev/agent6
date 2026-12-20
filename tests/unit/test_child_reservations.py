@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
 import sys
 import threading
+from typing import Literal
 
 import pytest
 
 from agent6 import child_records, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, launch, preparation, wait
+from agent6.app.parallel import children, directories, launch, wait
 from agent6.config import model
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import lock
@@ -22,34 +24,54 @@ from tests.unit import test_children_background as background
 
 
 @pytest.mark.parametrize("pause", [False, True])
+@pytest.mark.parametrize("started", [False, True])
 def test_failed_siblings_release_the_group(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pause: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pause: bool, started: bool
 ) -> None:
-    """The last failed launch removes the group even if the creator left first."""
+    """A sibling's start is not a cleanup failure for the last launch."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
     cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
-    root.parent.mkdir(parents=True)
     both = threading.Barrier(2, timeout=10)
     first_done = threading.Event()
     reserved = threading.Event()
-    directory = preparation.Attempt._directory
+    directory = directories.directory
 
-    def ordered(attempt: preparation.Attempt, path: pathlib.Path, *, tree: bool = False) -> int:
-        if attempt.spec.number == 2:
+    def ordered(
+        handles: contextlib.ExitStack,
+        parent: int,
+        path: pathlib.Path,
+        *,
+        reserve: Literal["clone", "state"] | None = None,
+    ) -> tuple[directories.Entry, bool]:
+        if path == root / "child-2":
             assert reserved.wait(10)
-            if tree and pause:
+            if pause:
                 both.wait()
                 assert first_done.wait(10)
-        return directory(attempt, path, tree=tree)
+        return directory(handles, parent, path, reserve=reserve)
 
-    monkeypatch.setattr(preparation.Attempt, "_directory", ordered)
+    monkeypatch.setattr(directories, "directory", ordered)
+    clone = child_repo.clone_worktree
+    session = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run")
+    script = r"""from pathlib import Path
+import json, os, sys
+p = Path(sys.argv[1]); p.mkdir()
+row = {"type": "session.start", "worker_pid": os.getpid()}
+(p / "logs.jsonl").write_text(json.dumps(row) + "\n")
+"""
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", script, str(session)]
+    )
 
     def refuse(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
         if dest.resolve().name == "child-1":
             reserved.set()
             both.wait()
+            if started:
+                clone(origin, dest, copy_objects=copy_objects)
+                return
         elif not pause:
             both.wait()
             assert first_done.wait(10)
@@ -71,8 +93,45 @@ def test_failed_siblings_release_the_group(
         second = children_started[1].result.result(timeout=15)
     finally:
         group.close()
-    assert first.end.error == second.end.error == "clone refused"
-    assert not root.exists() and root.parent.is_dir()
+    assert second.end.error == "clone refused"
+    if started:
+        assert first.pid and first.spec.worktree.is_dir()
+    else:
+        assert first.end.error == "clone refused" and not root.exists()
+
+
+def test_another_dispatch_can_use_the_repo_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second parent can already have opened the new repo directory."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    opened: list[int] = []
+
+    def refuse(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+        opened.append(os.open(root.parent, os.O_DIRECTORY))
+        raise child_repo.ChildRepoError("clone refused")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", refuse)
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        paths.state_dir(repo),
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    try:
+        (child,) = group([child_records.ChildTask("work", None)], "p1")
+        assert child.result.result(timeout=15).end.error == "clone refused"
+        os.mkdir("other", dir_fd=opened[0])
+        assert (root.parent / "other").is_dir()
+    finally:
+        group.close()
+        for fd in opened:
+            os.close(fd)
 
 
 @pytest.mark.parametrize("when", ["checkout", "receipt"])

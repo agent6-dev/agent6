@@ -15,13 +15,14 @@ import pytest
 
 from agent6 import child_records, errors, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, launch, wait
+from agent6.app.parallel import children, launch, preparation, resume, wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, process
+from agent6.tools import policy
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.gitoxide import helper
@@ -389,7 +390,9 @@ def test_launch_exception(
     assert list(private.iterdir()) == [marker] and marker.read_text() == "keep"
 
 
-@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed", "abandoned", "corrupt"])
+@pytest.mark.parametrize(
+    "case", ["kept", "fresh", "restore", "removed", "abandoned", "corrupt", "cache"]
+)
 def test_continuation_start_failure(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -397,6 +400,18 @@ def test_continuation_start_failure(
     repo = tmp_path / "repo"
     state = paths.state_dir(repo)
     sid = "co-p1-l1"
+    if case == "cache":
+        monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        cfg = cfg.model_copy(
+            update={
+                "git": cfg.git.model_copy(update={"worktree": config_model.Config().git.worktree})
+            }
+        )
+        disk = tmp_path / "disk"
+        disk.mkdir()
+        paths.cache_dir().mkdir(parents=True)
+        (paths.cache_dir() / "worktrees").symlink_to(disk)
     directory = child_env.create_record(repo, sid, parent="co")
     manifest = directory / "manifest.json"
     manifest.write_text(
@@ -419,7 +434,7 @@ def test_continuation_start_failure(
     (directory / "loop_state.json").write_text(snapshot.model_dump_json())
     with (directory / "logs.jsonl").open("a") as log:
         log.write('{"type":"model.call"}\n')
-    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    clone = worktrees.place(cfg, repo, "co-p1") / "child-1"
     git_ops.clone_repo(repo, clone)
     (clone / "draft").write_text("uncommitted")
     receipt = launch.CloneReceipt.capture(clone)
@@ -444,6 +459,18 @@ def test_continuation_start_failure(
     )
     config.write_text("older")
     before = path.read_bytes()
+    if case == "cache":
+        child_record = child_dispatch.ChildRecord(
+            session_id=sid,
+            number=1,
+            task="work",
+            model=None,
+            merge=child_records.ChildMerge("retained"),
+        )
+        assert resume.recoverable(
+            "co-p1", child_record, cfg=cfg, origin=repo, record_state=state, parent="co"
+        )
+        assert worktrees.child_worktree_root(cfg, repo, "co-p1") == clone.parent
     monkeypatch.setattr(
         launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
     )
@@ -518,6 +545,7 @@ def test_launch_links(
 ) -> None:
     """Only the operator's bases can point to a different disk."""
     repo = tmp_path / "repo"
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     base = str(repo / "inside") if link == "repo" else "auto"
@@ -545,6 +573,93 @@ def test_launch_links(
     else:
         assert result.pid == 0 and not list(target.iterdir())
     assert path.is_symlink()
+
+
+@pytest.mark.parametrize("anchor", ["container", "checkout", "tmp", "grant", "mcp", "state"])
+def test_link_above_base(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, anchor: str
+) -> None:
+    """A link inside a writable root must not relocate a host clone or its state."""
+    repo = tmp_path / "repo"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
+    )
+    with tempfile.TemporaryDirectory(dir=policy.HOST_TMP) as temp:
+        root = pathlib.Path(temp) if anchor == "tmp" else tmp_path / "grant"
+        if anchor != "tmp":
+            monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+        if anchor in {"container", "checkout"}:
+            root = repo
+        root.mkdir(exist_ok=True)
+        link = root / (".agent6" if anchor == "container" else "alias")
+        link.symlink_to(outside)
+        sandbox = {"extra_write_paths": [str(root)]}
+        data = cfg.model_dump()
+        if anchor == "container":
+            data["sandbox"] = {"isolation": "container"}
+        elif anchor == "state":
+            data["sandbox"] = sandbox
+            monkeypatch.setenv("XDG_STATE_HOME", str(link / "state"))
+        else:
+            data["git"]["worktree"]["base_dir"] = str(link / "worktrees")
+            if anchor == "grant":
+                data["sandbox"] = sandbox
+            if anchor == "mcp":
+                server = {"command": ["true"], "sandbox": sandbox}
+                data["mcp"] = {"enabled": True, "servers": {"test": server}}
+        cfg = config_model.Config.model_validate(data)
+        if anchor in {"grant", "mcp", "state"}:
+            grants = policy.write_grants(cfg, repo, policy.resolve_grants(cfg, repo))
+            assert [grant.real for grant in grants] == [root]
+        result = _dispatch(cfg, repo, prepared=True)
+        assert result.pid == 0, result.end.error
+        assert not result.spec.worktree.exists()
+        if anchor != "state":
+            assert not list(outside.iterdir())
+        assert link.is_symlink()
+
+
+def test_renamed_clone_is_reported(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Removal through the held descriptor leaves an empty directory under a new name."""
+    script = "from pathlib import Path; p = Path.cwd(); p.rename(p.with_name('moved')); exit(2)"
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [sys.executable, "-c", script])
+    result = _dispatch(cfg, tmp_path / "repo")
+    clone = result.spec.worktree
+    assert not list(clone.with_name("moved").iterdir())
+    assert str(clone) in result.end.error and "directory moved" in result.end.error
+    if sys.platform == "linux":
+        assert str(clone.with_name("moved")) in result.end.error
+
+
+def test_finish_exception_releases_group(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected journal error must not leave stale ownership for the next launch."""
+    repo = tmp_path / "repo"
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
+    )
+    with monkeypatch.context() as patch:
+
+        def fail(attempt: preparation.Attempt, pid: int) -> bool:
+            raise RuntimeError("journal error")
+
+        patch.setattr(preparation.Attempt, "_started", fail)
+        with pytest.raises(RuntimeError, match="journal error"):
+            _dispatch(cfg, repo, prepared=True)
+    assert (root / "child-1" / "README.md").exists()
+    root.rename(root.with_name("old"))
+    launch.launch_dir(paths.state_dir(repo), "co-p1").rename(tmp_path / "old-launch")
+    # The retry need not get the same descriptor numbers.
+    with (repo / "README.md").open():
+        result = _dispatch(cfg, repo, prepared=True)
+    assert "exited 2" in result.end.error, result.end.error
+    assert not root.exists()
 
 
 @pytest.mark.parametrize("swap", [True, False])

@@ -310,7 +310,8 @@ All of them share `parse_spec` in `directive.py`, a stdlib leaf both `harness` a
 - `app/parallel/launch.py` writes the child's launch file (`AGENT6_LAUNCH`, mode `0600`): its task, pins, caps, away mode and lineage.
 - `app/parallel/results.py` imports a finished child and carries its memory and rulings back.
 - `app/worktrees.py` places the clones (`[git.worktree].base_dir`) and removes imported ones.
-- `app/parallel/preparation.py` reserves the clone and records the files and directories each launch creates.
+- `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.
+- `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
 - `sessions/child_dispatch.py` writes `<session-dir>/dispatch/<group>.json` before any child launches.
 - A dispatch record's state advances `prepared`, `running`, `settling`, `ranking`, `merging`, `complete`.
 

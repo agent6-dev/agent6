@@ -106,9 +106,9 @@ class Workspace:
         attempt: The owner of any new checkout.
     """
 
-    clone: child_launch.CloneReceipt
-    notice: str
     attempt: preparation.Attempt
+    clone: child_launch.CloneReceipt | None = None
+    notice: str = ""
 
     def checked(self, root: pathlib.Path) -> child_launch.CloneReceipt:
         """Return the receipt for the prepared clone.
@@ -122,7 +122,7 @@ class Workspace:
         Raises:
             LaunchError: The prepared checkout was replaced before launch.
         """
-        if child_launch.CloneReceipt.capture(root) != self.clone:
+        if self.clone is None or child_launch.CloneReceipt.capture(root) != self.clone:
             raise child_launch.LaunchError("the continuation clone does not match its receipt")
         return self.clone
 
@@ -244,8 +244,6 @@ def recoverable(
     """
     if child.merge is None or not sessions_layout.is_safe_session_id(child.session_id):
         return False
-    root = worktrees.child_worktree_root(cfg, origin, group) / f"child-{child.number}"
-    spec = child_records.ChildSpec(child.number, child.session_id, root, None)
     continuation = child_records.ChildContinuation(
         child.number,
         "",
@@ -253,6 +251,8 @@ def recoverable(
         (child.end.commits or 0) if child.end is not None else 0,
     )
     try:
+        root = worktrees.child_worktree_root(cfg, origin, group) / f"child-{child.number}"
+        spec = child_records.ChildSpec(child.number, child.session_id, root, None)
         inspect(
             spec, continuation, origin=origin, group=group, parent=parent, record_state=record_state
         )
@@ -265,7 +265,7 @@ def recoverable(
 
 
 def prepare(
-    spec: child_records.ChildSpec,
+    attempt: preparation.Attempt,
     continuation: child_records.ChildContinuation,
     *,
     origin: pathlib.Path,
@@ -277,7 +277,7 @@ def prepare(
     """Bind the kept clone or restore a new one before starting the worker.
 
     Args:
-        spec: The child from the parent's dispatch.
+        attempt: The owner of this launch.
         continuation: The continuation request.
         origin: The parent's repository.
         private: The group's private launch directory.
@@ -294,6 +294,8 @@ def prepare(
         LaunchError: The child's evidence or checkout does not match its dispatch.
         OSError: The checkout or record could not be written.
     """
+    spec = attempt.spec
+    attempt.group.check()
     end = inspect(
         spec,
         continuation,
@@ -303,14 +305,13 @@ def prepare(
         record_state=record_state,
     )
     directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
-    attempt = preparation.Attempt(spec, directory)
     with attempt.guard():
         if not continuation.fresh:
             attempt.keep(spec.worktree, "earlier checkout")
             return Workspace(
+                attempt,
                 check_workspace(spec, private, parent=parent, record_state=record_state),
                 "its kept clone",
-                attempt,
             )
         note = (
             "a fresh clone restored to its end tree"
@@ -356,4 +357,4 @@ def prepare(
             result = attempt.finish(None, 0, str(exc))
             assert isinstance(result, child_records.ChildResult)
             raise child_launch.LaunchError(result.end.error) from exc
-        return Workspace(clone, note, attempt)
+        return Workspace(attempt, clone, note)

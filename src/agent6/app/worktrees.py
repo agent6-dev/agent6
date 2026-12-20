@@ -12,6 +12,7 @@ import shutil
 from collections.abc import Callable
 
 from agent6 import child_records, errors, kinds, paths
+from agent6.app.parallel import directories
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import trees as child_trees
 from agent6.config import child_snapshot
@@ -39,7 +40,7 @@ def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: s
     Returns:
         `<worktree base>/<repo id>/<group>`.
     """
-    return worktree_base(cfg, origin) / group
+    return placement(cfg, origin, group)[1]
 
 
 def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
@@ -54,7 +55,7 @@ def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Pat
         or the cache's `worktrees` dir; under `sandbox.isolation = "container"` it is
         `[container].worktree_base_dir` under the origin's checkout, which the container mounts.
     """
-    return base_dir(cfg, origin) / paths.repo_id(origin)
+    return placement(cfg, origin, "")[1]
 
 
 def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
@@ -64,21 +65,18 @@ def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
     return paths.worktree_base(cfg.git.worktree.base_dir)
 
 
-def launch_base(cfg: config_model.Config, origin: pathlib.Path, base: pathlib.Path) -> pathlib.Path:
-    """Resolve an operator link, leaving writable names for the no-follow open.
-
-    Returns:
-        The base to open for this launch.
-    """
-    writable = (
-        paths.checkout_root(origin),
-        pathlib.Path("/tmp"),  # noqa: S108  # partial grants host /tmp
-        *map(pathlib.Path, cfg.sandbox.extra_write_paths),
+def placement(
+    cfg: config_model.Config, origin: pathlib.Path, group: str
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Return the anchor and group name shared by launch and recovery."""
+    configured = cfg.git.worktree.base_dir
+    path = (
+        base_dir(cfg, origin)
+        if configured == "auto" or cfg.sandbox.isolation == "container"
+        else pathlib.Path(configured).absolute()
     )
-    parent = base.parent.resolve()
-    if any(parent.is_relative_to(root.resolve()) for root in writable):
-        return base
-    return base.resolve()
+    anchor, base = directories.location(cfg, origin, path)
+    return anchor, base / paths.repo_id(origin) / group
 
 
 def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib.Path:
@@ -100,7 +98,18 @@ def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib
         GitError: Git cannot inspect the repository.
         OSError: The exclude file cannot be written.
     """
-    base, root = base_dir(cfg, origin).resolve(), paths.checkout_root(origin)
+    path = child_worktree_root(cfg, origin, group)
+    exclude_base(cfg, origin, path.parent.parent)
+    return path
+
+
+def exclude_base(cfg: config_model.Config, origin: pathlib.Path, base: pathlib.Path) -> None:
+    """Keep a base inside the checkout out of commits.
+
+    Raises:
+        OperatorError: A `.gitignore` rule un-ignores the base.
+    """
+    root = paths.checkout_root(origin)
     if base != root and base.is_relative_to(root) and git_read.is_git_repo(root):
         name = base.relative_to(root).as_posix()
         probe = f"{name}/worktree"
@@ -118,13 +127,6 @@ def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib
                     f" --no-index {probe}` names the rule; remove it, or set {key} to a"
                     " directory git ignores."
                 )
-    configured = cfg.git.worktree.base_dir
-    location = (
-        base_dir(cfg, origin)
-        if configured == "auto" or cfg.sandbox.isolation == "container"
-        else pathlib.Path(configured).absolute()
-    )
-    return launch_base(cfg, origin, location) / paths.repo_id(origin) / group
 
 
 def holds(cfg: config_model.Config, tree: pathlib.Path) -> bool:

@@ -1116,14 +1116,15 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - a different worker can take the session writer lock during launch
     - if only that worker reports a start, the launcher keeps the files without attributing its model calls to the child
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
-    - the launcher resolves state and worktree bases outside the checkout, host `/tmp` and configured sandbox write paths before opening them
-    - under those paths it refuses a link at the base name, as it does for a group
+    - for the worktree and state directories, the launcher follows operator links only until it reaches the checkout root, host `/tmp` or a write grant of the run or a jailed MCP server
+    - it opens that root, or the resolved base outside those roots, and refuses links at every level below it, including the repo id, group and clone
+    - the operator must not expose another writable name for these paths through a mount alias
     - a sibling can rename a group in a [shared container](#container-transport-boundary) or under `partial` when the worktree base lies under host `/tmp` or a write grant
     - a base inside the repository exposes the group to the parent's own commands at every isolation level
     - both clone backends run on the host and use its procfs on Linux to reach the reserved directory
-    - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open
+    - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open but can accept an empty replacement
     - cleanup descends from the open checkout or state directory, not from a replacement at its path
-    - only the last launch using a shared parent can remove it, and only when empty
+    - after all launches settle, the dispatcher removes only empty group directories it created, leaving the shared repo directories in place
     - the launcher checks the checkout identity before Git operations and against the worker receipt, but cannot exclude a rename during an operation
     - a reviewer also enforces its deadline inside its own process
     - a work child runs while its parent takes turns and ends with the parent's execution at the latest: the execution's end stops it and charges what it used; a child's commits merge automatically only when its first execution ended by itself and its parent, or its parent's resume, merges its task, and a stopped child's commits stay on its branch
