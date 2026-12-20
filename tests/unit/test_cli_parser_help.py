@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -184,26 +185,39 @@ def test_memory_add_help_states_name_limits() -> None:
 
 
 def test_the_command_list_is_grouped_and_complete() -> None:
-    """`agent6 --help` lists its commands in titled groups, work verbs first.
-
-    Every command sits in exactly one group.
-    """
+    """`agent6 --help` lists each command once, with setup first."""
     parser = cli_parser.build_parser()
     action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-    grouped = [name for _, names in cli_parser.COMMAND_GROUPS for name in names]
-    assert sorted(grouped) == sorted(action.choices)
-    assert len(grouped) == len(set(grouped))
     text = parser.format_help()
     assert "\ncommands:\n" in text and "positional arguments" not in text
     assert text.index("\ncommands:\n") < text.index("\noptions:\n")  # the commands lead
-    starts = [text.index(f"\n  {title}:\n") for title, _ in cli_parser.COMMAND_GROUPS]
-    assert starts == sorted(starts)
-    for (_, names), start, end in zip(
-        cli_parser.COMMAND_GROUPS, starts, [*starts[1:], len(text)], strict=True
-    ):
-        block = text[start:end]
-        for name in names:
-            assert f"\n    {name} " in block, name
+    commands = text.split("\ncommands:\n")[1].split("\noptions:\n")[0]
+    entries = re.findall(r"^ {2,4}(\S+)", commands, re.MULTILINE)
+    assert " ".join(entries) == (
+        "setup: init connect model config check completions system pack unpack "
+        "work: run plan ask resume fork machine "
+        "control: attach steer stop answer exec forward "
+        "front-ends: tui web acp "
+        "sessions: sessions ps history telemetry "
+        "context: prompt skills memory "
+        "tools: mcp"
+    )
+    assert sorted(name for name in entries if not name.endswith(":")) == sorted(action.choices)
+
+
+def test_sessions_help_follows_the_order_of_work() -> None:
+    """List and inspect a session before merging it or handling findings."""
+    parser = cli_parser.build_parser()
+    sessions = _find(parser, "sessions")
+    expected = (
+        "list show diff commits merge findings resolve reopen receipt review compare "
+        "dir remove prune transcript graph"
+    )
+    listed = re.findall(r"^    (\S+)", sessions.format_help(), re.MULTILINE)
+    assert " ".join(listed) == expected
+    assert [name for name, _ in _subparsers(sessions)] == listed
+    args = parser.parse_args(cli_parser._inject_default_verb(["sessions"]))
+    assert args.sessions_command == "list"
 
 
 @pytest.mark.parametrize("args", [["review"], ["review", "--help"]])

@@ -26,17 +26,6 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         dest="sessions_command", required=True, metavar="<subcommand>"
     )
 
-    sessions_findings.add_parsers(sessions_sub)
-    receipt = common._sub(
-        sessions_sub,
-        "receipt",
-        help="Inspect recorded testing, review and reversal evidence without running tests.",
-    )
-    common._add_session_id(receipt, completers._complete_session_ids)
-    receipt.add_argument(
-        "--json", action="store_true", help="Print the structured evidence receipt."
-    )
-
     sessions_list = common._sub(
         sessions_sub,
         "list",
@@ -103,6 +92,13 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         help="Only include PATH. Repeat for more paths.",
     )
 
+    sessions_commits = common._sub(
+        sessions_sub,
+        "commits",
+        help="List the commits a session made.",
+    )
+    common._add_session_id(sessions_commits, completers._complete_session_ids)
+
     sessions_merge = common._sub(
         sessions_sub,
         "merge",
@@ -132,6 +128,17 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
             "Use this commit message for a squash or merge. Default: a squash follows"
             " git.commit.squash_message; a merge uses `Merge <run branch>`."
         ),
+    )
+
+    sessions_findings.add_parsers(sessions_sub)
+    receipt = common._sub(
+        sessions_sub,
+        "receipt",
+        help="Inspect recorded testing, review and reversal evidence without running tests.",
+    )
+    common._add_session_id(receipt, completers._complete_session_ids)
+    receipt.add_argument(
+        "--json", action="store_true", help="Print the structured evidence receipt."
     )
 
     sessions_review = common._sub(
@@ -182,13 +189,6 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         ),
     )
     common.bind_completer(sessions_compare_ids, completers._complete_session_ids)
-
-    sessions_commits = common._sub(
-        sessions_sub,
-        "commits",
-        help="List the commits a session made.",
-    )
-    common._add_session_id(sessions_commits, completers._complete_session_ids)
 
     sessions_dir = common._sub(
         sessions_sub,

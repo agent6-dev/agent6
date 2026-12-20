@@ -252,19 +252,17 @@ def _directories_epilog() -> str:
     )
 
 
-# The `agent6 --help` groups, in this order: start work, act on a live run, front-ends, records,
-# context and tools, setup.
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "setup",
+        ("init", "connect", "model", "config", "check", "completions", "system", "pack", "unpack"),
+    ),
     ("work", ("run", "plan", "ask", "resume", "fork", "machine")),
     ("control", ("attach", "steer", "stop", "answer", "exec", "forward")),
     ("front-ends", ("tui", "web", "acp")),
     ("sessions", ("sessions", "ps", "history", "telemetry")),
     ("context", ("prompt", "skills", "memory")),
     ("tools", ("mcp",)),
-    (
-        "setup",
-        ("init", "connect", "model", "config", "check", "completions", "system", "pack", "unpack"),
-    ),
 )
 
 
