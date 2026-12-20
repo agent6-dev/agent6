@@ -330,15 +330,18 @@ def test_a_model_that_takes_no_reasoning_knob_keeps_the_unset_row(tmp_path: path
     assert "models.worker.effort" not in registry.resolved_adaptive_values(eff.config)
 
 
-def test_an_unset_anthropic_effort_resolves_to_off(tmp_path: pathlib.Path) -> None:
-    """Anthropic sends no thinking at all when the role leaves effort unset."""
+def test_anthropic_auto_effort_leaves_the_model_default(tmp_path: pathlib.Path) -> None:
+    """The Anthropic request leaves thinking unset, so the row has no resolved effort."""
     eff = _effort_config(
         tmp_path,
-        '[providers.anthropic]\nbackend = "anthropic"\n'
-        '[models.worker]\nmodel = "anthropic/claude-opus-5"\n',
+        '[providers.a]\nbackend = "anthropic"\n'
+        '[models.worker]\nmodel = "a/claude-opus-5"\neffort = "auto"\n',
     )
 
-    assert registry.resolved_adaptive_values(eff.config)["models.worker.effort"] == "off"
+    worker = eff.config.models.resolve("worker")
+    assert worker is not None
+    assert registry.model_effort(eff.config, worker) is None
+    assert "models.worker.effort" not in registry.resolved_adaptive_values(eff.config)
 
 
 def test_a_configured_effort_is_not_marked_resolved(tmp_path: pathlib.Path) -> None:

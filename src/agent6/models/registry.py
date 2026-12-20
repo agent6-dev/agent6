@@ -213,8 +213,7 @@ def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) 
     """Return the reasoning effort a resolved role or reviewer carries.
 
     The provider's `extra_body` effort when it names one, else the configured
-    `[models.<role>].effort` level, else for `auto` each wire's default: `low` for an
-    OpenAI-compatible reasoning model, `off` (no thinking) for Anthropic.
+    `[models.<role>].effort` level, else `low` for an OpenAI-compatible reasoning model.
 
     Args:
         cfg: The effective config.
@@ -231,9 +230,7 @@ def model_effort(cfg: config_model.Config, rm: harness_config.RoleModel | None) 
     if (replaced := replacement(cfg, rm, "effort")) is not None:
         return replaced.value if isinstance(replaced.value, str) else None
     match entry.backend:
-        case "anthropic":
-            return rm.level or "off"
-        case "chatgpt" | "responses" | "claude_code":
+        case "anthropic" | "chatgpt" | "responses" | "claude_code":
             return rm.level
         case _:
             return openai.sent_reasoning_effort(

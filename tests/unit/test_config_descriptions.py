@@ -17,7 +17,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             harness_config.RoleModel,
             "effort",
             (
-                "`auto`: `low` on openai-compatible reasoning models, `off` on Anthropic",
+                "`auto`: `low` on openai-compatible reasoning models",
                 "the model's own default elsewhere",
             ),
         ),

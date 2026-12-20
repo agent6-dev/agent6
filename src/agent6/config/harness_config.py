@@ -69,8 +69,7 @@ class RoleModel(pydantic.BaseModel):
         default="auto",
         description=(
             "Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` "
-            "on openai-compatible reasoning models, `off` on Anthropic, the model's own "
-            "default elsewhere"
+            "on openai-compatible reasoning models, the model's own default elsewhere"
         ),
     )
 
