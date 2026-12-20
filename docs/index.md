@@ -23,50 +23,6 @@ One run starts three children in the browser: steer one, stop one, switch sessio
 
 Also available as a [streaming CLI](screenshots/out/hero-cli.webm "A run fixes a failing test and reads its score, the count of passing tests") and through [ACP editor integration](acp.md).
 
-## [Installation](installation.md)
-
-Sandboxing supports **Linux on x86_64 and aarch64**; macOS runs without it, and Windows users should use WSL.
-
-Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astral.sh/uv/getting-started/installation/) or [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then connect a provider and select a model:
-
-```sh
-uv tool install agent6      # or pipx install agent6
-agent6 connect              # configure a provider
-agent6 model default        # choose the required default model
-```
-
-Use Anthropic or any OpenAI-compatible endpoint, including OpenAI, OpenRouter, Ollama, vLLM, llama.cpp, and LM Studio.
-A provider entry can also use the Responses API (`providers.<name>.backend = "responses"`) or sign in at a [configured OAuth issuer](config.md#configured-oauth).
-For subscriptions, replace `agent6 connect` with `agent6 connect chatgpt` or `agent6 connect claude`; the latter uses your installed, signed-in Claude Code binary.
-`agent6 completions` installs tab completion for your shell.
-
-## [Usage](usage.md)
-
-A run edits your current checkout.
-Checkpoint commits go on a separate `agent6/<id>` branch; checkpointing leaves your current branch's history and index in place.
-For a separate checkout, use `agent6 run --worktree "your task"`, which starts from committed HEAD without copying uncommitted changes or untracked dependencies.
-
-```sh
-cd your-repo
-agent6 check                # check configuration and sandbox support
-agent6 run "your task here"
-```
-
-Commands ask for approval by default.
-After the task finishes, enter another instruction or type `/exit`.
-
-Inspect the latest session, then merge its recorded changes when ready:
-
-```sh
-agent6 sessions show        # status and verification result
-agent6 sessions diff        # recorded changes
-agent6 sessions merge       # merge into the run's starting branch
-```
-
-The other commands (`plan`, `ask`, `attach`, `steer`, `resume`, `fork`, the `sessions` verbs, `pack` and `unpack`) are on [Command line](cli.md).
-
-To give a finished run more work, use `agent6 resume <id> --steer "next task"`.
-
 ## Features
 
 ### Sandboxed commands

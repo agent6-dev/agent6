@@ -13,6 +13,8 @@ This page holds the patterns every surface shares; the commands and flags are on
 
 ## Connect a provider
 
+Use [Anthropic or an OpenAI-compatible endpoint](config.md#providersname), or a [Responses API endpoint](config.md#responses-api-endpoint-backend-responses).
+
 ```sh
 agent6 connect                       # pick a provider, paste an API key
 agent6 check                         # check the configuration and the provider credentials
@@ -22,6 +24,8 @@ agent6 model                         # the role assignments
 The key lands in `~/.config/agent6/secrets.toml` (mode `0600`), shared across every repository.
 `connect` prompts locally and executes nothing a remote returns.
 On a terminal it ends by offering the default model when none is set, so `agent6 model default` is the second command only off a terminal or when you skip the pick.
+For subscriptions, use [`agent6 connect chatgpt`](config.md#chatgpt-subscription-backend-chatgpt) or, with your installed, signed-in Claude Code binary, [`agent6 connect claude`](config.md#claude-code-subscription-backend-claude_code).
+
 `agent6 connect --status [NAME]` lists the configured providers' local credential state and a free live check, with the account and access-token expiry for bound sign-ins.
 A ChatGPT sign-in adds the account's plan reading: the binding window's used percent and when it resets.
 It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal.
@@ -114,7 +118,8 @@ agent6 run "your task here"
 ```
 
 agent6 edits your working tree and commits each editing turn to the run's own chain (an `agent6/<id>` branch by default).
-Your branch, HEAD and index stay untouched until you merge the work with `sessions merge` or [`git.auto_merge`](config.md#git) merges it for you.
+Your branch, HEAD and index stay untouched until you merge the work with [`sessions merge`](cli.md#inspect-and-merge-a-session) or [`git.auto_merge`](config.md#git) merges it for you.
+For a separate checkout, use [`agent6 run --worktree "your task"`](#worktrees).
 
 - commands ask for approval by default (`sandbox.run_commands = "ask"`): allow one call or the whole session
 - without a terminal (CI, [cron](cli.md#scheduled-runs)) a run refuses to start under `ask` unless an away-mode is set; a hub-spawned run parks at a prompt until a front-end answers it ([approvals](security.md#6-approvals))
