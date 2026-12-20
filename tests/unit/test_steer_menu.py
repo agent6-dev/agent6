@@ -275,6 +275,7 @@ def test_pause_menu_clear_prompts_again(
 ) -> None:
     from agent6.sessions import ipc
 
+    (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "logs.jsonl").write_text("")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", "/clear", "go"])) == "go"
     out = capsys.readouterr().out
@@ -858,3 +859,11 @@ def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
     assert "[agent6] question-2 left unanswered; draft saved" in printed
     assert given == [{"session_dir": tmp_path, "question_id": "question-2"}]
     assert not ipc.question_answers_written(tmp_path, "question-2")
+
+
+def test_child_pause_menu_hides_clear(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
+    assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", "go"])) == "go"
+    assert "/clear" not in capsys.readouterr().out

@@ -122,6 +122,7 @@ def test_steer_clear_only_acts_on_a_live_parent(
     monkeypatch.chdir(tmp_path)
     sid = "tiny-run-GGGG77"
     session = _run_session(tmp_path, sid)
+    (session / "manifest.json").write_text("{}")
     process.write_worker_pid(session, os.getpid())
     assert entry.main(["steer", sid, "/clear focus"]) == 1
     assert "takes no argument" in capsys.readouterr().err

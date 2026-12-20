@@ -2126,6 +2126,7 @@ def test_clear_button_and_composer_share_the_live_marker(
     _, port = server
     session = paths.state_dir(tmp_path) / "sessions" / "runs" / "clear-run"
     session.mkdir(parents=True)
+    (session / "manifest.json").write_text("{}")
     (session / "logs.jsonl").write_text("")
     (session / "worker.pid").write_text(str(os.getpid()))
     requests: dict[str, dict[str, object]] = {"clear": {}, "steer": {"text": "/clear"}}

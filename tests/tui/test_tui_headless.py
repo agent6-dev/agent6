@@ -1510,6 +1510,7 @@ def test_compact_now_drops_the_marker_for_a_live_run(tmp_path: pathlib.Path) -> 
 
     async def scenario() -> None:
         (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+        (tmp_path / "manifest.json").write_text("{}")
         process.write_worker_pid(tmp_path, os.getpid())
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(100, 30)) as pilot:
@@ -2478,3 +2479,9 @@ def test_read_only_views_have_one_frame(modal: textual_screen.ModalScreen[None])
             assert sum(row.text.count("╭") for row in rows) == 1
 
     asyncio.run(scenario())
+
+
+def test_child_cannot_clear(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
+    app = tui_app.Agent6TUI(tmp_path)
+    assert not app.check_action("clear", ())

@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from agent6 import directive as agent6_directive
 from agent6 import task_text
 from agent6.graph import order, storage
-from agent6.sessions import ipc, layout, manifest
+from agent6.sessions import ipc, layout
 from agent6.ui import btw, operator_images
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
@@ -158,12 +158,8 @@ def _clear(
     """Return the result of a live run's context clear request."""
     if arg:
         return False, "/clear takes no argument"
-    if (session_dir / manifest.MANIFEST_NAME).is_file():
-        try:
-            if manifest.read_manifest(session_dir).parallel is not None:
-                return False, "/clear is not available in a child session"
-        except manifest.ManifestError as exc:
-            return False, f"cannot clear context: {exc}"
+    if reason := ipc.context_refusal(session_dir, "clear"):
+        return False, reason
     if not ipc.request_clear(session_dir):
         return False, "could not write the clear request"
     return True, "clear requested; it applies before the next model call"

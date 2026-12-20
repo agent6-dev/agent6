@@ -208,7 +208,10 @@ def build_harness(
             compact_requested=lambda: ipc.read_compact_request(layout.session_dir),
             compact_clear=lambda: ipc.clear_compact_request(layout.session_dir),
             clear_requested=lambda: ipc.clear_requested(layout.session_dir),
-            take_clear=lambda: ipc.take_clear_request(layout.session_dir),
+            take_clear=lambda: ipc.take_clear_request(
+                layout.session_dir,
+                refuse=lambda reason: events.emit(journal.CompactRefused(reason=reason)),
+            ),
             stop_requested=lambda: ipc.stop_request_pending(layout.session_dir),
             stop_clear=lambda: ipc.clear_stop_request(layout.session_dir),
             should_abort=steer_state.abort_pending,

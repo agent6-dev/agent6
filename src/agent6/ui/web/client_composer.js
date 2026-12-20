@@ -82,9 +82,11 @@ function makeComposer(id) {
   let refused = '';
   let busy = false;
   let modelGit = false;
+  let actions;
   const suggest = attachCommandSuggest(ta, root, () => {
     const rows = finished === false ? composerCommands.steer : composerCommands.resume;
-    return modelGit ? rows.filter(([command]) => command !== '/undo') : rows;
+    return rows.filter(([command]) => !(modelGit && command === '/undo') &&
+      (command !== '/clear' || actions?.clear === true));
   });
   const models = attachParallelSuggest(ta, root);
   const refs = attachRefSuggest(ta, root, () => id);
@@ -223,6 +225,7 @@ function makeComposer(id) {
   root.setState = (s) => {
     if (busy) return;
     modelGit = s.git_control === 'model';
+    actions = s.session_actions;
     needsWork = s.needs_new_work === true;
     refused = s.unreadable || s.manifest_resume_blocker || '';
     if (typeof s.live === 'boolean') { finished = !s.live; apply(); }

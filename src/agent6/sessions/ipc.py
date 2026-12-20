@@ -27,7 +27,7 @@ from typing import Literal, cast
 import pydantic
 
 from agent6 import child_records, operator_input, paths, portable, unicode_text
-from agent6.sessions import process
+from agent6.sessions import manifest, process
 
 APPROVAL_DIR_NAME = "approvals"
 QUESTION_DIR_NAME = "questions"
@@ -1762,6 +1762,16 @@ CLEAR_REQUEST_FILE = "clear.request"
 COMPACT_REQUEST_FILE = "compact.request"
 
 
+def context_refusal(session_dir: pathlib.Path, command: str) -> str:
+    """Return why the session cannot accept a manual context request, or an empty string."""
+    try:
+        if manifest.read_manifest(session_dir).parallel is not None:
+            return f"/{command} is not available in a child session"
+    except manifest.ManifestError as exc:
+        return f"cannot {command} context: {exc}"
+    return ""
+
+
 def request_clear(session_dir: pathlib.Path) -> bool:
     """Return whether the context clear marker reached the session."""
     try:
@@ -1773,14 +1783,22 @@ def request_clear(session_dir: pathlib.Path) -> bool:
 
 def clear_requested(session_dir: pathlib.Path) -> bool:
     """Return whether a clear is pending without consuming it during a turn."""
-    return (session_dir / CLEAR_REQUEST_FILE).is_file()
+    return (session_dir / CLEAR_REQUEST_FILE).is_file() and not context_refusal(
+        session_dir, "clear"
+    )
 
 
-def take_clear_request(session_dir: pathlib.Path) -> bool:
-    """Return whether the pre-call boundary consumed a clear request."""
+def take_clear_request(
+    session_dir: pathlib.Path, *, refuse: Callable[[str], None] | None = None
+) -> bool:
+    """Return whether the worker may clear its history after consuming the marker."""
     try:
         (session_dir / CLEAR_REQUEST_FILE).unlink()
     except FileNotFoundError:
+        return False
+    if reason := context_refusal(session_dir, "clear"):
+        if refuse is not None:
+            refuse(reason)
         return False
     return True
 

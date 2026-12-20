@@ -38,9 +38,14 @@ MENU_COMMANDS = {c.name: c.help for c in directive.commands_for("pause")}
 BARE_MENU_COMMANDS = MENU_COMMANDS.keys() - {"/now"}
 
 
-def _without_btw() -> dict[str, str]:
-    """Return the menu without `/btw`, for a surface with nothing to spawn one from."""
-    return {cmd: help_ for cmd, help_ in MENU_COMMANDS.items() if cmd != "/btw"}
+def _offered(session_dir: pathlib.Path, btw_runner: BtwRunner | None) -> dict[str, str]:
+    """Return only commands this session can accept."""
+    offered = MENU_COMMANDS.copy()
+    if btw_runner is None:
+        offered.pop("/btw", None)
+    if ipc.context_refusal(session_dir, "clear"):
+        offered.pop("/clear")
+    return offered
 
 
 def skill_menu_table(config_paths: tuple[pathlib.Path, ...] = ()) -> dict[str, tuple[str, str]]:
@@ -259,7 +264,7 @@ def _run_info_command(
 ) -> None:
     """Run a command that prints and re-prompts (everything not in `_ACTIONS`)."""
     if cmd == "/help":
-        _print_help(MENU_COMMANDS if btw_runner is not None else _without_btw())
+        _print_help(_offered(session_dir, btw_runner))
     elif cmd == "/status":
         _print_status(session_dir)
     elif cmd == "/tasks":
@@ -326,7 +331,7 @@ def pause_menu(
     """
     skills = skill_menu_table(config_paths)
     # A surface that cannot spawn a sibling session never offers `/btw`.
-    offered = MENU_COMMANDS if btw_runner is not None else _without_btw()
+    offered = _offered(session_dir, btw_runner)
     if input_fn is None:
         input_fn = _line_reader(session_dir, offered, skills)
     while True:

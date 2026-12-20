@@ -24,6 +24,7 @@ from agent6.sessions import event_log, ipc, layout
 from agent6.tools import operator_prompts, results, schema
 from agent6.ui import directive_actions
 from agent6.ui.cli import fork
+from agent6.viewmodel import wire
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_context_compaction as drops
 from tests.unit import test_fork_checkpoint as checkpoints
@@ -47,6 +48,8 @@ def _drive(
     head: str = "",
     graph: curator.GraphCurator | None = None,
 ) -> list[dict[str, Any]]:
+    if not (directory / "manifest.json").exists():
+        (directory / "manifest.json").write_text('{"mode":"run"}')
     history = loop_conversation.Conversation()
     if endpoint and signed:
         history.adopt({"type": "compaction", "content": "Old summary"}, (), "Prior restart")
@@ -228,6 +231,53 @@ def test_headless_clear_reports_both_outcomes(tmp_path: pathlib.Path) -> None:
     assert sum("context cleared by the operator:" in line for line in lines) == 1
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_clear_marker_cannot_bypass_lineage(tmp_path: pathlib.Path, missing: bool) -> None:
+    child = layout.SessionLayout(state_dir=tmp_path, session_id="source-AAAA11-p1-l1")
+    child.ensure()
+    directory = child.session_dir
+    if not missing:
+        child.manifest_path.write_text('{"parallel":{"parent":"source-AAAA11"}}')
+    history = loop_conversation.Conversation()
+    history.notice(_TASK, origin="operator")
+    drops._reads(history, "Old evidence")
+    snap = directory / "loop_state.json"
+    snap.write_text(
+        test_harness._resume_snapshot(
+            original_task=_TASK, messages=history.to_wire(snapshot=True)
+        ).model_dump_json()
+    )
+    worker = mock.Mock()
+    worker.call.return_value = test_harness._resp("Done")
+    wf = test_harness._wf(
+        config=config_model.Config(),
+        provider=worker,
+        resume_state_path=snap,
+        max_turns=1,
+        events=event_log.EventSink(directory / "logs.jsonl"),
+        bridge=operator_bridge.OperatorBridge(
+            take_clear=lambda: ipc.take_clear_request(directory),
+            clear_requested=lambda: ipc.clear_requested(directory),
+        ),
+    )
+    (directory / "clear.request").touch()
+    wf.resume(steer="Continue")
+    assert "Old evidence" in str(worker.call.call_args.kwargs["messages"])
+    assert not (directory / "clear.request").exists()
+    assert not any(e["type"] == "compact.cleared" for e in _events(directory))
+
+
+def test_clear_requires_parent_manifest(tmp_path: pathlib.Path) -> None:
+    assert not directive_actions.submit_composer_line(tmp_path, "/clear")[0]
+    assert not (tmp_path / "clear.request").exists()
+
+
+def test_child_has_no_clear_button(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
+    actions = wire.manifest_header(tmp_path)["session_actions"]
+    assert actions["resume"] and not actions["clear"]
+
+
 def _events(directory: pathlib.Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
 
@@ -406,6 +456,7 @@ def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -
 
 
 def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "manifest.json").write_text("{}")
     snap = tmp_path / "loop_state.json"
     snap.write_text(test_harness._resume_snapshot().model_dump_json())
     worker = mock.Mock()
@@ -428,6 +479,7 @@ def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("summary", ["", "Summary that arrived too late"])
 def test_clear_during_worker_summary(tmp_path: pathlib.Path, summary: str) -> None:
+    (tmp_path / "manifest.json").write_text("{}")
     history = loop_conversation.Conversation()
     history.notice(_TASK, origin="operator")
     drops._reads(history, "Old evidence", "More evidence")
