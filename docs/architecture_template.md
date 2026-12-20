@@ -229,6 +229,7 @@ Built-in tools: <!-- generated: tool-names -->.
 - `kinds.ExecutionTarget` holds the immutable facts of where commands run.
 - `app/stamps.py` mirrors `kinds.ExecutionTargetStamp` into the manifest as history.
 - `tools/policy.py` owns permission and grant assembly, and `tools/target_policy.py` resolves local controls, networking and HOME.
+- `app/sandbox_paths.py` mirrors the launcher's grants for `agent6 check sandbox` and the [PATH warnings](security.md#tools-on-path) at run start.
 - `sandbox.isolation = "container"` runs commands in a dev container: `sandbox/container.py` discovers it (`discover`) and installs the launcher through its exec prefix (`prepare`).
 - `app/environment_lease.py` keeps one lease per environment under `<state-dir>/environments/<key>.json`.
 - The run whose own start made the container appear owns it, and every other run is a borrower.

@@ -20,13 +20,14 @@ import sys
 import pytest
 
 from agent6 import host_path, kinds, paths
+from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
-from agent6.ui.cli import check_cmds, check_render, check_sandbox, sandbox_paths
+from agent6.ui.cli import check_cmds, check_render, check_sandbox
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 _ENV = detect.Environment(
@@ -425,6 +426,51 @@ def test_check_sandbox_degraded_names_why(
     assert "    ro  tool  /opt/tools/bin  (on the jail's PATH)" in out
     assert "    ro  tool  /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in out
     assert "    --        /  (denied except the paths below)" in out
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial", "none"])
+def test_check_sandbox_lists_the_commands_path_in_search_order(
+    isolation: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """PATH keeps the first occurrence and the fixed tail, marking only hidden folders."""
+    _force_profile(monkeypatch, isolation)
+    root = tmp_path / "repo"
+    outside = tmp_path / "venv/bin"
+    (root / "tools").mkdir(parents=True)
+    outside.mkdir(parents=True)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: ())
+    monkeypatch.setenv("PATH", f"{outside}:/bin/:tools::.:missing:{outside}")
+
+    check_sandbox.check_sandbox_section(config_model.Config())
+    out = capsys.readouterr().out
+    header = "  PATH (searched in order):\n"
+    assert header in out
+    assert out.index("commands (run_command,") < out.index(header) < out.index("mcp servers:")
+    rows = out.split(header)[1].split("\n\n")[0].splitlines()
+    if isolation == "none":
+        assert [line.strip() for line in rows] == [
+            str(outside),
+            "/bin",
+            f"{root}/tools",
+            str(root),
+            f"{root}/missing  (missing)",
+            "/usr/bin  (added by agent6)",
+        ]
+    else:
+        assert rows == [
+            f"    --        {outside}  ! (sandbox.extra_read_paths adds it)",
+            "    ro        /bin",
+            f"    rw        {root}/tools",
+            f"    rw        {root}",
+            f"              {root}/missing  (missing)",
+            "    ro        /usr/bin  (added by agent6)",
+        ]
 
 
 def test_every_operator_tool_mount_is_a_row(
@@ -1184,6 +1230,26 @@ def test_tool_discovery_retains_links_beside_path_reason(
     assert f"{bins}/python links into {runtime}" in runtime_row
 
 
+def test_tool_path_note_tracks_search_entries_not_the_scan(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A spelling with `..` can suppress a fixed folder but search elsewhere through a link."""
+    scanned = tmp_path / "bin"
+    scanned.mkdir()
+    install = tmp_path / "install"
+    (install / "sub").mkdir(parents=True)
+    (install / "bin").mkdir()
+    (install / "tool").touch()
+    (scanned / "tool").symlink_to(install / "tool")
+    (tmp_path / "alias").symlink_to(install / "sub")
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (scanned,))
+    monkeypatch.setenv("PATH", f"{tmp_path}/alias/../bin:{install}")
+
+    rows = {row.path: row.note for row in sandbox_paths._tool_rows()}
+    assert rows[scanned] == ""
+    assert rows[install] == f"on the jail's PATH; {scanned}/tool links into {install}"
+
+
 def test_regular_path_tools_have_no_install_root_row(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1410,11 +1476,12 @@ def test_linked_tool_keeps_bin_when_the_install_root_is_unsafe(
     if root_kind != "filesystem":
         assert target.parent in mounts
     rows = [r for r in sandbox_paths._tool_rows() if r.path == target.parent]
+    note = "on the jail's PATH; " if root_kind == "filesystem" else ""
     assert rows == [
         sandbox_paths.Row(
             "ro",
             target.parent,
-            f"{link} links into {target.parent}; install root not widened: {root}",
+            f"{note}{link} links into {target.parent}; install root not widened: {root}",
             "tool",
         )
     ]

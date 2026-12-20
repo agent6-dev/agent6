@@ -17,12 +17,12 @@ import tempfile
 import pytest
 
 from agent6 import kinds, paths
-from agent6.app import confine
+from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.tools import policy as tools_policy
-from agent6.ui.cli import check_sandbox, sandbox_paths
+from agent6.ui.cli import check_sandbox
 
 _LINUX = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "src" / "linux"
 _ENV = detect.Environment(
@@ -74,7 +74,7 @@ def test_partial_ro_base_mirrors_the_launcher() -> None:
     launcher = _rule_paths(
         "partial", "SYSTEM_RO", 'OptionalWithPath(Path::new(path), self.read, "ro")'
     )
-    assert launcher == confine.PARTIAL_SYSTEM_RO
+    assert launcher == sandbox_paths.PARTIAL_SYSTEM_RO
 
 
 def test_partial_rw_base_mirrors_the_launcher() -> None:
@@ -82,7 +82,7 @@ def test_partial_rw_base_mirrors_the_launcher() -> None:
     launcher = _rule_paths(
         "partial", "PARTIAL_SYSTEM_RW", "HostWrite(Path::new(path), self.all, protect_set)"
     )
-    assert launcher == confine.PARTIAL_SYSTEM_RW
+    assert launcher == sandbox_paths.PARTIAL_SYSTEM_RW
 
 
 def test_partial_device_nodes_mirror_the_launcher() -> None:
@@ -91,7 +91,7 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
     The read loop names them all; the write loop for the sink devices names a subset.
     """
     reads = _rule_paths("partial", "DEVICE_READS", "fixed(path, AccessFs::ReadFile)")
-    assert reads == confine.PARTIAL_DEVICE_NODES
+    assert reads == sandbox_paths.PARTIAL_DEVICE_NODES
     for level in ("partial", "full"):
         writes = _rule_paths(level, "DEVICE_WRITES", "fixed(path, AccessFs::WriteFile)")
         assert writes == sandbox_paths.DEVICE_WRITES
@@ -226,7 +226,7 @@ def test_boundaries_report_is_level_aware(
     out = capsys.readouterr().out
     assert _verdicts(checks) == []
     assert "'full' is unavailable because userns blocked (test)" in out
-    for p in confine.PARTIAL_SYSTEM_RO:
+    for p in sandbox_paths.PARTIAL_SYSTEM_RO:
         assert f"    ro  sys   {p}" in out
     assert (
         f"rw        {paths.jail_cache_home(pathlib.Path.cwd())}  ! (HOME" in out

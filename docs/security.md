@@ -583,6 +583,34 @@ The agent works within the environment it is given:
     - `--allow-workspace-install` / `AGENT6_ALLOW_WORKSPACE_INSTALL=1` opts in, for work on agent6 from its own checkout; each start then warns with the path
     - a `PYTHONPATH` entry inside the workspace is not checked
 
+#### Tools on PATH
+
+Outside a container, commands search the `PATH` agent6 started with.
+They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`.
+Under `partial` and `full`, commands see a folder only if a grant or tool mount covers it.
+A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
+`agent6 check sandbox` marks those folders `--` and labels the folders it appends `added by agent6`.
+
+Start agent6 from a shell where the tool is active.
+Add the settings once per installation or environment.
+`sandbox.extra_read_paths` also lets the file tools read the folder.
+
+- **nvm:** `agent6 config add sandbox.extra_read_paths "${NVM_BIN%/bin}"`
+- **pyenv:** The shims run `pyenv`, which needs `PYENV_ROOT` because the jail has its own `HOME`.
+    - In the shell that starts agent6: `export PYENV_ROOT="$(pyenv root)"`
+    - `agent6 config add sandbox.extra_read_paths "$PYENV_ROOT"`
+    - `agent6 config add sandbox.pass_env PYENV_ROOT`
+- **conda:** `agent6 config add sandbox.extra_read_paths "$CONDA_PREFIX"`
+    - For tools that read `CONDA_PREFIX`: `agent6 config add sandbox.pass_env CONDA_PREFIX`
+- **A virtualenv outside the checkout:** From the checkout, add the settings for this repository.
+    - `agent6 config add --repo sandbox.extra_read_paths "$VIRTUAL_ENV"`
+    - `agent6 config add --repo sandbox.pass_env VIRTUAL_ENV`
+    - Run `readlink -f "$VIRTUAL_ENV/bin/python"`.
+      If the interpreter links outside the virtualenv and the system folders, add its installation folder to `sandbox.extra_read_paths` too.
+
+Check the search order with `agent6 check sandbox`.
+For Python, test the interpreter with `agent6 exec --new -- python --version`.
+
 #### Rust toolchains
 
 Finding `cargo` on the jail's PATH does not mean rustup can find its toolchain.

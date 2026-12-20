@@ -1,24 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Build the sandbox report's path rows from each scope's resolved grants."""
+"""Mirror the sandbox grants for run warnings and `agent6 check sandbox`."""
 
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 from collections.abc import Callable
 
-from agent6 import kinds, path_safety
+from agent6 import host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
-from agent6.app import confine
 from agent6.config import model as config_model
+from agent6.context import skills
 from agent6.sandbox import tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 
-# Mirrors the launcher's system binds and WriteFile device rules, pinned in tests/security.
+# tests/security pins these grants to jail/src/linux/plan.rs.
 FULL_SYSTEM_BINDS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives")
+PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
+PARTIAL_SYSTEM_RW = ("/tmp",)  # noqa: S108 - a granted path, never opened
+PARTIAL_DEVICE_NODES = ("/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/full")
 DEVICE_WRITES = ("/dev/null", "/dev/zero", "/dev/full")
 _TMP = pathlib.Path("/tmp")  # noqa: S108 - a policy path, never opened
 _DEV_SHM = pathlib.Path("/dev/shm")  # noqa: S108 - a policy path, never opened
@@ -126,9 +130,10 @@ def _skill_rows(
     root: pathlib.Path,
     grants: tools_policy.Grants,
     selected: kinds.IsolationLevel,
+    resolved_skills: skills.ResolvedSkills | None,
 ) -> list[Row]:
     """Return a row per path the jail grants for a run's skills, and per skill it leaves out."""
-    listed = skill_tools.served_skills(skill_tools.configured_skills(cfg), "run")
+    listed = skill_tools.served_skills(skill_tools.configured_skills(cfg, resolved_skills), "run")
     reach = skill_folders.resolve(cfg, root, selected, grants, listed)
     rows: list[Row] = []
     for skill in listed:
@@ -272,7 +277,7 @@ def _system_rows(
             ),
         ]
     else:
-        rows = [Row("ro", pathlib.Path(p), tag="sys") for p in confine.PARTIAL_SYSTEM_RO]
+        rows = [Row("ro", pathlib.Path(p), tag="sys") for p in PARTIAL_SYSTEM_RO]
         rows += [
             Row(
                 "rw",
@@ -280,7 +285,7 @@ def _system_rows(
                 f"the host's {p}, shared with every process of yours",
                 warning=True,
             )
-            for p in confine.PARTIAL_SYSTEM_RW
+            for p in PARTIAL_SYSTEM_RW
         ]
     rows += [
         Row(
@@ -288,12 +293,12 @@ def _system_rows(
             pathlib.Path(p),
             tag="sys",
         )
-        for p in confine.PARTIAL_DEVICE_NODES
+        for p in PARTIAL_DEVICE_NODES
     ]
     return rows
 
 
-def command_rows(
+def _command_rules(
     cfg: config_model.Config,
     ws: path_safety.Workspace,
     grants: tools_policy.Grants,
@@ -302,27 +307,15 @@ def command_rows(
     abi: int,
     *,
     proc_ok: bool = True,
-) -> list[Row]:
-    """Return one command-policy row per path with its effective access and provenance.
-
-    Args:
-        cfg: The config.
-        ws: The workspace.
-        grants: The resolved grants.
-        selected: The resolved isolation level.
-        git_grant: A fork's read grant on its repository git dir, when there is one.
-        abi: The Landlock ABI.
-        proc_ok: Whether the jail's /proc answered its probe (`cat /proc/self/status`).
-
-    Returns:
-        The rows.
-    """
+    resolved_skills: skills.ResolvedSkills | None = None,
+) -> tuple[list[Row], set[pathlib.Path], Callable[[pathlib.Path], str]]:
+    """Return the policy rows, masks and access lookup in launcher order."""
     net = target_policy.resolve_network(cfg, selected)
     configured = _grant_rows(grants)
     mounts = tool_paths.operator_tool_mounts()
     rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(mounts)]
     rows += [r for r in configured if r.mode != "rw"]
-    rows += _skill_rows(cfg, ws.root, grants, selected)
+    rows += _skill_rows(cfg, ws.root, grants, selected, resolved_skills)
     if net == "host":
         rows += [Row("ro", p, tag="net") for p in tools_policy.host_network_reads()]
     if net == "listed":
@@ -367,6 +360,38 @@ def command_rows(
             return matching[-1] if matching else "--"
         return "rw" if "rw" in matching else "ro" if "ro" in matching else "--"
 
+    return rows, masked, access
+
+
+def command_rows(
+    cfg: config_model.Config,
+    ws: path_safety.Workspace,
+    grants: tools_policy.Grants,
+    selected: kinds.IsolationLevel,
+    git_grant: pathlib.Path | None,
+    abi: int,
+    *,
+    proc_ok: bool = True,
+    resolved_skills: skills.ResolvedSkills | None = None,
+) -> list[Row]:
+    """Return one command-policy row per path with its effective access and provenance.
+
+    Args:
+        cfg: The config.
+        ws: The workspace.
+        grants: The resolved grants.
+        selected: The resolved isolation level.
+        git_grant: A fork's read grant on its repository git dir, when there is one.
+        abi: The Landlock ABI.
+        proc_ok: Whether the jail's /proc answered its probe (`cat /proc/self/status`).
+        resolved_skills: Skills discovered for this execution, if any.
+
+    Returns:
+        The rows.
+    """
+    rows, masked, access = _command_rules(
+        cfg, ws, grants, selected, git_grant, abi, proc_ok=proc_ok, resolved_skills=resolved_skills
+    )
     if selected == "partial":
         for path, resource in (
             (pathlib.Path("/proc"), "process filesystem"),
@@ -404,3 +429,39 @@ def command_rows(
         ),
     )
     return _merge(rows, access)
+
+
+def path_rows(
+    cfg: config_model.Config,
+    ws: path_safety.Workspace,
+    grants: tools_policy.Grants,
+    selected: kinds.IsolationLevel,
+    abi: int,
+    *,
+    git_grant: pathlib.Path | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
+) -> list[Row]:
+    """Return each folder on the commands' PATH once, in search order."""
+    access = None
+    if selected != "none":
+        _, _, access = _command_rules(
+            cfg, ws, grants, selected, git_grant, abi, resolved_skills=resolved_skills
+        )
+    start = host_path.operator_path()
+    count = len(start.split(os.pathsep)) if start else 0
+    rows: dict[pathlib.Path, Row] = {}
+    for index, entry in enumerate(tool_paths.jail_search_path().split(os.pathsep)):
+        path = ws.root / entry
+        if path in rows:
+            continue
+        notes = ["added by agent6"] if index >= count else []
+        mode = ""
+        if not path.is_dir():
+            notes.append("missing")
+        elif access is not None:
+            # A link needs both the entry as searched and its target in the jail.
+            mode = "--" if access(path) == "--" else access(path.resolve())
+            if mode == "--":
+                notes.append("sandbox.extra_read_paths adds it")
+        rows[path] = Row(mode, path, "; ".join(notes), warning=mode == "--")
+    return list(rows.values())

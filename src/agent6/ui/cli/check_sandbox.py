@@ -2,8 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """List what the file tools, jailed commands and MCP servers can reach, then run the jail probes.
 
-Each table has one row per path, sorted so a parent precedes its children, with a root row and a
-home-directory row.
+Grant tables list parents before children. PATH lists folders in search order.
 """
 
 from __future__ import annotations
@@ -13,17 +12,17 @@ from collections.abc import Mapping
 
 from agent6 import errors, evidence, host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
-from agent6.app import confine, fork_worktrees
+from agent6.app import confine, fork_worktrees, sandbox_paths
 from agent6.app.machine import scriptcheck
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.context import memory
+from agent6.context import memory, skills
 from agent6.sandbox import container, detect, jail, jail_session, landlock
 from agent6.tools import policy as tools_policy
-from agent6.tools import skill_folders, target_policy
+from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
-from agent6.ui.cli import check_render, common, connect_oauth, history_cmds, sandbox_paths
+from agent6.ui.cli import check_render, common, connect_oauth, history_cmds
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper as gitoxide_helper
@@ -449,7 +448,10 @@ def _git_exposure(controls: tuple[kinds.EffectiveControl, ...]) -> None:
 
 
 def _folder_rows(
-    cfg: config_model.Config, root: pathlib.Path, regions: Mapping[pathlib.Path, tuple[str, str]]
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    regions: Mapping[pathlib.Path, tuple[str, str]],
+    resolved_skills: skills.ResolvedSkills | None = None,
 ) -> list[kinds.DoctorCheck]:
     """Print the warning a run starts with for each skills or machines folder commands write.
 
@@ -457,12 +459,13 @@ def _folder_rows(
         cfg: The config.
         root: The workspace root.
         regions: What the commands write.
+        resolved_skills: Skills discovered for the command grants, if any.
 
     Returns:
         A `sandbox.skills` or `sandbox.machines` row per warning.
     """
     out: list[kinds.DoctorCheck] = []
-    for noun, warning in skill_folders.write_warnings(cfg, root, regions):
+    for noun, warning in skill_folders.write_warnings(cfg, root, regions, resolved_skills):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name=f"sandbox.{noun}", status="WARN", detail=warning))
     return out
@@ -553,6 +556,54 @@ def _local_refusal(
         return str(exc)
 
 
+def _command_lines(
+    cfg: config_model.Config,
+    ws: path_safety.Workspace,
+    grants: tools_policy.Grants,
+    selected: kinds.IsolationLevel,
+    abi: int,
+    *,
+    proc_ok: bool,
+    resolved_skills: skills.ResolvedSkills | None,
+) -> None:
+    """Print the local command grants followed by the PATH they cover."""
+    check_render.line(
+        f"  {common.sgr('unconfined commands' if selected == 'none' else 'jailed commands', '1')} ",
+        "(run_command, the verify gate, the metric command):",
+    )
+    enforcement = {
+        "full": "mount namespace and read-only binds"
+        + (", plus Landlock" if abi > 0 else "; Landlock unavailable"),
+        "partial": "Landlock; no mount namespace",
+        "none": "none; commands run unconfined",
+    }[selected]
+    check_render.line("  ", f"Filesystem enforcement: {enforcement}.")
+    git_grant = _fork_git_grant(cfg, ws, selected)
+    if selected == "none":
+        check_render.rows(sandbox_paths.unconfined_rows(cfg, ws.root))
+    else:
+        check_render.rows(
+            sandbox_paths.command_rows(
+                cfg,
+                ws,
+                grants,
+                selected,
+                git_grant,
+                abi,
+                proc_ok=proc_ok,
+                resolved_skills=resolved_skills,
+            )
+        )
+    print()
+    check_render.line(f"  {common.sgr('PATH', '1')} ", "(searched in order):")
+    check_render.rows(
+        sandbox_paths.path_rows(
+            cfg, ws, grants, selected, abi, git_grant=git_grant, resolved_skills=resolved_skills
+        )
+    )
+    print()
+
+
 def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     """Print what the file tools, jailed commands and MCP servers can reach, then probe the jail.
 
@@ -602,7 +653,10 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
     writes = tools_policy.write_grants(cfg, ws.root, grants)
-    out += _folder_rows(cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes))
+    resolved_skills = None if selected == "none" else skill_tools.configured_skills(cfg)
+    out += _folder_rows(
+        cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes), resolved_skills
+    )
     _host_programs(cfg)
     for legend in (
         "sys: system paths, including granted device nodes",
@@ -620,28 +674,16 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     )
     check_render.rows(sandbox_paths.file_tool_rows(ws, grants))
     print()
-    check_render.line(
-        f"  {common.sgr('unconfined commands' if selected == 'none' else 'jailed commands', '1')} ",
-        "(run_command, the verify gate, the metric command):",
-    )
-    enforcement = {
-        "full": "mount namespace and read-only binds"
-        + (", plus Landlock" if env.landlock_abi > 0 else "; Landlock unavailable"),
-        "partial": "Landlock; no mount namespace",
-        "none": "none; commands run unconfined",
-    }[selected]
-    check_render.line("  ", f"Filesystem enforcement: {enforcement}.")
     try:
-        if selected == "none":
-            check_render.rows(sandbox_paths.unconfined_rows(cfg, ws.root))
-        else:
-            git_grant = _fork_git_grant(cfg, ws, selected)
-            check_render.rows(
-                sandbox_paths.command_rows(
-                    cfg, ws, grants, selected, git_grant, env.landlock_abi, proc_ok=proc_ok
-                )
-            )
-        print()
+        _command_lines(
+            cfg,
+            ws,
+            grants,
+            selected,
+            env.landlock_abi,
+            proc_ok=proc_ok,
+            resolved_skills=resolved_skills,
+        )
         _mcp_lines(cfg, ws.root, selected)
     except jail.JailUnavailableError as exc:
         check_render.result("FAIL", "a run would refuse", str(exc))

@@ -148,14 +148,19 @@ def operator_tool_mounts() -> tuple[ToolMount, ...]:
     Returns:
         The mounts, with every discovery source retained for each directory.
     """
+    return _tool_mounts({pathlib.Path(p) for p in jail_search_path().split(os.pathsep)})
+
+
+def _tool_mounts(on_path: set[pathlib.Path]) -> tuple[ToolMount, ...]:
+    """Return the fixed scan's mounts. The commands' PATH only labels the result."""
     bin_dirs = tuple(d for d in _tool_bin_dirs() if d.is_dir())
     path_dirs = tuple(pathlib.Path(p) for p in _JAIL_BASE_PATH_DIRS) + bin_dirs
-    on_path: set[pathlib.Path] = set()
+    mounted: set[pathlib.Path] = set()
     links: dict[pathlib.Path, list[ToolLink]] = {}
     root_refusals: dict[pathlib.Path, str] = {}
     for d in bin_dirs:
         if not _under_system_root(d) and not _never_mounted(d):
-            on_path.add(d)
+            mounted.add(d)
         try:
             entries = list(d.iterdir())
         except OSError:
@@ -170,7 +175,13 @@ def operator_tool_mounts() -> tuple[ToolMount, ...]:
                     root_refusals[mount.path] = mount.root_refusal
     return tuple(
         ToolMount(path, path in on_path, tuple(links.get(path, ())), root_refusals.get(path, ""))
-        for path in sorted(on_path | links.keys())
+        for path in sorted(mounted | links.keys())
+    )
+
+
+def _fixed_path() -> str:
+    return os.pathsep.join(
+        (*_JAIL_BASE_PATH_DIRS, *(str(d) for d in _tool_bin_dirs() if d.is_dir()))
     )
 
 
@@ -180,9 +191,8 @@ def operator_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
     Returns:
         The PATH string and the sorted mount dirs.
     """
-    path_dirs = [*_JAIL_BASE_PATH_DIRS, *(str(d) for d in _tool_bin_dirs() if d.is_dir())]
-    return ":".join(path_dirs), tuple(
-        m.path for m in operator_tool_mounts() if not _under_system_root(m.path)
+    return _fixed_path(), tuple(
+        m.path for m in _tool_mounts(set()) if not _under_system_root(m.path)
     )
 
 
@@ -255,7 +265,7 @@ def jail_search_path() -> str:
         The operator's PATH as spelled, then the fixed folders missing from it.
         An empty or unset PATH gets the fixed folders alone.
     """
-    fixed, _ = operator_tool_paths()
+    fixed = _fixed_path()
     start = host_path.operator_path()
     if not start:
         return fixed

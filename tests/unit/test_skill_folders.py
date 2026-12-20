@@ -14,7 +14,7 @@ from unittest import mock
 import pytest
 
 from agent6 import installs, kinds, paths
-from agent6.app import confine, role_providers
+from agent6.app import confine, role_providers, sandbox_paths
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.context import skills
@@ -58,7 +58,7 @@ def home_outside_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) ->
     Pytest's default temp folder is inside /tmp, which commands write under `partial`.
     """
     monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
-    monkeypatch.setattr(confine, "PARTIAL_SYSTEM_RW", ())
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
 
 
 @pytest.fixture

@@ -15,11 +15,17 @@ from typing import Literal
 import pytest
 
 from agent6 import host_path, kinds, paths
-from agent6.app import confine
+from agent6.app import confine, reporter, sandbox_paths
 from agent6.config import git_config, sandbox_config
 from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy
+
+
+@pytest.fixture(autouse=True)
+def _system_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the host's ungranted PATH folders out of tests that count warnings."""
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
 
 
 def _env(landlock_abi: int) -> detect.Environment:
@@ -145,6 +151,66 @@ def test_unreachable_tool_is_named_once(
     err = capsys.readouterr().err
     assert "/home/op/.local/bin/x -> /home/op/x.sh" in err
     assert "never" in err and "mounted" in err
+
+
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+def test_run_names_hidden_path_folders_in_search_order(
+    isolation: kinds.IsolationLevel, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only existing folders outside the command grants need a notice, once per folder."""
+    root, home, _ = _private_dirs_under(tmp_path, monkeypatch)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    first, second = home / "venv/bin", home / "custom"
+    scanned = home / ".local/bin"
+    for path in (first, second, scanned, root / "relative"):
+        path.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv(
+        "PATH", f"{first}:relative::{home}/missing:{scanned}:/usr/bin:{second}:{first}/"
+    )
+    warnings: list[str] = []
+    output = reporter.Reporter(out=print, err=warnings.append)
+
+    def notices(cfg: config_model.Config) -> list[str]:
+        warnings.clear()
+        level = "none" if cfg.sandbox.isolation in ("none", "container") else isolation
+        confine.warn_sandbox_gaps(level, _env(6), cfg, root=root, reporter=output)
+        return [line for line in warnings if " on PATH;" in line]
+
+    assert notices(_cfg(isolation=isolation)) == [
+        f"[agent6] WARNING: Commands cannot run programs from {path} on PATH; "
+        "sandbox.extra_read_paths adds it."
+        for path in (first, second)
+    ]
+    granted = sandbox_config.SandboxConfig(
+        isolation=isolation, extra_read_paths=(str(first.parent), str(second))
+    )
+    assert notices(config_model.Config(sandbox=granted)) == []
+    assert notices(_cfg(isolation="none")) == []
+    assert notices(_cfg(isolation="container")) == []
+
+
+def test_run_checks_path_links_and_targets_including_the_fixed_tail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Neither a visible target nor a mounted link alone makes a PATH entry usable."""
+    root, home, _ = _private_dirs_under(tmp_path, monkeypatch)
+    link = home / "link"
+    link.symlink_to(root)
+    tail = home / ".local/bin"
+    tail.parent.mkdir()
+    target = home / "tools"
+    target.mkdir()
+    tail.symlink_to(target)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", f"/usr/bin:{link}")
+
+    confine.warn_sandbox_gaps("full", _env(6), _cfg(isolation="full"), root=root)
+    assert [line for line in capsys.readouterr().err.splitlines() if " on PATH;" in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {path} on PATH; "
+        "sandbox.extra_read_paths adds it."
+        for path in (link, tail)
+    ]
 
 
 def test_a_tool_dragging_a_home_dir_into_the_jail_is_not_a_per_run_warning(
@@ -371,7 +437,7 @@ def _private_dirs_under(
     monkeypatch.chdir(ws)
     monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
     # A host keeps its home outside /tmp; pytest's default temp folder is inside it.
-    monkeypatch.setattr(confine, "PARTIAL_SYSTEM_RW", ())
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
     return ws, home, paths.global_config_dir()
 
 

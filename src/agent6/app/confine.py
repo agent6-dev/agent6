@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
-from agent6.app import role_providers, worktree_setup, worktrees
+from agent6.app import role_providers, sandbox_paths, worktree_setup, worktrees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
@@ -24,13 +24,8 @@ from agent6.machine import installed
 from agent6.models import registry
 from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import policy as tools_policy
-from agent6.tools import skill_folders, target_policy
+from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.viewmodel import config_view
-
-# tests/security pins these grants to `partial` in jail/src/linux/plan.rs.
-PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
-PARTIAL_SYSTEM_RW = ("/tmp",)  # noqa: S108 - a granted path, never opened
-PARTIAL_DEVICE_NODES = ("/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/full")
 
 
 def persistent_home_warning(isolation: kinds.IsolationLevel, persistent: pathlib.Path) -> str:
@@ -118,11 +113,11 @@ def warn_sandbox_gaps(
     resolved_skills: skills.ResolvedSkills | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> None:
-    """Warn once per run about each way the isolation confines less than it promises.
+    """Warn once per run about gaps in confinement and command access.
 
     Every warning here is a degrade: a default the host cannot honor, an explicit widening
     (root, a persistent HOME, an agent6 installed in the workspace), a configured grant the
-    run leaves out, or a PATH entry agent6 dropped from its own PATH. An explicit setting the
+    run leaves out, or a PATH entry agent6 or its commands cannot use. An explicit setting the
     host cannot honor refuses earlier and never reaches here. The warnings are once per run
     rather than per spawn, since a stderr line in every tool result would prompt the model to
     fight the sandbox.
@@ -191,21 +186,45 @@ def warn_sandbox_gaps(
             " confined. Upgrade the kernel to Linux 6.2+ for Landlock ABI 3, or set"
             " sandbox.isolation = 'full'."
         )
-    _warn_grants(cfg, root, isolation, reporter, resolved_skills)
+    grants = tools_policy.resolve_grants(cfg, root)
+    if isolation != "none":
+        resolved_skills = skill_tools.configured_skills(cfg, resolved_skills)
+    _warn_grants(cfg, root, grants, isolation, reporter, resolved_skills)
     for hidden, region, source, writes in unmaskable_exposures(
         cfg, isolation, root, worktree_git_dir
     ):
         reporter.warn(exposure_warning(hidden, region, source, writes=writes))
     if isolation in ("full", "partial"):
-        notes = tool_paths.tool_mount_notes()
-        for tool in notes.unreachable:
+        ws = tools_policy.workspace_for(cfg, root, grants=grants)
+        rows = sandbox_paths.path_rows(
+            cfg,
+            ws,
+            grants,
+            isolation,
+            env.landlock_abi,
+            git_grant=worktree_git_dir,
+            resolved_skills=resolved_skills,
+        )
+        _warn_command_paths(rows, reporter)
+
+
+def _warn_command_paths(rows: list[sandbox_paths.Row], reporter: app_reporter.Reporter) -> None:
+    """Name unreachable tools and PATH folders in the local jail."""
+    notes = tool_paths.tool_mount_notes()
+    for tool in notes.unreachable:
+        reporter.warn(
+            f"tool {tool} resolves into a dir that is never"
+            " mounted into the jail ($HOME itself, or agent6's private dirs),"
+            " so it will not run inside sandboxed commands. Move the target"
+            " into its own subdirectory."
+        )
+    # notes.exposes_home_dir is the ordinary state of a dev box; `agent6 check` lists it.
+    for row in rows:
+        if row.warning:
             reporter.warn(
-                f"tool {tool} resolves into a dir that is never"
-                " mounted into the jail ($HOME itself, or agent6's private dirs),"
-                " so it will not run inside sandboxed commands. Move the target"
-                " into its own subdirectory."
+                f"Commands cannot run programs from {row.path} on PATH; "
+                "sandbox.extra_read_paths adds it."
             )
-        # notes.exposes_home_dir is the ordinary state of a dev box; `agent6 check` lists it.
 
 
 def warn_unscoped(
@@ -288,6 +307,7 @@ def exposure_warning(
 def _warn_grants(
     cfg: config_model.Config,
     root: pathlib.Path,
+    grants: tools_policy.Grants,
     isolation: kinds.IsolationLevel,
     reporter: app_reporter.Reporter,
     resolved_skills: skills.ResolvedSkills | None,
@@ -297,11 +317,11 @@ def _warn_grants(
     Args:
         cfg: The resolved config.
         root: The workspace.
+        grants: The run's resolved grants.
         isolation: The resolved isolation level.
         reporter: Where the warnings go.
         resolved_skills: Skills discovered for this execution, if any.
     """
-    grants = tools_policy.resolve_grants(cfg, root)
     for dropped in grants.dropped:
         reporter.warn(dropped.line())
     for name, srv in cfg.mcp.enabled_servers.items():
@@ -564,14 +584,17 @@ def _grant_regions(
     regions: list[tuple[pathlib.Path, str, bool]] = []
     if isolation == "partial":
         regions.append((root, "the workspace", True))
-        regions += [(pathlib.Path(p), f"the host's shared {p}", True) for p in PARTIAL_SYSTEM_RW]
+        regions += [
+            (pathlib.Path(p), f"the host's shared {p}", True)
+            for p in sandbox_paths.PARTIAL_SYSTEM_RW
+        ]
         regions += [
             (pathlib.Path(p), "a system dir every command is granted", False)
-            for p in PARTIAL_SYSTEM_RO
+            for p in sandbox_paths.PARTIAL_SYSTEM_RO
         ]
         regions += [
             (pathlib.Path(p), "a device node every command is granted", False)
-            for p in PARTIAL_DEVICE_NODES
+            for p in sandbox_paths.PARTIAL_DEVICE_NODES
         ]
         regions += [(p, "sandbox.extra_device_paths", False) for p in policy.extra_device_paths]
     network_reads = tools_policy.host_network_reads()

@@ -17,7 +17,7 @@ from agent6.config import model as config_model
 from agent6.machine import contracts, execution, live_world, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
-from agent6.sandbox import jail
+from agent6.sandbox import jail, tool_paths
 
 # A minimal tool/branch/terminal machine: scan -> (branch on scan.items) -> record -> stop.
 COUNTER = """
@@ -1915,11 +1915,14 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
             argv=policy.argv, returncode=0, stdout="{}", stderr="", duration_s=0.0
         )
 
-    def fake_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
-        return "/usr/bin:/bin:/fake/bin", (pathlib.Path("/fake/real-tools"),)
-
+    bins = tmp_path / "bin"
+    real = tmp_path / "real-tools"
+    bins.mkdir()
+    real.mkdir()
+    (real / "sometool").touch()
+    (bins / "sometool").symlink_to(real / "sometool")
     monkeypatch.setattr(jail, "run_in_jail", fake_run_in_jail)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.operator_tool_paths", fake_tool_paths)
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
     monkeypatch.setenv("PATH", "/host/only/path")
     world = live_world.LiveWorld(
         cwd=tmp_path,
@@ -1936,8 +1939,8 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
 
     policy = captured["policy"]
     env = dict(policy.env)
-    assert env["PATH"] == "/host/only/path:/usr/bin:/bin:/fake/bin"
-    assert policy.tool_paths == (pathlib.Path("/fake/real-tools"),)  # with its mounts
+    assert env["PATH"] == f"/host/only/path:/usr/bin:/bin:{bins}"
+    assert policy.tool_paths == (bins, real)
     assert env["UV_NO_SYNC"] == "1"  # same offline-jail rule as run_command
 
 
