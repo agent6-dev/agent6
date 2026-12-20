@@ -793,6 +793,9 @@ class Harness:
         # An endpoint summary covers a request already sent, so it follows the reply instead.
         if not endpoint and not cleared and action in (None, "resend", "drop"):
             restarted = self.compactor.compact(context)
+        # A request can arrive while a summary writer is running.
+        cleared = cleared or (context.clear_requested() and self._clear_context(state, context))
+        restarted = restarted or cleared
         if restarted and self.contract is None:
             self._maybe_surface_current_task(conversation, state, replay=True, cleared=cleared)
         if local_cold and self.contract is None:

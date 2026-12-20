@@ -199,7 +199,7 @@ class _Scheduled:
             context.log("LOOP: manual compaction skipped: too little history to summarize")
             context.emit(journal.CompactRefused(reason="too little history to summarize"))
 
-        if drop is not None:
+        if drop is not None and not context.clear_requested():
             drop(context)
         return False
 
@@ -254,7 +254,7 @@ class _Scheduled:
             open_tasks=open_tasks,
             focus=focus or "",
         )
-        if written is None:
+        if written is None or context.clear_requested():
             return False
         raw = written.raw
         summary = compaction_window.strip_checkoff(raw)
@@ -558,7 +558,7 @@ def write_summary(
         writer = "helper"
         fallback_reason = "endpoint owns its live session"
     resp: provider_types.ProviderResponse | None = None
-    while True:
+    while not context.clear_requested():
         context.check_budget()
         context.check_stop()
         call_id = uuid.uuid4().hex
@@ -579,11 +579,7 @@ def write_summary(
             messages=messages,
         )
         try:
-            if writer == "endpoint":
-                resp = context.call_endpoint(request, call_id, sent_count)
-            elif writer == "worker":
-                resp = context.call_worker(request, call_id)
-            else:
+            if writer == "helper":
                 request = writers.helper_input(
                     replay.replaced,
                     request,
@@ -591,6 +587,13 @@ def write_summary(
                     include_answers=local,
                     max_tokens=context.settings.summary_max_tokens,
                 )
+            if context.clear_requested():
+                return None
+            if writer == "endpoint":
+                resp = context.call_endpoint(request, call_id, sent_count)
+            elif writer == "worker":
+                resp = context.call_worker(request, call_id)
+            else:
                 resp = context.call_helper(
                     compaction.CONTEXT_SUMMARY_SYSTEM_PROMPT, request, call_id
                 )
@@ -608,22 +611,22 @@ def write_summary(
                 raise
             failure = str(exc)
         if not failure:
-            break
+            context.check_stop()
+            assert resp is not None
+            return writers.Summary(
+                resp.text.strip(),
+                writer,
+                fallback_reason,
+                resp.usage,
+                resp.summary_block if writer == "endpoint" else None,
+            )
         context.log(f"LOOP: {writer} summary failed: {failure}")
         context.emit(journal.CompactSummarizeFailed(error=failure, writer=writer))
         if writer == "helper":
             return None
         writer = "helper"
         fallback_reason = failure
-    context.check_stop()
-    assert resp is not None
-    return writers.Summary(
-        resp.text.strip(),
-        writer,
-        fallback_reason,
-        resp.usage,
-        resp.summary_block if writer == "endpoint" else None,
-    )
+    return None
 
 
 def apply_checkoff(context: strategy.Context, summary_text: str, *, valid_ids: set[str]) -> None:

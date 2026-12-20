@@ -426,6 +426,57 @@ def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
     )
 
 
+@pytest.mark.parametrize("summary", ["", "Summary that arrived too late"])
+def test_clear_during_worker_summary(tmp_path: pathlib.Path, summary: str) -> None:
+    history = loop_conversation.Conversation()
+    history.notice(_TASK, origin="operator")
+    drops._reads(history, "Old evidence", "More evidence")
+    snap = tmp_path / "loop_state.json"
+    snap.write_text(
+        test_harness._resume_snapshot(
+            original_task=_TASK, messages=history.to_wire(snapshot=True)
+        ).model_dump_json()
+    )
+    calls: list[str] = []
+    helper = mock.Mock()
+    helper.call.return_value = test_harness._resp("Fallback summary")
+
+    def worker(**kwargs: Any) -> provider_types.ProviderResponse:
+        calls.append(str(kwargs["messages"]))
+        if len(calls) == 1:
+            assert ipc.request_clear(tmp_path)
+            return test_harness._resp(summary)
+        return test_harness._resp("Done")
+
+    assert ipc.request_compact(tmp_path, focus="files")
+    wf = test_harness._wf(
+        config=config_model.Config(),
+        provider=mock.Mock(call=worker),
+        resume_state_path=snap,
+        max_turns=1,
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        compaction=window.CompactionSettings(
+            helper=helper, helper_context_tokens=100000, keep_recent_turns=0
+        ),
+        bridge=operator_bridge.OperatorBridge(
+            compact_requested=lambda: ipc.read_compact_request(tmp_path),
+            compact_clear=lambda: ipc.clear_compact_request(tmp_path),
+            clear_requested=lambda: ipc.clear_requested(tmp_path),
+            take_clear=lambda: ipc.take_clear_request(tmp_path),
+        ),
+    )
+    wf.resume(steer="Continue")
+    helper.call.assert_not_called()
+    before, after = calls
+    assert "Old evidence" in before and "Old evidence" not in after and _NOTICE in after
+    assert not ipc.clear_requested(tmp_path)
+    assert [
+        e["type"]
+        for e in _events(tmp_path)
+        if e["type"] in ("compact.summarize.call", "compact.summarize.done", "compact.cleared")
+    ] == ["compact.summarize.call", "compact.cleared"]
+
+
 def test_claude_code_respawns_after_a_clear(tmp_path: pathlib.Path) -> None:
     binary, cap = claude._install(
         tmp_path,
