@@ -225,7 +225,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         *composer.APPROVAL_KEY_BINDINGS,  # an open approval answers from any non-text focus
     ]
     COMMANDS: ClassVar = {screen_chrome.MenuCommands}
-    HELP_TITLE: ClassVar = "agent6 — conversation"
+    HELP_TITLE: ClassVar = "agent6: conversation"
     APPROVAL_DOCK_BEFORE: ClassVar = "#conv-suggest"
     APPROVAL_FOCUS_AFTER: ClassVar = "#conv-input"
     APPROVAL_ROW_SHOWS_PROMPT: ClassVar = False  # the transcript item carries it

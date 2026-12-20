@@ -34,7 +34,7 @@ class LogScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     #logview-body { height: auto; padding: 0 1; pointer: text; }  /* selectable: I-beam */
     """
 
-    HELP_TITLE: ClassVar = "agent6 — log"
+    HELP_TITLE: ClassVar = "agent6: log"
     MENUS: ClassVar = (
         menubar.Menu("File", (menubar.MenuItem("Back", "close"),)),
         menubar.Menu("View", (*menubar.SCROLL_ITEMS, menubar.MenuItem("Reload", "reload"))),

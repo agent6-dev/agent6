@@ -138,7 +138,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     )
     BINDINGS: ClassVar = menubar.menu_bindings("new work", MENUS, footer=(("close", "Back"),))
     COMMANDS: ClassVar = screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
-    HELP_TITLE: ClassVar = "agent6 — new session"
+    HELP_TITLE: ClassVar = "agent6: new session"
     HELP_HINTS: ClassVar = (
         "Enter starts the task; Ctrl-J or Shift+Enter inserts a newline",
         "Tab moves between the text, the mode, the checkout, the preset and the model, then"

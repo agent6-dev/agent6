@@ -164,7 +164,7 @@ class ScreenChrome:
     """
 
     MENUS: ClassVar[tuple[menubar.Menu, ...]] = ()
-    HELP_TITLE: ClassVar[str] = "agent6 — keys & actions"
+    HELP_TITLE: ClassVar[str] = "agent6: keys & actions"
     HELP_HINTS: ClassVar[tuple[str, ...]] = ()
 
     def menus(self) -> tuple[menubar.Menu, ...]:

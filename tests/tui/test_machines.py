@@ -220,6 +220,12 @@ def test_watch_screen_carries_the_menu_bar_and_its_items_resolve(
                     assert getattr(screen, f"action_{item.action}", None) or getattr(
                         app, f"action_{item.action}", None
                     ), f"no handler for {item.action}"
+            await pilot.press("question_mark")
+            page = await waits.mounted(pilot, menubar.HelpScreen)
+            await pilot.pause()
+            assert (
+                page._compositor.render_strips()[0].text.strip() == "agent6 machine: keys & actions"
+            )
 
     asyncio.run(scenario())
 

@@ -14,7 +14,7 @@ import pytest
 from textual import containers, widgets
 
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import composer, conversation
+from agent6.ui.tui import composer, conversation, menubar
 from tests.tui import waits
 
 
@@ -806,10 +806,14 @@ def test_follow_survives_a_stop_dialog(tmp_path: pathlib.Path) -> None:
             (run / "worker.pid").unlink()
             await waits.wait_for(pilot, lambda: app.state.finished, "the session to finish")
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert "● passed" in _body_text(app)
             assert _following(scroll), (scroll.scroll_y, scroll.max_scroll_y)
+            app._conv.action_help()
+            page = await waits.mounted(pilot, menubar.HelpScreen)
+            await pilot.pause()
+            assert page._compositor.render_strips()[0].text.strip() == "agent6: conversation"
 
     asyncio.run(scenario())
 

@@ -24,11 +24,14 @@ from agent6.ui.tui import (
     conversation,
     dashboard,
     home,
+    logview,
     machines,
     menubar,
+    new_work,
     questions,
     review,
 )
+from tests.tui import waits
 
 
 def _resolve(host: object, action: str) -> Callable[..., object] | None:
@@ -190,6 +193,45 @@ def test_scroll_destinations_read_as_words() -> None:
     labels = {opt.id: cast(text.Text, opt.prompt).plain for opt in opts}
     assert labels["scroll_top"] == "Scroll to top"
     assert labels["scroll_bottom"] == "Scroll to end"
+
+
+def test_help_titles_on_the_hub_and_its_pages(tmp_path: pathlib.Path) -> None:
+    """The shared title and the page titles use a colon before the subject."""
+    state = tmp_path / "state"
+    state.mkdir()
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(state, tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            hub = await waits.mounted(pilot, home.HomeScreen)
+            titles: list[str] = []
+            for page in (
+                hub,
+                config_page.ConfigScreen(tmp_path),
+                logview.LogScreen(tmp_path / "logs.jsonl", title=lambda: "logs"),
+                machines.MachinesScreen(state, tmp_path),
+                new_work.NewWorkScreen(tmp_path),
+                questions.QuestionsScreen(tmp_path),
+            ):
+                if page is not hub:
+                    await app.push_screen(page)
+                page.action_help()
+                help_page = await waits.mounted(pilot, menubar.HelpScreen)
+                await pilot.pause()
+                titles.append(help_page._compositor.render_strips()[0].text.strip())
+                await pilot.press("escape")
+                if page is not hub:
+                    await app.pop_screen()
+            assert titles == [
+                "agent6: keys & actions",
+                "agent6 config: keys & actions",
+                "agent6: log",
+                "agent6 machines: keys & actions",
+                "agent6: new session",
+                "agent6 questions: keys & actions",
+            ]
+
+    asyncio.run(scenario())
 
 
 def test_help_screen_closes_after_resize_reflow() -> None:

@@ -93,7 +93,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     )
     BINDINGS: ClassVar = menubar.menu_bindings("questions", MENUS, footer=FOOTER)
     COMMANDS: ClassVar = screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
-    HELP_TITLE: ClassVar = "agent6 questions — keys & actions"
+    HELP_TITLE: ClassVar = "agent6 questions: keys & actions"
     HELP_HINTS: ClassVar = ("Enter answers the selected set; Esc in its dialog keeps the draft",)
 
     def __init__(self, repo_cwd: pathlib.Path) -> None:

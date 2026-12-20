@@ -221,7 +221,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
     )
     BINDINGS: ClassVar = menubar.menu_bindings("config", MENUS, footer=FOOTER)
     COMMANDS: ClassVar = textual_screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
-    HELP_TITLE: ClassVar = "agent6 config — keys & actions"
+    HELP_TITLE: ClassVar = "agent6 config: keys & actions"
     HELP_HINTS: ClassVar = ("Enter edits the selected setting",)
 
     def __init__(

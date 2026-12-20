@@ -99,7 +99,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     questions open from the Machine menu.
     """
 
-    HELP_TITLE: ClassVar = "agent6 machine — keys & actions"
+    HELP_TITLE: ClassVar = "agent6 machine: keys & actions"
     MENUS: ClassVar = (
         menubar.Menu("File", (menubar.MenuItem("Back", "close"),)),
         menubar.Menu(
@@ -715,7 +715,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     )
     BINDINGS: ClassVar = menubar.menu_bindings("machines", MENUS, footer=FOOTER)
     COMMANDS: ClassVar = screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
-    HELP_TITLE: ClassVar = "agent6 machines — keys & actions"
+    HELP_TITLE: ClassVar = "agent6 machines: keys & actions"
     HELP_HINTS: ClassVar = ("Enter opens the selected machine",)
 
     def __init__(
