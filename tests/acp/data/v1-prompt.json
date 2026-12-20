@@ -67,7 +67,7 @@
      },
      {
       "name": "parallel",
-      "description": "dispatch children: /parallel [SPEC --] TASK (SPEC: count or models; repeat to queue more)",
+      "description": "dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more)",
       "input": {
        "hint": "[SPEC --] TASK"
       }
