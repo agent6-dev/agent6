@@ -13,6 +13,7 @@ import dataclasses
 import json
 import re
 from collections.abc import Mapping
+from typing import TypeIs
 
 from agent6.machine import predicate
 
@@ -224,6 +225,10 @@ def render_string(template: Template, scope: Mapping[str, object], *, where: str
     return "".join(out)
 
 
+def _is_argv_sequence(value: object) -> TypeIs[list[object] | tuple[object, ...]]:
+    return isinstance(value, (list, tuple))
+
+
 def render_command(
     command: tuple[str, ...], scope: Mapping[str, object], *, where: str
 ) -> list[str]:
@@ -245,7 +250,7 @@ def render_command(
             interp = template.parts[0]
             assert isinstance(interp, Interp)
             value = resolve_reference(interp.ref, scope)
-            if isinstance(value, (list, tuple)):
+            if _is_argv_sequence(value):
                 argv.extend(_scalar_str(item, loc) for item in value)
                 continue
         argv.append(render_string(template, scope, where=loc))

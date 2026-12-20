@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 from collections.abc import Mapping
+from typing import TypeIs
 
 __all__ = [
     "ALLOWED_FUNCTIONS",
@@ -58,6 +59,10 @@ class MissingReferenceError(PredicateError):
         )
 
 
+def _is_record(value: object) -> TypeIs[Mapping[object, object]]:
+    return isinstance(value, Mapping)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Reference:
     """A blackboard reference: a root variable plus record field navigations.
@@ -90,7 +95,7 @@ class Reference:
             raise MissingReferenceError(self)
         value = scope[self.root]
         for key in self.path:
-            if not isinstance(value, Mapping):
+            if not _is_record(value):
                 raise PredicateError(f"cannot navigate into non-record value at {self.dotted!r}")
             if key not in value:
                 raise MissingReferenceError(self, key)

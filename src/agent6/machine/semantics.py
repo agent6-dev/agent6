@@ -17,7 +17,8 @@ import itertools
 import math
 import pathlib
 import tomllib
-from typing import Any, Literal, cast
+from collections.abc import Mapping
+from typing import Any, Literal, TypeIs
 
 import pydantic
 
@@ -76,7 +77,16 @@ _CONFIG_ONLY_AGENT_KEYS: dict[str, tuple[str, str]] = {
 }
 
 
-def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
+def _is_dict(value: object) -> TypeIs[dict[object, object]]:
+    # The validator reports non-text keys and continues into their values.
+    return isinstance(value, dict)
+
+
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
+
+
+def old_output_key_problems(raw: Mapping[str, object]) -> list[str]:
     """Return one refusal per state naming `output_schema` or `capture`, with the edit to make.
 
     Args:
@@ -87,10 +97,12 @@ def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
     """
     problems: list[str] = []
     states = raw.get("states")
-    for name, state in cast("dict[str, Any]", states).items() if isinstance(states, dict) else ():
-        old = [
-            key for key in ("output_schema", "capture") if isinstance(state, dict) and key in state
-        ]
+    if not _is_dict(states):
+        return problems
+    for name, state in states.items():
+        if not _is_dict(state):
+            continue
+        old = [key for key in ("output_schema", "capture") if key in state]
         if not old:
             continue
         keys = " and ".join(f"`{key}`" for key in old)
@@ -108,9 +120,7 @@ def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
             continue
         capture = state.get("capture")
         whole = (
-            capture.get("finish_json") or capture.get("stdout_json")
-            if isinstance(capture, dict)
-            else None
+            capture.get("finish_json") or capture.get("stdout_json") if _is_dict(capture) else None
         )
         if isinstance(whole, str):
             problems.append(f'{lead}; write `output = "{whole}"`')
@@ -125,7 +135,7 @@ def old_output_key_problems(raw: dict[str, Any]) -> list[str]:
     return problems
 
 
-def _precheck(raw: dict[str, Any]) -> list[str]:
+def _precheck(raw: Mapping[str, object]) -> list[str]:
     """Return the problems pydantic would report less readably.
 
     Args:
@@ -137,7 +147,7 @@ def _precheck(raw: dict[str, Any]) -> list[str]:
     """
     problems: list[str] = []
     vars_section = raw.get("vars")
-    if isinstance(vars_section, dict):
+    if _is_dict(vars_section):
         for key in vars_section:
             if key not in ("operator", "code", "agent"):
                 problems.append(
@@ -145,9 +155,9 @@ def _precheck(raw: dict[str, Any]) -> list[str]:
                     " `[vars.operator]`, `[vars.code]`, or `[vars.agent]`"
                 )
     states = raw.get("states")
-    if isinstance(states, dict):
-        for name, state in cast("dict[str, Any]", states).items():
-            if not isinstance(state, dict) or state.get("kind") != "agent":
+    if _is_dict(states):
+        for name, state in states.items():
+            if not _is_dict(state) or state.get("kind") != "agent":
                 continue
             if "output" not in state:
                 problems.append(
@@ -369,7 +379,7 @@ def _resolve_vars(
 
 
 def _value_problems(
-    spec: schema.MachineSpec, value: Any, t: schema.TypeRef, label: str
+    spec: schema.MachineSpec, value: object, t: schema.TypeRef, label: str
 ) -> list[str]:
     """Return the problems of a declared value, a default or a fixture value against its type.
 
@@ -394,7 +404,7 @@ def _value_problems(
 
 
 def _default_problems(
-    spec: schema.MachineSpec, value: Any, t: schema.TypeRef, label: str
+    spec: schema.MachineSpec, value: object, t: schema.TypeRef, label: str
 ) -> list[str]:
     """Return a default's problems; a record default that lacks a field names the way out.
 
@@ -409,7 +419,7 @@ def _default_problems(
     """
     problems = _value_problems(spec, value, t, label)
     fields = spec.schemas.get(t.name) if isinstance(t, schema.RecordT) else None
-    if fields is None or not isinstance(value, dict):
+    if fields is None or not _is_dict(value):
         return problems
     missing = [name for name, field in fields.items() if not field.optional and name not in value]
     if not missing:
@@ -447,7 +457,7 @@ def fixture_problems(spec: schema.MachineSpec, fixture: dict[str, Any]) -> list[
 
 
 def _check_value(
-    value: Any, t: schema.ScalarT | schema.ListT | schema.JsonT, label: str
+    value: object, t: schema.ScalarT | schema.ListT | schema.JsonT, label: str
 ) -> list[str]:
     """Return the problems of a value against a type that is not a record.
 
@@ -462,7 +472,7 @@ def _check_value(
     if isinstance(t, schema.ScalarT):
         return _check_scalar(value, t.name, label)
     if isinstance(t, schema.ListT):
-        if not isinstance(value, list):
+        if not _is_list(value):
             return [f"{label}: expected list, got {_json_type(value)}"]
         problems: list[str] = []
         for index, element in enumerate(value):
@@ -471,14 +481,14 @@ def _check_value(
     return _check_json(value, label)
 
 
-def _enum_problems(value: Any, field: schema.FieldSpec, label: str) -> list[str]:
+def _enum_problems(value: object, field: schema.FieldSpec, label: str) -> list[str]:
     """Return the `enum` problem of a value, the check a default and a runtime field share."""
     if field.enum is None or value in field.enum:
         return []
     return [f"{label}: {value!r} is not one of enum {list(field.enum)}"]
 
 
-def _check_scalar(value: Any, name: str, label: str) -> list[str]:
+def _check_scalar(value: object, name: str, label: str) -> list[str]:
     """Return the problem of a value against a scalar type.
 
     A bool is never an int, and a float is finite.
@@ -506,16 +516,16 @@ def _check_scalar(value: Any, name: str, label: str) -> list[str]:
     return []
 
 
-def _check_json(value: Any, label: str) -> list[str]:
+def _check_json(value: object, label: str) -> list[str]:
     """Return the problems of a value against `json`: serializable, string keys."""
     if value is None or isinstance(value, (bool, int, float, str)):
         return []
-    if isinstance(value, list):
+    if _is_list(value):
         problems: list[str] = []
         for index, element in enumerate(value):
             problems.extend(_check_json(element, f"{label}[{index}]"))
         return problems
-    if isinstance(value, dict):
+    if _is_dict(value):
         problems = []
         for key, sub in value.items():
             if not isinstance(key, str):
@@ -528,7 +538,7 @@ def _check_json(value: Any, label: str) -> list[str]:
 _JSON_TYPES: tuple[tuple[type, str], ...] = ((str, "string"), (list, "array"), (dict, "object"))
 
 
-def _json_type(value: Any) -> str:
+def _json_type(value: object) -> str:
     """Return how a problem line names a value: its JSON type, a number or boolean as written."""
     if value is None:
         return "null"
@@ -543,7 +553,7 @@ def _json_type(value: Any) -> str:
 def validate_record_payload(
     schemas: dict[str, dict[str, schema.FieldSpec]],
     schema_name: str,
-    payload: Any,
+    payload: object,
     *,
     where: str,
 ) -> list[str]:
@@ -570,7 +580,7 @@ def validate_record_payload(
 
 
 def output_problems(
-    spec: schema.MachineSpec, variable: str, value: Any, *, where: str
+    spec: schema.MachineSpec, variable: str, value: object, *, where: str
 ) -> list[str]:
     """Return the problems of a state's output against the type of the variable it fills.
 
@@ -593,7 +603,7 @@ def output_problems(
 
 
 def _check_record_strict(
-    value: Any,
+    value: object,
     schema_name: str,
     raw_schemas: dict[str, dict[str, schema.FieldSpec]],
     schema_names: frozenset[str],
@@ -603,7 +613,7 @@ def _check_record_strict(
     fields = raw_schemas.get(schema_name)
     if fields is None:
         return [f"{label}: unknown schema {schema_name!r}"]
-    if not isinstance(value, dict):
+    if not _is_dict(value):
         return [f"{label}: expected object for record {schema_name!r}, got {_json_type(value)}"]
     problems: list[str] = []
     for fname, field in fields.items():
@@ -621,7 +631,7 @@ def _check_record_strict(
 
 
 def _check_field_value(
-    value: Any,
+    value: object,
     field: schema.FieldSpec,
     raw_schemas: dict[str, dict[str, schema.FieldSpec]],
     schema_names: frozenset[str],

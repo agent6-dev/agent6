@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Iterator
-from typing import Annotated, Any, Literal, cast
+from collections.abc import Iterator, Mapping
+from typing import Annotated, Any, Literal, TypeIs
 
 import pydantic
 
@@ -459,7 +459,11 @@ def protected_overlay_key_error(key: str, state: str = "") -> str | None:
     return None
 
 
-def protected_overlay_error(config: dict[str, Any], *, state: str = "") -> str | None:
+def _is_table(value: object) -> TypeIs[dict[object, object]]:
+    return isinstance(value, dict)
+
+
+def protected_overlay_error(config: Mapping[str, object], *, state: str = "") -> str | None:
     """Return the refusal for the first key an overlay may not carry, or None.
 
     Args:
@@ -470,13 +474,14 @@ def protected_overlay_error(config: dict[str, Any], *, state: str = "") -> str |
         The refusal message; None when every key is allowed.
     """
     models = config.get("models", {})
-    if isinstance(models, dict):
+    if _is_table(models):
         for role, settings in models.items():
             where = f"states.{state}.config" if state else "config"
             try:
                 validation.refuse_split_model(settings, f"{where}.models.{role}")
-                if isinstance(settings, dict) and isinstance(settings.get("model"), str):
-                    validation.model_route(settings["model"])
+                model = settings.get("model") if _is_table(settings) else None
+                if isinstance(model, str):
+                    validation.model_route(model)
             except ValueError as exc:
                 return str(exc)
     for key in _table_keys(config):
@@ -492,7 +497,7 @@ def protected_overlay_error(config: dict[str, Any], *, state: str = "") -> str |
     return None
 
 
-def _table_keys(table: dict[str, Any], prefix: str = "") -> Iterator[str]:
+def _table_keys[K](table: Mapping[K, object], prefix: str = "") -> Iterator[str]:
     """Yield the dotted key of every entry in a table, at every depth, parents first.
 
     Args:
@@ -504,8 +509,8 @@ def _table_keys(table: dict[str, Any], prefix: str = "") -> Iterator[str]:
     """
     for name, value in table.items():
         yield f"{prefix}{name}"
-        if isinstance(value, dict):
-            yield from _table_keys(cast("dict[str, Any]", value), f"{prefix}{name}.")
+        if _is_table(value):
+            yield from _table_keys(value, f"{prefix}{name}.")
 
 
 class MachineSpec(pydantic.BaseModel):

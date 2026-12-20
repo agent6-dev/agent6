@@ -1155,3 +1155,13 @@ def test_a_schema_named_after_a_builtin_type_is_refused(tmp_path: pathlib.Path) 
 
     with pytest.raises(schema.MachineError, match="built-in type"):
         semantics.load_machine(path)
+
+
+def test_json_keys_are_diagnosed_at_each_nested_object() -> None:
+    """A key check must still visit the value under a non-text key."""
+    schemas = {"result": {"data": schema.FieldSpec(type="json")}}
+    payload = {"data": {1: [{2: "text"}]}}
+    assert semantics.validate_record_payload(schemas, "result", payload, where="scan") == [
+        "scan.data: json object keys must be strings, got number 1",
+        "scan.data.1[0]: json object keys must be strings, got number 2",
+    ]
