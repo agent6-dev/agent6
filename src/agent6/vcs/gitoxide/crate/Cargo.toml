@@ -16,9 +16,9 @@ gix = { version = "=0.91.0", default-features = false, features = ["attributes",
 # The same gix-pack gix uses, with pack writing: a local fetch writes its objects as one pack.
 gix-pack = { version = "=0.78.0", default-features = false, features = ["generate", "streaming-input"] }
 libc = "0.2.191"
-memmap2 = "0.9.11"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.149"
+memmap2 = "0.9.12"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [patch.crates-io]
 # Hash verification of every object read in full (patches/gix-odb-verify-hashes.patch).
