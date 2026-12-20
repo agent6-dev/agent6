@@ -49,6 +49,14 @@ If an editor sends `authenticate` (v1) or `auth/login` (v2) with the offered `me
 It answers `{}` when ready, `-32000` otherwise, or `-32602` for a missing or unoffered method id.
 The check runs no credential command, refreshes no grant and contacts no provider.
 
+Both versions advertise `auth.status: {}` even without a terminal.
+Each `auth/status` request rereads the launch directory's config and reports one `state`:
+
+- `authenticated`: a saved or environment key, a configured `token_command` or Claude Code login source, or a bound OAuth grant that is current or renewable
+- `not_required`: the provider sets `auth_style = "none"`
+- `unauthenticated`: the default model, its provider or a required credential is missing or unusable
+- `unknown`: agent6 cannot read the config or the required secrets file
+
 ## What the editor sees
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.
@@ -296,7 +304,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 ## Not implemented
 
-- In both versions: the request `auth/status` and the notification `auth/status_update`.
+- In both versions: the notification `auth/status_update`.
 - `session/delete`: the operator removes a run's record (`agent6 sessions remove`).
 - Mid-run steering under v1: v1 has no message for a prompt while the previous prompt is running.
 - `fs/*` and `terminal/*` (v1): ACP lets the client own the filesystem and the terminal, and agent6 keeps both behind the jail the operator configured.

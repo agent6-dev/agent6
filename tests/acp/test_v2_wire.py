@@ -254,7 +254,8 @@ def test_initialize_selects_the_highest_version_at_most_the_one_requested(
     else:
         assert not schema_check.v2_errors("InitializeResponse", reply["result"])
         assert reply["result"]["capabilities"] == {
-            "session": {"prompt": {"image": {}}, "options": {}, "title": {}}
+            "auth": {"status": {}},
+            "session": {"prompt": {"image": {}}, "options": {}, "title": {}},
         }
 
 

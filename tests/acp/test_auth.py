@@ -14,7 +14,7 @@ import pytest
 from agent6 import paths
 from agent6.config import layer, provider_config, secret_store
 from agent6.providers import claude_code, oauth, oauth_protocol, token_command, transport
-from tests.acp import test_runner
+from tests.acp import schema_check, test_runner
 
 _DEFAULT = '[models.default]\nmodel = "work/x"\n'
 _PROVIDER = _DEFAULT + '[providers.work]\nbackend = "anthropic"\n'
@@ -45,6 +45,42 @@ def _offer(wire: test_runner._Wire, version: int) -> None:
 def _login(wire: test_runner._Wire, method: str, method_id: str = "connect") -> dict[str, Any]:
     wire.send(id=2, method=method, params={"methodId": method_id})
     return wire.recv()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_status_reports_the_launch_default_without_a_terminal_or_session(version: int) -> None:
+    """The editor can poll the same process while another process changes the config and key."""
+    check = schema_check.errors if version == 1 else schema_check.v2_errors
+    cfg = paths.global_config_path()
+    cfg.parent.mkdir(parents=True)
+    with contextlib.closing(test_runner._Wire()) as wire:
+        wire.send(id=1, method="initialize", params={"protocolVersion": version})
+        init = wire.recv()["result"]
+        caps = init["agentCapabilities" if version == 1 else "capabilities"]
+        assert caps["auth"] == {"status": {}}
+        assert init["authMethods"] == []
+
+        def expect(state: str) -> None:
+            wire.send(id=2, method="auth/status", params={})
+            result = wire.recv()["result"]
+            assert result == {"state": state}
+            assert not check("AuthStatusResponse", result)
+
+        expect("unauthenticated")
+        cfg.write_text(_DEFAULT)
+        expect("unauthenticated")
+        cfg.write_text(_PROVIDER)
+        expect("unauthenticated")
+        secret_store.save_secret("work", "private-key")
+        expect("authenticated")
+        paths.secrets_path().chmod(0o644)
+        expect("unknown")
+        paths.secrets_path().unlink()
+        expect("unauthenticated")
+        cfg.write_text(_PROVIDER + 'auth_style = "none"\n')
+        expect("not_required")
+        cfg.write_text("not toml")
+        expect("unknown")
 
 
 @pytest.mark.parametrize(("version", "method"), [(1, "authenticate"), (2, "auth/login")])

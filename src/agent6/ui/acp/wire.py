@@ -395,6 +395,7 @@ def initialize_result(version: int, agent_version: str, *, terminal: bool) -> di
         return {
             "protocolVersion": 1,
             "agentCapabilities": {
+                "auth": {"status": {}},
                 "loadSession": True,
                 # A resource block's uri is client-controlled; passing it through is path injection.
                 # An image block's inline data is taken; its uri is never opened.
@@ -414,7 +415,10 @@ def initialize_result(version: int, agent_version: str, *, terminal: bool) -> di
     return {
         "protocolVersion": version,
         "info": info,
-        "capabilities": {"session": {"prompt": {"image": {}}, "options": {}, "title": {}}},
+        "capabilities": {
+            "auth": {"status": {}},
+            "session": {"prompt": {"image": {}}, "options": {}, "title": {}},
+        },
         "authMethods": methods,
     }
 

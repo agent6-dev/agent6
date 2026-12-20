@@ -100,6 +100,7 @@ class ACPServer:
     def __post_init__(self) -> None:
         self._handlers = {
             "initialize": self._initialize,
+            "auth/status": self._auth_status,
             "$/cancel_request": self._cancel_request,
             "session/new": self._session_new,
             "session/options": self._session_options,
@@ -391,12 +392,18 @@ class ACPServer:
                 self.update(acp_session_id, model.ToolCallUpdate(call_id, closed))
         return chosen
 
+    def _launch_status(self) -> auth.Status:
+        paths = self.sessions.config_paths if self.sessions is not None else ()
+        return auth.status(self._launch_dir, paths)
+
+    def _auth_status(self, _params: dict[str, Any], _req_id: object) -> dict[str, Any]:
+        return {"state": self._launch_status().state}
+
     def _login(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         # Only the separate terminal signs in. A request can confirm the result.
         if not self._terminal_auth or params.get("methodId") != "connect":
             raise rpc.RpcError(rpc.INVALID_PARAMS, "methodId must name an offered auth method")
-        paths = self.sessions.config_paths if self.sessions is not None else ()
-        auth.status(self._launch_dir, paths).require_ready()
+        self._launch_status().require_ready()
         return {}
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
