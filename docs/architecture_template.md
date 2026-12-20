@@ -91,10 +91,10 @@ flowchart TD
 
 ## Verification
 
-- `harness/verify/gate.py` runs the gate only when `[harness.verify].when` asks (default `never`: the model's own `run_verify_command` calls are the verification).
+- `harness/verify/gate.py` schedules automatic verification according to `harness.verify.when`.
 - The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
 - A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`; [Verify timeouts](usage.md#verify-timeouts) lists the conditions).
-- A red finish returns to the model `harness.verify.retries` times (default 2), then the finish stands.
+- A failed gate returns the finish request to the model up to `harness.verify.retries` times.
 - In a plain run, after a green verify or an editing step, three idle turns in a row draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
 - `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.
 - A pass covers the final tree only when both observations and the end tree match.
@@ -109,7 +109,7 @@ flowchart TD
   Advancing the run's branch updates the index and working tree only where that branch is checked out.
 - A turn the gate judged green commits as verified, and every other editing turn commits as a checkpoint.
 - `git.branch_per_run` also advances a visible `agent6/<id>` branch.
-- `sessions merge` consolidates the chain under `git.merge_method` (default `tasks`: one commit per task range).
+- `sessions merge` consolidates the chain according to `git.merge_method`.
 - `[git].control = "model"` turns the chain off: the model's own commits are the record.
 - Files untracked at start are the operator's: the run records them in `untracked-at-start` and never commits them.
 - Uncommitted changes to tracked files follow `[git].dirty_tree` at a run's start and on a resume (`app/resume_tree.py`).
@@ -136,7 +136,8 @@ The graph is a side store: it never picks the next tool.
 
 - `add_task` and `update_task` write it, with cycle-checked `depends_on` edges, and `list_tasks` reads it back.
 - A run starts with the opening job, the root task, `in_progress`.
-- Only a subtask gets a focus banner (`harness/tasks/focus.py`), since the first message already names the opening job.
+- A subtask gets a focus banner when focus changes or a summary replaces the history (`harness/tasks/focus.py`).
+  The first message already names the opening job.
 - `/task`, `/standing` and `run --standing` add children that depend on the root.
 - On resume, `/task <text>` travels as `--steer` until preflight passes, then enters the task queue instead of the steer inbox.
 - Open subtasks hold a finish up to three times, except for standing goals and operator tasks waiting on the opening job.
@@ -146,14 +147,14 @@ The graph is a side store: it never picks the next tool.
     - A resume keeps the root passed, so queued work need not wait for the resume's steer to finish.
 - An accepted prose finish with no work left also passes the root before an interactive run parks.
 - A standing goal (`run --standing "<goal>"`, `/standing`) is the never-passing fallback: the soft endings re-enter it, and only the operator retires it.
-- `[harness].standing_patience` bounds the re-entry rounds that run no tool (default `-1`: no bound).
+- [`harness.standing_patience`](config.md#harness) limits consecutive rounds of standing work without a tool call.
 
 ## Compaction
 
 - The driving route reports what its endpoint does with history (`provider_types.EndpointCompaction`).
 - `harness.compaction.driver.default_strategy` picks `driver.Endpoint` or `driver.Tiered` once per execution.
 - Both strategies use the same size, manual and idle triggers.
-- `Tiered` compacts locally: above `compaction.drop_at_chars` the oldest tool results become placeholders, and above `compaction.summarize_at_chars` the conversation restarts from a summary.
+- `Tiered` replaces eligible tool results with placeholders and restarts from a summary when the conversation outgrows the [compaction limits](config.md#compaction).
 - `Endpoint` leaves earlier messages intact and asks the endpoint to clear results or write the summary.
 - On a resume, `harness/compaction/cold_start.py` compares the last worker request's route and time with the current route and its idle limit.
 - `retention.select` applies the operator, turn and character caps to local restarts.
@@ -183,7 +184,7 @@ The graph is a side store: it never picks the next tool.
 - The model sees the rulings as a `<decisions>` block and never opens or writes the file.
 - Skills resolve at run start from `<data-dir>/skills/` plus `[skills].extra_dirs` (`context/skills.py`), in run mode only.
 - `always` skills inject their full text, and the rest get an index line and load through `use_skill`.
-- A session that offers `use_skill` grants its jailed commands the files the tool serves of each listed skill, read-only (`tools/skill_folders.py`).
+- `tools/skill_folders.py` prepares [read-only skill grants](security.md#skills) when the jail starts.
 
 ## Tool dispatch
 
@@ -199,7 +200,7 @@ The graph is a side store: it never picks the next tool.
 
 <!-- diagram: tool-dispatch -->
 
-The table routes <!-- generated: tool-names -->.
+Built-in tools: <!-- generated: tool-names -->.
 
 ## Execution targets
 
@@ -280,7 +281,9 @@ A spawn starts one command on the caller's own descriptors.
 
 ## A review
 
-- The in-loop panel (`[review]`, `review.when = "never"` by default) is `harness/review`: `gate` schedules it, `panel` aggregates the verdicts, `verdict` parses each reviewer's completion, `history` restores panels on resume.
+- `harness/review` runs the in-loop panel.
+    - `gate` schedules the panel and `history` restores panels on resume.
+    - `verdict` parses each reviewer's completion and `panel` aggregates the verdicts.
 - `/review [TARGET]` is an ordinary session whose first message is the review instruction: `directive.parse_review` parses it, and `app/review/directive.py` builds the comparison and the message.
 - `agent6 sessions review <id>` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
 
@@ -288,7 +291,8 @@ A spawn starts one command on the caller's own descriptors.
 - `viewmodel/review.py` folds panel evidence and finding history for the live state and for `scan_session_log`.
 - `vcs/review.py` owns diff hunk ranges and line-origin classification.
 - A panel's reviewers are children, dispatched through `harness/parallel/panel.py`.
-- Panel preparation retains the exact comparison under `refs/agent6/<session>/review/<base-tree>-<head-tree>`.
+- Panel preparation retains the [review target](formats.md#reviewtarget) under `refs/agent6/<session>/review/<base-tree>-<head-tree>`.
+  The ref keeps both trees until the session is removed, even after chain pruning.
 - Retention never moves the operator's index, HEAD, visible branches or run chain.
 - `app/review/actions.py` owns Fix, Resolve and Reopen for every front-end, and live requests cross `sessions.ipc`.
 - `app.merge.execute_merge` enforces the merge guard for the CLI, the web, the TUI and auto-merge: an open grounded block refuses the merge unless `review.block_on = "none"`.
@@ -296,16 +300,15 @@ A spawn starts one command on the caller's own descriptors.
 
 ## Parallel runs
 
-A child runs a task in its own worktree, and its parent can merge the child's commits into its own chain.
-One rule holds for every child and reviewer: the parent hands down, the child pushes up, and the root is the one owner.
+Each child runs in its own clone.
 
-- Handed down: the config snapshot, the task and pins, and what the parent's budget has left.
-  A work child has no turn cap or deadline of its own; a reviewer gets both.
-- Pushed up: the child's approvals and waiting questions, its spend while it runs, and at its end its branch, its record and its memory.
-- Owned by the root alone: the operator's answers, the one budget ledger, and every write to the repository's branches and memory.
+- The parent supplies the config snapshot, task, pins and remaining budget.
+  A reviewer also gets a turn cap and deadline.
+- The child forwards approval requests, waiting questions and usage to the parent.
+- The root handles operator answers, accounts for the whole run and writes to the original repository's branches and memory.
 
-Four entries start children: `run --parallel`, the composers' `/parallel` directive, a live run's `/parallel` steer, and the model's `parallel` tool (`[harness.parallel].tool`, off by default).
-All of them share `parse_specs` in `directive.py`, a stdlib leaf both `harness` and `ui` import.
+Work starts through `run --parallel`, a composer's `/parallel` directive, a live `/parallel` steer or the model's `parallel` tool.
+`harness` and `ui` share the selector parser `directive.parse_specs`.
 
 - `child_records.py` holds the `ChildSpawner` and `GroupChildSpawner` protocols, and `app/parallel/children.py` implements them over the front-end's `ChildRuntime`.
 - `harness/parallel/repo.py` is the git plumbing: `clone_worktree` and `import_run`, with no LLM and no process spawning.
@@ -321,20 +324,16 @@ All of them share `parse_specs` in `directive.py`, a stdlib leaf both `harness` 
 - `app/worktrees.py` places the clones (`[git.worktree].base_dir`) and removes imported ones.
 - `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.
 - `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
-- `sessions/child_dispatch.py` writes `<session-dir>/dispatch/<group>.json` with the base, ordered attempts, settings and pins before any child launches.
-- A dispatch record's state advances `prepared`, `running`, `settling`, `ranking`, `merging`, `complete`.
-
+- `sessions/child_dispatch.py` writes the [dispatch record](formats.md#dispatchrecord) to `<session-dir>/dispatch/<group>.json` before any child launches.
 - A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`BudgetTracker.settle_child`).
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
 - Children end with the execution that started them (`ParallelDispatcher.close`).
 - A stopped child never merges by itself.
-- The dispatch record keeps each child's end apart from its merge.
-  - The end says how the child ended (`never_started`, `finished`, `stopped` or `failed`) and what stopped it.
-  - The merge says what the parent did with its work (`merged`, `no_changes`, `conflict`, `failed` or `retained`).
+- A [child's end](formats.md#childend) records how the child stopped, independently of [what the parent did with its work](formats.md#childmerge).
 - A completed dispatch releases its task and records the outcome as a note, with the commit if it merged.
 - The parent's model marks the task from the report with `update_task`; with no parent model, agent6 marks it from the ranking, the merge and the verify result.
   Compaction leaves tasks awaiting a mark alone.
-- Under agent6-owned git a task's only child merges into the parent chain, and of several attempts only the first-ranked does.
+- Under agent6-owned git, only the sole child or the first-ranked attempt is eligible for an automatic merge into the parent chain.
 - Under `git.control = "model"` every child keeps its ref.
 - After a worker exits without reporting its start, the launcher checks for a start or model call in this execution's journal entries before undoing the launch.
 - A refused import leaves the clone in place.

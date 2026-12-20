@@ -717,14 +717,8 @@ Nested dictionary keys use dots and array items use `[]`.
 
 ## Support levels
 
-[Data contracts](data-contracts.md#support-levels) defines the support levels.
-
-Formats are not stable until 1.0.
-
-- **Durable but private:** snapshots preserve run history; transcripts retain diagnostic history.
-- **Disposable:** caches and live [coordination files](architecture.md#session-state-on-disk).
-- Config TOML is public; [Configuration](config.md) lists the settings.
-- Machine definitions are public; see [Agent state machines](state-machines.md).
+[Data contracts](data-contracts.md#support-levels) defines support and compatibility.
+[Session state on disk](architecture.md#session-state-on-disk) lists the files each session keeps.
 
 ## Journal
 
@@ -736,10 +730,9 @@ The journal records describe current writers; historical reads tolerate unknown 
 Optional event fields may be absent or null.
 Integer values also satisfy a record's `float` field, but booleans do not.
 
-Review targets retain `snapshot_commit` as the cloneable commit for the exact `head_tree`.
-`snapshot_ref` names its session-owned hidden ref; `hidden_paths` and `paths` keep their coverage.
-It defaults empty on historical records, whose unanchored trees may be unavailable.
-The ref also retains the base tree and is removed with its session, not by chain pruning.
+In a [review target](#reviewtarget), `snapshot_ref` defaults to `""` on historical records.
+Without the ref, the compared trees may be unavailable.
+See [review retention](architecture.md#a-review) for the ref's lifetime.
 
 """
 

@@ -214,10 +214,7 @@ For a continuous score beside the pass/fail gate, [give the run a metric](usage.
 
 `max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
 `run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
-Additional requests join the same line.
-Each child works in a disposable clone.
-Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
-Under model-owned git, completed work stays on the imported refs.
+[Parallel runs](architecture.md#parallel-runs) covers the queue, child clones and merges.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
 A roster holds at most 1024 judges.
 `sessions compare` runs them in batches of at most `harness.parallel.max_children`.
@@ -228,7 +225,7 @@ With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge
 `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
 A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
 `harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
-A child's model or steer cannot dispatch work; its configured harness panel may still run its reviewers.
+See [Parallel children](security.md#10-parallel-children) for dispatch permissions and the reviewer exception.
 Headless surfaces without a dispatcher answer "not available".
 
 <!-- config-table: harness.parallel -->
@@ -346,6 +343,8 @@ Fan out to ntfy/Pushover/email/Telegram yourself.
 
 ## `[providers.<name>]`
 
+[Anthropic Messages](anthropic.md) lists the models that support signed compaction.
+
 One backend per block; `<name>` is referenced from `[models.<role>]`.
 Provider names must match `[A-Za-z0-9_-]+`: one or more ASCII letters, digits, hyphens or underscores.
 
@@ -413,7 +412,7 @@ A blank issuer returns to the key prompt.
 `[providers.<name>.oauth]` names an issuer and the public-client registration the operator made there; `agent6 connect <name>` signs in with authorization code and PKCE (`authorization_endpoint`, a loopback redirect or a pasted callback) or the device grant (`device_authorization_endpoint`), and stores the grant in `secrets.toml`.
 Every endpoint is https, or plain http on `127.0.0.1` or `[::1]` for a local service; nothing is discovered, no client secret exists, and no redirect is followed.
 A stored grant is bound to the entry's transport settings (`backend`, `deployment`, `base_url`, `auth_style`, `extra_query`, `extra_headers`) and its issuer settings: change any of them and the next run refuses until `agent6 connect <name>` runs again.
-`[providers.<name>.oauth.exchange]` adds one second exchange when the model endpoint takes a token other than the issuer's: one `GET` or `POST` with the issuer's bearer, whose named top-level fields are the token and its expiry.
+`[providers.<name>.oauth.exchange]` requests one additional token exchange when the model endpoint takes a token other than the issuer's: one `GET` or `POST` with the issuer's bearer, whose named top-level fields are the token and its expiry.
 
 <!-- config-table: providers.<name>.oauth providers.<name>.oauth.exchange -->
 
@@ -434,8 +433,6 @@ redirect_uri = "http://127.0.0.1:8765/auth/callback"
 ```
 
 ### Deployments
-
-See [Anthropic Messages](anthropic.md) for model support and signed compaction.
 
 ```toml
 # Anthropic direct (default)
