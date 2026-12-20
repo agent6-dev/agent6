@@ -23,11 +23,11 @@ import os
 import re
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator
-from typing import Any
+from typing import Any, TypeIs
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.config import sandbox_config
 from agent6.mcp import challenge as challenge_header
 from agent6.mcp import credential as mcp_credential
@@ -70,22 +70,22 @@ class MCPHttpError(Exception):
     """The server could not be reached, or answered with something unusable."""
 
     def __init__(
-        self, message: str, *, status: int | None = None, rpc_error: dict[str, Any] | None = None
+        self, message: str, *, status: int | None = None, rpc_error: dict[str, object] | None = None
     ) -> None:
         super().__init__(message)
         self.status = status
         self.rpc_error = rpc_error
 
 
-def _without(value: Any, secrets: tuple[str, ...]) -> Any:
+def _without(value: object, secrets: tuple[str, ...]) -> Any:
     """Return a JSON value with each secret in its strings and keys replaced by `<REDACTED>`."""
     if isinstance(value, str):
         for secret in secrets:
             value = value.replace(secret, "<REDACTED>")
         return value
-    if isinstance(value, list):
+    if json_shape.is_array(value):
         return [_without(item, secrets) for item in value]
-    if isinstance(value, dict):
+    if json_shape.is_object(value):
         return {_without(k, secrets): _without(v, secrets) for k, v in value.items()}
     return value
 
@@ -111,14 +111,14 @@ def _header_value(token: str, where: str) -> str:
     return token
 
 
-def _response_error(body: bytes, request_id: object) -> dict[str, Any] | None:
+def _response_error(body: bytes, request_id: object) -> dict[str, object] | None:
     """Return a 4xx body's JSON-RPC error only when it answers this request."""
     try:
-        reply = json_input.loads(body)
+        reply: object = json_input.loads(body)
     except json.JSONDecodeError:
         return None
     if (
-        not isinstance(reply, dict)
+        not json_shape.is_object(reply)
         or reply.get("jsonrpc") != "2.0"
         or request_id is None
         or type(reply.get("id")) is not type(request_id)
@@ -129,7 +129,7 @@ def _response_error(body: bytes, request_id: object) -> dict[str, Any] | None:
         return None
     error = reply.get("error")
     if (
-        isinstance(error, dict)
+        json_shape.is_object(error)
         and type(error.get("code")) is int
         and isinstance(error.get("message"), str)
     ):
@@ -469,7 +469,11 @@ class HttpTransport:
         )
 
 
-def _parse(raw: bytes, *, name: str) -> list[dict[str, Any]]:
+def _is_message_array(value: object) -> TypeIs[list[dict[str, object]]]:
+    return json_shape.is_array(value) and all(json_shape.is_object(item) for item in value)
+
+
+def _parse(raw: bytes, *, name: str) -> list[dict[str, object]]:
     """Return the JSON-RPC messages in one JSON body or one SSE event's data.
 
     Args:
@@ -484,13 +488,14 @@ def _parse(raw: bytes, *, name: str) -> list[dict[str, Any]]:
     """
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     try:
-        message = json_input.loads(text)
+        message: object = json_input.loads(text)
     except json.JSONDecodeError as exc:
         raise MCPHttpError(f"server {name!r} sent invalid JSON: {exc}") from exc
-    messages = message if isinstance(message, list) else [message]
-    if not messages or not all(isinstance(m, dict) for m in messages):
-        raise MCPHttpError(f"server {name!r} sent a non-object response")
-    return messages
+    if json_shape.is_object(message):
+        return [message]
+    if _is_message_array(message) and message:
+        return message
+    raise MCPHttpError(f"server {name!r} sent a non-object response")
 
 
 _LINE_END = re.compile(rb"\r\n|\r|\n")

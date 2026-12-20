@@ -21,7 +21,6 @@ import pathlib
 import re
 import shlex
 from collections.abc import Callable, Iterator, Sequence
-from typing import Any
 
 from agent6 import json_input, path_safety
 
@@ -340,6 +339,11 @@ def _verify_sh(repo_root: pathlib.Path, hide: tuple[str, ...]) -> Signal | None:
     return (argv, "verify.sh")
 
 
+def _json_object(value: object) -> dict[str, object]:
+    """Return a decoded JSON object, or an empty dict for any other value."""
+    return value if isinstance(value, dict) else {}
+
+
 def _package_json(
     repo_root: pathlib.Path, hide: tuple[str, ...], available: Callable[[str], bool]
 ) -> Signal | None:
@@ -361,14 +365,17 @@ def _package_json(
         only npm's placeholder.
     """
     try:
-        data = json_input.loads(path_safety.read_workspace_text(repo_root, "package.json", hide))
+        data: object = json_input.loads(
+            path_safety.read_workspace_text(repo_root, "package.json", hide)
+        )
     except ValueError:
-        data = dict[str, Any]()
-    scripts = data.get("scripts") if isinstance(data, dict) else None
-    script = scripts.get("test") if isinstance(scripts, dict) else None
+        return None
+    package = _json_object(data)
+    scripts = _json_object(package.get("scripts"))
+    script = scripts.get("test")
     if not isinstance(script, str) or _NPM_PLACEHOLDER.fullmatch(script.strip()):
         return None
-    hooked = isinstance(scripts, dict) and any(k in scripts for k in ("pretest", "posttest"))
+    hooked = any(k in scripts for k in ("pretest", "posttest"))
     if not hooked and not available("npm") and (argv := _plain_argv(script, available)):
         return (argv, "package.json")
     return (("npm", "test", "--silent"), "package.json")
@@ -526,15 +533,20 @@ def parse_llm_verify(text: str) -> tuple[str, ...] | None:
     start = text.find("[")
     if start < 0:
         return None
+    data: object
     try:
         data, _ = json_input.raw_decode(text, start)
     except ValueError:
         return None
-    if not isinstance(data, list) or not data:
+    if not isinstance(data, list):
         return None
-    if not all(isinstance(x, str) and x.strip() for x in data):
-        return None
-    return tuple(x for x in data)
+    items: list[object] = data
+    argv: list[str] = []
+    for arg in items:
+        if not isinstance(arg, str) or not arg.strip():
+            return None
+        argv.append(arg)
+    return tuple(argv) if argv else None
 
 
 def infer_verify_command(

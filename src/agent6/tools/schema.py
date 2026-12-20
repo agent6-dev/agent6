@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-from typing import Annotated, Any, ClassVar, Literal, get_args
+from typing import Annotated, Any, ClassVar, Literal, TypeIs, get_args
 
 import pydantic
 
@@ -25,6 +25,10 @@ _STATUS_PATTERN = f"^({'|'.join(get_args(models.NodeStatus))})$"
 
 # A task id as the graph assigns it, bounded, not fixed-width: the count outgrows the padding.
 TaskId = Annotated[str, pydantic.StringConstraints(min_length=1, max_length=26)]
+
+
+def _is_dict(value: object) -> TypeIs[dict[object, object]]:
+    return isinstance(value, dict)
 
 
 class _ToolInput(pydantic.BaseModel):
@@ -117,7 +121,7 @@ class ApplyEditInput(_ToolInput):
 
     @pydantic.model_validator(mode="before")
     @classmethod
-    def _one_edit_at_the_top(cls, data: Any) -> Any:
+    def _one_edit_at_the_top(cls, data: object) -> object:
         """Fold a flat pair into `edits` as its one edit.
 
         Args:
@@ -129,7 +133,7 @@ class ApplyEditInput(_ToolInput):
         Raises:
             ValueError: Both forms were given at once; one would silently win.
         """
-        if not isinstance(data, dict):
+        if not _is_dict(data):
             return data
         flat = {k: data[k] for k in ("old_string", "new_string", "kind") if k in data}
         if not flat:
@@ -213,7 +217,7 @@ class EditPair(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="before")
     @classmethod
-    def _resolve_kind(cls, data: Any) -> Any:
+    def _resolve_kind(cls, data: object) -> object:
         """Fill an omitted `kind` from the pair's shape.
 
         Args:
@@ -222,7 +226,7 @@ class EditPair(pydantic.BaseModel):
         Returns:
             The data with `kind` set.
         """
-        if isinstance(data, dict) and not data.get("kind"):
+        if _is_dict(data) and not data.get("kind"):
             data = {**data, "kind": "replace" if data.get("old_string") else "create"}
         return data
 
@@ -688,7 +692,7 @@ class AskUserInput(_ToolInput):
 
     @pydantic.model_validator(mode="before")
     @classmethod
-    def _accept_flat_single_question(cls, data: Any) -> Any:
+    def _accept_flat_single_question(cls, data: object) -> object:
         """Fold a lone question sent flat (question=..., options=...) into `questions`.
 
         Args:
@@ -697,12 +701,13 @@ class AskUserInput(_ToolInput):
         Returns:
             The data with the question folded, or as given.
         """
-        if isinstance(data, dict) and "questions" not in data and "question" in data:
-            q: dict[str, Any] = {"question": data.get("question")}
+        if _is_dict(data) and "questions" not in data and "question" in data:
+            q: dict[str, object] = {"question": data.get("question")}
             if "options" in data:
                 q["options"] = data.get("options")
-            data = {k: v for k, v in data.items() if k not in ("question", "options")}
-            data["questions"] = [q]
+            rest = {k: v for k, v in data.items() if k not in ("question", "options")}
+            rest["questions"] = [q]
+            return rest
         return data
 
 
@@ -817,29 +822,25 @@ def mode_tools(mode: str) -> ModeTools:
     )
 
 
-def _strip_titles(node: Any, *, keys_are_names: bool = False) -> Any:
+def _strip_titles(node: object, *, keys_are_names: bool = False) -> None:
     """Drop pydantic's auto "title" keys, about 1.6k characters across the surface.
 
     Only schema-level titles go: inside a `properties` or `$defs` map the keys are field names,
     so add_task's `title` field stays.
 
     Args:
-        node: The schema node.
+        node: The schema node to edit in place.
         keys_are_names: Whether the node's keys are field names rather than schema keys.
-
-    Returns:
-        The node without schema-level titles.
     """
-    if isinstance(node, dict):
-        out: dict[str, Any] = {}
+    if _is_dict(node):
+        if not keys_are_names and isinstance(node.get("title"), str):
+            del node["title"]
         for k, v in node.items():
-            if k == "title" and not keys_are_names and isinstance(v, str):
-                continue
-            out[k] = _strip_titles(v, keys_are_names=k in ("properties", "$defs"))
-        return out
-    if isinstance(node, list):
-        return [_strip_titles(v) for v in node]
-    return node
+            _strip_titles(v, keys_are_names=k in ("properties", "$defs"))
+    elif isinstance(node, list):
+        items: list[object] = node
+        for item in items:
+            _strip_titles(item)
 
 
 def wire_schema(cls: type[_ToolInput]) -> dict[str, Any]:
@@ -854,7 +855,8 @@ def wire_schema(cls: type[_ToolInput]) -> dict[str, Any]:
     Returns:
         Pydantic's schema without its titles or class docstrings, with "type" present.
     """
-    schema = _strip_titles(cls.model_json_schema())
+    schema = cls.model_json_schema()
+    _strip_titles(schema)
     schema.pop("description", None)
     for model in schema.get("$defs", {}).values():
         model.pop("description", None)

@@ -29,10 +29,10 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable
-from typing import IO, Any
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from typing import IO, Any, TypeIs
 
-from agent6 import child_env, json_input, kinds, portable
+from agent6 import child_env, json_input, json_shape, kinds, portable
 from agent6.mcp import headers as mcp_headers
 from agent6.mcp import protocol
 from agent6.sandbox import jail
@@ -76,18 +76,26 @@ def _bounded_inline_text(text: str) -> str:
     return text[:_MAX_INLINE_TEXT_CHARS] + " …[agent6: truncated]"
 
 
+def _content_texts(content: object) -> Iterator[str]:
+    """Yield the text fields of content blocks in order."""
+    if json_shape.is_array(content):
+        for block in content:
+            if json_shape.is_object(block) and isinstance(text := block.get("text"), str):
+                yield text
+
+
 def _bounded_result(result: dict[str, Any]) -> dict[str, Any]:
     """Return the tools/call result with binary blocks summarized before applying the text cap."""
-    content = result.get("content")
-    if isinstance(content, list):
+    content: object = result.get("content")
+    if json_shape.is_array(content):
         for i, block in enumerate(content):
-            if not isinstance(block, dict):
+            if not json_shape.is_object(block):
                 continue
             kind = block.get("type")
             resource = block.get("resource")
             if kind in ("image", "audio"):
                 mime, data = block.get("mimeType"), block.get("data")
-            elif kind == "resource" and isinstance(resource, dict) and "blob" in resource:
+            elif kind == "resource" and json_shape.is_object(resource) and "blob" in resource:
                 mime, data = resource.get("mimeType"), resource["blob"]
                 kind = "application/octet-stream"
             else:
@@ -109,16 +117,11 @@ def _bounded_result(result: dict[str, Any]) -> dict[str, Any]:
     blob = json.dumps(result, ensure_ascii=False, default=str)
     if len(blob) <= _MAX_RESULT_CHARS:
         return result
-    texts = [
-        c["text"]
-        for c in (content if isinstance(content, list) else ())
-        if isinstance(c, dict) and isinstance(c.get("text"), str)
-    ]
     note = (
         f"[agent6: this result was {len(blob)} chars serialized; text content kept up"
         f" to {_MAX_RESULT_CHARS} chars, everything else dropped]"
     )
-    kept = "\n".join(texts)[:_MAX_RESULT_CHARS]
+    kept = "\n".join(_content_texts(content))[:_MAX_RESULT_CHARS]
     return {"content": [{"type": "text", "text": f"{note}\n{kept}".rstrip()}]}
 
 
@@ -172,17 +175,20 @@ _MAX_SCHEMA_DEPTH = 64
 _MAX_SCHEMA_BYTES = 64 * 1024
 
 
-def _depth(value: Any) -> int:
+def _depth(value: object) -> int:
     """Return how many arrays and objects deep a JSON value nests, without recursing."""
     deepest = 0
-    stack: list[tuple[Any, int]] = [(value, 1)]
+    stack: list[tuple[object, int]] = [(value, 1)]
     while stack:
         node, depth = stack.pop()
-        if isinstance(node, dict):
-            node = list(node.values())
-        if isinstance(node, list):
-            deepest = max(deepest, depth)
-            stack.extend((child, depth + 1) for child in node)
+        if json_shape.is_object(node):
+            children = node.values()
+        elif json_shape.is_array(node):
+            children = node
+        else:
+            continue
+        deepest = max(deepest, depth)
+        stack.extend((child, depth + 1) for child in children)
     return deepest
 
 
@@ -193,10 +199,10 @@ class MCPError(RuntimeError):
 class _ResponseError(MCPError):
     """A protocol or HTTP rejection, distinct from an unreachable server."""
 
-    def __init__(self, message: str, *, code: object, data: Any, status: int | None) -> None:
+    def __init__(self, message: str, *, code: object, data: object, status: int | None) -> None:
         super().__init__(message)
         self.code = code
-        self.data = data if isinstance(data, dict) else {}
+        self.data = data if json_shape.is_object(data) else {}
         self.status = status
 
 
@@ -230,7 +236,7 @@ class MCPToolDescriptor:
     server_name: str
     tool_name: str
     description: str
-    input_schema: dict[str, Any]
+    input_schema: dict[str, object]
     header_marks: tuple[mcp_headers.Param, ...] = ()
 
     @property
@@ -290,7 +296,7 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
 
 
 def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing order
-    server_name: str, listed: list[Any], redact: Callable[[str], str], *, mirror_headers: bool
+    server_name: str, listed: list[object], redact: Callable[[str], str], *, mirror_headers: bool
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -311,10 +317,11 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
     """
     offered: dict[str, MCPToolDescriptor] = {}
     skipped: list[MCPToolSkip] = []
-    for entry in listed:
-        raw_name = entry.get("name") if isinstance(entry, dict) else None
+    for raw in listed:
+        entry = raw if json_shape.is_object(raw) else {}
+        raw_name = entry.get("name")
         name = raw_name if isinstance(raw_name, str) else ""
-        if not isinstance(entry, dict) or not name:
+        if not name:
             reason = "it has no name"
         elif not _VALID_MCP_TOOL_NAME.fullmatch(name):
             reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
@@ -325,7 +332,7 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
                 server_name=server_name,
                 tool_name=name,
                 description=_bounded_inline_text(str(desc) if desc is not None else ""),
-                input_schema=schema if isinstance(schema, dict) else {"type": "object"},
+                input_schema=schema if json_shape.is_object(schema) else {"type": "object"},
             )
             qualified = tool.qualified_name
             holder = offered.get(qualified)
@@ -373,7 +380,7 @@ class _CallState:
     value: str
 
 
-def _continuation(name: str, result: dict[str, Any]) -> _CallState:
+def _continuation(name: str, result: dict[str, object]) -> _CallState:
     """Return the state the client can echo without asking for input.
 
     Args:
@@ -389,9 +396,11 @@ def _continuation(name: str, result: dict[str, Any]) -> _CallState:
     if "inputRequests" in result:
         kinds = set[str]()
         requests = result["inputRequests"]
-        if isinstance(requests, dict):
+        if json_shape.is_object(requests):
             for request in requests.values():
-                if isinstance(request, dict) and isinstance(method := request.get("method"), str):
+                if json_shape.is_object(request) and isinstance(
+                    method := request.get("method"), str
+                ):
                     family = method.partition("/")[0]
                     if family in ("elicitation", "roots", "sampling"):
                         kinds.add(family)
@@ -484,7 +493,7 @@ def _write_outbox(stdin: IO[bytes], outbox: _Outbox) -> None:
             return  # the process is gone; ValueError is a closed stream
 
 
-def _reply_to(request: dict[str, Any]) -> dict[str, Any] | None:
+def _reply_to(request: dict[str, object]) -> dict[str, object] | None:
     """Return agent6's response to a request a server sent: `ping` is the one it serves.
 
     Args:
@@ -507,13 +516,13 @@ def _reply_to(request: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _result_of(
-    response: dict[str, Any],
+    response: Mapping[str, object],
     *,
     name: str,
     method: str,
     redact: Callable[[str], str] | None = None,
     status: int | None = None,
-) -> Any:
+) -> object:
     """Return the `result` of a JSON-RPC response.
 
     Args:
@@ -531,11 +540,14 @@ def _result_of(
     """
     if "error" in response:
         err = response["error"]
-        detail = err.get("message", "(no message)") if isinstance(err, dict) else err
-        text = str(detail)
-        code = err.get("code") if isinstance(err, dict) else None
-        data = err.get("data") if isinstance(err, dict) else None
-        if code == protocol.MISSING_CAPABILITY and isinstance(data, dict):
+        if json_shape.is_object(err):
+            text = str(err.get("message", "(no message)"))
+            code = err.get("code")
+            data = err.get("data")
+        else:
+            text = str(err)
+            code = data = None
+        if code == protocol.MISSING_CAPABILITY and json_shape.is_object(data):
             required = data.get("requiredCapabilities", "(not listed)")
             text += f"; required client capabilities: {required}"
         if redact is not None:
@@ -549,6 +561,10 @@ def _result_of(
             status=status,
         )
     return response.get("result")
+
+
+def _is_version_list(value: object) -> TypeIs[list[str]]:
+    return json_shape.is_array(value) and all(isinstance(v, str) for v in value)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -615,7 +631,7 @@ class _MCPServer:
     _id_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     # One slot per in-flight request, registered before the write and filled only while
     # registered, so a late or unsolicited reply is dropped and the map stays bounded.
-    _pending: dict[int, dict[str, Any] | None] = dataclasses.field(default_factory=dict)
+    _pending: dict[int, dict[str, object] | None] = dataclasses.field(default_factory=dict)
     _pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
     # A request snapshots the counter at registration: only a later drop explains its timeout.
     _last_dropped_line: tuple[int, str] = (0, "")
@@ -746,7 +762,7 @@ class _MCPServer:
             mirror_headers=self.http is not None and protocol.stateless(self.protocol_version),
         )
 
-    def _list_tools(self, deadline: float) -> list[Any]:
+    def _list_tools(self, deadline: float) -> list[object]:
         """Return every page of `tools/list`, followed through `nextCursor`.
 
         Args:
@@ -760,17 +776,18 @@ class _MCPServer:
             MCPError: A page has no tools array or an invalid cursor, or the listing exceeds the
                 page or entry cap.
         """
-        tools_raw: list[Any] = []
+        tools_raw: list[object] = []
         cursor = ""
         seen_cursors: set[str] = set()
         while True:
-            params = {"cursor": cursor} if cursor else {}
+            params: dict[str, object] = {"cursor": cursor} if cursor else {}
             left = self._left(deadline, "tools/list", self.call_timeout_s)
             listed = self._request(
                 "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
             )
-            page = listed.get("tools") if isinstance(listed, dict) else None
-            if not isinstance(page, list):
+            if not json_shape.is_object(listed) or not json_shape.is_array(
+                page := listed.get("tools")
+            ):
                 raise MCPError(f"server {self.name!r} tools/list returned no tools array")
             tools_raw.extend(page)
             if len(tools_raw) > _MAX_LISTED_TOOLS:
@@ -802,7 +819,7 @@ class _MCPServer:
             _LegacyPeerError: The server did not list revisions.
             MCPError: No revision is shared.
         """
-        if not isinstance(supported, list) or not all(isinstance(v, str) for v in supported):
+        if not _is_version_list(supported):
             raise _LegacyPeerError(f"server {self.name!r} did not list supported revisions")
         for version in protocol.PROTOCOL_VERSIONS:
             if version in supported:
@@ -832,7 +849,7 @@ class _MCPServer:
             # Silence is how an older stdio server answers; the official Python SDK waits 10 s.
             timeout_s = min(timeout_s, protocol.DISCOVER_WAIT_S)
         result = self._exchange("server/discover", {}, timeout_s=timeout_s)
-        if not isinstance(result, dict) or not isinstance(result.get("capabilities"), dict):
+        if not json_shape.is_object(result) or not json_shape.is_object(result.get("capabilities")):
             raise _LegacyPeerError(f"server {self.name!r} returned no discovery result")
         return self._select_version(result.get("supportedVersions"))
 
@@ -1063,23 +1080,16 @@ class _MCPServer:
             MCPError: The result is not a dict, or the tool reported an error.
         """
         result = self._call_result(tool_name, arguments)
-        if not isinstance(result, dict):
+        if not json_shape.is_object(result):
             raise MCPError(f"server {self.name!r} tools/call returned non-dict result")
         if result.get("isError") is True:
             # The spec reports a tool failure as a successful result with isError=true.
-            content = result.get("content")
-            text = ""
-            if isinstance(content, list):
-                text = " ".join(
-                    c.get("text", "")
-                    for c in content
-                    if isinstance(c, dict) and isinstance(c.get("text"), str)
-                ).strip()
+            text = " ".join(_content_texts(result.get("content"))).strip()
             detail = _bounded_inline_text(self._redact_secrets(text)) or "(no detail)"
             raise MCPError(f"server {self.name!r} tool {tool_name!r} reported error: {detail}")
         return _bounded_result(result)
 
-    def _call_result(self, tool_name: str, arguments: dict[str, Any]) -> Any:
+    def _call_result(self, tool_name: str, arguments: dict[str, object]) -> object:
         """Return the final result, sharing one deadline across all continuation requests.
 
         Args:
@@ -1093,7 +1103,7 @@ class _MCPServer:
             _ResponseError: The server refused the call.
             MCPError: The tool disappeared or the server kept returning more state.
         """
-        params: dict[str, Any] = {"name": tool_name, "arguments": arguments}
+        params: dict[str, object] = {"name": tool_name, "arguments": arguments}
         deadline = time.monotonic() + self.call_timeout_s
         retries = 0
         refreshed = False
@@ -1167,11 +1177,7 @@ class _MCPServer:
 
     def _pin_refused(self, supported: object) -> MCPError:
         """Return the setting that refused to negotiate and the server's advertised revisions."""
-        listed = (
-            ", ".join(supported)
-            if isinstance(supported, list) and all(isinstance(v, str) for v in supported)
-            else "(not listed)"
-        )
+        listed = ", ".join(supported) if _is_version_list(supported) else "(not listed)"
         listed = _bounded_inline_text(self._redact_secrets(listed)) or "(none)"
         return MCPError(
             f"mcp.servers.{self.name}.protocol_version = {self.version_setting!r} refused;"
@@ -1205,7 +1211,7 @@ class _MCPServer:
             },
             timeout_s=timeout_s,
         )
-        if not isinstance(init, dict):
+        if not json_shape.is_object(init):
             raise MCPError(f"server {self.name!r} returned non-dict initialize result")
         version = init.get("protocolVersion")
         if self.version_setting not in ("auto", version):
@@ -1249,10 +1255,10 @@ class _MCPServer:
     def _request(
         self,
         method: str,
-        params: dict[str, Any],
+        params: dict[str, object],
         *,
         timeout_s: float,
-    ) -> Any:
+    ) -> object:
         """Send one request and wait for its response.
 
         Args:
@@ -1300,7 +1306,7 @@ class _MCPServer:
         except mcp_http.MCPSessionExpiredError as exc:
             raise self._http_error(exc) from exc
 
-    def _exchange(self, method: str, params: dict[str, Any], *, timeout_s: float) -> Any:
+    def _exchange(self, method: str, params: dict[str, object], *, timeout_s: float) -> object:
         """Return the result of one request under a fresh id, without retrying.
 
         Args:
@@ -1366,17 +1372,17 @@ class _MCPServer:
         if (
             self.version_setting != "auto"
             and status != 401
-            and isinstance(error, dict)
+            and json_shape.is_object(error)
             and error.get("code") == protocol.UNSUPPORTED_VERSION
         ):
             data = error.get("data")
-            raise self._pin_refused(data.get("supported") if isinstance(data, dict) else None)
+            raise self._pin_refused(data.get("supported") if json_shape.is_object(data) else None)
         result = _result_of(
             response, name=self.name, method=method, redact=self._redact_secrets, status=status
         )
         if (
             stateless
-            and isinstance(result, dict)
+            and json_shape.is_object(result)
             and result.get("resultType", "complete") != "complete"
         ):
             if method == "tools/call" and result["resultType"] == "input_required":
@@ -1392,7 +1398,7 @@ class _MCPServer:
 
     def _stdio_response(
         self, payload: dict[str, Any], req_id: int, method: str, timeout_s: float
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Return the stdio response for this id.
 
         Args:
@@ -1473,7 +1479,7 @@ class _MCPServer:
             return
         self._queue_line(message)
 
-    def _answer_server(self, message: dict[str, Any], timeout_s: float) -> None:
+    def _answer_server(self, message: dict[str, object], timeout_s: float) -> None:
         """Answer a request an HTTP server sent before its response; drop a notification.
 
         Args:
@@ -1542,7 +1548,7 @@ class _MCPServer:
                     raw = stream.readline(_MAX_LINE_BYTES + 1)
                 continue
             try:
-                msg = json_input.loads(raw.decode("utf-8", errors="replace"))
+                msg: object = json_input.loads(raw.decode("utf-8", errors="replace"))
             except json.JSONDecodeError as exc:
                 reason = _bounded_inline_text(self._redact_secrets(str(exc)))
                 self._note_dropped_line(
@@ -1552,20 +1558,20 @@ class _MCPServer:
             # A 2025-03-26 server may send a batch: an array of messages on one line.
             replies = [
                 reply
-                for one in (msg if isinstance(msg, list) else [msg])
-                if isinstance(one, dict) and (reply := self._take(one)) is not None
+                for one in (msg if json_shape.is_array(msg) else [msg])
+                if json_shape.is_object(one) and (reply := self._take(one)) is not None
             ]
             # Only that revision answers with one array; past 64 answers it is dropped, as a full
             # queue drops an answer.
-            if isinstance(msg, list) and self.protocol_version == protocol.BATCH_VERSION:
-                answers: list[Any] = [replies] if 0 < len(replies) <= _MAX_QUEUED_ANSWERS else []
+            if json_shape.is_array(msg) and self.protocol_version == protocol.BATCH_VERSION:
+                answers = [replies] if 0 < len(replies) <= _MAX_QUEUED_ANSWERS else []
             else:
                 answers = replies
             for answer in answers:
                 if outbox is not None and outbox.qsize() < _MAX_QUEUED_ANSWERS:
                     outbox.put(answer)
 
-    def _take(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+    def _take(self, msg: dict[str, object]) -> dict[str, object] | None:
         """Publish the response to one of ours, or return the answer to the server's request.
 
         Args:

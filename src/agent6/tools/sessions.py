@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import pydantic
 
-from agent6 import kinds, path_safety, terminal
+from agent6 import json_shape, kinds, path_safety, terminal
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest, shells
 from agent6.tools import results, schema, session_search, tool_errors
@@ -212,7 +212,7 @@ def session_briefs(
     return [brief for _mtime, brief in sorted(found, key=lambda pair: -pair[0])]
 
 
-def _journal(layout: sessions_layout.SessionLayout) -> Iterator[dict[str, Any] | None]:
+def _journal(layout: sessions_layout.SessionLayout) -> Iterator[dict[str, object] | None]:
     """Yield journal objects in append order, or None for a record too large to inspect."""
     with (
         _state_fd(layout.state_dir, layout.logs_path) as fd,
@@ -226,14 +226,14 @@ def _journal(layout: sessions_layout.SessionLayout) -> Iterator[dict[str, Any] |
                 yield None
                 continue
             try:
-                event = json.loads(row.decode("utf-8", errors="replace"))
+                event: object = json.loads(row.decode("utf-8", errors="replace"))
             except (ValueError, RecursionError):
                 continue  # a malformed record or a torn line in a live journal
-            if isinstance(event, dict):
+            if json_shape.is_object(event):
                 yield event
 
 
-def _speech(event: dict[str, Any], mode: str) -> tuple[str, str] | None:
+def _speech(event: dict[str, object], mode: str) -> tuple[str, str] | None:
     """Return settled speech, excluding side calls and streaming deltas."""
     etype = str(event.get("type", ""))
     if said := _SPEAKER.get(etype):
@@ -289,7 +289,7 @@ def conversation(layout: sessions_layout.SessionLayout, *, max_chars: int) -> st
     return text or "(this session recorded no conversation)"
 
 
-def _value_text(value: Any) -> str:
+def _value_text(value: object) -> str:
     """Return one bounded line of a recorded argument or summary."""
     try:
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
@@ -298,7 +298,7 @@ def _value_text(value: Any) -> str:
     return terminal.line_preview(text.replace("\n", r"\n"), limit=_PREVIEW_CHARS)
 
 
-def _tool_text(event: dict[str, Any]) -> str | None:
+def _tool_text(event: dict[str, object]) -> str | None:
     """Return a journaled tool call, configured command or result for both readers."""
     etype = event.get("type")
     if etype == "metric.start" or (etype == "verify.start" and type(event.get("call_id")) is int):
@@ -310,7 +310,7 @@ def _tool_text(event: dict[str, Any]) -> str | None:
     label = _value_text(name)
     if etype == "tool.call":
         args = event.get("args_preview")
-        if isinstance(args, dict):
+        if json_shape.is_object(args):
             return " ".join(
                 [label, *(f"{_value_text(k)}={_value_text(v)}" for k, v in args.items())]
             )
@@ -320,7 +320,7 @@ def _tool_text(event: dict[str, Any]) -> str | None:
     return None
 
 
-def _entry(event: dict[str, Any], mode: str) -> tuple[str, str] | None:
+def _entry(event: dict[str, object], mode: str) -> tuple[str, str] | None:
     """Return the kind and visible text of one numbered journal entry."""
     if said := _speech(event, mode):
         speaker, body = said

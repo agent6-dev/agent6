@@ -9,6 +9,7 @@ import threading
 
 import pytest
 
+from agent6 import json_shape
 from agent6.tools import mcp_client
 from tests import mcp_peer
 
@@ -96,5 +97,8 @@ for line in sys.stdin:
         with pytest.raises(mcp_client.MCPTimeoutError):
             server._request("tools/call", {"name": "slow"}, timeout_s=0.03)
         seen = server._request("barrier", {}, timeout_s=3)
-        assert seen["cancelled"] is not None and "id" not in seen["cancelled"]
-        assert seen["cancelled"]["params"]["requestId"] == seen["held"]
+        assert json_shape.is_object(seen)
+        cancelled = seen["cancelled"]
+        assert json_shape.is_object(cancelled) and "id" not in cancelled
+        params = cancelled["params"]
+        assert json_shape.is_object(params) and params["requestId"] == seen["held"]
