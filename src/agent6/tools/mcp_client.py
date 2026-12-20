@@ -19,23 +19,19 @@ the dispatcher turns into a failed tool result.
 from __future__ import annotations
 
 import dataclasses
-import math
 import os
 import pathlib
 import queue
 import subprocess
 import threading
-import time
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
-from agent6 import child_env, json_shape, kinds, portable
+from agent6 import child_env, kinds, portable
 from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail
 from agent6.sessions import ipc
-from agent6.tools import mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
-
-_MAX_STATE_RETRIES = 4
+from agent6.tools import mcp_calls, mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -226,7 +222,7 @@ class _MCPServer:
                 self.protocol_version = self.version_setting
             else:
                 mcp_handshake.initialize(self, self.version_setting)
-            self._refresh_tools()
+            mcp_calls.refresh_tools(self)
         except mcp_rpc.MCPError:
             self.close()
             raise
@@ -274,62 +270,6 @@ class _MCPServer:
             daemon=True,
         )
         self.reader.start()
-
-    def _refresh_tools(self, deadline: float = math.inf) -> None:
-        """Replace the roster and its header marks from one complete listing."""
-        self._tools, self._skipped = mcp_catalog.offered_tools(
-            self.name,
-            self._list_tools(deadline),
-            self.redactor,
-            mirror_headers=self.http is not None and protocol.stateless(self.protocol_version),
-        )
-
-    def _list_tools(self, deadline: float) -> list[object]:
-        """Return every page of `tools/list`, followed through `nextCursor`.
-
-        Args:
-            deadline: The `time.monotonic()` reading the listing must end by; each page also
-                gets at most `startup_timeout_s`.
-
-        Returns:
-            Every page's tool entries in order, unvalidated.
-
-        Raises:
-            MCPError: A page has no tools array or an invalid cursor, or the listing exceeds the
-                page or entry cap.
-        """
-        tools_raw: list[object] = []
-        cursor = ""
-        seen_cursors: set[str] = set()
-        while True:
-            params: dict[str, object] = {"cursor": cursor} if cursor else {}
-            left = mcp_wire.left(self, deadline, "tools/list", self.call_timeout_s)
-            listed = mcp_handshake.request(
-                self, "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
-            )
-            if not json_shape.is_object(listed) or not json_shape.is_array(
-                page := listed.get("tools")
-            ):
-                raise mcp_rpc.MCPError(f"server {self.name!r} tools/list returned no tools array")
-            tools_raw.extend(page)
-            if len(tools_raw) > mcp_catalog.MAX_LISTED_TOOLS:
-                raise mcp_rpc.MCPError(
-                    f"server {self.name!r} tools/list listed more than"
-                    f" {mcp_catalog.MAX_LISTED_TOOLS:,} tools"
-                )
-            next_cursor = listed.get("nextCursor")
-            if next_cursor is None:
-                return tools_raw
-            if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
-                raise mcp_rpc.MCPError(
-                    f"server {self.name!r} tools/list returned an invalid nextCursor"
-                )
-            if len(seen_cursors) + 1 >= mcp_catalog.MAX_TOOL_PAGES:
-                raise mcp_rpc.MCPError(
-                    f"server {self.name!r} tools/list paged past {mcp_catalog.MAX_TOOL_PAGES} pages"
-                )
-            seen_cursors.add(next_cursor)
-            cursor = next_cursor
 
     @property
     def tools(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
@@ -391,7 +331,7 @@ class _MCPServer:
                     raise mcp_rpc.MCPError(f"server {self.name!r} is not running")
                 generation = self.generation
             try:
-                return self._call(tool_name, arguments)
+                return mcp_calls.call(self, tool_name, arguments)
             except mcp_rpc.MCPTimeoutError as exc:
                 with self._restart_lock:
                     status = self._restart(generation, defer=started)
@@ -443,79 +383,6 @@ class _MCPServer:
             self._needs_start = True
             return f"restarting it failed ({failure[0]})"
         return "the server was restarted"
-
-    def _call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Send one tools/call.
-
-        Args:
-            tool_name: The name the server advertised.
-            arguments: The LLM's arguments, forwarded verbatim.
-
-        Returns:
-            The result, bounded.
-
-        Raises:
-            ResponseError: The server refused the call.
-            MCPError: The result is not a dict, or the tool reported an error.
-        """
-        result = self._call_result(tool_name, arguments)
-        if not json_shape.is_object(result):
-            raise mcp_rpc.MCPError(f"server {self.name!r} tools/call returned non-dict result")
-        if result.get("isError") is True:
-            # The spec reports a tool failure as a successful result with isError=true.
-            text = " ".join(mcp_rpc.content_texts(result.get("content")))
-            detail = mcp_rpc.bounded_inline_text(self.redactor.text(text).strip()) or "(no detail)"
-            raise mcp_rpc.MCPError(
-                f"server {self.name!r} tool {tool_name!r} reported error: {detail}"
-            )
-        return mcp_rpc.bounded_result(self.redactor.clean(result))
-
-    def _call_result(self, tool_name: str, arguments: dict[str, object]) -> object:
-        """Return the final result, sharing one deadline across all continuation requests.
-
-        Args:
-            tool_name: The name the server advertised.
-            arguments: The LLM's arguments, forwarded verbatim.
-
-        Returns:
-            The first result that is not an `input_required` continuation, unvalidated.
-
-        Raises:
-            ResponseError: The server refused the call.
-            MCPError: The tool disappeared or the server kept returning more state.
-        """
-        params: dict[str, object] = {"name": tool_name, "arguments": arguments}
-        deadline = time.monotonic() + self.call_timeout_s
-        retries = 0
-        refreshed = False
-        while True:
-            try:
-                left = mcp_wire.left(self, deadline, "tools/call", self.call_timeout_s)
-                result = mcp_handshake.request(self, "tools/call", params, timeout_s=left)
-            except mcp_rpc.ResponseError as exc:
-                if (
-                    refreshed
-                    or exc.code != protocol.HEADER_MISMATCH
-                    or exc.status == 401
-                    or self.http is None
-                    or not protocol.stateless(self.protocol_version)
-                ):
-                    raise
-                self._refresh_tools(deadline)
-                if not any(d.tool_name == tool_name for d in self._tools):
-                    raise mcp_rpc.MCPError(
-                        f"server {self.name!r} no longer offers {tool_name!r}"
-                    ) from exc
-                refreshed = True
-                continue
-            if not isinstance(result, mcp_rpc.CallState):
-                return result
-            if retries == _MAX_STATE_RETRIES:
-                raise mcp_rpc.MCPError(
-                    f"server {self.name!r} still returned input_required after {retries} retries"
-                )
-            params["requestState"] = result.value
-            retries += 1
 
     def close(self) -> frozenset[int]:
         """Shut the server down; idempotent, never raises.

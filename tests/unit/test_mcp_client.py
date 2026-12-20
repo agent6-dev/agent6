@@ -28,7 +28,7 @@ from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.mcp import protocol
 from agent6.sessions import event_log
-from agent6.tools import mcp_catalog, mcp_rpc, mcp_wire
+from agent6.tools import mcp_calls, mcp_catalog, mcp_rpc, mcp_wire
 from agent6.tools import mcp_client as tools_mcp_client
 
 
@@ -359,7 +359,7 @@ def test_only_requests_pending_during_a_line_drop_name_it_on_timeout() -> None:
 
         def timeout() -> str:
             with pytest.raises(mcp_rpc.MCPTimeoutError) as error:
-                srv._call("wait", {})
+                mcp_calls.call(srv, "wait", {})
             return str(error.value)
 
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
