@@ -149,8 +149,15 @@ def test_an_approval_repeats_only_settings_out_of_view_or_different(
     assert not errors
 
 
+COMMAND_LABELS = ["Allow", "Allow all for this session", "Deny", "Deny all for this session"]
+
+
+@pytest.mark.parametrize("width", [1280, 390])
 def test_allow_is_an_approvals_one_filled_answer(
-    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    width: int,
 ) -> None:
     """Allow all was filled as Allow is, so the wider answer read as the expected one."""
     from playwright.sync_api import expect
@@ -164,9 +171,10 @@ def test_allow_is_an_approvals_one_filled_answer(
     }
     session_logs.write_run(tmp_path, "asking-AAA111", [ask], live=True)
     page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 800})
     page.goto(f"http://127.0.0.1:{port}/#/session/asking-AAA111")
     answers = page.locator(".prompt-box button")
-    expect(answers).to_have_text(["Allow", "Allow all", "Deny", "Deny all"])
+    expect(answers).to_have_text(COMMAND_LABELS)
     expect(page.locator(".prompt-box button.primary")).to_have_text(["Allow"])
     assert not errors
 
@@ -188,10 +196,9 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/asking-AAA111")
     answers = page.locator(".prompt-box button")
-    expect(answers).to_have_text(["Allow", "Allow host", "Deny", "Deny host", "Deny unlisted"])
-    expect(page.locator(".prompt-box button.danger")).to_have_text(
-        ["Deny", "Deny host", "Deny unlisted"]
-    )
+    denials = ["Deny", "Deny host for this session", "Deny unlisted for this session"]
+    expect(answers).to_have_text(["Allow", "Allow host for this session", *denials])
+    expect(page.locator(".prompt-box button.danger")).to_have_text(denials)
     assert not errors
 
 
@@ -225,7 +232,7 @@ def test_each_answer_reads_within_its_question_or_command(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/names-AAA111")
     command = page.get_by_role("group", name="Allow run_command: make", exact=True)
-    expect(command.get_by_role("button")).to_have_text(["Allow", "Allow all", "Deny", "Deny all"])
+    expect(command.get_by_role("button")).to_have_text(COMMAND_LABELS)
     first, second = "1. Should a lone CR also end a row?", "2. Keep the strict dialect?"
     options = page.get_by_role("group", name=first, exact=True)
     expect(options.get_by_role("button")).to_have_text(["yes", "no, raise"])

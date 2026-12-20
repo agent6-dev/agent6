@@ -81,11 +81,17 @@ def client_script(name: str) -> str:
             + source
         )
     if name == "client_run.js":
+        values = {entry.answer for entry in keymap.APPROVAL_ANSWERS}
+        host_labels = {
+            entry.answer: entry.display_label.capitalize()
+            for entry in keymap.offered(values, host=True)
+            if entry.host_label
+        }
         answers = [
             {
                 "answer": entry.answer,
-                "label": entry.label.capitalize(),
-                "hostLabel": entry.host_label.capitalize(),
+                "label": entry.display_label.capitalize(),
+                "hostLabel": host_labels.get(entry.answer, ""),
                 "grants": entry.grants,
                 "standing": entry.standing,
             }
