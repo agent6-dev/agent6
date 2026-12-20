@@ -68,8 +68,8 @@ agent6 web --secret 'a phrase of your own'        # the flag wins over the varia
 
 ## Pages
 
-Above 780px wide a left rail lists the pages: by name from 1024px wide, as icons below that.
-The page follows the browser's font size and zoom: text, controls, spacing and these widths (given at the default 16px) scale together.
+At the default font size of 16 pixels, the left rail appears above 780 pixels of window width and adds page names to the icons at 1,024 pixels.
+The browser's font size and zoom scale these widths with the text, controls and spacing.
 The rail's last button folds it to its icons, then hides it; the menu button at the top bar's left brings it back, and the browser remembers the choice.
 
 Answer prompts on any page that shows the run.
@@ -110,9 +110,14 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 - a row's copy buttons copy its session id; a click elsewhere on the row opens the session
 - a run's row names its worktree and its branch while the branch exists; **Review…** fills the composer with `/review <branch>`, and **Merge…** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume <id> --merge <branch>` that merges the base into the run's work for the run to resolve
 - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
-- the composer starts a run, plan or ask under a chosen preset and model (the model box shows what the config resolves; a pick overrides it); **worktree** starts the run in a new git worktree (`run --worktree`); **advanced** holds the plan to run from (`run --from`) and a spend cap (`--max-usd`): a plain number such as `2.5`; while the cap holds anything else, Start waits and **advanced** stays open
+- Choose a run, plan or ask and a preset in the composer.
+  Pick a model to override the configured one shown.
+- For a run, select **worktree** for a new Git worktree or choose **from plan** under **advanced**.
+- Under **advanced**, enter a number in **max USD**, for example `2.5` for a 2.5 USD spending limit.
+  Leave it blank to use the configured limit.
+  A nonnumeric entry keeps **advanced** open and blocks **Start**.
 - on a phone the pickers fold behind one line that names the mode, the preset, the model and any run option set; a tap on it opens them
-- on a screen under 576px tall at the default text size (a zoomed window, a phone on its side), the composer sits below the list instead of over it and messages show under the top bar, here and on the State machines page
+- In a window under 576 pixels tall at the default text size, the composer sits below the list and messages appear under the top bar on both the Sessions and State machines pages.
 - **Run this plan…** on a plan's view opens this composer with the plan chosen; Enter on an empty task runs the plan as written
 - on a phone, **Maintenance** folds the notification, prune and clear-saved-asks controls
 - **Prune merged runs…** asks before running `agent6 sessions prune`

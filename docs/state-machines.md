@@ -134,7 +134,7 @@ The loader accepts other suffixes.
 ### Top-level shape
 
 ```toml
-machine = "item-classifier"                # stable id, 1 to 64 of a-z, 0-9 and single hyphens; names the instance dir
+machine = "item-classifier"                # instance directory name, 1 to 64 characters: a-z, 0-9, single hyphens between groups
 version = 1                                # schema version
 initial = "poll"                           # name of the entry state
 
@@ -721,7 +721,8 @@ Mirrors the per-run layout under the per-repo state dir, out of the workspace:
 ```
 
 - each `agent` state execution emits a `logs.jsonl` stream under `states/<seq>-<state>/`, the events a run emits from `session.start` to `session.stop`: a running machine follows live like a run
-- the heavy per-state logs prune to the most recent `keep_state_logs` (default 50); the journal stays the complete transition history
+- By default, `machine.keep_state_logs` keeps the latest 50 state log directories per instance.
+  The journal retains every transition.
 
 Journal spend is the sum of agent facts in step records, `attempt.spend` records and any unbooked slice in `machine.end`.
 The dollar and token fields on `machine.end` carry only an agent slice with no step record, such as an output that did not fit its variable; they are not machine totals.
@@ -729,9 +730,13 @@ A normal end records zeros because the steps already booked the spend.
 
 Sizing for long-running machines:
 
-- the journal grows one line per transition; a 10-minute-interval machine makes ~150k transitions a year (3 per idle tick)
-    - a `wait` or `branch` line is ~200 B; a `tool` line carries the command's stdout and stderr, each cut to its first and last 4 MiB past 8 MiB; an `agent` line carries its payload
-- snapshots keep only the most recent `[machine] keep_snapshots` (default 5, `-1` = all)
+- Each transition adds one line to the journal.
+  At three transitions every ten minutes, expect about 158,000 transitions per year.
+    - A `wait` or `branch` line takes about 200 bytes.
+    - A `tool` line holds stdout and stderr, keeping the first and last 4 MiB of each stream over 8 MiB.
+    - An `agent` line holds its payload.
+- By default, `machine.keep_snapshots` keeps the latest 5 snapshots per instance.
+  Set it to `-1` to keep all snapshots.
     - `machine status` reads the newest readable one, falling back through the retained tail when the newest is corrupt
     - replay and recovery fold the whole journal and never read a snapshot
 - the journal has no rotation: archive or delete an instance dir when replay no longer needs it; `[budget] max_transitions` is the primary runaway guard
@@ -847,7 +852,7 @@ Describe a loop in plain language.
     - a ruff or pyrefly finding refuses the draft; on a bundle written by hand, `machine check` and `machine test` only warn
     - ruff, pyrefly and the mock tests run under `full` `sandbox.isolation` only: elsewhere agent6 reports them as not run and publishes the draft without them
     - agent6 runs those validators itself between attempts (they need agent6, which no jailed command can reach) and hands the problems back
-    - up to `--max-attempts` (default 3); the agent patches the files it wrote
+    - `--max-attempts` limits the drafting run to 3 attempts by default, including the first draft and any repairs.
 - the result is a draft: `-o <file>` overwrites the file and same-named files in the `scripts/` directory beside it
     - without `-o`, `<name>.asm.toml` in the cwd and its script targets are never clobbered (a collision prints the machine to stdout, exits non-zero)
 - for each variable a drafted `tool` state lists in `pass_env` and your `[machine].pass_env` lacks, `create` prints the command that allows it: `agent6 config add machine.pass_env <NAME>`

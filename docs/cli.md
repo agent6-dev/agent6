@@ -500,7 +500,8 @@ agent6 config show telemetry            # every key with its origin
 ```
 
 - With `web.metrics_route = true` (default: `false`), `agent6 web` serves fresh hub-session metrics at `/metrics` only with `Authorization: Bearer <web-secret>` (Prometheus `authorization.credentials`), never a cookie or browser sign-in token.
-- A session's meter keeps 64 distinct values per free label (model, provider, tool) and reads `other` past them; an export that merges sessions carries each session's values, so the merged set can exceed 64.
+- A session's meter keeps 64 distinct values per free label, such as model, provider or tool, and groups further values under `other`.
+  An export that merges sessions can include more than 64 values per label.
 - A cursor per endpoint and session keeps a re-run from re-sending delivered spans and log records; the metrics reading is always the whole cumulative snapshot, and the Prometheus file is rewritten whole.
 - A model-call span identifies the caller with the `agent6.actor` attribute.
   Metadata capture identifies a reviewer by role and, for a panel call, by index.

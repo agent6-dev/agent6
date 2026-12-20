@@ -36,7 +36,7 @@ The message names and examples use v1 unless [v2](#what-v2-changes) is specified
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.
 
-ACP v1 carries a tool call as two messages.
+ACP v1 reports a tool call at dispatch, while it waits and when it ends:
 
 - `tool_call` (`in_progress`) when the run dispatches it, `tool_call_update` (`completed` or `failed`, with the output) when its result lands
 - a command cut short by `session/cancel` reads `failed` under v1
@@ -87,7 +87,7 @@ Session updates:
 - the images go with the task a first prompt starts, or with the instruction a later prompt resumes the run with, after the prompt's text
 - the limits and the refusals are the ones [every image has](usage.md#images-with-a-message); a refused image answers the request with a JSON-RPC error that names it
 - a prompt that is a directive (`/review`, `/parallel`) takes no image
-- a request line may be 4 MiB plus the base64 of 4 MiB
+- The request line limit is 9,786,712 bytes: 4 MiB plus the space to encode 4 MiB of image data as base64.
 
 ## Parallel work
 

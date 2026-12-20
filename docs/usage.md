@@ -224,8 +224,8 @@ What you pick or type for a question set is a draft until you send it, and the r
 
 - The draft is `<session dir>/questions/<id>.draft`: a JSON list with one entry per question, `""` for one not drafted yet.
 - Each surface except ACP opens a set with its draft and saves your changes to it:
-    - the web run, machine and Questions pages save after a short pause and when a field loses focus, then show `Draft saved` beside **Send**
-    - the TUI dialog saves after a short pause; Esc keeps the draft and closes, and **Answer a question…** reopens it
+    - the web run, machine and Questions pages save after 600 milliseconds without input or when a field loses focus, then show `Draft saved` beside **Send**
+    - the TUI dialog saves after 500 milliseconds without input; Esc keeps the draft and closes, and **Answer a question…** reopens it
     - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
     - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question
 - In a terminal dialog an empty line keeps the drafted answer; the terminal has no key that clears it.
@@ -294,7 +294,7 @@ Every end has one reason and a headline every surface shows; [Exit codes and end
 A transient provider error (a 5xx, a 429, a dropped connection) is retried up to 30 times, with about ten minutes of backoff in all, before the run ends `failed · provider error`.
 The call ends early if two attempts fail without an HTTP status after running for at least 60 seconds each and their durations differ by at most 30 seconds.
 A request the provider refuses (a 4xx other than 408, 409, 425 and 429, as a status or in a stream's error frame) ends the call at once with the provider's reason.
-A `Retry-After` header sets the least wait, up to 120 s.
+A `Retry-After` header sets the minimum wait between attempts, up to 120 seconds.
 A stop or a `/now` steer ends the wait between two attempts.
 
 A run whose worker exited without recording an end reads `stale`, for example after SIGKILL or a machine crash.
@@ -743,7 +743,7 @@ With no id it lists one line per command or child; a positive `wait_s` waits for
 A child tail shows the same bounded tool arguments and result summaries as the numbered journal entries.
 A separate shell line gives a background command's exit when its result is on disk.
 See [Session readers](security.md#1-trust-boundary) for what the project shares.
-Every background wait uses the shorter of `wait_s` and [`harness.command_checkin_s`](config.md#harness); a check-in of 0 disables this cap.
+Each background wait lasts at most `wait_s` seconds, capped by [`harness.command_checkin_s`](config.md#harness) unless the check-in interval is zero.
 With an id, an omitted `wait_s` uses the check-in interval; without an id, it returns the roster at once.
 When the check-in ends a wait, `output` names the interval.
 
@@ -866,7 +866,7 @@ Locally, agent6 replaces old results with short notes that tell the model how to
 When agent6 accepts a summary, the conversation restarts from it and the run keeps its task graph.
 
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.
-It is also cold if the time since that request began reaches the current provider's `idle_compact_s`.
+It is also cold if the time since that request began reaches the current provider's `idle_compact_s` limit in seconds.
 A helper call, summary or session stop does not reset that clock.
 A fork that has made no request of its own takes the route and time from its source's last request.
 For a process-backed provider, streamed output or a successful attempt confirms the route and start time of its worker call.
@@ -916,18 +916,19 @@ A restart states it once, under `TASK (the goal, verbatim)` when no kept turn ho
 The local helper reads operator answers in the replaced history, including full answers to capped `ask_user` calls, but no other tool output.
 The helper fallback for a signed endpoint summary omits those tool answers.
 
-`compaction.keep_recent_chars` caps the two together (default `80000`); `agent6 config show` gives the effective cap for the worker.
+Kept messages and turns share the `compaction.keep_recent_chars` limit (default 80,000 characters).
+`agent6 config show` gives the effective cap for the worker.
 For local compaction with `compaction.summarize_at_chars = "auto"`, the cap is at most half the resolved summary threshold.
 After reserving those messages, the newest eligible turn stays whole even if it exceeds the space left.
 At `0`, no optional history survives; the restart still carries pending work and any required plan or contract notice.
 `compaction.keep_thinking_turns` limits how many recent replies keep their thinking when a local drop rewrites tool results, at a cold `drop`, and when a local restart keeps turns.
 
-**Compact before the prompt cache expires.** Set `providers.<name>.idle_compact_s` below the cache lifetime of your endpoint.
+**Compact before the prompt cache expires.** Set `providers.<name>.idle_compact_s` to a delay in seconds shorter than your endpoint's cache lifetime.
 The timer starts when the worker starts its model request.
 It can compact during a blocking command, a background wait, an approval, a question or an interactive run parked for a message.
-The whole context must exceed `providers.<name>.idle_compact_min_chars` (default `240000`).
+The whole context must exceed `providers.<name>.idle_compact_min_chars` (default 240,000 characters).
 The summary does not end the wait or add a worker turn.
-Set the limit to `-1` to turn it off.
+Set `providers.<name>.idle_compact_s = -1` to turn off the timer.
 See the [provider defaults](config.md#providersname).
 
 ## Measure a run
