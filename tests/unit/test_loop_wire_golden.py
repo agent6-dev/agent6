@@ -24,7 +24,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, loop_drive, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
-from agent6.tools import mcp_client, results
+from agent6.tools import mcp_catalog, results
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_loop_wire.json"
 
@@ -70,7 +70,7 @@ class _StubDispatcher:
     def available_tool_names(self) -> tuple[str, ...]:
         return ()
 
-    def mcp_descriptors(self) -> tuple[mcp_client.MCPToolDescriptor, ...]:
+    def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """No MCP servers, so nothing to add to the per-turn tool list."""
         return ()
 

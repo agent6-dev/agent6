@@ -355,10 +355,10 @@ def test_mcp_counts_one_tool_as_one_tool(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The `/mcp` heading read `1 tools`."""
-    from agent6.tools import mcp_client
+    from agent6.tools import mcp_catalog, mcp_client
 
     manager = mcp_client.MCPManager(networks={"files": "full"})
-    one = (mcp_client.MCPToolDescriptor("files", "read", "", {}),)
+    one = (mcp_catalog.MCPToolDescriptor("files", "read", "", {}),)
     monkeypatch.setattr(manager, "descriptors", lambda: one)
     repl.repl_list_mcp(manager)
 

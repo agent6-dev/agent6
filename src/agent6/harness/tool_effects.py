@@ -24,7 +24,7 @@ from agent6.harness import (
 )
 from agent6.harness.tasks import focus as dag_focus
 from agent6.sessions import journal_context, journal_tools
-from agent6.tools import mcp_client, results, tool_errors
+from agent6.tools import mcp_catalog, results, tool_errors
 
 if TYPE_CHECKING:
     from agent6.harness import loop, loop_snapshot
@@ -132,7 +132,7 @@ def tree_before_command(wf: loop.Harness, name: str) -> str:
     Returns:
         The sha, or "" for a tool that cannot touch the tree.
     """
-    if name != "run_command" and not name.startswith(mcp_client.MCP_TOOL_PREFIX):
+    if name != "run_command" and not name.startswith(mcp_catalog.MCP_TOOL_PREFIX):
         return ""
     return wf.chain.tree_sha()
 

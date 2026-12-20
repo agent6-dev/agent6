@@ -19,7 +19,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sessions import event_log
-from agent6.tools import mcp_client, mcp_rpc
+from agent6.tools import mcp_catalog, mcp_client, mcp_rpc
 from agent6.viewmodel import log_line, transcript_text
 from tests import mcp_peer
 
@@ -410,7 +410,7 @@ def test_every_server_name_the_config_accepts_routes_to_itself() -> None:
 
     def routes_to_itself(name: str) -> bool:
         return all(
-            mcp_client.server_of(mcp_client.MCPToolDescriptor(name, t, "", {}).qualified_name)
+            mcp_catalog.server_of(mcp_catalog.MCPToolDescriptor(name, t, "", {}).qualified_name)
             == name
             for t in tools
         )
@@ -468,7 +468,7 @@ def test_a_call_cut_short_by_a_restart_does_not_follow_its_name_to_another_tool(
     def call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         sent.append(tool_name)
         # What the restart's handshake registers when the new process lists `a_b` first.
-        srv._tools = (mcp_client.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
+        srv._tools = (mcp_catalog.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
         raise mcp_rpc.MCPRestarted("replaced under the call")
 
     monkeypatch.setattr(srv, "_call", call)

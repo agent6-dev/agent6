@@ -55,7 +55,7 @@ from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal, journal_model, process
-from agent6.tools import command_tools, mcp_client, operator_prompts
+from agent6.tools import command_tools, mcp_catalog, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
@@ -112,7 +112,7 @@ class _StubDispatcher:
     def available_tool_names(self) -> tuple[str, ...]:
         return ()
 
-    def mcp_descriptors(self) -> tuple[mcp_client.MCPToolDescriptor, ...]:
+    def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """No MCP servers, so nothing to add to the per-turn tool list."""
         return ()
 

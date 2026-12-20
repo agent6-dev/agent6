@@ -26,7 +26,7 @@ from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
 from agent6.config import layer as config_layer
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
-from agent6.tools import mcp_client
+from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import common, connect_mcp, mcp_sign_in_flow
 
 # Long enough for a cold `npx` to fetch and boot a server; the per-run default stays 10s.
@@ -35,7 +35,7 @@ _PROBE_TIMEOUT_S = 60.0
 
 def _probe(
     spec: mcp_client.MCPServerSpec,
-) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
+) -> tuple[tuple[mcp_catalog.MCPToolDescriptor, ...], tuple[mcp_catalog.MCPToolSkip, ...], str]:
     """Start the server as a run does, take its tool list, stop it.
 
     Args:
@@ -338,17 +338,17 @@ def _prove(
         _report_no_answer(name, list(entry.command), isolation, failure)
         return 1, None
     if not tools:
-        for line in mcp_client.skip_notices(skipped):
+        for line in mcp_catalog.skip_notices(skipped):
             print(f"  {line}", file=sys.stderr)
         common.error(f"{name} started but exposed no usable tools; nothing was written.")
         return 1, None
-    print(f"\n{name}: {mcp_client.tool_count(len(tools))}")
+    print(f"\n{name}: {mcp_catalog.tool_count(len(tools))}")
     for tool in tools:
         # Server-chosen text: no forged extra line, no escape sequence, no invisible character.
         line = " ".join(terminal.scrub_terminal_controls(tool.description).split())
         summary = "".join(c for c in line if c.isprintable())[:80]
         print(f"  {tool.qualified_name}{'  ' + summary if summary else ''}")
-    for line in mcp_client.skip_notices(skipped):
+    for line in mcp_catalog.skip_notices(skipped):
         print(f"  {line}")
     return None, sign_in
 

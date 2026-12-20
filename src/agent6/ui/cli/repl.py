@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 from agent6 import budget as agent6_budget
 from agent6 import directive, grammar, json_shape, kinds, paths
 from agent6.sessions import id, ipc, layout
-from agent6.tools import mcp_client
+from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui import directive_actions, parallel_preview
 from agent6.ui import steer as ui_steer
 from agent6.ui.cli import init_wizard, interact, plan_watch, sessions_cmds, steer_tty
@@ -236,7 +236,7 @@ def repl_list_mcp(mcp_manager: mcp_client.MCPManager | None) -> None:
     for failure in mcp_manager.failures:
         print(f"  {failure.name}: failed to start ({failure.error})")
     for skips in mcp_manager.skipped().values():
-        for line in mcp_client.skip_notices(skips):
+        for line in mcp_catalog.skip_notices(skips):
             print(f"  {line}")
 
 

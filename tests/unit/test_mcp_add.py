@@ -528,7 +528,7 @@ def test_add_confirms_a_plaintext_nonloopback_token_and_no_is_the_default(
     endpoint is a real case) but confirmed first, naming the cost. Declining probes nothing and
     writes nothing.
     """
-    from agent6.tools import mcp_client
+    from agent6.tools import mcp_catalog, mcp_client
     from agent6.ui.cli import mcp_add
 
     monkeypatch.chdir(tmp_path)
@@ -540,7 +540,7 @@ def test_add_confirms_a_plaintext_nonloopback_token_and_no_is_the_default(
 
     def _no_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
+    ) -> tuple[tuple[mcp_catalog.MCPToolDescriptor, ...], tuple[mcp_catalog.MCPToolSkip, ...], str]:
         pytest.fail("declined add must not probe")
 
     monkeypatch.setattr(sys, "stdin", _Tty())
@@ -569,7 +569,7 @@ def test_add_headless_warns_and_proceeds_on_plaintext_nonloopback(
     """
     import io
 
-    from agent6.tools import mcp_client
+    from agent6.tools import mcp_catalog, mcp_client
     from agent6.ui.cli import mcp_add
 
     monkeypatch.chdir(tmp_path)
@@ -578,10 +578,10 @@ def test_add_headless_warns_and_proceeds_on_plaintext_nonloopback(
 
     def _fake_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
+    ) -> tuple[tuple[mcp_catalog.MCPToolDescriptor, ...], tuple[mcp_catalog.MCPToolSkip, ...], str]:
         return (
             (
-                mcp_client.MCPToolDescriptor(
+                mcp_catalog.MCPToolDescriptor(
                     server_name="corp", tool_name="t", description="", input_schema={}
                 ),
             ),
@@ -644,7 +644,7 @@ def test_add_probes_a_spawned_server_under_the_runs_sandbox(
 
     A spawned server is probed with the run's jail policy, a --url server with none.
     """
-    from agent6.tools import mcp_client
+    from agent6.tools import mcp_catalog, mcp_client
     from agent6.ui.cli import mcp_add, mcp_sign_in_flow
 
     monkeypatch.chdir(tmp_path)
@@ -659,7 +659,7 @@ def test_add_probes_a_spawned_server_under_the_runs_sandbox(
 
     def _fake_probe(
         spec: mcp_client.MCPServerSpec,
-    ) -> tuple[tuple[mcp_client.MCPToolDescriptor, ...], tuple[mcp_client.MCPToolSkip, ...], str]:
+    ) -> tuple[tuple[mcp_catalog.MCPToolDescriptor, ...], tuple[mcp_catalog.MCPToolSkip, ...], str]:
         seen.append(spec)
         return (), (), "did not start"
 

@@ -13,7 +13,7 @@ from agent6.config import layer, mcp_sign_in, sandbox_config, secret_store, vali
 from agent6.config import model as config_model
 from agent6.mcp import credential
 from agent6.providers import oauth_guard, oauth_protocol
-from agent6.tools import mcp_client
+from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import common, mcp_sign_in_flow
 from agent6.viewmodel import format
 
@@ -273,7 +273,7 @@ def tool_listing(
     try:
         if manager.failures:
             return False, mcp_sign_in_flow.shown(manager.failures[0].error)
-        return True, mcp_client.tool_count(len(manager.descriptors()))
+        return True, mcp_catalog.tool_count(len(manager.descriptors()))
     finally:
         manager.close()
 

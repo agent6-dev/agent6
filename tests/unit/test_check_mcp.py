@@ -13,7 +13,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
-from agent6.tools import mcp_client
+from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import check_cmds
 
 # The interpreter a jailed probe can reach: the run's sandbox grants /usr, not the venv.
@@ -46,8 +46,8 @@ def test_an_http_only_mcp_check_does_not_create_a_command_network(
             self.networks = {"remote": "host"}
             self.failures: tuple[()] = ()
 
-        def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
-            return [mcp_client.MCPToolDescriptor("remote", "ping", "", {})]
+        def descriptors(self) -> list[mcp_catalog.MCPToolDescriptor]:
+            return [mcp_catalog.MCPToolDescriptor("remote", "ping", "", {})]
 
         def protocol_version(self, name: str) -> str:
             return "2026-07-28"
@@ -55,7 +55,7 @@ def test_an_http_only_mcp_check_does_not_create_a_command_network(
         def probe_notice(self, name: str) -> str:
             return ""
 
-        def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
+        def skipped(self) -> dict[str, tuple[mcp_catalog.MCPToolSkip, ...]]:
             return {}
 
         def close(self) -> None:
@@ -184,14 +184,14 @@ def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
 
     It read "started but exposed no tools" above the tools it had listed.
     """
-    skip = mcp_client.MCPToolSkip("remote", "a b", "its name has a character outside A-Z")
+    skip = mcp_catalog.MCPToolSkip("remote", "a b", "its name has a character outside A-Z")
 
     class _Manager:
         def __init__(self) -> None:
             self.networks = {"remote": "remote (not jailed)"}
             self.failures: tuple[()] = ()
 
-        def descriptors(self) -> list[mcp_client.MCPToolDescriptor]:
+        def descriptors(self) -> list[mcp_catalog.MCPToolDescriptor]:
             return []
 
         def protocol_version(self, name: str) -> str:
@@ -200,7 +200,7 @@ def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
         def probe_notice(self, name: str) -> str:
             return ""
 
-        def skipped(self) -> dict[str, tuple[mcp_client.MCPToolSkip, ...]]:
+        def skipped(self) -> dict[str, tuple[mcp_catalog.MCPToolSkip, ...]]:
             return {"remote": (skip,)}
 
         def close(self) -> None:

@@ -24,7 +24,6 @@ import math
 import os
 import pathlib
 import queue
-import re
 import subprocess
 import threading
 import time
@@ -32,11 +31,10 @@ from collections.abc import Callable, Iterable
 from typing import IO, Any, Literal
 
 from agent6 import child_env, json_input, json_shape, kinds, portable
-from agent6.mcp import headers as mcp_headers
 from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail
 from agent6.sessions import ipc
-from agent6.tools import mcp_http, mcp_rpc
+from agent6.tools import mcp_catalog, mcp_http, mcp_rpc
 
 # A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -55,236 +53,7 @@ _JSON_TYPES: dict[type, str] = {
 }
 
 
-# The prefix plus the server name makes a collision with a built-in or another server impossible.
-MCP_TOOL_PREFIX = "mcp__"
-
-
-def tool_count(n: int) -> str:
-    """Return "N tool" or "N tools"."""
-    return f"{n} tool{'' if n == 1 else 's'}"
-
-
-def server_of(qualified_name: str) -> str:
-    """Return the server of a `mcp__<server>__<tool>` name.
-
-    The split is on the first double underscore after the prefix, so a tool name containing
-    "__" survives; a server name cannot contain one or end in "_" (`mcp_server_name_refusal`).
-    The tool half is the model's spelling: the server's own name comes from the registered
-    descriptor.
-
-    Args:
-        qualified_name: The tool name the model called.
-
-    Returns:
-        The server name.
-
-    Raises:
-        MCPError: The name lacks the prefix or the separator.
-    """
-    if not qualified_name.startswith(MCP_TOOL_PREFIX):
-        raise mcp_rpc.MCPError(f"not an MCP tool name: {qualified_name!r}")
-    server_name, separator, _ = qualified_name[len(MCP_TOOL_PREFIX) :].partition("__")
-    if not separator:
-        raise mcp_rpc.MCPError(f"malformed MCP tool name: {qualified_name!r}")
-    return server_name
-
-
-# The characters MCP allows in a tool name; a tool outside them is skipped at registration.
-# Matched with fullmatch, since `$` also matches before a terminal newline.
-_VALID_MCP_TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]+")
-
-# The cross-provider bound on the whole qualified name; one over-limit entry breaks the tools array.
-_MAX_QUALIFIED_TOOL_NAME_LEN = 64
-# A server minting fresh cursors forever would otherwise hold the handshake.
-_MAX_TOOL_PAGES = 64
-# Duplicate and invalid entries count too.
-_MAX_LISTED_TOOLS = 1000
 _MAX_STATE_RETRIES = 4
-# Under `json_input.MAX_DEPTH`, so a deep schema skips its tool where the ceiling drops the listing.
-_MAX_SCHEMA_DEPTH = 64
-_MAX_SCHEMA_BYTES = 64 * 1024
-
-
-def _depth(value: object) -> int:
-    """Return how many arrays and objects deep a JSON value nests, without recursing."""
-    deepest = 0
-    stack: list[tuple[object, int]] = [(value, 1)]
-    while stack:
-        node, depth = stack.pop()
-        if json_shape.is_object(node):
-            children = node.values()
-        elif json_shape.is_array(node):
-            children = node
-        else:
-            continue
-        deepest = max(deepest, depth)
-        stack.extend((child, depth + 1) for child in children)
-    return deepest
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class MCPToolDescriptor:
-    """One tool advertised by one MCP server.
-
-    Attributes:
-        server_name: The server's name in config.
-        tool_name: The name the server advertised.
-        description: The server's description, bounded.
-        input_schema: The JSON schema of the arguments.
-    """
-
-    server_name: str
-    tool_name: str
-    description: str
-    input_schema: dict[str, object]
-    header_marks: tuple[mcp_headers.Param, ...] = ()
-
-    @property
-    def qualified_name(self) -> str:
-        """The `mcp__<server>__<tool>` name the LLM sees and the dispatcher routes on.
-
-        Anthropic and OpenAI take only `[A-Za-z0-9_-]` in a tool name, so a dot becomes `_`.
-        """
-        return f"{MCP_TOOL_PREFIX}{self.server_name}__{self.tool_name.replace('.', '_')}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class MCPToolSkip:
-    """A tool a server listed that agent6 does not offer the model.
-
-    Attributes:
-        server_name: The server's name in config.
-        tool_name: The name the server listed, bounded; "" when it listed none.
-        reason: Why the tool is not offered.
-    """
-
-    server_name: str
-    tool_name: str
-    reason: str
-
-    @property
-    def notice(self) -> str:
-        """The line every surface shows."""
-        return (
-            f"tool {self.tool_name!r} of MCP server {self.server_name!r} is not offered to the"
-            f" model: {self.reason}"
-        )
-
-
-# How many skipped tools of one server a surface names; the rest are counted.
-SKIPS_SHOWN = 20
-
-
-def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
-    """Return a line per skipped tool of one server, at most `SKIPS_SHOWN`, then the rest counted.
-
-    A server listing thousands of unusable names would otherwise flood every surface.
-
-    Args:
-        skips: One server's skipped tools, in listing order.
-
-    Returns:
-        The lines to show.
-    """
-    lines = [skip.notice for skip in skips[:SKIPS_SHOWN]]
-    if len(skips) > SKIPS_SHOWN:
-        lines.append(
-            f"and {len(skips) - SKIPS_SHOWN} more tools of MCP server {skips[0].server_name!r}"
-            " are not offered to the model"
-        )
-    return lines
-
-
-def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing order
-    server_name: str, listed: list[object], redact: redaction.Redactor, *, mirror_headers: bool
-) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
-    """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
-
-    One bad entry would break the provider's whole tools array, so a tool without a usable name,
-    one over the length bound, one whose model name another tool already holds, and one whose
-    schema exceeds the size or depth bound or is no object schema are skipped; of two that
-    collide, the first listed wins.
-
-    Args:
-        server_name: The server's name in config.
-        listed: Every page's tool entries, unvalidated.
-        mirror_headers: Validate header marks for stateless HTTP.
-        redact: Strips private values from descriptors and skips before any text or schema cap.
-
-    Returns:
-        The offered tools in listing order, then each skipped tool with its reason.
-    """
-    offered: dict[str, MCPToolDescriptor] = {}
-    skipped: list[MCPToolSkip] = []
-    for raw in listed:
-        entry = raw if json_shape.is_object(raw) else {}
-        raw_name = entry.get("name")
-        name = raw_name if isinstance(raw_name, str) else ""
-        if not name:
-            reason = "it has no name"
-        elif redact.text(name) != name:
-            reason = "its name contains a private value"
-        elif not _VALID_MCP_TOOL_NAME.fullmatch(name):
-            reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
-        else:
-            desc = redact.clean(entry.get("description"))
-            raw_schema = entry.get("inputSchema")
-            schema = redact.clean(raw_schema)
-            tool = MCPToolDescriptor(
-                server_name=server_name,
-                tool_name=name,
-                description=mcp_rpc.bounded_inline_text(str(desc) if desc is not None else ""),
-                input_schema=schema if json_shape.is_object(schema) else {"type": "object"},
-            )
-            qualified = tool.qualified_name
-            holder = offered.get(qualified)
-            if len(qualified) > _MAX_QUALIFIED_TOOL_NAME_LEN:
-                reason = (
-                    f"its model name would be {len(qualified)} characters, over the"
-                    f" cross-provider limit of {_MAX_QUALIFIED_TOOL_NAME_LEN}"
-                )
-            elif holder is not None and holder.tool_name == name:
-                reason = "the server lists this name twice"
-            elif holder is not None:
-                reason = f"tool {holder.tool_name!r} already reaches the model as {qualified}"
-            elif _depth(tool.input_schema) > _MAX_SCHEMA_DEPTH:
-                reason = f"its input schema nests more than {_MAX_SCHEMA_DEPTH} levels deep"
-            elif tool.input_schema.get("type", "object") != "object":
-                # MCP requires it, and `tools/call` sends the arguments as an object.
-                reason = "its input schema's type is not 'object'"
-            elif (
-                len(
-                    json.dumps(tool.input_schema, ensure_ascii=False, separators=(",", ":")).encode(
-                        "utf-8", errors="backslashreplace"
-                    )
-                )
-                > _MAX_SCHEMA_BYTES
-            ):
-                reason = f"its input schema exceeds {_MAX_SCHEMA_BYTES >> 10}KiB of compact JSON"
-            else:
-                try:
-                    marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()
-                    changed = (
-                        mirror_headers
-                        and raw_schema != schema
-                        and json_shape.is_object(raw_schema)
-                        and mcp_headers.parameters(raw_schema) != marks
-                    )
-                except mcp_headers.HeaderError as exc:
-                    reason = str(exc)
-                else:
-                    if not changed:
-                        offered[qualified] = (
-                            dataclasses.replace(tool, header_marks=marks) if marks else tool
-                        )
-                        continue
-                    reason = "redacting the input schema changes an x-mcp-header mapping"
-        skipped.append(
-            MCPToolSkip(
-                server_name, mcp_rpc.bounded_inline_text(redact.text(name)), redact.text(reason)
-            )
-        )
-    return tuple(offered.values()), tuple(skipped)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -463,8 +232,8 @@ class _MCPServer:
     _outbox: _Outbox | None = None
     _stderr_reader: threading.Thread | None = None
     _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
-    _tools: tuple[MCPToolDescriptor, ...] = ()
-    _skipped: tuple[MCPToolSkip, ...] = ()
+    _tools: tuple[mcp_catalog.MCPToolDescriptor, ...] = ()
+    _skipped: tuple[mcp_catalog.MCPToolSkip, ...] = ()
     # Bumped under `_restart_lock` by the caller that replaces the process: a request in flight
     # under another caller ends as MCPRestarted the moment it changes.
     _generation: int = 0
@@ -570,7 +339,7 @@ class _MCPServer:
 
     def _refresh_tools(self, deadline: float = math.inf) -> None:
         """Replace the roster and its header marks from one complete listing."""
-        self._tools, self._skipped = _offered_tools(
+        self._tools, self._skipped = mcp_catalog.offered_tools(
             self.name,
             self._list_tools(deadline),
             self.redactor,
@@ -605,9 +374,10 @@ class _MCPServer:
             ):
                 raise mcp_rpc.MCPError(f"server {self.name!r} tools/list returned no tools array")
             tools_raw.extend(page)
-            if len(tools_raw) > _MAX_LISTED_TOOLS:
+            if len(tools_raw) > mcp_catalog.MAX_LISTED_TOOLS:
                 raise mcp_rpc.MCPError(
-                    f"server {self.name!r} tools/list listed more than {_MAX_LISTED_TOOLS:,} tools"
+                    f"server {self.name!r} tools/list listed more than"
+                    f" {mcp_catalog.MAX_LISTED_TOOLS:,} tools"
                 )
             next_cursor = listed.get("nextCursor")
             if next_cursor is None:
@@ -616,9 +386,9 @@ class _MCPServer:
                 raise mcp_rpc.MCPError(
                     f"server {self.name!r} tools/list returned an invalid nextCursor"
                 )
-            if len(seen_cursors) + 1 >= _MAX_TOOL_PAGES:
+            if len(seen_cursors) + 1 >= mcp_catalog.MAX_TOOL_PAGES:
                 raise mcp_rpc.MCPError(
-                    f"server {self.name!r} tools/list paged past {_MAX_TOOL_PAGES} pages"
+                    f"server {self.name!r} tools/list paged past {mcp_catalog.MAX_TOOL_PAGES} pages"
                 )
             seen_cursors.add(next_cursor)
             cursor = next_cursor
@@ -774,12 +544,12 @@ class _MCPServer:
             raise mcp_rpc.MCPError(failure) from exc
 
     @property
-    def tools(self) -> tuple[MCPToolDescriptor, ...]:
+    def tools(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """The tools registered at the handshake."""
         return self._tools
 
     @property
-    def skipped(self) -> tuple[MCPToolSkip, ...]:
+    def skipped(self) -> tuple[mcp_catalog.MCPToolSkip, ...]:
         """The listed tools the handshake did not register, with why."""
         return self._skipped
 
@@ -1503,11 +1273,11 @@ class MCPManager:
             )
             if logger is not None:
                 logger(
-                    f"[mcp] started {name!r} ({tool_count(len(srv.tools))},"
+                    f"[mcp] started {name!r} ({mcp_catalog.tool_count(len(srv.tools))},"
                     f" protocol {srv.protocol_version}, network: {mgr.networks[name]},"
                     f" source: {spec.origin})"
                 )
-                for line in skip_notices(srv.skipped):
+                for line in mcp_catalog.skip_notices(srv.skipped):
                     logger(f"[mcp] {line}")
         mgr.failures = tuple(failures)
         return mgr
@@ -1524,14 +1294,14 @@ class MCPManager:
         """Return the notice for a stdio probe that waited out its timeout."""
         return self._servers[name].probe_notice
 
-    def descriptors(self) -> tuple[MCPToolDescriptor, ...]:
+    def descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """Return every started server's tools."""
-        out: list[MCPToolDescriptor] = []
+        out: list[mcp_catalog.MCPToolDescriptor] = []
         for srv in self._servers.values():
             out.extend(srv.tools)
         return tuple(out)
 
-    def skipped(self) -> dict[str, tuple[MCPToolSkip, ...]]:
+    def skipped(self) -> dict[str, tuple[mcp_catalog.MCPToolSkip, ...]]:
         """Return each started server's listed tools that it did not register, with why."""
         return {name: srv.skipped for name, srv in self._servers.items() if srv.skipped}
 
@@ -1548,7 +1318,7 @@ class MCPManager:
         Raises:
             MCPError: The name is malformed, the server is unknown, or the call failed.
         """
-        server_name = server_of(qualified_name)
+        server_name = mcp_catalog.server_of(qualified_name)
         srv = self._servers.get(server_name)
         if srv is None:
             raise mcp_rpc.MCPError(f"unknown MCP server: {server_name!r}")

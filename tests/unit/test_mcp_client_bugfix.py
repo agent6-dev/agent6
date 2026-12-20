@@ -22,7 +22,7 @@ from agent6 import kinds
 from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
-from agent6.tools import mcp_client, mcp_rpc
+from agent6.tools import mcp_catalog, mcp_client, mcp_rpc
 
 
 def _iserror_server_argv() -> tuple[str, ...]:
@@ -117,7 +117,7 @@ def test_a_passed_secret_echoed_in_a_protocol_error_is_redacted(
     )
     try:
         with pytest.raises(mcp_rpc.MCPError) as caught:
-            mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}leaky__fail", {})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}leaky__fail", {})
     finally:
         mgr.close()
 
@@ -142,7 +142,7 @@ def test_a_passed_secret_echoed_in_a_tool_error_is_redacted(
     )
     try:
         with pytest.raises(mcp_rpc.MCPError) as caught:
-            mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}leaky__fail", {})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}leaky__fail", {})
     finally:
         mgr.close()
 
@@ -327,7 +327,7 @@ def test_iserror_tool_result_surfaces_as_error() -> None:
     )
     try:
         with pytest.raises(mcp_rpc.MCPError) as ei:
-            mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}fake__boom", {})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__boom", {})
         assert "disk on fire" in str(ei.value)
     finally:
         mgr.close()
@@ -348,7 +348,7 @@ def test_server_initiated_request_not_treated_as_response() -> None:
         # Pre-fix: the colliding server request (id=N, method=roots/list) was
         # popped as the response, failing the non-dict-result check. Post-fix:
         # it's ignored and the genuine response is returned.
-        out = mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}fake__echo", {"text": "ok"})
+        out = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo", {"text": "ok"})
         assert out["content"][0]["text"] == "ok"
     finally:
         mgr.close()
@@ -510,7 +510,7 @@ def test_registration_skips_tools_that_would_poison_the_tools_array() -> None:
     )
     try:
         descs = mgr.descriptors()
-        assert [d.qualified_name for d in descs] == [f"{mcp_client.MCP_TOOL_PREFIX}fake__echo"]
+        assert [d.qualified_name for d in descs] == [f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo"]
         assert descs[0].description == "first"
     finally:
         mgr.close()
@@ -671,7 +671,7 @@ def test_a_line_nested_too_deep_to_parse_is_dropped_like_any_other(junk: str) ->
         ]
     )
     try:
-        result = mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}deep__echo", {})
+        result = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}deep__echo", {})
     finally:
         mgr.close()
 
@@ -725,6 +725,6 @@ def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -
                 r"the value is nested 151 levels deep; the limit is 100; the server was restarted"
             ),
         ):
-            mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}deep__echo", {})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}deep__echo", {})
     finally:
         mgr.close()

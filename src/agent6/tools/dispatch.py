@@ -46,6 +46,7 @@ from agent6.tools import (
     dag_tools,
     fetch,
     fs_tools,
+    mcp_catalog,
     mcp_client,
     mcp_rpc,
     operator_prompts,
@@ -430,7 +431,7 @@ class ToolDispatcher:
             and ipc.standing_answer(self._session_dir, spec.scope) == "session-deny"
         )
 
-    def mcp_descriptors(self) -> tuple[mcp_client.MCPToolDescriptor, ...]:
+    def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """Return the MCP tools on offer right now, minus any server denied for the session."""
         if self._mcp_manager is None:
             return ()
@@ -523,7 +524,7 @@ class ToolDispatcher:
         """
         if self.allowed_tools is not None and name not in self.allowed_tools:
             raise tool_errors.ToolError("not available in this conversation contract")
-        if name.startswith(mcp_client.MCP_TOOL_PREFIX):
+        if name.startswith(mcp_catalog.MCP_TOOL_PREFIX):
             if not kinds.session_kind(self._mode).edits:
                 # An MCP tool cannot be classified as read-only, so every non-run mode refuses it.
                 raise tool_errors.ToolError(f"not available in {self._mode} mode (run mode only)")
@@ -763,7 +764,7 @@ class ToolDispatcher:
                 for the session.
             ToolDeniedError: The operator did not approve.
         """
-        server = mcp_client.server_of(name)
+        server = mcp_catalog.server_of(name)
         spec = self._mcp_manager.server_spec(server) if self._mcp_manager else None
         if spec is None:
             raise tool_errors.ToolError(f"unknown MCP server in {name!r}")

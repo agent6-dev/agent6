@@ -28,8 +28,8 @@ from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.mcp import protocol
 from agent6.sessions import event_log
+from agent6.tools import mcp_catalog, mcp_rpc
 from agent6.tools import mcp_client as tools_mcp_client
-from agent6.tools import mcp_rpc
 
 
 def _fake_server_argv(
@@ -137,8 +137,8 @@ def test_manager_starts_and_discovers_tools() -> None:
         descs = mgr.descriptors()
         names = sorted(d.qualified_name for d in descs)
         assert names == [
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__echo",
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__shout",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__shout",
         ]
         for d in descs:
             assert d.input_schema.get("type") == "object"
@@ -162,8 +162,8 @@ def test_manager_skips_tools_with_invalid_names() -> None:
     try:
         names = sorted(d.qualified_name for d in mgr.descriptors())
         assert names == [
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__echo",
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__shout",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__shout",
         ]
     finally:
         mgr.close()
@@ -190,8 +190,8 @@ def test_a_tool_name_with_a_trailing_newline_is_skipped() -> None:
     try:
         names = sorted(d.qualified_name for d in mgr.descriptors())
         assert names == [
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__echo",
-            f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__shout",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo",
+            f"{mcp_catalog.MCP_TOOL_PREFIX}fake__shout",
         ]
     finally:
         mgr.close()
@@ -206,9 +206,9 @@ def test_manager_routes_calls_to_right_server_and_tool() -> None:
         ],
     )
     try:
-        echo = mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__echo", {"text": "hi"})
+        echo = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo", {"text": "hi"})
         assert echo["content"][0]["text"] == "hi"
-        shout = mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__shout", {"text": "hi"})
+        shout = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__shout", {"text": "hi"})
         assert shout["content"][0]["text"] == "HI"
     finally:
         mgr.close()
@@ -230,7 +230,7 @@ def test_call_tool_rejects_unadvertised_tool_name() -> None:
     )
     try:
         with pytest.raises(mcp_rpc.MCPError, match="did not advertise"):
-            mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__sneaky", {"text": "hi"})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__sneaky", {"text": "hi"})
     finally:
         mgr.close()
 
@@ -248,7 +248,7 @@ def test_manager_rejects_unknown_server() -> None:
     mgr = tools_mcp_client.MCPManager.start([])
     try:
         with pytest.raises(mcp_rpc.MCPError, match="unknown MCP server"):
-            mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}nope__t", {})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}nope__t", {})
     finally:
         mgr.close()
 
@@ -523,8 +523,8 @@ def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
             mcp_rpc.MCPError,
             match=r"timed out after 0\.5s on tools/call; the server was restarted",
         ):
-            mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": "sleep"})
-        result = mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": "hi"})
+            mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}slow__echo", {"text": "sleep"})
+        result = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}slow__echo", {"text": "hi"})
         assert result == {"content": [{"type": "text", "text": "hi"}]}
     finally:
         mgr.close()
@@ -639,9 +639,7 @@ def test_concurrent_calls_do_not_interleave_stdin_writes() -> None:
 
         def call(i: int) -> None:
             try:
-                out = mgr.call(
-                    f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__echo", {"text": payloads[i]}
-                )
+                out = mgr.call(f"{mcp_catalog.MCP_TOOL_PREFIX}fake__echo", {"text": payloads[i]})
                 results[i] = out["content"][0]["text"]
             except Exception as exc:
                 errors.append(exc)
@@ -771,7 +769,7 @@ def test_an_oversized_echo_result_comes_back_bounded() -> None:
     )
     try:
         big = "y" * (mcp_rpc.MAX_RESULT_CHARS + 10)
-        result = mgr.call(tools_mcp_client.MCP_TOOL_PREFIX + "fake__echo", {"text": big})
+        result = mgr.call(mcp_catalog.MCP_TOOL_PREFIX + "fake__echo", {"text": big})
         assert len(json.dumps(result)) <= mcp_rpc.MAX_RESULT_CHARS + 500
         (block,) = result["content"]
         assert "kept up to" in block["text"]
@@ -1013,7 +1011,7 @@ def test_a_call_cut_short_by_another_callers_restart_is_retried_once(
             )
         ]
     )
-    tool = f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo"
+    tool = f"{mcp_catalog.MCP_TOOL_PREFIX}slow__echo"
     server = mgr._servers["slow"]
     send = server._queue_line
     b_sent, restarted = threading.Event(), threading.Event()

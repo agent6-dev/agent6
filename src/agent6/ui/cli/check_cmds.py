@@ -15,7 +15,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, tool_paths
-from agent6.tools import host_gate, mcp_client, verify_infer
+from agent6.tools import host_gate, mcp_catalog, mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common, connect_mcp
 from agent6.vcs.git import policy as git_policy
 
@@ -220,7 +220,7 @@ def _mcp_rows(
             detail = why_missing[name]
         else:
             count = (
-                mcp_client.tool_count(len(tools)) if ok else "started but exposed no usable tools"
+                mcp_catalog.tool_count(len(tools)) if ok else "started but exposed no usable tools"
             )
             # Read after the probe: the probe refreshes a stale token as a run does.
             state = connect_mcp.stored_state(name, cfg.mcp.servers[name])
@@ -231,7 +231,7 @@ def _mcp_rows(
             )
             if notice := manager.probe_notice(name):
                 print(f"  {notice}")
-        skips = mcp_client.skip_notices(manager.skipped().get(name, ()))
+        skips = mcp_catalog.skip_notices(manager.skipped().get(name, ()))
         print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))
         out.append(
             kinds.DoctorCheck(name=f"mcp.{name}", status="PASS" if ok else "FAIL", detail=detail)

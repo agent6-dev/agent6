@@ -37,7 +37,15 @@ from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
 from agent6.sandbox import detect, jail
 from agent6.sessions import event_log, journal_tools, manifest
-from agent6.tools import git_jail, host_gate, mcp_client, mcp_http, policy, target_policy
+from agent6.tools import (
+    git_jail,
+    host_gate,
+    mcp_catalog,
+    mcp_client,
+    mcp_http,
+    policy,
+    target_policy,
+)
 from agent6.vcs.git import policy as git_policy
 
 
@@ -705,7 +713,7 @@ def start_mcp_manager_if_enabled(
                 journal_tools.McpServerUnavailable(server=failure.name, error=failure.error)
             )
         for server, skips in manager.skipped().items():
-            shown = skips[: mcp_client.SKIPS_SHOWN]
+            shown = skips[: mcp_catalog.SKIPS_SHOWN]
             events.emit(
                 journal_tools.McpToolsSkipped(
                     server=server,
