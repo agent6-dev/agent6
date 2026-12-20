@@ -42,8 +42,8 @@ def flag_port(tmp_path: pathlib.Path) -> Iterator[int]:
         srv.server_close()
 
 
-def _config(page: Page, port: int, width: int = 1280) -> None:
-    page.set_viewport_size({"width": width, "height": 900})
+def _config(page: Page, port: int, width: int = 1280, height: int = 900) -> None:
+    page.set_viewport_size({"width": width, "height": height})
     page.goto(f"http://127.0.0.1:{port}/#/config")
     page.locator(READY).wait_for()
 
@@ -987,7 +987,8 @@ def test_a_double_click_on_a_config_row_leaves_the_editors_checkbox_under_it_alo
     Save then wrote the other layer's config.
     """
     page, errors = open_page(port)
-    _config(page, port)
+    # The row must start below the checkbox so scrolling can align them.
+    _config(page, port, height=600)
     row = page.locator('[data-key="budget.max_usd"]')
     dialog = page.get_by_role("dialog")
     checkbox = dialog.get_by_role("checkbox")
