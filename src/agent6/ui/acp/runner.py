@@ -93,6 +93,11 @@ _STANDING_KINDS = {
     for label in (entry.label, entry.host_label)
     if label
 }
+_STANDING_NAMES = {
+    entry.label: entry.display_label
+    for entry in (*keymap.APPROVAL_ANSWERS, *keymap.offered(ipc.HOST_ANSWERS, host=True))
+    if entry.standing
+}
 
 
 def option_kind(text: str, standing: bool | None) -> str:
@@ -272,14 +277,13 @@ class RunBridge:
             if _done() or str(call_id) not in announced:
                 return None
             gated = updates.wire_call_id(session.session_id, announced.execution_id, str(call_id))
-        request = model.PermissionRequest(
-            updates.printable(prompt),
-            gated,
-            tuple(
-                model.PermissionOption(updates.printable(text), option_kind(text, standing))
-                for text in options
-            ),
-        )
+        buttons: list[model.PermissionOption] = []
+        for text in options:
+            name = _STANDING_NAMES.get(text, text) if standing else text
+            buttons.append(
+                model.PermissionOption(updates.printable(name), option_kind(text, standing))
+            )
+        request = model.PermissionRequest(updates.printable(prompt), gated, tuple(buttons))
         self.server.update(session.acp_id, model.StateUpdate("requires_action"))
         try:
             chosen = self.server.request_permission(

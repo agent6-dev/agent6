@@ -653,7 +653,9 @@ class _AnswerLabel(widgets.Static, can_focus=True):
     ]
 
     def __init__(self, choice: keymap.Answer) -> None:
-        text = choice.label if choice.key is None else f"[{choice.key}] {choice.label}"
+        text = choice.display_label
+        if choice.key is not None:
+            text = f"[{choice.key}] {text}"
         super().__init__(rich_text.Text(text), classes=f"answer-{choice.answer}")
         self.set_class(not choice.grants, "danger")
         self.answer = choice.answer
@@ -767,7 +769,6 @@ class ApprovalRow(containers.Vertical):
         if self.policy_line:
             yield widgets.Static(rich_text.Text(self.policy_line))
         yield _Answers(*(_AnswerLabel(e) for e in self._choices), id="approval-answers")
-        # Under the answers: beside five of them an 80-column row leaves it seven columns.
         yield self._hint
 
     def on_mount(self) -> None:

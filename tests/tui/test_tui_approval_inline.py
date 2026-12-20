@@ -199,9 +199,9 @@ def test_denials_keep_the_error_colour_on_focus(tmp_path: pathlib.Path, theme: s
             colours: dict[str, object] = {}
             for answer, text in (
                 ("yes", "[y] allow"),
-                ("session", "[a] allow all"),
+                ("session", "[a] allow all for this session"),
                 ("no", "[n] deny"),
-                ("session-deny", "[d] deny all"),
+                ("session-deny", "[d] deny all for this session"),
             ):
                 label = row.query_one(f".answer-{answer}", widgets.Static)
                 (style,) = await waits.painted(pilot, label, text)
@@ -451,13 +451,13 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
             shown = [str(label.render()) for label in row.query(composer._AnswerLabel)]
             assert shown == [
                 "[y] allow",
-                "[a] allow host",
+                "[a] allow host for this session",
                 "[n] deny",
-                "[d] deny host",
-                "deny unlisted",
+                "[d] deny host for this session",
+                "deny unlisted for this session",
             ]
             label = row.query_one(".answer-deny-unlisted", widgets.Static)
-            (style,) = await waits.painted(pilot, label, "deny unlisted")
+            (style,) = await waits.painted(pilot, label, "deny unlisted for this session")
             assert style.color == rich_color.Color.parse(app.get_css_variables()["error"])
             # It has no letter: a tab stop that Enter or Space answers, or a click.
             label.focus()
@@ -497,7 +497,12 @@ def test_y_answers_nothing_on_a_commands_host_ask(tmp_path: pathlib.Path) -> Non
             )
             row = app._conv.query_one(composer.ApprovalRow)
             shown = [str(label.render()) for label in row.query(composer._AnswerLabel)]
-            assert shown == ["[a] allow host", "[n] deny", "[d] deny host", "deny unlisted"]
+            assert shown == [
+                "[a] allow host for this session",
+                "[n] deny",
+                "[d] deny host for this session",
+                "deny unlisted for this session",
+            ]
             app._conv.query_one("#conv-scroll").focus()
             await pilot.pause()
             await pilot.press("y")
@@ -539,14 +544,17 @@ def test_deny_unlisted_answers_on_a_click_and_binds_no_key(tmp_path: pathlib.Pat
     asyncio.run(scenario())
 
 
-def test_a_hosts_ask_at_80_columns_wraps_only_the_hint(tmp_path: pathlib.Path) -> None:
-    """Five answers left the hint a strip seven columns wide and seven rows tall beside them."""
+@pytest.mark.parametrize("width", [60, 80])
+def test_a_hosts_ask_wraps_between_answers_above_the_hint(
+    tmp_path: pathlib.Path, width: int
+) -> None:
+    """A standing answer must fit with its key and duration on the same line."""
     run = tmp_path / "live-run-NNNNNN"
     _live_run(run)
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run)
-        async with app.run_test(size=(80, 24)) as pilot:
+        async with app.run_test(size=(width, 24)) as pilot:
             await pilot.pause()
             await pilot.pause()
             _append(
@@ -563,40 +571,6 @@ def test_a_hosts_ask_at_80_columns_wraps_only_the_hint(tmp_path: pathlib.Path) -
             assert await _row_shown(app, pilot)
             row = app._conv.query_one(composer.ApprovalRow)
             hint = await _check_wrapped_hint(row, pilot)
-            answers = row.query(composer._AnswerLabel)
-            assert {label.region.y for label in answers} == {hint.region.y - 1}
-            assert answers.last().region.right <= row.region.right
-            line = app.screen._compositor.render_strips()[hint.region.y - 1].text
-            expected = "[y] allow [a] allow host [n] deny [d] deny host deny unlisted"
-            assert " ".join(line.split()) == expected
-
-    asyncio.run(scenario())
-
-
-def test_a_hosts_ask_at_60_columns_wraps_its_answers_whole(tmp_path: pathlib.Path) -> None:
-    """Five answers in one row ran past the edge under 71 columns, cutting `[u] deny unlisted`."""
-    run = tmp_path / "live-run-WWWWWW"
-    _live_run(run)
-
-    async def scenario() -> None:
-        app = tui_app.Agent6TUI(run)
-        async with app.run_test(size=(60, 24)) as pilot:
-            await pilot.pause()
-            await pilot.pause()
-            _append(
-                run,
-                {
-                    "type": "approval.prompt",
-                    "id": "ap1",
-                    "prompt": "Allow fetch: pypi.org /simple/",
-                    "answers": ["yes", "session", "no", "session-deny", "deny-unlisted"],
-                    "scope": "host.pypi.org",
-                },
-            )
-            app._conv._poll()
-            assert await _row_shown(app, pilot)
-            row = app._conv.query_one(composer.ApprovalRow)
-            await _check_wrapped_hint(row, pilot)
             answers = list(row.query(composer._AnswerLabel))
             assert len(answers) == 5
             drawn = [strip.text for strip in app.screen._compositor.render_strips()]
@@ -604,7 +578,15 @@ def test_a_hosts_ask_at_60_columns_wraps_its_answers_whole(tmp_path: pathlib.Pat
                 assert label.region.right <= row.content_region.right, label.region
                 text = str(label.render())
                 assert text in drawn[label.region.y], (text, drawn[label.region.y])
-            assert len({label.region.y for label in answers}) == 2
+            expected = ["[y] allow [a] allow host for this session [n] deny"]
+            denies = ["[d] deny host for this session", "deny unlisted for this session"]
+            expected.extend(denies if width == 60 else [" ".join(denies)])
+            shown = drawn[answers[0].region.y : hint.region.y]
+            assert [" ".join(line.split()) for line in shown] == expected
+            assert app.focused is app._conv.query_one("#conv-input")
+            await waits.focus_answers(app._conv, pilot)
+            await pilot.press("d")
+            assert await waits.answer_written(run, pilot) == "session-deny"
 
     asyncio.run(scenario())
 

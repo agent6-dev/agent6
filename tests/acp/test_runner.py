@@ -552,6 +552,62 @@ def test_an_option_id_has_to_match_the_offered_id_exactly() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("standing", "options", "expected"),
+    [
+        (
+            True,
+            ("allow", "allow all", "deny", "deny all"),
+            [
+                ("allow", "allow_once"),
+                ("allow all for this session", "allow_always"),
+                ("deny", "reject_once"),
+                ("deny all for this session", "reject_always"),
+            ],
+        ),
+        (
+            True,
+            ("allow host", "deny", "deny host", "deny unlisted"),
+            [
+                ("allow host for this session", "allow_always"),
+                ("deny", "reject_once"),
+                ("deny host for this session", "reject_always"),
+                ("deny unlisted for this session", "reject_always"),
+            ],
+        ),
+        (True, ("unknown",), [("unknown", "allow_once")]),
+        (False, ("allow once", "deny"), [("allow once", "allow_once"), ("deny", "reject_once")]),
+        (
+            None,
+            ("allow all", "deny host"),
+            [("allow all", "allow_once"), ("deny host", "allow_once")],
+        ),
+    ],
+)
+def test_permission_names_show_duration_only_for_standing_answers(
+    standing: bool | None,
+    options: tuple[str, ...],
+    expected: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The editor omitted the duration. The selected index must still return the original text."""
+    server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
+    bridge = runner.RunBridge(server=server)
+    session = session_mod.Session(acp_id="s", cwd=pathlib.Path("/x"))
+
+    def select(method: str, params: dict[str, Any], **_kw: object) -> dict[str, Any]:
+        assert method == "session/request_permission"
+        assert params["options"] == [
+            {"optionId": str(index), "name": name, "kind": kind}
+            for index, (name, kind) in enumerate(expected)
+        ]
+        return {"outcome": {"outcome": "selected", "optionId": str(len(options) - 1)}}
+
+    monkeypatch.setattr(server, "request", select)
+    announced = runner.Announced(execution_id="1")
+    assert bridge.ask(session, announced, "Choose", options, standing, None) == options[-1]
+
+
 def test_the_option_kinds_carry_what_the_editor_may_remember() -> None:
     """`allow once` is offered for the fetch tool's off-list host.
 
