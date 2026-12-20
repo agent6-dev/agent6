@@ -83,8 +83,9 @@ def context_chars(conversation: loop_conversation.Conversation) -> int:
 
     Notice text, tool_result content and every value of every assistant raw
     block count, since `to_wire` sends those blocks verbatim; counting known
-    keys alone would score a thinking block as zero. The tier-2 trigger
-    measures this against about 80% of the model's window.
+    keys alone would score a thinking block as zero. For a known window, the
+    automatic summary threshold is the window minus 16,384 tokens, but always
+    at least one character above the drop threshold.
 
     Args:
         conversation: The loop's history.

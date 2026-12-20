@@ -91,7 +91,16 @@ The model reaches the machine through two surfaces:
 
 The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus the tools of operator-configured MCP servers when `[mcp].enabled` is set, plus the provider's hosted web search when `providers.<name>.web_search` is set ([Network](#5-network)).
 
-- structured edits, read-only navigation, `read_session`, `list_findings` (the run's own review findings), fixed-argv verify and metric commands, `finish_session` (`finish_planning` in plan mode), `ask_user`, a curator task notepad, `use_skill` ([Skills](#skills)), approval-gated `fetch` ([Network](#5-network)), capability-gated `run_command` with `read_background` / `stop_background`, `parallel` and `steer_child` under `harness.parallel.tool` ([Parallel children](#10-parallel-children)), and `agent6_docs` under `agent6 ask` only
+- structured edits: `apply_edit`, `apply_patch`
+- read-only navigation: `read_file`, `list_dir`, `outline`, `find_definition`, `find_references`
+- `read_session` and `list_findings` (the run's own review findings)
+- fixed-argv commands: `run_verify_command`, `run_metric_command`
+- `finish_session` (`finish_planning` in plan mode) and `ask_user`
+- curator task notepad: `add_task`, `update_task`, `list_tasks`
+- `use_skill` ([Skills](#skills)) and approval-gated `fetch` ([Network](#5-network))
+- capability-gated `run_command` with `read_background` and `stop_background`
+- [parallel children](#10-parallel-children): `parallel` and `steer_child` under `harness.parallel.tool`; `merge_child` for a parent with mergeable child work under `git.control = "agent6"`
+- `agent6_docs` under `agent6 ask` only
 - no `shell`, no `write_file`, no `eval`
 - adding a tool needs a security review note ([AGENTS.md](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md))
 

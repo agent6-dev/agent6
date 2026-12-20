@@ -493,7 +493,8 @@ The pieces they share sit in their own layers.
 A child runs a task in its own worktree, and its parent can merge the child's commits into its own chain.
 One rule holds for every child and reviewer: the parent hands down, the child pushes up, and the root is the one owner.
 
-- Handed down: the config snapshot, the task and pins, the turn cap and deadline, and what the parent's budget has left.
+- Handed down: the config snapshot, the task and pins, and what the parent's budget has left.
+  A work child has no turn cap or deadline of its own; a reviewer gets both.
 - Pushed up: the child's approvals and waiting questions, its spend while it runs, and at its end its branch, its record and its memory.
 - Owned by the root alone: the operator's answers, the one budget ledger, and every write to the repository's branches and memory.
 

@@ -18,7 +18,7 @@ import tomllib
 
 import pytest
 
-from agent6 import directive
+from agent6 import directive, kinds
 from agent6.app import confine
 from agent6.prompts import loop as prompts
 from agent6.tools import patch_apply
@@ -91,11 +91,15 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
 
 
 def _registered_tool_names() -> set[str]:
-    names = {cls.TOOL_NAME for cls in tool_schema.ALL_TOOLS}
-    for mode in ("run", "plan", "ask", "machine", "read_only"):
-        mt = tool_schema.mode_tools(mode)
-        names |= {cls.TOOL_NAME for cls in (*mt.base, *mt.extras)}
-    return names
+    return {name for mode in kinds.SESSION_KINDS for name in tool_schema.mode_tools(mode).names}
+
+
+def test_security_tool_list_covers_every_builtin() -> None:
+    """The trust boundary lists merge_child and every other built-in tool."""
+    doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
+    listing = doc.split("`src/agent6/tools/schema.py`", 1)[1].split("\n\n", 2)[1]
+    missing = _registered_tool_names() - set(re.findall(r"`(\w+)`", listing))
+    assert not missing, f"Security tool list omits: {sorted(missing)}"
 
 
 def test_prompt_templates_remain_an_engine_independent_leaf() -> None:
