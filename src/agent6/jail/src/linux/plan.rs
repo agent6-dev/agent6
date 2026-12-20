@@ -1353,4 +1353,197 @@ mod invariants {
             );
         }
     }
+
+    fn rule_access<'a>(rule: &FsRule<'a>) -> (&'a Path, BitFlags<AccessFs>) {
+        use FsRule::*;
+        match *rule {
+            Required(p, access, _)
+            | Optional(p, access, _)
+            | OptionalWithPath(p, access, _)
+            | Walk(p, access, _)
+            | HostDevice(p, access)
+            | HostWrite(p, access, _) => (p, access),
+        }
+    }
+
+    mod devices {
+        use super::*;
+        use AccessFs::{Execute, ReadDir, ReadFile, WriteFile};
+
+        const NODES: [&str; 5] = [
+            "/dev/null",
+            "/dev/zero",
+            "/dev/urandom",
+            "/dev/random",
+            "/dev/full",
+        ];
+        const SINKS: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/full"];
+
+        /// docs/security.md, Devices and processes: "Both levels grant reads of `/dev/null`,
+        /// `/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`".
+        /// Mount flags: "Bound device nodes, including explicit grants, keep their source flags".
+        #[test]
+        fn only_explicit_nodes_need_validation_before_the_plain_bind() {
+            use RootStep::*;
+            let root = Path::new("/stage/root");
+            let bind = |path| MountSpec {
+                source: Path::new(path),
+                target: PathBuf::from(format!("/stage/root{path}")),
+                fs_type: "",
+                flags: MsFlags::MS_BIND,
+                options: "",
+            };
+            for extra in [
+                vec![],
+                vec!["/dev/fuse", "/dev/dri/renderD128", "/dev/fuse"],
+            ] {
+                let policy = &parsed(json!({"extra_device_paths": extra})).policy;
+                let steps = root_steps(policy, Path::new("/stage"), root);
+                let devices: Vec<_> = steps
+                    .into_iter()
+                    .filter(|s| matches!(s, DeviceIfPresent(_) | CheckedDevice(_)))
+                    .collect();
+                let mut expected = Vec::from(NODES.map(|p| DeviceIfPresent(bind(p))));
+                expected.extend(extra.into_iter().map(|p| CheckedDevice(bind(p))));
+                assert_eq!(devices, expected, "{policy:?}");
+            }
+        }
+
+        /// docs/security.md, Devices and processes: "Landlock allows writes to `null`, `zero` and `full`".
+        /// "`partial` grants no `/proc`, `/dev/shm` or `/dev/pts` by default."
+        #[test]
+        fn only_the_private_root_grants_the_device_tree_shm_pts_and_proc() {
+            use FsRule::*;
+            let sets = landlock_sets();
+            let read = ReadFile | ReadDir | Execute;
+            let protected = HashSet::new();
+            for extra in [vec![], vec!["/dev/fuse", "/dev/dri/renderD128"]] {
+                for level in ["full", "partial"] {
+                    let policy =
+                        &parsed(json!({"isolation": level, "extra_device_paths": extra})).policy;
+                    let (rules, expected) = if level == "full" {
+                        let mut rules = vec![
+                            fixed("/dev/shm", sets.all),
+                            fixed("/proc", ReadFile | ReadDir),
+                            fixed("/dev", read),
+                            fixed("/dev/pts", ReadFile | WriteFile),
+                        ];
+                        rules.extend(SINKS.map(|p| fixed(p, WriteFile)));
+                        rules.extend(
+                            extra
+                                .iter()
+                                .map(|p| OptionalWithPath(Path::new(p), read | WriteFile, "dev")),
+                        );
+                        (sets.full_rules(policy), rules)
+                    } else {
+                        let mut rules: Vec<_> = extra
+                            .iter()
+                            .map(|p| HostDevice(Path::new(p), read | WriteFile))
+                            .collect();
+                        rules.extend(NODES.map(|p| fixed(p, ReadFile)));
+                        rules.extend(SINKS.map(|p| fixed(p, WriteFile)));
+                        (sets.partial_rules(policy, &protected), rules)
+                    };
+                    let selected: Vec<_> = rules
+                        .into_iter()
+                        .filter(|rule| {
+                            let (p, _) = rule_access(rule);
+                            p.starts_with("/dev") || p.starts_with("/proc")
+                        })
+                        .collect();
+                    assert_eq!(selected, expected, "{policy:?}");
+                }
+            }
+        }
+
+        /// docs/security.md, Devices and processes: "Each must be a character or block device on the host or launch fails."
+        #[test]
+        fn both_adapters_check_the_node_itself_before_exposing_it() {
+            let full = include_str!("filesystem.rs");
+            let partial = include_str!("landlock.rs");
+            check_adapter(
+                full,
+                &[
+                    "CheckedDevice(bind) => bind_device(&bind, true)?",
+                    "if checked { let meta = fs::symlink_metadata(src).map_err(",
+                    "} else if !src.exists() { return Ok(()); }",
+                ],
+            );
+            check_adapter(partial, &[
+                "FsRule::HostDevice(dev, access) => { let meta = fs::symlink_metadata(dev).map_err(",
+                "grant(ruleset, dev, access,",
+            ]);
+            for adapter in [full, partial] {
+                check_adapter(
+                    adapter,
+                    &["})?; let ft = meta.file_type(); \
+                    if !(ft.is_char_device() || ft.is_block_device()) { return Err("],
+                );
+            }
+        }
+
+        /// docs/security.md, Devices and processes: "private `/dev/shm` and private devpts at `/dev/pts`"
+        /// and "a fresh private `/proc` or leaves it empty on failure, never substituting the host's."
+        #[test]
+        fn private_filesystems_use_new_instances_and_proc_precedes_detach() {
+            use AfterPivot::*;
+            use RootStep::*;
+            let policy = &parsed(json!({})).policy;
+            let root = Path::new("/stage/root");
+            let steps = root_steps(policy, Path::new("/stage"), root);
+            let private = [
+                Dir(root.join("dev/shm")),
+                Mount(MountSpec {
+                    source: Path::new("tmpfs"),
+                    target: root.join("dev/shm"),
+                    fs_type: "tmpfs",
+                    flags: RW,
+                    options: "mode=1777",
+                }),
+                Dir(root.join("dev/pts")),
+                Mount(MountSpec {
+                    source: Path::new("devpts"),
+                    target: root.join("dev/pts"),
+                    fs_type: "devpts",
+                    flags: MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC,
+                    options: "newinstance,ptmxmode=0666,mode=0620",
+                }),
+                Symlink("pts/ptmx", root.join("dev/ptmx")),
+            ];
+            assert!(
+                steps.windows(private.len()).any(|w| w == private),
+                "{policy:?} {steps:?}"
+            );
+            let proc = MountSpec {
+                source: Path::new("proc"),
+                target: "/proc".into(),
+                fs_type: "proc",
+                flags: RW | MsFlags::MS_NOEXEC,
+                options: "",
+            };
+            assert_eq!(
+                after_pivot(&policy.cwd),
+                [
+                    Chdir(Path::new("/")),
+                    ProcOrEmpty(proc),
+                    DetachOldRoot(Path::new("/.old_root")),
+                    Chdir(&policy.cwd)
+                ],
+                "{policy:?}"
+            );
+            let code = adapter_code(include_str!("filesystem.rs"));
+            let (_, pivot) = code
+                .split_once("for step in plan::after_pivot(&policy.cwd)")
+                .unwrap();
+            let (mount, _) = pivot.split_once("DetachOldRoot(path) =>").unwrap();
+            assert!(
+                mount.contains(
+                    "ProcOrEmpty(spec) => { if let Err(e) = apply_mount(&spec) { eprintln!("
+                ),
+                "{mount}"
+            );
+            assert_eq!(mount.split_once("\" );").unwrap().1, " } } ", "{mount}");
+            assert_eq!(pivot.matches("mount(").count(), 1, "{pivot}");
+        }
+    }
 }
