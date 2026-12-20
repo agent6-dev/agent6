@@ -344,6 +344,28 @@ def _ok_full(models: list[dict[str, object]]) -> object:
     return _get
 
 
+@pytest.mark.parametrize("field", ["prompt", "web_search"])
+def test_an_overflowing_rate_does_not_drop_the_listing(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    """An integer too large for float raised OverflowError instead of skipping one rate."""
+    rates = {"prompt": "0.000001", "completion": "0.000002", "web_search": "0.01"}
+    rows: list[dict[str, object]] = [
+        {"id": "partial", "pricing": {**rates, field: 10**400}},
+        {"id": "complete", "pricing": rates},
+    ]
+    monkeypatch.setattr(transport, "http_request", _ok_full(rows))
+    entry = provider_config.OpenAIProviderEntry(backend="openai")
+    assert models_cache.list_models("p", entry, None) == ["partial", "complete"]
+    cached = listing_store.read(cache_home / "models/p.json")
+    assert cached["pricing"] == (
+        {"complete": [1, 2]} if field == "prompt" else {"partial": [1, 2], "complete": [1, 2]}
+    )
+    assert cached["search_pricing"] == (
+        {"complete": 0.01} if field == "web_search" else {"partial": 0.01, "complete": 0.01}
+    )
+
+
 def test_caches_context_length_and_reads_it_back(
     cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

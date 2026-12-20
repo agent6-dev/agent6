@@ -162,7 +162,7 @@ def _per_mtok(pricing: dict[str, Any], key: str) -> float | None:
         return None
     try:
         value = float(raw) * 1_000_000
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
     return value if value >= 0 else None
 
@@ -226,7 +226,7 @@ def _parse_search_pricing(payload: object) -> dict[str, float]:
             continue
         try:
             rate = float(raw)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             continue
         if rate > 0 and math.isfinite(rate):
             out.setdefault(item["id"], rate)
