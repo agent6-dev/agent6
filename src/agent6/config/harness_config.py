@@ -419,6 +419,14 @@ class HarnessConfig(pydantic.BaseModel):
             "streak; `0`: off"
         ),
     )
+    task_finish_retries: int = pydantic.Field(
+        default=3,
+        ge=0,
+        description=(
+            "Finish requests returned for open model-created tasks; `0`: off; operator-queued "
+            "tasks keep their three returns"
+        ),
+    )
     memory: Literal["write", "read", "off"] = pydantic.Field(
         default="write",
         json_schema_extra={

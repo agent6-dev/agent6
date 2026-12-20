@@ -121,7 +121,7 @@ def test_final_slice_ties_spend_the_patience_then_stop() -> None:
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     ctx = turn_context(
         metric=directive.parse_metric_spec("maximize -- score"),
-        open_subtasks=lambda: [("t1", "measure")],
+        open_subtasks=lambda: [advice.OpenTask("t1", "measure", False)],
     )
     answers = [
         metric_rules.metric_plateau(_tie(i), state, ctx)

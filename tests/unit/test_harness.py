@@ -3863,8 +3863,6 @@ class _FakeGraph:
 
 def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
     """The gate refuses while a subtask is open, naming the blockers, then yields after patience."""
-    from agent6.harness import nudges
-
     nodes = {
         "root": {"parent_id": None, "status": "in_progress", "title": "review repo"},
         "sub1": {"parent_id": "root", "status": "pending", "title": "audit providers"},
@@ -3872,19 +3870,26 @@ def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
     }
     wf = _wf(curator=_FakeGraph(nodes))
     st = _state()
-    for i in range(1, nudges.TASK_FINISH_PATIENCE + 1):
-        nudge = finish_gates.task_finish_nudge(wf.open_subtasks(), st.gates)
+    for i in range(1, wf.config.harness.task_finish_retries + 1):
+        nudge = finish_gates.task_finish_nudge(
+            wf.operator_tasks.at_finish(None).blocking, st.gates, 3
+        )
         assert nudge is not None and "sub1: audit providers" in nudge
         assert "finish_session deferred: 1 task is pending or in_progress:" in nudge
         assert "audit sandbox" not in nudge  # passed subtask not listed
         assert st.gates.task_nudges_used == i
-    assert finish_gates.task_finish_nudge(wf.open_subtasks(), st.gates) is None
+    assert (
+        finish_gates.task_finish_nudge(wf.operator_tasks.at_finish(None).blocking, st.gates, 3)
+        is None
+    )
     assert "1 open task: audit providers" in advice.with_open_tasks("done", wf.open_subtasks())
 
 
 def test_the_finish_notice_and_receipt_count_both_open_tasks() -> None:
     tasks = [("sub1", "audit providers"), ("sub2", "audit sandbox")]
-    nudge = finish_gates.task_finish_nudge(tasks, _state().gates)
+    nudge = finish_gates.task_finish_nudge(
+        [advice.OpenTask(tid, title, False) for tid, title in tasks], _state().gates, 3
+    )
     assert (
         nudge is not None
         and "finish_session deferred: 2 tasks are pending or in_progress:" in nudge
@@ -3901,7 +3906,7 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
     }
     wf = _wf(curator=_FakeGraph(nodes))
     wf.mode = "plan"
-    assert finish_gates.task_finish_nudge(wf.open_subtasks(), _state().gates) is None
+    assert not wf.open_subtasks()
     assert advice.with_open_tasks("planned", wf.open_subtasks()) == "planned"
     turn = _turn()
     state = _state()
@@ -3921,11 +3926,9 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
 def test_task_finish_gate_allows_finish_without_open_subtasks() -> None:
     """Only subtasks gate: the root never blocks a finish; no curator, no gate."""
     root_only = _FakeGraph({"root": {"parent_id": None, "status": "pending", "title": "t"}})
-    assert (
-        finish_gates.task_finish_nudge(_wf(curator=root_only).open_subtasks(), _state().gates)
-        is None
-    )
-    assert finish_gates.task_finish_nudge(_wf(curator=None).open_subtasks(), _state().gates) is None
+    for curator in (root_only, None):
+        tasks = _wf(curator=curator).operator_tasks.at_finish(None)
+        assert finish_gates.task_finish_nudge(tasks.blocking, _state().gates, 3) is None
 
 
 def test_metric_plateau_end_is_refused_while_a_subtask_is_open() -> None:

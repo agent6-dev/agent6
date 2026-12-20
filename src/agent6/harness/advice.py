@@ -82,6 +82,7 @@ class TurnContext:
     went_quiet_max_nudges: int
     loop_guard_kill_threshold: int
     stagnation_notice_after_s: float
+    task_finish_retries: int
     settled_notice_after_turns: int
     # `[harness.verify].when` and `.retries`, read by the red-gate return rule.
     verify_when: Literal["finish", "turn", "never"]
@@ -95,7 +96,7 @@ class TurnContext:
     tree_green: Callable[[], bool | None]
     budget_remaining: Callable[[], float | None]
     operator_wait_s: Callable[[], float]
-    open_subtasks: Callable[[], list[tuple[str, str]]]
+    open_subtasks: Callable[[], list[OpenTask]]
     # The before-finish panel over the turn's declared end: True when it rejected the end.
     end_rejected: Callable[[loop_state.TurnState, str], bool]
     # The standing goal's re-entry nudge for a soft end, or None when the run may end.
@@ -126,8 +127,17 @@ class Refusal(Nudge):
 Gate = Callable[["loop_state.TurnState", "loop_state.LoopState", TurnContext], Refusal | None]
 
 
-def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]:
-    """Return the worker's own subtasks still open, as (id, title) pairs.
+@dataclasses.dataclass(frozen=True, slots=True)
+class OpenTask:
+    """A finish blocker keeps its owner separate from the model-written title."""
+
+    id: str
+    title: str
+    queued: bool
+
+
+def finish_tasks(nodes: Mapping[str, models.TaskNode]) -> list[OpenTask]:
+    """Return open subtasks with their ownership intact.
 
     The finish itself closes the root. A standing task gates the finish through its own
     re-entry, never through the capped nudge. A task the operator queued says so
@@ -139,7 +149,7 @@ def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]
     Returns:
         The open subtasks in graph order, titles cut at a word to 120 characters.
     """
-    out: list[tuple[str, str]] = []
+    out: list[OpenTask] = []
     for nid, node in nodes.items():
         if node.parent_id is None or node.status not in order.OPEN_STATUSES or node.standing:
             continue
@@ -147,8 +157,15 @@ def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]
             created_by=node.created_by, parent_id=node.parent_id, standing=False
         )
         title = task_text.clip_title(node.title, 120)
-        out.append((nid, title + (f" ({note})" if note else "")))
+        out.append(
+            OpenTask(nid, title + (f" ({note})" if note else ""), models.queued_by_operator(node))
+        )
     return out
+
+
+def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]:
+    """Return all open subtask labels for receipts and compaction, regardless of retries."""
+    return [(task.id, task.title) for task in finish_tasks(nodes)]
 
 
 def with_open_tasks(summary: str, open_tasks: Sequence[tuple[str, str]]) -> str:

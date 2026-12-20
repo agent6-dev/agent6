@@ -33,7 +33,7 @@ class FinishTasks:
     """
 
     opening: models.TaskNode | None
-    blocking: list[tuple[str, str]]
+    blocking: list[advice.OpenTask]
     waiting: list[models.TaskNode]
 
 
@@ -204,7 +204,7 @@ class OperatorTasks:
         nodes = self.curator.nodes() if self.curator is not None else {}
         root = nodes.get(root_id) if root_id else None
         if root is None or root.status not in order.OPEN_STATUSES:
-            return FinishTasks(None, advice.open_subtasks(nodes), [])
+            return FinishTasks(None, advice.finish_tasks(nodes), [])
         waiting: list[models.TaskNode] = []
         for child_id in root.children:
             child = nodes.get(child_id)
@@ -216,7 +216,7 @@ class OperatorTasks:
             ):
                 waiting.append(child)
                 del nodes[child_id]
-        return FinishTasks(root, advice.open_subtasks(nodes), waiting)
+        return FinishTasks(root, advice.finish_tasks(nodes), waiting)
 
     def handover(self, root_id: str | None, summary: str, *, parking: bool) -> str | None:
         """Pass the opening job before continuing the run.

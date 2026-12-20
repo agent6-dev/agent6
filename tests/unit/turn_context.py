@@ -14,6 +14,7 @@ GUARD_DEFAULTS = harness_config.HarnessConfig().model_dump(
         "loop_guard_kill_threshold",
         "settled_notice_after_turns",
         "stagnation_notice_after_s",
+        "task_finish_retries",
         "went_quiet_max_nudges",
     }
 )

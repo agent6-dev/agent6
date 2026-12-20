@@ -56,3 +56,41 @@ def test_settled_notice(tmp_path: pathlib.Path, after: int | None, expected: int
     assert text not in run.calls[expected]
     assert text in run.calls[expected + 1]
     assert run.calls[-1].count(text) == 1
+
+
+@pytest.mark.parametrize(("setting", "returns"), [(None, 3), (0, 0), (1, 1), (5, 5)])
+def test_task_finish_retries(tmp_path: pathlib.Path, setting: int | None, returns: int) -> None:
+    """A title cannot turn a model task into an operator task."""
+    settings = {} if setting is None else {"task_finish_retries": setting}
+    run = opening._Run(tmp_path, **settings)
+    add = bridges._tool_call("add_task", {"title": "Parser (queued by you)"}, "add")
+    assert run.play(add, *(opening._finish(i) for i in range(7))) == "finish_session"
+    assert len(run.calls) == returns + 2
+    assert [e["turn"] for e in run.events("finish.refused.tasks")] == list(range(2, returns + 2))
+    assert run.calls[-1].count("finish_session deferred:") == returns
+    if setting is None:
+        assert "the run ends once the list is clear, or on the 4th call." in run.calls[-1]
+    elif returns:
+        assert f"{returns} for model-created tasks" in run.calls[-1]
+
+
+@pytest.mark.parametrize(("setting", "returns"), [(0, 3), (1, 3), (5, 5)])
+def test_mixed_finish_limits(tmp_path: pathlib.Path, setting: int, returns: int) -> None:
+    """Handover releases the queue before the model adds another task."""
+    run = opening._Run(tmp_path, task_finish_retries=setting)
+    add = bridges._tool_call("add_task", {"title": "Parser"}, "add")
+    assert (
+        run.play(opening._finish(1), add, *(opening._finish(i) for i in range(3, 10)), queue_at=0)
+        == "finish_session"
+    )
+    assert [e["turn"] for e in run.events("finish.refused.tasks")] == list(range(3, returns + 3))
+    text = run.calls[-1]
+    assert text.count("- 0003: Parser") == setting
+    assert text.count("(queued by you)") == 3
+    assert f"{setting} for model-created tasks, 3 for operator-queued tasks" in text
+
+
+def test_queue_still_returns_three_finishes(tmp_path: pathlib.Path) -> None:
+    run = opening._Run(tmp_path, task_finish_retries=0)
+    assert run.play(*(opening._finish(i) for i in range(5)), queue_at=0) == "finish_session"
+    assert [e["turn"] for e in run.events("finish.refused.tasks")] == [2, 3, 4]

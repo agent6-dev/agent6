@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
 from agent6 import json_shape
-from agent6.harness import advice, loop_snapshot, metric_rules, nudges
+from agent6.harness import advice, loop_snapshot, metric_rules
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import notices
@@ -146,7 +146,7 @@ class FinishGates:
     """The finish gates' counters, and what a finish left for the end.
 
     Attributes:
-        task_nudges_used: Open-task refusals sent; `TASK_FINISH_PATIENCE` caps them.
+        task_nudges_used: Open-task refusals sent, counting a mixed list once.
         verify_retries_used: Red finish certifications returned; `harness.verify.retries`
             caps them.
         review_rejections: The ends the before-finish panel rejected in the run, persisted
@@ -161,33 +161,47 @@ class FinishGates:
     stale_gate: str = ""
 
 
-def task_finish_nudge(open_tasks: Sequence[tuple[str, str]], gates: FinishGates) -> str | None:
-    """Return the nudge to re-prompt with while the worker's own subtasks are open.
+OPERATOR_TASK_RETRIES = 3
 
-    After `TASK_FINISH_PATIENCE` refusals the end goes through and its receipt
-    names the open tasks, so a worker that neither closes nor retires a task
-    cannot bounce the loop for the whole budget.
+
+def task_finish_nudge(
+    open_tasks: Sequence[advice.OpenTask], gates: FinishGates, retries: int
+) -> str | None:
+    """Return the tasks still holding the finish, counting one refusal per end.
 
     Args:
-        open_tasks: The (id, title) pairs still open.
+        open_tasks: Open subtasks outside the waiting queue.
         gates: The counters; the nudge count advances here.
+        retries: The limit for tasks created by the model.
 
     Returns:
         The nudge, or None to let the end through.
     """
-    if not open_tasks:
+    blockers = [
+        task
+        for task in open_tasks
+        if gates.task_nudges_used < (OPERATOR_TASK_RETRIES if task.queued else retries)
+    ]
+    if not blockers:
         return None
-    if gates.task_nudges_used >= nudges.TASK_FINISH_PATIENCE:
-        return None  # cap reached: the end goes through, the receipt names them
     gates.task_nudges_used += 1
-    listing = "\n".join(f"- {tid}: {title}" for tid, title in open_tasks)
-    count = len(open_tasks)
+    listing = "\n".join(f"- {task.id}: {task.title}" for task in blockers)
+    count = len(blockers)
     noun, verb = ("task", "is") if count == 1 else ("tasks", "are")
+    if retries == OPERATOR_TASK_RETRIES:
+        limit = (
+            "update_task marks one skipped or obsolete; the run ends once the"
+            " list is clear, or on the 4th call."
+        )
+    else:
+        limit = (
+            f"Open-task deferrals: {gates.task_nudges_used}. Limits on this count: "
+            f"{retries} for model-created tasks, {OPERATOR_TASK_RETRIES} for operator-queued tasks."
+        )
     return notices.render(
         notices.Topic.FINISH,
-        f"finish_session deferred: {count} {noun} {verb} pending or in_progress:\n{listing}\n"
-        "update_task marks one skipped or obsolete; the run ends once the"
-        f" list is clear, or on the {nudges.TASK_FINISH_PATIENCE + 1}th call.",
+        f"finish_session deferred: {count} {noun} {verb} pending or in_progress:\n"
+        f"{listing}\n{limit}",
     )
 
 
@@ -373,7 +387,7 @@ def open_tasks_finish(
     """
     if ctx.mode != "run":
         return None
-    nudge = task_finish_nudge(ctx.open_subtasks(), state.gates)
+    nudge = task_finish_nudge(ctx.open_subtasks(), state.gates, ctx.task_finish_retries)
     if nudge is None:
         return None
     ending = turn.ending or "finish_session"

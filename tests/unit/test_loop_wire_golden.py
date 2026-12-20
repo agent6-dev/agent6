@@ -221,6 +221,7 @@ def _config() -> Any:
             loop_guard_kill_threshold=10,
             stagnation_notice_after_s=300.0,
             settled_notice_after_turns=3,
+            task_finish_retries=3,
             verify=types.SimpleNamespace(
                 command=("pytest", "-q"),
                 when="never",

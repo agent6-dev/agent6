@@ -140,7 +140,8 @@ The graph is a side store: it never picks the next tool.
   The first message already names the opening job.
 - `/task`, `/standing` and `run --standing` add children that depend on the root.
 - On resume, `/task <text>` travels as `--steer` until preflight passes, then enters the task queue instead of the steer inbox.
-- Open subtasks hold a finish up to three times, except for standing goals and operator tasks waiting on the opening job.
+- Open subtasks share one count of returned finishes, excluding standing goals and operator tasks waiting on the opening job.
+    - Model-created tasks hold a finish until `harness.task_finish_retries` returns, operator-queued tasks until three.
 - When only that queue remains, an accepted finish passes the root with the summary as its note.
     - The harness lists the waiting tasks before the next focus banner, without spending a refusal.
     - `review.when = "finish"` applies both at this handover and at the end.

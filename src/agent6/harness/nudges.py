@@ -213,10 +213,6 @@ def verify_failure_signature(stdout_tail: str, stderr_tail: str) -> str:
 PLAN_BUDGET_NUDGE_BELOW = 0.35
 PLAN_NUDGE_AFTER_TURNS = 12
 
-# Task finish gate: a finish with open subtasks is re-prompted with the open list, this many times.
-# Only subtasks gate; the always-pending root would deadlock.
-TASK_FINISH_PATIENCE = 3
-
 
 def settled_notice(turns: int) -> str:
     """Return the idle notice armed by a green verify or an editing step."""
