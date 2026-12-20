@@ -274,12 +274,9 @@ class _ProviderBase(pydantic.BaseModel):
     extra_body: dict[str, Any] = pydantic.Field(
         default_factory=dict,
         description=(
-            "provider-specific JSON merged last into every request body: a table key by key, "
-            "any other value in place of agent6's; a key on a request path a role setting "
-            "writes (`temperature`, `reasoning.effort`) replaces that setting for this "
-            "provider; a key agent6 controls (messages, model, stream, tools, tool choice, "
-            "response shape) refused at load; JSON-shaped values only, non-finite floats and "
-            "TOML dates and times refused; OpenRouter routing options here"
+            "JSON fields merged last into each model request for this provider; "
+            "fields such as `temperature` and `reasoning.effort` override role settings; "
+            "config load refuses keys agent6 controls"
         ),
     )
     extra_query: dict[str, str] = pydantic.Field(
@@ -583,9 +580,8 @@ class _TieredProviderEntry(PricedProviderEntry):
     service_tier: kinds.ServiceTier | None = pydantic.Field(
         default=None,
         description=(
-            "Processing tier on Chat Completions and Responses: standard, flex, fast, or auto, "
-            "OpenAI's own value for the project's setting (not agent6's `auto`); default: "
-            "standard at api.openai.com, unset elsewhere"
+            "Processing tier for Chat Completions and Responses; default: `standard` for "
+            "direct calls to `api.openai.com`, unset elsewhere"
         ),
         json_schema_extra={
             "choice_meanings": {

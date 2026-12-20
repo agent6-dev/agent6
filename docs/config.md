@@ -18,7 +18,8 @@ These rules hold for every key.
 - **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
   A table merges key by key into agent6's request, and any other value replaces agent6's.
   A key on a request path a role setting writes replaces that setting: the role's row reads `0.2  (replaced: 0.7)`, and `config show <key>` names the replacing key.
-  A key agent6 controls, such as `stream` or `messages`, stops the config from loading.
+  Config load refuses non-finite floats, TOML dates and times, and keys agent6 controls on that backend.
+  These include `model`, `stream`, `tools` and `tool_choice` and, depending on the backend, `messages`, `input` or `response_format`.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: `-1` removes a count or size limit.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
@@ -142,7 +143,7 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
 | `<name>.token_command_ttl_s` | `300.0` | Seconds a `token_command` token is reused before the command runs again. |
 | `<name>.extra_headers` | `{}` | Extra HTTP headers: a literal string rides every API request, and a template table renders from request facts; the config file is not `0600`, so no secrets |
-| `<name>.extra_body` | `{}` | provider-specific JSON merged last into every request body: a table key by key, any other value in place of agent6's; a key on a request path a role setting writes (`temperature`, `reasoning.effort`) replaces that setting for this provider; a key agent6 controls (messages, model, stream, tools, tool choice, response shape) refused at load; JSON-shaped values only, non-finite floats and TOML dates and times refused; OpenRouter routing options here |
+| `<name>.extra_body` | `{}` | JSON fields merged last into each model request for this provider; fields such as `temperature` and `reasoning.effort` override role settings; config load refuses keys agent6 controls |
 | `<name>.extra_query` | `{}` | Extra URL query parameters on every request (Azure's `api-version`). |
 | `<name>.oauth` | none | An OAuth issuer and public-client registration that `agent6 connect <name>` signs in at; needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command` |
 | `<name>.http_timeout_s` | `600.0` | Seconds one HTTP call may take to read or write; the connect phase is capped at 20s. |
@@ -150,7 +151,7 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.price_list_fallback` | per endpoint | A public model list in OpenRouter's format whose rates price a model this entry's own listing does not; empty: none; default: OpenRouter's list on direct Anthropic and OpenAI endpoints |
 | `<name>.prompt_caching` | `true` | prompt caching for `backend = "anthropic"` only; system prompt, tools and growing conversation re-read at 0.1x the input price |
 | `<name>.server_compaction` | per (deployment, base_url) | `true`: on a supported model, the endpoint clears old tool results and writes the summary; `false` or another model: agent6 compacts; default: `true` on a direct deployment without `base_url` |
-| `<name>.service_tier` | per endpoint | Processing tier on Chat Completions and Responses: standard, flex, fast, or auto, OpenAI's own value for the project's setting (not agent6's `auto`); default: standard at api.openai.com, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
+| `<name>.service_tier` | per endpoint | Processing tier for Chat Completions and Responses; default: `standard` for direct calls to `api.openai.com`, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 
 ### Request headers
