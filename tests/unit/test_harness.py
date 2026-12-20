@@ -4169,9 +4169,7 @@ def test_current_task_banner_only_decomposes_a_childless_task() -> None:
 def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) -> None:
     """The `graph.update` event's node projection is a frozen wire surface.
 
-    Each node is exactly {title, status, parent_id, children, created_by, standing} plus a top-level
-    cursor; a session dir from before a field existed lacks it and every reader defaults it. Driven
-    with a real curator and Harness, so the emitted bytes are pinned.
+    The snapshot carries a rationale only for nodes that have one.
     """
     from agent6.graph import curator as graph_curator
     from agent6.graph import models
@@ -4187,7 +4185,8 @@ def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) ->
     )
     child = cur.add_subtask(
         models.AddSubtaskIntent(
-            parent_id=root.id, draft=models.TaskNodeDraft(title="child", created_by="worker")
+            parent_id=root.id,
+            draft=models.TaskNodeDraft(title="child", rationale="why", created_by="worker"),
         )
     )
     cur.update_status(models.UpdateStatusIntent(id=child.id, new_status="in_progress"))
@@ -4217,6 +4216,7 @@ def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) ->
             },
             child.id: {
                 "title": "child",
+                "rationale": "why",
                 "status": "in_progress",
                 "parent_id": root.id,
                 "children": [],

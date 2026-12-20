@@ -24,6 +24,7 @@ def _node(
     *,
     parent: str | None,
     title: str,
+    rationale: str = "",
     children: tuple[str, ...] = (),
     status: str = "pending",
     commit_sha: str = "",
@@ -34,7 +35,7 @@ def _node(
             "id": nid,
             "parent_id": parent,
             "title": title,
-            "rationale": "",
+            "rationale": rationale,
             "acceptance": "",
             "relevant_paths": (),
             "depends_on": (),
@@ -61,13 +62,14 @@ def _seed_tree(tmp_path: pathlib.Path, session_id: str) -> None:
         s1_id,
         parent=root_id,
         title="step 1",
+        rationale="First line\nSecond line",
         children=(s1a_id, s1b_id),
         status="passed",
         commit_sha="abcdef1234567890",
     )
     s2 = _node(s2_id, parent=root_id, title="step 2", status="failed")
-    s1a = _node(s1a_id, parent=s1_id, title="sub 1a")
-    s1b = _node(s1b_id, parent=s1_id, title="sub 1b")
+    s1a = _node(s1a_id, parent=s1_id, title="sub 1a", rationale="sub 1a")
+    s1b = _node(s1b_id, parent=s1_id, title="sub 1b", rationale="Keep \x1b[31mthis\x1b[0m")
     nodes = {n.id: n for n in (root, s1, s2, s1a, s1b)}
     for n in nodes.values():
         storage.write_node(layout, nodes, n)
@@ -114,8 +116,11 @@ def test_history_graph_renders_dfs_order(
     assert lines == [
         "  1  · root task",
         "  2    ✓ step 1  (abcdef1)",
+        "           First line",
+        "           Second line",
         "  3      · sub 1a",
         "  4      · sub 1b",
+        "             Keep this",
         "  5    ✗ step 2",
     ]
 

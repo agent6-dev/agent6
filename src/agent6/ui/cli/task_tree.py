@@ -14,8 +14,10 @@ from agent6 import json_shape
 from agent6.viewmodel.session import state as session_state
 
 
-def task_tree_lines(nodes: dict[str, Any], cursor: str | None = None) -> list[str]:
-    """Render the nodes as one line each, DFS left to right.
+def task_tree_lines(
+    nodes: dict[str, Any], cursor: str | None = None, *, show_rationale: bool = False
+) -> list[str]:
+    """Render the nodes in DFS order, left to right.
 
     The walk is the read model's, so a node its parent's `children` list does not
     name is still shown, and the focus task wears the in-progress glyph.
@@ -23,6 +25,7 @@ def task_tree_lines(nodes: dict[str, Any], cursor: str | None = None) -> list[st
     Args:
         nodes: Raw node dicts, a `graph.update` event's or a persisted graph's dump.
         cursor: The focus task's id.
+        show_rationale: Indent a distinct rationale below its task in `sessions graph`.
 
     Returns:
         `<id> <indent><glyph> <title>` per node, plus the note and the commit's short sha.
@@ -34,7 +37,9 @@ def task_tree_lines(nodes: dict[str, Any], cursor: str | None = None) -> list[st
         commit = f"  ({sha[:7]})" if isinstance(sha, str) and sha else ""
         note = f"  ({view.note})" if view.note else ""
         # The id leads the line: it is what `/retire` takes.
-        out.append(
-            f"{view.short_id:>3}  {'  ' * view.depth}{view.glyph} {view.title}{note}{commit}"
-        )
+        prefix = f"{view.short_id:>3}  {'  ' * view.depth}{view.glyph} "
+        out.append(f"{prefix}{view.title}{note}{commit}")
+        if show_rationale and view.rationale and view.rationale != view.title:
+            indent = " " * (len(prefix) + 2)
+            out.extend(indent + line for line in view.rationale.splitlines())
     return out

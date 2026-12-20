@@ -642,6 +642,7 @@ class GraphNode(pydantic.BaseModel, frozen=True, extra="forbid"):
     """One task node, projected to the fields the live viewers render."""
 
     title: str = pydantic.Field(description="The task, one line.")
+    rationale: str = pydantic.Field(default="", description="Why the task exists.")
     status: models.NodeStatus = pydantic.Field(description="The node's status.")
     parent_id: str | None = pydantic.Field(description="The parent's id; null for the root.")
     children: tuple[str, ...] = pydantic.Field(description="The child ids, in execution order.")

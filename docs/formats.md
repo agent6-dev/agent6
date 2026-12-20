@@ -539,6 +539,7 @@ The task graph and its current focus.
 
 - `nodes` (`object`): Task nodes keyed by identifier.
 - `nodes.<key>.title` (`str`): The task, one line.
+- `nodes.<key>.rationale` (`str, optional`): Why the task exists.
 - `nodes.<key>.status` (`Literal['pending', 'in_progress', 'passed', 'failed', 'skipped', 'obsolete']`): The node's status.
 - `nodes.<key>.parent_id` (`str`): The parent's id; null for the root.
 - `nodes.<key>.children` (`list`): The child ids, in execution order.
@@ -3305,6 +3306,7 @@ Source: `viewmodel.session.records.TaskNodeView`.
 - `note` (`str`): Ownership, child work and task notes, or "".
 - `short_id` (`str`): The id as the operator reads and types it.
 - `glyph` (`str`): The status as every surface draws it; the cursor's task draws as in progress.
+- `rationale` (`str`): Why the task exists.
 
 ### ModelCallView
 

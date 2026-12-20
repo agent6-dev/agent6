@@ -200,6 +200,7 @@ def emit_graph_snapshot(harness: loop.Harness) -> None:
     nodes = {
         nid: {
             "title": n.title,
+            **({"rationale": n.rationale} if n.rationale else {}),
             "status": n.status,
             "parent_id": n.parent_id,
             "children": list(n.children),

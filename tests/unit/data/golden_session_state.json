@@ -13,7 +13,8 @@
       "standing": false,
       "note": "",
       "short_id": "ok",
-      "glyph": "·"
+      "glyph": "·",
+      "rationale": ""
     }
   ],
   "cursor_task_id": null,

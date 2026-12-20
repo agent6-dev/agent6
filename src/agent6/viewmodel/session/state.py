@@ -403,6 +403,7 @@ def task_tree_views(
             parent_id=parent_id if isinstance(parent_id, str) else None,
             standing=standing,
         )
+        rationale = node.get("rationale")
         notes = node.get("notes")
         note = "; ".join(
             filter(
@@ -420,6 +421,11 @@ def task_tree_views(
             state_types.TaskNodeView(
                 id=nid,
                 title=str(node.get("title", "")),
+                rationale=(
+                    terminal.scrub_terminal_controls(rationale)
+                    if isinstance(rationale, str)
+                    else ""
+                ),
                 status=next((s for s in _TASK_STATUSES if s == status_word), "pending"),
                 depth=depth,
                 is_cursor=(nid == cursor and not holders),

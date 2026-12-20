@@ -91,13 +91,7 @@ class OperatorTasks:
         # TaskNodeDraft.title has min_length=1: "(run)" when the task is blank.
         title = task_text.clip_title(task_text.task_headline(user_task)) or "(run)"
         try:
-            draft = models.TaskNodeDraft(
-                title=title,
-                rationale="single-loop run; root task seeded by Harness",
-                acceptance="",
-                relevant_paths=(),
-                created_by="user",
-            )
+            draft = models.TaskNodeDraft(title=title, created_by="user")
             node = self.curator.add_subtask(models.AddSubtaskIntent(parent_id=None, draft=draft))
             return node.id
         except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:

@@ -34,6 +34,7 @@ class TaskNodeView:
         note: Ownership, child work and task notes, or "".
         short_id: The id as the operator reads and types it.
         glyph: The status as every surface draws it; the cursor's task draws as in progress.
+        rationale: Why the task exists.
     """
 
     id: str
@@ -46,6 +47,7 @@ class TaskNodeView:
     note: str = ""
     short_id: str = ""
     glyph: str = ""
+    rationale: str = ""
 
     def __post_init__(self) -> None:
         """Fill `glyph` from the status when the caller left it empty."""

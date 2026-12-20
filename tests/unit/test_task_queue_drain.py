@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 
+from agent6 import paths
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import (
@@ -28,6 +29,8 @@ from agent6.harness import (
 from agent6.harness.tasks import focus as dag_focus
 from agent6.sessions import event_log, ipc
 from agent6.sessions import layout as sessions_layout
+from agent6.ui import directive_actions
+from agent6.ui.cli import entry
 
 SPEC = "Add a --json flag\n\nSame fields as the table, keyed by name."
 
@@ -95,6 +98,30 @@ def test_a_queued_task_lands_under_the_root_whole(tmp_path: pathlib.Path) -> Non
     # The title is the first line; the operator's whole text is kept beside it.
     assert children[0].rationale == SPEC
     assert children[1].rationale == ""
+
+
+def test_the_graph_and_attach_show_the_queued_request_but_no_root_rationale(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "queue")
+    curator = graph_curator.GraphCurator(layout)
+    wf = _workflow(curator, event_log.EventSink(layout.logs_path))
+    root = wf.operator_tasks.seed_root("Opening job")
+    assert root is not None
+    ok, message = directive_actions.submit_composer_line(layout.session_dir, f"/task {SPEC}")
+    assert ok, message
+    _take_requests(wf, root)
+
+    assert entry.main(["attach", "queue", "--json"]) == 0
+    opening, queued = json.loads(capsys.readouterr().out)["tasks"]
+    assert queued["rationale"] == SPEC
+    assert opening["rationale"] == ""
+    assert entry.main(["sessions", "graph", "queue"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2].endswith("Opening job")
+    assert lines[3].endswith("Add a --json flag  (queued by you)")
+    assert lines[4:] == ["           " + line for line in SPEC.splitlines()]
 
 
 def test_the_drain_takes_each_task_once(tmp_path: pathlib.Path) -> None:

@@ -588,7 +588,9 @@ def _cmd_history_graph(session_id: str) -> int:
 
     print(f"Session id: {target_id}")
     print()
-    for line in task_tree.task_tree_lines({nid: nodes[nid].model_dump() for nid in sorted(nodes)}):
+    for line in task_tree.task_tree_lines(
+        {nid: nodes[nid].model_dump() for nid in sorted(nodes)}, show_rationale=True
+    ):
         print(line)
     if unread:
         print(unread)
