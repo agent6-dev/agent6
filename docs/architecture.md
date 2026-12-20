@@ -398,6 +398,7 @@ The graph is a side store: it never picks the next tool.
 - `tools/dispatch.py` owns routing, approvals, verification evidence and the jail session lifecycle.
 - `app/session/mcp_roster.py` selects the MCP servers for one execution.
   The dispatcher reads each running server's approval policy from the spec `MCPManager` started it with.
+  Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp-replies).
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
 - Commands and verification share the [execution target](#execution-targets).
   File tools resolve paths on the host through the workspace boundary.

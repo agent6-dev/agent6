@@ -34,7 +34,7 @@ from typing import IO, Any, Literal, TypeIs
 
 from agent6 import child_env, json_input, json_shape, kinds, portable
 from agent6.mcp import headers as mcp_headers
-from agent6.mcp import names, protocol
+from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail
 from agent6.sessions import ipc
 from agent6.tools import mcp_http
@@ -297,7 +297,7 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
 
 
 def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing order
-    server_name: str, listed: list[object], redact: Callable[[str], str], *, mirror_headers: bool
+    server_name: str, listed: list[object], redact: redaction.Redactor, *, mirror_headers: bool
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -310,8 +310,7 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
         server_name: The server's name in config.
         listed: Every page's tool entries, unvalidated.
         mirror_headers: Validate header marks for stateless HTTP.
-        redact: Strips the server's credentials from a skipped tool's name and reason, which
-            reach stderr and the journal; before the bound, which could cut a credential short.
+        redact: Strips private values from descriptors and skips before any text or schema cap.
 
     Returns:
         The offered tools in listing order, then each skipped tool with its reason.
@@ -324,11 +323,14 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
         name = raw_name if isinstance(raw_name, str) else ""
         if not name:
             reason = "it has no name"
+        elif redact.text(name) != name:
+            reason = "its name contains a private value"
         elif not _VALID_MCP_TOOL_NAME.fullmatch(name):
             reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
         else:
-            desc = entry.get("description")
-            schema = entry.get("inputSchema")
+            desc = redact.clean(entry.get("description"))
+            raw_schema = entry.get("inputSchema")
+            schema = redact.clean(raw_schema)
             tool = MCPToolDescriptor(
                 server_name=server_name,
                 tool_name=name,
@@ -363,14 +365,24 @@ def _offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing or
             else:
                 try:
                     marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()
+                    changed = (
+                        mirror_headers
+                        and raw_schema != schema
+                        and json_shape.is_object(raw_schema)
+                        and mcp_headers.parameters(raw_schema) != marks
+                    )
                 except mcp_headers.HeaderError as exc:
                     reason = str(exc)
                 else:
-                    offered[qualified] = (
-                        dataclasses.replace(tool, header_marks=marks) if marks else tool
-                    )
-                    continue
-        skipped.append(MCPToolSkip(server_name, _bounded_inline_text(redact(name)), redact(reason)))
+                    if not changed:
+                        offered[qualified] = (
+                            dataclasses.replace(tool, header_marks=marks) if marks else tool
+                        )
+                        continue
+                    reason = "redacting the input schema changes an x-mcp-header mapping"
+        skipped.append(
+            MCPToolSkip(server_name, _bounded_inline_text(redact.text(name)), redact.text(reason))
+        )
     return tuple(offered.values()), tuple(skipped)
 
 
@@ -521,7 +533,7 @@ def _result_of(
     *,
     name: str,
     method: str,
-    redact: Callable[[str], str] | None = None,
+    redact: redaction.Redactor = redaction.EMPTY,
     status: int | None = None,
 ) -> object:
     """Return the `result` of a JSON-RPC response.
@@ -540,7 +552,7 @@ def _result_of(
         _ResponseError: The response carries an `error`.
     """
     if "error" in response:
-        err = response["error"]
+        err = redact.clean(response["error"])
         if json_shape.is_object(err):
             text = str(err.get("message", "(no message)"))
             code = err.get("code")
@@ -551,8 +563,6 @@ def _result_of(
         if code == protocol.MISSING_CAPABILITY and json_shape.is_object(data):
             required = data.get("requiredCapabilities", "(not listed)")
             text += f"; required client capabilities: {required}"
-        if redact is not None:
-            text = redact(text)
         text = _bounded_inline_text(text)
         http = f" (HTTP {status})" if status else ""
         raise _ResponseError(
@@ -571,7 +581,7 @@ def _is_version_list(value: object) -> TypeIs[list[str]]:
 type MCPOrigin = Literal["config", "editor"]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, repr=False)
 class MCPServerSpec:
     """The startup and approval policy for one MCP server.
 
@@ -583,6 +593,7 @@ class MCPServerSpec:
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
         pass_env: The env vars the server needs by name; naming each keeps a provider key out.
+        env_values: The editor's literal environment values to strip from output.
         http: The transport for a server the operator runs, in place of `command`.
         policy: The sandbox policy, built by the caller from the same `jail_policy` a command
             uses; None for a `url` server or `[mcp.servers.<n>.sandbox].unconfined`.
@@ -598,6 +609,7 @@ class MCPServerSpec:
     protocol_version: str = "auto"
     origin: MCPOrigin = "config"
     approve: Literal["ask", "allow"] = "ask"
+    env_values: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if problem := names.server_name_problem(self.name):
@@ -612,7 +624,7 @@ class MCPServerSpec:
         return prefix + self.name
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(repr=False)
 class _MCPServer:
     """One running MCP server: its process, an id counter and a reader thread.
 
@@ -640,6 +652,7 @@ class _MCPServer:
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
+    _private: redaction.Redactor = redaction.EMPTY
     # Set once `notifications/initialized` is sent; a handshake revision takes requests only then.
     _handshake_finished: bool = False
     _proc: jail.JailedProcess | None = None
@@ -670,28 +683,12 @@ class _MCPServer:
     # Releases the keeper thread a restart spawned the process from; set by `close`.
     _keeper_release: threading.Event | None = None
 
-    def _redact_secrets(self, text: str) -> str:
-        """Return a diagnostic with the passed credential values stripped.
-
-        A third-party server may echo one through stderr or a protocol error, both of which
-        can reach the transcript and the journal.
-
-        Args:
-            text: The diagnostic.
-
-        Returns:
-            The text with the `pass_env` values, the bearer token and the sign-in's secrets as
-            they are now replaced by `<REDACTED>`, the longest first.
-        """
-        names = self.pass_env
-        if self.http is not None and self.http.token_env:
-            names = (*names, self.http.token_env)
-        values = [os.environ.get(name, "") for name in names]
-        if self.http is not None and self.http.credential is not None:
-            values += self.http.credential.secrets()
-        for value in sorted(filter(None, values), key=len, reverse=True):
-            text = text.replace(value, "<REDACTED>")
-        return text
+    @property
+    def redactor(self) -> redaction.Redactor:
+        """Use the values passed to this process or the credentials of this connection."""
+        if self.http is not None:
+            return self.http.redactor
+        return self._private
 
     def _quoted(self, text: str) -> str:
         """Return a peer's string redacted, then quoted and bounded.
@@ -704,13 +701,16 @@ class _MCPServer:
         Returns:
             The string to show.
         """
-        return _bounded_inline_text(repr(self._redact_secrets(text)))
+        return _bounded_inline_text(repr(self.redactor.text(text)))
 
     def _stderr_tail(self, *, settle: bool = False) -> str:
         """Return the redacted tail of stderr, after a short join of its drainer when asked."""
         if settle and self._stderr_reader is not None:
             self._stderr_reader.join(timeout=0.1)
-        return self._redact_secrets(portable.stderr_tail(self._errors))
+        # The drainer can lose the start of a value. A live writer can still hold its end.
+        if self._private.values:
+            return redaction.REDACTED if self._errors else ""
+        return portable.stderr_tail(self._errors)
 
     def start(self) -> None:
         """Spawn the process, or connect over HTTP, and run the handshake.
@@ -743,12 +743,17 @@ class _MCPServer:
         """
         self._reader_stop.clear()
         self._errors = []
+        if self.pass_env:
+            env = dict(self.policy.env) if self.policy is not None else os.environ
+            self._private = self._private.including(env.get(key, "") for key in self.pass_env)
         try:
             self._proc = _spawn_server(
                 self.command, self.policy, self.pass_env, session_net=self.session_net
             )
         except (OSError, jail.JailUnavailableError) as exc:
-            raise MCPError(f"could not spawn MCP server {self.name!r}: {exc}") from exc
+            # The OS can already have quoted a private argument in the exception text.
+            detail = type(exc).__name__ if self._private.values else str(exc)
+            raise MCPError(f"could not spawn MCP server {self.name!r}: {detail}") from None
         if self._proc.stderr is not None:
             self._stderr_reader = threading.Thread(
                 target=portable.drain_stderr,
@@ -778,7 +783,7 @@ class _MCPServer:
         self._tools, self._skipped = _offered_tools(
             self.name,
             self._list_tools(deadline),
-            self._redact_secrets,
+            self.redactor,
             mirror_headers=self.http is not None and protocol.stateless(self.protocol_version),
         )
 
@@ -844,7 +849,7 @@ class _MCPServer:
         for version in protocol.PROTOCOL_VERSIONS:
             if version in supported:
                 return version
-        listed = _bounded_inline_text(self._redact_secrets(", ".join(supported))) or "(none)"
+        listed = _bounded_inline_text(self.redactor.text(", ".join(supported))) or "(none)"
         raise MCPError(
             f"server {self.name!r} speaks {listed};"
             f" agent6 speaks {', '.join(protocol.PROTOCOL_VERSIONS)}"
@@ -1104,10 +1109,10 @@ class _MCPServer:
             raise MCPError(f"server {self.name!r} tools/call returned non-dict result")
         if result.get("isError") is True:
             # The spec reports a tool failure as a successful result with isError=true.
-            text = " ".join(_content_texts(result.get("content"))).strip()
-            detail = _bounded_inline_text(self._redact_secrets(text)) or "(no detail)"
+            text = " ".join(_content_texts(result.get("content")))
+            detail = _bounded_inline_text(self.redactor.text(text).strip()) or "(no detail)"
             raise MCPError(f"server {self.name!r} tool {tool_name!r} reported error: {detail}")
-        return _bounded_result(result)
+        return _bounded_result(self.redactor.clean(result))
 
     def _call_result(self, tool_name: str, arguments: dict[str, object]) -> object:
         """Return the final result, sharing one deadline across all continuation requests.
@@ -1198,7 +1203,7 @@ class _MCPServer:
     def _pin_refused(self, supported: object) -> MCPError:
         """Return the setting that refused to negotiate and the server's advertised revisions."""
         listed = ", ".join(supported) if _is_version_list(supported) else "(not listed)"
-        listed = _bounded_inline_text(self._redact_secrets(listed)) or "(none)"
+        listed = _bounded_inline_text(self.redactor.text(listed)) or "(none)"
         return MCPError(
             f"mcp.servers.{self.name}.protocol_version = {self.version_setting!r} refused;"
             f" server {self.name!r} speaks {listed}"
@@ -1398,7 +1403,7 @@ class _MCPServer:
             data = error.get("data")
             raise self._pin_refused(data.get("supported") if json_shape.is_object(data) else None)
         result = _result_of(
-            response, name=self.name, method=method, redact=self._redact_secrets, status=status
+            response, name=self.name, method=method, redact=self.redactor, status=status
         )
         if (
             stateless
@@ -1515,7 +1520,7 @@ class _MCPServer:
 
     def _http_error(self, exc: mcp_http.MCPHttpError) -> MCPError:
         """Return a transport failure as the MCPError every caller handles, its text redacted."""
-        text = self._redact_secrets(str(exc))
+        text = self.redactor.text(str(exc))
         if exc.status is not None and 400 <= exc.status < 500:
             return _ResponseError(text, code=None, data=None, status=exc.status)
         return MCPError(text)
@@ -1570,7 +1575,7 @@ class _MCPServer:
             try:
                 msg: object = json_input.loads(raw.decode("utf-8", errors="replace"))
             except json.JSONDecodeError as exc:
-                reason = _bounded_inline_text(self._redact_secrets(str(exc)))
+                reason = _bounded_inline_text(self.redactor.text(str(exc)))
                 self._note_dropped_line(
                     proc, f"the server's last line was not valid JSON: {reason}"
                 )
@@ -1668,6 +1673,11 @@ class MCPManager:
                 session_net=session_net,
                 logger=logger,
                 version_setting=spec.protocol_version,
+                _private=redaction.EMPTY.including(
+                    (*spec.env_values, *redaction.arguments(spec.command))
+                )
+                if spec.origin == "editor"
+                else redaction.EMPTY,
             )
             try:
                 srv.start()

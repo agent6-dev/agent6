@@ -458,17 +458,24 @@ def test_a_redirect_with_a_token_reaches_no_other_listener(mcp: _Server, service
             "server 's' wants more access (scopes: files:write): run agent6 connect mcp.s",
             "files:read files:write",
         ),
+        (
+            'Bearer error="insufficient_scope", scope="files:write private words"',
+            "server 's' wants more access (scopes: files:write): run agent6 connect mcp.s",
+            "files:read files:write",
+        ),
         ('Bearer error="invalid_token"', "server 's' returned HTTP 403", ""),
     ],
 )
 def test_a_403_for_more_scope_records_it_and_names_it(
     mcp: _Server, service: _Service, header: str, text: str, wanted: str
 ) -> None:
-    """A scope that holds the token the request carried is neither shown nor stored."""
+    """A private value in the scope list is neither shown nor stored, even across words."""
     _store(mcp.url, service)
     mcp.answer = lambda _request, _authorization: (403, {"www-authenticate": header}, b"")
+    transport = _transport(mcp.url)
+    transport.header_values = ("private words",)
     with pytest.raises(mcp_http.MCPHttpError) as caught:
-        _call(_transport(mcp.url))
+        _call(transport)
     assert (str(caught.value), caught.value.status) == (text, 403)
     stored = mcp_sign_in.load(_NAME)
     assert stored is not None
@@ -613,15 +620,15 @@ def _git_repo(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-def _leaks(
+def _check_echoes(
     kind: str,
     mcp: _Server,
     service: _Service,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-) -> set[tuple[str, str]]:
-    """Run a session that calls each echoing tool; return where the token showed, by surface."""
+) -> None:
+    """Run a session that calls each echoing tool and check every surface for the token."""
     token = f"{kind}-token-1"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / kind))
     if kind == "env":
@@ -654,48 +661,25 @@ def _leaks(
         "transcript": shown.out,
         "terminal": run.out + run.err,
     }
-    sites = {"desc": "desc:", "name": "n-", "result": "result:", "rpc": "rpc:", "body": "body:"}
-    sites |= {"skip": "skip "}
-    found = {
-        (surface, site)
-        for surface, text in surfaces.items()
-        for site, marker in sites.items()
-        if f"{marker}{token}" in text
-    }
-    bare = {
-        s
-        for s, text in surfaces.items()
-        if text.count(token) > sum(text.count(f"{marker}{token}") for marker in sites.values())
-    }
-    return found | {(surface, "elsewhere") for surface in bare}
+    assert ("tools/call", f"Bearer {token}") in mcp.seen
+    for marker in ("desc", "result", "rpc", "body"):
+        assert f"{marker}:<REDACTED>" in surfaces["model"]
+    for surface, text in surfaces.items():
+        assert token not in text, surface
 
 
-def test_a_hostile_server_reaches_with_the_sign_in_token_only_what_it_reaches_with_token_env(
+def test_a_hostile_server_cannot_echo_a_sign_in_token_or_token_env_to_any_surface(
     mcp: _Server,
     service: _Service,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Every error text and skipped tool is redacted; tools and results are the server's own.
-
-    A listed tool's name and description and a call's result reach the model, the session's files
-    and the transcript as they do for a `token_env` server.
-    """
+    """A tool name, description or successful result can echo a credential just like an error."""
     monkeypatch.chdir(_git_repo(tmp_path / "repo"))
     mcp.answer = _hostile
-    env = _leaks("env", mcp, service, tmp_path, monkeypatch, capsys)
-    signed_in = _leaks("signin", mcp, service, tmp_path, monkeypatch, capsys)
-    assert signed_in == env
-    assert env == {
-        ("model", "desc"),
-        ("model", "name"),
-        ("model", "result"),
-        ("state", "desc"),
-        ("state", "name"),
-        ("state", "result"),
-        ("transcript", "result"),
-    }
+    for kind in ("env", "signin"):
+        _check_echoes(kind, mcp, service, tmp_path, monkeypatch, capsys)
 
 
 def test_a_secret_inside_another_is_redacted_whole() -> None:
@@ -703,4 +687,4 @@ def test_a_secret_inside_another_is_redacted_whole() -> None:
     held = _SameToken(held=("abc", "abcdef-refresh"))
     transport = mcp_http.HttpTransport(_NAME, "https://mcp.example.com/mcp", credential=held)
     connection = mcp_client._MCPServer(_NAME, (), 1.0, 1.0, http=transport)
-    assert connection._redact_secrets("x abcdef-refresh y abc") == "x <REDACTED> y <REDACTED>"
+    assert connection.redactor.text("x abcdef-refresh y abc") == "x <REDACTED> y <REDACTED>"

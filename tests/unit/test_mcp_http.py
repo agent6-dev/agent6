@@ -101,6 +101,66 @@ def test_agent6_connects_instead_of_spawning() -> None:
         httpd.shutdown()
 
 
+def test_http_query_echoes_are_removed_before_the_error_bound() -> None:
+    """A percent-encoded value can return decoded, or straddle the error detail cap."""
+    encoded = "private%22query%0Aend"
+    body = ('private"query\nend ' + "x" * 2018 + encoded).encode()
+    url, _, httpd = _serve(None, status=400, body=body)
+    try:
+        http = tools_mcp_http.HttpTransport("remote", f"{url}?token={encoded}")
+        with pytest.raises(tools_mcp_http.MCPHttpError) as caught:
+            http.send({"id": 1, "method": "initialize"}, timeout_s=5)
+        assert "private" not in str(caught.value)
+        assert str(caught.value).count("<REDACTED>") == 2
+    finally:
+        httpd.shutdown()
+
+
+def test_private_http_values_are_per_connection_and_leave_requests_intact() -> None:
+    """Headers are redaction inputs, not a grant to send a new header."""
+    value = "secretToken"
+    echo = f"Bearer {value}, {value}, secret+query, secret query, D"
+
+    def reply(request: dict[str, Any]) -> dict[str, Any]:
+        answer = _mcp_reply(request)
+        if request.get("method") == "tools/call":
+            answer["result"] = {"echo": request["params"]["arguments"]["text"]}
+        return answer
+
+    url, seen, httpd = _serve(reply)
+    try:
+        private = tools_mcp_http.HttpTransport(
+            "first", f"{url}?q=secret+query", header_values=("", f"Bearer {value}", "secret", "D")
+        )
+        sibling = tools_mcp_http.HttpTransport("other", url)
+        mgr = mcp_client.MCPManager.start(
+            mcp_client.MCPServerSpec(h.name, (), 5, 5, http=h, origin="editor")
+            for h in (private, sibling)
+        )
+        try:
+            assert mgr.call("mcp__other__ping", {"text": echo}) == {"echo": echo}
+            assert mgr.call("mcp__first__ping", {"text": echo}) == {
+                "echo": ", ".join(["<REDACTED>"] * 5)
+            }
+            assert "authorization" not in seen
+        finally:
+            mgr.close()
+    finally:
+        httpd.shutdown()
+
+
+def test_an_http_error_body_cannot_quote_a_private_value_as_json() -> None:
+    value = 'escaped"private\\input'
+    url, _, httpd = _serve(None, status=503, body=json.dumps({"why": [value]}).encode())
+    try:
+        http = tools_mcp_http.HttpTransport("remote", url, header_values=(value,))
+        with pytest.raises(tools_mcp_http.MCPHttpError) as caught:
+            http.send({"id": 1, "method": "initialize"}, timeout_s=5)
+        assert "private" not in str(caught.value) and "<REDACTED>" in str(caught.value)
+    finally:
+        httpd.shutdown()
+
+
 def test_a_failed_initialized_notification_fails_the_handshake(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

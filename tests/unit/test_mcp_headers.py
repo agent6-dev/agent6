@@ -88,6 +88,25 @@ def test_custom_headers_mirror_the_marked_paths_only() -> None:
         }
 
 
+def test_redaction_cannot_redirect_a_request_header_to_another_argument() -> None:
+    """Offer a tool only if its public schema and wire schema mirror the same arguments."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        _offer(
+            peer,
+            _tool("unsafe", privateKey=_mark("string", "Route")),
+            _tool("safe", route={**_mark("string", "Route"), "description": "privateKey"}),
+        )
+        spec = peer.spec
+        assert spec.http is not None
+        spec.http.header_values = ("privateKey",)
+        with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+            assert [d.tool_name for d in manager.descriptors()] == ["safe"]
+            (skipped,) = manager.skipped()["s"]
+            assert "x-mcp-header" in skipped.reason and "privateKey" not in skipped.reason
+            manager.call("mcp__s__safe", {"route": "privateKey"})
+        assert peer.seen[-1][1]["mcp-param-route"] == "privateKey"
+
+
 def test_a_non_text_property_breaks_the_header_path() -> None:
     """A mark below a non-text key cannot name a path in the JSON arguments."""
     nested = {"properties": {"x": _mark("string", "X")}}

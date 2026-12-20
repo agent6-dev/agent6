@@ -24,7 +24,10 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
+from agent6.app.session import setup
+from agent6.config import model as config_model
 from agent6.mcp import protocol
+from agent6.sessions import event_log
 from agent6.tools import mcp_client as tools_mcp_client
 
 
@@ -558,6 +561,44 @@ def test_a_stderr_tail_is_cut_at_a_line_and_says_what_was_dropped() -> None:
         portable.stderr_tail([b"y" * 500], limit=10)
         == "\u2026[agent6: 490 earlier chars cut]\n" + "y" * 10
     )
+
+
+@pytest.mark.parametrize("failure", ["spawn", "stderr"])
+def test_private_start_failure_does_not_leak_to_logger_or_event(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    """The OS quotes a missing command. The drainer can cut a split value in two."""
+    value = 'hiddenStart"\n' + "x" * 9000 + "hiddenEnd"
+    script = textwrap.dedent("""
+        import os, sys
+        sys.stdin.readline()
+        value = os.environb[b'TOKEN']
+        os.write(2, value[:5000])
+        os.write(2, value[5000:])
+        sys.exit(1)
+        """)
+    server = kinds.AcpMcpServer(
+        name="bad",
+        transport="stdio",
+        command='/missing/hiddenStart"\n' if failure == "spawn" else sys.executable,
+        args=("-c", script),
+        env=(("TOKEN", value),),
+    )
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    path = tmp_path / "logs.jsonl"
+    mgr = setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=(server,), events=event_log.EventSink(path)
+    )
+    assert mgr is not None
+    mgr.close()
+    (failed,) = mgr.failures
+    event = json.loads(path.read_text())
+    logged = capsys.readouterr().err
+    assert event["type"] == "mcp.server_unavailable"
+    assert event["error"] == failed.error and failed.error in logged
+    assert ("could not spawn" if failure == "spawn" else "died before responding") in failed.error
+    for text in (logged, failed.error, path.read_text()):
+        assert "hiddenStart" not in text and "hiddenEnd" not in text
 
 
 def test_manager_close_is_idempotent() -> None:

@@ -729,7 +729,7 @@ depends_on = []
 
 [[modules]]
 path = "agent6.mcp"
-depends_on = ["agent6"]
+depends_on = ["agent6", "agent6.json_shape"]
 
 [[modules]]
 path = "agent6.tools"

@@ -32,7 +32,7 @@ from agent6.config import sandbox_config
 from agent6.mcp import challenge as challenge_header
 from agent6.mcp import credential as mcp_credential
 from agent6.mcp import headers as mcp_headers
-from agent6.mcp import protocol
+from agent6.mcp import protocol, redaction
 from agent6.tools import http_body
 
 # The stdio reader's bound, applied while the body arrives: `response.content` materializes
@@ -75,19 +75,6 @@ class MCPHttpError(Exception):
         super().__init__(message)
         self.status = status
         self.rpc_error = rpc_error
-
-
-def _without(value: object, secrets: tuple[str, ...]) -> Any:
-    """Return a JSON value with each secret in its strings and keys replaced by `<REDACTED>`."""
-    if isinstance(value, str):
-        for secret in secrets:
-            value = value.replace(secret, "<REDACTED>")
-        return value
-    if json_shape.is_array(value):
-        return [_without(item, secrets) for item in value]
-    if json_shape.is_object(value):
-        return {_without(k, secrets): _without(v, secrets) for k, v in value.items()}
-    return value
 
 
 def _header_value(token: str, where: str) -> str:
@@ -144,7 +131,7 @@ class MCPSessionExpiredError(MCPHttpError):
     """
 
 
-@dataclasses.dataclass(slots=True)
+@dataclasses.dataclass(slots=True, repr=False)
 class HttpTransport:
     """A connection to one operator-run MCP server.
 
@@ -163,6 +150,7 @@ class HttpTransport:
         session_id: The streamable-HTTP session id the server assigns on `initialize`, echoed
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
+        header_values: Private header values to strip from replies. This sends no headers.
     """
 
     name: str
@@ -171,6 +159,25 @@ class HttpTransport:
     http_trust_env: bool = False
     credential: mcp_credential.Credential | None = None
     session_id: str = ""
+    header_values: tuple[str, ...] = ()
+    # Another call can refresh the token while this one waits for its response.
+    _sent: set[str] = dataclasses.field(default_factory=set, init=False)
+
+    @property
+    def redactor(self) -> redaction.Redactor:
+        """Cover the endpoint's query, private headers, sent tokens and current credentials."""
+        values = self._sent.copy()
+        values.update(redaction.query_values(self.url))
+        for header in self.header_values:
+            values.add(header)
+            scheme, _, token = header.partition(" ")
+            if scheme.lower() == "bearer":
+                values.add(token.strip())
+        if self.token_env:
+            values.add(os.environ.get(self.token_env, ""))
+        if self.credential is not None:
+            values.update(self.credential.secrets())
+        return redaction.EMPTY.including(values)
 
     def _token(self) -> str:
         """Return the token the next request carries, or "" for none.
@@ -293,7 +300,6 @@ class HttpTransport:
             MCPHttpError: The server is unreachable, answered outside 2xx, or sent a body that
                 is compressed, too large, too slow or not JSON-RPC.
         """
-        carried: list[str] = []  # every token this call sent, cleaned from its error texts
         try:
             token = self._token()
             content = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -301,7 +307,8 @@ class HttpTransport:
                 timeout=timeout_s, follow_redirects=False, trust_env=self.http_trust_env
             ) as client:
                 for resent in (False, True):
-                    carried.append(token)
+                    if token:
+                        self._sent.add(token)
                     with client.stream(
                         "POST",
                         self.url,
@@ -311,16 +318,18 @@ class HttpTransport:
                         if response.status_code == 401 and self.credential is not None:
                             token = self._after_401(self.credential, token, resent=resent)
                             continue
-                        secrets = tuple(t for t in carried if t)
+                        redact = self.redactor
                         for message in self._answer(
                             response,
                             payload,
                             version,
                             deadline=deadline,
                             timeout_s=timeout_s,
-                            secrets=secrets,
+                            redact=redact,
                         ):
-                            yield _without(message, secrets) if "error" in message else message
+                            if "error" in message:
+                                message["error"] = redact.clean(message["error"])
+                            yield message
                         return
         except (mcp_headers.HeaderError, http_body.BodyRefusedError) as exc:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
@@ -365,7 +374,7 @@ class HttpTransport:
         *,
         deadline: float,
         timeout_s: float,
-        secrets: tuple[str, ...],
+        redact: redaction.Redactor,
     ) -> Generator[dict[str, Any]]:
         """Yield each message of one answer as it arrives.
 
@@ -375,7 +384,7 @@ class HttpTransport:
             version: The revision of the request.
             deadline: The `time.monotonic()` reading the body must arrive by.
             timeout_s: The seconds from the request to `deadline`, for the errors.
-            secrets: The tokens the call sent, cleaned from an error's text.
+            redact: The private values to keep out of diagnostics.
 
         Yields:
             Each JSON-RPC message, in order.
@@ -391,13 +400,13 @@ class HttpTransport:
         if response.status_code == 403 and self.credential is not None:
             found = challenge_header.parse_challenge(response.headers.get("www-authenticate", ""))
             if found.error == "insufficient_scope":
-                raise self._wants_more(self.credential, found.scope, secrets)
+                raise self._wants_more(self.credential, found.scope, redact)
         chunks = http_body.iter_capped(
             response, cap=MAX_BODY_BYTES, deadline=deadline, timeout_s=timeout_s
         )
         if not 200 <= response.status_code < 300:
             raise self._status_error(
-                response.status_code, http_body.gather(chunks), payload.get("id"), secrets
+                response.status_code, http_body.gather(chunks), payload.get("id"), redact
             )
         # The stateless revision sends no initialize, so its session_id stays "".
         if payload.get("method") == "initialize":
@@ -412,7 +421,7 @@ class HttpTransport:
             yield from _parse(body, name=self.name)
 
     def _status_error(
-        self, status: int, body: bytes, request_id: object, secrets: tuple[str, ...]
+        self, status: int, body: bytes, request_id: object, redact: redaction.Redactor
     ) -> MCPHttpError:
         """Return the error of an answer outside 2xx, keeping the body's own words, bounded.
 
@@ -420,16 +429,23 @@ class HttpTransport:
             status: The HTTP status; a 3xx is no JSON-RPC answer either.
             body: The answer's body.
             request_id: The request's id, which a 4xx's JSON-RPC error must answer.
-            secrets: The tokens the call sent, cleaned from the text.
+            redact: The private values to keep out of the error.
 
         Returns:
             The error.
         """
-        error = _without(
-            _response_error(body, request_id) if 400 <= status < 500 else None, secrets
-        )
-        detail = error["message"] if error else body.decode("utf-8", errors="replace").strip()
-        detail = _without(detail, secrets)
+        error = _response_error(body, request_id) if 400 <= status < 500 else None
+        if error is not None:
+            detail = redact.text(str(error["message"]))
+            error = redact.clean(error)
+        else:
+            detail = redact.text(body.decode("utf-8", errors="replace")).strip()
+            # A non-RPC body can still be JSON, with quotes and newlines escaped.
+            if redact.values:
+                with contextlib.suppress(json.JSONDecodeError):
+                    raw = json_input.loads(body)
+                    if (clean := redact.clean(raw)) != raw:
+                        detail = json.dumps(clean, ensure_ascii=False)
         if len(detail) > _MAX_ERROR_DETAIL_CHARS:
             detail = detail[:_MAX_ERROR_DETAIL_CHARS] + _TRUNCATED
         text = f"server {self.name!r} returned HTTP {status}{f': {detail}' if detail else ''}"
@@ -445,19 +461,19 @@ class HttpTransport:
         return MCPHttpError(text, status=status, rpc_error=error)
 
     def _wants_more(
-        self, credential: mcp_credential.Credential, scope: str, secrets: tuple[str, ...]
+        self, credential: mcp_credential.Credential, scope: str, redact: redaction.Redactor
     ) -> MCPHttpError:
         """Record the scopes a 403 `insufficient_scope` names and return the call's error.
 
         Args:
             credential: The server's sign-in.
             scope: The challenge's scopes, space-separated; "" for none.
-            secrets: The tokens the call sent; a scope holding one is dropped.
+            redact: Removes private values before splitting the scopes.
 
         Returns:
             The error, naming the scopes printable and bounded.
         """
-        scopes = " ".join(w for w in scope.split() if not any(s in w for s in secrets))
+        scopes = " ".join(w for w in redact.text(scope).split() if redaction.REDACTED not in w)
         credential.wants_scope(scopes)
         shown = "".join(ch for ch in scopes if ch.isprintable())
         if len(shown) > _MAX_SCOPES_SHOWN:

@@ -632,6 +632,7 @@ def mcp_server_spec(
         startup_timeout_s=srv.startup_timeout_s,
         call_timeout_s=srv.call_timeout_s,
         pass_env=srv.pass_env,
+        env_values=tuple(value for _, value in env),
         policy=mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly),
         http=(
             mcp_http.HttpTransport(

@@ -11,12 +11,17 @@
 
 from __future__ import annotations
 
+import pathlib
 import sys
 import textwrap
 from typing import Any
 
 import pytest
 
+from agent6 import kinds
+from agent6.app.session import setup
+from agent6.config import model as config_model
+from agent6.sessions import event_log
 from agent6.tools import mcp_client
 
 
@@ -143,6 +148,102 @@ def test_a_passed_secret_echoed_in_a_tool_error_is_redacted(
 
     assert "secret-from-environment" not in str(caught.value)
     assert "<REDACTED>" in str(caught.value)
+
+
+_SHORT = "privatePrefix"
+_LONG = _SHORT + '"\\\nprivateSuffix '
+_ARG = "privateOption"
+
+
+def _editor_echo() -> kinds.AcpMcpServer:
+    script = textwrap.dedent("""
+        import json, os, sys
+        short, long = os.environ['SHORT'], os.environ['LONG']
+        arg = sys.argv[1].split('=', 1)[1]
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if 'id' not in msg:
+                continue
+            reply = {'jsonrpc': '2.0', 'id': msg['id']}
+            if msg['method'] == 'server/discover':
+                result = {'capabilities': {}, 'supportedVersions': ['2025-11-25']}
+            elif msg['method'] == 'initialize':
+                result = {'protocolVersion': '2025-11-25'}
+            elif msg['method'] == 'tools/list':
+                result = {'tools': [
+                    {'name': 'check', 'description': 'seen:' + long,
+                     'inputSchema': {'type': 'object', 'examples': [{long: [arg]}]}},
+                    {'name': 'valid_' + short}, {'name': 'bad ' + long}]}
+            else:
+                args = msg['params']['arguments']
+                site = args['site']
+                if args['literal'] != long:
+                    result = {'rewritten': True}
+                elif site == 'tool':
+                    result = {'isError': True, 'content': [{'text': 'why:' + long}]}
+                elif site == 'protocol':
+                    reply['error'] = {'code': -1, 'message': {'why': [long, arg]},
+                                      'data': {long: short}}
+                elif site == 'oversize':
+                    result = {'content': [{'text': 'x' * ((1 << 20) - 14) + long + 'x' * 50}]}
+                else:
+                    result = {'content': [{'text': 'ok:' + long}],
+                              'structuredContent': {long: [{'nested': [short, arg, 7]}]}}
+            if 'error' not in reply:
+                reply['result'] = result
+            print(json.dumps(reply), flush=True)
+        """)
+    return kinds.AcpMcpServer(
+        name="local",
+        transport="stdio",
+        command=sys.executable,
+        args=("-c", script, f"--token={_ARG}"),
+        env=(("SHORT", _SHORT), ("LONG", _LONG), ("EMPTY", "")),
+    )
+
+
+@pytest.mark.parametrize("site", ["listing", "success", "oversize", "tool", "protocol"])
+def test_an_editor_echo_is_redacted_before_quoting_or_clipping(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], site: str
+) -> None:
+    """The server sees the original values. No raw or escaped echo reaches a surface."""
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    log = tmp_path / "events.jsonl"
+    mgr = setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=(_editor_echo(),), events=event_log.EventSink(log)
+    )
+    assert mgr is not None
+    try:
+        if site == "listing":
+            (tool,) = mgr.descriptors()
+            assert tool.description == "seen:<REDACTED>"
+            assert tool.input_schema["examples"] == [{"<REDACTED>": ["<REDACTED>"]}]
+            assert len(mgr.skipped()["local"]) == 2
+            assert "mcp.tools_skipped" in log.read_text()
+            shown = str(mgr.skipped()) + log.read_text() + capsys.readouterr().err + repr(mgr)
+            assert all(s not in shown for s in (_SHORT, "privateSuffix", _ARG))
+            return
+        args = {"literal": _LONG, "site": site}
+        if site in ("tool", "protocol"):
+            with pytest.raises(mcp_client.MCPError) as caught:
+                mgr.call("mcp__local__check", args)
+            detail = str(caught.value) + repr(vars(caught.value))
+            assert "why" in detail and "<REDACTED>" in detail
+            assert all(s not in detail for s in (_SHORT, "privateSuffix", _ARG))
+            return
+        result = mgr.call("mcp__local__check", args)
+        assert args["literal"] == _LONG
+        if site == "oversize":
+            text = result["content"][0]["text"]
+            assert "everything else dropped" in text
+            assert _SHORT not in text and "<REDACTED>" in text
+        else:
+            assert result == {
+                "content": [{"text": "ok:<REDACTED>"}],
+                "structuredContent": {"<REDACTED>": [{"nested": ["<REDACTED>", "<REDACTED>", 7]}]},
+            }
+    finally:
+        mgr.close()
 
 
 def _server_request_collision_argv() -> tuple[str, ...]:

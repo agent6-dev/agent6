@@ -1244,10 +1244,21 @@ These two commands are the only place agent6 discovers a host: a run never signs
   A `url` server with `token_env`, or a plain `http://` `url` off this machine, gets no sign-in.
   A run refreshes the token at the stored token endpoint, through the guard, when it nears expiry and at most once per refused call.
   `agent6 check mcp` and `agent6 connect --status` list the tools as a run does, so they may refresh too; `agent6 mcp list` and `agent6 connect mcp.<name> --status` never refresh.
-  An MCP error text loses the access token, the refresh token and the client secret, and every token the request carried.
+  The [MCP reply filter](#mcp-replies) covers the access token, the refresh token, the client secret and every token the connection sent.
 - **Sign-out:** `--logout` and `agent6 mcp remove` revoke the refresh token, then the access token, when the service named a revocation endpoint, and delete the record either way.
   `mcp remove` signs out before it removes the entry, and keeps the entry when the record cannot be read or deleted.
 - **Known limit:** a service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
+
+### MCP replies
+
+- Each server has its own set of private values.
+    - stdio: values passed by `pass_env`, or the editor's environment values, command, arguments and option values after `=`
+    - HTTP: query values as written and decoded, private header values, `token_env` and [sign-in credentials](#mcp-sign-in)
+- agent6 replaces nonempty literal matches with `<REDACTED>`, longest first, before quoting, clipping or serializing server text.
+  This covers tool descriptions, input schemas, skip notices, errors and successful results, including JSON keys.
+  agent6 skips a tool if its name contains a private value or redaction changes an `x-mcp-header` mapping for a stateless HTTP request.
+- For a process with private inputs, a spawn failure names only the exception type and agent6 withholds stderr: a bounded tail can start or end inside a private value.
+- The filter does not change tool arguments or prevent a server from sending an encoded secret.
 
 ### 9. State and locks
 
