@@ -1,6 +1,6 @@
 name: ci
 
-# Lints and type-checks once, then tests the wheels produced by build.yml
+# Checks both Rust crates, lints and type-checks Python once, and tests the wheels from build.yml
 # (agent6-jail bundled inside) on Python 3.13 to 3.15 on amd64 and arm64.
 # This catches version- and architecture-specific failures.
 # The `browser` tests drive the page's script and styles, the same on every
@@ -38,6 +38,32 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyrefly check
       - run: uv run tach check
+
+  rust:
+    name: rustfmt + Clippy (${{ matrix.crate }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - src/agent6/jail
+          - src/agent6/vcs/gitoxide/crate
+    defaults:
+      run:
+        working-directory: ${{ matrix.crate }}
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install rustfmt and Clippy
+        run: rustup component add rustfmt clippy
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Deny Clippy warnings
+        run: cargo clippy --release --locked --all-targets -- -D warnings
 
   test:
     name: pytest (${{ matrix.platform.arch }}, py${{ matrix.python }})
