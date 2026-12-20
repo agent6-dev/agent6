@@ -123,7 +123,10 @@ h1 {{font-family: demo}}</style>
 
     def grant_scripts() -> None:
         page.get_by_role("button", name="Run scripts…", exact=True).click()
-        page.get_by_role("alertdialog").get_by_role("button", name="Run scripts").click()
+        # Only the new document's script requests inside.txt. The grant precedes navigation.
+        with page.expect_response("**/preview/*/guide/inside.txt", timeout=5000) as inside:
+            page.get_by_role("alertdialog").get_by_role("button", name="Run scripts").click()
+        assert inside.value.status == 200
         html = frame.locator("html")
         sync_api.expect(html).to_have_attribute("data-repository-script", "ran")
         sync_api.expect(html).to_have_attribute("data-inside", "200")
