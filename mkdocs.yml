@@ -63,6 +63,7 @@ theme:
     - navigation.instant.progress
     - navigation.tracking
     - navigation.top
+    - navigation.footer
     # Flat nav (one entry per page, no nested groups) in the left sidebar; the
     # current page's sections live in the right-hand table of contents, which
     # scrolls independently so a long page like config stays navigable.
