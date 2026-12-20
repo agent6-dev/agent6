@@ -219,3 +219,34 @@ def test_dispatcher_adoption_does_not_grant_host_records(
             assert [p.read_bytes() for p in records] == saved
         finally:
             tools.close()
+
+
+def test_request_ends_another_commands_wait_and_is_dropped_at_close(tmp_path: pathlib.Path) -> None:
+    """A pending id ends read_background before its deadline but never survives teardown."""
+    from agent6.sessions import ipc, process
+
+    directory = tmp_path / "session"
+    directory.mkdir()
+    tools = dispatch.ToolDispatcher(
+        root=tmp_path, config=config_model.Config(), session_dir=directory
+    )
+    process.write_worker_pid(directory, os.getpid(), tools.execution_id)
+
+    def policy(argv: tuple[str, ...], rw: tuple[pathlib.Path, ...]) -> kinds.JailPolicy:
+        return kinds.JailPolicy(cwd=tmp_path, argv=argv, isolation="none", extra_rw_paths=rw)
+
+    try:
+        ctx = tools.tool_context()
+        roster = ctx.get_background()
+        for _ in range(2):
+            roster.start(("/bin/sleep", "60"), policy)
+        assert ipc.request_background_stop(directory, "bg1")
+        start = time.monotonic()
+        result = command_tools.read_background(ctx, {"id": "bg2", "wait_s": 5})
+        assert result.running and time.monotonic() - start < 4
+        assert ipc.read_background_stops(directory) == {"bg1"}
+    finally:
+        tools.close()
+    assert not (directory / "background-stop.request").exists()
+    process.write_worker_pid(directory, os.getpid())
+    assert not ipc.read_background_stops(directory)

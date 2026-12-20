@@ -132,6 +132,9 @@ class _StubDispatcher:
     def running_commands(self) -> int:
         return 0
 
+    def stop_requested_commands(self) -> tuple[str, ...]:
+        return ()
+
     def settle_background(self) -> None:
         """The turn boundary observes background commands; these tests start none."""
 
@@ -226,6 +229,7 @@ def _wf(
     stub = defaults["dispatcher"]
     if isinstance(stub, mock.Mock) and isinstance(stub.running_commands.return_value, mock.Mock):
         stub.running_commands.return_value = 0  # A truthy mock would send a queue notice.
+        stub.stop_requested_commands.return_value = ()
     if isinstance(stub, _StubDispatcher) and stub.workspace is None:
         start = (root or pathlib.Path("/tmp")).resolve()  # the chain's folder, as above
         stub.workspace = tools_policy.workspace_for(config_model.Config(), start)

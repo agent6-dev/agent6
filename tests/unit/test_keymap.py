@@ -186,10 +186,8 @@ def test_an_answer_the_prompt_did_not_offer_denies_and_persists_nothing() -> Non
     assert not ipc.session_allow_set(d, "host.pypi.org")
 
 
-def test_completion_only_fires_on_a_line_that_is_one_word() -> None:
-    """Tab completes a directive only where the whole line is one `/`-word, in every completer."""
-    import inspect
-
+def test_command_word_completion_never_fires_inside_an_instruction() -> None:
+    """A line with spaces completes only a registered argument."""
     from agent6.ui.cli import menu_input
     from agent6.ui.tui import composer
     from agent6.ui.web import page
@@ -198,9 +196,11 @@ def test_completion_only_fires_on_a_line_that_is_one_word() -> None:
     for line in ("fix it /t", "please /ta", "/task already typed "):
         assert composer.steer_suggestion_rows(line, mode="steer") == [], line
 
-    # The pause menu rings the bell instead of opening its menu.
-    guard = inspect.getsource(menu_input._Reader.open_menu)
-    assert '" " in self.line' in guard and 'startswith("/")' in guard
+        reader = menu_input._Reader("", {"/task": "task"}, [])
+        reader.insert(line)
+        output: list[str] = []
+        reader.open_menu(output.append)
+        assert output == ["\a"] and reader.line == line
 
     # The web asks the same of the textarea's whole value.
     assert "v.startsWith('/') && !/\\s/.test(v)" in page.CLIENT_JS

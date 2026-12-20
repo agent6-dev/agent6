@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Act on a composer line: a directive beside the run, or the steer it is.
 
-`/btw`, `/task`, `/standing`, `/metric`, `/retire`, `/compact` and `/clear` act beside a live run.
-They never reach the model as a message. `/now` is a steer that interrupts the call
+`/btw`, `/task`, `/standing`, `/metric`, `/retire`, `/compact`, `/clear` and `/stop ID`
+never reach the model as a message. `/now` is a steer that interrupts the call
 in flight. Every entry point that takes a typed line routes it through here, so
 the same words do the same thing wherever they are typed. `/pin`, `/parallel`
 and `/review` are steers the loop parses itself.
@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 from collections.abc import Callable, Sequence
 
 from agent6 import directive as agent6_directive
 from agent6 import task_text
+from agent6.app import stop
 from agent6.graph import order, storage
-from agent6.sessions import ipc, layout
-from agent6.ui import btw, operator_images
+from agent6.sessions import id, ipc, layout, process
+from agent6.ui import btw, directive_completion, operator_images
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
 
@@ -135,6 +137,47 @@ def _retire(
     return True, f"retiring {task_text.clip_title(nodes[task_id].title, 60)!r} at the next step"
 
 
+NOT_LIVE = "nothing to stop: the session is not live"
+_COMMAND_ID = re.compile(r"bg[0-9]+")
+
+
+def stop_refusal(typed: str) -> str:
+    """Return the refusal shared with the interactive commit prompt."""
+    return (
+        f'"{typed}" is not a running child session or background command of this session. '
+        "/stop alone stops the whole run; /stop followed by an id stops only that child "
+        "session (its id or a unique prefix) or background command (bgN)."
+    )
+
+
+def _stop(
+    session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
+) -> tuple[bool, str]:
+    """Return the outcome for one running background command or live descendant."""
+    if process.read_live_worker_identity(session_dir) is None:
+        return False, NOT_LIVE
+    running = directive_completion.running_ids(session_dir)
+    if typed in running and _COMMAND_ID.fullmatch(typed):
+        try:
+            requested = ipc.request_background_stop(session_dir, typed)
+        except ipc.StopError as exc:
+            return False, str(exc)
+        timing = (
+            f"stop requested for background command {typed}: it stops at once if the model "
+            "is waiting on a command, otherwise when the model's current reply ends"
+        )
+        return requested, timing if requested else NOT_LIVE
+    try:
+        child = id.resolve_session(layout.layout_of(session_dir).state_dir, typed)
+    except id.SessionIdError as exc:
+        return False, stop_refusal(typed) if exc.no_match else str(exc)
+    # A prefix can find an unrelated --session-id bg2 when the roster holds command bg2.
+    if child.session_id not in running or _COMMAND_ID.fullmatch(child.session_id):
+        return False, stop_refusal(typed)
+    outcome = stop.stop_session(child.session_dir, request_only=True)
+    return outcome.ok, outcome.message
+
+
 def _compact(
     session_dir: pathlib.Path, focus: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
@@ -181,6 +224,7 @@ _DIRECTIVES: tuple[_Directive, ...] = (
         "/retire needs the task: /retire <task id>, the number /tasks prints",
         _retire,
     ),
+    _Directive(agent6_directive.parse_stop, "", _stop),
     _Directive(agent6_directive.parse_compact, "", _compact),
     _Directive(agent6_directive.parse_clear, "", _clear),
 )

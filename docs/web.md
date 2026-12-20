@@ -174,6 +174,7 @@ Start a machine on the State machines page and watch the current state stream, a
   **Stop…** asks before stopping that child and its live descendants.
   These controls also work on a live reviewer.
 - The composer takes [slash commands](slash-commands.md) for a live or ended run.
+  In a live run, `/stop ID` stops a child without confirmation and `/stop bgN` stops one of this run's background commands.
   To resume, choose the preset and model above it (on a phone, open the line that names them).
   Enter sends the message, as does **Send** or **Resume** (the send icon on a phone).
   Ctrl+Enter sends a live steer as `/now`.

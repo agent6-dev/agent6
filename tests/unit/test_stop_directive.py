@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import os
+import pathlib
+from unittest import mock
+
+import pytest
+
+from agent6 import directive
+from agent6.app import stop
+from agent6.sessions import id, ipc, layout, process
+from agent6.ui import directive_actions, directive_completion
+from agent6.ui.cli import entry, steer_menu
+from agent6.ui.web import actions
+from tests import stop_env
+
+
+def test_stop_recognizes_only_the_word_with_a_remainder() -> None:
+    for text in ("/stop", "  /stop \n", "/stopping now", "mention /stop bg2"):
+        assert directive.parse_stop(text) is None
+    assert directive.parse_stop(" /STOP\tbg1 \n") == "bg1"
+    assert directive.parse_stop("/stop bg1 bg2") == "bg1 bg2"
+
+
+@pytest.mark.parametrize("surface", ["web", "pause", "script"])
+def test_no_steer_for_a_mistyped_id(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    surface: str,
+) -> None:
+    """A mistyped id names no target and cannot become an instruction."""
+    monkeypatch.chdir(tmp_path)
+    run = stop_env.family(tmp_path)
+    text = "/stop nonsense"
+    refusal = stop_env.refusal("nonsense")
+    if surface == "web":
+        assert actions.steer(tmp_path, run.name, text) == (False, refusal)
+    elif surface == "pause":
+        lines = iter([text, "/continue"])
+        assert steer_menu.pause_menu(run, input_fn=lambda _: next(lines)) == ""
+        assert refusal in capsys.readouterr().out
+    else:
+        assert entry.main(["steer", run.name, text]) == 1
+        assert refusal in capsys.readouterr().err
+    assert not ipc.steer_request_pending(run) and not ipc.steer_answer_written(run)
+    assert not ipc.queued_steers(run) and not ipc.read_stop_request(run)
+
+
+def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathlib.Path) -> None:
+    run = stop_env.family(tmp_path)
+    assert directive_completion.running_ids(run) == stop_env.IDS
+    with mock.patch.object(stop, "stop_session", wraps=stop.stop_session) as stopped:
+        for typed in (*stop_env.IDS, "root-p1-l2-p"):
+            ok, said = directive_actions.submit_composer_line(run, f"/stop {typed}")
+            assert ok, said
+            if typed.startswith("bg"):
+                assert said == (
+                    f"stop requested for background command {typed}: it stops at once if the model "
+                    "is waiting on a command, otherwise when the model's current reply ends"
+                )
+                assert typed in ipc.read_background_stops(run)
+            else:
+                child = run.parent / (stop_env.IDS[1] if typed.endswith("-p") else typed)
+                stopped.assert_called_once_with(child, request_only=True)
+                request = ipc.read_stop_request(child)
+                assert request and request.now
+                stopped.reset_mock()
+    assert not ipc.read_stop_request(run) and not ipc.steer_request_pending(run)
+
+
+def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:
+    run = stop_env.family(tmp_path)
+    for typed in ("root", "other", "root-p1-l2", "bg1", "bg3", "bg20", "bg2 bg10"):
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            stop_env.refusal(typed),
+        )
+    with pytest.raises(id.SessionIdError, match="ambiguous") as error:
+        id.resolve_session(layout.layout_of(run).state_dir, "root-p1-l")
+    assert directive_actions.submit_composer_line(run, "/stop root-p1-l") == (
+        False,
+        str(error.value),
+    )
+    (run / process.WORKER_PID_FILE).unlink()
+    assert directive_actions.submit_composer_line(run, "/stop bg2") == (
+        False,
+        "nothing to stop: the session is not live",
+    )
+    assert not ipc.steer_request_pending(run)
+
+
+def test_background_requests_belong_to_one_execution(tmp_path: pathlib.Path) -> None:
+    """Discard removes one request, a resume inherits none even after a crash."""
+    run = stop_env.family(tmp_path)
+    record = run / ipc.BACKGROUND_STOP_REQUEST_FILE
+    for shell in ("bg2", "bg2", "bg10"):
+        assert ipc.request_background_stop(run, shell)
+    assert ipc.read_background_stops(run) == {"bg2", "bg10"}
+    ipc.discard_background_stop(run, "bg2")
+    assert ipc.read_background_stops(run) == {"bg10"}
+    ipc.discard_background_stop(run, "bg10")
+    assert not record.exists()
+    assert ipc.request_background_stop(run, "bg10")
+    process.write_worker_pid(run, os.getpid())
+    assert not ipc.read_background_stops(run)
+    (run / process.WORKER_PID_FILE).unlink()
+    assert not ipc.request_background_stop(run, "bg2")
+
+
+def test_a_command_id_does_not_make_an_unrelated_session_a_child(tmp_path: pathlib.Path) -> None:
+    """A prefix can resolve to another run named with --session-id bg2."""
+    run = stop_env.family(tmp_path)
+    other = run.parent / "bg2"
+    (run.parent / "other").rename(other)
+    assert id.resolve_session(layout.layout_of(run).state_dir, "bg").session_dir == other
+    assert directive_actions.submit_composer_line(run, "/stop bg") == (
+        False,
+        stop_env.refusal("bg"),
+    )
+    assert not ipc.read_stop_request(other)

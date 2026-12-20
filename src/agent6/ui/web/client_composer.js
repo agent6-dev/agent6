@@ -220,7 +220,7 @@ function makeComposer(id) {
         })
         .catch(err => toast(err.message, true));
     }
-    if (!finished) {
+    if (!finished || /^\/stop\s/i.test(text)) {
       return postJSON('/api/session/' + encodeURIComponent(id) + '/steer', attached.into({ text }))
         .then(r => { toast((r && r.message) || 'steer sent'); clearDraft(); attached.clear(); })
         .catch(err => toast(err.message, true));

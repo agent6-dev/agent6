@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 
 import pydantic
 
@@ -1642,6 +1642,7 @@ def clear_steer_request(session_dir: pathlib.Path) -> None:
 
 
 STOP_REQUEST_FILE = "stop.request"
+BACKGROUND_STOP_REQUEST_FILE = "background-stop.request"
 
 
 class StopRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
@@ -1795,6 +1796,102 @@ def worker_stop(session_dir: pathlib.Path) -> StopReader:
     if worker.execution is None:
         return StopReader(None, "")
     return StopReader(session_dir, worker.execution)
+
+
+class _BackgroundStops(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Bind pending commands to the worker that owns them, even across a crash."""
+
+    execution: str = pydantic.Field(min_length=1)
+    ids: frozenset[Annotated[str, pydantic.Field(pattern=r"^bg[0-9]+$")]]
+
+
+def read_background_stops(session_dir: pathlib.Path) -> frozenset[str]:
+    """Return the command ids requested for the current execution, empty without a request.
+
+    Args:
+        session_dir: The attached session.
+
+    Returns:
+        The pending ids.
+
+    Raises:
+        StopError: The record is malformed or unreadable.
+    """
+    path = session_dir / BACKGROUND_STOP_REQUEST_FILE
+    try:
+        record = _BackgroundStops.model_validate_json(path.read_bytes(), strict=True)
+    except FileNotFoundError:
+        return frozenset()
+    except (OSError, pydantic.ValidationError) as exc:
+        raise StopError(f"{path}: {exc}") from exc
+    worker = process.read_worker_identity(session_dir)
+    return record.ids if worker and worker.execution == record.execution else frozenset()
+
+
+def _update_background_stops(session_dir: pathlib.Path, shell_id: str, *, add: bool) -> bool:
+    """Return whether the live worker's set was updated under the file lock.
+
+    Args:
+        session_dir: The attached session.
+        shell_id: The id to add or discard.
+        add: Add the id rather than discarding it.
+
+    Returns:
+        False when no live worker names an execution.
+
+    Raises:
+        StopError: Locking, parsing or writing failed.
+    """
+    path = session_dir / BACKGROUND_STOP_REQUEST_FILE
+    if not session_dir.is_dir():
+        return False
+    try:
+        with portable.locked_file(path) as held:
+            if not held:
+                raise StopError(str(path))
+            worker = process.read_live_worker_identity(session_dir)
+            if worker is None or not worker.execution:
+                return False
+            pending = read_background_stops(session_dir)
+            ids = pending | {shell_id} if add else pending - {shell_id}
+            if ids:
+                record = _BackgroundStops(execution=worker.execution, ids=ids)
+                portable.atomic_write(path, record.model_dump_json())
+            else:
+                path.unlink(missing_ok=True)
+            return True
+    except StopError:
+        raise
+    except (OSError, pydantic.ValidationError) as exc:
+        raise StopError(f"{path}: {exc}") from exc
+
+
+def request_background_stop(session_dir: pathlib.Path, shell_id: str) -> bool:
+    """Return whether the request reached a live execution."""
+    return _update_background_stops(session_dir, shell_id, add=True)
+
+
+def discard_background_stop(session_dir: pathlib.Path, shell_id: str) -> None:
+    """Remove one handled id without losing requests that arrived during the stop."""
+    _update_background_stops(session_dir, shell_id, add=False)
+
+
+def drop_background_stops(session_dir: pathlib.Path) -> None:
+    """Remove all command requests at execution end.
+
+    Args:
+        session_dir: The session whose commands are ending.
+
+    Raises:
+        StopError: The record could not be locked or removed.
+    """
+    path = session_dir / BACKGROUND_STOP_REQUEST_FILE
+    if not path.exists():
+        return
+    with portable.locked_file(path) as held:
+        if not held:
+            raise StopError(str(path))
+        path.unlink(missing_ok=True)
 
 
 CLEAR_REQUEST_FILE = "clear.request"

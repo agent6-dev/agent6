@@ -249,7 +249,7 @@ def test_pause_menu_parallel_directive_passes_through_verbatim(tmp_path: pathlib
 def test_pause_menu_prefixes_and_word_rule(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A unique prefix fires, an ambiguous one re-asks, and a line with spaces is an instruction."""
+    """A prefix never fires. Only a command that takes an argument owns the rest of the line."""
     import json
 
     # A run mid-pause has session.start AND a live worker.pid on disk (the menu
@@ -271,10 +271,11 @@ def test_pause_menu_prefixes_and_word_rule(
     assert "running" in printed  # /status printed the status line
     assert "unknown command '/stat'" in printed
     assert "/status" in printed  # the did-you-mean names what it was near
-    # A multi-word line starting with "/" is a steer, never a command.
-    assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/stop hammering the API"])) == (
-        "/stop hammering the API"
-    )
+    from tests import stop_env
+
+    lines = _feed(["/stop hammering the API", "/status hammering the API"])
+    assert steer_menu.pause_menu(tmp_path, input_fn=lines) == "/status hammering the API"
+    assert stop_env.refusal("hammering the API") in capsys.readouterr().out
     # /h is the /help alias.
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/h", "go"])) == "go"
     assert "/detach" in capsys.readouterr().out
@@ -951,3 +952,16 @@ def test_pause_tab_completes_models(
             assert steer_menu.pause_menu(tmp_path, config_paths=(config,)) == result
             if text == "/parallel ":
                 assert "o/beta" in "".join(out)
+
+
+def test_pause_tab_offers_only_running_ids(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests import stop_env
+
+    run = stop_env.family(tmp_path)
+    out = _tab_in_menu(monkeypatch, "/stop ", "tab", "tab", "enter")
+    assert steer_menu.pause_menu(run) == ""
+    assert all(value in "".join(out) for value in stop_env.IDS)
+    assert "bg1" not in "".join(out).replace("bg10", "")
+    assert ipc.read_background_stops(run) == {"bg2"}

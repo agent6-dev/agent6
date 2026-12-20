@@ -639,6 +639,7 @@ A work child shows its measured number of commits beyond start, including while 
 A stopped child shows the ref for imported commits and the path of the clone kept at the stop, when recorded.
 A reviewer shows its order and summary when it returns a verdict.
 To act on one running child, use `agent6 steer <child-id> "<message>"` or `agent6 stop <child-id>`.
+In a live run, `/stop ID` stops a child by id or unique prefix and `/stop bgN` stops one of the run's own background commands.
 With `git.control = "agent6"`, every entry merges a task once: one child's work is merged onto the run's chain, and several children on one task are attempts, of which the first-ranked merges.
 With `git.control = "model"`, a finished child completes its task.
 Its row names the retained ref without claiming a merge.

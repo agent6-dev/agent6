@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Sequence
 from typing import Any
 
-from agent6 import errors, grammar
+from agent6 import directive, errors, grammar
 from agent6 import paths as agent6_paths
 from agent6.app import fork, merge_plan, stop, undo
 from agent6.app import reporter as app_reporter
@@ -284,9 +284,14 @@ def steer(
     Returns:
         Whether the request landed, and the note or the refusal.
     """
-    session_dir = _live_session_dir(cwd, session_id)
-    if isinstance(session_dir, tuple):
-        return session_dir
+    if directive.parse_stop(text) is not None:
+        session_dir = model.session_dir_for(cwd, session_id)
+        if session_dir is None:
+            return False, f"no session {session_id!r}"
+    else:
+        session_dir = _live_session_dir(cwd, session_id)
+        if isinstance(session_dir, tuple):
+            return session_dir
     return directive_actions.submit_composer_line(
         session_dir, text, config_paths=config_paths, images=images
     )

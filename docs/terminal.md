@@ -96,6 +96,7 @@ For a child merged into its parent's chain, the status names the parent and the 
 
 Both prompts name the child.
 Neither sends a request if the child ends or its worker changes while the prompt is open.
+In the composer, `/stop ID` stops a child without confirmation and `/stop bgN` stops one of this run's background commands.
 
 In the live task graph, press `Enter` on a pending or in-progress task to select it.
 Press `r` or choose **Run > Retire task…** and confirm.

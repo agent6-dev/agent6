@@ -1772,3 +1772,84 @@ def test_an_end_is_held_while_attempts_are_ranked_and_a_wait_waits_for_their_jud
         record.identity: record.state for record in child_dispatch.read_records(tmp_path / "run")
     }
     assert states == {"run-p1": "complete", "run-rp1": "complete"}
+
+
+def test_pause_stop_ends_a_live_child_with_the_parent(tmp_path: pathlib.Path) -> None:
+    """The pause menu publishes only the parent's abort. Teardown must stop its child."""
+    import os
+
+    from agent6 import paths
+    from agent6.sessions import process
+    from agent6.ui.cli import steer_menu
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    run = sessions_layout.SessionLayout(paths.state_dir(repo), "run")
+    run.ensure()
+    children = _Children(repo, run.session_id)
+
+    def pause() -> None:
+        assert children.running() == ["run-p1-l1"]
+        assert steer_menu.pause_menu(run.session_dir, input_fn=lambda _: "/stop") == ""
+
+    provider = _Script((None, _calls(("parallel", {"task": "write a"}))), (pause, _calls(READ)))
+    wf = _harness(repo, run.session_dir, provider, children, max_turns=2)
+    process.write_worker_pid(run.session_dir, os.getpid(), wf.execution_id)
+    wf.bridge = dataclasses.replace(wf.bridge, stop=wf.dispatcher.stop)
+    result = wf.run("start")
+    assert result.reason == "steer_abort"
+    assert children.stopped == ["run-p1-l1"] and not children.running()
+
+
+def test_worker_stops_commands_before_the_next_request(tmp_path: pathlib.Path) -> None:
+    """A stop during a reply waits for its boundary, never kills a sibling or repeats a notice."""
+    import os
+
+    from agent6 import kinds, paths
+    from agent6.sessions import process
+    from agent6.ui import directive_actions
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    run = sessions_layout.SessionLayout(paths.state_dir(repo), "run")
+    run.ensure()
+    directory = run.session_dir
+
+    def policy(argv: tuple[str, ...], rw: tuple[pathlib.Path, ...]) -> kinds.JailPolicy:
+        return kinds.JailPolicy(cwd=repo, argv=argv, isolation="none", extra_rw_paths=rw)
+
+    def request() -> None:
+        for target in ("bg1", "bg2"):
+            assert directive_actions.submit_composer_line(directory, f"/stop {target}")[0]
+        assert ipc.request_background_stop(directory, "bg4")  # ended
+        assert ipc.request_background_stop(directory, "bg5")  # absent
+        assert wf.dispatcher.running_commands() == 3
+
+    def check() -> None:
+        assert [row.state for row in shells.roster()] == ["stopped", "stopped", "running", "exited"]
+        assert not (directory / "background-stop.request").exists()
+
+    provider = _Script((request, _calls(READ)), (check, _calls(READ)), (check, _calls(READ)))
+    wf = _harness(repo, directory, provider, _Children(repo, "run"), max_turns=3)
+    process.write_worker_pid(directory, os.getpid(), wf.execution_id)
+    shells = wf.dispatcher.tool_context().get_background()
+    try:
+        for _ in range(3):
+            shells.start(("/bin/sleep", "60"), policy)
+        short = shells.start(("/bin/true",), policy)
+        assert shells.read(short.id, tail_lines=1, wait_s=5)[0].state == "exited"
+        wf.run("start")
+        assert len(provider.seen) == 3
+        for wire in provider.seen[1:]:
+            assert wire.count("The operator stopped background command") == 2
+            for target in ("bg1", "bg2"):
+                notice = (
+                    '<harness topic="tool">The operator stopped background command '
+                    f"{target}.</harness>"
+                )
+                assert wire.count(json.dumps(notice)[1:-1]) == 1
+            assert wire.rindex("The operator stopped") < wire.index(
+                "running background commands=1;"
+            )
+    finally:
+        wf.dispatcher.close()

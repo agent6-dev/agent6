@@ -1433,6 +1433,8 @@ A worker with only the first line takes no stop request.
 A third line `shared` rules out signalling a process that hosts other executions.
 `stop.request` is a [StopRequest](#stoprequest) JSON object.
 Only the execution named by `execution` honours it.
+`background-stop.request` is a JSON object with `execution` and `ids`, the array of background command ids awaiting a stop in that execution.
+The worker removes the file when no requests remain or the execution ends.
 
 
 ## Provider transcripts

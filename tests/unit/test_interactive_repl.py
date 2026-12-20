@@ -573,3 +573,15 @@ def test_parallel_previews_before_the_repeated_line_sends(
     hook = repl.build_repl_hook(tmp_path, _budget(), session_id="r")
     assert hook(2, "abc") == "continue"
     assert sessions_ipc.take_steer_answer(run) == line
+
+
+def test_stop_with_an_id_refuses_and_reprompts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests import stop_env
+
+    lines = iter(["/stop nonsense", "/stop bg1", "/stop"])
+    monkeypatch.setattr("builtins.input", lambda _p="": next(lines))
+    assert repl.build_repl_hook(tmp_path, _budget())(3, "abc") == "stop"
+    errors = capsys.readouterr().err
+    assert all(stop_env.refusal(typed) in errors for typed in ("nonsense", "bg1"))

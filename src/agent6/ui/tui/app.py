@@ -35,7 +35,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import errors, pack
+from agent6 import directive, errors, pack
 from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, journal, layout, process, shells
@@ -513,7 +513,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if action() is False:
                 _restore_refused(bar, text)
             return
-        if self.session_controllable():
+        if self.session_controllable() or directive.parse_stop(text) is not None:
             did, said = directive_actions.submit_composer_line(
                 self.session_dir, text, config_paths=self.config_paths
             )
@@ -543,7 +543,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if self.session_controllable():
             self._stop_session(after_turn=False)
             return True
-        self.notify("nothing to stop: the session is not live", severity="warning")
+        self.notify(directive_actions.NOT_LIVE, severity="warning")
         return False
 
     def _undo_session(self) -> bool:
@@ -696,7 +696,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def action_stop_now(self) -> None:
         """Confirm, then stop the run now through the one stop every surface uses."""
         if not self.session_controllable():
-            self.notify("nothing to stop: the session is not live", severity="warning")
+            self.notify(directive_actions.NOT_LIVE, severity="warning")
             return
 
         def _confirmed(yes: bool | None) -> None:
@@ -718,7 +718,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def action_stop_turn(self) -> None:
         """Confirm, then stop the run after the current turn lands."""
         if not self.session_controllable():
-            self.notify("nothing to stop: the session is not live", severity="warning")
+            self.notify(directive_actions.NOT_LIVE, severity="warning")
             return
 
         def _confirmed(yes: bool | None) -> None:

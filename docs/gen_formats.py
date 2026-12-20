@@ -753,7 +753,10 @@ def build_markdown() -> str:
         "A worker with only the first line takes no stop request.\n"
         "A third line `shared` rules out signalling a process that hosts other executions.\n"
         "`stop.request` is a [StopRequest](#stoprequest) JSON object.\nOnly the execution "
-        "named by `execution` honours it.\n",
+        "named by `execution` honours it.\n"
+        "`background-stop.request` is a JSON object with `execution` and `ids`, the array of "
+        "background command ids awaiting a stop in that execution.\n"
+        "The worker removes the file when no requests remain or the execution ends.\n",
         "## Provider transcripts\n\n**Support: durable but private.**\n\n"
         "`transcripts/<timestamp>-<seq>.json` holds one record per model attempt.\n"
         "The sequence is padded to six digits in the filename.\n"

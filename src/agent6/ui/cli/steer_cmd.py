@@ -49,7 +49,7 @@ def _cmd_steer(
             " type it in the TUI, the web, or a live run's pause menu (Ctrl-C)"
         )
         return 2
-    if not listing.session_is_live(layout.session_dir):
+    if directive.parse_stop(text) is None and not listing.session_is_live(layout.session_dir):
         common.refuse(
             f"session {layout.session_id} is not running; a steer needs a"
             f" live run. Queue one for its next execution instead:"

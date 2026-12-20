@@ -631,6 +631,28 @@ class ToolDispatcher:
         """Return the number of running background commands in this execution."""
         return self._shells.running() if self._shells is not None else 0
 
+    def stop_requested_commands(self) -> tuple[str, ...]:
+        """Apply operator stops on the loop thread.
+
+        Returns:
+            The ids actually stopped, in roster order.
+        """
+        if self._session_dir is None:
+            return ()
+        pending = ipc.read_background_stops(self._session_dir)
+        if not pending:
+            return ()
+        stopped: list[str] = []
+        if self._shells is not None:
+            for command in self._shells.roster():
+                if command.id not in pending or command.state != "running":
+                    continue
+                if self._shells.stop(command.id).state == "stopped":
+                    stopped.append(command.id)
+        for shell_id in pending:
+            ipc.discard_background_stop(self._session_dir, shell_id)
+        return tuple(stopped)
+
     def settle_background(self) -> None:
         """Write down the ending of any background command that has finished.
 
@@ -687,6 +709,8 @@ class ToolDispatcher:
                         reason=environment.reason,
                     )
                 )
+            if self._session_dir is not None:
+                ipc.drop_background_stops(self._session_dir)
 
     def adopt_verify_command(self, argv: tuple[str, ...]) -> bool:
         """Adopt a verify command mid-run, once a gateless run's tree has materialized.
@@ -1002,7 +1026,11 @@ class ToolDispatcher:
             True for a pending stop, steer or abort; False when no run dir is wired.
         """
         return self.stop() is not None or (
-            self._session_dir is not None and ipc.steer_request_pending(self._session_dir)
+            self._session_dir is not None
+            and (
+                ipc.steer_request_pending(self._session_dir)
+                or bool(ipc.read_background_stops(self._session_dir))
+            )
         )
 
     def _operator_wants_out_now(self) -> bool:

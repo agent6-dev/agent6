@@ -426,6 +426,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`), read at the turn boundary |
 | `shells/` | the roster of background commands the run started |
 | `stop.request` | the last [execution stop](formats.md#execution-stop), inert on resume |
+| `background-stop.request` | pending background command ids for [one execution](formats.md#execution-stop) |
 | `steer.request`, `compact.request` | the operator's pending asks, which the loop reads at its turn boundary |
 | `steers/` | the instructions queued behind the steer in flight, one file each in the order sent, which the worker moves into the slot oldest first |
 | `untracked-at-start` | the files the run treats as the operator's (repo-root-relative, NUL-separated): those untracked when it started, plus those that appeared between executions and it cannot show it wrote |
@@ -462,7 +463,9 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - [Formats](formats.md#journal) owns the journal envelope, event names and payload fields.
 - One gate (`tools/operator_prompts.py`, held by the dispatcher) mints the prompt ids and journals every prompt and answer pair, whichever front-end answers.
 - After the front-end stays dead 30 consecutive seconds, the answer poll follows the [away mode](security.md#6-approvals) or falls back to stdin in an interactive terminal run.
-- Stopping a run is one function (`app/stop.py`) behind `agent6 stop`, the TUI's Run menu, `/stop` in every composer, the web stop route and an ACP cancel.
+- A bare `/stop` in the TUI, the web and `agent6 steer` calls `stop_session` in `app/stop.py`, as do `agent6 stop`, the TUI's Run menu, the web stop route and an ACP cancel.
+  The pause menu writes the session's own stop request through `ipc.request_live_stop`.
+- `/stop ID` requests a child stop through `stop_session` or asks the worker to stop one background command before its next model call.
 - `viewmodel/receipt.py` derives `ReceiptView` from the journal and manifest, with no second receipt file.
 - [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists every end, and [Session receipts](usage.md#session-receipts) the receipt.
 

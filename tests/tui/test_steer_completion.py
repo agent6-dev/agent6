@@ -218,3 +218,28 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
                 assert bar.argument_suggestions() is None
 
     asyncio.run(scenario())
+
+
+def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.Path) -> None:
+    from agent6.sessions import ipc
+    from tests import stop_env
+
+    run = stop_env.family(tmp_path)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(130, 35)) as pilot:
+            bar = app.screen.query_one("#conv-input", composer.SteerInput)
+            bar.insert("/stop nonsense")
+            await pilot.press("enter")
+            assert bar.text == "/stop nonsense" and not ipc.steer_request_pending(run)
+            assert stop_env.refusal("nonsense") in [n.message for n in app._notifications]
+            bar.clear()
+            bar.insert("/stop ")
+            await pilot.press("tab")
+            hint = app.screen.query_one("#conv-suggest", composer.SteerSuggest)
+            assert hint.display and "  ".join(stop_env.IDS) in str(hint.render())
+            await pilot.press("b", "g", "2", "tab", "enter")
+            assert ipc.read_background_stops(run) == {"bg2"}
+
+    asyncio.run(scenario())

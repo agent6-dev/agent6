@@ -234,7 +234,7 @@ def show_run_state(
     ctx: advice.TurnContext,
     meter: nudges.ContextMeter | None = None,
 ) -> None:
-    """Show the worker its budget and queue when either changes.
+    """Apply command stops, then show the worker its budget and queue when either changes.
 
     The history holds the last line shown, so a line a restart replaced shows again.
     A reviewer reads its reply count on every request instead.
@@ -245,6 +245,12 @@ def show_run_state(
         ctx: This turn's context.
         meter: The worker's context reading, when available.
     """
+    for shell_id in harness.dispatcher.stop_requested_commands():
+        conversation.notice(
+            notices.render(
+                notices.Topic.TOOL, f"The operator stopped background command {shell_id}."
+            )
+        )
     if harness.contract is not None:
         conversation.notice(
             review_prompts.reply_notice(

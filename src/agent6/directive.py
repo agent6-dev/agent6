@@ -349,6 +349,15 @@ def parse_retire(text: str) -> str | None:
     return text[m.end() :].strip()
 
 
+_STOP_TOKEN = re.compile(r"\A\s*/stop\s+", re.IGNORECASE)
+
+
+def parse_stop(text: str) -> str | None:
+    """Return the entire nonempty remainder of `/stop`, leaving a bare stop to the surface."""
+    match = _STOP_TOKEN.match(text)
+    return (text[match.end() :].strip() or None) if match else None
+
+
 # The urgency the CLI spells `steer --now`; parsed by the composers, carried by the request marker.
 _NOW_TOKEN = re.compile(r"\A\s*/now(?=\s|\Z)", re.IGNORECASE)
 
@@ -656,12 +665,14 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "agent6.ui.cli.steer_menu._answer_line",
     ),
     SlashCommand(
-        "/stop",
-        "stop the run now, as `agent6 stop` does (resumable)",
+        "/stop [ID]",
+        "stop the run now, as `agent6 stop` does (resumable); with ID, one running child"
+        " session or background command (bgN)",
         "controls the run",
         _LIVE | _at("run -i"),
         "agent6.app.stop.stop_session",
         _LIVE_ONLY,
+        completes="running",
     ),
     SlashCommand(
         "/shells",

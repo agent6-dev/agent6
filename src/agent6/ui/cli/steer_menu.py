@@ -397,7 +397,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     word = first.lower()
     if word in ("/h", "/?"):
         word = "/help"
-    if args:
+    if args or directive.parse_stop(stripped) is not None:
         # `/btw` is the menu's own; every other directive belongs to the owner composers share.
         if word == "/btw":
             print(_start_btw(stripped, session_dir, btw_runner))

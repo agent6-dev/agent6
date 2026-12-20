@@ -92,6 +92,9 @@ class _StubDispatcher:
     def running_commands(self) -> int:
         return 0
 
+    def stop_requested_commands(self) -> tuple[str, ...]:
+        return ()
+
     def settle_background(self) -> None:
         """The turn boundary observes background commands; this scenario starts none."""
 

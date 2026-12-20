@@ -454,3 +454,52 @@ def test_a_picked_and_a_pasted_image_go_with_the_message(
     }
     expect(page.locator(".composer .attachment")).to_have_count(0)  # sent with the message
     assert not errors
+
+
+def test_stop_completes_live_ids_and_posts_only_bare_stop_to_the_stop_route(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    from playwright.sync_api import expect
+
+    from tests import stop_env
+
+    run = stop_env.family(tmp_path)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{run.name}")
+    entry = page.locator(".composer textarea")
+    entry.fill("/stop ")
+    popup = page.get_by_role("listbox", name="Running ids")
+    expect(popup.get_by_role("option")).to_have_text(list(stop_env.IDS))
+    entry.press("Tab")
+    expect(entry).to_have_value(f"/stop {stop_env.IDS[0]}")
+    entry.fill("/stop nonsense")
+    with page.expect_request("**/api/session/root/steer"):
+        entry.press("Enter")
+    expect(page.get_by_text(stop_env.refusal("nonsense"))).to_be_visible()
+    expect(entry).to_have_value("/stop nonsense")
+    entry.fill("/stop  ")
+    page.route("**/api/session/root/stop", lambda route: route.fulfill(json={"message": "stopped"}))
+    with page.expect_request("**/api/session/root/stop"):
+        entry.press("Enter")
+    expect(entry).to_have_value("")
+    assert [e for e in errors if "422" not in e] == []  # the mistyped id's refusal
+
+
+def test_targeted_stop_never_resumes_an_ended_run(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """A stop with a target is never a new instruction."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "ended-AAA111", [STOP])
+    page, errors = open_page(port)
+    page.route("**/api/session/*/resume", lambda route: route.fulfill(json={}))
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    entry = page.locator(".composer textarea")
+    entry.fill("/stop bg1")
+    with page.expect_request(lambda r: r.method == "POST") as request:
+        entry.press("Enter")
+    assert request.value.url.endswith("/steer")
+    expect(page.get_by_text("nothing to stop: the session is not live")).to_be_visible()
+    expect(entry).to_have_value("/stop bg1")
+    assert [e for e in errors if "422" not in e] == []  # the ended run's refusal

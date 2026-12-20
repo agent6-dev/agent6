@@ -17,7 +17,7 @@ from agent6 import budget as agent6_budget
 from agent6 import directive, grammar, json_shape, kinds, paths
 from agent6.sessions import id, ipc, layout
 from agent6.tools import mcp_client
-from agent6.ui import parallel_preview
+from agent6.ui import directive_actions, parallel_preview
 from agent6.ui import steer as ui_steer
 from agent6.ui.cli import init_wizard, interact, plan_watch, sessions_cmds, steer_tty
 from agent6.viewmodel import events
@@ -87,6 +87,9 @@ def build_repl_hook(
                 return "continue"
             if cmd in {"/quit", "/q", "/stop"}:
                 return "stop"
+            if (typed := directive.parse_stop(raw)) is not None:
+                print(f"[agent6] {directive_actions.stop_refusal(typed)}", file=sys.stderr)
+                continue
             if cmd == "/exit":
                 return "exit"
             if cmd == "/undo":
