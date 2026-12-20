@@ -8,10 +8,13 @@ what the execution has used of each cap, before each worker call, when it change
 
 from __future__ import annotations
 
+import dataclasses
+import math
 import pathlib
+import re
 from typing import Any, override
 
-from agent6 import budget, kinds
+from agent6 import budget, kinds, media
 from agent6.harness import guards, loop_conversation, loop_state, nudges, operator_bridge
 from agent6.harness.compaction import window as compaction_window
 from agent6.prompts import review
@@ -22,6 +25,8 @@ from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
 _PLAN_ROUTE = kinds.ModelRoute("chatgpt", "gpt-test")
+_KNOWN = media.InputCapabilities(kinds.ModelRoute("anthropic", "claude-sonnet-4-6"))
+_UNKNOWN = media.InputCapabilities(_PLAN_ROUTE)
 _RESETS_AT = 4_000_000_000.0
 
 
@@ -122,12 +127,18 @@ class _PlanMeteredWorker:
         self._tracker = tracker
         self._readings = readings
         self.systems: list[str] = []
+        self.prefix_chars: list[int] = []
+        self.requests: list[list[dict[str, Any]]] = []
         self.lines: list[list[str]] = []
         self.marked: list[list[str]] = []
         self.opened: list[str] = []
 
     def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
         self.systems.append(kwargs["system"])
+        self.prefix_chars.append(
+            compaction_window.request_prefix_chars(kwargs["system"], kwargs["tools"])
+        )
+        self.requests.append(kwargs["messages"])
         self.lines.append(_budget_lines(kwargs["messages"]))
         self.marked.append(_marked_blocks(kwargs["messages"]))
         self.opened.append(kwargs["messages"][0]["content"][0]["text"])
@@ -135,7 +146,12 @@ class _PlanMeteredWorker:
         if turn > len(self._readings):
             return test_harness._tool_resp("finish_session", {"summary": "done"}, tool_id="done")
         _record(self._tracker, _PLAN_ROUTE, plan_usage=_plan_reading(self._readings[turn - 1]))
-        return test_harness._tool_resp("list_dir", {"path": f"d{turn}"}, tool_id=f"list-{turn}")
+        reply = test_harness._tool_resp("list_dir", {"path": f"d{turn}"}, tool_id=f"list-{turn}")
+        if isinstance(kwargs.get("compaction"), provider_types.ClearToolResults):
+            return dataclasses.replace(reply, input_tokens=40_000, tool_results_cleared=1)
+        return dataclasses.replace(
+            reply, input_tokens=2000, cache_read_tokens=75_000, cache_write_tokens=5000
+        )
 
 
 class _Dispatcher(test_harness._StubDispatcher):
@@ -216,8 +232,36 @@ def test_the_budget_line_takes_no_cache_mark_from_the_turns_results(
     ]
 
 
-def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathlib.Path) -> None:
-    """A plan reading can hold for many turns; a summary in between would leave no line to read."""
+def test_context_counts_the_last_whole_input_only_for_a_known_window(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Cached reads and writes fill the window. Neither output nor cumulative spend does."""
+    known = _drive(tmp_path, _tracker(), [18, 64], max_turns=7, media_input=_KNOWN)
+    unknown = _drive(tmp_path, _tracker(), [18, 64], max_turns=7, media_input=_UNKNOWN)
+    for turn in (2, 3):
+        base = f"[harness budget] this execution: turn={turn}/7"
+        assert unknown.lines[turn - 1][-1] == base
+        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%, last input)"
+    assert known.systems == unknown.systems
+    assert known.marked == unknown.marked
+    assert known.requests[0][:-1] == unknown.requests[0][:-1]
+    assert known.requests[1][: len(known.requests[0])] == known.requests[0]
+    assert known.lines[2][:-1] == known.lines[1]
+
+
+def test_context_without_a_report_is_an_estimate(tmp_path: pathlib.Path) -> None:
+    """The first call counts the system and tools too, not just the nine-character task."""
+    worker = _drive(tmp_path, _tracker(), [], max_turns=7, media_input=_KNOWN)
+    tokens = math.ceil((worker.prefix_chars[0] + len("TASK:\nfix")) / 4)
+    assert worker.lines[0][-1] == (
+        f"[harness budget] this execution: turn=1/7; context tokens=about {tokens}/200000"
+        f" ({tokens / 200_000:.0%})"
+    )
+
+
+def _drive_restart(
+    tmp_path: pathlib.Path, *, media_input: media.InputCapabilities = _UNKNOWN
+) -> _PlanMeteredWorker:
     tracker = _tracker(max_plan_points=95)
     tracker.record_plan_preflight(_PLAN_ROUTE.provider, _plan_reading(10))
     armed = [False]
@@ -238,10 +282,11 @@ def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathli
     def disarm() -> None:
         armed[0] = False
 
-    worker = _drive(
+    return _drive(
         tmp_path,
         tracker,
         [10, 10, 10],
+        media_input=media_input,
         dispatcher=ArmingDispatcher(),
         compaction=compaction_window.CompactionSettings(
             summarizer="helper",
@@ -253,6 +298,11 @@ def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathli
             compact_requested=lambda: "" if armed[0] else None, compact_clear=disarm
         ),
     )
+
+
+def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathlib.Path) -> None:
+    """A plan reading can hold for many turns; a summary in between would leave no line to read."""
+    worker = _drive_restart(tmp_path)
     line = "[harness budget] this execution: plan moved=0/95pt"
     assert worker.lines == [[line], [line], [line], [line]]
     # The third call's history starts at the restart; its one line follows the kept turn.
@@ -260,11 +310,57 @@ def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathli
     assert worker.opened[1].startswith("TASK:")
 
 
+def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) -> None:
+    """The first request after a summary has neither the old input nor the helper's input."""
+    worker = _drive_restart(tmp_path, media_input=_KNOWN)
+    assert "PROGRESS: listed two directories." in worker.opened[2]
+    base = "[harness budget] this execution: plan moved=0/95pt; context tokens="
+    after = worker.lines[2][-1]
+    assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)", after)
+    assert after != worker.lines[0][-1]
+    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%, last input)"
+
+
+def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_count(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Local elision changes the history in place. Endpoint clearing changes only the usage."""
+
+    class LargeResults(_Dispatcher):
+        @override
+        def dispatch(
+            self, name: str, raw_input: dict[str, Any], *, origin: object = None
+        ) -> results.ToolResult:
+            return results.RawResult({"listing": "x" * 2000})
+
+    def run(*, endpoint: bool) -> _PlanMeteredWorker:
+        return _drive(
+            tmp_path,
+            _tracker(),
+            [10] * 4,
+            max_turns=7,
+            media_input=media.InputCapabilities(kinds.ModelRoute("anthropic", "claude-sonnet-5-5")),
+            dispatcher=LargeResults(),
+            compaction=compaction_window.CompactionSettings(
+                drop_at_chars=5500,
+                endpoint=provider_types.EndpointCompaction(
+                    clears_tool_results=endpoint, writes_summary=endpoint
+                ),
+            ),
+        )
+
+    local = run(endpoint=False)
+    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%, last input)")
+    assert "; context tokens=about " in local.lines[3][-1]
+    remote = run(endpoint=True)
+    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%, last input)")
+
+
 def test_an_execution_with_no_cap_reads_no_budget_line(tmp_path: pathlib.Path) -> None:
     """An unlimited ledger has no cap to read against, so the conversation gains nothing."""
     tracker = _tracker()
     tracker.record_plan_preflight(_PLAN_ROUTE.provider, _plan_reading(10))
-    worker = _drive(tmp_path, tracker, [18, 64])
+    worker = _drive(tmp_path, tracker, [18, 64], media_input=_KNOWN)
     assert worker.lines == [[], [], []]
 
 

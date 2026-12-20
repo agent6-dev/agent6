@@ -27,6 +27,7 @@ from agent6.harness import (
 from agent6.harness import agents_md as harness_agents_md
 from agent6.harness import spiral as harness_spiral
 from agent6.harness.compaction import cold_start as compaction_cold_start
+from agent6.harness.compaction import window as compaction_window
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.tools import waits
@@ -54,6 +55,7 @@ class LoopState:
         command_cut: An immediate stop ended a running command this execution.
         root_task_id: The DAG root task id, set once by the loop.
         system: The system prompt, set once by the loop.
+        last_prompt: The worker's last measured input, local to this execution.
         parallel_groups_dispatched: How many `/parallel` sibling groups this run
             dispatched; names each group's children. Persisted.
         pins: Operator `/pin` instructions, re-injected verbatim after every tier-2
@@ -89,6 +91,7 @@ class LoopState:
     command_cut: bool = False
     root_task_id: str | None = None
     system: str = ""
+    last_prompt: compaction_window.MeasuredPrompt | None = None
     operator_task: str = ""
     last_steer: tuple[int, str] = (0, "")
     parallel_groups_dispatched: int = 0

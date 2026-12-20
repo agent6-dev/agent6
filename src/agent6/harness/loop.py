@@ -77,6 +77,7 @@ from agent6.harness.tasks import standing as harness_standing_goal
 from agent6.harness.verify import child as child_verify
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
+from agent6.models import registry as models_registry
 from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_calls, provider_types
@@ -835,10 +836,16 @@ class Harness:
             loop_resume.report_cold_start(
                 self, state, action, before - compaction_window.context_chars(conversation)
             )
-        # No roll follows the line: a second roll would drop the previous call's cache mark.
         if ctx.turn == ctx.execution_start and self.sibling_notice:
             conversation.notice(self.sibling_notice)
-        self._show_run_state(conversation, ctx)
+        meter = compaction_window.context_meter(
+            conversation,
+            window=self.context_window,
+            prefix_chars=context.prefix_chars,
+            last=state.last_prompt,
+        )
+        self._show_run_state(conversation, ctx, meter)
+        # On a warm continuation a second roll would drop the previous call's cache mark.
         if local_cold or restarted or self.contract is not None:
             conversation.roll_cache_marks()
         # The one numbered-checkpoint writer: the state this turn's model call consumes.
@@ -902,8 +909,19 @@ class Harness:
             )
         return True
 
+    @functools.cached_property
+    def context_window(self) -> int | None:
+        """Return the driving model's window for the worker budget line."""
+        route = self.media_input.route
+        if self.contract is not None or not route.model:
+            return None
+        return models_registry.context_window(route.provider, route.model)
+
     def _show_run_state(
-        self, conversation: loop_conversation.Conversation, ctx: advice.TurnContext
+        self,
+        conversation: loop_conversation.Conversation,
+        ctx: advice.TurnContext,
+        meter: nudges.ContextMeter | None = None,
     ) -> None:
         """Show the worker its budget and queue when either changes.
 
@@ -913,6 +931,7 @@ class Harness:
         Args:
             conversation: The conversation the line enters.
             ctx: This turn's context.
+            meter: The worker's context reading, when available.
         """
         if self.contract is not None:
             conversation.notice(
@@ -928,6 +947,7 @@ class Harness:
             self.budget.snapshot() if self.budget is not None else None,
             turn=ctx.turn - ctx.execution_start + 1,
             max_turns=self.max_turns,
+            context=meter,
         )
         if line and conversation.latest_notice(nudges.BUDGET_LINE_PREFIX) != line:
             conversation.notice(line)
@@ -1131,6 +1151,14 @@ class Harness:
             # A reply can beat the stream watchdog's first poll, even with a stop on disk.
             if self.bridge.should_abort():
                 return loop_steer.finish_stop(self, turn, state, call="discarded")
+            tokens = (
+                response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
+            )
+            state.last_prompt = (
+                compaction_window.MeasuredPrompt(tokens, conversation.messages)
+                if self.context_window and tokens > 0
+                else None
+            )
             # A signed summary covers the request that produced this reply, not a future request.
             if (
                 self.compaction.endpoint.writes_summary

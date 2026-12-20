@@ -8,6 +8,7 @@ detects and injects; this module holds the tuning values and the words.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import re
 from collections.abc import Sequence
@@ -238,7 +239,22 @@ BUDGET_LINE_PREFIX = "[harness budget] this execution: "
 QUEUE_LINE_PREFIX = "[harness queue] "
 
 
-def budget_line(snap: budget.BudgetSnapshot | None, *, turn: int, max_turns: int) -> str:
+@dataclasses.dataclass(frozen=True, slots=True)
+class ContextMeter:
+    """A whole prompt against the model's window, both in tokens."""
+
+    tokens: int
+    window: int
+    estimated: bool
+
+
+def budget_line(
+    snap: budget.BudgetSnapshot | None,
+    *,
+    turn: int,
+    max_turns: int,
+    context: ContextMeter | None = None,
+) -> str:
     """Return the budget line: each capped meter as used/cap, or "" when nothing is capped.
 
     A cap of 0 refuses its ledger's first call, so that ledger holds no reading to state.
@@ -247,6 +263,7 @@ def budget_line(snap: budget.BudgetSnapshot | None, *, turn: int, max_turns: int
         snap: The tracker's counters; None for an execution with no tracker.
         turn: The turn about to call, counted from the execution's first.
         max_turns: The execution's turn cap; -1 for none.
+        context: The prompt size and window when both are known.
 
     Returns:
         The line; dollars and fallback tokens include the running children's, as the caps count.
@@ -265,7 +282,16 @@ def budget_line(snap: budget.BudgetSnapshot | None, *, turn: int, max_turns: int
             meters.append(f"fallback tokens={used_tokens}/{snap.max_tokens_fallback}")
     if max_turns >= 0:
         meters.append(f"turn={turn}/{max_turns}")
-    return BUDGET_LINE_PREFIX + "; ".join(meters) if meters else ""
+    if not meters:
+        return ""
+    if context is not None:
+        about = "about " if context.estimated else ""
+        source = "" if context.estimated else ", last input"
+        meters.append(
+            f"context tokens={about}{context.tokens}/{context.window}"
+            f" ({context.tokens / context.window:.0%}{source})"
+        )
+    return BUDGET_LINE_PREFIX + "; ".join(meters)
 
 
 # plan.md on disk is the plan; the planner's conversation only holds a copy.

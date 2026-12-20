@@ -21,6 +21,7 @@ from agent6.providers import openai, wire
 
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
+    "CHARS_PER_TOKEN",
     "bundled_context_key",
     "compaction_thresholds",
     "context_window",
@@ -56,7 +57,7 @@ BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
 # Adaptive sizing: tokens ~= chars/4 (the loop's `context_chars` approximation); tier 1 elides
 # old tool results past 45% of the window, tier 2 summarizes within a reserve of the window
 # that leaves room for the next turn's output and the summary call.
-_CHARS_PER_TOKEN = 4
+CHARS_PER_TOKEN = 4
 _DROP_FRACTION = 0.45
 _RESERVE_TOKENS = 16_384
 # Unknown-window fallback mirrors harness.compaction.window's drop and summarize thresholds.
@@ -135,8 +136,8 @@ def compaction_thresholds(
     ctx = context_window(provider_name, model_id)
     if ctx is None or ctx <= 0:
         return _FALLBACK_DROP_CHARS, _FALLBACK_SUMMARIZE_CHARS
-    drop = int(ctx * _CHARS_PER_TOKEN * _DROP_FRACTION)
-    summarize = max(drop + 1, (ctx - _RESERVE_TOKENS) * _CHARS_PER_TOKEN)
+    drop = int(ctx * CHARS_PER_TOKEN * _DROP_FRACTION)
+    summarize = max(drop + 1, (ctx - _RESERVE_TOKENS) * CHARS_PER_TOKEN)
     return drop, summarize
 
 

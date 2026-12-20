@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import re
 from collections.abc import Sequence
 from typing import Literal
 
 from agent6 import json_input, kinds, media
-from agent6.harness import loop_conversation
+from agent6.harness import loop_conversation, nudges
 from agent6.harness.compaction import elision as compaction_elision
+from agent6.models import registry
 from agent6.providers import provider_calls, provider_types
 
 # Chars, not tokens: tokens are roughly chars/4 for English-shaped content.
@@ -76,6 +78,44 @@ def strip_checkoff(text: str) -> str:
         The narrative alone, stripped.
     """
     return CHECKOFF_FENCE_RE.sub("", text).strip()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MeasuredPrompt:
+    """The worker's last input and the history the provider counted."""
+
+    tokens: int
+    messages: tuple[loop_conversation.Message, ...]
+
+
+def context_meter(
+    conversation: loop_conversation.Conversation,
+    *,
+    window: int | None,
+    prefix_chars: int,
+    last: MeasuredPrompt | None,
+) -> nudges.ContextMeter | None:
+    """Use the last input only while the conversation still extends it.
+
+    Args:
+        conversation: The history after compaction.
+        window: The model's context limit in tokens.
+        prefix_chars: The system prompt and tool definitions.
+        last: The last worker request in this execution, if measured.
+
+    Returns:
+        The provider's count or an estimate, absent without a window or input.
+    """
+    if not window:
+        return None
+    # Frozen messages let a prefix check catch both a restart and an in-place tool elision.
+    if last is not None and conversation.messages[: len(last.messages)] == last.messages:
+        return nudges.ContextMeter(last.tokens, window, estimated=False)
+    chars = prefix_chars + context_chars(conversation)
+    if not chars:
+        return None
+    tokens = math.ceil(chars / registry.CHARS_PER_TOKEN)
+    return nudges.ContextMeter(tokens, window, estimated=True)
 
 
 def context_chars(conversation: loop_conversation.Conversation) -> int:
