@@ -19,6 +19,7 @@ pub mod fdpass;
 mod filesystem;
 mod landlock;
 pub mod namespaces;
+mod plan;
 pub mod probe;
 mod process;
 mod seccomp;

@@ -337,7 +337,8 @@ Both levels clear command capabilities between fork and exec, even with `--allow
 Landlock grants `MakeChar` and `MakeBlock` nowhere; seccomp also blocks device creation.
 Under `full` the user namespace gives no `CAP_MKNOD` in the initial namespace.
 
-**Seccomp.** The filter in `jail/src/linux/seccomp.rs` returns `EPERM` for 36 syscalls:
+**Seccomp.** `jail/src/linux/seccomp.rs` installs the filter from the tables in `jail/src/linux/plan.rs`.
+The filter returns `EPERM` for 36 syscalls:
 
 - process inspection (`ptrace`, `pidfd_getfd`, `process_vm_readv`, `process_vm_writev`, `kcmp`), `io_uring_setup` and `userfaultfd`
 - `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
