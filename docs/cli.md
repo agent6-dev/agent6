@@ -142,6 +142,8 @@ agent6 exec --new -- go test ./...
 
 The first build fills the private cache; later runs reuse it.
 Dependencies must already be available offline, or the operator must populate the cache with a network policy that permits fetching them.
+`harness.verify.timeout_s` limits the gate call, not the work already in the cache.
+A `go test` gate can pass using results the model's `run_command` cached.
 `go test -count=1 ./...` reruns tests while still reusing compiled packages.
 Under `partial` or `none` `sandbox.isolation`, `auto` already uses the persistent HOME.
 Persistence also lets a poisoned cache or tool configuration reach later runs in this repository; see the [sandbox boundaries](security.md#threat-model).

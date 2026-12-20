@@ -24,7 +24,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         (
             harness_config.VerifyConfig,
             "timeout_s",
-            ("`run_command` handed back by `harness.command_checkin_s`",),
+            ("`run_command` uses `harness.command_checkin_s`",),
         ),
         (
             harness_config.HarnessConfig,

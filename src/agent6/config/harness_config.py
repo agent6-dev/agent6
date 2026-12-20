@@ -295,10 +295,9 @@ class VerifyConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "step-success command; `auto`: inferred and printed per run "
-            "([how](usage.md#how-a-run-finds-the-verify-command)), else a gateless start; "
-            "`auto` on resume: the recorded gate; `[]`: a gateless run or resume, "
-            "nothing inferred or adopted; a command: that gate"
+            "Command (argv, no shell) that checks whether a step passed; `auto` on resume "
+            "reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or "
+            "adopted"
         ),
     )
     # Matches the jail's general 600s; a bench with a 2s gate detects a runaway edit sooner at 30.
@@ -306,14 +305,9 @@ class VerifyConfig(pydantic.BaseModel):
         gt=0.0,
         default=600.0,
         description=(
-            "seconds per `harness.verify.command` or the session metric call before kill "
-            "and failure; run ending over a gate killed here: `finished · gate timed out`; "
-            "pathless pytest gate over budget (harness call or model's `run_verify_command`): "
-            "retry on test files nearest the run's diff, harness gates scoped until a full gate "
-            "passes; `finish_session` over scoped green: `passed · scoped gate`; model's "
-            "`run_command` handed back by `harness.command_checkin_s`; cap on each gate call, "
-            "not cached work; `go test` may pass from a cache filled by the model's "
-            "`run_command`; Go test cache disabled by `go test -count=1`"
+            "Seconds before agent6 stops a verify or metric command and marks it failed; "
+            "pytest may retry fewer tests (harness call or model's `run_verify_command`); "
+            "`run_command` uses `harness.command_checkin_s`"
         ),
     )
     when: Literal["finish", "turn", "never"] = pydantic.Field(
@@ -326,31 +320,26 @@ class VerifyConfig(pydantic.BaseModel):
         },
         default="never",
         description=(
-            "When the harness runs `harness.verify.command` itself; the tool remains available "
-            "in every mode; no gate runs without a command; an uncovered final tree reads "
-            "unverified; finish-time failures return to the model up to "
-            "`harness.verify.retries` times."
+            "When the harness runs the verify command; this setting does not restrict the "
+            "model's `run_verify_command`; with a gate, an uncovered final tree reads "
+            "`unverified`"
         ),
     )
     at_start: bool = pydantic.Field(
         default=False,
         description=(
-            "one `harness.verify.command` call before a fresh run's first turn to record "
-            "pre-existing gate failure; red output in the first request; a red finish over a "
-            "red base: `finished · gate red at base` (red at the start and at the finish, the "
-            "failures not compared); cost: one gate call per fresh run, worth it for a fast gate "
-            'beside a suite that is already red; needs `harness.verify.when = "finish"` or '
-            '`"turn"` and `sandbox.run_commands` other than `"deny"`; recorded baseline kept '
-            "on resume"
+            "Run the gate once before the first turn of a fresh run to check for existing "
+            'failures; needs `harness.verify.when = "finish"` or `"turn"` and '
+            '`sandbox.run_commands` other than `"deny"`'
         ),
     )
     retries: int = pydantic.Field(
         ge=0,
         default=2,
         description=(
-            "red finish certifications returned to the model with gate output before the finish "
-            "stands as `finished · gate red`, never passed; `harness.verify.retries = 0`: end "
-            "on the first red; pre-existing red not returned unless made green during this run"
+            "How many times the harness returns a failed gate at finish to the model; "
+            "`0`: end on the first failure; a gate that failed at the start gets no retries "
+            "unless it passed during the run"
         ),
     )
 
@@ -433,11 +422,9 @@ class HarnessConfig(pydantic.BaseModel):
             }
         },
         description=(
-            '`harness.memory = "write"`: every mode reads facts, a run writes; '
-            '`harness.memory = "read"`: every mode reads facts, no mode writes; '
-            'both read and record operator rulings; `harness.memory = "off"`: neither facts '
-            "nor rulings are read or written; `read_session` reads only this session"
-            " and its children"
+            "Access to repository memory; agent6 reads and records operator rulings even "
+            "when facts are read-only; `off` limits `read_session` to this session and its "
+            "direct children"
         ),
     )
     # Measured in bench/longhorizon/FINDINGS.md: most memory writes follow this notice.

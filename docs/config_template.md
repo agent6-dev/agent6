@@ -411,6 +411,8 @@ Headless surfaces without a dispatcher answer "not available".
 
 ### `[harness.verify]`
 
+[Verification](usage.md#verification) covers how a run finds the command, retries a failure and handles a timeout.
+
 <!-- config-table: harness.verify -->
 
 ## `[review]`

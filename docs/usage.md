@@ -329,7 +329,12 @@ The verify command is the success gate.
 - By default the model can run it (`run_verify_command`) and the harness never does: an end that no run of the gate covers reads `unverified` and exits 0.
   `harness.verify.when = "finish"` makes the harness run it when `finish_session` arrives over an unverified tree, and `"turn"` after every editing turn.
 - With `harness.verify.at_start = true` and `harness.verify.when` set to `"finish"` or `"turn"`, a fresh run runs the gate once before its first turn, so a gate red at the base is known as that.
-- Under `finish` or `turn`, a red gate at finish returns to the model `harness.verify.retries` times, then the run ends red.
+  This costs one gate call and suits a fast check on a suite that already fails.
+  If the gate fails, the first request shows the model the end of its output.
+  A resume keeps the baseline for the same base commit and command.
+- Under `finish` or `turn`, a red gate at finish returns to the model with its output up to `harness.verify.retries` times, then the run ends red.
+  If the gate failed at the base and never passed, `finish_session` reads `finished · gate red at base` unless the model reports a stale gate.
+  agent6 does not compare the two failures.
 - An unverified run's end guidance counts visible uncommitted changes and new untracked files as work, regardless of Git control or commit policy.
   Files untracked at start, hidden paths and ignored output stay excluded.
 - The red-gate end block reads the session's first recorded baseline, including earlier executions before a resume: a green base attributes the red gate to this run's edits, a red base says the gate was red there too.
@@ -355,6 +360,16 @@ With `harness.verify.command = "auto"`, each run takes the first command it find
 - A package.json test script that is a plain command runs directly when its runner is on the sandbox PATH but `npm` is not.
 - With nothing found, the run starts gateless and adopts the first gate of a recognizable project it creates.
 - An adopted gate that cannot run (exit 127, or a missing module named by `-m`) is dropped and never adopted again.
+
+### Verify timeouts
+
+`harness.verify.timeout_s` limits each gate call, including a retry.
+If a full pytest gate times out during a turn in `run` mode, agent6 looks for test files near the changes and retries on those files if it finds any.
+This applies to the harness and to the model's `run_verify_command`, even with `harness.verify.when = "never"`.
+
+- Every argument after `pytest` must start with `-`, as in `python -m pytest -q`.
+- Once a retry selects tests, the harness keeps selecting nearby tests and skips further retries until the model passes the full gate with `run_verify_command`.
+- A `finish_session` that passes only the selected tests reads `passed · scoped gate`, unless uncommitted work takes precedence.
 
 ## Session findings
 
