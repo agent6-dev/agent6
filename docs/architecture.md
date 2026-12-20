@@ -296,7 +296,7 @@ flowchart TD
 
 - `harness/verify/gate.py` runs the gate only when `[harness.verify].when` asks (default `never`: the model's own `run_verify_command` calls are the verification).
 - The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
-- A pytest gate that names no paths and overruns `harness.verify.timeout_s` re-runs scoped to the tests nearest the run's diff (`harness/verify/scope.py`).
+- A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`; [Verify timeouts](usage.md#verify-timeouts) lists the conditions).
 - A red finish returns to the model `harness.verify.retries` times (default 2), then the finish stands.
 - In a plain run, after a green verify or an editing step, three idle turns in a row draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
 - `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.

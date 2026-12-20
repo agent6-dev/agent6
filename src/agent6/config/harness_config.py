@@ -322,7 +322,7 @@ class VerifyConfig(pydantic.BaseModel):
         description=(
             "When the harness runs the verify command; this setting does not restrict the "
             "model's `run_verify_command`; with a gate, an uncovered final tree reads "
-            "`unverified`"
+            "`unverified` unless the last gate run failed"
         ),
     )
     at_start: bool = pydantic.Field(
@@ -503,7 +503,7 @@ class CompactionConfig(pydantic.BaseModel):
         default="auto",
         description=(
             "Total characters of tool output before the endpoint clears old results or "
-            "agent6 shortens them; a number here requires a number in "
+            "agent6 replaces them with short notes; a number here requires a number in "
             "`compaction.summarize_at_chars`"
         ),
     )

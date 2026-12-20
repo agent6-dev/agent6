@@ -74,7 +74,7 @@ runtime = ["sudo", "-n", "docker"]
 With `container.runtime = "auto"`, agent6 warns if one runtime fails to answer but another finds the container.
 If a query fails and no runtime finds a match, discovery fails.
 
-To skip discovery, set `container.exec` to one of these prefixes:
+To skip discovery, set `container.exec` to a prefix such as one of these:
 
 - `["docker", "exec", "-i", "--user", "vscode", "agent6-dev"]`
 - `["sudo", "-n", "docker", "exec", "-i", "agent6-dev"]`

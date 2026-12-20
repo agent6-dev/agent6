@@ -20,6 +20,7 @@ These rules hold for every key.
   A key on a request path a role setting writes replaces that setting: the role's row reads `0.2  (replaced: 0.7)`, and `config show <key>` names the replacing key.
   Config load refuses non-finite floats, TOML dates and times, and keys agent6 controls on that backend.
   These include `model`, `stream`, `tools` and `tool_choice` and, depending on the backend, `messages`, `input` or `response_format`.
+  On the `anthropic` backend, a request that clears tool results or writes a summary sets `context_management` or `compaction` itself, over `extra_body`.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: `-1` removes a count or size limit.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
@@ -539,7 +540,7 @@ Headless surfaces without a dispatcher answer "not available".
 |---|---|---|
 | `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
 | `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command and marks it failed; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
-| `when` | `"never"` | When the harness runs the verify command; this setting does not restrict the model's `run_verify_command`; with a gate, an uncovered final tree reads `unverified`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify after each editing turn</li><li><code>never</code>: Verify only when model calls tool</li></ul> |
+| `when` | `"never"` | When the harness runs the verify command; this setting does not restrict the model's `run_verify_command`; with a gate, an uncovered final tree reads `unverified` unless the last gate run failed<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify after each editing turn</li><li><code>never</code>: Verify only when model calls tool</li></ul> |
 | `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `harness.verify.when = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
 | `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |
 
@@ -606,7 +607,7 @@ The [usage guide](usage.md#compaction) explains which messages survive a summary
 |---|---|---|
 | `cold_start` | `"drop"` | local history on resume when the route changes or the provider's idle limit is reached (not used when the endpoint writes summaries)<ul><li><code>resend</code>: Send history without a cold-start rewrite</li><li><code>drop</code>: Replace all eligible old tool results</li><li><code>summarize</code>: Restart with a helper summary and the selected history</li><li><code>truncate</code>: Restart with the selected history and no summary</li></ul> |
 | `summarizer` | `"worker"` | Who writes a local summary; `worker` falls back once to `helper` when refused or unusable, and `claude_code` always uses `helper`, since its live session cannot roll back<ul><li><code>worker</code>: Worker continues its own request</li><li><code>helper</code>: Replaced history with operator answers, without other tool output</li></ul> |
-| `drop_at_chars` | `"auto"` | Total characters of tool output before the endpoint clears old results or agent6 shortens them; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
+| `drop_at_chars` | `"auto"` | Total characters of tool output before the endpoint clears old results or agent6 replaces them with short notes; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
 | `summarize_at_chars` | `"auto"` | Total context size in characters above which agent6 or the endpoint can summarize the conversation; a number must exceed `compaction.drop_at_chars` and `compaction.keep_recent_chars`<ul><li><code>auto</code>: Model&#x27;s window minus a 16k-token reserve</li></ul> |
 | `keep_operator_messages` | `-1` | At a local restart, keep the newest N messages the run was given (steers, answers and the task) word for word; `-1`: no limit; `0`: none outside kept turns |
 | `keep_recent_turns` | `-1` | Local restart: keep up to N consecutive replies with their inputs and paired results, newest first; -1: no count limit; 0: keep no optional turns |
