@@ -104,6 +104,7 @@ class _StubDispatcher:
     dag_available = True
     last_verification: None = None
     verify_withheld = False
+    output_copier: None = None  # a stub runs no command, so it copies none
 
     def executable_available(self, executable: str) -> bool:
         return tool_paths.jail_resolves(executable)
@@ -213,6 +214,7 @@ def _wf(
             last_verification=None,
             execution_id="execution",
             verify_withheld=False,
+            output_copier=None,
         ),
         "logger": _silent,
         "call": provider_call.CallSettings(retry_delay_s=0.01),  # keep tests fast

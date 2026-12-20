@@ -818,12 +818,12 @@ The operator's observed attachment state changed.
 
 ### output.write_failed
 
-A tool result or verify notice could not save its output.
+A tool result or verify notice could not save its output or its copy for commands.
 
 Shared fields: `error`.
 
 - `provider_tool_call_id` (`str`): The provider's tool-use identifier; empty for a harness verify notice.
-- `path` (`str`): The intended output file; empty without a session folder.
+- `path` (`str`): The file agent6 tried to write: the saved output or its copy for commands; empty without a session folder.
 
 ### pack.quarantined
 

@@ -325,9 +325,12 @@ class Spawner:
 
     Thread-safe: each call has its own pipes and channel, and the calls share only the spawn
     socket, where each message is one datagram.
+
+    Attributes:
+        session: The serving launcher's request channel, which `close` closes.
     """
 
-    _session: jail_session.JailSession
+    session: jail_session.JailSession
     _socket: socket.socket
     # Reads as ready once the launcher process ends.
     _launcher: int
@@ -338,13 +341,21 @@ class Spawner:
     _close_error: str = ""
 
     @classmethod
-    def open(cls, policy: kinds.JailPolicy) -> Spawner:
+    def open(
+        cls,
+        policy: kinds.JailPolicy,
+        *,
+        session_net: jail.SessionNetwork | None = None,
+        controls: tuple[kinds.EffectiveControl, ...] = (),
+    ) -> Spawner:
         """Start a serving launcher with a spawn socket; the policy's argv is ignored.
 
         Each command gets the policy's deadline and memory cap.
 
         Args:
             policy: The confinement every command runs under.
+            session_net: The run's session network, when one exists.
+            controls: The resolved local controls the session's target reports.
 
         Returns:
             The spawner, ready for its first command.
@@ -355,7 +366,9 @@ class Spawner:
         """
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         try:
-            session = jail_session.JailSession.open(policy, spawn_fd=theirs.fileno())
+            session = jail_session.JailSession.open(
+                policy, session_net=session_net, controls=controls, spawn_fd=theirs.fileno()
+            )
         except BaseException:
             ours.close()
             raise
@@ -370,7 +383,7 @@ class Spawner:
             session.close()
             raise
         return cls(
-            _session=session,
+            session=session,
             _socket=ours,
             _launcher=launcher,
             _timeout_s=policy.timeout_s,
@@ -447,6 +460,6 @@ class Spawner:
                 return self._close_error
             self._closed = True
             self._socket.close()
-        self._close_error = self._session.close()
+        self._close_error = self.session.close()
         os.close(self._launcher)
         return self._close_error

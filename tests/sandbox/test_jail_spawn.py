@@ -569,7 +569,7 @@ def test_a_supervisor_that_dies_gives_an_error_not_a_hang(
     try:
         proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
         assert proc.stdout.readline() == b"up\n"
-        spawner._session._proc.kill()
+        spawner.session._proc.kill()
         with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
             proc.wait(timeout=10)
         # The closed channel ends the command even where its worker outlived the supervisor.

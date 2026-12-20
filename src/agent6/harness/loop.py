@@ -406,7 +406,7 @@ class Harness:
     @functools.cached_property
     def output_store(self) -> result_fit.OutputStore:
         """Return the session store for tool results and verify notices."""
-        return result_fit.OutputStore(self.session_dir, self.emit)
+        return result_fit.OutputStore(self.session_dir, self.emit, self.dispatcher.output_copier)
 
     @functools.cached_property
     def gate(self) -> verify_gate.VerifyGate:

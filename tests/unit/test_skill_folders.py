@@ -569,6 +569,8 @@ def _command_transport(
         session.target = kinds.ExecutionTarget(
             "local", repo, repo, None, None, kinds.ExecutionEnvironment(())
         )
+        # At `full` the launcher takes the copy writer's spawn socket; `Spawner` closes this fd.
+        session.launcher_pidfd.side_effect = lambda: os.open(os.devnull, os.O_RDONLY)
         monkeypatch.setattr(jail_session.JailSession, "open", launch)
     return launch
 

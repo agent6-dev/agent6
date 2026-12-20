@@ -46,7 +46,10 @@ def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
     )
     # Gate presence reads the command policy first: a gate someone may run.
     wf.dispatcher = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        last_verification=None, verify_withheld=False, command_policy=lambda: "allow"
+        last_verification=None,
+        verify_withheld=False,
+        command_policy=lambda: "allow",
+        output_copier=None,
     )
     return wf
 
@@ -330,7 +333,10 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
         ),
     )
     wf.dispatcher = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        last_verification=None, verify_withheld=False, command_policy=lambda: "allow"
+        last_verification=None,
+        verify_withheld=False,
+        command_policy=lambda: "allow",
+        output_copier=None,
     )
     state = _state()
     state.verify.baseline_ok = False

@@ -86,6 +86,7 @@ depends_on = [
   "agent6.sandbox.container",
   "agent6.sandbox.detect",
   "agent6.sandbox.jail_session",
+  "agent6.sandbox.jail_spawn",  # a local session's launcher takes the copy writer's spawn socket
   "agent6.sessions.attachments",  # a fork copies the images its checkpoint names
   "agent6.sessions.budget_events",
   "agent6.sessions.child_dispatch",

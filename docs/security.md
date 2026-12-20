@@ -1741,6 +1741,25 @@ The folder has mode `0700` and each file has mode `0600`.
 `read_file` opens the folder and file from the session directory without following symlinks.
 The jail grants no extra access to saved outputs.
 
+#### Copies for commands
+
+On Linux, agent6 also copies each saved command stream and harness verify notice to a folder the run's commands share, and the cut line or placeholder names the copy.
+
+| Route | Copy folder | Who can read, change and remove a copy |
+|---|---|---|
+| `full` `sandbox.isolation` | `/tmp/agent6-outputs`, on the jail's private tmpfs | the run's commands |
+| `partial` `sandbox.isolation` | `agent6-outputs` in the run's `TMPDIR`, a `0700` folder under `/tmp` by default | the run's commands, other runs' commands, which write the host's `/tmp`, and every other process of your user |
+| `none` on Linux | `agent6-outputs` in the run's `TMPDIR` | every process of your user |
+| `none` on macOS, `container` | no copy | |
+
+- A fixed `/bin/sh` writer, started through the spawn socket of the run's own launcher, writes each copy from its stdin.
+  It has exactly the access of the run's commands, the operator's at `none`, so a link a command plants at the copy path gains that command nothing.
+- agent6 writes a copy once per command session: a command's change to it stands until the session ends, and commands of a resumed or forked run find no copy of an output an earlier process saved.
+- `read_file` maps a copy's path to the original in the session directory, so a changed or removed copy never changes what it returns.
+- A failed copy records `output.write_failed` with the copy's path, and the cut line names `/agent6-outputs/<sha256>.txt`, which only `read_file` serves.
+- agent6 copies no result of another tool, and makes no copy when the copy folder resolves inside the workspace or a hidden path.
+- Commands get no copy on macOS, whose supervisor refuses a spawn socket, or in a container, whose launcher agent6 reaches only through the stdin, stdout and stderr of `container.exec`, which cannot pass one.
+
 ### Images an operator sends
 
 The web composer, an ACP prompt and `--image PATH` on `agent6 run`, `plan` and `ask` send [images with a message](usage.md#images-with-a-message).

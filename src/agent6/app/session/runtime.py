@@ -37,7 +37,7 @@ from agent6.graph import curator as graph_curator
 from agent6.harness import result_fit
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_calls, provider_types
-from agent6.sandbox import container, detect, jail, jail_session
+from agent6.sandbox import container, detect, jail, jail_session, jail_spawn
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import (
@@ -46,6 +46,7 @@ from agent6.tools import (
     host_gate,
     mcp_client,
     operator_prompts,
+    output_copies,
     skill_folders,
     skill_tools,
     target_policy,
@@ -449,6 +450,8 @@ def prepare_local_execution(
     The returned access owns its temporary directory and any network it creates.
     Preparation failure releases both and propagates, never choosing another transport.
     The jail takes its grants once, here, so every skill `use_skill` serves is granted now.
+    Where copies of saved command output have a folder, the launcher takes a spawn socket
+    for their writer.
 
     Args:
         cfg: The resolved config.
@@ -497,7 +500,15 @@ def prepare_local_execution(
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
         record_git_exposure(root, controls, reporter=reporter)
-        session = jail_session.JailSession.open(policy, session_net=session_net, controls=controls)
+        folder = output_copies.folder(policy, temp.name if temp is not None else None)
+        copier = None
+        if folder is None:
+            session = jail_session.JailSession.open(
+                policy, session_net=session_net, controls=controls
+            )
+        else:
+            spawner = jail_spawn.Spawner.open(policy, session_net=session_net, controls=controls)
+            session, copier = spawner.session, output_copies.OutputCopier(spawner, folder, policy)
     except BaseException:
         if temp is not None:
             temp.cleanup()
@@ -514,6 +525,7 @@ def prepare_local_execution(
         skill_reach=reach,
         resolved_skills=resolved_skills,
         noted=noted,
+        output_copier=copier,
     )
 
 

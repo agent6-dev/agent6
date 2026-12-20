@@ -1213,14 +1213,17 @@ class OperatorPresence(Event):
 
 
 class OutputWriteFailed(Event):
-    """A tool result or verify notice could not save its output."""
+    """A tool result or verify notice could not save its output or its copy for commands."""
 
     TYPE: ClassVar[str] = "output.write_failed"
     provider_tool_call_id: str = pydantic.Field(
         description="The provider's tool-use identifier; empty for a harness verify notice."
     )
     path: str = pydantic.Field(
-        description="The intended output file; empty without a session folder."
+        description=(
+            "The file agent6 tried to write: the saved output or its copy for commands;"
+            " empty without a session folder."
+        )
     )
     error: str = pydantic.Field(description="The failure diagnostic.")
 

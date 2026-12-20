@@ -224,6 +224,7 @@ Built-in tools: <!-- generated: tool-names -->.
 
 - `prepare_local_execution` in `app/session/runtime.py` resolves the local policy and opens its command session before gate inference or any workspace command.
 - `JailAccess` in `tools/command_tools.py` carries that policy, session and the resolved grants into dispatch.
+- Where copies of saved command output have a folder (Linux, no container), that session's launcher also takes a spawn socket, and `JailAccess.output_copier` in `tools/output_copies.py` writes each [copy](security.md#copies-for-commands) through it.
 - Setup, baseline verification, model commands and later verification use that one session.
 - `kinds.ExecutionTarget` holds the immutable facts of where commands run.
 - `app/stamps.py` mirrors `kinds.ExecutionTargetStamp` into the manifest as history.

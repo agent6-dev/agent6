@@ -15,7 +15,7 @@ from agent6.harness.review import panel as review_panel
 from agent6.prompts import notices
 from agent6.providers import claude_code_wire
 from agent6.sessions import journal, outputs
-from agent6.tools import result_format, results
+from agent6.tools import output_copies, result_format, results
 
 TOOL_RESULT_CAP_BYTES = 60_000
 STREAM_CHARS = 20_000
@@ -33,20 +33,30 @@ type Fitted = tuple[str, tuple[outputs.OutputRef, ...]]
 
 
 def _path(digest: str) -> str:
-    return f"/agent6-outputs/{digest}.txt"
+    return f"/{output_copies.DIR_NAME}/{digest}.txt"
+
+
+type Saved = outputs.Part | Literal["verify"]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class OutputStore:
-    """Save text in one session and report failures to its journal."""
+    """Save text in one session, copy command text for its commands, and journal failures."""
 
     session_dir: pathlib.Path | None = None
     emit: Callable[[journal.Event], None] | None = None
+    output_copier: output_copies.OutputCopier | None = None
+
+    def path(self, part: Saved, digest: str) -> str:
+        """Return the path a cut names for a saved text whose copy is written."""
+        if part == "result" or self.output_copier is None:
+            return _path(digest)
+        return self.output_copier.path(f"{digest}.txt")
 
     def save(
         self,
         call_id: str,
-        part: outputs.Part | Literal["verify"],
+        part: Saved,
         text: str,
         *,
         complete: bool = True,
@@ -66,17 +76,30 @@ class OutputStore:
             else:
                 return outputs.OutputRef(
                     sha256=digest,
-                    path=_path(digest),
+                    path=self._copy(call_id, part, digest, text),
                     part="result" if part == "verify" else part,
                     unit="bytes" if part == "result" else "characters",
                     total=len(text.encode()) if part == "result" else len(text),
                     complete=complete,
                 )
+        self._failed(call_id, path, error)
+        return reason
+
+    def _copy(self, call_id: str, part: Saved, digest: str, text: str) -> str:
+        """Return the copy's path, or the name only `read_file` serves when none is written."""
+        if part == "result" or self.output_copier is None:
+            return _path(digest)
+        try:
+            return self.output_copier.write(f"{digest}.txt", text.encode())
+        except output_copies.CopyError as exc:
+            self._failed(call_id, exc.path, exc.error)
+            return _path(digest)
+
+    def _failed(self, call_id: str, path: str, error: str) -> None:
         if self.emit is not None:
             self.emit(
                 journal.OutputWriteFailed(provider_tool_call_id=call_id, path=path, error=error)
             )
-        return reason
 
 
 NO_SESSION = OutputStore()
@@ -153,7 +176,7 @@ def placeholder_files(
         for part, (_, complete) in parts.items():
             if part not in existing:
                 error = "no session folder" if store.session_dir is None else ""
-                cost += len(_sentence(part, _path("0" * 64), complete, error))
+                cost += len(_sentence(part, store.path(part, "0" * 64), complete, error))
         if cost > room:
             return None
 

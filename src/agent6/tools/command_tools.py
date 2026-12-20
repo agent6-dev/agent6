@@ -18,6 +18,7 @@ from agent6.tools import (
     background,
     child_tools,
     host_gate,
+    output_copies,
     policy,
     result_format,
     results,
@@ -55,6 +56,9 @@ class JailAccess:
     resolved_skills: skills.ResolvedSkills | None = None
     # What the network's proxy refused, until the next `run_command` or metric result.
     noted: host_gate.Noted = dataclasses.field(default_factory=host_gate.Noted)
+    # Writes the copies of saved command output that `session`'s commands read; None where
+    # no copy is decided.
+    output_copier: output_copies.OutputCopier | None = None
 
     def close(self) -> str:
         """Close the session before releasing its local storage and owned network.
@@ -63,6 +67,9 @@ class JailAccess:
             The session cleanup error, or an empty string.
         """
         try:
+            # The copier's spawner closes its socket, then `session`; a second close repeats.
+            if self.output_copier is not None:
+                self.output_copier.close()
             return self.session.close()
         finally:
             if self.temp is not None:

@@ -65,6 +65,7 @@ class _StubDispatcher:
     dag_available = True
     last_verification: None = None
     verify_withheld = False
+    output_copier: None = None  # a stub runs no command, so it copies none
 
     def available_tool_names(self) -> tuple[str, ...]:
         return ()

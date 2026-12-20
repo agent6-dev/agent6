@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+from unittest import mock
 
 import pytest
 
@@ -12,10 +13,14 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config
 from agent6.config import model as config_model
+from agent6.harness import loop, run_chain
 from agent6.sandbox import container
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import operator_prompts
 from tests.sandbox import conftest
+from tests.security import test_output_copies as copies
+from tests.unit import test_harness
+from tests.unit import test_verify_finish_gate as gate_tests
 
 
 def test_a_prepared_container_run_settles_its_lease_through_the_dispatcher(
@@ -116,3 +121,71 @@ def test_a_hidden_path_refusal_releases_the_lease(
         state_dir, environment_lease.lease_key(environment_lease.selector(root, options))
     )
     assert lease is not None and lease.borrowers == ()
+
+
+def test_a_container_run_copies_no_command_output(
+    target: conftest.Target, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container's launcher takes no spawn socket: a cut names a path only `read_file` serves."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    root = target.discovery.target.host_root
+    head = gate_tests._git_seed(root)
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": "container", "run_commands": "allow"},
+            "container": {"exec": list(target.discovery.exec)},
+            "harness": {"verify": {"command": []}},
+            "review": {"when": "never"},
+        }
+    ).with_decompose("off")
+    state_dir = paths.state_dir(root)
+    saved = layout.SessionLayout(state_dir, "container-copies")
+    saved.ensure()
+    access = session_runtime.prepare_container_execution(
+        cfg,
+        root,
+        session_runtime.container_options(cfg),
+        state_dir=state_dir,
+        session_id=saved.session_id,
+        execution_id="e1",
+    )
+    assert access.output_copier is None
+    events = event_log.EventSink(saved.logs_path)
+    tools = session_runtime.build_session_tools(
+        cfg,
+        cwd=root,
+        state_dir=state_dir,
+        layout=saved,
+        isolation="none",
+        mode="run",
+        events=events,
+        prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
+        loop_log=lambda _line: None,
+        mcp_manager=None,
+        rm_role=harness_config.RoleModel(provider="test", model="test"),
+        command_access=access,
+    )
+    rows, text = copies.seq("row", 30_000)
+    provider = mock.MagicMock()
+    provider.call.side_effect = [
+        test_harness._tool_resp("run_command", {"argv": list(rows)}, tool_id="rows"),
+        test_harness._tool_resp("finish_session", {"summary": "read"}, tool_id="finish"),
+    ]
+    harness = loop.Harness(
+        chain=run_chain.RunChain(root, per_turn=False, base_sha=head),
+        config=cfg,
+        provider=provider,
+        dispatcher=tools.dispatcher,
+        events=events,
+        max_turns=3,
+    )
+    try:
+        harness.run("Print the rows.")
+        assert access.session.target is not None
+        temp = pathlib.Path(dict(access.session.target.environment.variables)["TMPDIR"])
+        assert temp.is_dir() and not list(temp.rglob("agent6-outputs"))
+    finally:
+        tools.dispatcher.close()
+    seen = copies.read(provider.call.call_args.kwargs["messages"])
+    assert seen.cut("rows") == f"/agent6-outputs/{copies.digest(text)}.txt"
+    assert not list(root.rglob("agent6-outputs"))

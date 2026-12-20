@@ -40,6 +40,7 @@ from agent6.tools import (
     fs_tools,
     mcp_client,
     operator_prompts,
+    output_copies,
     result_format,
     results,
     schema,
@@ -1067,6 +1068,12 @@ class ToolDispatcher:
         """Return the prepared session's target; None for a dispatcher without one."""
         access = self._command_access
         return access.session.target if access is not None else None
+
+    @property
+    def output_copier(self) -> output_copies.OutputCopier | None:
+        """Return the writer of copies the prepared session's commands read; None without one."""
+        access = self._command_access
+        return access.output_copier if access is not None else None
 
     def executable_available(self, executable: str) -> bool:
         """Return whether the prepared session finds the executable, else the host jail PATH."""
