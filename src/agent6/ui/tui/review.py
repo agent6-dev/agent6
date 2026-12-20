@@ -199,6 +199,9 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         try:
             view = review_actions.read_review(self._session_dir)
         except (review_actions.ReviewActionError, OSError) as exc:
+            if not self._view.panels and not self._view.legacy_notice:
+                self.query_one("#review-summary", widgets.Static).update("")
+                self.query_one("#finding-detail", widgets.Static).update("")
             self.query_one("#review-result", widgets.Static).update(str(exc))
             return
         selected = self._selected()
@@ -233,7 +236,7 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         counts = view.open_counts
         self.query_one("#review-summary", widgets.Static).update(
             keymap.REVIEW_TEXT["summary"].format(
-                block=counts.block, warn=counts.warn, nit=counts.nit, completion=view.completion
+                block=counts.block, warn=counts.warn, nit=counts.nit, completion=view.summary
             )
             + (f"\n{view.legacy_notice}" if view.legacy_notice else "")
         )
@@ -249,7 +252,11 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         finding = self._selected()
         detail = self.query_one("#finding-detail", widgets.Static)
         if finding is None:
-            detail.update(keymap.REVIEW_TEXT["empty"])
+            detail.update(
+                keymap.REVIEW_TEXT["empty"]
+                if self._view.panels or self._view.legacy_notice
+                else "No review ran. Use /review <branch> to review a branch."
+            )
             return
         observation = finding.observations[-1]
         report = observation.finding

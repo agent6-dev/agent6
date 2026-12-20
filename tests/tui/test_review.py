@@ -39,6 +39,68 @@ def _shown(widget: widgets.Static) -> str:
     return str(widget.content)
 
 
+def test_no_review_hint_requires_readable_evidence(tmp_path: pathlib.Path) -> None:
+    """An unreadable journal must not leave the no-review hint on screen."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    saved.logs_path.write_text('{"type":"session.start","mode":"run"}\n')
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _open_findings(pilot)
+            screen = app.screen
+            assert isinstance(screen, review.FindingsScreen)
+            summary = screen.query_one("#review-summary", widgets.Static)
+            detail = screen.query_one("#finding-detail", widgets.Static)
+            assert _shown(summary) == "Open: 0 block, 0 warn, 0 nit. Review: no panel ran."
+            assert _shown(detail) == "No review ran. Use /review <branch> to review a branch."
+            saved.logs_path.write_text('{"type":"review.panel","panel_id":"broken"}\n')
+            screen.action_refresh()
+            assert "no panel ran" not in _shown(summary)
+            assert "No review ran" not in _shown(detail)
+            result = _shown(screen.query_one("#review-result", widgets.Static))
+            assert "cannot read review evidence" in result
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("state", "summary"),
+    [
+        ("clean", "complete · freshness: unknown."),
+        ("skipped", "skipped: nothing changed since the base."),
+        (
+            "legacy",
+            "unknown · freshness: unknown.\nLegacy review counts contain no finding evidence.",
+        ),
+    ],
+)
+def test_empty_findings_show_recorded_review_state(
+    tmp_path: pathlib.Path, state: str, summary: str
+) -> None:
+    """An empty table does not mean no review ran."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    panel = json.loads(saved.logs_path.read_text())
+    if state == "clean":
+        panel.update(findings=[], injected_finding_ids=[], n_block=0)
+    elif state == "skipped":
+        panel = dict(type="review.skipped", panel_id="panel", execution_id="exec", reason="no_diff")
+    else:
+        panel = dict(type="review.panel", n_block=1)
+    saved.logs_path.write_text(json.dumps(panel) + "\n")
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test() as pilot:
+            await _open_findings(pilot)
+            header = _shown(app.screen.query_one("#review-summary", widgets.Static))
+            assert header == f"Open: 0 block, 0 warn, 0 nit. Review: {summary}"
+            detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
+            assert detail == "No recorded findings."
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("entry", ["hub", "dashboard"])
 def test_open_select_and_preview_recorded_trees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry: str
