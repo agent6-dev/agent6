@@ -103,7 +103,7 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
             "Read the child's report and mark this task passed or failed with update_task."
         )
     elif node.standing:
-        # The curator refuses `passed` and every retirement on a standing task.
+        # The curator refuses `passed`; `update_task` refuses `skipped` and `obsolete`.
         lines.append(
             "This is a standing task: it never passes, so do not mark it passed;"
             " only the operator retires it. Work a round on it now, add_task each"
