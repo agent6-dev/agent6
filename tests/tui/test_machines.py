@@ -556,7 +556,7 @@ def test_machine_run_confirms_then_spawns(tmp_path: pathlib.Path, monkeypatch: o
             await pilot.press("R")  # run -> confirm modal (r refreshes, as everywhere)
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
-            await pilot.press("y")  # confirm
+            await pilot.press("left", "enter")  # confirm
             await app.workers.wait_for_complete()
             assert captured and captured[-1][-3:] == ["machine", "run", str(path)]
 
@@ -600,7 +600,7 @@ def test_stopped_machine_offers_resume_and_confirms_restart(
             await waits.mounted(pilot, machmod.MachinesScreen)
             await pilot.press("S")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
             await waits.mounted(pilot, modals.TextModal)
             assert "git merge" in app.screen.query_one("#text-view", widgets.TextArea).text
@@ -673,7 +673,7 @@ def test_machine_run_refusal_notifies_and_skips_watch(
             table.move_cursor(row=0)
             await pilot.press("R")
             await pilot.pause()
-            await pilot.press("y")  # confirm the run
+            await pilot.press("left", "enter")  # confirm the run
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert not isinstance(app.screen, machmod.MachineWatchScreen)  # no watch on nothing
@@ -1351,7 +1351,7 @@ def test_watch_screen_asks_before_it_stops_a_machine(tmp_path: pathlib.Path) -> 
             assert not (instance / "stop").exists()
             await pilot.press("x")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert (instance / "stop").exists()
 

@@ -224,7 +224,7 @@ def test_consequential_modal_buttons_name_their_answers() -> None:
 
     async def scenario() -> None:
         assert await labels(modals.ConfirmModal("Confirm", "Proceed?", confirm_label="Delete")) == [
-            "Delete (y)",
+            "Delete",
             "Cancel (n)",
         ]
         assert await labels(modals.SteerModal()) == ["Send (Ctrl+S)", "Continue"]
@@ -252,6 +252,43 @@ def test_question_choices_fit_the_modal_at_80_columns() -> None:
             assert await pilot.click("#opt-0-2")
             await pilot.press("ctrl+s")
             assert app.results == [("Keep [both]",)]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("danger", [False, True])
+@pytest.mark.parametrize("key", ["y", "Y"])
+def test_stray_letter_leaves_cancel_focused(danger: bool, key: str) -> None:
+    """Neither case of y can confirm while Cancel has focus."""
+    modal = modals.ConfirmModal("Confirm", "Proceed?", danger=danger)
+    host = _ModalHost(modal)
+
+    async def scenario() -> None:
+        async with host.run_test() as pilot:
+            await pilot.pause()
+            cancel = modal.query_one("#no")
+            assert host.focused is cancel
+            await pilot.press(key)
+            assert host.results == [] and host.focused is cancel
+            await pilot.press("enter")
+            assert host.results == [False]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("mouse", [False, True])
+def test_confirm_button_accepts_keyboard_and_mouse(mouse: bool) -> None:
+    """The affirmative button works without a shortcut."""
+    host = _ModalHost(modals.ConfirmModal("Confirm", "Proceed?", danger=True))
+
+    async def scenario() -> None:
+        async with host.run_test() as pilot:
+            await pilot.pause()
+            if mouse:
+                assert await pilot.click("#yes")
+            else:
+                await pilot.press("left", "enter")
+            assert host.results == [True]
 
     asyncio.run(scenario())
 
@@ -318,7 +355,7 @@ def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
             await pilot.pause()
             assert host.screen is modal and host.results == []
             await send(pilot)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert host.results == [("",)]
 
@@ -326,7 +363,7 @@ def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
 
 
 def test_enter_in_an_empty_last_field_does_nothing() -> None:
-    """Enter with every field empty opened the skip confirm, whose `y` took the next keystroke."""
+    """Enter with every field empty keeps focus in the answer field."""
     modal = modals.QuestionModal(
         "q", (state_types.Question(question="Which DB?"), state_types.Question(question="Why?"))
     )
@@ -1255,7 +1292,7 @@ def test_stop_now_aborts_via_bridge(
             app.action_stop_now()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)  # confirms before stopping
-            await pilot.press("y")  # confirm
+            await pilot.press("left", "enter")  # confirm
             for _ in range(50):  # the stop runs on a thread
                 await pilot.pause()
                 if ipc.read_stop_request(tmp_path) is not None:
@@ -1421,7 +1458,7 @@ def test_stop_after_turn_drops_the_marker(tmp_path: pathlib.Path) -> None:
             app.action_stop_turn()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)  # confirms before stopping
-            await pilot.press("y")  # confirm
+            await pilot.press("left", "enter")  # confirm
             for _ in range(50):  # the stop runs on a thread
                 await pilot.pause()
                 if ipc.read_stop_request(tmp_path) is not None:

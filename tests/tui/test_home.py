@@ -757,7 +757,7 @@ def test_merge_action_confirms_then_merges(
             assert isinstance(app.screen, modals.ConfirmModal)
             said = str(app.screen.query_one("#confirm-box > Static", widgets.Static).content)
             assert said.startswith("Merge run r1?") and said.endswith(f"\n\n{same}"), said
-            await pilot.press("y")  # confirm
+            await pilot.press("left", "enter")  # confirm
             await pilot.pause()
             assert calls == ["r1"]  # merged the selected run
             if conflict:
@@ -765,7 +765,7 @@ def test_merge_action_confirms_then_merges(
                 said = str(app.screen.query_one("#confirm-box > Static", widgets.Static).content)
                 assert said.startswith("Merge conflict in run r1\n\nCONFLICT: in a.py.\n\n"), said
                 assert "Or by hand" not in said
-                await pilot.press("y")
+                await pilot.press("left", "enter")
                 await pilot.pause()
             assert resumed == ([("r1", ("--merge=main",))] if conflict else [])
 
@@ -1272,7 +1272,7 @@ def test_delete_action_confirms_then_shells_out(
             await pilot.press("d")
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert calls == ["r1"]
 
@@ -1415,7 +1415,7 @@ def test_prune_and_clear_asks_are_hub_actions_that_shell_the_cli(
                 getattr(screen, f"action_{action}")()
                 await pilot.pause()
                 assert isinstance(app.screen, modals.ConfirmModal)
-                await pilot.press("y")
+                await pilot.press("left", "enter")
                 await pilot.pause()
             assert calls == [("prune", False), ("prune", True), ("asks", False)]
 

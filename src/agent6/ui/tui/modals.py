@@ -56,8 +56,6 @@ class ConfirmModal(screen.ModalScreen[bool]):
 
     BINDINGS: ClassVar = [
         *_ARROW_NAV,
-        binding.Binding("y", "confirm", "Yes", show=True),
-        binding.Binding("Y", "confirm", "Yes", show=False),
         binding.Binding("n", "cancel", "No", show=True),
         binding.Binding("N", "cancel", "No", show=False),
         binding.Binding("escape", "cancel", "No", show=False),
@@ -90,7 +88,7 @@ class ConfirmModal(screen.ModalScreen[bool]):
             yield widgets.Static(text)
             with containers.Horizontal(id="confirm-buttons"):
                 yield widgets.Button(
-                    f"{self._confirm_label} (y)",
+                    self._confirm_label,
                     id="yes",
                     variant="success",
                     classes="danger" if self._danger else None,
@@ -104,10 +102,6 @@ class ConfirmModal(screen.ModalScreen[bool]):
     def on_button_pressed(self, event: widgets.Button.Pressed) -> None:
         """Dismiss with the button's answer."""
         self.dismiss(event.button.id == "yes")
-
-    def action_confirm(self) -> None:
-        """Dismiss with yes."""
-        self.dismiss(True)
 
     def action_cancel(self) -> None:
         """Dismiss with no."""

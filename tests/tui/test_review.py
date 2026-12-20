@@ -280,7 +280,7 @@ def test_a_live_fix_asks_before_it_steers(tmp_path: pathlib.Path, key: str, said
             assert not list(ipc.review_requests(saved.session_dir))
             await pilot.press(key)
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
             assert len(list(ipc.review_requests(saved.session_dir))) == 1
 
@@ -301,7 +301,7 @@ def test_live_fix_uses_the_single_writer_bridge(tmp_path: pathlib.Path) -> None:
             await _open_findings(pilot)
             await pilot.press("f")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
             pending = list(ipc.review_requests(saved.session_dir))
             assert len(pending) == 1
@@ -347,7 +347,7 @@ def test_offline_fix_requires_confirmation_and_reports_resume_failure(
             assert not calls
             await pilot.press("f")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert len(calls) == 1
@@ -390,7 +390,7 @@ def test_confirmed_resume_displays_shared_receipt(
             await _open_findings(pilot)
             await pilot.press("f")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
             await pilot.pause()
             view = review_actions.read_review(saved.session_dir)
@@ -433,7 +433,7 @@ def test_merge_refusal_keeps_the_finding_ids_visible(
             await waits.mounted(pilot, home.HomeScreen)
             await pilot.press("m")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert refusal in notices
 

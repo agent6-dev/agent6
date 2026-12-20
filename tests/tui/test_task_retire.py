@@ -43,7 +43,7 @@ def test_confirm_retirement_of_the_selected_task(tmp_path: pathlib.Path) -> None
             await waits.mounted(pilot, dashboard.DashboardScreen)
             await pilot.press("r")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             assert [(r.kind, r.text) for r in ipc.drain_requests(run.session_dir)] == [
                 ("retire", "0002")
             ]
@@ -74,7 +74,7 @@ def test_a_run_ending_during_confirmation_retires_nothing(tmp_path: pathlib.Path
                 journal.SessionStop(execution_id="first", reason="finish_session", turns=1)
             )
             await waits.wait_for(pilot, lambda: tui.state.finished, "the journaled end")
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             assert not ipc.drain_requests(run.session_dir)
             assert not tui.screen.check_action("retire_task", ())
 

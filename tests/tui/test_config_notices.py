@@ -88,7 +88,7 @@ def test_config_write_notices_name_a_shadowing_layer(
             elif operation == "unset":
                 screen.action_reset()
                 await pilot.pause()
-                await pilot.press("y")
+                await pilot.press("left", "enter")
             elif operation == "add_entry":
                 screen.action_add_provider()
                 await pilot.pause()
@@ -105,7 +105,7 @@ def test_config_write_notices_name_a_shadowing_layer(
                     assert isinstance(modal, config_forms.RemoveReviewerModal)
                     modal.action_remove()
                     await pilot.pause()
-                await pilot.press("y")
+                await pilot.press("left", "enter")
             elif operation == "add_reviewer":
                 screen.action_add_reviewer()
                 await pilot.pause()

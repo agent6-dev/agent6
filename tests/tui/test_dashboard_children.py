@@ -352,7 +352,7 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
             await waits.mounted(pilot, dashboard.DashboardScreen)
             await pilot.press("x")
             await waits.mounted(pilot, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             assert (request := ipc.read_stop_request(child)) and request.now
             assert "abort" in (child / ipc.STEER_ANSWER_FILE).read_text()
             assert ipc.read_stop_request(family) is None and not (
@@ -445,7 +445,9 @@ def test_action_rechecks_the_child_on_submit(family: pathlib.Path, key: str, cha
                 process.write_worker_pid(child, os.getppid())
             if key == "m":
                 tui.screen.query_one(widgets.Input).value = "check both flags"
-            await pilot.press("enter" if key == "m" else "y")
+                await pilot.press("enter")
+            else:
+                await pilot.press("left", "enter")
             assert tui.screen is page
             assert not ipc.steer_request_pending(child) and not (
                 ipc.read_stop_request(child) is not None

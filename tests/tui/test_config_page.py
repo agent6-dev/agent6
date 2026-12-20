@@ -292,7 +292,7 @@ def test_edit_unset_reverts_to_default(repo: pathlib.Path) -> None:
             modal.action_unset()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             # Override removed -> back to the default, sourced as default.
             assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
@@ -334,7 +334,7 @@ def test_d_asks_before_it_unsets_a_setting(repo: pathlib.Path) -> None:
             assert gpath.read_text() == _GLOBAL
             await pilot.press("d")
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
                 "ask",
@@ -1266,7 +1266,7 @@ def test_entry_form_and_remove_selected_entry(
             assert name in paths.repo_config_path(repo).read_text()
             screen.action_remove_entry()
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert app.screen is screen
             assert name not in paths.repo_config_path(repo).read_text()
@@ -1376,7 +1376,7 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             assert len(layer.load_effective(repo).config.review.reviewers) == 3
             chooser.action_remove()
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert app.screen is screen
             roster = layer.load_effective(repo).config.review.reviewers
@@ -1415,7 +1415,7 @@ def test_remove_entry_from_a_default_leaf(repo: pathlib.Path) -> None:
             screen.action_remove_entry()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert "local" not in layer.load_effective(repo).config.providers
             assert "anthropic" in layer.load_effective(repo).config.providers
@@ -1898,7 +1898,7 @@ def test_unset_names_the_layer_instead_of_claiming_the_default(repo: pathlib.Pat
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             assert layer.load_effective(repo).config.sandbox.run_commands == "allow"
             notes = [n.message for n in app._notifications]
@@ -1990,7 +1990,7 @@ def test_unset_of_a_value_gone_from_its_file_says_nothing_was_removed(
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             notes = [n.message for n in app._notifications]
             assert notes[-1] == "sandbox.run_commands is not set in the global config."
@@ -2024,7 +2024,7 @@ def test_reset_on_a_profile_sourced_setting_tells_the_truth(repo: pathlib.Path) 
             screen._current_setting = lambda: setting  # pyrefly: ignore[method-assign]
             screen.action_reset()
             await pilot.pause()
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             notes = [n.message for n in app._notifications]
             assert notes, "no notification fired"
@@ -2304,7 +2304,7 @@ def test_the_page_shows_and_edits_the_selected_preset(repo: pathlib.Path) -> Non
             screen.action_remove_preset()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
-            await pilot.press("y")
+            await pilot.press("left", "enter")
             await pilot.pause()
             saved = io.read_toml_file(cfg)
             assert "presets" not in saved and "agent6" not in saved

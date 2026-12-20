@@ -155,7 +155,8 @@ These keys ask before they act:
 - Machine watch: `x` stops the machine.
 - A question: a Send (`Ctrl+S`) with every answer empty gives the agent empty answers.
 
-Each dialog opens on **Cancel**: `Enter` cancels and `y` confirms.
+Each dialog opens on **Cancel**, so `Enter` cancels.
+To confirm, click the action button or press `Left` then `Enter`.
 
 ## Watching a state machine
 
