@@ -1,0 +1,106 @@
+name: macOS
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    name: build Apple silicon wheel
+    runs-on: macos-15
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Install uv and select Python 3.15
+        uses: astral-sh/setup-uv@v10.3.1
+        with:
+          python-version: "3.15"
+
+      - name: Verify arm64, Rust and Python 3.15
+        run: |
+          test "$(uname -m)" = arm64
+          cargo --version
+          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+          uv venv --python 3.15 "$RUNNER_TEMP/wheel-smoke"
+          python="$RUNNER_TEMP/wheel-smoke/bin/python"
+          "$python" -I - <<'PY'
+          import platform
+          import sys
+
+          assert platform.machine() == "arm64", platform.machine()
+          assert sys.version_info[:2] == (3, 15), sys.version
+          PY
+          echo "WHEEL_PYTHON=$python" >> "$GITHUB_ENV"
+
+      - name: Download both Linux wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: agent6-dist-*
+          merge-multiple: true
+          path: linux/
+
+      - name: Extract both static container launchers
+        run: |
+          "$WHEEL_PYTHON" -I - <<'PY'
+          import pathlib
+          import zipfile
+
+          dest = pathlib.Path("src/agent6/sandbox/_bin")
+          dest.mkdir(parents=True, exist_ok=True)
+          for arch in ("x86_64", "aarch64"):
+              (wheel,) = pathlib.Path("linux").glob(f"agent6-*_{arch}.whl")
+              with zipfile.ZipFile(wheel) as archive:
+                  data = archive.read("agent6/sandbox/_bin/agent6-jail")
+              assert data.startswith(b"\x7fELF"), wheel
+              launcher = dest / f"agent6-jail-{arch}"
+              launcher.write_bytes(data)
+              launcher.chmod(0o755)
+          PY
+
+      - name: Build the native Apple silicon wheel
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          uv build --wheel --out-dir dist/
+          uv tool run --from twine twine check dist/*
+
+      - name: Verify the wheel tag, executable supervisor and both ELF payloads
+        run: |
+          "$WHEEL_PYTHON" -I - <<'PY'
+          import pathlib
+          import zipfile
+
+          (wheel,) = pathlib.Path("dist").glob("*.whl")
+          tag = "py3-none-macosx_11_0_arm64"
+          assert wheel.name.endswith(f"-{tag}.whl"), wheel
+          with zipfile.ZipFile(wheel) as archive:
+              (metadata,) = (f for f in archive.namelist() if f.endswith(".dist-info/WHEEL"))
+              assert f"Tag: {tag}" in archive.read(metadata).decode().splitlines()
+              supervisor = archive.getinfo("agent6/sandbox/_bin/agent6-launcher")
+              assert (supervisor.external_attr >> 16) & 0o100, supervisor
+              for arch in ("x86_64", "aarch64"):
+                  name = f"agent6/sandbox/_bin/agent6-jail-{arch}"
+                  assert archive.read(name) == (pathlib.Path("src") / name).read_bytes(), name
+          PY
+
+      - name: Check the arm64 supervisor targets macOS 11.0 and runs outside the checkout
+        run: |
+          uv pip install --python "$WHEEL_PYTHON" dist/*.whl
+          cd "$RUNNER_TEMP"
+          unset AGENT6_JAIL_BIN
+          supervisor=$("$WHEEL_PYTHON" -I -c 'from agent6.sandbox import jail; print(jail.macos_supervisor())')
+          test -x "$supervisor"
+          test "$(lipo -archs "$supervisor")" = arm64
+          xcrun vtool -show-build "$supervisor" | grep -E 'minos 11\.0(\.0)?$'
+          "$WHEEL_PYTHON" -I "$GITHUB_WORKSPACE/tests/sandbox/test_bundled_launcher.py"
+
+      - name: Upload agent6-dist-macos
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent6-dist-macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

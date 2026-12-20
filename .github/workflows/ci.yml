@@ -19,6 +19,11 @@ jobs:
   build:
     uses: ./.github/workflows/build.yml
 
+  macos-wheel:
+    needs: build
+    if: github.event_name != 'release' && github.ref_type != 'tag'
+    uses: ./.github/workflows/macos.yml
+
   lint:
     name: ruff + pyrefly + tach
     runs-on: ubuntu-24.04
