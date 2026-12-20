@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 import re
-from typing import Any
+from typing import Any, TypeIs
 
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
 _SAFE_INTEGER = 2**53 - 1
@@ -13,6 +13,10 @@ _SAFE_INTEGER = 2**53 - 1
 
 class HeaderError(ValueError):
     """A schema annotation or argument cannot be carried in an MCP header."""
+
+
+def _is_dict(value: object) -> TypeIs[dict[object, object]]:
+    return isinstance(value, dict)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -37,7 +41,7 @@ class Param:
         """
         value = arguments
         for key in self.path:
-            value = value.get(key) if isinstance(value, dict) else None
+            value = value.get(key) if _is_dict(value) else None
         if value is None:
             return None
         if self.kind == "string" and isinstance(value, str):
@@ -53,7 +57,7 @@ class Param:
         raise HeaderError(f"Mcp-Param-{self.name} requires a header-safe {self.kind} argument")
 
 
-def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
+def parameters(schema: dict[str, object]) -> tuple[Param, ...]:
     """Return the marks in a depth-bounded schema, without resolving references.
 
     Args:
@@ -69,9 +73,11 @@ def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
 
     def visit(node: object, path: tuple[str, ...] | None) -> None:
         if isinstance(node, list):
-            for item in node:
+            items: list[object] = node
+            for item in items:
                 visit(item, None)
-        if not isinstance(node, dict):
+            return
+        if not _is_dict(node):
             return
         if "x-mcp-header" in node:
             name = node["x-mcp-header"]
@@ -82,7 +88,7 @@ def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
             if name.lower() in found:
                 raise HeaderError("x-mcp-header names must be unique ignoring case")
             kind = node.get("type")
-            if kind not in ("string", "integer", "boolean"):
+            if not isinstance(kind, str) or kind not in ("string", "integer", "boolean"):
                 raise HeaderError("x-mcp-header needs a string, integer or boolean property")
             found[name.lower()] = Param(path, name, kind)
         for key, child in node.items():
@@ -92,7 +98,7 @@ def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
                 "$defs",
                 "definitions",
                 "dependentSchemas",
-            ) and isinstance(child, dict):
+            ) and _is_dict(child):
                 base = path if key == "properties" else None
                 for prop, sub in child.items():
                     visit(
