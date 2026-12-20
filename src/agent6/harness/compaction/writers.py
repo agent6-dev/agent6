@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import retention, window
-from agent6.prompts import compaction
+from agent6.prompts import compaction, notices
 from agent6.providers import provider_types
 
 type Writer = Literal["worker", "helper", "endpoint"]
@@ -203,8 +203,9 @@ def instruction(
     """
     if open_tasks:
         task_lines = "\n".join(f"- {tid}: {title}" for tid, title in open_tasks)
-        checkoff_req = (
-            "\n\nThe worker is tracking these OPEN tasks:\n"
+        checkoff_req = "\n\n" + notices.render(
+            notices.Topic.RESTART,
+            "The worker is tracking these OPEN tasks:\n"
             f"{task_lines}\n\n"
             "After the summary, append a fenced block exactly like:\n"
             "```checkoff\n"
@@ -212,7 +213,7 @@ def instruction(
             '"new_tasks": ["<short title of work discovered but not yet tracked>"]}\n'
             "```\n"
             "Mark a task completed ONLY if the transcript clearly shows it done;"
-            " leave the rest open. Use [] when none apply."
+            " leave the rest open. Use [] when none apply.",
         )
     else:
         checkoff_req = ""
@@ -227,9 +228,14 @@ def instruction(
         pins_req = compaction.PINS_NO_RESTATE_CLAUSE + pin_lines
     if writer == "endpoint":
         # The mandatory instruction and focus take precedence over verbatim copies.
-        base = compaction.CONTEXT_SUMMARY_SYSTEM_PROMPT + focus_req + checkoff_req
+        base = (
+            notices.render(notices.Topic.RESTART, compaction.CONTEXT_SUMMARY_SYSTEM_PROMPT)
+            + focus_req
+        )
         limit = 16384
         parts = base[:limit]
+        if len(parts) + len(checkoff_req) <= limit:
+            parts += checkoff_req
         for optional in (f"\n\nTASK (the goal, verbatim):\n{task}", pins_req):
             if len(parts) + len(optional) <= limit:
                 parts += optional
@@ -253,8 +259,12 @@ def instruction(
     if writer == "helper":
         return body
     return (
-        "Write the summary now. Do not make a tool call; no tool call will be run.\n"
-        + compaction.CONTEXT_SUMMARY_SYSTEM_PROMPT
-        + "\nThe conversation remains in view, including its previous summary.\n\n"
+        notices.render(
+            notices.Topic.RESTART,
+            "Write the summary now. Do not make a tool call; no tool call will be run.\n"
+            + compaction.CONTEXT_SUMMARY_SYSTEM_PROMPT
+            + "\nThe conversation remains in view, including its previous summary.",
+        )
+        + "\n\n"
         + body
     )

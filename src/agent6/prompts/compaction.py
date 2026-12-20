@@ -7,7 +7,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Literal
 
-TRUNCATED = "[harness context restart] The earlier history was left out without a summary."
+from agent6.prompts import notices
+
+TRUNCATED = notices.render(
+    notices.Topic.RESTART, "The earlier history was left out without a summary."
+)
 
 CONTEXT_SUMMARY_SYSTEM_PROMPT = (
     "You are compacting a long autonomous-coding-agent transcript so the agent"
@@ -39,10 +43,11 @@ GIST_DISTILL_SYSTEM_PROMPT = (
 
 
 # Heads the restart message, so the worker continues from the summary instead of starting over.
-_CONTEXT_RESTART_HEAD = (
-    "[harness context restart] The earlier conversation was compacted to free"
+_CONTEXT_RESTART_HEAD = notices.render(
+    notices.Topic.RESTART,
+    "The earlier conversation was compacted to free"
     " context; the progress summary below records what was done up to this"
-    " point, and the task continues from it."
+    " point, and the task continues from it.",
 )
 _CONTEXT_RESTART_DAG = (
     "The task DAG was not compacted: `list_tasks` returns every task and its"
@@ -70,8 +75,13 @@ def pinned_block(pins: Sequence[str]) -> str:
 
 # Appended to the summarizer's request when pins exist; a restated pin would double-spend chars.
 PINS_NO_RESTATE_CLAUSE = (
-    "\n\nThe operator pinned these instructions; they are re-shown verbatim"
-    " after the restart, so the summary does not restate them:\n"
+    "\n\n"
+    + notices.render(
+        notices.Topic.PIN,
+        "The operator pinned these instructions; they are re-shown verbatim"
+        " after the restart, so the summary does not restate them:",
+    )
+    + "\n"
 )
 
 
@@ -88,10 +98,14 @@ def progress_summary_from_notice(text: str) -> str:
     Returns:
         The summary, or "" when the text is not a restart notice.
     """
-    if not text.startswith(_CONTEXT_RESTART_HEAD[:40]):
+    if not text.startswith(_CONTEXT_RESTART_HEAD) or not text.endswith(notices.CLOSER):
         return ""
-    _, sep, tail = text.rpartition("PROGRESS SUMMARY:\n")
-    return tail.strip() if sep else ""
+    _, sep, tail = text.rpartition("\n\n" + notices.Topic.SUMMARY.opener + "PROGRESS SUMMARY:\n")
+    return tail.removesuffix(notices.CLOSER) if sep else ""
+
+
+def _summary_notice(summary: str) -> str:
+    return notices.render(notices.Topic.SUMMARY, "PROGRESS SUMMARY:\n" + summary)
 
 
 def unsigned_summary_notice(summary: str) -> str:
@@ -103,7 +117,7 @@ def unsigned_summary_notice(summary: str) -> str:
     Returns:
         A restart notice `progress_summary_from_notice` reads back.
     """
-    return f"{_CONTEXT_RESTART_HEAD}\n\nPROGRESS SUMMARY:\n{summary}"
+    return f"{_CONTEXT_RESTART_HEAD}\n\n{_summary_notice(summary)}"
 
 
 def context_restart_notice(
@@ -111,6 +125,7 @@ def context_restart_notice(
     pins: Sequence[str] = (),
     decisions: str = "",
     *,
+    summary: str = "",
     task: str = "",
     operator_messages: Sequence[str] = (),
     dag_available: bool = True,
@@ -123,6 +138,7 @@ def context_restart_notice(
     """Build the post-compaction restart preamble.
 
     Args:
+        summary: The prose of a local restart.
         mode: The session's mode; the DAG paragraph appears only for run and plan.
         pins: The operator's pinned instructions, rendered as standing orders.
         decisions: The recorded operator rulings, or "".
@@ -142,18 +158,26 @@ def context_restart_notice(
         parts = [TRUNCATED]
     elif endpoint_task is not None:
         parts = [
-            "[harness context restart] Continue from the endpoint summary above.",
+            notices.render(notices.Topic.RESTART, "Continue from the endpoint summary above."),
             f"TASK (the goal, verbatim):\n{endpoint_task}",
         ]
     else:
         parts = [_CONTEXT_RESTART_HEAD]
     if session_id:
-        parts.append(f'Earlier entries are available from read_session with id "{session_id}".')
+        parts.append(
+            notices.render(
+                notices.Topic.RESTART,
+                f'Earlier entries are available from read_session with id "{session_id}".',
+            )
+        )
     if dag_available and mode in ("run", "plan"):
         parts.append(
-            _CONTEXT_RESTART_DAG
-            if endpoint_task is None and not truncated
-            else "Use list_tasks to check the current task statuses."
+            notices.render(
+                notices.Topic.RESTART,
+                _CONTEXT_RESTART_DAG
+                if endpoint_task is None and not truncated
+                else "Use list_tasks to check the current task statuses.",
+            )
         )
     if task:
         parts.append(f"TASK (the goal, verbatim):\n{task}")
@@ -164,9 +188,11 @@ def context_restart_notice(
         parts.append(f"OPERATOR RULINGS (recorded, still binding):\n{decisions.strip()}\n")
     if verification:
         source = "the harness's record" if truncated else "the harness's record, not the summary's"
-        parts.append(f"VERIFICATION ({source}):\n{verification}\n")
+        parts.append(
+            notices.render(notices.Topic.VERIFY, f"VERIFICATION ({source}):\n{verification}\n")
+        )
     if metric:
         parts.append(metric)
     if endpoint_task is None and not truncated:
-        parts.append("PROGRESS SUMMARY:\n")
+        parts.append(_summary_notice(summary))
     return "\n\n".join(parts)

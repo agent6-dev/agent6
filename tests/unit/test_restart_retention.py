@@ -80,7 +80,7 @@ def test_operator_reservations_and_whole_turns_share_one_cap(
         conv, keep_recent_chars=chars, keep_recent_turns=turns, keep_operator_messages=operators
     )
     notice = _notice(conv)
-    assert "[harness context restart]" in notice
+    assert '<harness topic="restart">' in notice
     words = [notice.index(f"Operator message:\n{text}") for text in quoted]
     assert words == sorted(words) and notice.count("Operator message:") == len(quoted)
     assert not words or words[-1] < notice.index("Standing rule.") < notice.index(
@@ -281,7 +281,7 @@ def test_quotes_survive_a_snapshot_and_age_out_on_a_later_restart() -> None:
     notice = _notice(conv)
     assert "Original wording A." in prompt and "Original wording A." not in str(conv.to_wire())
     assert "Operator message:\nlater" in notice
-    assert str(conv.to_wire()).count("[harness context restart]") == 1
+    assert str(conv.to_wire()).count('<harness topic="summary">') == 1
     assert conv.to_wire()[1]["content"][0]["text"] == "newest"
 
 

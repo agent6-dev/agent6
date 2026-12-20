@@ -450,7 +450,7 @@ def test_restart_notice_is_dag_aware() -> None:
         notice = compaction.context_restart_notice(mode)
         assert "list_tasks" not in notice
         assert "the task continues from it" in notice
-        assert notice.endswith("PROGRESS SUMMARY:\n")
+        assert notice.endswith('<harness topic="summary">PROGRESS SUMMARY:\n</harness>')
     assert "VERIFICATION" not in compaction.context_restart_notice("run")
 
 
@@ -969,10 +969,10 @@ def test_restart_summary_parser_ignores_marker_text_inside_a_pin() -> None:
     from agent6.prompts import compaction
 
     notice = compaction.context_restart_notice(
-        "run", pins=("Preserve PROGRESS SUMMARY:\nverbatim",)
+        "run", pins=("Preserve PROGRESS SUMMARY:\nverbatim",), summary="actual prior progress"
     )
     summary = "actual prior progress"
-    assert compaction.progress_summary_from_notice(notice + summary) == summary
+    assert compaction.progress_summary_from_notice(notice) == summary
 
 
 def test_restart_notice_re_shows_the_operator_rulings() -> None:
@@ -1072,3 +1072,14 @@ def test_compaction_elides_delivered_images_without_gisting_pixels(media_type: s
     assert isinstance(fresh.items[0], loop_conversation.ToolResultItem)
     assert fresh.items[0].attachment is image
     gister.assert_not_called()
+
+
+def test_recovered_summary_keeps_quoted_headings_and_whitespace() -> None:
+    from agent6.prompts import compaction
+
+    prose = "  quoted PROGRESS SUMMARY:\nlast line\n"
+    restart = compaction.unsigned_summary_notice(prose)
+    assert compaction.progress_summary_from_notice(restart) == prose
+    assert restart.endswith('<harness topic="summary">PROGRESS SUMMARY:\n' + prose + "</harness>")
+    cleared = compaction.context_restart_notice("run", truncated=True, pins=(restart,))
+    assert compaction.progress_summary_from_notice(cleared) == ""

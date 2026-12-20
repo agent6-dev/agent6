@@ -191,7 +191,7 @@ def test_a_restart_states_the_rendered_prompt_as_the_task(
             if isinstance(messages[-1]["content"], str):
                 return writers.response("Ready.")
             first = messages[0]["content"][0]["text"]
-            if first.startswith("[harness context restart]"):
+            if first.startswith('<harness topic="restart">'):
                 restarts.append(first)
                 return super().call(**kw)
             self.turns += 1

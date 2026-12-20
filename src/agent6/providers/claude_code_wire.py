@@ -18,7 +18,7 @@ from urllib import parse
 
 from agent6 import budget
 from agent6 import child_env as agent6_child_env
-from agent6.prompts import compaction
+from agent6.prompts import compaction, notices
 
 # Above this size Claude Code persists a tool result to disk and hands the model a 2 KB preview.
 CLAUDE_CODE_PERSIST_BYTES = 50_000
@@ -43,11 +43,12 @@ CLAUDE_CODE_ENV: dict[str, str] = {
 }
 # The one operator variable that reaches the child: it selects a login, never a credential.
 _PASSTHROUGH = ("CLAUDE_CONFIG_DIR",)
-_HARNESS_REPLAY = (
-    "[harness] This session continues an earlier one on the same repository. The"
+_HARNESS_REPLAY = notices.render(
+    notices.Topic.RESUME,
+    "This session continues an earlier one on the same repository. The"
     " transcript so far follows, oldest first: each tool call with the result this"
     " session recorded for it (older ones elided to a placeholder"
-    " or a gist). Continue from the end of it; do not redo finished steps."
+    " or a gist). Continue from the end of it; do not redo finished steps.",
 )
 
 

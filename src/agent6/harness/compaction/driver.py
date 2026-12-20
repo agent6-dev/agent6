@@ -295,7 +295,7 @@ class _Scheduled:
                     else history.UserMessage((context.task,))
                 )
             conversation.restart(
-                context.restart_notice(replay.quotes, task=replay.task, kept=keep) + summary,
+                context.restart_notice(replay.quotes, task=replay.task, kept=keep, summary=summary),
                 keep=keep,
                 quotes=replay.quotes,
                 endpoint_opening=opening,

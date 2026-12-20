@@ -52,7 +52,9 @@ def test_replay_includes_the_unseen_reply_and_result_before_the_instruction() ->
     before, reply, after = point()
     got = replay.build(before, reply, after, task="goal")
     assert got["input"][:-1] == after["input"]
-    assert got["input"][-1]["content"][0]["text"].startswith("Write the summary now.")
+    assert got["input"][-1]["content"][0]["text"].startswith(
+        '<harness topic="restart">Write the summary now.'
+    )
     replay.check_prefix(before, got)
 
 
@@ -89,7 +91,10 @@ def test_omitted_images_keep_their_position_and_identity_not_their_bytes() -> No
             "type": "message",
             "role": "user",
             "content": [
-                {"type": "input_text", "text": "image from tool call img: p.png"},
+                {
+                    "type": "input_text",
+                    "text": '<harness topic="media">image from tool call img: p.png</harness>',
+                },
                 {"type": "input_image", "source": ref},
             ],
         },

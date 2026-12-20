@@ -3810,7 +3810,7 @@ def test_summarize_and_restart_replaces_history() -> None:
     # Every turn fits the default caps.
     assert messages[1:] == original
     text = messages[0]["content"][0]["text"]
-    assert "[harness context restart]" in text
+    assert '<harness topic="restart">' in text
     assert "best=42 at sha9" in text
     # The summarizer saw the worker provider's content, not the worker itself.
     summarizer.call.assert_called_once()
@@ -7721,7 +7721,9 @@ def test_a_second_restart_carries_the_first_summary_forward() -> None:
         bridge=operator_bridge.OperatorBridge(compact_requested=lambda: ""),
     )
     # One restart already, then enough new work for the tail clip to prefer over the notice.
-    restart = compaction.context_restart_notice("run") + "SUMMARY-1: found the parser bug in a.md"
+    restart = compaction.context_restart_notice(
+        "run", summary="SUMMARY-1: found the parser bug in a.md"
+    )
     history: list[dict[str, Any]] = [
         {"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]},
         {"role": "user", "content": [{"type": "text", "text": restart}]},

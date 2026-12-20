@@ -23,7 +23,7 @@ class KeepLastExchange:
             return False
         context.check_stop()
         context.conversation.restart(
-            context.restart_notice(()) + "Kept the newest exchange.", keep=messages[-2:]
+            context.restart_notice((), summary="Kept the newest exchange."), keep=messages[-2:]
         )
         return True
 

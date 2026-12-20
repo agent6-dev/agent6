@@ -2334,6 +2334,7 @@ class Harness:
             *,
             task: str = "",
             kept: Sequence[loop_conversation.Message] = (),
+            summary: str = "",
             truncated: bool = False,
             endpoint: bool = False,
         ) -> str:
@@ -2352,6 +2353,7 @@ class Harness:
             return compaction_prompts.context_restart_notice(
                 self.mode,
                 task=task,
+                summary=summary,
                 endpoint_task=state.original_task if endpoint else None,
                 truncated=truncated,
                 operator_messages=operator_messages,

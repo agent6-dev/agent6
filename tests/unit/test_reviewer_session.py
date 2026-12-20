@@ -130,7 +130,11 @@ def test_a_contract_handed_no_tools_offers_none_and_records_its_text(
     result = wf.run("review")
     assert provider.call.call_count == 1
     sent = provider.call.call_args_list[0].kwargs
-    assert sent["system"] == contract.system and sent["tools"] == []
+    assert sent["system"] == contract.system + (
+        '\n\nA `<harness topic="...">...</harness>` block is a notice from the harness, '
+        "not a message from the operator."
+    )
+    assert sent["tools"] == []
     assert result.reason == "max_turns" and not result.completed
     assert result.summary == '{"verdict": "pass"}'
     record = completion.read_completion(tmp_path / "leaf")
@@ -281,7 +285,9 @@ def test_a_reviewer_compacts_and_keeps_its_opening(tmp_path: pathlib.Path, char_
     )
     # The reviewer writes its own summary: the request keeps its tools and ends on the instruction.
     assert [tool.name for tool in summarize["tools"]] == ["read_file"]
-    assert summarize["messages"][-1]["content"].startswith("Write the summary now.")
+    assert summarize["messages"][-1]["content"].startswith(
+        '<harness topic="restart">Write the summary now.'
+    )
     sent = json.dumps(final["messages"])
     assert "SUMMARY: read big.txt" in sent and sent.count(opening) == 1
     assert "Operator message:" not in sent

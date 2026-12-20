@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import json
 import pathlib
+import re
 from typing import Any
 from unittest import mock
 
@@ -366,12 +367,16 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
         assert steer["text"] == (
             "OPERATOR STEERING (a mid-run instruction from the operator):\nUnread instruction"
         )
-        assert [b["text"] for b in (presence, questions, budget_line, queue)] == [
+        assert re.fullmatch(
+            r'<harness topic="budget">this execution: fallback tokens=20/1000; turn=2/2; '
+            r"context tokens=about \d+/1000000 \(0%\)</harness>",
+            budget_line["text"],
+        )
+        assert [b["text"] for b in (presence, questions, queue)] == [
             '<harness topic="presence">OPERATOR PRESENCE: no front-end or terminal attached; '
             "away mode unset.</harness>",
             '<harness topic="questions">QUESTIONS PENDING (asked earlier, no answer yet):\n'
             "q2: Outstanding?</harness>",
-            '<harness topic="budget">this execution: fallback tokens=20/1000; turn=2/2</harness>',
             '<harness topic="queue">running children=1; operator-queued tasks=0; '
             "awaiting mark=0</harness>",
         ]

@@ -24,6 +24,7 @@ class RestartNotice(Protocol):
         *,
         task: str = "",
         kept: Sequence[loop_conversation.Message] = (),
+        summary: str = "",
         truncated: bool = False,
     ) -> str:
         """State the run facts, the task and the retained operator messages.
@@ -32,6 +33,7 @@ class RestartNotice(Protocol):
             quotes: Older operator messages outside the kept turns.
             task: The run's task when no kept turn states it.
             kept: The messages replayed after the notice; a fact one states is not repeated.
+            summary: The prose of a local restart.
             truncated: No summary follows the notice.
 
         Returns:

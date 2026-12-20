@@ -1033,7 +1033,7 @@ def test_render_history_is_verbatim_for_one_message_and_labelled_after() -> None
         },
     ]
     text = claude_code_wire.result_text(claude_code_wire.render_history(history))
-    assert text.startswith("TASK:\nwrite hello\n\n[harness] This session continues")
+    assert text.startswith('TASK:\nwrite hello\n\n<harness topic="resume">This session continues')
     assert "### assistant\nok" in text
     assert '[tool_use read_file] {"path": "a"}' in text
     assert "### tool_result read_file\nR" in text
