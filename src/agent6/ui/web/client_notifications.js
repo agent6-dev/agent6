@@ -17,7 +17,8 @@ function announceSessions(prev, rows, notify = true) {
     if (r.status === 'waiting') title = `${r.session_id} needs you`;
     else if (LIVE_WORDS.includes(before) && !LIVE_WORDS.includes(r.status)) title = `${r.session_id} ${r.status_label}`;
     if (!title) continue;
-    toast(title);
+    const notice = toast(title);
+    if (!notify && r.status === 'stopped') notice.classList.add('run-stop');
     if (notify) osNotify('agent6: ' + title, firstLine(r.task, 120));
   }
 }

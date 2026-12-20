@@ -1,7 +1,11 @@
 // --- run dashboard -----------------------------------------------------------
-async function stopRun(base, label) {
-  if (!await confirmDialog('Stop ' + label + '?', 'This stops the session and its live descendants. A worker that does not stop within 5 seconds is killed.', 'Stop now', true)) return;
-  try { const d = await postJSON(base + '/stop', {}); toast(d.message || 'stopped'); } catch (e) { toast(e.message, true); }
+async function stopRun(base, child) {
+  if (!await confirmDialog('Stop ' + (child || 'this session') + '?', 'This stops the session and its live descendants. A worker that does not stop within 5 seconds is killed.', 'Stop now', true)) return;
+  try {
+    const d = await postJSON(base + '/stop', {});
+    // The stream announces the watched session's end, not its children's.
+    if (child) toast(d.message || 'stopped');
+  } catch (e) { toast(e.message, true); }
 }
 
 // opts: { base, readOnly, title }: a draft (machine-create authoring log) is
@@ -58,7 +62,7 @@ async function renderRun(id, opts, gen) {
     };
     const stopBtn = el('button', 'danger');
     stopBtn.append(icon('stop'), '\u00a0Stop now…'); // the mark keeps to its word
-    stopBtn.onclick = () => stopRun('/api/session/' + encodeURIComponent(id), 'this session');
+    stopBtn.onclick = () => stopRun('/api/session/' + encodeURIComponent(id));
     const turnBtn = el('button', null, 'Stop after turn…');
     turnBtn.onclick = async () => {
       if (!await confirmDialog(...stopTurnConfirm, true)) return;

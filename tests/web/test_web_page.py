@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "44ebdc4b89fcaf297db7f07b1dbdecaeb5d2dec416c29f14ba148e9974e24c93"
+PAGE_SHA256 = "4e087e4bb460574503854642f03ec7ef247a7da1b7cacc836c4ae1189e39c386"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -578,3 +578,35 @@ def test_the_session_pages_merge_confirms_as_a_row_does() -> None:
     run = resources.files("agent6.ui.web").joinpath("client_run.js").read_text(encoding="utf-8")
     handler = run[run.index("mergeBtn.onclick") : run.index("cards._merge_btn = mergeBtn")]
     assert "if (!await confirmMerge(r)) return;" in handler and "await postMerge(r);" in handler
+
+
+def test_a_stop_is_announced_once_by_the_run_stream() -> None:
+    """Both the stop response and the status transition raised a toast."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is needed to exercise the web client")
+    setup = """
+const navigator = {}, phoneLayout = {addEventListener() {}};
+const confirmDialog = async () => true;
+const postJSON = async () => ({message: 'one stopped'});
+"""
+    scenario = """
+const assert = require('node:assert/strict');
+const messages = [], classes = new Set();
+toast = text => { messages.push(text); return {classList: classes}; };
+(async () => {
+  await stopRun('/api/session/one');
+  const row = {session_id: 'one', status: 'stopped', status_label: 'stopped · unmerged'};
+  announceSessions({one: 'running'}, [row], false);
+  assert.deepEqual(messages, ['one stopped · unmerged']);
+  assert.ok(classes.has('run-stop'));
+})();
+"""
+    result = subprocess.run(
+        [node, "-"],
+        input=setup + client_assets.script("notifications", "run") + scenario,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
