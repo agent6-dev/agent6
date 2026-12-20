@@ -377,7 +377,7 @@ class HarnessConfig(pydantic.BaseModel):
             raise ValueError("max_turns is >= 1, or exactly -1 for unlimited")
         return v
 
-    # The loop's guards: the empty turn, the repeated call, the long silence.
+    # The loop's guards.
     went_quiet_max_nudges: int = pydantic.Field(
         default=4,
         ge=0,
@@ -401,6 +401,14 @@ class HarnessConfig(pydantic.BaseModel):
             "Seconds from the first turn after the start gate with no edit or verify before the "
             "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
             "operator wait does not count"
+        ),
+    )
+    task_stuck_notice_after_turns: int = pydantic.Field(
+        default=20,
+        ge=0,
+        description=(
+            "Turns between reminders to split or conclude the current task, up to three reminders "
+            "per task; `0`: off"
         ),
     )
     memory: Literal["write", "read", "off"] = pydantic.Field(

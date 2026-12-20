@@ -1050,7 +1050,8 @@ class Harness:
             self._move_cursor(current_id)
         node = nodes[current_id]
         if not replay:
-            self.tell(conversation, guards.stuck_on_task(state, current_id, node, nodes))
+            interval = self.config.harness.task_stuck_notice_after_turns
+            self.tell(conversation, guards.stuck_on_task(state, current_id, node, nodes, interval))
             if current_id == state.focus.surfaced_task_id:
                 return ""
         banner = dag_focus.current_task_banner(

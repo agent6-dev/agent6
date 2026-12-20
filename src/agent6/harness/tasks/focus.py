@@ -18,11 +18,6 @@ from agent6.prompts import notices
 
 # After one of these runs the loop re-snapshots the graph (the graph.update event).
 DAG_MUTATING_TOOLS = frozenset({"add_task", "update_task"})
-
-
-# A model that stays on one task this many turns without a focus change is nudged to
-# split, pass or skip it; the nudge re-fires up to STUCK_NUDGE_MAX times per task.
-STUCK_ON_TASK_AFTER = 20
 STUCK_NUDGE_MAX = 3
 
 
@@ -222,7 +217,7 @@ def stuck_on_task_nudge(task_id: str, node: models.TaskNode, turns: int) -> str:
     title = node.title.strip() or "(untitled)"
     return notices.render(
         notices.Topic.TASK,
-        f"You have spent {turns} turns on the current task"
+        f"You have spent {turns} {'turn' if turns == 1 else 'turns'} on the current task"
         f" ({task_id}: {title}) without concluding it. Pick ONE now and record it:\n"
         "- Too big? Split it into smaller ordered subtasks with add_task and work"
         " the first one.\n"

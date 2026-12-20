@@ -97,7 +97,7 @@ def test_claiming_around_the_graph_still_trips_the_anti_grind_nudge() -> None:
     """The anti-grind counter resets on progress only, not on every focus change."""
     guard = guards.FocusGuard()
     fired = [
-        guard.note(f"task-{i % 3}", standing=False, progressed=False)
+        guard.note(f"task-{i % 3}", interval=20, standing=False, progressed=False)
         for i in range(60)  # switching between three open tasks, finishing none
     ]
 
@@ -107,8 +107,8 @@ def test_claiming_around_the_graph_still_trips_the_anti_grind_nudge() -> None:
 def test_finishing_a_task_still_resets_the_counter() -> None:
     guard = guards.FocusGuard()
     for _ in range(19):
-        guard.note("task-a", standing=False)
+        guard.note("task-a", interval=20, standing=False)
 
     assert guard.turns_on_task == 18
-    guard.note("task-b", standing=False, progressed=True)
+    guard.note("task-b", interval=20, standing=False, progressed=True)
     assert guard.turns_on_task == 0

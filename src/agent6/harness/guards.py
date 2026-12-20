@@ -581,7 +581,9 @@ class FocusGuard:
         self.turns_on_task = 0
         self.last_focus_id = None
 
-    def note(self, current_id: str, *, standing: bool, progressed: bool = True) -> bool:
+    def note(
+        self, current_id: str, *, interval: int, standing: bool, progressed: bool = True
+    ) -> bool:
         """Count a turn on the current task.
 
         A focus change only resets the count when something was concluded, so a
@@ -590,12 +592,12 @@ class FocusGuard:
 
         Args:
             current_id: The current task's id.
+            interval: Turns between notices, zero to disable them.
             standing: The task is a standing task, which never draws the nudge.
             progressed: The previous focus was concluded.
 
         Returns:
-            True when the stuck nudge fires: every `STUCK_ON_TASK_AFTER` turns,
-            `STUCK_NUDGE_MAX` times per task.
+            True when the stuck nudge fires: at most `STUCK_NUDGE_MAX` times per task.
         """
         if current_id != self.last_focus_id:
             self.last_focus_id = current_id
@@ -605,7 +607,8 @@ class FocusGuard:
                 return False
         self.turns_on_task += 1
         if (
-            self.turns_on_task % dag_focus.STUCK_ON_TASK_AFTER == 0
+            interval
+            and self.turns_on_task % interval == 0
             and self.stuck_nudges_fired < dag_focus.STUCK_NUDGE_MAX
             and not standing
         ):
@@ -619,6 +622,7 @@ def stuck_on_task(
     current_id: str,
     node: models.TaskNode,
     nodes: dict[str, models.TaskNode],
+    interval: int,
 ) -> advice.Nudge | None:
     """Offer to split, pass or skip a task the worker has ground on too long.
 
@@ -631,6 +635,7 @@ def stuck_on_task(
         current_id: The current task's id.
         node: The current task.
         nodes: The task graph's nodes by id.
+        interval: Turns between notices, zero to disable them.
 
     Returns:
         The nudge, or None.
@@ -640,7 +645,7 @@ def stuck_on_task(
     # concluding this one.
     previous = nodes.get(focus.last_focus_id or "")
     progressed = previous is None or not order.is_focusable_subtask(nodes, previous)
-    if not focus.note(current_id, standing=node.standing, progressed=progressed):
+    if not focus.note(current_id, interval=interval, standing=node.standing, progressed=progressed):
         return None
     return advice.Nudge(
         dag_focus.stuck_on_task_nudge(current_id, node, focus.turns_on_task),

@@ -201,6 +201,7 @@ def _wf(
                 stagnation_notice_after_s=300.0,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
+                task_stuck_notice_after_turns=20,
                 parallel=config_model.Config().harness.parallel,
             ),
         ),
@@ -4340,16 +4341,17 @@ def test_surface_current_task_stuck_nudge_fires_periodically_then_caps() -> None
         }
     )
     wf = _wf(curator=cur)
+    interval = wf.config.harness.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
     # One nudge after the first period, but not before it.
-    for _ in range(dag_focus.STUCK_ON_TASK_AFTER):
+    for _ in range(interval):
         _surface(wf, st, messages)
     assert _stuck_count(messages) == 0
     _surface(wf, st, messages)
     assert _stuck_count(messages) == 1  # crossed the first period
     # Keep grinding well past the cap; it re-fires periodically then stops.
-    for _ in range((dag_focus.STUCK_NUDGE_MAX + 2) * dag_focus.STUCK_ON_TASK_AFTER):
+    for _ in range((dag_focus.STUCK_NUDGE_MAX + 2) * interval):
         _surface(wf, st, messages)
     assert _stuck_count(messages) == dag_focus.STUCK_NUDGE_MAX
     assert st.focus.stuck_nudges_fired == dag_focus.STUCK_NUDGE_MAX
@@ -4357,24 +4359,23 @@ def test_surface_current_task_stuck_nudge_fires_periodically_then_caps() -> None
 
 def test_surface_current_task_stuck_nudge_resets_on_progress() -> None:
     """Forward motion (a task marked passed, focus advances) resets the grind counter."""
-    from agent6.harness.tasks import focus as dag_focus
-
     nodes = {
         "root": {"parent_id": None, "status": "in_progress", "title": "r"},
         "a": {"parent_id": "root", "status": "pending", "title": "a"},
         "b": {"parent_id": "root", "status": "pending", "title": "b"},
     }
     wf = _wf(curator=_FakeCurator(nodes))
+    interval = wf.config.harness.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
-    for _ in range(dag_focus.STUCK_ON_TASK_AFTER - 1):  # grind almost to the threshold on a
+    for _ in range(interval - 1):  # grind almost to the threshold on a
         _surface(wf, st, messages)
     assert _stuck_count(messages) == 0
     nodes["a"]["status"] = "passed"  # progress -> focus advances to b
     for _ in range(3):
         _surface(wf, st, messages)
     assert _stuck_count(messages) == 0
-    assert st.focus.last_focus_id == "b" and st.focus.turns_on_task < dag_focus.STUCK_ON_TASK_AFTER
+    assert st.focus.last_focus_id == "b" and st.focus.turns_on_task < interval
 
 
 def test_surface_current_task_stuck_counter_survives_compaction() -> None:
@@ -4676,6 +4677,7 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
             stagnation_notice_after_s=300.0,
+            task_stuck_notice_after_turns=20,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -9124,7 +9126,6 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     """With nothing ordinary ready the focus falls back to the standing goal, unpassable."""
     from agent6.graph import curator as graph_curator
     from agent6.graph import models
-    from agent6.harness.tasks import focus as dag_focus
     from agent6.sessions import layout
 
     curator = graph_curator.GraphCurator(
@@ -9159,7 +9160,7 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK: keep the fleet green")
 
-    for _ in range(dag_focus.STUCK_ON_TASK_AFTER + 2):
+    for _ in range(wf.config.harness.task_stuck_notice_after_turns + 2):
         wf._maybe_surface_current_task(conversation, state)
 
     texts = [

@@ -35,6 +35,23 @@ def test_descriptions_render_the_shared_choice_meanings(tmp_path: pathlib.Path) 
                 assert f"      {value}: {meaning}\n" in output
 
 
+@pytest.mark.parametrize(("key", "default"), [("task_stuck_notice_after_turns", 20)])
+def test_task_notice_settings(tmp_path: pathlib.Path, key: str, default: int) -> None:
+    """Show both the built-in interval and the file that switches notices off."""
+    data = json.loads(config_view.render_show(layer.load_effective(tmp_path), as_json=True))
+    row = data[f"harness.{key}"]
+    assert (row["value"], row["source"]) == (default, "default")
+    path = tmp_path / "tasks.toml"
+    path.write_text(f"[harness]\n{key} = 0\n")
+    changed = json.loads(
+        config_view.render_show(layer.load_effective(tmp_path, (path,)), as_json=True)
+    )
+    row = changed[f"harness.{key}"]
+    assert (row["value"], row["source"]) == (0, f"flag ({path})")
+    with pytest.raises(pydantic.ValidationError, match=key):
+        config_model.Config.model_validate({"harness": {key: -1}})
+
+
 def test_config_show_uses_compaction_keys(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

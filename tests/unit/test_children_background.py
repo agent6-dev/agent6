@@ -1499,11 +1499,12 @@ def test_handoff_resets_the_stuck_count_and_refuses_a_second_owner(tmp_path: pat
         )
     assert not work.start("", "", task_id="0004").children
     state.focus.last_focus_id = "0002"
-    state.focus.turns_on_task = dag_focus.STUCK_ON_TASK_AFTER - 1
+    interval = wf.config.harness.task_stuck_notice_after_turns
+    state.focus.turns_on_task = interval - 1
     (child,) = work.start("", "", task_id="0002").children
     nodes = graph.nodes()
     assert dag_focus.current_task_id(nodes, "0002") == "0003"
-    assert guards.stuck_on_task(state, "0003", nodes["0003"], nodes) is None
+    assert guards.stuck_on_task(state, "0003", nodes["0003"], nodes, interval) is None
     assert state.focus.turns_on_task == 0
     children.stop(child)
     wf.parallel.settle(conversation, turn)
