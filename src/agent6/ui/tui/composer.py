@@ -648,10 +648,11 @@ class _AnswerLabel(widgets.Static, can_focus=True):
         binding.Binding("space", "answer", "Answer", show=False),
     ]
 
-    def __init__(self, key: str | None, answer: str, label: str) -> None:
-        text = label if key is None else f"[{key}] {label}"
-        super().__init__(rich_text.Text(text), classes=f"answer-{answer}")
-        self.answer = answer
+    def __init__(self, choice: keymap.Answer) -> None:
+        text = choice.label if choice.key is None else f"[{choice.key}] {choice.label}"
+        super().__init__(rich_text.Text(text), classes=f"answer-{choice.answer}")
+        self.set_class(not choice.grants, "danger")
+        self.answer = choice.answer
 
     def on_click(self) -> None:
         """Answer on a click."""
@@ -730,11 +731,12 @@ class ApprovalRow(containers.Vertical):
     ApprovalRow _AnswerLabel { width: auto; padding: 0 2 0 0; }
     ApprovalRow .answer-yes { color: ansi_green; text-style: bold; }
     ApprovalRow .answer-session { color: ansi_green; }
-    ApprovalRow .answer-no { color: $error; text-style: bold; }
-    ApprovalRow .answer-session-deny { color: $error; }
-    ApprovalRow .answer-deny-unlisted { color: $error; }
+    ApprovalRow .answer-no { text-style: bold; }
+    ApprovalRow .danger { color: $error; }
     ApprovalRow _AnswerLabel:focus { background: $primary; color: $text; text-style: bold; }
     ApprovalRow _AnswerLabel:hover { background: $primary 30%; }
+    ApprovalRow .danger:hover { background: $surface; text-style: underline; }
+    ApprovalRow .danger:focus { background: $surface; color: $error; text-style: bold underline; }
     """
 
     class Answered(textual_message.Message):
@@ -761,9 +763,7 @@ class ApprovalRow(containers.Vertical):
         """Yield the command, when carried, and the answers the prompt offers."""
         if self._prompt:
             yield widgets.Static(approval_text(self._prompt))
-        yield _Answers(
-            *(_AnswerLabel(e.key, e.answer, e.label) for e in self._choices), id="approval-answers"
-        )
+        yield _Answers(*(_AnswerLabel(e) for e in self._choices), id="approval-answers")
         # Under the answers: beside five of them an 80-column row leaves it seven columns.
         yield widgets.Static(rich_text.Text(self._hint, style="dim"), classes="answer-hint")
 

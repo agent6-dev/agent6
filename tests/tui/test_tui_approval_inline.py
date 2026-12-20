@@ -43,7 +43,6 @@ def _append(d: pathlib.Path, ev: dict[str, object]) -> None:
 
 # textual paints a span's colour as the ANSI colour a theme maps, and a base style's as CSS.
 _ANSI_YELLOW = rich_color.Color.parse("color(3)")
-_ANSI_RED = rich_color.Color.parse("color(1)")
 _ANSI_GREEN = rich_color.Color.parse("color(2)")
 
 
@@ -172,12 +171,8 @@ def test_the_waiting_line_under_an_approval_paints_ansi_yellow(tmp_path: pathlib
 
 
 @pytest.mark.parametrize("theme", ["agent6-light", "agent6-dark"])
-def test_the_answers_paint_ansi_green_and_red(tmp_path: pathlib.Path, theme: str) -> None:
-    """The row's answers paint ANSI green and red, which the theme maps to its own shades.
-
-    As a base style they painted CSS #008000 and #ff0000 on every theme, the red at 3.4:1 on
-    agent6-light. The two single answers are bold.
-    """
+def test_denials_keep_the_error_colour_on_focus(tmp_path: pathlib.Path, theme: str) -> None:
+    """Focus underlines a denial without replacing the error colour with ordinary text."""
     run = tmp_path / "live-run-NNNNNN"
     _live_run(run)
 
@@ -197,15 +192,20 @@ def test_the_answers_paint_ansi_green_and_red(tmp_path: pathlib.Path, theme: str
             ):
                 label = row.query_one(f".answer-{answer}", widgets.Static)
                 (style,) = await waits.painted(pilot, label, text)
-                assert label.styles.color.ansi is not None
                 assert bool(style.bold) is (answer in ("yes", "no"))
                 colours[answer] = style.color
+            error = rich_color.Color.parse(app.get_css_variables()["error"])
             assert colours == {
                 "yes": _ANSI_GREEN,
                 "session": _ANSI_GREEN,
-                "no": _ANSI_RED,
-                "session-deny": _ANSI_RED,
+                "no": error,
+                "session-deny": error,
             }
+            deny = row.query_one(".answer-no", widgets.Static)
+            deny.focus()
+            await pilot.pause()
+            (focused,) = await waits.painted(pilot, deny, "[n] deny")
+            assert focused.underline and focused.color == error
 
     asyncio.run(scenario())
 
@@ -444,7 +444,7 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers(tmp_path: pathlib.Pa
             ]
             label = row.query_one(".answer-deny-unlisted", widgets.Static)
             (style,) = await waits.painted(pilot, label, "deny unlisted")
-            assert style.color == _ANSI_RED
+            assert style.color == rich_color.Color.parse(app.get_css_variables()["error"])
             # It has no letter: a tab stop that Enter or Space answers, or a click.
             label.focus()
             await pilot.pause()

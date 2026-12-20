@@ -46,7 +46,11 @@ class ConfirmModal(screen.ModalScreen[bool]):
         background: transparent; color: $accent;
     }
     #confirm-buttons Button:focus { background: $primary; color: $text; text-style: bold; }
-    #confirm-buttons Button.danger, #confirm-buttons Button.danger:focus { color: $error; }
+    #confirm-buttons Button.danger { color: $error; }
+    #confirm-buttons Button.danger:hover { background: $surface; text-style: underline; }
+    #confirm-buttons Button.danger:focus {
+        background: $surface; color: $error; text-style: bold underline;
+    }
     """
 
     BINDINGS: ClassVar = [

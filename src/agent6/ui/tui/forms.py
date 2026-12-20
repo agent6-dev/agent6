@@ -646,5 +646,7 @@ ChoiceField { padding: 0 1; }
 }
 .action:focus { background: $primary; color: $text; text-style: bold; }
 .action:hover { background: $primary 30%; }
-.action.danger, .action.danger:focus { color: $error; }
+.action.danger { color: $error; }
+.action.danger:hover { background: $surface; text-style: underline; }
+.action.danger:focus { background: $surface; color: $error; text-style: bold underline; }
 """

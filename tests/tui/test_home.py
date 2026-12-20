@@ -1299,6 +1299,11 @@ def test_prune_confirmation_marks_prune_not_cancel(tmp_path: pathlib.Path) -> No
             await pilot.press("f10")
             menu = app.screen.query_one(widgets.OptionList)
             menu.highlighted = menu.get_option_index("prune")
+            await pilot.pause()
+            assert menu.highlighted is not None
+            label = next(seg for seg in menu.render_line(menu.highlighted) if "Prune" in seg.text)
+            assert label.style and label.style.underline
+            assert label.style.bgcolor == rich_color.Color.parse(app.get_css_variables()["surface"])
             await pilot.press("enter")
             assert isinstance(app.screen, modals.ConfirmModal)
             error = color.Color.parse(app.get_css_variables()["error"])
@@ -1310,6 +1315,7 @@ def test_prune_confirmation_marks_prune_not_cancel(tmp_path: pathlib.Path) -> No
             await pilot.press("left")
             assert app.screen.focused is yes
             assert yes.styles.color == error
+            assert yes.styles.text_style.underline
 
     asyncio.run(scenario())
 

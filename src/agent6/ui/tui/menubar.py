@@ -198,6 +198,10 @@ def _title_text(menu: Menu) -> text.Text:
     return t
 
 
+class _DangerOption(Option):
+    """An action that keeps the error colour when highlighted."""
+
+
 def _menu_options(
     items: tuple[MenuItem, ...], keys: dict[str, str], screen: object
 ) -> list[Option]:
@@ -233,7 +237,8 @@ def _menu_options(
         if key:
             t.pad_right(width - len(it.label) - len(key))
             t.append(key, style="dim")
-        opts.append(Option(t, id=it.action, disabled=disabled))
+        option = _DangerOption if it.danger else Option
+        opts.append(option(t, id=it.action, disabled=disabled))
     return opts
 
 
@@ -440,7 +445,14 @@ class _Dropdown(widgets.OptionList):
         width: auto; height: auto; min-width: 20; max-width: 60; max-height: 16;
         border: round $accent; background: $surface; padding: 0 1;
     }
+    _Dropdown.danger:focus > .option-list--option-highlighted {
+        background: $surface; color: $error; text-style: bold underline;
+    }
     """
+
+    @textual.on(widgets.OptionList.OptionHighlighted)
+    def _mark(self, event: widgets.OptionList.OptionHighlighted) -> None:
+        self.set_class(isinstance(event.option, _DangerOption), "danger")
 
     BINDINGS: ClassVar = [textual_binding.Binding("escape", "close", "Close", show=False)]
 
