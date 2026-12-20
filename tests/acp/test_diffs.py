@@ -102,8 +102,9 @@ def test_two_writes_to_one_file_show_two_different_diffs(tmp_path: pathlib.Path)
     assert _diffs(second) == [
         {"type": "diff", "path": path, "oldText": "one\n", "newText": "two\n"}
     ]
-    # The summary the call carried before the diff stays, as the first entry.
-    assert first["content"][0]["type"] == "content" and "path=a.py" in _text(first)
+    assert first["content"][0]["type"] == "content"
+    assert _text(first).splitlines()[0] == "create applied"
+    assert _text(second).splitlines()[0] == "replace applied"
     assert first["locations"] == [{"path": path}]
 
 
