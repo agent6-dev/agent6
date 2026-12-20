@@ -5,7 +5,6 @@ Pinned by tests/unit/test_formats_doc.py. -->
 
 # Formats
 
-Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
 A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
@@ -20,7 +19,7 @@ Formats are not stable until 1.0.
 
 - **Durable but private:** snapshots preserve run history; transcripts retain diagnostic history.
 - **Disposable:** caches and live [coordination files](architecture.md#session-state-on-disk).
-- Config TOML is public; [Configuration](config.md) owns its generated setting reference.
+- Config TOML is public; [Configuration](config.md) lists the settings.
 - Machine definitions are public; see [Agent state machines](state-machines.md).
 
 ## Journal
@@ -29,7 +28,6 @@ Formats are not stable until 1.0.
 
 `logs.jsonl` contains one JSON object per line.
 A torn last line is dropped the next time the journal opens for appending.
-The envelope below surrounds each event's payload.
 The journal records describe current writers; historical reads tolerate unknown events.
 Optional event fields may be absent or null.
 Integer values also satisfy a record's `float` field, but booleans do not.
@@ -1625,7 +1623,7 @@ Source: `budget.BudgetTracker.format_summary`.
 
 `attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` with the serializer's replacements and header fields below.
 The serializer removes `task_label` and renders `log_tail` as strings.
-The `row` additions belong to approvals and commits, not the snapshot root.
+Each approval has `head` and `payload` fields and each commit has a `label`.
 
 - `session_id` (`JSON`): The journaled session identifier with the directory name as fallback.
 - `mode` (`JSON`): The session mode with the manifest as fallback.
@@ -1760,7 +1758,7 @@ Sources: `viewmodel.machine.state.machine_state_as_dict`, `viewmodel.wire.machin
 **Support: public.**
 
 [Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.
-The response builders below name keys read directly from their dictionary literals and assignments; conditional keys appear only on the paths that write them.
+Conditional keys can be absent.
 Request bodies use the typed `Body` records below.
 Git blob responses carry bytes rather than JSON.
 
@@ -1784,8 +1782,6 @@ Source: `ui.web.sse.stream_machine`.
 
 ### `/api/machine/<name>/events` frames
 
-Stream one machine until it ends or the client leaves.
-
 Source: `ui.web.sse.stream_machine`.
 
 - `machine` (`JSON`): The machine snapshot with its cumulative spend.
@@ -1803,8 +1799,6 @@ Source: `ui.web.sse._with_idle_age`.
 
 ### `/api/meta` payload
 
-Dispatch a GET by path.
-
 Source: `ui.web.server._Handler._route`.
 
 - `version` (`JSON`): The running agent6 version.
@@ -1812,8 +1806,6 @@ Source: `ui.web.server._Handler._route`.
 - `target_kind` (`JSON`): Whether the target is a session, machine or draft.
 
 ### `/api/config/entry_tables` payload
-
-Dispatch a GET by path.
 
 Source: `ui.web.server._Handler._route`.
 
@@ -1828,8 +1820,6 @@ Source: `ui.web.server._Handler._route`.
 - `tables[].templates` (`JSON`): Provider templates, only on the providers table.
 
 ### `/api/config/suggest/<key>` payload
-
-Dispatch a GET by path.
 
 Source: `ui.web.server._Handler._route`.
 
@@ -1875,8 +1865,6 @@ Source: `ui.web.server._Handler._post_merge`.
 - `message` (`JSON`): What the merge said when it did.
 
 ### Web POST result fields
-
-Dispatch a POST by path.
 
 Source: `ui.web.server._Handler._route_post`.
 
@@ -1965,8 +1953,6 @@ Source: `ui.web.question_sets._question_set`.
 
 ### `/api/hub` machine row
 
-Return one machine-instance row for the hub.
-
 Source: `ui.web.model._machine_row`.
 
 - `name` (`JSON`): The machine instance name.
@@ -1979,8 +1965,6 @@ Source: `ui.web.model._machine_row`.
 - `current` (`JSON`): The current state, absent for unreadable instances.
 
 ### `/api/hub` machine-file rows
-
-Return the hub's machine-file rows.
 
 Source: `ui.web.model.list_machine_files`.
 
@@ -2127,8 +2111,6 @@ Source: `ui.web.model.config_payload`.
 
 ### `/api/files/text` snapshot
 
-Return the complete edit snapshot.
-
 Source: `ui.web.files_edit._snapshot`.
 
 - `path` (`JSON`): The repository-relative file path.
@@ -2162,8 +2144,6 @@ Source: `ui.web.git_model._ref_row`.
 
 ### Git changed-file row
 
-Return one changed file.
-
 Source: `ui.web.git_model._file_row`.
 
 - `status` (`JSON`): Git's change-status letter.
@@ -2177,8 +2157,6 @@ Source: `ui.web.git_model._file_row`.
 - `untracked` (`JSON`): Whether git does not track the file (working tree only).
 
 ### `/api/git/graph` commit row
-
-Return one commit graph row.
 
 Source: `ui.web.git_model._log_row`.
 
@@ -2385,8 +2363,6 @@ Source: `ui.web.review_routes.comparison`.
 
 ### `/api/git/findings` finding
 
-Return findings with exact comparison matches and links to their recorded targets.
-
 Source: `ui.web.review_routes.comparison`.
 
 - `session_id` (`JSON`): The finding's session, empty for a saved standalone review.
@@ -2460,15 +2436,11 @@ Source: `viewmodel.review.as_dict`.
 
 ### `/api/session/<id>/findings` finding fields
 
-Return JSON-ready evidence, including nested boundary models and merge facts.
-
 Source: `viewmodel.review.as_dict`.
 
 - `line_origin` (`JSON`): The latest observation's attribution evidence, added to each finding.
 
 ### `/api/session/<id>/receipt` fields
-
-Return the JSON-safe receipt fields.
 
 Source: `viewmodel.receipt.as_dict`.
 
@@ -2490,7 +2462,6 @@ Source: `viewmodel.receipt.as_dict`.
 `HarnessStamp.gate` separates the pinned command and source from execution availability.
 `ComparisonStamp` holds group facts on the parent.
 `PlacementStamp` links each child to it.
-Other records are nested objects used by the CLI and web serializers above.
 Properties are absent unless a serializer adds them explicitly.
 
 ### FileTextBody
@@ -2862,8 +2833,6 @@ Source: `ui.web.server.ParallelPreviewBody`.
 
 ### SteerBody
 
-A steer body.
-
 Source: `ui.web.server.SteerBody`.
 
 - `text` (`str`): The instruction.
@@ -2871,8 +2840,6 @@ Source: `ui.web.server.SteerBody`.
 - `images` (`list[ImageBody]`): The images sent with the instruction; a session's ordinary steer carries them.
 
 ### ApproveBody
-
-An approval answer.
 
 Source: `ui.web.server.ApproveBody`.
 
@@ -2902,8 +2869,6 @@ Source: `ui.web.server.DraftBody`.
 - `state` (`str`): The machine execution directory, empty to select the newest.
 
 ### MergeBody
-
-A merge body; an empty method takes the config's.
 
 Source: `ui.web.server.MergeBody`.
 
@@ -2938,8 +2903,6 @@ Source: `ui.web.server.ResumeBody`.
 - `images` (`list[ImageBody]`): The images sent with the instruction.
 
 ### MachineCreateBody
-
-A `machine create` body.
 
 Source: `ui.web.server.MachineCreateBody`.
 
@@ -3009,8 +2972,6 @@ Source: `ui.web.server.RemoveReviewerBody`.
 - `expected` (`ReviewerSnapshot`): The ordered reviewers and the source shown when confirming.
 
 ### LoginBody
-
-A sign-in body: the secret as typed, normalized before it is compared.
 
 Source: `ui.web.server.LoginBody`.
 
@@ -4147,8 +4108,3 @@ Source: `review_records.RepeatGroup`.
 - `kept` (`str`): The finding ID the panel shows.
 - `folded` (`tuple[str, ...]`): The other IDs in the group.
 - `reviewers` (`int`): The number of distinct roster entries that reported the defect.
-
-## Page sources
-
-Field names come from the serializers, dataclasses and models.
-Meanings come from their docstrings and descriptions.

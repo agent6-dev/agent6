@@ -1,7 +1,6 @@
 <!-- Generated from docs/architecture_template.md by docs/gen_diagrams.py; edit that, then regenerate. -->
 # Architecture
 
-How agent6 is built: the layers, the packages, one run, and the state it keeps.
 What an operator sees is in [Usage](usage.md), every setting in [Configuration](config.md), the threat model in [Security](security.md), and the saved formats in [Formats](formats.md) and [Data contracts](data-contracts.md).
 
 ## Layering
@@ -30,8 +29,6 @@ graph TD
 - [tach](https://docs.gauge.sh/) records every edge in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
 
 ## Packages
-
-Each entry is the package's docstring.
 
 - **[`agent6`](https://github.com/agent6-dev/agent6/tree/master/src/agent6)**: agent6 is a coding agent that jails model commands and uses editable state machines.
     - `__version__` here is the one version every surface reads.
@@ -191,7 +188,7 @@ Each entry is the package's docstring.
 
 ## Units of work
 
-| unit | what it is | bounded by |
+| Unit | Meaning | Bound |
 |---|---|---|
 | machine | a state-machine instance: each of its agent states hands one task to the harness | the `.asm.toml` and its journal |
 | group | a `/parallel` group: N sessions on one task | the parent's session |
@@ -211,7 +208,6 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 - `run_task` in `app/run.py` composes a run's stages, and `resume_task` in `app/resume.py` a resume's.
 - The steps both take before the execution body live in `app/session/prepare.py`, with `hold`, the one teardown both end in.
 - The body both share is `run_execution` in `app/execution.py`.
-- The diagram draws a run's stages in call order.
 - `end_auto_stash` is last because `hold` runs it on every exit path.
 
 ```mermaid
@@ -267,7 +263,7 @@ graph TD
 - An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation by default.
 - The end of the run emits `session.stop` and returns control to the front-end.
 
-Drawn by hand against `Harness._drive_loop`, the turn with its decisions:
+`Harness._drive_loop` checks for queued work after a finish passes the gates:
 
 ```mermaid
 flowchart TD
@@ -329,7 +325,7 @@ flowchart TD
 - The agent constructs one curator per run.
 - The worker, the planner and the operator's steering all mutate through it.
 - Every mutation validates against a pydantic schema before it applies.
-- One curator per run is an invariant: two live curators cache independently, and the second write drops the first's parent-child links.
+- Two live curators would cache the graph independently and lose the first writer's parent-child links.
 - `run`, `resume` and `fork` take a single-writer flock on `<session-dir>/worker.lock`, and a second process refuses.
 - A crashed writer releases on death, so a resume after a crash never blocks.
 - A per-mutation flock on the session dir guards a concurrent `fork`'s read of the graph.
@@ -497,13 +493,9 @@ A spawn starts one command on the caller's own descriptors.
 
 ## A review
 
-Three features share the word.
-
 - The in-loop panel (`[review]`, `review.when = "never"` by default) is `harness/review`: `gate` schedules it, `panel` aggregates the verdicts, `verdict` parses each reviewer's completion, `history` restores panels on resume.
 - `/review [TARGET]` is an ordinary session whose first message is the review instruction: `directive.parse_review` parses it, and `app/review/directive.py` builds the comparison and the message.
 - `agent6 sessions review <id>` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
-
-The pieces they share sit in their own layers.
 
 - `review_records.py` owns the findings, verdicts, targets and observations ([Review records](data-contracts.md#review-records)).
 - `viewmodel/review.py` folds panel evidence and finding history for the live state and for `scan_session_log`.
@@ -544,8 +536,6 @@ All of them share `parse_specs` in `directive.py`, a stdlib leaf both `harness` 
 - `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
 - `sessions/child_dispatch.py` writes `<session-dir>/dispatch/<group>.json` with the base, ordered attempts, settings and pins before any child launches.
 - A dispatch record's state advances `prepared`, `running`, `settling`, `ranking`, `merging`, `complete`.
-
-The invariants:
 
 - A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`BudgetTracker.settle_child`).
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
@@ -654,8 +644,6 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 
 ## Bench and development switches
 
-These env vars are switches for benchmark arms, harness experiments and debugging, listed here so no behaviour keys off undocumented state:
-
 - `AGENT6_SYMBOL_TOOLS`: selects a symbol-tool arm that hides part of the navigation surface, and a call to a hidden tool says so.
 - `AGENT6_FORCE_STREAM=1`: streams the run's reasoning to stderr with no TTY, for a bench or CI log.
 - `AGENT6_DEBUG=1`: re-raises an unexpected error with its traceback instead of writing a crash-report file, and prints the notices a run would keep to its log.
@@ -666,8 +654,3 @@ agent6 also sets markers for its own children:
 - `AGENT6_STREAM_TO_LOG=1`: a detached spawn or child emits its stream deltas as events with no console echo.
 - `AGENT6_LAUNCH=<path>`: the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed.
 - `AGENT6_SKIPPED_PATH=<entries>`: the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names.
-
-## Page sources
-
-`docs/gen_diagrams.py` builds three diagrams, the package list and two name lists from the source.
-One diagram is drawn by hand and says so above its block.

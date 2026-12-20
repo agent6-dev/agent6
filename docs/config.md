@@ -1,12 +1,10 @@
 <!-- Generated from docs/config_template.md by docs/gen_config.py; edit those, then regenerate. -->
 # Configuration
 
-Every field has a default and the security-sensitive ones default to the safe value, so you set only what you want to change.
-This is the field reference; the [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
+Set only the values you want to change.
+The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 
 ## Rules
-
-These rules hold for every key.
 
 - **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
   Any layer can write `"auto"`, so a higher layer can return a key to it.
@@ -74,8 +72,6 @@ It can be empty or absent when the global config supplies a provider and model.
 - `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values; none in `[providers]`) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
   For `providers.p.api_format`, the diagnostic shows the replacement `backend` line and the `config unset` command for the global or repo file that holds the key.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
-
----
 
 ## `[agent6]`
 
@@ -413,11 +409,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `network` | `"auto"` | The network this server joins<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
 | `unconfined` | `false` | no sandbox for a server needing arbitrary host access; refused alongside any other field in this block, no partial application |
 
----
-
 ## `[models.<role>]`
-
-Role routing:
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -877,7 +869,7 @@ Findings injected in an earlier round or execution neither repeat nor count towa
 
 ## `[sandbox]`
 
-The field summary; the security model is in security.md: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
+For the controls each isolation level enforces, see [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
 For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
 
 `extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
@@ -970,8 +962,6 @@ agent6 exec <id> -- curl ...     # run a command in the run's sandbox
 
 `exec` runs in the whole sandbox (the run's recorded isolation and network, with mounts from your current config), so what you see is what the agent sees.
 None of them is reachable by the model.
-
----
 
 ## Environment variables
 

@@ -327,6 +327,7 @@ class Producer:
     surface: str
     variable: str = ""
     branch: str = ""
+    caption: bool = True
 
     @property
     def path(self) -> pathlib.Path:
@@ -335,12 +336,13 @@ class Producer:
 
     def render(self) -> str:
         """Return a table of the keys this builder writes."""
-        node = _node(self.path, self.symbol)
-        meaning = (ast.get_docstring(node) or "").split("\n\n")[0].replace("\n", " ")
+        caption = ""
+        if self.caption and not self.branch:
+            doc = ast.get_docstring(_node(self.path, self.symbol)) or ""
+            caption = doc.split("\n\n")[0].replace("\n", " ") + "\n\n"
         fields = dictionary_fields(self.path, self.symbol, self.variable, self.branch)
-        return (
-            f"### {self.surface}\n\n{meaning}\n\n"
-            f"Source: `{self.module}.{self.symbol}`.\n\n" + _list(fields)
+        return f"### {self.surface}\n\n{caption}Source: `{self.module}.{self.symbol}`.\n\n" + _list(
+            fields
         )
 
 
@@ -376,7 +378,7 @@ WEB = (
     Producer(
         "ui.web.sse", "stream_machine", "`/api/machine/<name>/events` snapshot frame", "payload"
     ),
-    Producer("ui.web.sse", "stream_machine", "`/api/machine/<name>/events` frames"),
+    Producer("ui.web.sse", "stream_machine", "`/api/machine/<name>/events` frames", caption=False),
     Producer("ui.web.sse", "_with_idle_age", "`/api/machine/<name>/events` reasoning age", "fresh"),
     Producer("ui.web.server", "_Handler._route", "`/api/meta` payload", branch="/api/meta"),
     Producer(
@@ -395,7 +397,7 @@ WEB = (
     Producer("ui.web.server", "_Handler._send_sign_in_required", "Web API sign-in refusal"),
     Producer("ui.web.server", "_Handler._ok_or_err", "Web POST result envelope"),
     Producer("ui.web.server", "_Handler._post_merge", "`POST /api/session/<id>/merge` result"),
-    Producer("ui.web.server", "_Handler._route_post", "Web POST result fields"),
+    Producer("ui.web.server", "_Handler._route_post", "Web POST result fields", caption=False),
     Producer("ui.web.server", "_Handler._route_composer_post", "Composer POST result fields"),
     Producer("ui.web.actions", "fork_run", "`/api/session/<id>/fork` result"),
     Producer("ui.web.actions", "undo_session", "`/api/session/<id>/undo` result"),
@@ -403,8 +405,8 @@ WEB = (
     Producer("ui.web.model", "hub_payload", "`/api/hub` payload"),
     Producer("ui.web.question_sets", "payload", "`/api/questions` payload"),
     Producer("ui.web.question_sets", "_question_set", "`/api/questions` set", "row"),
-    Producer("ui.web.model", "_machine_row", "`/api/hub` machine row", "entry"),
-    Producer("ui.web.model", "list_machine_files", "`/api/hub` machine-file rows"),
+    Producer("ui.web.model", "_machine_row", "`/api/hub` machine row", "entry", caption=False),
+    Producer("ui.web.model", "list_machine_files", "`/api/hub` machine-file rows", caption=False),
     Producer("ui.web.model", "routes_payload", "`/api/routes` payload"),
     Producer("ui.web.model", "merge_preview_payload", "`GET /api/session/<id>/merge` payload"),
     Producer(
@@ -435,11 +437,11 @@ WEB = (
     Producer("ui.web.model", "_diff_payload", "`/api/session/<id>/diff` payload"),
     Producer("viewmodel.config_view", "_leaf_json", "`/api/config` setting"),
     Producer("ui.web.model", "config_payload", "`/api/config` editing fields", "setting"),
-    Producer("ui.web.files_edit", "_snapshot", "`/api/files/text` snapshot"),
+    Producer("ui.web.files_edit", "_snapshot", "`/api/files/text` snapshot", caption=False),
     Producer("ui.web.files_preview", "Store.open", "`/api/files/preview` opened page"),
     Producer("ui.web.git_model", "_ref_row", "`/api/git/refs` ref row"),
-    Producer("ui.web.git_model", "_file_row", "Git changed-file row"),
-    Producer("ui.web.git_model", "_log_row", "`/api/git/graph` commit row"),
+    Producer("ui.web.git_model", "_file_row", "Git changed-file row", caption=False),
+    Producer("ui.web.git_model", "_log_row", "`/api/git/graph` commit row", caption=False),
     Producer("ui.web.git_model", "_decorations", "`/api/git/graph` ref decoration", "@append"),
     Producer("ui.web.git_model", "_endpoint", "`/api/git/compare` endpoint"),
     Producer("ui.web.git_model", "refs_payload", "`/api/git/refs` payload"),
@@ -454,13 +456,31 @@ WEB = (
     Producer("ui.web.git_model", "text_payload", "`/api/git/text` payload"),
     Producer("ui.web.git_model", "blame_payload", "`/api/git/blame` payload"),
     Producer("ui.web.review_routes", "comparison", "`/api/git/findings` payload"),
-    Producer("ui.web.review_routes", "comparison", "`/api/git/findings` finding", "@append"),
+    Producer(
+        "ui.web.review_routes",
+        "comparison",
+        "`/api/git/findings` finding",
+        "@append",
+        caption=False,
+    ),
     Producer("ui.web.review_routes", "panel", "`/api/reviews/<panel_id>` payload"),
     Producer("ui.web.review_routes", "_diff", "`/api/reviews/<panel_id>/diff` payload"),
     Producer("ui.web.review_routes", "_file", "`/api/reviews/<panel_id>/file` payload"),
     Producer("viewmodel.review", "as_dict", "`/api/session/<id>/findings` review fields", "result"),
-    Producer("viewmodel.review", "as_dict", "`/api/session/<id>/findings` finding fields", "row"),
-    Producer("viewmodel.receipt", "as_dict", "`/api/session/<id>/receipt` fields", "payload"),
+    Producer(
+        "viewmodel.review",
+        "as_dict",
+        "`/api/session/<id>/findings` finding fields",
+        "row",
+        caption=False,
+    ),
+    Producer(
+        "viewmodel.receipt",
+        "as_dict",
+        "`/api/session/<id>/receipt` fields",
+        "payload",
+        caption=False,
+    ),
 )
 MODELS = (
     ("ui.web.files_edit", "FileTextBody"),
@@ -535,8 +555,13 @@ def _model_section(cls: type[Any], private: bool) -> str:
     surface = cls.__name__
     if cls.__module__ == "agent6.ui.cli.ps_cmd" and surface == "_Row":
         surface = "`agent6 ps` JSON row"
+    caption = (
+        ""
+        if surface in {"SteerBody", "ApproveBody", "MachineCreateBody", "LoginBody", "MergeBody"}
+        else f"{meaning}\n\n"
+    )
     return (
-        f"### {surface}\n\n{meaning}\n\n"
+        f"### {surface}\n\n{caption}"
         f"Source: `{cls.__module__.removeprefix('agent6.')}.{cls.__name__}`.\n\n"
         + _list(model_fields(cls))
     )
@@ -682,7 +707,6 @@ Pinned by tests/unit/test_formats_doc.py. -->
 
 # Formats
 
-Use this reference to read agent6's journal, CLI JSON, manifest and HTTP payloads.
 A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
@@ -697,7 +721,7 @@ Formats are not stable until 1.0.
 
 - **Durable but private:** snapshots preserve run history; transcripts retain diagnostic history.
 - **Disposable:** caches and live [coordination files](architecture.md#session-state-on-disk).
-- Config TOML is public; [Configuration](config.md) owns its generated setting reference.
+- Config TOML is public; [Configuration](config.md) lists the settings.
 - Machine definitions are public; see [Agent state machines](state-machines.md).
 
 ## Journal
@@ -706,7 +730,6 @@ Formats are not stable until 1.0.
 
 `logs.jsonl` contains one JSON object per line.
 A torn last line is dropped the next time the journal opens for appending.
-The envelope below surrounds each event's payload.
 The journal records describe current writers; historical reads tolerate unknown events.
 Optional event fields may be absent or null.
 Integer values also satisfy a record's `float` field, but booleans do not.
@@ -824,7 +847,7 @@ def build_markdown() -> str:
         "`attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` "
         "with the serializer's replacements and header fields below.\n"
         "The serializer removes `task_label` and renders `log_tail` as strings.\n"
-        "The `row` additions belong to approvals and commits, not the snapshot root."
+        "Each approval has `head` and `payload` fields and each commit has a `label`."
     )
     session_cls = importlib.import_module("agent6.viewmodel.session.records").SessionState
     sections.append(_list(composed_fields(session_cls, SESSION[:1] + SESSION[2:])))
@@ -842,8 +865,7 @@ def build_markdown() -> str:
     sections.append("## Web API\n\n**Support: public.**")
     sections.append(
         "[Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.\n"
-        "The response builders below name keys read directly from their dictionary literals "
-        "and assignments; conditional keys appear only on the paths that write them.\n"
+        "Conditional keys can be absent.\n"
         "Request bodies use the typed `Body` records below.\n"
         "Git blob responses carry bytes rather than JSON."
     )
@@ -865,7 +887,6 @@ def build_markdown() -> str:
         "`HarnessStamp.gate` separates the pinned command and source from execution availability.\n"
         "`ComparisonStamp` holds group facts on the parent.\n"
         "`PlacementStamp` links each child to it.\n"
-        "Other records are nested objects used by the CLI and web serializers above.\n"
         "Properties are absent unless a serializer adds them explicitly."
     )
     private = _private_models()
@@ -873,11 +894,6 @@ def build_markdown() -> str:
         _model_section(cls, cls in private)
         for cls in _models()
         if cls.__name__ not in {"SessionState", "MachineState", "TaskLabel", "LogLine"}
-    )
-    sections.append(
-        "## Page sources\n\n"
-        "Field names come from the serializers, dataclasses and models.\n"
-        "Meanings come from their docstrings and descriptions."
     )
     return "\n\n".join(sections).rstrip() + "\n"
 
