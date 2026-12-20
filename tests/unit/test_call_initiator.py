@@ -15,6 +15,7 @@ from agent6 import kinds
 from agent6.harness import (
     loop_advice,
     loop_conversation,
+    loop_drive,
     loop_prepare,
     loop_snapshot,
     provider_call,
@@ -349,8 +350,9 @@ def test_a_model_assignment_is_the_task_and_not_an_operator_quote() -> None:
     from tests.unit import test_restart_retention
 
     wf = test_harness._wf(task_source="model", curator=None)
-    with mock.patch.object(wf, "_drive_loop") as drive:
+    with mock.patch.object(loop_drive, "drive_loop") as drive:
         wf.run("model assignment")
+    assert drive.call_args.args[0] is wf
     conv = drive.call_args.kwargs["conversation"]
     conv.assistant([{"type": "text", "text": "done"}])
     test_restart_retention._restart(

@@ -18,6 +18,7 @@ from agent6 import budget, kinds, media
 from agent6.harness import (
     guards,
     loop_conversation,
+    loop_drive,
     loop_prepare,
     loop_state,
     nudges,
@@ -183,7 +184,8 @@ def _drive(
     kw.setdefault("dispatcher", _Dispatcher())
     wf = test_harness._wf(root=tmp_path, provider=worker, budget=tracker, **kw)
     task = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="SYSTEM",
         conversation=loop_conversation.Conversation.from_wire(task),
         tool_calls=0,

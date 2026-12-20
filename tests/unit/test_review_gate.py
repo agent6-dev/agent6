@@ -27,6 +27,7 @@ from agent6.harness import (
     loop,
     loop_advice,
     loop_conversation,
+    loop_drive,
     loop_state,
     provider_call,
     quiet_turns,
@@ -179,7 +180,8 @@ def test_before_finish_panel_revokes_finish_and_injects_findings() -> None:
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
         conversation = loop_conversation.Conversation.from_wire(_MSGS)
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=conversation,
             tool_calls=0,
@@ -213,7 +215,8 @@ def test_before_finish_panel_satisfied_accepts_finish() -> None:
         review=review_gate.ReviewSettings(when="finish", reviewers=[mock.MagicMock()]),
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,
@@ -250,7 +253,8 @@ def test_before_finish_rejection_cap_lets_finish_through() -> None:
         ),
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,
@@ -277,7 +281,8 @@ def test_trigger_off_never_runs_a_panel() -> None:
         review=review_gate.ReviewSettings(when="never", reviewers=[mock.MagicMock()]),
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,
@@ -325,7 +330,8 @@ def test_silent_finish_panel_revokes_and_continues() -> None:
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
         conversation = loop_conversation.Conversation.from_wire(_MSGS)
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=conversation,
             tool_calls=0,
@@ -385,7 +391,8 @@ def test_periodic_panel_fires_every_n_turns() -> None:
         mock.patch.object(review_gate.ReviewGate, "critique", panel),
         mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha"),
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,
@@ -419,7 +426,8 @@ def test_periodic_panel_injects_text_into_next_user_msg() -> None:
     )
     conversation = loop_conversation.Conversation.from_wire(_MSGS)
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=conversation,
             tool_calls=0,
@@ -462,7 +470,8 @@ def test_on_verify_fail_panel_fires_only_on_nonzero_exit() -> None:
     )
     conversation = loop_conversation.Conversation.from_wire(_MSGS)
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=conversation,
             tool_calls=0,
@@ -500,7 +509,8 @@ def test_on_verify_fail_panel_skipped_when_no_verify_call() -> None:
         review=review_gate.ReviewSettings(when="verify_fail", reviewers=[mock.MagicMock()]),
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,
@@ -698,7 +708,8 @@ def test_before_finish_panel_reviews_a_model_controlled_run(tmp_path: pathlib.Pa
         events=event_log.EventSink(log),
     )
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="S",
             conversation=loop_conversation.Conversation.from_wire(_MSGS),
             tool_calls=0,

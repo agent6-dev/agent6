@@ -15,6 +15,7 @@ from agent6.config import model as config_model
 from agent6.harness import (
     loop_advice,
     loop_conversation,
+    loop_drive,
     loop_opening,
     loop_prepare,
     loop_resume,
@@ -267,7 +268,8 @@ def test_size_repeats_the_successful_worker_request_before_adopting_its_reply() 
     ).settings
     wf = test_harness._wf(provider=worker, compaction=settings)
     state = loop_state.LoopState("original task", 1, system="sys")
-    got = wf._turn_provider_call(
+    got = loop_drive.turn_provider_call(
+        wf,
         "sys",
         conv,
         [],

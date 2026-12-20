@@ -13,7 +13,7 @@ from agent6 import budget as agent6_budget
 from agent6.app import role_providers
 from agent6.app.review import recap as review_recap
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, provider_call, run_chain
+from agent6.harness import loop, loop_conversation, loop_drive, provider_call, run_chain
 from agent6.harness.compaction import calls as compaction_calls
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.prompt import blocks as prompt_blocks
@@ -73,7 +73,8 @@ def test_a_worker_turn_carries_the_offer_to_the_provider(
     )
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK:\nwhat changed?")
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=conversation,
         tool_calls=0,

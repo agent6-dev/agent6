@@ -148,7 +148,13 @@ CONTRACTS: tuple[Contract, ...] = (
         title="Conversation",
         module="agent6.harness.loop_conversation",
         primary=("Conversation",),
-        writers=("harness/loop.py",),
+        # Include live turns and turns reconstructed from the in-flight marker.
+        writers=(
+            "harness/loop.py",
+            "harness/loop_drive.py",
+            "harness/loop_opening.py",
+            "harness/loop_snapshot.py",
+        ),
         pins=("tests/unit/data/golden_loop_wire.json",),
     ),
     Contract(

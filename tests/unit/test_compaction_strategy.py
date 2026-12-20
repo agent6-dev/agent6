@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 
-from agent6.harness import loop, loop_conversation, run_chain
+from agent6.harness import loop, loop_conversation, loop_drive, run_chain
 from agent6.harness.compaction import strategy
 from tests.unit import test_loop_wire_golden as scripted
 
@@ -45,7 +45,8 @@ def test_standalone_strategy_replaces_the_history_the_worker_receives(
     )
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK: keep the newest exchange")
-    result = harness._drive_loop(
+    result = loop_drive.drive_loop(
+        harness,
         system="SYSTEM",
         conversation=conversation,
         tool_calls=0,

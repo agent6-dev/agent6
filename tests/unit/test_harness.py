@@ -31,6 +31,7 @@ from agent6.harness import (
     loop,
     loop_advice,
     loop_conversation,
+    loop_drive,
     loop_finish,
     loop_opening,
     loop_prepare,
@@ -680,7 +681,8 @@ def test_repeated_cut_ends_the_run(tmp_path: pathlib.Path, monkeypatch: pytest.M
     """The end summary must explain why a transient worker error stopped the run."""
     provider = _cut_provider(monkeypatch, [(900, None), (905, None)])
     wf = _wf(root=tmp_path, provider=provider, config=_loop_config(), max_turns=1)
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
         tool_calls=0,
@@ -1265,7 +1267,8 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -1345,7 +1348,8 @@ def test_drive_loop_tracks_turns_reached(tmp_path: pathlib.Path) -> None:
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ngo"}]}]
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -1409,7 +1413,8 @@ def test_abnormal_end_keeps_an_observed_red_verdict(
         max_turns=1 if ending == "turns" else 3,
     )
     wf.config = _knobs(wf.config, went_quiet_max_nudges=0)
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(
             [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
@@ -1464,7 +1469,8 @@ def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Pa
         max_turns=3,
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -1523,7 +1529,8 @@ def test_fatal_provider_error_ends_the_run_with_its_text(tmp_path: pathlib.Path)
         call=provider_call.CallSettings(retry_count=3, retry_delay_s=0.01),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -1555,7 +1562,8 @@ def test_exhausted_provider_retries_keep_the_attempt_count_and_reason(
         call=provider_call.CallSettings(retry_count=2, retry_delay_s=0),
     )
 
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(
             [{"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]}]
@@ -1598,7 +1606,8 @@ def test_the_first_model_call_carries_the_red_start_gate(
     )
     wf.config.harness.verify.command, wf.config.harness.verify.when = ("pytest",), "finish"
 
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(
             [{"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]}]
@@ -1641,7 +1650,8 @@ def test_a_call_the_providers_front_end_refused_is_an_error_result_not_a_dispatc
         [{"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]}]
     )
 
-    wf._drive_loop(
+    loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=conversation,
         tool_calls=0,
@@ -1750,7 +1760,8 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
     snapshot = _resume_snapshot()
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system=snapshot.system,
             conversation=loop_conversation.Conversation.from_wire(snapshot.messages),
             tool_calls=snapshot.tool_calls,
@@ -1808,7 +1819,8 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
         verify_ever_passed=True,
     )
 
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system=snapshot.system,
         conversation=loop_conversation.Conversation.from_wire(snapshot.messages),
         tool_calls=snapshot.tool_calls,
@@ -1885,7 +1897,8 @@ def test_drive_loop_auto_metric_unexecutable_aborts_gracefully(tmp_path: pathlib
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -1959,7 +1972,8 @@ def test_a_denied_auto_metric_is_withheld_for_the_rest_of_the_run(tmp_path: path
         mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"),
         mock.patch.object(run_chain.RunChain, "tree_sha", side_effect=lambda: next(trees)),
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2061,7 +2075,8 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
         return f"sha{len(commits)}"
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", side_effect=_fake_commit):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2140,7 +2155,8 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
         return f"sha{len(commits)}"
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", side_effect=_fake_commit):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2172,18 +2188,29 @@ def test_worker_max_tokens_starvation_backoff() -> None:
         )
     )
     wf = _wf(metric=directive.parse_metric_spec(r"minimize -- score"), config=metric_cfg)
-    wmt = wf._worker_max_tokens
     full = max(wf.call.per_call_max_tokens, wf.call.metric_task_max_tokens)
-    assert wmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0))) == full
     assert (
-        wmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=1))) == full
+        loop_drive.worker_max_tokens(
+            wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0))
+        )
+        == full
+    )
+    assert (
+        loop_drive.worker_max_tokens(
+            wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=1))
+        )
+        == full
     )  # one-off quiet: full room
     assert (
-        wmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2)))
+        loop_drive.worker_max_tokens(
+            wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2))
+        )
         == wf.call.per_call_max_tokens
     )  # spiral: back off
     assert (
-        wmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=3)))
+        loop_drive.worker_max_tokens(
+            wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=3))
+        )
         == wf.call.per_call_max_tokens
     )
 
@@ -2205,13 +2232,16 @@ def test_worker_max_tokens_starvation_backoff() -> None:
             ),
         ),
     )
-    pwmt = plain._worker_max_tokens
     assert (
-        pwmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0)))
+        loop_drive.worker_max_tokens(
+            plain, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0))
+        )
         == plain.call.per_call_max_tokens
     )
     assert (
-        pwmt(_state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2)))
+        loop_drive.worker_max_tokens(
+            plain, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2))
+        )
         == plain.call.per_call_max_tokens
     )
 
@@ -2284,7 +2314,8 @@ def test_drive_loop_starvation_backoff_breaks_the_spiral(tmp_path: pathlib.Path)
         ),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -2367,7 +2398,8 @@ def test_drive_loop_finishes_on_metric_plateau(tmp_path: pathlib.Path) -> None:
         "agent6.vcs.git.ops.chain_commit",
         side_effect=["sha1", "sha2", "sha3", "sha4", "sha5", "sha6", "sha7", "sha8"],
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2460,7 +2492,8 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
         "agent6.vcs.git.ops.chain_commit",
         side_effect=["sha1", "sha2", "sha3", "sha4", "sha5"],
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2563,7 +2596,8 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(
         "agent6.vcs.git.ops.chain_commit",
         side_effect=[f"sha{i}" for i in range(20)],
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2613,7 +2647,8 @@ def test_drive_loop_plan_finish_nudge_fires_once_at_the_turn_threshold(
         max_turns=nudges.PLAN_NUDGE_AFTER_TURNS + 3,
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nplan a feature"}]}]
-    wf._drive_loop(
+    loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -2660,7 +2695,8 @@ def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
         max_turns=5,
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nplan"}]}]
-    wf._drive_loop(
+    loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -2724,7 +2760,8 @@ def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Pat
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2830,7 +2867,8 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
         root=tmp_path, config=config, mode="run", provider=provider, dispatcher=DispatcherStub()
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -2892,7 +2930,8 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value=""):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -2968,7 +3007,8 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value=""):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -3070,7 +3110,8 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
         "agent6.vcs.git.ops.chain_commit",
         side_effect=[f"sha{i}" for i in range(1, max_turns + 2)],
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -3143,7 +3184,8 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
     wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -3209,7 +3251,8 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
     wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -3288,7 +3331,8 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
     )
     wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -3380,7 +3424,8 @@ def test_only_a_typed_target_allows_an_early_finish(
         "agent6.vcs.git.ops.chain_commit",
         side_effect=[f"sha{i}" for i in range(1, 22)],
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -3487,7 +3532,7 @@ def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
             per_call_max_tokens=16384, metric_task_max_tokens=32768, retry_delay_s=0.01
         ),
     )
-    assert wf._worker_max_tokens(_state()) == 32768
+    assert loop_drive.worker_max_tokens(wf, _state()) == 32768
 
 
 def test_worker_max_tokens_keeps_default_without_metric() -> None:
@@ -3514,7 +3559,7 @@ def test_worker_max_tokens_keeps_default_without_metric() -> None:
             per_call_max_tokens=16384, metric_task_max_tokens=32768, retry_delay_s=0.01
         ),
     )
-    assert wf._worker_max_tokens(_state()) == 16384
+    assert loop_drive.worker_max_tokens(wf, _state()) == 16384
 
 
 def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
@@ -3542,7 +3587,7 @@ def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
             per_call_max_tokens=16384, metric_task_max_tokens=32768, retry_delay_s=0.01
         ),
     )
-    assert wf._worker_max_tokens(_state()) == 16384
+    assert loop_drive.worker_max_tokens(wf, _state()) == 16384
 
 
 # --- tier-2 summarize-and-restart compaction ------------------------------
@@ -4557,7 +4602,8 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
     wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: x"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -4665,7 +4711,8 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
     wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: review"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -5467,7 +5514,8 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: optimize"}]}]
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -5575,7 +5623,8 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -5683,7 +5732,7 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
     import inspect
 
     reasons: set[str] = set()
-    modules = (guards, loop, loop_finish, loop_prepare, loop_tools)
+    modules = (guards, loop_drive, loop_finish, loop_prepare, loop_tools)
     source = "\n".join(inspect.getsource(module) for module in modules)
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
@@ -5757,7 +5806,8 @@ def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
         max_turns=10,
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nadd a theme"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -5900,7 +5950,8 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -5984,7 +6035,8 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6044,7 +6096,8 @@ def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6111,7 +6164,8 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6200,7 +6254,8 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6278,7 +6333,8 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nread"}]}]
     conversation = loop_conversation.Conversation.from_wire(messages)
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=conversation,
             tool_calls=0,
@@ -6365,7 +6421,8 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nsearch"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6456,7 +6513,8 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nship"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6527,7 +6585,8 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ngo"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6735,7 +6794,8 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ngo"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6801,7 +6861,8 @@ def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nt"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6870,7 +6931,8 @@ def test_drive_loop_interactive_exit_ends_steer_exit(tmp_path: pathlib.Path) -> 
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nt"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -6941,7 +7003,8 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nt"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -7010,7 +7073,8 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nbuild"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -7085,7 +7149,8 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nbuild"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -7169,7 +7234,8 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
         events=_Events(),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nt"}]}]
-    wf._drive_loop(
+    loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -7229,7 +7295,8 @@ def test_reachability_note_never_fires_on_a_validation_error(tmp_path: pathlib.P
         events=_Events(),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nt"}]}]
-    wf._drive_loop(
+    loop_drive.drive_loop(
+        wf,
         system="s",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -7365,7 +7432,8 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
         ),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ngo"}]}]
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(messages),
         tool_calls=0,
@@ -8131,7 +8199,8 @@ def test_turn_marker_covers_dispatch_and_clears_after_the_snapshot(tmp_path: pat
         resume_state_path=tmp_path / "loop_state.json",
     )
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="abc1234567890"):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
             tool_calls=0,
@@ -8176,7 +8245,8 @@ def test_an_end_declared_mid_turn_clears_the_turn_marker(tmp_path: pathlib.Path)
         max_turns=3,
         resume_state_path=tmp_path / "loop_state.json",
     )
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="system",
         conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
         tool_calls=0,
@@ -8217,7 +8287,8 @@ def _die_in_the_second_call(tmp_path: pathlib.Path) -> pathlib.Path:
         resume_state_path=snapshot_path,
     )
     with pytest.raises(_Died):
-        wf._drive_loop(
+        loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
             tool_calls=0,
@@ -9210,7 +9281,8 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
         ),
         mock.patch.object(review_gate.ReviewGate, "critique", fake_panel),
     ):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="system",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -9281,7 +9353,8 @@ def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pat
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ndo it"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1") as commit:
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -9363,7 +9436,8 @@ def test_a_denied_gate_is_never_replaced_by_an_adopted_one(tmp_path: pathlib.Pat
         return next(shas)
 
     with mock.patch("agent6.vcs.git.ops.chain_commit", side_effect=_next_sha):
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(messages),
             tool_calls=0,
@@ -9488,7 +9562,8 @@ def test_finish_delivers_an_answer_that_lands_during_its_turn(
         resume_state_path=snapshot_path,
     )
     try:
-        result = wf._drive_loop(
+        result = loop_drive.drive_loop(
+            wf,
             system="s",
             conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
             tool_calls=0,
@@ -9742,7 +9817,8 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     )
     state = _state()
     state.system = "s"
-    response = wf._turn_provider_call(
+    response = loop_drive.turn_provider_call(
+        wf,
         "s",
         conv,
         [],
@@ -9760,7 +9836,8 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
         e["type"] == "media.refused" and e["provider_tool_call_id"] == "t1" for e in events.events
     )
     add_media("t2")
-    wf._turn_provider_call(
+    loop_drive.turn_provider_call(
+        wf,
         "s",
         conv,
         [],

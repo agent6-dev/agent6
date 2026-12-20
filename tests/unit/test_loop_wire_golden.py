@@ -21,7 +21,7 @@ import types
 from typing import Any, override
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, operator_bridge, run_chain
+from agent6.harness import loop, loop_conversation, loop_drive, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.tools import mcp_client, results
@@ -170,7 +170,7 @@ class _Dispatcher(_StubDispatcher):
     def set_run_root_node_id(self, node_id: str) -> None:  # pragma: no cover - resume execution
         return None
 
-    def resolved_skills(self) -> Any:  # pragma: no cover - not used by _drive_loop
+    def resolved_skills(self) -> Any:  # pragma: no cover - not used by drive_loop
         return types.SimpleNamespace(warnings=[], enabled=[], always=[])
 
     def dispatch(
@@ -298,7 +298,8 @@ def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
         ),
     )
     initial = {"role": "user", "content": [{"type": "text", "text": f"TASK:\n{_TASK}\n\nBegin."}]}
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="SYSTEM",
         conversation=loop_conversation.Conversation.from_wire([initial]),
         tool_calls=0,

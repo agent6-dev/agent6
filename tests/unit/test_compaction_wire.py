@@ -14,7 +14,7 @@ import pytest
 from agent6 import budget
 from agent6.app import conversation_state, role_providers
 from agent6.config import provider_config, secret_store
-from agent6.harness import loop_advice, loop_snapshot, loop_state
+from agent6.harness import loop_advice, loop_drive, loop_snapshot, loop_state
 from agent6.harness.compaction import driver
 from agent6.providers import (
     anthropic,
@@ -47,7 +47,8 @@ def test_summary_signals_end_the_harness_without_another_call(
     wf = test_harness._wf(provider=worker, compaction=fixtures.context(worker, helper, []).settings)
     state = loop_state.LoopState("task", 1, system="system")
     conv = fixtures.history()
-    result = wf._turn_provider_call(
+    result = loop_drive.turn_provider_call(
+        wf,
         "system",
         conv,
         [],

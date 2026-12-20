@@ -6,7 +6,7 @@
 `TurnState` the per-turn slice one dispatching turn accumulates, and
 `NEXT_TURN` the sentinel for a discarded turn. `restore_completion_state`
 carries a resume snapshot's completion-relevant fields into fresh state.
-The loop's phase methods live in `loop.py`; these are the shapes they take.
+`loop_drive.drive_loop` passes both state objects through tool dispatch.
 """
 
 from __future__ import annotations

@@ -256,8 +256,9 @@ graph TD
 - The harness dispatches the tools, snapshots the state and meters the budget.
 - Text enters the conversation and the session as valid Unicode (`unicode_text.py`): a split surrogate pair joins into its character, and a lone surrogate becomes U+FFFD.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
+- `harness/loop.py` starts or resumes the execution and owns its cached services.
 - `harness/loop_opening.py` builds the opening conversation and seeds the task graph.
-- `harness/loop.py` drives the turn and calls the model.
+- `harness/loop_drive.py` drives the turns, calls the model and checks for operator requests between turns.
 - `harness/loop_prepare.py` adds notices, handles compaction and checkpoints the conversation before the call.
 - `harness/loop_tools.py` dispatches tool calls and runs the verify, commit, metric and review steps.
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order.

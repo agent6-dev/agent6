@@ -17,7 +17,7 @@ from unittest import mock
 import pytest
 
 from agent6 import review_records
-from agent6.harness import loop, loop_conversation, loop_opening, run_chain
+from agent6.harness import loop, loop_conversation, loop_drive, loop_opening, run_chain
 from agent6.harness.prompt import repo_context
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
@@ -117,7 +117,8 @@ def _drive(wf: loop.Harness, messages: list[dict[str, Any]]) -> Any:
         wf, journal.SessionStart(user_task="t", mode="run", execution_id=wf.execution_id)
     )
     conversation = loop_conversation.Conversation.from_wire(messages)
-    result = wf._drive_loop(
+    result = loop_drive.drive_loop(
+        wf,
         system="S",
         conversation=conversation,
         tool_calls=0,
