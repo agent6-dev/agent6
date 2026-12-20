@@ -89,6 +89,9 @@ class _StubDispatcher:
         """The "ask" policy withholds nothing: the operator is asked at call time."""
         return False
 
+    def running_commands(self) -> int:
+        return 0
+
     def settle_background(self) -> None:
         """The turn boundary observes background commands; this scenario starts none."""
 

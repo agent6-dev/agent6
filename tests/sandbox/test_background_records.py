@@ -19,6 +19,28 @@ from agent6.tools import background, command_tools, dispatch
 from tests import jail_cases
 
 
+def test_running_commands_excludes_an_exited_command(tmp_path: pathlib.Path) -> None:
+    """An exited command stays on the roster but drops out of the queue count."""
+    tools = dispatch.ToolDispatcher(
+        root=tmp_path, config=config_model.Config(), session_dir=tmp_path / "session"
+    )
+
+    def policy(argv: tuple[str, ...], rw: tuple[pathlib.Path, ...]) -> kinds.JailPolicy:
+        return kinds.JailPolicy(cwd=tmp_path, argv=argv, isolation="none", extra_rw_paths=rw)
+
+    try:
+        shells = tools.tool_context().get_background()
+        live = shells.start(("/bin/sleep", "60"), policy)
+        short = shells.start(("/bin/sh", "-c", "exit 0"), policy)
+        ended, _ = shells.read(short.id, tail_lines=1, wait_s=5)
+        assert ended.state == "exited"
+        assert tools.running_commands() == 1
+        shells.stop(live.id)
+        assert tools.running_commands() == 0
+    finally:
+        tools.close()
+
+
 @pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_loss_after_confirmed_stop_preserves_exit_and_records_missing_output(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel

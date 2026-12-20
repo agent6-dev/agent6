@@ -138,6 +138,7 @@ During the run:
     - the next model call sees the count on the `queue` notice (`operator-queued tasks=N`), even before the opening job ends
     - `/tasks` shows the opening job in progress, then passed above the queued work
     - when the opening job clears the [finish gates](architecture.md#the-curator-and-its-locks), the run continues with the queued work in the [same conversation by default](#compaction)
+- before each model call, a run's `queue` notice gives the model its counts when one of them changed: running and queued children, running background commands, operator-queued tasks and tasks awaiting a parent's mark
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
     - at `next`, `/task <text>` resumes the run and adds the work to its task list

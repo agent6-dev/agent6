@@ -404,7 +404,7 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
             '<harness topic="questions">QUESTIONS PENDING (asked earlier, no answer yet):\n'
             "q2: Outstanding?</harness>",
             '<harness topic="queue">running children=1; queued children=2; '
-            "operator-queued tasks=0; awaiting mark=0</harness>",
+            "running background commands=0; operator-queued tasks=0; awaiting mark=0</harness>",
         ]
         assert "Unread reasoning" not in str(messages) and "Unread reasoning" not in saved
         assert any("WARNING" in line and "thinking" in line for line in lines)

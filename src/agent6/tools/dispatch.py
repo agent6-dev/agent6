@@ -627,6 +627,10 @@ class ToolDispatcher:
         """Return the call this thread is dispatching, or None outside a dispatch."""
         return getattr(self._gating, "call_id", None)
 
+    def running_commands(self) -> int:
+        """Return the number of running background commands in this execution."""
+        return self._shells.running() if self._shells is not None else 0
+
     def settle_background(self) -> None:
         """Write down the ending of any background command that has finished.
 

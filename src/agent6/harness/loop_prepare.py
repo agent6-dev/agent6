@@ -266,6 +266,7 @@ def show_run_state(
     if harness.mode == "run":
         running = harness.children.running() if harness.children is not None else 0
         waiting = harness.children.queued() if harness.children is not None else 0
+        commands = harness.dispatcher.running_commands()
         nodes = harness.curator.nodes().values() if harness.curator is not None else ()
         awaiting = sum(node.awaiting_mark for node in nodes)
         queued = sum(
@@ -279,9 +280,10 @@ def show_run_state(
         queue = notices.render(
             notices.Topic.QUEUE,
             f"running children={running}; queued children={waiting};"
+            f" running background commands={commands};"
             f" operator-queued tasks={queued}; awaiting mark={awaiting}",
         )
-        if (running or waiting or queued or awaiting or previous) and queue != previous:
+        if (running or waiting or commands or queued or awaiting or previous) and queue != previous:
             conversation.notice(queue)
 
 

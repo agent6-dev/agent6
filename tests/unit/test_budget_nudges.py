@@ -469,13 +469,15 @@ def test_the_newest_budget_line_is_read_from_the_history() -> None:
 
 
 def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
-    """Only unfinished children and the operator's waiting tasks count."""
+    """A command alone warrants a notice, but unchanged counts never repeat."""
     from unittest import mock
 
     graph = mock.MagicMock()
     nodes = {"root": test_harness._tn("root", created_by="user")}
     graph.nodes.return_value = nodes
-    wf = test_harness._wf(curator=graph, mode="run")
+    dispatcher = mock.MagicMock()
+    dispatcher.running_commands.return_value = 0
+    wf = test_harness._wf(curator=graph, dispatcher=dispatcher, mode="run")
     conversation = loop_conversation.Conversation()
     conversation.notice("Task")
     ctx = turn_context(mode="run")
@@ -490,6 +492,13 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
         ]
 
     assert lines() == []
+    dispatcher.running_commands.return_value = 1
+    command = (
+        '<harness topic="queue">running children=0; queued children=0;'
+        " running background commands=1; operator-queued tasks=0; awaiting mark=0</harness>"
+    )
+    assert lines() == [command]
+    assert lines() == [command]
     children = mock.MagicMock()
     children.running.return_value = 2
     children.queued.return_value = 3
@@ -497,24 +506,25 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
     nodes["q"] = test_harness._tn("q", parent_id="root", created_by="user")
     nodes["held"] = test_harness._tn("held", parent_id="root", created_by="user", held_by=("c",))
     nodes["own"] = test_harness._tn("own", parent_id="root", created_by="worker")
-    first = (
+    busy = (
         '<harness topic="queue">running children=2; queued children=3;'
-        " operator-queued tasks=1; awaiting mark=0</harness>"
+        " running background commands=1; operator-queued tasks=1; awaiting mark=0</harness>"
     )
-    assert lines() == [first]
-    assert lines() == [first]
+    assert lines() == [command, busy]
+    assert lines() == [command, busy]
     nodes["q"] = nodes["q"].model_copy(update={"awaiting_mark": True})
     children.running.return_value = 0
     children.queued.return_value = 0
+    dispatcher.running_commands.return_value = 0
     returned = (
         '<harness topic="queue">running children=0; queued children=0;'
-        " operator-queued tasks=0; awaiting mark=1</harness>"
+        " running background commands=0; operator-queued tasks=0; awaiting mark=1</harness>"
     )
-    assert lines() == [first, returned]
+    assert lines() == [command, busy, returned]
     nodes["q"] = nodes["q"].model_copy(update={"status": "failed", "awaiting_mark": False})
     empty = (
         '<harness topic="queue">running children=0; queued children=0;'
-        " operator-queued tasks=0; awaiting mark=0</harness>"
+        " running background commands=0; operator-queued tasks=0; awaiting mark=0</harness>"
     )
-    assert lines() == [first, returned, empty]
-    assert lines() == [first, returned, empty]
+    assert lines() == [command, busy, returned, empty]
+    assert lines() == [command, busy, returned, empty]
