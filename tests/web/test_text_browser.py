@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.unit import test_git_history
-from tests.web import captures, test_files_preview_browser, test_web_browser
+from tests.web import captures, session_logs, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -60,4 +60,43 @@ def test_graph_shows_distinct_subjects(
             assert len(set(positions)) == 1
     page.get_by_role("button", name="a-long-branch-for-parser, parser, Update parser").click()
     expect(page.locator(".gd-subject")).to_contain_text("Update parser")
+    assert not errors
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_task_note_keeps_the_parent_mark_on_its_own_line(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int
+) -> None:
+    """The task title's normal whitespace joined the parent mark to the harness line."""
+    from playwright.sync_api import expect
+
+    node = {
+        "title": "Check",
+        "status": "skipped",
+        "parent_id": None,
+        "children": (),
+        "notes": "harness line\nparent mark",
+    }
+    session_logs.write_run(
+        tmp_path, "tasks", [{"type": "graph.update", "nodes": {"0001": node}, "cursor": None}]
+    )
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"http://127.0.0.1:{port}/#/session/tasks")
+    page.get_by_role("button", name="Widgets").click()
+    page.get_by_role("button", name="Task graph").click()
+    note = page.locator(".tree .task > .muted")
+    expect(note).to_be_visible()
+    assert page.context.browser
+    captures.save(page, "tasks-" + page.context.browser.browser_type.name)
+    bottom, top = note.evaluate(
+        r"""e => {
+          const text = e.firstChild, newline = text.data.indexOf('\n');
+          const line = new Range(), mark = new Range();
+          line.setStart(text, 0); line.setEnd(text, newline);
+          mark.setStart(text, newline + 1); mark.setEnd(text, text.length);
+          return [line.getBoundingClientRect().bottom, mark.getBoundingClientRect().top];
+        }"""
+    )
+    assert top >= bottom
     assert not errors

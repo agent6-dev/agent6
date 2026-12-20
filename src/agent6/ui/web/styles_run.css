@@ -10,6 +10,7 @@
 .tree .node input[type="radio"] { flex: none; inline-size: 1rem; margin: 0 0.5rem 0 0; align-self: baseline; }
 .tree[role="radiogroup"] > div.node { padding-inline-start: 1.5rem; }
 .tree .task { min-width: 0; white-space: normal; overflow-wrap: anywhere; } /* Firefox strikes a space pre-wrap keeps at a wrap */
+.tree .task > .muted { white-space: pre-line; }
 .tree .cursor { color: var(--accent); font-weight: 700; }
 .st-failed { color: var(--err); }
 .st-in_progress { color: var(--warn); } .st-pending, .st-skipped, .st-obsolete { color: var(--muted); }
