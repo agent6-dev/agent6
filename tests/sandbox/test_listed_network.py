@@ -340,7 +340,7 @@ def _answer_when_asked(state: pathlib.Path) -> None:
 def test_a_machine_states_door_reads_the_answers_its_gate_records(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An agent state's door reads the state's dir, where its gate records "allow host"."""
+    """A state's door reads the instance's standing answers, where its gate records "allow host"."""
     config_home = tmp_path / "config"
     (config_home / "agent6").mkdir(parents=True)
     (config_home / "agent6" / "config.toml").write_text(
@@ -375,8 +375,6 @@ def test_a_machine_states_door_reads_the_answers_its_gate_records(
             self, _prompt: str, *, operator_task: str | None = None
         ) -> loop_snapshot.SessionResult:
             (door,) = doors
-            # The front-end's claim lives in the instance dir: an allow there opens nothing.
-            ipc.set_session_allow(instance, "host.unlisted.test")
             seen["before"] = door.allowed("unlisted.test")
             process.register_frontend(instance, os.getpid())
             answering = threading.Thread(target=_answer_when_asked, args=(state,))
@@ -412,4 +410,4 @@ def test_a_machine_states_door_reads_the_answers_its_gate_records(
         "network": (f"refused unlisted.test:443: not in sandbox.hosts; {allowed}.",),
         "after": True,
     }
-    assert ipc.standing_answer(state, "host.unlisted.test") == "session"
+    assert ipc.standing_answer(instance, "host.unlisted.test") == "session"
