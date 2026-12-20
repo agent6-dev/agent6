@@ -655,6 +655,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             self._rendered_tools[0] is s.tool_calls and self._rendered_tools[1] == sel
         ):
             self._rendered_tools = (s.tool_calls, sel)
+            follow = table.cursor_row >= table.row_count - 1
+            selected = table.cursor_row
             table.clear()
             tools = [tc for tc in s.tool_calls if sel is None or tc.task_id == sel]
             self._visible_tools = tuple(tools[-_TOOL_TABLE_ROWS:])
@@ -666,6 +668,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                     ok,
                     rich_text.Text(format.clip_cell(tc.result_summary, 40)),
                 )
+            if table.row_count:
+                table.move_cursor(row=table.row_count - 1 if follow else selected, animate=False)
             table.border_title = f"tools: {len(tools)}{filt}"
 
         # The diff is on the monotonic log_count: log_tail is a sliding window, so a length diff

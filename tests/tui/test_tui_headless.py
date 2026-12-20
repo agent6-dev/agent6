@@ -352,6 +352,34 @@ def test_enter_in_an_empty_last_field_does_nothing() -> None:
     asyncio.run(scenario())
 
 
+def test_tools_table_shows_the_call_in_flight(tmp_path: pathlib.Path) -> None:
+    """A long tool history left the running command below the visible rows."""
+    (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            for i in range(28):
+                app._handle_event(_ev(type="tool.call", name="read_file", call_id=i))
+                app._handle_event(_ev(type="tool.result", name="read_file", call_id=i, ok=True))
+            await _show_dashboard(pilot)
+            app._handle_event(
+                _ev(
+                    type="tool.call",
+                    name="run_command",
+                    call_id=28,
+                    args_preview={"argv": ["sleep", "30"]},
+                )
+            )
+            app._tick()
+            await pilot.pause()
+            table = app._dash.query_one("#tools", widgets.DataTable)
+            rows = [table.render_line(y).text for y in range(table.size.height)]
+            assert any("sleep 30" in row and "…" in row for row in rows), rows
+
+    asyncio.run(scenario())
+
+
 def test_tools_table_maximizes_to_full_height(tmp_path: pathlib.Path) -> None:
     """`f` on the focused tool table fills the screen, not its 20% resting height."""
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
