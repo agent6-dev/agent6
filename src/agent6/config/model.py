@@ -605,6 +605,9 @@ class Config(pydantic.BaseModel):
 
         Returns:
             The config with the role rerouted.
+
+        Raises:
+            ConfigError: The rerouted config fails validation.
         """
         return self._with_role_leaf(role, "model", f"{route.provider}/{route.model}")
 
@@ -617,6 +620,9 @@ class Config(pydantic.BaseModel):
 
         Returns:
             The config with the role's effort set.
+
+        Raises:
+            ConfigError: The config with the new effort fails validation.
         """
         return self._with_role_leaf(role, "effort", effort)
 
@@ -627,7 +633,7 @@ class Config(pydantic.BaseModel):
         entry[leaf] = value
         data = self.model_dump(mode="python")
         data.setdefault("models", {})[role] = entry
-        return Config.model_validate(data)
+        return validate_config(data, source=f"(config with models.{role}.{leaf} = {value!r})")
 
     def with_sandbox_overrides(
         self,

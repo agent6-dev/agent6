@@ -575,6 +575,30 @@ def test_the_model_flag_reaches_the_reviewer(
     assert seen == ["other"]
 
 
+def test_a_model_flag_the_config_refuses_exits_2(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `--model` that cannot take the inherited temperature raised a raw ValidationError."""
+    _write_session(repo)
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {
+                "local": {"backend": "openai", "base_url": "https://example.test/v1"},
+                "plan": {"backend": "chatgpt"},
+            },
+            "models": {"default": {"model": "local/base", "temperature": 0.2}},
+        }
+    )
+
+    def loaded(*_a: object, **_k: object) -> types.SimpleNamespace:
+        return types.SimpleNamespace(config=cfg)
+
+    monkeypatch.setattr("agent6.config.layer.load_effective", loaded)
+    assert entry.main(["sessions", "review", "run-AAAA11", "--model", "plan/gpt-x"]) == 2
+    err = capsys.readouterr().err
+    assert 'models.default.temperature = 0.2 reaches models.reviewer on backend "chatgpt"' in err
+
+
 def test_the_verb_refuses_an_unknown_session_and_a_provider_it_cannot_build(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

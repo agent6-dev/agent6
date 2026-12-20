@@ -268,6 +268,26 @@ def test_an_unknown_flag_provider_names_the_configured_providers(repo: pathlib.P
         session_setup.load_session_config(repo, (), mode="run", model="openrouterr/claude-x")
 
 
+def test_a_flag_route_without_a_temperature_field_is_a_config_refusal(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A flag route that cannot take the inherited temperature raised a raw ValidationError."""
+    config = tmp_path / "xdg" / "config" / "agent6" / "config.toml"
+    config.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
+        '[providers.plan]\nbackend = "chatgpt"\n'
+        '[models.default]\nmodel = "p/m"\ntemperature = 0.2\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(validation.ConfigError) as error:
+        session_setup.load_session_config(repo, (), mode="run", model="plan/gpt-x")
+    message = str(error.value)
+    assert message.startswith(
+        "Config validation failed: (config with models.worker.model = 'plan/gpt-x')\n"
+    )
+    assert 'models.default.temperature = 0.2 reaches models.worker on backend "chatgpt"' in message
+
+
 def test_a_fresh_run_records_its_model_flag(repo: pathlib.Path) -> None:
     """A fresh run records its model flag.
 
