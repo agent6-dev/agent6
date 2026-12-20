@@ -123,8 +123,8 @@ def test_the_web_draws_the_answers_from_the_table() -> None:
     js = resources.files("agent6.ui.web").joinpath("client_run.js").read_text(encoding="utf-8")
     for label in ("'Allow all'", "'Deny all'", "'session-deny'"):
         assert label not in js
-    assert '"hostLabel": "Allow host"' in page.CLIENT_JS
-    assert '"label": "Deny unlisted"' in page.CLIENT_JS
+    assert '"hostLabel": "Allow host for this session"' in page.CLIENT_JS
+    assert '"label": "Deny unlisted for this session"' in page.CLIENT_JS
 
 
 def test_the_keymap_and_the_bridge_agree_on_the_values() -> None:
