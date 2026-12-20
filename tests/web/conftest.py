@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -8,7 +9,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from typing import TYPE_CHECKING
 from urllib import parse
 
@@ -23,10 +24,14 @@ if TYPE_CHECKING:
 browser = test_web_browser.browser
 
 
-def _free_port() -> int:
+@contextlib.contextmanager
+def _reserved_port() -> Generator[int]:
+    """Keep the port out of other workers' ephemeral allocations until the server binds."""
     with socket.socket() as sock:
+        # Both HTTP servers set SO_REUSEADDR, so they can bind over this non-listening socket.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+        yield int(sock.getsockname()[1])
 
 
 def _homes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
@@ -92,10 +97,9 @@ def _signed_in(
         The page; a refused request, a page error or any other console error fails the test
         at its end.
     """
-    port = _free_port()
-    base = f"http://127.0.0.1:{port}"
     log = tmp_path / "server.log"
-    with log.open("w") as output:
+    with _reserved_port() as port, log.open("w") as output:
+        base = f"http://127.0.0.1:{port}"
         server = subprocess.Popen(
             [
                 sys.executable,
@@ -200,31 +204,31 @@ def workflow_page(
     repo = tmp_path / "repo"
     env = _homes(tmp_path, monkeypatch) | {"AGENT6_FORCE_STREAM": "1"}
     monkeypatch.setenv("AGENT6_DEMO_REPO", str(repo))
-    proxy_port = _free_port()
-    workflow_repo.main(proxy_port)
-    proxy = subprocess.Popen(
-        [sys.executable, str(screenshots / "llm_proxy.py")],
-        env={
-            "AGENT6_PROXY_MODE": "replay",
-            "AGENT6_PROXY_CASSETTE": str(screenshots / "seed" / "temps-cassette.jsonl"),
-            "AGENT6_PROXY_PORT": str(proxy_port),
-            "AGENT6_PROXY_PER_CONVERSATION": "1",
-            "AGENT6_PROXY_CHUNK_MS": "100",
-        },
-    )
-    try:
-        yield from _signed_in(
-            repo, env, tmp_path, browser, lambda _method, _path: True, _live_child_diff
+    with _reserved_port() as proxy_port:
+        workflow_repo.main(proxy_port)
+        proxy = subprocess.Popen(
+            [sys.executable, str(screenshots / "llm_proxy.py")],
+            env={
+                "AGENT6_PROXY_MODE": "replay",
+                "AGENT6_PROXY_CASSETTE": str(screenshots / "seed" / "temps-cassette.jsonl"),
+                "AGENT6_PROXY_PORT": str(proxy_port),
+                "AGENT6_PROXY_PER_CONVERSATION": "1",
+                "AGENT6_PROXY_CHUNK_MS": "100",
+            },
         )
-    finally:
-        # A tour that failed midway leaves its run and children live.
-        agent6 = str(pathlib.Path(sys.executable).with_name("agent6"))
-        subprocess.run(
-            [sys.executable, agent6, "--allow-root", "stop", "--all"],
-            cwd=repo,
-            env=env,
-            capture_output=True,
-            check=False,
-        )
-        proxy.terminate()
-        proxy.wait(timeout=10)
+        try:
+            yield from _signed_in(
+                repo, env, tmp_path, browser, lambda _method, _path: True, _live_child_diff
+            )
+        finally:
+            # A tour that failed midway leaves its run and children live.
+            agent6 = str(pathlib.Path(sys.executable).with_name("agent6"))
+            subprocess.run(
+                [sys.executable, agent6, "--allow-root", "stop", "--all"],
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                check=False,
+            )
+            proxy.terminate()
+            proxy.wait(timeout=10)
