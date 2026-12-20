@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Linux namespaces, identity maps, Landlock scopes and seccomp rules, without kernel calls.
+//! Linux namespaces, identity maps, Landlock and seccomp rules, without kernel calls.
 
+use std::collections::HashSet;
 use std::os::fd::RawFd;
+use std::path::{Path, PathBuf};
 
-use landlock::{BitFlags, Scope};
+use landlock::{Access, AccessFs, BitFlags, Scope, ABI};
 use nix::sched::CloneFlags;
+
+use crate::Policy;
 
 pub const HOLDER_FLAGS: CloneFlags = CloneFlags::CLONE_NEWUSER.union(CloneFlags::CLONE_NEWNET);
 
@@ -59,6 +63,170 @@ pub fn partial_scopes() -> BitFlags<Scope> {
 // Mapping the caller to root would change how tools such as tar restore ownership.
 pub fn id_map(id: u32) -> String {
     format!("{id} {id} 1\n")
+}
+
+pub struct LandlockSets {
+    pub handled: BitFlags<AccessFs>,
+    all: BitFlags<AccessFs>,
+    read: BitFlags<AccessFs>,
+    read_noexec: BitFlags<AccessFs>,
+}
+
+pub fn landlock_sets() -> LandlockSets {
+    // V2 added Refer for cross-directory renames and hard links. V3 also
+    // restricts truncation. An unhandled right is unrestricted, so handle
+    // device creation too but never grant it, even on writable paths.
+    let handled = AccessFs::from_all(ABI::V3);
+    let read = AccessFs::from_read(ABI::V3);
+    LandlockSets {
+        handled,
+        all: handled & !AccessFs::MakeChar & !AccessFs::MakeBlock,
+        read,
+        read_noexec: read & !AccessFs::Execute,
+    }
+}
+
+const SYSTEM_RO: [&str; 6] = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"];
+const PARTIAL_SYSTEM_RW: [&str; 1] = ["/tmp"];
+const DEVICE_READS: [&str; 5] = [
+    "/dev/null",
+    "/dev/zero",
+    "/dev/urandom",
+    "/dev/random",
+    "/dev/full",
+];
+const DEVICE_WRITES: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/full"];
+
+/// Only `Required` fails the launch on an open error. Host devices must pass
+/// validation even when the subsequent open would fail.
+#[derive(Debug, PartialEq)]
+pub enum FsRule<'a> {
+    Required(&'a Path, BitFlags<AccessFs>, &'static str),
+    Optional(&'a Path, BitFlags<AccessFs>, &'static str),
+    /// Append the path to the rule name in diagnostics.
+    OptionalWithPath(&'a Path, BitFlags<AccessFs>, &'static str),
+    Walk(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
+    HostDevice(&'a Path, BitFlags<AccessFs>),
+    HostWrite(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
+}
+
+fn fixed(path: &'static str, access: impl Into<BitFlags<AccessFs>>) -> FsRule<'static> {
+    FsRule::Optional(Path::new(path), access.into(), path)
+}
+
+impl LandlockSets {
+    pub fn full_rules<'a>(&self, policy: &'a Policy) -> Vec<FsRule<'a>> {
+        use FsRule::*;
+        // Only mounts and synthetic parents exist after pivot. Listing them
+        // grants no file reads. Both writable system paths are private tmpfs.
+        let mut rules = vec![
+            Required(Path::new("/"), AccessFs::ReadDir.into(), "root listing"),
+            Optional(&policy.cwd, self.all, "cwd"),
+            fixed("/tmp", self.all),
+            fixed("/dev/shm", self.all),
+            fixed("/proc", self.read_noexec),
+        ];
+        for path in SYSTEM_RO {
+            rules.push(fixed(path, self.read));
+        }
+        rules.push(fixed("/dev", self.read));
+        rules.push(fixed("/dev/pts", AccessFs::ReadFile | AccessFs::WriteFile));
+        for path in &policy.tool_paths {
+            rules.push(Optional(path, self.read, "tool"));
+        }
+        for path in DEVICE_WRITES {
+            rules.push(fixed(path, AccessFs::WriteFile));
+        }
+        for path in &policy.extra_device_paths {
+            rules.push(OptionalWithPath(
+                path,
+                self.read | AccessFs::WriteFile,
+                "dev",
+            ));
+        }
+        // The bind targets are the grant names, not the host sources.
+        for path in &policy.extra_ro_paths {
+            rules.push(OptionalWithPath(path, self.read, "ro"));
+        }
+        for path in &policy.extra_rw_paths {
+            rules.push(OptionalWithPath(path, self.all, "rw"));
+        }
+        rules
+    }
+
+    pub fn partial_rules<'a>(
+        &self,
+        policy: &'a Policy,
+        protect_set: &'a HashSet<PathBuf>,
+    ) -> Vec<FsRule<'a>> {
+        use FsRule::*;
+        let mut rules = if protect_set.is_empty() {
+            vec![OptionalWithPath(&policy.cwd, self.all, "rw cwd")]
+        } else {
+            vec![
+                OptionalWithPath(&policy.cwd, self.read, "r cwd"),
+                Walk(&policy.cwd, self.all, protect_set),
+            ]
+        };
+        for path in &policy.extra_device_paths {
+            rules.push(HostDevice(path, self.read | AccessFs::WriteFile));
+        }
+        for path in PARTIAL_SYSTEM_RW {
+            rules.push(HostWrite(Path::new(path), self.all, protect_set));
+        }
+        for path in &policy.extra_rw_paths {
+            rules.push(HostWrite(policy.grant_source(path), self.all, protect_set));
+        }
+        for path in SYSTEM_RO {
+            rules.push(OptionalWithPath(Path::new(path), self.read, "ro"));
+        }
+        for path in &policy.extra_ro_paths {
+            rules.push(OptionalWithPath(policy.grant_source(path), self.read, "ro"));
+        }
+        for path in &policy.tool_paths {
+            rules.push(OptionalWithPath(path, self.read, "ro"));
+        }
+        // A recursive read of the host's /dev would expose /dev/shm too.
+        for path in DEVICE_READS {
+            rules.push(fixed(path, AccessFs::ReadFile));
+        }
+        for path in DEVICE_WRITES {
+            rules.push(fixed(path, AccessFs::WriteFile));
+        }
+        rules
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Carve {
+    Skip,
+    Escape,
+    Descend,
+    Grant,
+}
+
+pub fn shadows_protection(path: &Path, protect_set: &HashSet<PathBuf>) -> bool {
+    protect_set.iter().any(|prot| prot.starts_with(path))
+}
+
+/// PathFd follows symlinks. Skip protected names and targets before the
+/// directory test. A recursive grant on a parent would cover its protected children.
+pub fn carve(
+    path: &Path,
+    canon: &Path,
+    cwd: &Path,
+    protect_set: &HashSet<PathBuf>,
+    is_dir: impl FnOnce() -> bool,
+) -> Carve {
+    if protect_set.contains(path) || protect_set.iter().any(|prot| canon.starts_with(prot)) {
+        Carve::Skip
+    } else if !canon.starts_with(cwd) {
+        Carve::Escape
+    } else if is_dir() && shadows_protection(canon, protect_set) {
+        Carve::Descend
+    } else {
+        Carve::Grant
+    }
 }
 
 // libc (0.2.x) doesn't define SYS_kexec_file_load for the musl aarch64 target
@@ -284,5 +452,125 @@ mod tests {
     #[test]
     fn identity_map_is_one_complete_line() {
         assert_eq!(id_map(1001), "1001 1001 1\n");
+    }
+
+    #[test]
+    fn landlock_sets_handle_everything_and_the_writable_set_cannot_make_devices() {
+        let sets = landlock_sets();
+        assert_eq!(sets.handled, AccessFs::from_all(ABI::V3));
+        assert!(sets
+            .handled
+            .contains(AccessFs::MakeChar | AccessFs::MakeBlock));
+        assert!(!sets.all.contains(AccessFs::MakeChar));
+        assert!(!sets.all.contains(AccessFs::MakeBlock));
+        assert_eq!(
+            sets.all | AccessFs::MakeChar | AccessFs::MakeBlock,
+            sets.handled
+        );
+    }
+
+    #[test]
+    fn landlock_read_carries_execute_and_read_noexec_does_not() {
+        let sets = landlock_sets();
+        assert!(sets.read.contains(AccessFs::Execute));
+        assert!(!sets.read_noexec.contains(AccessFs::Execute));
+        assert_eq!(sets.read_noexec | AccessFs::Execute, sets.read);
+    }
+
+    #[test]
+    fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
+        use FsRule::*;
+        let policy: Policy = serde_json::from_str(
+            r#"{
+                "cwd":"/work", "argv":["true"], "memory_limit_mib":0,
+                "extra_ro_paths":["/read"], "extra_rw_paths":["/write"],
+                "grant_sources":[["/read","/r"],["/read","/other"],["/write","/w"]],
+                "tool_paths":["/tool"], "extra_device_paths":["/dev/fuse"]
+            }"#,
+        )
+        .unwrap();
+        let sets = landlock_sets();
+        let device = sets.read | AccessFs::WriteFile;
+        assert_eq!(
+            sets.full_rules(&policy),
+            [
+                Required(Path::new("/"), AccessFs::ReadDir.into(), "root listing"),
+                Optional(&policy.cwd, sets.all, "cwd"),
+                fixed("/tmp", sets.all),
+                fixed("/dev/shm", sets.all),
+                Optional(Path::new("/proc"), sets.read_noexec, "/proc"),
+                fixed("/usr", sets.read),
+                fixed("/bin", sets.read),
+                fixed("/sbin", sets.read),
+                fixed("/lib", sets.read),
+                fixed("/lib64", sets.read),
+                fixed("/etc", sets.read),
+                fixed("/dev", sets.read),
+                fixed("/dev/pts", AccessFs::ReadFile | AccessFs::WriteFile),
+                Optional(Path::new("/tool"), sets.read, "tool"),
+                fixed("/dev/null", AccessFs::WriteFile),
+                fixed("/dev/zero", AccessFs::WriteFile),
+                fixed("/dev/full", AccessFs::WriteFile),
+                OptionalWithPath(Path::new("/dev/fuse"), device, "dev"),
+                OptionalWithPath(Path::new("/read"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/write"), sets.all, "rw"),
+            ]
+        );
+
+        let protected = HashSet::from([PathBuf::from("/work/.git")]);
+        assert_eq!(
+            sets.partial_rules(&policy, &protected),
+            [
+                OptionalWithPath(&policy.cwd, sets.read, "r cwd"),
+                Walk(&policy.cwd, sets.all, &protected),
+                HostDevice(Path::new("/dev/fuse"), device),
+                HostWrite(Path::new("/tmp"), sets.all, &protected),
+                HostWrite(Path::new("/w"), sets.all, &protected),
+                OptionalWithPath(Path::new("/usr"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/bin"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/sbin"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/lib"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/lib64"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/etc"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/r"), sets.read, "ro"),
+                OptionalWithPath(Path::new("/tool"), sets.read, "ro"),
+                fixed("/dev/null", AccessFs::ReadFile),
+                fixed("/dev/zero", AccessFs::ReadFile),
+                fixed("/dev/urandom", AccessFs::ReadFile),
+                fixed("/dev/random", AccessFs::ReadFile),
+                fixed("/dev/full", AccessFs::ReadFile),
+                fixed("/dev/null", AccessFs::WriteFile),
+                fixed("/dev/zero", AccessFs::WriteFile),
+                fixed("/dev/full", AccessFs::WriteFile),
+            ]
+        );
+        assert_eq!(
+            sets.partial_rules(&policy, &HashSet::new())[0],
+            OptionalWithPath(&policy.cwd, sets.all, "rw cwd")
+        );
+    }
+
+    #[test]
+    fn carving_skips_protection_and_escapes_before_testing_for_a_directory() {
+        let cwd = Path::new("/work");
+        let protected = HashSet::from([PathBuf::from("/work/ops/spec")]);
+        let link = Path::new("/work/link");
+        let spec = Path::new("/work/ops/spec");
+        let unexpected_stat = || panic!("unexpected stat");
+        for (path, resolved, verdict) in [
+            (spec, link, Carve::Skip),
+            (link, spec, Carve::Skip),
+            (link, Path::new("/work/ops/spec/file"), Carve::Skip),
+            (link, Path::new("/outside"), Carve::Escape),
+        ] {
+            assert_eq!(
+                carve(path, resolved, cwd, &protected, unexpected_stat),
+                verdict
+            );
+        }
+        let ops = Path::new("/work/ops");
+        assert_eq!(carve(link, ops, cwd, &protected, || true), Carve::Descend);
+        assert_eq!(carve(link, ops, cwd, &protected, || false), Carve::Grant);
+        assert_eq!(carve(link, link, cwd, &protected, || true), Carve::Grant);
     }
 }

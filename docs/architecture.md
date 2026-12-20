@@ -444,6 +444,8 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
   The build selects the `system` module for the target OS.
 - `jail/src/linux/` prepares the Linux session.
   `linux/plan.rs` selects namespaces and Landlock scopes and formats the identity maps.
+  It orders the filesystem rules and decides where the `partial` workspace walk descends.
+  `linux/landlock.rs` walks the directories, opens paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
   `linux/probe.rs` handles container installation, inspection and workspace mapping.

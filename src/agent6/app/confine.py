@@ -26,7 +26,7 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, target_policy
 from agent6.viewmodel import config_view
 
-# tests/security pins these grants to `partial` in jail/src/linux/landlock.rs.
+# tests/security pins these grants to `partial` in jail/src/linux/plan.rs.
 PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
 PARTIAL_SYSTEM_RW = ("/tmp",)  # noqa: S108 - a granted path, never opened
 PARTIAL_DEVICE_NODES = ("/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/full")
@@ -532,7 +532,7 @@ def _grant_regions(
     """Return every region a jailed command is granted at this level, labeled by its source.
 
     Derived from the builders the run uses, so preflight and enforcement cannot drift. Under
-    `partial` the fixed grants in jail/src/linux/landlock.rs join the operator's; under
+    `partial` the fixed grants in jail/src/linux/plan.rs join the operator's; under
     `full` the launcher binds grants through a mask above them. The caller supplies the
     session's own read grants, including the skills it serves.
 

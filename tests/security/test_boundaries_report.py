@@ -3,7 +3,7 @@
 """`agent6 check sandbox` tells the truth about what the launcher enforces.
 
 The report's system-path lists are Python mirrors of constants the Rust launcher owns:
-SYSTEM_BINDS, and the `partial` ro_paths and rw_paths bases and device nodes. The `partial`
+SYSTEM_BINDS, and the `partial` system read, write and device grants. The `partial`
 hide_paths preflight reads them too. A drift from the enforcer would make the report or the
 preflight lie, so the mirrors are pinned against the launcher's source text.
 """
@@ -37,9 +37,20 @@ _ENV = detect.Environment(
 _TOOL_DIR = pathlib.Path("/opt/tools/bin")
 
 
-def _landlock_body(level: str) -> str:
-    src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
-    return src.split(f"fn landlock_{level}(", 1)[1].split("\n}", 1)[0]
+def _rules(level: str) -> str:
+    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    body = re.search(rf"fn {level}_rules\b.*?\n    }}", src, re.S)
+    assert body, f"{level}_rules not found in plan.rs"
+    return " ".join(body[0].split())
+
+
+def _rule_paths(level: str, table: str, rule: str) -> tuple[str, ...]:
+    """Read the table only if the level uses it for the expected grant."""
+    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    paths = re.search(rf"const {table}[^=]*=\s*\[(.*?)\];", src, re.S)
+    assert paths, f"{table} not found in plan.rs"
+    assert f"for path in {table} {{ rules.push({rule}); }}" in _rules(level)
+    return tuple(re.findall(r'"([^"]+)"', paths[1]))
 
 
 def test_full_system_binds_mirror_the_launcher() -> None:
@@ -51,19 +62,17 @@ def test_full_system_binds_mirror_the_launcher() -> None:
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
-    src = _landlock_body("partial")
-    m = re.search(r"let mut ro_paths[^=]*=\s*vec!\[(.*?)\];", src, re.S)
-    assert m, "`partial` ro_paths base not found in landlock.rs"
-    launcher = tuple(re.findall(r'PathBuf::from\("([^"]+)"\)', m.group(1)))
+    launcher = _rule_paths(
+        "partial", "SYSTEM_RO", 'OptionalWithPath(Path::new(path), self.read, "ro")'
+    )
     assert launcher == confine.PARTIAL_SYSTEM_RO
 
 
 def test_partial_rw_base_mirrors_the_launcher() -> None:
     """The preflight's writable host regions are the base `landlock_partial` grants."""
-    src = _landlock_body("partial")
-    m = re.search(r"let mut rw_paths[^=]*=\s*vec!\[(.*?)\];", src, re.S)
-    assert m, "`partial` rw_paths base not found in landlock.rs"
-    launcher = tuple(re.findall(r'PathBuf::from\("([^"]+)"\)', m.group(1)))
+    launcher = _rule_paths(
+        "partial", "PARTIAL_SYSTEM_RW", "HostWrite(Path::new(path), self.all, protect_set)"
+    )
     assert launcher == confine.PARTIAL_SYSTEM_RW
 
 
@@ -72,21 +81,15 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
 
     The read loop names them all; the write loop for the sink devices names a subset.
     """
-    body = _landlock_body("partial")
-    loops = [
-        tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', m))
-        for m in re.findall(r"for dev in \[(.*?)\]", body)
-    ]
-    assert len(loops) == 2, "`partial` device-node rules not found in landlock.rs"
-    assert loops[0] == confine.PARTIAL_DEVICE_NODES
-    assert loops[1] == sandbox_paths.DEVICE_WRITES
+    reads = _rule_paths("partial", "DEVICE_READS", "fixed(path, AccessFs::ReadFile)")
+    assert reads == confine.PARTIAL_DEVICE_NODES
+    for level in ("partial", "full"):
+        writes = _rule_paths(level, "DEVICE_WRITES", "fixed(path, AccessFs::WriteFile)")
+        assert writes == sandbox_paths.DEVICE_WRITES
     mounts = (_LINUX / "filesystem.rs").read_text(encoding="utf-8")
     binds = re.search(r"for dev in \[(.*?)\]", mounts)
     assert binds
-    assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', binds[1])) == loops[0]
-    writes = re.search(r"for dev in \[(.*?)\]", _landlock_body("full"))
-    assert writes
-    assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', writes[1])) == loops[1]
+    assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', binds[1])) == reads
 
 
 # A host keeps its skills and machines outside /tmp, which commands write under `partial`.
@@ -134,15 +137,18 @@ def test_both_levels_build_their_landlock_rules_from_the_one_set_owner() -> None
     command execve files there. The behaviour pins cannot see either: seccomp refuses mknod
     first, and nothing under /proc is executable on a stock kernel.
     """
+    plan = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    assert plan.count("let handled = AccessFs::from_all(ABI::V3);") == 1
+    assert plan.count("all: handled & !AccessFs::MakeChar & !AccessFs::MakeBlock,") == 1
+    assert plan.count("read_noexec: read & !AccessFs::Execute,") == 1
+    assert re.findall(r'fixed\("/proc", (.*?)\)', _rules("full")) == ["self.read_noexec"]
     src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
-    assert src.count("let handled = AccessFs::from_all(ABI::V3);") == 1
-    assert src.count("all: handled & !AccessFs::MakeChar & !AccessFs::MakeBlock,") == 1
-    assert src.count("read_noexec: read & !AccessFs::Execute,") == 1
-    assert src.count(".handle_access(sets.handled)") == 2, "a level builds its own handled set"
-    proc_rules = re.findall(
-        r'PathFd::new\("/proc"\)[^;]*?PathBeneath::new\(fd, (sets\.\w+)\)', src, re.S
-    )
-    assert proc_rules == ["sets.read_noexec"], proc_rules
+    assert src.count(".handle_access(") == src.count(".handle_access(sets.handled)") == 1
+    for level in ("full", "partial"):
+        body = src.split(f"fn landlock_{level}(", 1)[1].split("\n}", 1)[0]
+        assert "let sets = plan::landlock_sets();" in body
+        assert "let ruleset = create(&sets)?;" in body
+        assert f"apply(ruleset, sets.{level}_rules(" in body
 
 
 def test_boundaries_report_covers_every_actor(
