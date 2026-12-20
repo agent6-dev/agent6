@@ -56,14 +56,15 @@ Sleep 600ms
 Ctrl+T
 Sleep 10.5s
 Ctrl+D
-Sleep 10.5s
+Sleep 9s
 # The model's verify call docks the row on the dashboard ~9s after the flip
-# and pauses the run; let it rest well settled, then Tab out of the composer
-# (a letter typed there is text) and allow. A late row is waited for hidden,
-# so the recording keeps the times hero.sh cuts at.
+# and pauses the run; let it rest, then Tab out of the composer (a letter
+# typed there is text) and allow. A late row is waited for hidden, so the
+# recording keeps the times hero.sh cuts at.
 Hide
 Wait+Screen@60s /approval needed/
 Show
+Sleep 1.5s
 Tab
 Sleep 500ms
 Type "y"
