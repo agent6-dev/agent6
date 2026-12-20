@@ -42,8 +42,9 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Sync agent6 (the demo repo + the CLI the tape drives)
-        run: uv sync --all-extras
+      - name: Sync agent6 and its dev group from uv.lock
+        # The demo repo, the CLI the tapes drive, and the docs tools (zensical, Playwright, Pillow).
+        run: uv sync --locked --all-extras
 
       - name: Install ttyd + ffmpeg + fonts (Ubuntu repos)
         run: |
@@ -99,18 +100,16 @@ jobs:
         # phone viewports from the committed seed fixtures, then the state-machine
         # tour (a real `agent6 machine run` replayed from the committed cassette,
         # watched from the browser) and the workflow tour (a run and its three
-        # children, replayed the same way). Playwright's Chromium is installed into
-        # an isolated venv (a docs tool, never a runtime dep); no API key, no
-        # network beyond the browser download.
+        # children, replayed the same way). Playwright comes from the dev group (a
+        # docs tool, never a runtime dep); no API key, no network beyond the
+        # browser download.
         run: |
           source .venv/bin/activate
-          python3 -m venv /tmp/pw
-          /tmp/pw/bin/pip install --quiet playwright
-          /tmp/pw/bin/playwright install --with-deps chromium
-          WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_demo.sh
-          WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_machine_demo.sh
-          WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_workflow_demo.sh
-          WEB_DEMO_PY=/tmp/pw/bin/python bash docs/screenshots/web_demo.sh hero
+          playwright install --with-deps chromium
+          bash docs/screenshots/web_demo.sh
+          bash docs/screenshots/web_machine_demo.sh
+          bash docs/screenshots/web_workflow_demo.sh
+          bash docs/screenshots/web_demo.sh hero
 
       - name: Build the per-surface heroes
         # Cuts the three bare source recordings (no keystroke toasts, no
@@ -120,11 +119,8 @@ jobs:
 
       - name: Compose the README cover image
         # Splices the CLI / TUI / web stills into one cover (out/cover.png),
-        # which the README embeds from agent6.dev. Pillow goes into the same
-        # isolated docs-tools venv as Playwright.
-        run: |
-          /tmp/pw/bin/pip install --quiet pillow
-          /tmp/pw/bin/python docs/screenshots/make_cover.py
+        # which the README embeds from agent6.dev.
+        run: uv run python docs/screenshots/make_cover.py
 
       - name: Regenerate the architecture and format references
         # Built from the current source (the tach module graph, the AST callgraph and
@@ -134,7 +130,7 @@ jobs:
           uv run python docs/gen_formats.py
 
       - name: Build the site (strict)
-        run: uvx zensical==0.1.6 build --clean --strict
+        run: uv run zensical build --clean --strict
 
       - uses: actions/upload-pages-artifact@v5
         with:

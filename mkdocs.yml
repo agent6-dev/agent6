@@ -9,7 +9,7 @@ repo_name: agent6-dev/agent6
 edit_uri: edit/master/docs/
 
 # Zensical builds the site from this file, which it takes at the project root only:
-# `zensical build --clean --strict`, at the version .github/workflows/pages.yml pins.
+# `uv run zensical build --clean --strict`, at the version uv.lock pins.
 docs_dir: docs
 site_dir: site
 
