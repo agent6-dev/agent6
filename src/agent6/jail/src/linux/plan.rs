@@ -1546,4 +1546,242 @@ mod invariants {
             assert_eq!(pivot.matches("mount(").count(), 1, "{pivot}");
         }
     }
+
+    mod grants {
+        use super::*;
+        use paths::GrantPass::{Inside, Outside, ThroughMasks};
+
+        /// docs/security.md, Grants and precedence: "In each group read grants precede write grants."
+        /// "Protected workspace paths" become "read-only after all grants."
+        #[test]
+        fn names_choose_the_pass_and_the_first_source_supplies_each_bind() {
+            use RootStep::*;
+            let mut plan = parsed(json!({
+                "extra_ro_paths": ["/p/ws/r", "/p", "/p/ws", "/p/ws2", "/p/ws/r"],
+                "extra_rw_paths": ["/p/ws", "/p/other", "/p/ws/r", "/p/ws2"],
+                "grant_sources": [["/p/ws/r", "/real"], ["/p/ws/r", "/later"],
+                                  ["/p/ws2", "/p/ws/in"], ["/p/ws2", "/later"]],
+                "extra_protect_paths": ["/p/ws/r"], "hide_paths": ["/p/ws/r/secret"]
+            }));
+            plan.prepare_paths("/p/ws".into(), |p| Some(p.to_owned()))
+                .unwrap_or_else(|e| panic!("{:?}: {e}", plan.policy));
+            let policy = &plan.policy;
+            let root = Path::new("/stage/root");
+            let steps = root_steps(policy, Path::new("/stage"), root);
+            let ws = root.join("p/ws");
+            let tail = [
+                Grants(Outside),
+                Tree(
+                    paths::recursive_bind(Path::new("/p/ws"), ws.clone()),
+                    None,
+                    RW,
+                    TreeFailure::Required,
+                ),
+                Grants(Inside),
+                Protect(&["/p/ws/r".into()], ws),
+                Mask(&["/p/ws/r/secret".into()], root.join(".agent6-hidden-file")),
+                Grants(ThroughMasks),
+                SealMasks,
+                Pivot(root.join(".old_root")),
+            ];
+            assert!(steps.ends_with(&tail), "{policy:?} {steps:?}");
+            let bind = |src, dst: &str, floor| (Path::new(src), root.join(dst), floor);
+            assert_eq!(
+                grant_binds(policy, Outside, |_| true),
+                [
+                    bind("/p", "p", RO),
+                    bind("/p/ws/in", "p/ws2", RO),
+                    bind("/p/other", "p/other", RW),
+                    bind("/p/ws/in", "p/ws2", RW),
+                ],
+                "{policy:?} outside, sources present"
+            );
+            assert_eq!(
+                grant_binds(policy, Inside, |_| true),
+                [
+                    bind("/real", "p/ws/r", RO),
+                    bind("/p/ws", "p/ws", RO),
+                    bind("/real", "p/ws/r", RO),
+                    bind("/p/ws", "p/ws", RW),
+                    bind("/real", "p/ws/r", RW),
+                ],
+                "{policy:?} inside, sources present"
+            );
+        }
+
+        /// docs/security.md, Grants and precedence: "skips absent grant sources and redundant reads under system binds."
+        /// "A write under a read-only system bind fails the launch".
+        #[test]
+        fn system_coverage_checks_components_after_source_existence() {
+            for dir in [
+                "/usr",
+                "/bin",
+                "/sbin",
+                "/lib",
+                "/lib64",
+                "/etc/alternatives",
+            ] {
+                for (suffix, covered) in [("", true), ("/child", true), ("2/child", false)] {
+                    let name = format!("{dir}{suffix}");
+                    let policy = &parsed(json!({
+                        "extra_ro_paths": [name], "extra_rw_paths": [name],
+                        "grant_sources": [[name, "/host"], [name, "/fallback"]]
+                    }))
+                    .policy;
+                    for present in [false, true] {
+                        let facts = format!("{policy:?} /host present={present}");
+                        let mut checked = Vec::new();
+                        let result: Vec<_> = Outside
+                            .grants(policy, |p| {
+                                checked.push(p.to_owned());
+                                p != Path::new("/host") || present
+                            })
+                            .map(|g| g.map(|grant| grant.floor()))
+                            .collect();
+                        assert_eq!(checked, [Path::new("/host"); 2], "{facts}");
+                        let expected = match (present, covered) {
+                            (false, _) => vec![],
+                            (true, true) => vec![Err(format!(
+                                "write grant {name} sits under a read-only system mount"
+                            ))],
+                            (true, false) => vec![Ok(RO), Ok(RW)],
+                        };
+                        assert_eq!(result, expected, "{facts}");
+                    }
+                }
+            }
+        }
+
+        /// docs/security.md, Grants and precedence: "The launcher skips absent grant sources".
+        #[test]
+        fn a_repeated_grant_rechecks_the_source_after_the_first_bind() {
+            use std::cell::Cell;
+            let policy = &parsed(json!({
+                "extra_ro_paths": ["/ws/r", "/ws/r"], "extra_rw_paths": ["/ws/r"],
+                "grant_sources": [["/ws/r", "/source"]]
+            }))
+            .policy;
+            let present = Cell::new(true);
+            let mut grants = Inside.grants(policy, |p| {
+                assert_eq!(p, Path::new("/source"), "{policy:?}");
+                present.get()
+            });
+            let first = grants.next();
+            assert!(
+                matches!(&first, Some(Ok(g)) if g.floor() == RO),
+                "{policy:?} present: {first:?}"
+            );
+            present.set(false);
+            assert_eq!(grants.next(), None, "{policy:?} source gone");
+        }
+
+        /// docs/security.md, Grants and precedence: "both fail by name" and
+        /// "a read grant leaves the link, a write grant fails the launch."
+        #[test]
+        fn root_and_dev_are_refused_by_name_and_no_bind_follows_a_final_link() {
+            use paths::MountPoint::*;
+            for (name, refused) in [
+                ("/", true),
+                ("/dev", true),
+                ("/device", false),
+                ("/dev/sub", false),
+            ] {
+                let policy = &parsed(json!({
+                    "extra_ro_paths": [name], "extra_rw_paths": [name], "grant_sources": [[name, "/real"]]
+                })).policy;
+                let grants = Outside
+                    .grants(policy, |_| true)
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap_or_else(|e| panic!("{policy:?}: {e}"));
+                assert_eq!(grants.len(), 2, "{policy:?}");
+                for (grant, floor) in grants.iter().zip([RO, RW]) {
+                    let facts = format!("{policy:?} {grant}");
+                    let target = grant.target(Path::new("/stage/root"));
+                    if refused {
+                        assert!(
+                            target
+                                .as_ref()
+                                .is_err_and(|e| e.starts_with(&format!("{grant}:"))),
+                            "{facts} {target:?}"
+                        );
+                        continue;
+                    }
+                    assert_eq!(target, Ok(format!("/stage/root{name}").into()), "{facts}");
+                    assert_eq!(grant.mount_point(None), Ok(Create), "{facts} missing");
+                    assert_eq!(
+                        grant.mount_point(Some(false)),
+                        Ok(Reuse),
+                        "{facts} existing"
+                    );
+                    let link = grant.mount_point(Some(true));
+                    if floor == RO {
+                        assert_eq!(link, Ok(Skip), "{facts} link");
+                    } else {
+                        assert!(link.is_err(), "{facts} link: {link:?}");
+                    }
+                }
+            }
+        }
+
+        /// docs/security.md, Grants and precedence: "Protected workspace paths" become "read-only after all grants."
+        #[test]
+        fn protection_binds_only_resolved_workspace_entries() {
+            use paths::Protection::*;
+            let policy = &parsed(json!({"extra_protect_paths": ["/ws/link"]})).policy;
+            let ws = Path::new("/stage/root/ws");
+            let source = Path::new("/ws/nested/file");
+            for directory in [true, false] {
+                let facts = format!("{policy:?} resolved={source:?} directory={directory}");
+                let result = paths::protect(&policy.cwd, ws, Some(source), |p| {
+                    assert_eq!(p, source, "{facts}");
+                    directory
+                });
+                assert_eq!(
+                    result,
+                    Bind {
+                        mount: paths::recursive_bind(source, ws.join("nested/file")),
+                        directory,
+                        floor: RO,
+                    },
+                    "{facts}"
+                );
+            }
+            for resolved in [None, Some(Path::new("/ws2/file")), Some(Path::new("/"))] {
+                let result = paths::protect(&policy.cwd, ws, resolved, |p| {
+                    panic!("{policy:?} unexpected stat {p:?}")
+                });
+                assert_eq!(
+                    result,
+                    resolved.map_or(Skip, Escape),
+                    "{policy:?} resolved={resolved:?}"
+                );
+            }
+        }
+
+        /// docs/security.md, Grants and precedence: "A tool directory the launcher cannot mount can be absent."
+        #[test]
+        fn a_failed_tool_bind_can_be_skipped_but_an_unsecured_bind_must_detach() {
+            let policy = &parsed(json!({"tool_paths": ["/opt/a", "/opt/b"]})).policy;
+            let steps = root_steps(policy, Path::new("/stage"), Path::new("/stage/root"));
+            let tools: Vec<_> = steps
+                .iter()
+                .filter_map(|step| match step {
+                    RootStep::Tree(bind, _, floor, TreeFailure::SkipOrDetach) => {
+                        Some((bind.source, *floor))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                tools,
+                [(Path::new("/opt/a"), RO), (Path::new("/opt/b"), RO)],
+                "{policy:?}"
+            );
+            check_adapter(include_str!("filesystem.rs"), &[
+                "if failure == TreeFailure::SkipOrDetach && bound.is_err() { return Ok(()); } bound?;",
+                "if failure == TreeFailure::SkipOrDetach && secured.is_err() { \
+                 return umount2(dst, MntFlags::MNT_DETACH).map_err(io_err); } secured",
+            ]);
+        }
+    }
 }
