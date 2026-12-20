@@ -127,7 +127,7 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
                     session_id=sid,
                     number=number,
                     task=task,
-                    model="alternate",
+                    model="max:worker" if not panel and number == 1 else "alternate",
                     end=end,
                     merge=merge,
                 )
@@ -175,7 +175,7 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
                 "attempt 1",
                 "atlas-p1-l1",
                 "Check [flags]",
-                "local/swift",
+                "local/swift (max:worker)",
                 "running",
                 "read_file",
                 "2",
