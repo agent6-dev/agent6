@@ -145,12 +145,21 @@ def _run(scenario: str) -> None:
         )
         + "\ngitPicker = picker; routeGen = 1;\nlet finished = false;\n(async () => {\n"
         + scenario
-        + "\ncloseFilePreview(); finished = true;\n"
-        + "})().catch(e => { console.error(e); process.exitCode = 1; });\n"
+        + "\nfinished = true;\n"
+        + "})().finally(closeFilePreview)\n"
+        + "  .catch(e => { console.error(e); process.exitCode = 1; });\n"
         + "process.on('beforeExit', () => { if (!finished && !process.exitCode) {"
         + " console.error('the scenario did not finish'); process.exitCode = 1; } });"
     )
-    result = subprocess.run([node, "-"], input=script, check=False, capture_output=True, text=True)
+    try:
+        result = subprocess.run(
+            [node, "-"], input=script, check=False, capture_output=True, text=True, timeout=5
+        )
+    except subprocess.TimeoutExpired as exc:
+        output = (exc.stdout or b"") + (exc.stderr or b"")
+        pytest.fail(
+            f"Files client timed out after {exc.timeout} s:\n{output.decode(errors='replace')}"
+        )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -515,17 +524,22 @@ assert.equal(view.querySelector('img'), null);
 
 
 def test_markdown_anchor_query_survives_the_resolved_file_selection() -> None:
-    """Opening the linked file must not discard a table-of-contents destination."""
+    """A heading link needs Rendered for this visit without overwriting Source."""
     _run(r"""
 remember(MARKDOWN_MODE_KEY, 'source');
-const opening = renderFiles(1, 'HEAD', 'README.md', new URLSearchParams('anchor=heading'));
-await tick();
-pending[0].resolve({text:'# Heading\n',lines:1,spans:[],
-  binary:false,truncated:false});
-await opening;
+async function open(query) {
+  const opening = renderFiles(1, 'HEAD', 'README.md', new URLSearchParams(query));
+  await tick();
+  pending.at(-1).resolve({text:'# Heading\n',lines:1,spans:[],binary:false,truncated:false});
+  await opening;
+  return view.querySelector('.files-md-mode').children;
+}
+const [rendered, source] = await open('anchor=heading');
 assert.equal(location.hash, '#/files/HEAD/README.md?anchor=heading');
-assert.equal(view.querySelector('.files-md-mode').children[1]['aria-pressed'], 'true',
-  'an anchor discarded the remembered source choice');
+assert.equal(rendered['aria-pressed'], 'true');
+assert.equal(source['aria-pressed'], 'false');
+const [, reopened] = await open('');
+assert.equal(reopened['aria-pressed'], 'true', 'an anchor discarded the remembered source choice');
 """)
 
 
