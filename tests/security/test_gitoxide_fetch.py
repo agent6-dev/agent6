@@ -45,6 +45,34 @@ def test_a_fetch_git_would_serve_from_a_jail_refuses_and_starts_no_helper(
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_fetch_naming_no_sender_from_a_recorded_repository_refuses_and_starts_no_helper(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    """The helper fetched from a recorded repository on the host and copied what its `.git` names.
+
+    git runs that fetch's sending side in the repository's git jail.
+    """
+    started = _stub(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    paths.write_git_exposure(source, paths.GitExposure(isolation, None))
+    config = config_model.Config.model_validate(
+        {"git": {"backend": "gitoxide"}, "sandbox": {"isolation": isolation, "protect_git": "off"}}
+    )
+    jailed = git_policy.GitPolicy(backend="gitoxide", jail=git_jail.opener(config))
+
+    with git_policy.use(jailed), pytest.raises(errors.OperatorError) as refused:
+        git_ops.fetch_branch(tmp_path / "into", source, "HEAD:refs/x", sender=None)
+
+    assert str(refused.value) == (
+        f'git.backend = "gitoxide" cannot fetch from {source}: git reads that workspace under'
+        f' its sandbox.isolation = "{isolation}" jail, and the agent6-gitoxide helper runs on'
+        ' the host; set git.backend = "git" to run git'
+    )
+    assert not started.exists()
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_clone_of_a_recorded_repository_refuses_and_starts_no_helper(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:

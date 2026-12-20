@@ -572,10 +572,16 @@ def _fetch_local(
         update_head_ok: Move a branch that is checked out.
 
     Raises:
-        OperatorError: git would run the sending side under a confining jail.
+        OperatorError: git would run the sending side under a confining jail: the sender's,
+            or with no sender, the git jail of a recorded source.
+        GitError: A recorded source's git jail cannot open.
+        GitJailMissingError: A record covers the source, and this process set up no jail.
     """
+    if sender is None:
+        with git_policy.jail_at(source) as found:
+            sender = None if found is None else found.jail.policy
     if sender is not None and sender.isolation != "none":
-        # The clone's `.git` is the model's to write: an alternate there reaches any repository.
+        # The source's `.git` is the model's to write: an alternate there reaches any repository.
         raise errors.OperatorError(
             f'git.backend = "gitoxide" cannot fetch from {source}: git reads that workspace'
             f' under its sandbox.isolation = "{sender.isolation}" jail, and the agent6-gitoxide'

@@ -1018,7 +1018,7 @@ Agent6 does not screen its argv.
       The clone's session manifest and its `.git` access record (below) each name a level, and the stronger is the floor; a `container` level and a session that records no level set no floor, and a record that names no level counts as `full`
     - a fetch of an import that runs past 1,800 s (the transfer limit) is stopped, and the import fails; the sender ends with its fetch
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
-    - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
+    - `agent6-gitoxide` reads the repository it fetches from on the host, so agent6 refuses a fetch through that helper, naming `git.backend`, where git would run the sending side in a jail: an import's under the sender's own jail, any other fetch's in a recorded repository's git jail at `full` or `partial`.
       With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
     - a clone of the repository holds only what the repository's git jail can read (**A clone's object files**, below)
     - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read.
