@@ -30,10 +30,10 @@ import base64
 import contextlib
 import dataclasses
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Buffer, Callable, Iterable, Sequence
 from typing import Any, Literal
 
-from agent6 import kinds, media, operator_input, unicode_text
+from agent6 import json_shape, kinds, media, operator_input, unicode_text
 from agent6.prompts import notices
 
 TaskSource = Literal["harness", "operator", "model", "panel"]
@@ -167,10 +167,10 @@ class AssistantMessage:
         Returns:
             The stripped reply and the number of characters removed.
         """
-        kept: list[Any] = []
+        kept: list[object] = []
         removed = 0
         for b in self.raw_content:
-            if isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"):
+            if json_shape.is_object(b) and b.get("type") in ("thinking", "redacted_thinking"):
                 removed += sum(len(str(v)) for k, v in b.items() if k != "type" and v is not None)
             else:
                 kept.append(b)
@@ -189,7 +189,7 @@ class AssistantMessage:
             True when a text block has content or a tool_use block is present.
         """
         return any(
-            isinstance(b, dict)
+            json_shape.is_object(b)
             and (
                 (b.get("type") == "text" and str(b.get("text", "")).strip())
                 or b.get("type") == "tool_use"
@@ -229,11 +229,11 @@ def latest_plan(messages: Sequence[Message]) -> UserMessage | None:
     )
 
 
-def _parse_tool_uses(blocks: Sequence[Any]) -> tuple[ToolUse, ...]:
+def _parse_tool_uses(blocks: Sequence[object]) -> tuple[ToolUse, ...]:
     return tuple(
         ToolUse(id=str(b.get("id", "")), name=str(b.get("name", "")), input=b.get("input", {}))
         for b in blocks
-        if isinstance(b, dict) and b.get("type") == "tool_use"
+        if json_shape.is_object(b) and b.get("type") == "tool_use"
     )
 
 
@@ -314,7 +314,7 @@ class Conversation:
                 " tool_use message; append its results first"
             )
 
-    def assistant(self, raw_blocks: Any) -> AssistantMessage:
+    def assistant(self, raw_blocks: Iterable[object]) -> AssistantMessage:
         """Append the assistant message exactly as the provider returned it.
 
         Args:
@@ -724,7 +724,7 @@ class Conversation:
 
     @classmethod
     def from_wire(
-        cls, messages: Sequence[Any], *, load_image: ImageLoader | None = None
+        cls, messages: Sequence[object], *, load_image: ImageLoader | None = None
     ) -> Conversation:
         """Parse a persisted message list.
 
@@ -748,10 +748,10 @@ class Conversation:
         marks: list[tuple[int, int]] = []
         for m_idx, msg in enumerate(messages):
             where = f"message {m_idx}"
-            if not isinstance(msg, dict) or set(msg) != {"role", "content"}:
+            if not json_shape.is_object(msg) or set(msg) != {"role", "content"}:
                 raise ValueError(f"malformed conversation: {where} is not a role/content object")
             role, content = msg["role"], msg["content"]
-            if not isinstance(content, list):
+            if not json_shape.is_array(content):
                 raise ValueError(f"malformed conversation: {where} content is not a block list")
             if role == "assistant":
                 conv.assistant(content)
@@ -763,10 +763,11 @@ class Conversation:
             parsed: list[tuple[ToolResultItem | Notice, bool]] = []
             for i_idx, block in enumerate(content):
                 at = f"{where} block {i_idx}"
+                if not json_shape.is_object(block):
+                    raise ValueError(f"malformed conversation: {at} is not a block object")
                 last = parsed[-1][0] if parsed else None
-                is_image = isinstance(block, dict) and block.get("type") == "image"
                 # An operator's image follows the text it came with.
-                if is_image and isinstance(last, Notice):
+                if block.get("type") == "image" and isinstance(last, Notice):
                     notice = _with_image(last, block, load_image, where=at)
                     parsed[-1] = (notice, parsed[-1][1] or _block_mark(block, where=at))
                     continue
@@ -786,14 +787,14 @@ class Conversation:
         return conv
 
 
-def _snapshot_ref(source: dict[str, Any]) -> operator_input.ImageRef:
+def _snapshot_ref(source: dict[str, object]) -> operator_input.ImageRef:
     """Return the reference a snapshot keeps in place of an operator image's bytes."""
     return operator_input.ImageRef.model_validate(
         {key: source.get(key) for key in ("media_type", "byte_size", "sha256")}
     )
 
 
-def referenced_images(messages: Sequence[Any]) -> tuple[operator_input.ImageRef, ...]:
+def referenced_images(messages: Sequence[object]) -> tuple[operator_input.ImageRef, ...]:
     """Return the operator images a snapshot's messages name, in order.
 
     Args:
@@ -804,21 +805,19 @@ def referenced_images(messages: Sequence[Any]) -> tuple[operator_input.ImageRef,
     """
     refs: list[operator_input.ImageRef] = []
     for message in messages:
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else ():
-            source = block.get("source") if isinstance(block, dict) else None
-            if (
-                isinstance(source, dict)
-                and block.get("type") == "image"
-                and source.get("payload_omitted") is True
-            ):
+        content = message.get("content") if json_shape.is_object(message) else None
+        for block in content if json_shape.is_array(content) else ():
+            if not json_shape.is_object(block) or block.get("type") != "image":
+                continue
+            source = block.get("source")
+            if json_shape.is_object(source) and source.get("payload_omitted") is True:
                 with contextlib.suppress(ValueError):
                     refs.append(_snapshot_ref(source))
     return tuple(refs)
 
 
 def _with_image(
-    notice: Notice, block: dict[str, Any], load_image: ImageLoader | None, *, where: str
+    notice: Notice, block: dict[str, object], load_image: ImageLoader | None, *, where: str
 ) -> Notice:
     """Return the notice with the image a following wire block carries or names.
 
@@ -835,7 +834,7 @@ def _with_image(
         ValueError: The block is neither shape.
     """
     source = block.get("source")
-    if set(block) - {"cache_control"} != {"type", "source"} or not isinstance(source, dict):
+    if set(block) - {"cache_control"} != {"type", "source"} or not json_shape.is_object(source):
         raise ValueError(f"malformed conversation: {where} is not an image block")
     try:
         if source.get("payload_omitted") is True:
@@ -845,18 +844,23 @@ def _with_image(
                 line = notices.render(notices.Topic.MEDIA, unshown_image_line(ref, loaded))
                 return dataclasses.replace(notice, text=f"{notice.text}\n{line}")
         else:
-            if set(source) != {"type", "media_type", "data"} or source["type"] != "base64":
+            encoded, media_type = source.get("data"), source.get("media_type")
+            if (
+                set(source) != {"type", "media_type", "data"}
+                or source["type"] != "base64"
+                or not isinstance(encoded, (str, Buffer))
+                or not isinstance(media_type, str)
+            ):
                 raise ValueError("not a base64 source")
-            loaded = kinds.MediaAttachment(
-                base64.b64decode(source["data"], validate=True), source["media_type"], ""
-            )
+            data = base64.b64decode(encoded, validate=True)
+            loaded = kinds.MediaAttachment(data, media_type, "")
             image_ref(loaded)  # an operator's image is never a document
     except (ValueError, TypeError) as exc:
         raise ValueError(f"malformed conversation: {where} is not an image block") from exc
     return dataclasses.replace(notice, images=(*notice.images, loaded))
 
 
-def _block_mark(block: dict[str, Any], *, where: str) -> bool:
+def _block_mark(block: dict[str, object], *, where: str) -> bool:
     """Return whether a user block carries the cache mark.
 
     Args:
@@ -876,7 +880,21 @@ def _block_mark(block: dict[str, Any], *, where: str) -> bool:
     return True
 
 
-def _parse_user_block(block: Any, pending: list[ToolUse], *, where: str) -> ToolResultItem | Notice:
+def saved_words(value: object) -> tuple[str, ...] | None:
+    """Return all operator strings in order, or None for a malformed list."""
+    if not json_shape.is_array(value):
+        return None
+    words: list[str] = []
+    for word in value:
+        if not isinstance(word, str):
+            return None
+        words.append(word)
+    return tuple(words)
+
+
+def _parse_user_block(
+    block: dict[str, object], pending: list[ToolUse], *, where: str
+) -> ToolResultItem | Notice:
     """Return the typed item for one user-message wire block.
 
     Args:
@@ -892,17 +910,20 @@ def _parse_user_block(block: Any, pending: list[ToolUse], *, where: str) -> Tool
         ValueError: The block is not a plain text or tool_result block, or answers
             a tool_use out of order.
     """
-    if not isinstance(block, dict):
-        raise ValueError(f"malformed conversation: {where} is not a block object")
     keys = set(block) - {"cache_control"}
     if block.get("type") == "text":
+        text = block.get("text")
         origin = block.get("origin", "harness")
-        words = block.get("operator_words", [])
-        result_index = block.get("result_index")
+        words = saved_words(block.get("operator_words", []))
+        result_index = None
+        if "result_index" in keys:
+            result_index = block["result_index"]
+            if type(result_index) is not int or result_index < 0:
+                raise ValueError(f"malformed conversation: {where} is not a plain text block")
         if (
             keys - {"origin", "operator_words", "result_index"} != {"type", "text"}
-            or not isinstance(block["text"], str)
-            or ("result_index" in keys and (type(result_index) is not int or result_index < 0))
+            or not isinstance(text, str)
+            or words is None
             or origin
             not in (
                 "harness",
@@ -914,31 +935,38 @@ def _parse_user_block(block: Any, pending: list[ToolUse], *, where: str) -> Tool
                 "contract",
                 "reply_count",
             )
-            or not isinstance(words, list)
-            or not all(isinstance(w, str) for w in words)
         ):
             raise ValueError(f"malformed conversation: {where} is not a plain text block")
-        return Notice(block["text"], origin, tuple(words), result_index)
+        return Notice(text, origin, words, result_index)
     if block.get("type") == "tool_result":
+        tool_use_id = block.get("tool_use_id")
+        content = block.get("content")
+        answer = None
+        if "unshown_answer" in keys:
+            answer = block["unshown_answer"]
+            if not isinstance(answer, str):
+                raise ValueError(
+                    f"malformed conversation: {where} is not a plain tool_result block"
+                )
         if (
             keys - {"unshown_answer"} != {"type", "tool_use_id", "content"}
-            or ("unshown_answer" in block and not isinstance(block["unshown_answer"], str))
-            or not isinstance(block["tool_use_id"], str)
-            or not isinstance(block["content"], (str, list))
+            or not isinstance(tool_use_id, str)
+            or not (isinstance(content, str) or json_shape.is_array(content))
         ):
             raise ValueError(f"malformed conversation: {where} is not a plain tool_result block")
-        if not pending or pending[0].id != block["tool_use_id"]:
+        if not pending or pending[0].id != tool_use_id:
             raise ValueError(
-                f"malformed conversation: {where} answers tool_use"
-                f" {block['tool_use_id']!r} out of order"
+                f"malformed conversation: {where} answers tool_use {tool_use_id!r} out of order"
             )
         call = pending.pop(0)
-        text, image = _parse_result_content(block["content"], call)
-        return ToolResultItem(block["tool_use_id"], text, call, image, block.get("unshown_answer"))
+        text, image = _parse_result_content(content, call)
+        return ToolResultItem(tool_use_id, text, call, image, answer)
     raise ValueError(f"malformed conversation: {where} has unsupported type {block.get('type')!r}")
 
 
-def _parse_result_content(content: Any, call: ToolUse) -> tuple[str, kinds.MediaAttachment | None]:
+def _parse_result_content(
+    content: str | list[object], call: ToolUse
+) -> tuple[str, kinds.MediaAttachment | None]:
     """Parse text or a text-plus-media result at the wire boundary.
 
     Args:
@@ -954,35 +982,34 @@ def _parse_result_content(content: Any, call: ToolUse) -> tuple[str, kinds.Media
     if isinstance(content, str):
         return content, None
     if (
-        not isinstance(content, list)
-        or len(content) != 2
-        or not isinstance(content[0], dict)
-        or set(content[0]) != {"type", "text"}
-        or content[0]["type"] != "text"
-        or not isinstance(content[0]["text"], str)
-        or not isinstance(content[1], dict)
-        or set(content[1]) != {"type", "source"}
-        or content[1]["type"] not in ("image", "document")
+        len(content) != 2
+        or not json_shape.is_object(text_block := content[0])
+        or set(text_block) != {"type", "text"}
+        or text_block["type"] != "text"
+        or not isinstance(text := text_block["text"], str)
+        or not json_shape.is_object(media_block := content[1])
+        or set(media_block) != {"type", "source"}
+        or media_block["type"] not in ("image", "document")
     ):
         raise ValueError("malformed conversation: not a text-plus-media tool_result")
-    source = content[1]["source"]
+    source = media_block["source"]
     if (
-        not isinstance(source, dict)
+        not json_shape.is_object(source)
         or set(source) != {"type", "media_type", "data"}
         or source["type"] != "base64"
-        or not isinstance(source["data"], str)
-        or not isinstance(source["media_type"], str)
+        or not isinstance(encoded := source["data"], str)
+        or not isinstance(media_type := source["media_type"], str)
     ):
         raise ValueError("malformed conversation: invalid image source")
     try:
-        data = base64.b64decode(source["data"], validate=True)
+        data = base64.b64decode(encoded, validate=True)
     except ValueError as exc:
         raise ValueError("malformed conversation: invalid image base64") from exc
-    path = str(call.input.get("path", "")) if isinstance(call.input, dict) else ""
-    attachment = kinds.MediaAttachment(data, source["media_type"], path)
-    if attachment.modality != content[1]["type"]:
+    path = str(call.input.get("path", "")) if json_shape.is_object(call.input) else ""
+    attachment = kinds.MediaAttachment(data, media_type, path)
+    if attachment.modality != media_block["type"]:
         raise ValueError("malformed conversation: media type disagrees with block type")
-    return content[0]["text"], attachment
+    return text, attachment
 
 
 def format_transcript_tail(
@@ -1004,7 +1031,7 @@ def format_transcript_tail(
     for message in messages[-max_messages:]:
         if isinstance(message, AssistantMessage):
             for block in message.raw_content:
-                if not isinstance(block, dict):
+                if not json_shape.is_object(block):
                     continue
                 btype = block.get("type")
                 if btype == "text":
@@ -1041,7 +1068,7 @@ def last_assistant_prose(conversation: Conversation) -> str:
             return "".join(
                 str(b.get("text", ""))
                 for b in message.raw_content
-                if isinstance(b, dict) and b.get("type") == "text"
+                if json_shape.is_object(b) and b.get("type") == "text"
             )
         if any(isinstance(item, ToolResultItem) for item in message.items):
             return ""

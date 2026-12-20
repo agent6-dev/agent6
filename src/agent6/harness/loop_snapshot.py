@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 import pydantic
 
-from agent6 import kinds, media, portable
+from agent6 import json_shape, kinds, media, portable
 from agent6.harness import loop_conversation
 from agent6.sessions import journal, objects
 
@@ -163,6 +163,7 @@ class ResumeError(Exception):
 
 # 0 while the project is alpha: the persisted shape changes without a bump.
 SNAPSHOT_VERSION = 0
+_MESSAGES = pydantic.TypeAdapter(list[dict[str, object]])
 
 
 class SessionSnapshot(pydantic.BaseModel):
@@ -220,7 +221,7 @@ class SessionSnapshot(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
     @pydantic.field_serializer("messages")
-    def persisted_messages(self, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def persisted_messages(self, value: list[dict[str, object]]) -> list[dict[str, object]]:
         """Omit pixels from snapshots and checkpoints without reopening source paths.
 
         Args:
@@ -229,7 +230,7 @@ class SessionSnapshot(pydantic.BaseModel):
         Returns:
             Messages with image omission placeholders.
         """
-        return media.omit_payloads(value)
+        return _MESSAGES.validate_python(media.omit_payloads(value), strict=True)
 
     version: int = SNAPSHOT_VERSION
     system: str
@@ -268,7 +269,7 @@ class SessionSnapshot(pydantic.BaseModel):
     base_sha: str = ""
 
 
-def _load_state_object(path: pathlib.Path, what: str) -> dict[str, Any]:
+def _load_state_object(path: pathlib.Path, what: str) -> dict[str, object]:
     """Read a state JSON file whose top level must be an object.
 
     Args:
@@ -282,10 +283,10 @@ def _load_state_object(path: pathlib.Path, what: str) -> dict[str, Any]:
         ValueError: When the file is not valid JSON or its top level is not an object.
     """
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"unreadable {what} at {path}: {exc}") from exc
-    if not isinstance(raw, dict):
+    if not json_shape.is_object(raw):
         raise ValueError(
             f"malformed {what} at {path}: expected a JSON object, got {type(raw).__name__}"
         )

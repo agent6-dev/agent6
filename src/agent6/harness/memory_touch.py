@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from typing import Any
 
+from agent6 import json_shape
 from agent6.context import memory
 from agent6.tools import patch_apply, results
 
@@ -30,7 +30,7 @@ class MemoryTouch:
 
 
 def memory_store_touch(
-    state_dir: pathlib.Path | None, name: str, result: results.ToolResult, tool_input: Any
+    state_dir: pathlib.Path | None, name: str, result: results.ToolResult, tool_input: object
 ) -> MemoryTouch | None:
     """Return what a tool call did inside the memory store.
 
@@ -48,7 +48,7 @@ def memory_store_touch(
     Returns:
         The touch; None when no path is under the store.
     """
-    if state_dir is None or not isinstance(tool_input, dict):
+    if state_dir is None or not json_shape.is_object(tool_input):
         return None
     try:
         sections = (

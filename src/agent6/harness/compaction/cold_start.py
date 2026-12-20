@@ -6,9 +6,9 @@ import dataclasses
 import datetime
 import json
 import pathlib
-from typing import Any, Literal
+from typing import Literal
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.sessions import journal, lineage
 
 
@@ -63,7 +63,7 @@ class Trigger:
         )
 
 
-def _last_request(path: pathlib.Path, actor: str) -> dict[str, Any]:
+def _last_request(path: pathlib.Path, actor: str) -> dict[str, object]:
     """Find the last HTTP attempt or confirmed process call, excluding summary calls.
 
     Args:
@@ -73,9 +73,9 @@ def _last_request(path: pathlib.Path, actor: str) -> dict[str, Any]:
     Returns:
         The last ordinary request row, or an empty dict.
     """
-    last: dict[str, Any] = {}
-    opening: dict[str, Any] = {}
-    summary_id: str | None = None
+    last: dict[str, object] = {}
+    opening: dict[str, object] = {}
+    summary_id: object = None
     types = (
         b'"provider.request"',
         b'"model.call"',
@@ -92,10 +92,10 @@ def _last_request(path: pathlib.Path, actor: str) -> dict[str, Any]:
             if not any(tag in line for tag in (with_deltas if opening else types)):
                 continue
             try:
-                row = json.loads(line)
+                row: object = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(row, dict):
+            if not json_shape.is_object(row):
                 continue
             kind = row.get("type")
             if kind == "compact.summarize.call":

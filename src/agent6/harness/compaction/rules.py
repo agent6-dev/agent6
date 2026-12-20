@@ -20,7 +20,7 @@ import pathlib
 import re
 from collections.abc import Sequence
 
-from agent6 import media
+from agent6 import json_shape, media
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.providers import provider_types
@@ -78,7 +78,7 @@ def recently_edited_paths(
         if seen_assistant > last_messages:
             break
         for tu in message.tool_uses:
-            if tu.name not in ("apply_edit", "apply_patch") or not isinstance(tu.input, dict):
+            if tu.name not in ("apply_edit", "apply_patch") or not json_shape.is_object(tu.input):
                 continue
             path = str(tu.input.get("path", "") or "")
             if not path and tu.name == "apply_patch":
@@ -295,7 +295,7 @@ def _protected_read(
     return (
         bool(paths)
         and call.name == "read_file"
-        and isinstance(call.input, dict)
+        and json_shape.is_object(call.input)
         and pathlib.PurePath(str(call.input.get("path", ""))) in paths
     )
 
@@ -477,7 +477,7 @@ class _Tier1Pass:
             if item.attachment is not None:
                 continue
             call = item.for_call
-            if call.name != "read_file" or not isinstance(call.input, dict):
+            if call.name != "read_file" or not json_shape.is_object(call.input):
                 continue
             path = str(call.input.get("path", ""))
             if (
@@ -525,7 +525,7 @@ class _Tier1Pass:
         for message_idx, item_idx, size in reversed(self.victims):
             gist = self.gists.get((message_idx, item_idx))
             call = self._item(message_idx, item_idx).for_call
-            if gist is None or not isinstance(call.input, dict):
+            if gist is None or not json_shape.is_object(call.input):
                 continue
             candidate = compaction_elision.elision_gist_placeholder(
                 compaction_elision.call_label(call.name, call.input), gist
@@ -547,7 +547,7 @@ class _Tier1Pass:
             placeholder = gist_placeholder or compaction_elision.elision_placeholder(
                 call.name, call.input
             )
-            if gist_placeholder is not None and isinstance(call.input, dict):
+            if gist_placeholder is not None and json_shape.is_object(call.input):
                 self.gist_paths.append(str(call.input.get("path", "")))
             self.conversation.set_result_content(
                 message_idx, item_idx, placeholder, drop_attachment=True
@@ -572,5 +572,5 @@ class _Tier1Pass:
             self.total -= len(item.content) - len(bare)
             call = item.for_call
             self.demoted_paths.append(
-                str(call.input.get("path", "")) if isinstance(call.input, dict) else ""
+                str(call.input.get("path", "")) if json_shape.is_object(call.input) else ""
             )

@@ -8,6 +8,7 @@ import dataclasses
 import json
 from collections.abc import Iterator, Sequence
 
+from agent6 import json_shape
 from agent6.harness import loop_conversation as history
 from agent6.harness.compaction import window
 
@@ -47,12 +48,12 @@ def operator_words(item: history.Notice | history.ToolResultItem) -> tuple[str, 
     if item.for_call.name != "ask_user":
         return ()
     try:
-        value = json.loads(item.content)
+        value: object = json.loads(item.content)
     except (ValueError, RecursionError):
         return ()
-    if isinstance(value, dict) and value.get("status") == "answered":
-        answers = value.get("answers")
-        if isinstance(answers, list) and answers and all(isinstance(a, str) for a in answers):
+    if json_shape.is_object(value) and value.get("status") == "answered":
+        answers = history.saved_words(value.get("answers"))
+        if answers:
             return ("\n".join(answers),)
     return ()
 

@@ -15,9 +15,9 @@ import os
 import pathlib
 import posixpath
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from agent6 import path_safety
+from agent6 import json_shape, path_safety
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import strategy
 from agent6.harness.prompt import blocks as prompt_blocks
@@ -108,7 +108,7 @@ def on_touch(wf: loop.Harness) -> bool:
 
 
 def _touched(
-    root: pathlib.Path, name: str, tool_input: Any, result: results.ToolResult
+    root: pathlib.Path, name: str, tool_input: object, result: results.ToolResult
 ) -> tuple[pathlib.Path, ...]:
     """Return the real folders a successful path-tool call touched.
 
@@ -130,7 +130,7 @@ def _touched(
     elif isinstance(result, results.EditResult):
         files = (result.path,)
     else:
-        path = str(tool_input.get("path", "") or ".") if isinstance(tool_input, dict) else "."
+        path = str(tool_input.get("path", "") or ".") if json_shape.is_object(tool_input) else "."
         if name == schema.ListDirInput.TOOL_NAME:
             return (pathlib.Path(os.path.realpath(root / path)),)
         files = (path,)

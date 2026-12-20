@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from agent6 import child_records, errors, kinds, llm_json
+from agent6 import child_records, errors, json_shape, kinds, llm_json
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness.parallel import admission
@@ -295,7 +295,7 @@ def reply_of(
         return JudgeReply(selector, None, why.strip().splitlines()[0] if why.strip() else "failed")
     obj = llm_json.extract_json(record.text, prefer=("order",))
     raw = obj.get("order") if obj is not None else None
-    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+    if not json_shape.is_array(raw) or not all(isinstance(item, str) for item in raw):
         return JudgeReply(selector, None, review_verdict.no_verdict_error(record))
     order = tuple(str(item) for item in raw)
     if len(order) != len(ids) or set(order) != set(ids):

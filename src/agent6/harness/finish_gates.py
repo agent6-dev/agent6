@@ -14,8 +14,9 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
+from agent6 import json_shape
 from agent6.harness import advice, loop_snapshot, metric_rules, nudges
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
@@ -42,13 +43,13 @@ class FinishCall:
 
     kind: Literal["finish_session", "finish_planning"]
     summary: str
-    payload: dict[str, Any] | None = None
+    payload: dict[str, object] | None = None
     stale_gate: str = ""
     plan_markdown: str = ""
     plan_salvaged: bool = False
 
     @classmethod
-    def parse(cls, name: str, tool_input: Any) -> FinishCall | None:
+    def parse(cls, name: str, tool_input: object) -> FinishCall | None:
         """Return the finish a dispatched tool call declares.
 
         The raw tool_input is what the model sent, so a malformed call still
@@ -61,7 +62,7 @@ class FinishCall:
         Returns:
             The call, or None for any other tool.
         """
-        fields = tool_input if isinstance(tool_input, dict) else {}
+        fields = tool_input if json_shape.is_object(tool_input) else {}
         summary = str(fields.get("summary", "(no summary)"))
         if name == schema.FinishSessionInput.TOOL_NAME:
             raw_result = fields.get("result")
@@ -74,7 +75,7 @@ class FinishCall:
             return cls(
                 "finish_session",
                 summary,
-                payload=raw_result if isinstance(raw_result, dict) else None,
+                payload=raw_result if json_shape.is_object(raw_result) else None,
                 stale_gate=str(fields.get("stale_gate", "")).strip(),
             )
         if name == schema.FinishPlanningInput.TOOL_NAME:

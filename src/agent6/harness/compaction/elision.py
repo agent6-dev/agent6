@@ -8,8 +8,9 @@ import dataclasses
 import json
 import shlex
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Final
+from typing import Final
 
+from agent6 import json_shape
 from agent6.harness.review import panel as review_panel
 from agent6.harness.verify import gate as verify_gate
 from agent6.providers import claude_code_wire
@@ -42,7 +43,7 @@ IDENTIFYING_KEYS: Final = ("path", "argv", "symbol", "name", "id", "url", "query
 LINE_RANGE_TOOLS: Final = ("agent6_docs", "read_file")
 
 
-def call_label(tool_name: str, tool_input: Any) -> str:
+def call_label(tool_name: str, tool_input: object) -> str:
     """Return a short identity for a tool call, such as "read_file src/foo.py".
 
     The placeholder hint and the `compact.*` event payloads share it, so
@@ -55,14 +56,14 @@ def call_label(tool_name: str, tool_input: Any) -> str:
     Returns:
         The name plus the identifying argument, clipped.
     """
-    if not tool_name or not isinstance(tool_input, dict):
+    if not tool_name or not json_shape.is_object(tool_input):
         return tool_name
     hint = ""
     for key in IDENTIFYING_KEYS:
         value = tool_input.get(key)
         if not value:  # absent, or present-but-empty: no identity to show
             continue
-        hint = shlex.join(str(a) for a in value) if isinstance(value, (list, tuple)) else str(value)
+        hint = shlex.join(str(a) for a in value) if json_shape.is_sequence(value) else str(value)
         break
     if tool_name in LINE_RANGE_TOOLS:
         page = ", ".join(
@@ -77,7 +78,7 @@ def call_label(tool_name: str, tool_input: Any) -> str:
     return f"{tool_name} {hint}".rstrip()
 
 
-def elision_placeholder(tool_name: str, tool_input: Any) -> str:
+def elision_placeholder(tool_name: str, tool_input: object) -> str:
     """Return the tier-1 placeholder naming the elided call.
 
     The model can re-issue or skip the call without scanning up for the paired
@@ -90,7 +91,7 @@ def elision_placeholder(tool_name: str, tool_input: Any) -> str:
     Returns:
         The placeholder, the generic marker for an unknown tool.
     """
-    if not tool_name or not isinstance(tool_input, dict):
+    if not tool_name or not json_shape.is_object(tool_input):
         return ELISION_PLACEHOLDER
     described = call_label(tool_name, tool_input)
     retry = (
@@ -177,7 +178,7 @@ def read_file_text_from_result(raw: str) -> str:
         data, _ = json.JSONDecoder().raw_decode(raw)
     except (ValueError, TypeError):
         return raw
-    if isinstance(data, dict):
+    if json_shape.is_object(data):
         content = data.get("content")
         if isinstance(content, str):
             return content

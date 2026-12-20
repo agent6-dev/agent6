@@ -27,6 +27,7 @@ from agent6 import (
     directive,
     errors,
     grammar,
+    json_shape,
     kinds,
     media,
     operator_input,
@@ -1993,7 +1994,7 @@ class Harness:
                     reasoning_chars=sum(
                         len(str(b.get("thinking") or ""))
                         for b in (self._contract_response.raw.get("content") or [])
-                        if isinstance(b, dict) and b.get("type") == "thinking"
+                        if json_shape.is_object(b) and b.get("type") == "thinking"
                     )
                     if self._contract_response
                     else 0,

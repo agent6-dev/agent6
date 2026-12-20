@@ -43,7 +43,7 @@ def _transcript_lines(
     for message in messages:
         if isinstance(message, loop_conversation.AssistantMessage):
             for block in message.raw_content:
-                if not isinstance(block, dict):
+                if not json_shape.is_object(block):
                     continue
                 if block.get("type") == "text":
                     parts.append(f"[assistant:text] {block.get('text', '')}")
@@ -139,7 +139,7 @@ def rejection(response: provider_types.ProviderResponse) -> str:
         return "summary reached the output cap"
     raw = response.raw
     refusal = any(
-        isinstance(block, dict) and block.get("type") == "refusal"
+        json_shape.is_object(block) and block.get("type") == "refusal"
         for block in raw.get("content", [])
     ) or any(
         json_shape.is_object(choice)
@@ -163,7 +163,7 @@ def _prior_summary(messages: Sequence[loop_conversation.Message]) -> str:
     for message in messages:
         if isinstance(message, loop_conversation.AssistantMessage):
             for block in message.raw_content:
-                if isinstance(block, dict) and block.get("type") == "compaction":
+                if json_shape.is_object(block) and block.get("type") == "compaction":
                     prior_req = f"\n\nPrevious progress summary:\n{block['content']}"
         for item in getattr(message, "items", ()):
             if (

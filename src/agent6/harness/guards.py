@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
-from agent6 import host_path
+from agent6 import host_path, json_shape
 from agent6.graph import models, order
 from agent6.harness import advice, finish_gates, loop_snapshot, metric_rules, nudges
 from agent6.harness.tasks import focus as dag_focus
@@ -528,7 +528,7 @@ class ReachabilityGuard:
 
 
 def unreachable_tool(
-    state: loop_state.LoopState, name: str, tool_input: Any, result: results.ToolResult
+    state: loop_state.LoopState, name: str, tool_input: object, result: results.ToolResult
 ) -> advice.Nudge | None:
     """Note a binary present on the host but broken in the jail, after each call.
 
@@ -548,8 +548,8 @@ def unreachable_tool(
     """
     if name != "run_command" or not isinstance(result, results.ExecResult):
         return None
-    argv = tool_input.get("argv") if isinstance(tool_input, dict) else None
-    binary = str(argv[0]) if isinstance(argv, list) and argv else ""
+    argv = tool_input.get("argv") if json_shape.is_object(tool_input) else None
+    binary = str(argv[0]) if json_shape.is_array(argv) and argv else ""
     if not state.reach.note(binary, exec_failed=result.exec_failed):
         return None
     if not host_path.executable_exists(binary):

@@ -11,7 +11,7 @@ import re
 from collections.abc import Sequence
 from typing import Literal
 
-from agent6 import json_input, kinds, media
+from agent6 import json_input, json_shape, kinds, media
 from agent6.harness import loop_conversation, nudges
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.models import registry
@@ -45,10 +45,10 @@ def parse_checkoff(text: str) -> tuple[list[str], list[str]]:
     if m is None:
         return [], []
     try:
-        data = json_input.loads(m.group(1))
+        data: object = json_input.loads(m.group(1))
     except (ValueError, TypeError):
         return [], []
-    if not isinstance(data, dict):
+    if not json_shape.is_object(data):
         return [], []
     return nonempty_strs(data.get("completed_ids")), nonempty_strs(data.get("new_tasks"))
 
@@ -63,7 +63,7 @@ def nonempty_strs(value: object) -> list[str]:
     Returns:
         The strings, [] when the value is not a list.
     """
-    if not isinstance(value, list):
+    if not json_shape.is_array(value):
         return []
     return [s.strip() for s in value if isinstance(s, str) and s.strip()]
 
@@ -148,7 +148,7 @@ def message_chars(message: loop_conversation.Message) -> int:
     if isinstance(message, loop_conversation.AssistantMessage):
         total = 0
         for item in message.raw_content:
-            if not isinstance(item, dict):
+            if not json_shape.is_object(item):
                 total += len(str(item))
                 continue
             # "type" is the discriminator, not payload.

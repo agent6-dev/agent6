@@ -17,7 +17,7 @@ from typing import ClassVar
 
 import pydantic
 
-from agent6 import budget, grammar
+from agent6 import budget, grammar, json_shape
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import advice
@@ -124,7 +124,7 @@ class _Scheduled:
         # Only the unread tool turn survives. Its signature binds it to the discarded prefix.
         for index, message in enumerate(replay.tail):
             if not isinstance(message, history.AssistantMessage) or not any(
-                isinstance(block, dict)
+                json_shape.is_object(block)
                 and (
                     block.get("type") == "redacted_thinking"
                     or (block.get("type") == "thinking" and block.get("signature"))

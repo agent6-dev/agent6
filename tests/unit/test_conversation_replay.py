@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Conversation replay at the snapshot, request and summary boundaries."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import httpx2
+import pytest
+
+from agent6 import kinds
+from agent6.harness import finish_gates, loop_conversation, loop_snapshot, operator_bridge
+from agent6.harness.compaction import elision, retention, writers
+from agent6.providers import anthropic, transport
+from agent6.sessions import attachments
+from tests.unit import test_operator_images
+
+
+def test_resume_with_calls_pending_sends_the_same_request_and_helper_transcript(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A snapshot omits the operator's pixels but keeps the calls and their order."""
+    ref = test_operator_images.stored(tmp_path)
+    live = loop_conversation.Conversation()
+    live.notice(
+        "task",
+        origin="operator",
+        operator_words=("one", "two"),
+        images=(attachments.load(tmp_path, ref),),
+    )
+    live.assistant(
+        [
+            {"type": "thinking", "thinking": "why", "signature": "sig"},
+            {"type": "text", "text": "checking"},
+            {"type": "tool_use", "id": "a", "name": "ask_user", "input": {}},
+            {"type": "tool_use", "id": "b", "name": "read_file", "input": {"path": "a.png"}},
+        ]
+    )
+    snapshot = loop_snapshot.SessionSnapshot(
+        system="system",
+        messages=live.to_wire(snapshot=True),
+        tool_calls=0,
+        next_turn=2,
+        root_task_id=None,
+        original_task="task",
+        verify_command=(),
+    )
+    saved = loop_snapshot.SessionSnapshot.model_validate_json(snapshot.model_dump_json())
+    assert loop_conversation.referenced_images(saved.messages) == (ref,)
+    restored = loop_conversation.Conversation.from_wire(
+        saved.messages, load_image=lambda image: operator_bridge.stored_image(tmp_path, image)
+    )
+    assert restored.messages == live.messages
+    with pytest.raises(ValueError, match="unanswered"):
+        restored.notice("too early")
+
+    requests: list[bytes] = []
+
+    def post(url: str, *, content: bytes, **_kwargs: object) -> httpx2.Response:
+        requests.append(content)
+        return httpx2.Response(
+            200,
+            request=httpx2.Request("POST", url),
+            json={
+                "content": [{"type": "text", "text": "done"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 50, "output_tokens": 5},
+            },
+        )
+
+    monkeypatch.setattr(transport, "http_post", post)
+    provider = anthropic.AnthropicProvider(api_key="fake", model="test-model")
+    for conv in (live, restored):
+        reply = conv.messages[-1]
+        assert isinstance(reply, loop_conversation.AssistantMessage)
+        ask, read = reply.tool_uses
+        conv.results(
+            [
+                loop_conversation.ToolResultItem(
+                    "a", '{"status":"answered","answers":["yes"," no "]}', ask
+                ),
+                loop_conversation.ToolResultItem(
+                    "b", "page", read, kinds.MediaAttachment(b"pixels", "image/png", "a.png")
+                ),
+            ]
+        )
+        conv.roll_cache_marks()
+        provider.call(system="system", messages=conv.to_wire())
+        assert writers.helper_input(
+            conv.messages, "summarize", context_tokens=100000, include_answers=True, max_tokens=500
+        ) == (
+            "summarize\n\nTRANSCRIPT (oldest first, tool output removed):\n"
+            "[user:text] task\n[assistant:text] checking\n[assistant:tool_use ask_user] {}\n"
+            '[assistant:tool_use read_file] {"path": "a.png"}\n[operator answer] yes\n no '
+        )
+    before, after = requests
+    assert after == before
+    answered = loop_conversation.Conversation.from_wire(restored.to_wire(snapshot=True))
+    assert answered.messages == live.messages
+    assert answered.to_wire() == live.to_wire()
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        (None, "invalid image source"),
+        ({"type": "base64", "data": "eA==", "media_type": 1}, "invalid image source"),
+        ({"type": "base64", "data": b"eA==", "media_type": "image/png"}, "invalid image source"),
+        ({"type": "base64", "data": "!", "media_type": "image/png"}, "invalid image base64"),
+        ({"type": "base64", "data": "eA==", "media_type": "application/pdf"}, "disagrees"),
+    ],
+)
+def test_tool_media_rejects_bad_sources(source: object, error: str) -> None:
+    content = [{"type": "text", "text": "page"}, {"type": "image", "source": source}]
+    with pytest.raises(ValueError, match=error):
+        loop_conversation.Conversation.from_wire(
+            [
+                {"role": "assistant", "content": [{"type": "tool_use", "id": "a"}]},
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "a", "content": content}],
+                },
+            ]
+        )
+
+
+def test_operator_image_also_accepts_a_base64_buffer() -> None:
+    source = {"type": "base64", "data": memoryview(b"eA=="), "media_type": "image/png"}
+    blocks = [{"type": "text", "text": "look"}, {"type": "image", "source": source}]
+    conv = loop_conversation.Conversation.from_wire([{"role": "user", "content": blocks}])
+    assert conv.to_wire()[0]["content"][1]["source"]["data"] == "eA=="
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"type": "base64", "data": 0, "media_type": "image/png"},
+        {"type": "base64", "data": "eA==", "media_type": "application/pdf"},
+        {"payload_omitted": True, "media_type": "image/png"},
+    ],
+)
+def test_bad_operator_image_is_not_a_reference_or_a_replayable_block(source: object) -> None:
+    blocks = [{"type": "text", "text": "look"}, {"type": "image", "source": source}]
+    messages = [{"role": "user", "content": blocks}]
+    assert loop_conversation.referenced_images(messages) == ()
+    with pytest.raises(ValueError, match="message 0 block 1 is not an image block"):
+        loop_conversation.Conversation.from_wire(messages)
+
+
+@pytest.mark.parametrize("answers", [["first", 2], [], "string", None])
+def test_invalid_answers_leave_no_partial_quote(answers: object) -> None:
+    call = loop_conversation.ToolUse("a", "ask_user", {})
+    content = json.dumps({"status": "answered", "answers": answers})
+    assert retention.operator_words(loop_conversation.ToolResultItem("a", content, call)) == ()
+
+
+@pytest.mark.parametrize("argv", [["echo", "a b", 1], ("echo", "a b", 1)])
+def test_labels_quote_each_argument(argv: object) -> None:
+    assert elision.call_label("run_command", {"argv": argv}) == "run_command echo 'a b' 1"
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [(None, None), ("null", None), ([], None), ("invalid", None), ({}, {}), ("{}", {})],
+)
+def test_finish_payload_distinguishes_an_empty_object_from_no_result(
+    result: object, expected: object
+) -> None:
+    call = finish_gates.FinishCall.parse("finish_session", {"result": result})
+    assert call is not None
+    assert call.payload == expected

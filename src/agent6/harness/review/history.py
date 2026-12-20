@@ -8,7 +8,7 @@ import uuid
 
 import pydantic
 
-from agent6 import errors, review_records
+from agent6 import errors, json_shape, review_records
 from agent6.sessions import event_log
 from agent6.vcs import review
 from agent6.vcs.git import read as git_read
@@ -35,10 +35,14 @@ def load_panels(path: pathlib.Path) -> tuple[review_records.ReviewPanel, ...]:
         with path.open(encoding="utf-8", errors="replace") as stream:
             for line in stream:
                 try:
-                    row = json.loads(line)
+                    row: object = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(row, dict) and row.get("type") == "review.panel" and "target" in row:
+                if (
+                    json_shape.is_object(row)
+                    and row.get("type") == "review.panel"
+                    and "target" in row
+                ):
                     panels.append(review_records.ReviewPanel.model_validate(event_log.payload(row)))
     except FileNotFoundError:
         return ()

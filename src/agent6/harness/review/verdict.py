@@ -5,11 +5,10 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
 
 import pydantic
 
-from agent6 import llm_json, review_records
+from agent6 import json_shape, llm_json, review_records
 from agent6.harness.review import panel as review_panel
 from agent6.sessions import completion
 from agent6.vcs.git import files as git_files
@@ -37,7 +36,7 @@ def build_user_message(ctx: review_panel.ReviewContext) -> str:
 def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
     """Return bounded findings, preserving line breaks in suggested patches."""
     out: list[review_records.Finding] = []
-    for item in pydantic.TypeAdapter(list[dict[str, Any]]).validate_python(raw, strict=True):
+    for item in pydantic.TypeAdapter(list[dict[str, object]]).validate_python(raw, strict=True):
         category = item.get("category")
         if isinstance(category, str):
             category = category.strip()[: review_records.CATEGORY_CHARS]
@@ -48,12 +47,13 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
         if severity not in ("block", "warn", "nit"):
             severity = "warn"
         location = item.get("location")
-        if isinstance(location, dict) and isinstance(location.get("path"), str):
-            # A reviewer may cite the path as the diff prints it, in git's quoting; a name that
-            # merely starts and ends with a quote holds no escape and stays as cited.
-            cited = location["path"]
-            if "\\" in cited:
-                location = {**location, "path": git_files.unquote_git_path(cited)}
+        # Git quotes paths with escapes. A name with quotes alone stays as cited.
+        if (
+            json_shape.is_object(location)
+            and isinstance(cited := location.get("path"), str)
+            and "\\" in cited
+        ):
+            location = {**location, "path": git_files.unquote_git_path(cited)}
         out.append(
             review_records.Finding.model_validate(
                 {
@@ -119,11 +119,11 @@ def no_verdict_error(resp: completion.CompletionRecord) -> str:
 
 
 def verdict_from_obj(
-    obj: dict[str, Any], reviewer_index: int, focus: str, model_route: str
+    obj: dict[str, object], reviewer_index: int, focus: str, model_route: str
 ) -> review_records.ReviewVerdict:
     """Return the parsed verdict, or an abstention for an invalid reply."""
     raw = obj.get("findings")
-    if not isinstance(raw, list):
+    if not json_shape.is_array(raw):
         return review_records.ReviewVerdict(
             reviewer_index,
             focus,
