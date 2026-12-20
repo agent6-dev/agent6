@@ -129,7 +129,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   const hint = root.appendChild(el('div', 'hint'));
   hint.append(...enterHint('Enter starts the run / plan / ask (a run from a plan needs no task) · Shift+Enter newline',
     'Start begins the run / plan / ask (a run from a plan needs no task) · Enter newline'),
-    ' · /parallel [SPEC --] TASK previews child attempts (repeat /parallel for another task) · Ctrl+K switches sessions');
+    ' · Ctrl+K switches sessions');
   return root;
 }
 

@@ -184,6 +184,9 @@ def test_home_app_lists_runs_and_opens_the_new_task_view(tmp_path: pathlib.Path)
             await pilot.press("n")
             await pilot.pause()
             assert isinstance(app.screen, tui_new_work.NewWorkScreen)
+            intro = str(app.screen.query_one("#draft-notice", widgets.Static).render())
+            assert "A run from a plan needs no task." in intro
+            assert "/parallel" not in intro and "SPEC" not in intro
             await pilot.press("escape")
             await pilot.pause()
             assert isinstance(app.screen, tui_home.HomeScreen)

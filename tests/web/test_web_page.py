@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "0409d817ea89ad42c750a154e65dd717e7812bb70802fe3bc60472cbf3670e80"
+PAGE_SHA256 = "029d826d2477ca6fe306531491fa1db015e41064e6f6a9572be1cda928d0a95e"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -31,6 +31,13 @@ def test_rendered_page_bytes_are_pinned() -> None:
     assert got == PAGE_SHA256, (
         f"page bytes changed (sha256 {got}); if intended, update PAGE_SHA256 in this test"
     )
+
+
+def test_new_session_hint_sticks_to_the_form_controls() -> None:
+    """The static form hint singled out one command before the user typed anything."""
+    docks = page.client_script("client_docks.js")
+    assert "Ctrl+K switches sessions" in docks
+    assert "previews child attempts" not in docks
 
 
 def test_navigation_bars_share_order_labels_and_inline_svg_icons() -> None:

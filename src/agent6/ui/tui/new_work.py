@@ -36,10 +36,7 @@ _INTRO = (
     "Describe the task (or the question, for ask).\n"
     "Tab reaches the pickers below: mode, checkout, preset and model, then the plan to run"
     " from and a spend cap in USD.\n"
-    "A run from a plan needs no task.\n"
-    "/parallel [SPEC --] TASK previews child attempts.\n"
-    "SPEC is a count or a list of [EFFORT:]role or [EFFORT:]provider/model entries."
-    " Repeat /parallel for another task."
+    "A run from a plan needs no task."
 )
 _WORKTREE = "worktree"
 
