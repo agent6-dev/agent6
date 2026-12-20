@@ -35,6 +35,7 @@ from agent6.harness.compaction import driver as compaction_driver
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.sessions import event_log, journal
 from agent6.tools import dispatch, results, tool_errors
+from tests.unit import turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
 _GIT_STUB = types.SimpleNamespace(
@@ -77,9 +78,7 @@ def _wf(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -121,9 +120,7 @@ def test_snapshot_persists_completion_scalars(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -158,9 +155,7 @@ def test_snapshot_preserves_prior_verify_failure(tmp_path: pathlib.Path) -> None
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -233,9 +228,7 @@ def test_snapshot_persists_and_restores_parallel_group_counter(tmp_path: pathlib
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -267,9 +260,7 @@ def test_snapshot_persists_and_restores_pins(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -415,9 +406,7 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -503,9 +492,7 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -562,9 +549,7 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -642,9 +627,7 @@ def test_snapshot_written_after_tool_dispatch_advances_turn(tmp_path: pathlib.Pa
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -788,9 +771,7 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -858,9 +839,7 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -903,9 +882,7 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -1039,9 +1016,7 @@ def test_initial_pins_seed_a_fresh_run_out_of_band() -> None:
     config = mock.MagicMock(
         harness=mock.MagicMock(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
@@ -1108,9 +1083,7 @@ def test_initial_pins_honor_the_cap_and_skip_empties() -> None:
     config = mock.MagicMock(
         harness=mock.MagicMock(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
@@ -1171,9 +1144,7 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1557,9 +1528,7 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),  # dropped at execution start: commands are withheld

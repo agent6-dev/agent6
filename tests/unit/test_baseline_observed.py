@@ -18,7 +18,7 @@ from agent6.harness import finish_gates, loop, loop_state, nudges, run_chain
 from agent6.sessions import journal
 from agent6.tools import results
 from agent6.viewmodel.session import status as session_status
-from tests.unit.turn_context import turn_context
+from tests.unit import turn_context
 
 _BASE = "b" * 40
 
@@ -34,9 +34,7 @@ def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
                 when="finish",
@@ -321,9 +319,7 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
                 when="finish",
@@ -391,9 +387,7 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
                 when="finish",
@@ -409,7 +403,7 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
     turn = loop_state.TurnState(number=1, resp=mock.MagicMock(), assistant=mock.MagicMock())
     turn.finish = finish_gates.FinishCall("finish_session", "done")
 
-    ctx = turn_context(tree_green=lambda: False, gate_present=lambda: True)
+    ctx = turn_context.turn_context(tree_green=lambda: False, gate_present=lambda: True)
     bounced = finish_gates.verify_finish(turn, state, ctx) is not None
     assert not bounced, "the finish was bounced over an inherited failure"
 

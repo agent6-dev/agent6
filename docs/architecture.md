@@ -299,7 +299,7 @@ flowchart TD
 - The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
 - A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`; [Verify timeouts](usage.md#verify-timeouts) lists the conditions).
 - A failed gate returns the finish request to the model up to `harness.verify.retries` times.
-- In a plain run, after a green verify or an editing step, three idle turns in a row draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
+- In a plain run, after a green verify or an editing step, `harness.settled_notice_after_turns` idle turns draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
 - `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.
 - A pass covers the final tree only when both observations and the end tree match.
 - [Verification](usage.md#verification) and [`[harness.verify]`](config.md#harnessverify) state what each setting does.

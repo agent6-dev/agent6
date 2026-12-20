@@ -36,6 +36,7 @@ from agent6.providers import provider_types
 from agent6.sessions import event_log
 from agent6.tools import results
 from tests import review_env
+from tests.unit import turn_context
 
 # The `[git]` surface the loop reads: the checkpoint message and the commit
 # identity (`commit_identity`), empty as a real Config carries it unset.
@@ -72,9 +73,7 @@ def _wf(
             harness=mock.MagicMock(
                 parallel=mock.MagicMock(max_children=4),
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),

@@ -56,8 +56,7 @@ from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
 from agent6.viewmodel.session import status as session_status
 from tests import child_env
-from tests.unit import test_instrumented_provider, test_verification_evidence
-from tests.unit.turn_context import turn_context
+from tests.unit import test_instrumented_provider, test_verification_evidence, turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
 _GIT_STUB = types.SimpleNamespace(
@@ -196,9 +195,7 @@ def _wf(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
                 task_stuck_notice_after_turns=20,
@@ -332,9 +329,7 @@ def _cfg_with_verify() -> Any:
     return mock.MagicMock(
         harness=mock.MagicMock(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=mock.MagicMock(command=("true",), when="never", at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
@@ -1151,9 +1146,7 @@ def test_the_metric_is_sampled_once_per_state_of_the_tree(tmp_path: pathlib.Path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -1244,9 +1237,7 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1328,9 +1319,7 @@ def test_drive_loop_tracks_turns_reached(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1448,9 +1437,7 @@ def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Pa
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1509,9 +1496,7 @@ def test_fatal_provider_error_ends_the_run_with_its_text(tmp_path: pathlib.Path)
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1741,9 +1726,7 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -1799,9 +1782,7 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -1878,9 +1859,7 @@ def test_drive_loop_auto_metric_unexecutable_aborts_gracefully(tmp_path: pathlib
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -1949,9 +1928,7 @@ def test_a_denied_auto_metric_is_withheld_for_the_rest_of_the_run(tmp_path: path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2051,9 +2028,7 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2133,9 +2108,7 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=False,
@@ -2183,9 +2156,7 @@ def test_worker_max_tokens_starvation_backoff() -> None:
     metric_cfg = types.SimpleNamespace(
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2218,9 +2189,7 @@ def test_worker_max_tokens_starvation_backoff() -> None:
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=types.SimpleNamespace(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=types.SimpleNamespace(
                     when="never",
                     at_start=True,
@@ -2288,9 +2257,7 @@ def test_drive_loop_starvation_backoff_breaks_the_spiral(tmp_path: pathlib.Path)
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2371,9 +2338,7 @@ def test_drive_loop_finishes_on_metric_plateau(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2466,9 +2431,7 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2563,9 +2526,7 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2733,9 +2694,7 @@ def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Pat
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2847,9 +2806,7 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2905,9 +2862,7 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -2982,9 +2937,7 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3078,9 +3031,7 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3158,9 +3109,7 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3228,9 +3177,7 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3310,9 +3257,7 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3398,9 +3343,7 @@ def test_only_a_typed_target_allows_an_early_finish(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3516,9 +3459,7 @@ def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3546,9 +3487,7 @@ def test_worker_max_tokens_keeps_default_without_metric() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -3575,9 +3514,7 @@ def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -4571,9 +4508,7 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -4674,9 +4609,7 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             task_stuck_notice_after_turns=20,
             verify=types.SimpleNamespace(
                 when="never",
@@ -5477,9 +5410,7 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -5602,9 +5533,7 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -5645,9 +5574,7 @@ def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -5704,9 +5631,7 @@ def test_save_resume_snapshot_degrades_on_unwritable_state_dir(tmp_path: pathlib
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -5794,9 +5719,7 @@ def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -5933,9 +5856,7 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6019,9 +5940,7 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6079,9 +5998,7 @@ def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6150,9 +6067,7 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6240,9 +6155,7 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6317,9 +6230,7 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6410,9 +6321,7 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6503,9 +6412,7 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6576,9 +6483,7 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6786,9 +6691,7 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -6845,9 +6748,7 @@ def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -6916,9 +6817,7 @@ def test_drive_loop_interactive_exit_ends_steer_exit(tmp_path: pathlib.Path) -> 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -6987,9 +6886,7 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -7232,9 +7129,7 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -7294,9 +7189,7 @@ def test_reachability_note_never_fires_on_a_validation_error(tmp_path: pathlib.P
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -7358,7 +7251,7 @@ def test_refused_finish_tool_is_not_captured_as_a_finish() -> None:
             ),
         ),
     )
-    out = wf._turn_dispatch_tools(_state(), turn, turn_context())
+    out = wf._turn_dispatch_tools(_state(), turn, turn_context.turn_context())
     assert out is None  # the refusal is served as an error result, not an abort
     assert turn.finish is None  # and never captured as a finish
 
@@ -7385,7 +7278,7 @@ def test_finish_dispatch_is_not_work_for_the_standing_streak() -> None:
             ),
         ),
     )
-    wf._turn_dispatch_tools(state, turn, turn_context())
+    wf._turn_dispatch_tools(state, turn, turn_context.turn_context())
     assert state.ok_tool_calls == 0  # a control verb is not work
 
     worked = loop_state.TurnState(
@@ -7396,7 +7289,7 @@ def test_finish_dispatch_is_not_work_for_the_standing_streak() -> None:
             tool_uses=(loop_conversation.ToolUse(id="tu2", name="read_file", input={"path": "x"}),),
         ),
     )
-    wf._turn_dispatch_tools(state, worked, turn_context())
+    wf._turn_dispatch_tools(state, worked, turn_context.turn_context())
     assert state.ok_tool_calls == 1
 
 
@@ -7425,9 +7318,7 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -7540,9 +7431,7 @@ def test_a_red_verify_finish_still_passes_its_root_tasks() -> None:
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=("false",), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -8147,9 +8036,7 @@ def _loop_config() -> Any:
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -9260,9 +9147,7 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never",
                 at_start=True,
@@ -9351,9 +9236,7 @@ def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pat
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="turn",
                 at_start=True,
@@ -9779,7 +9662,7 @@ def test_image_results_bypass_cap_and_repeat_stubbing() -> None:
     for number in (1, 2):
         tu = loop_conversation.ToolUse(f"t{number}", "read_file", {"path": image.source_path})
         turn = _turn(number=number, assistant=loop_conversation.AssistantMessage((), (tu,)))
-        wf._turn_dispatch_tools(state, turn, turn_context())
+        wf._turn_dispatch_tools(state, turn, turn_context.turn_context())
         item = turn.tool_results[0]
         assert item.attachment is image
         assert json.loads(item.content) == tools_results.ReadMediaResult(image).to_wire()

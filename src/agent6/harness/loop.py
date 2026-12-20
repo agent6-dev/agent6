@@ -1636,6 +1636,7 @@ class Harness:
             went_quiet_max_nudges=self.config.harness.went_quiet_max_nudges,
             loop_guard_kill_threshold=self.config.harness.loop_guard_kill_threshold,
             stagnation_notice_after_s=self.config.harness.stagnation_notice_after_s,
+            settled_notice_after_turns=self.config.harness.settled_notice_after_turns,
             verify_when=self.gate.when,
             verify_retries=self.gate.retries,
             finish_validator=self.finish_validator,

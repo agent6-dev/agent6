@@ -217,11 +217,14 @@ PLAN_NUDGE_AFTER_TURNS = 12
 # Only subtasks gate; the always-pending root would deadlock.
 TASK_FINISH_PATIENCE = 3
 
-# The settled nudge (run mode): idle turns after a green verify or an editing step.
-VERIFY_SETTLED_NUDGE_AFTER = 3
-VERIFY_SETTLED_NUDGE = notices.render(
-    notices.Topic.SETTLED, "The last three turns changed nothing; finish_session ends the run."
-)
+
+def settled_notice(turns: int) -> str:
+    """Return the idle notice armed by a green verify or an editing step."""
+    unit = "turn" if turns == 1 else "turns"
+    return notices.render(
+        notices.Topic.SETTLED,
+        f"The last {turns} {unit} changed nothing; finish_session ends the run.",
+    )
 
 
 # The stagnation clock starts after the start gate, whose verdict does not count here.

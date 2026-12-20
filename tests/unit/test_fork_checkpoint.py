@@ -48,7 +48,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import view as state_view
-from tests.unit import test_operator_images
+from tests.unit import test_operator_images, turn_context
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -92,9 +92,7 @@ def _wf(
         "config": mock.MagicMock(
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -129,9 +127,7 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -192,9 +188,7 @@ def test_checkpoints_are_append_only(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),
@@ -234,9 +228,7 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
             ),

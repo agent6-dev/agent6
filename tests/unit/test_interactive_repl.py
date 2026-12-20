@@ -22,6 +22,7 @@ from agent6.sessions import ipc as sessions_ipc
 from agent6.sessions import process
 from agent6.ui import steer
 from agent6.ui.cli import entry, repl
+from tests.unit import turn_context
 
 
 def _init_repo(path: pathlib.Path) -> None:
@@ -225,9 +226,7 @@ def test_after_auto_commit_default_continues() -> None:
         config=mock.MagicMock(
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -257,9 +256,7 @@ def test_after_auto_commit_field_is_overridable() -> None:
         config=mock.MagicMock(
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),

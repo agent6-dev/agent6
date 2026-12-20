@@ -411,6 +411,14 @@ class HarnessConfig(pydantic.BaseModel):
             "per task; `0`: off"
         ),
     )
+    settled_notice_after_turns: int = pydantic.Field(
+        default=3,
+        ge=0,
+        description=(
+            "Idle turns after an edit or a passing verify before one reminder to finish per idle "
+            "streak; `0`: off"
+        ),
+    )
     memory: Literal["write", "read", "off"] = pydantic.Field(
         default="write",
         json_schema_extra={

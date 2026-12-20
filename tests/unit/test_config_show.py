@@ -35,7 +35,9 @@ def test_descriptions_render_the_shared_choice_meanings(tmp_path: pathlib.Path) 
                 assert f"      {value}: {meaning}\n" in output
 
 
-@pytest.mark.parametrize(("key", "default"), [("task_stuck_notice_after_turns", 20)])
+@pytest.mark.parametrize(
+    ("key", "default"), [("task_stuck_notice_after_turns", 20), ("settled_notice_after_turns", 3)]
+)
 def test_task_notice_settings(tmp_path: pathlib.Path, key: str, default: int) -> None:
     """Show both the built-in interval and the file that switches notices off."""
     data = json.loads(config_view.render_show(layer.load_effective(tmp_path), as_json=True))

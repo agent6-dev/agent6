@@ -24,6 +24,7 @@ from agent6.providers import provider_types
 from agent6.tools import dispatch, mcp_client, results, schema, tool_errors
 from agent6.ui.cli import entry, parser
 from tests import launch_env
+from tests.unit import turn_context
 
 _VALID_TOML = """
 [agent6]
@@ -714,9 +715,7 @@ def _wf(
         "config": mock.MagicMock(
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -782,9 +781,7 @@ def _plan_wf(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
             ),

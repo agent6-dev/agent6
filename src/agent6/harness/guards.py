@@ -142,7 +142,7 @@ class SettledGuard:
     """The settled nudge's counters.
 
     Once the run has a green verify or an editing step, idle turns count:
-    one nudge at `VERIFY_SETTLED_NUDGE_AFTER`.
+    at most one notice per idle streak.
 
     Attributes:
         tree: The last tree sha seen; execution-local, so a resumed execution
@@ -183,13 +183,16 @@ class SettledGuard:
         self.idle = 0
         self.nudged = False
 
-    def nudge_due(self) -> bool:
+    def nudge_due(self, after: int) -> bool:
         """Return whether the one settled nudge goes out now, and count it as sent.
 
+        Args:
+            after: Idle turns before the notice, zero to disable it.
+
         Returns:
-            True once per streak, at `VERIFY_SETTLED_NUDGE_AFTER` idle turns.
+            True once per streak when the threshold is met.
         """
-        if self.idle < nudges.VERIFY_SETTLED_NUDGE_AFTER or self.nudged:
+        if not after or self.idle < after or self.nudged:
             return False
         self.nudged = True
         return True
@@ -241,9 +244,10 @@ def verify_settled(
         state.gates.verify_retries_used,
         gate_present=ctx.gate_present(),
     )
-    if not refused and guard.nudge_due():
+    after = ctx.settled_notice_after_turns
+    if not refused and guard.nudge_due(after):
         return advice.Nudge(
-            nudges.VERIFY_SETTLED_NUDGE,
+            nudges.settled_notice(after),
             event=journal.NudgeVerifySettled(turn=turn.number, idle=guard.idle),
         )
     return None

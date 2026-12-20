@@ -22,6 +22,7 @@ from agent6.sessions import event_log
 from agent6.sessions import ipc as sessions_ipc
 from agent6.ui import steer as ui_steer
 from agent6.ui.cli import steer_tty
+from tests.unit import turn_context
 
 
 def test_prompt_consumes_bridged_answer(tmp_path: pathlib.Path) -> None:
@@ -296,9 +297,7 @@ def test_the_turn_boundary_settles_background_commands(tmp_path: pathlib.Path) -
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),

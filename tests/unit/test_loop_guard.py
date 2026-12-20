@@ -18,6 +18,7 @@ from agent6.harness import guards, loop, loop_resume, provider_call, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import journal
 from agent6.tools import results
+from tests.unit import turn_context
 
 
 def _silent(_msg: str) -> None:
@@ -78,9 +79,7 @@ def _build_wf(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -290,9 +289,7 @@ def test_loop_guard_kills_run_when_streak_passes_threshold(tmp_path: pathlib.Pat
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -336,9 +333,7 @@ def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -393,9 +388,7 @@ def _gated_wf(
             ),
             harness=mock.MagicMock(
                 standing_patience=-1,
-                went_quiet_max_nudges=4,
-                loop_guard_kill_threshold=10,
-                stagnation_notice_after_s=300.0,
+                **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=("true",), when="never", at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
@@ -925,10 +918,9 @@ def test_the_notice_fires_at_three_and_re_arms_after_a_quiet_turn() -> None:
     A shorter streak draws nothing.
     """
     from agent6.harness import guards, loop_conversation, loop_state
-    from tests.unit.turn_context import turn_context
 
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    ctx = turn_context()
+    ctx = turn_context.turn_context()
 
     def turn(turn: int) -> loop_state.TurnState:
         return loop_state.TurnState(
@@ -957,13 +949,12 @@ def test_the_kill_is_a_hard_stop_at_the_threshold_and_off_at_minus_one() -> None
     In the summary, the event fields and the log line; the knob at -1 disables it.
     """
     from agent6.harness import guards, loop_conversation, loop_state
-    from tests.unit.turn_context import turn_context
 
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = loop_state.TurnState(
         number=5, resp=mock.MagicMock(), assistant=loop_conversation.AssistantMessage((), ())
     )
-    ctx = turn_context(loop_guard_kill_threshold=5)
+    ctx = turn_context.turn_context(loop_guard_kill_threshold=5)
     for _ in range(4):
         state.spiral.note_call('read_file:{"path": "x.txt"}')
     assert guards.loop_guard_kill(turn, state, ctx) is None
@@ -980,7 +971,7 @@ def test_the_kill_is_a_hard_stop_at_the_threshold_and_off_at_minus_one() -> None
     assert stop.log == (
         "LOOP: loop_guard_killed at turn 5 - read_file called 5x in a row (threshold=5)"
     )
-    off = turn_context(loop_guard_kill_threshold=-1)
+    off = turn_context.turn_context(loop_guard_kill_threshold=-1)
     assert guards.loop_guard_kill(turn, state, off) is None
 
 

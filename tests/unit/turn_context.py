@@ -6,7 +6,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from agent6.config import harness_config
 from agent6.harness import advice, loop_state
+
+GUARD_DEFAULTS = harness_config.HarnessConfig().model_dump(
+    include={
+        "loop_guard_kill_threshold",
+        "settled_notice_after_turns",
+        "stagnation_notice_after_s",
+        "went_quiet_max_nudges",
+    }
+)
 
 
 def _never_rejected(_turn: loop_state.TurnState, _ending: str) -> bool:
@@ -22,9 +32,7 @@ def turn_context(**overrides: Any) -> advice.TurnContext:
         "mode": "run",
         "turn": 1,
         "execution_start": 1,
-        "went_quiet_max_nudges": 4,
-        "loop_guard_kill_threshold": 10,
-        "stagnation_notice_after_s": 300.0,
+        **GUARD_DEFAULTS,
         "verify_when": "finish",
         "verify_retries": 2,
         "finish_validator": None,

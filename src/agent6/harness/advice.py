@@ -82,6 +82,7 @@ class TurnContext:
     went_quiet_max_nudges: int
     loop_guard_kill_threshold: int
     stagnation_notice_after_s: float
+    settled_notice_after_turns: int
     # `[harness.verify].when` and `.retries`, read by the red-gate return rule.
     verify_when: Literal["finish", "turn", "never"]
     verify_retries: int

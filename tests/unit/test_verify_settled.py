@@ -23,7 +23,6 @@ from agent6.harness import (
     loop,
     loop_conversation,
     loop_state,
-    nudges,
     operator_bridge,
     run_chain,
     tool_effects,
@@ -58,7 +57,7 @@ def test_idle_turns_draw_one_nudge_and_no_end() -> None:
     # Turn 1 measures the tree, so the nudge lands at idle 3 on turn 4.
     assert len(nudge_answers) == 1 and answers[3] is nudge_answers[0]
     assert nudge_answers[0].text == (
-        '<harness topic="settled">The last three turns changed nothing;'
+        '<harness topic="settled">The last 3 turns changed nothing;'
         " finish_session ends the run.</harness>"
     )
     assert nudge_answers[0].event == journal.NudgeVerifySettled(turn=4, idle=3)
@@ -241,7 +240,7 @@ def test_waits_accumulate_within_a_turn_but_progress_restarts_the_streak(
 def test_progress_restarts_the_streak_and_a_verify_run_is_neutral() -> None:
     state = _green_state()
     ctx = turn_context(tree_sha=lambda: "tree")
-    for i in range(1, nudges.VERIFY_SETTLED_NUDGE_AFTER):
+    for i in range(1, ctx.settled_notice_after_turns):
         assert guards.verify_settled(_turn(i), state, ctx) is None
     assert state.settled.idle == 1
     assert guards.verify_settled(_turn(3, verify_just_passed=True), state, ctx) is None
@@ -266,7 +265,7 @@ def test_a_memory_store_write_restarts_the_idle_streak() -> None:
         state_dir=pathlib.Path("/tmp/state"),
     )
     state = _green_state()
-    state.settled = guards.SettledGuard(tree="tree", idle=nudges.VERIFY_SETTLED_NUDGE_AFTER - 1)
+    state.settled = guards.SettledGuard(tree="tree", idle=2)
     turn = _turn(5)
     tool_effects.note(
         wf,
@@ -284,7 +283,7 @@ def test_a_memory_store_write_restarts_the_idle_streak() -> None:
 def test_a_task_list_change_restarts_the_idle_streak() -> None:
     """A turn that changes the task list is progress, as an edit is."""
     state = _green_state()
-    state.settled = guards.SettledGuard(tree="tree", idle=nudges.VERIFY_SETTLED_NUDGE_AFTER - 1)
+    state.settled = guards.SettledGuard(tree="tree", idle=2)
     ctx = turn_context(tree_sha=lambda: "tree")
     assert guards.verify_settled(_turn(5, dag_mutated=True), state, ctx) is None
     assert state.settled.idle == 0

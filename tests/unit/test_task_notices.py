@@ -32,3 +32,27 @@ def test_stuck_notices(tmp_path: pathlib.Path, interval: int | None, expected: l
         text = f"You have spent {n} {unit} on the current task (0002: Write parser)"
         assert text not in run.calls[n]
         assert text in run.calls[n + 1]
+
+
+@pytest.mark.parametrize(("after", "expected"), [(None, 3), (0, 0), (1, 1), (5, 5)])
+def test_settled_notice(tmp_path: pathlib.Path, after: int | None, expected: int) -> None:
+    """An edit arms one notice after the configured number of read-only turns."""
+    settings = {} if after is None else {"settled_notice_after_turns": after}
+    run = opening._Run(tmp_path, **settings)
+    edit = bridges._tool_call("apply_edit", {"path": "parser.py", "new_string": "pass\n"}, "edit")
+    assert run.play(edit, *(opening._read(i) for i in range(7))) == "max_turns"
+    assert (tmp_path / "repo" / "parser.py").read_text() == "pass\n"
+    events = run.events("nudge.verify_settled")
+    if not expected:
+        assert not events
+        assert '<harness topic="settled">' not in run.calls[-1]
+        return
+    assert [(e["idle"], e["turn"]) for e in events] == [(expected, expected + 1)]
+    unit = "turn" if expected == 1 else "turns"
+    text = (
+        f'<harness topic="settled">The last {expected} {unit} changed nothing; '
+        "finish_session ends the run.</harness>"
+    )
+    assert text not in run.calls[expected]
+    assert text in run.calls[expected + 1]
+    assert run.calls[-1].count(text) == 1

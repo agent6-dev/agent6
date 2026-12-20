@@ -27,6 +27,7 @@ from agent6.harness.verify import verdict as verify_verdict
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import dispatch
 from agent6.vcs.git import read as git_read
+from tests.unit import turn_context
 
 
 def _cfg(*, verify: bool) -> config_model.Config:
@@ -208,9 +209,7 @@ def test_a_deny_after_a_red_gate_does_not_turn_the_run_green(tmp_path: pathlib.P
         sandbox=types.SimpleNamespace(hide_paths=()),
         harness=types.SimpleNamespace(
             standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
+            **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest", "-q"),
                 when="finish",

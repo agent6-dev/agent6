@@ -220,6 +220,7 @@ def _config() -> Any:
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
             stagnation_notice_after_s=300.0,
+            settled_notice_after_turns=3,
             verify=types.SimpleNamespace(
                 command=("pytest", "-q"),
                 when="never",
