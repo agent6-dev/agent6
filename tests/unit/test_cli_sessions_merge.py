@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.app import merge, role_providers
 from agent6.providers import provider_calls
 from agent6.sessions import event_log, process
@@ -19,6 +19,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from tests.unit import test_child_tree_cleanup as cleanup
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -1455,6 +1456,8 @@ def test_merge_adopts_an_orphaned_group_child(
     _git(clone, "config", "user.email", "t@t")
     _git(clone, "config", "user.name", "t")
     _git(clone, "checkout", "-q", "-b", "agent6/fan-l1")
+    spec = child_records.ChildSpec(1, "fan-l1", clone, None)
+    cleanup._launch(paths.state_dir(tmp_path), spec, parent="fan")
     (clone / "work.txt").write_text("child work\n", encoding="utf-8")
     _git(clone, "add", "-A")
     _git(clone, "commit", "-q", "-m", "agent6 turn 1: work")
@@ -1491,11 +1494,11 @@ def test_merge_adopts_an_orphaned_group_child(
     assert "imported orphaned child branch agent6/fan-l1" in out
     assert (tmp_path / "work.txt").read_text(encoding="utf-8") == "child work\n"
 
-    # Every child commit is now in the origin: prune sweeps the group dir.
+    # The squash stamp covers the tip even after the branch is gone.
     assert entry.main(["sessions", "prune", "--delete-squashed"]) == 0
     out = capsys.readouterr().out
     assert "clone groups: swept 1" in out
-    assert not (workdir / "fan").exists()
+    assert not clone.parent.exists()
 
 
 def test_diff_explains_an_ask_the_same_way_merge_does(

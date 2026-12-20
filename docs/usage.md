@@ -751,6 +751,7 @@ After import, agent6 tries to remove the clone unless the child stopped, a worke
 Before cleanup or prune, the parent pins the child's recorded working and staged trees under `refs/agent6/<child>/trees/` and checks both pins.
 Both operations keep a clone if its `HEAD`, index or working tree records a gitlink the child's base commit does not, or if a gitlink's path holds a nested checkout.
 A gitlink names a commit, not the files in the nested checkout.
+`sessions prune` keeps the whole group and its jail homes if any child lacks a matching private launch receipt, including a clone from before agent6 recorded receipts.
 The child's finished work follows the [parallel merge policy](#parallel-directive).
 A child runs under the parent's own config and the run's remaining budget, with no turn cap or deadline of its own.
 `read_background` with a child's id returns its id, attempt, state, task preview, `running`, `mergeable` and commit count beside its transcript tail.

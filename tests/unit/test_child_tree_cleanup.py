@@ -22,7 +22,7 @@ from tests.unit import test_children_cli as cli
 
 
 def _launch(
-    state: pathlib.Path, spec: child_records.ChildSpec
+    state: pathlib.Path, spec: child_records.ChildSpec, *, parent: str = "parent"
 ) -> tuple[pathlib.Path, launch.CloneReceipt]:
     """Write and read the private launch that supplies cleanup's receipt."""
     group = spec.worktree.parent.name
@@ -37,7 +37,7 @@ def _launch(
             task="work",
             standing_dir=None,
             config=private / f"child-{spec.number}-config.toml",
-            parent="parent",
+            parent=parent,
             group=group,
             number=spec.number,
         ),
@@ -397,10 +397,10 @@ def test_cleanup_requires_both_dirty_trees(
     if measured:
         stop.update(tree=work, index_tree=index)
     (record / "logs.jsonl").write_text(json.dumps(stop) + "\n")
+    private, receipt = _launch(state, spec)
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
-        private, receipt = _launch(state, spec)
         worktrees.cleanup(
             spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
@@ -442,9 +442,14 @@ def test_a_sweep_under_a_weaker_level_than_the_child_ran_under_keeps_the_clone(
     tree = cli._git(clone, "write-tree")
     stop = {"type": "session.stop", "reason": "provider_error", "tree": tree, "index_tree": tree}
     (record / "logs.jsonl").write_text(json.dumps(stop) + "\n")
+    _launch(paths.state_dir(repo), child_records.ChildSpec(1, sid, clone, None))
     monkeypatch.setenv("AGENT6_DISABLE_SANDBOX", "1")
 
-    worktrees.sweep_group_clones(repo, cfg)
+    kept: list[str] = []
+    assert worktrees.sweep_group_clones(
+        repo, cfg, note_keep=lambda _path, why: kept.append(why)
+    ) == (0, 1)
+    assert "full" in kept[0] and "none" in kept[0]
 
     assert (clone / "draft").read_text() == "working"
     arrived = subprocess.run(
@@ -488,11 +493,11 @@ def test_cleanup_keeps_a_clone_for_nested_work_only(
     tree = cli._git(clone, "write-tree")
     stop = {"type": "session.stop", "reason": "finish_session", "tree": tree, "index_tree": tree}
     (record / "logs.jsonl").write_text(json.dumps(stop) + "\n")
+    spec = child_records.ChildSpec(1, sid, clone, None)
+    private, receipt = _launch(state, spec)
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
-        spec = child_records.ChildSpec(1, sid, clone, None)
-        private, receipt = _launch(state, spec)
         worktrees.cleanup(
             spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
@@ -525,11 +530,11 @@ def test_cleanup_removes_a_reviewer_clone_that_holds_a_command_artifact(
     ]
     (record / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     (clone / "coverage.xml").write_text("<coverage/>")
+    spec = child_records.ChildSpec(1, sid, clone, None, mode="reviewer")
+    private, receipt = _launch(state, spec)
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
-        spec = child_records.ChildSpec(1, sid, clone, None, mode="reviewer")
-        private, receipt = _launch(state, spec)
         worktrees.cleanup(
             spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )

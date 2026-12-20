@@ -1,4 +1,4 @@
-"""Keep a child's recorded worktree and index in its parent's Git object store."""
+"""Check that the parent retains the commits and recorded trees of a clone."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 import pathlib
 import re
 
-from agent6 import errors
+from agent6 import errors, paths
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import detect, jail
@@ -51,6 +51,55 @@ def verify_pin(repo: pathlib.Path, session_id: str, kind: str, tree: str) -> Non
     ref = pin(session_id, tree)
     if not git_read.object_exists(repo, ref) or git_read.tree_sha(repo, ref) != tree:
         raise errors.GitError(f"the child's recorded {kind} tree is missing from {ref}")
+
+
+def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool:
+    """Tell whether a session's manifest records the tip as merged into a live branch.
+
+    A squash-merged child's commits are unreachable by design, so this is the second
+    proof that its clone may go.
+
+    Args:
+        origin: The repository.
+        clone: The child's clone.
+        tip: The commit to prove.
+
+    Returns:
+        Whether a merge stamp covers it.
+    """
+    state = paths.state_dir(origin)
+    for branch in git_read.list_run_branches(clone):
+        layout = sessions_layout.session_layout(state, branch.removeprefix("agent6/"))
+        if layout is None:
+            continue
+        try:
+            merged = sessions_manifest.read_manifest(layout.session_dir).merged
+        except sessions_manifest.ManifestError:
+            continue
+        if merged is not None and merged.tip == tip and git_read.branch_exists(origin, merged.into):
+            return True
+    return False
+
+
+def tips_preserved(origin: pathlib.Path, clone: pathlib.Path) -> bool:
+    """Check that the origin reaches each tip or records its squash merge.
+
+    A loose object in the origin is one `git gc` from gone.
+
+    Args:
+        origin: The repository that must retain the work.
+        clone: The checkout being considered for removal.
+
+    Returns:
+        Whether the clone holds no unique commits at HEAD or on any ref.
+
+    Raises:
+        GitError: Git could not check the commits.
+    """
+    return all(
+        git_read.commit_is_reachable(origin, tip) or recorded_merged(origin, clone, tip)
+        for tip in git_read.commit_tips(clone)
+    )
 
 
 def awaits_steer(record: pathlib.Path, group: str, *, importing: bool = False) -> bool:

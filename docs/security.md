@@ -1256,8 +1256,13 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - `sessions prune` looks for child and machine groups under the same worktree base and repo id, without creating either
     - the sweep skips a base or repo directory it cannot open and reports the first refusal
     - it opens each group, its clones and their `.git` directories relative to open parents, refusing links below the launch anchor
-    - an unreadable clone keeps the whole group, even when its siblings could go
-    - the sweep checks these names before each Git operation and before removing the open jail homes and clones, then removes the group if empty
+    - an unreadable clone or an unexpected sibling keeps the whole group
+    - each child needs its exact session directory and a matching private launch receipt, even when the clone has a reachable branch
+    - the sweep checks the open checkout and `.git` identities and the clone's state path against the receipt, without restoring a missing `.git`
+    - only the repo id in that receipt selects the child's jail home
+    - a machine state needs its machine's chain ref instead of a receipt, and its open checkout identifies its jail home
+    - the sweep checks for live workers and pending or stopped children before and after checking the group's work
+    - it checks the open names before each Git operation and each removal, then counts the group as swept only if it removes the empty directory
     - these checks do not lock `.git` against changes inside a Git operation
     - after all launches settle, the dispatcher tries to remove the empty groups it created, leaving shared repo directories in place
     - a fresh continuation moves the earlier clone between open directories, so a link in place of the group cannot redirect the move

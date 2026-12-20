@@ -102,11 +102,11 @@ class Entry:
     parent: int
     fd: int
 
-    def subdirs(self, prefix: str = "") -> list[pathlib.Path]:
-        """Return directory candidates, including links so that open reports the refusal.
+    def entries(self, *, directories_only: bool = False) -> list[pathlib.Path]:
+        """List names under the open directory, including links so that open reports the refusal.
 
         Args:
-            prefix: The start of each candidate's name.
+            directories_only: Skip ordinary files when looking for groups.
 
         Returns:
             Paths for notices and descriptor-relative opens.
@@ -119,8 +119,9 @@ class Entry:
                 return sorted(
                     self.path / entry.name
                     for entry in entries
-                    if entry.name.startswith(prefix)
-                    and (entry.is_symlink() or entry.is_dir(follow_symlinks=False))
+                    if not directories_only
+                    or entry.is_symlink()
+                    or entry.is_dir(follow_symlinks=False)
                 )
         except OSError as exc:
             raise launch.LaunchError(f"cannot list {self.path}: {exc}") from exc
@@ -163,8 +164,11 @@ class Entry:
             return f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
         return ""
 
-    def remove_group(self) -> None:
+    def remove_group(self) -> bool:
         """Remove only the empty group, never a sibling's files.
+
+        Returns:
+            False when the group still contains entries.
 
         Raises:
             LaunchError: The group was replaced.
@@ -178,6 +182,8 @@ class Entry:
         except OSError as exc:
             if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
                 raise
+            return False
+        return True
 
     def remove(self) -> None:
         """Empty only a reserved tree, then remove the original name if it still matches.
@@ -363,6 +369,23 @@ class Existing:
                     raise launch.LaunchError(reason)
             except OSError as exc:
                 raise launch.LaunchError(f"cannot check {entry.path}: {exc}{entry.held()}") from exc
+
+    def remove(self, entry: Entry) -> None:
+        """Remove one checked clone or home and retire its names from subsequent checks.
+
+        Args:
+            entry: A held directory with at most its `.git` held below it.
+
+        Raises:
+            LaunchError: A name changed or removal failed.
+        """
+        self.check()
+        try:
+            entry.remove()
+        except (OSError, launch.LaunchError) as exc:
+            reason = str(exc) or type(exc).__name__
+            raise launch.LaunchError(f"cannot remove {entry.path}: {reason}") from exc
+        self._chain[:] = [e for e in self._chain if e != entry and e.parent != entry.fd]
 
 
 def _restore_git(fd: int, identity: tuple[int, int]) -> None:

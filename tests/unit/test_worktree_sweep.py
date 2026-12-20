@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import os
 import pathlib
+import shutil
 import sys
 
 import pytest
 
-from agent6 import errors, paths
+from agent6 import child_records, errors, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch, wait
 from agent6.config import model as config_model
+from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
+from tests import child_env
 from tests.unit import test_child_start as child_start
 from tests.unit import test_child_tree_cleanup as cleanup
 from tests.unit import test_children_background as background
@@ -29,7 +32,10 @@ def _clone(repo: pathlib.Path, group: pathlib.Path, *, machine: bool = False) ->
     if machine:
         background._git(clone, "update-ref", "refs/agent6/machine-m1/head", "HEAD")
     else:
-        background._git(clone, "branch", f"agent6/{group.name}-l1")
+        sid = f"{group.name}-l1"
+        background._git(clone, "branch", f"agent6/{sid}")
+        cleanup._launch(paths.state_dir(repo), child_records.ChildSpec(1, sid, clone, None))
+        child_env.create_record(repo, sid)
     return clone
 
 
@@ -147,7 +153,7 @@ def test_prune_does_not_follow_the_root_reported_by_git(
     assert worktrees.sweep_group_clones(repo, cfg) == (0, 1)
 
 
-@pytest.mark.parametrize("target", ["repo", "clone", ".git", "homes"])
+@pytest.mark.parametrize("target", ["repo", "group", "clone", ".git", "homes", "home"])
 def test_prune_rechecks_before_removal(
     inside: tuple[pathlib.Path, config_model.Config], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
@@ -158,20 +164,249 @@ def test_prune_rechecks_before_removal(
     home.mkdir(parents=True)
     node = {
         "repo": clone.parent.parent,
+        "group": clone.parent,
         "clone": clone,
         ".git": clone / ".git",
         "homes": home.parent,
+        "home": home,
     }[target]
     reachable = git_read.commit_is_reachable
 
     def swap(path: pathlib.Path, sha: str) -> bool:
         assert reachable(path, sha)
-        node.symlink_to(node.rename(repo.parent / "moved"))
+        moved = node.rename(repo.parent / "moved")
+        if target in ("home", "group"):
+            node.mkdir()
+            (node / "sentinel").write_text("replacement")
+        else:
+            node.symlink_to(moved)
         return True
 
     monkeypatch.setattr(git_read, "commit_is_reachable", swap)
     assert worktrees.sweep_group_clones(repo, cfg) == (0, 1)
-    assert node.is_symlink() and home.is_dir() and (clone / ".git/HEAD").is_file()
+    if target in ("home", "group"):
+        assert (node / "sentinel").read_text() == "replacement"
+        assert home.is_dir() and (repo.parent / "moved").is_dir()
+        original = repo.parent / "moved/child-1" if target == "group" else clone
+        assert (original / ".git/HEAD").is_file()
+    else:
+        assert node.is_symlink() and home.is_dir() and (clone / ".git/HEAD").is_file()
+
+
+@pytest.mark.parametrize(
+    "issue", ["missing", "legacy", "malformed", "session", "foreign", "git", "clone"]
+)
+def test_prune_requires_the_childs_private_receipt(
+    inside: tuple[pathlib.Path, config_model.Config], issue: str
+) -> None:
+    """A reachable branch and a familiar path authorized removal of another checkout's files."""
+    repo, cfg = inside
+    group = worktrees.place(cfg, repo, "parent-p1")
+    clone = _clone(repo, group)
+    private = launch.launch_dir(paths.state_dir(repo), group.name)
+    path = private / "child-1.json"
+    saved = launch.read_file(path)
+    assert saved.clone is not None
+    home = paths.jail_cache_home_of(saved.clone.state.name)
+    home.mkdir(parents=True)
+    foreign = repo.parent / "foreign"
+    background._init_repo(foreign)
+    other = paths.jail_cache_home(foreign)
+    other.mkdir(parents=True)
+    if issue == "missing":
+        path.unlink()
+    elif issue == "legacy":
+        launch.write(private, saved.model_copy(update={"clone": None}))
+    elif issue == "malformed":
+        path.write_text("{not a launch}")
+    elif issue == "session":
+        launch.write(private, saved.model_copy(update={"session_id": "other"}))
+    elif issue == "foreign":
+        receipt = saved.clone.model_copy(update={"state": paths.state_dir(foreign)})
+        launch.write(private, saved.model_copy(update={"clone": receipt}))
+    elif issue == "git":
+        git = clone / ".git"
+        shutil.copytree(git.rename(repo.parent / "moved"), git)
+    else:
+        moved = clone.rename(repo.parent / "moved")
+        clone.mkdir()
+        for item in moved.iterdir():
+            item.rename(clone / item.name)
+    kept: list[str] = []
+    assert worktrees.sweep_group_clones(
+        repo, cfg, note_keep=lambda _path, why: kept.append(why)
+    ) == (0, 1)
+    assert "launch" in kept[0] and str(clone) in kept[0]
+    assert home.is_dir() and other.is_dir() and (clone / ".git/HEAD").is_file()
+
+
+@pytest.mark.parametrize("issue", ["unconfirmed", "prefix", "descendant", "unbound"])
+def test_one_unproved_attempt_keeps_all_checkouts_and_homes(
+    inside: tuple[pathlib.Path, config_model.Config], issue: str
+) -> None:
+    """A run ref appeared before a session, and a longer id passed for the missing record."""
+    repo, cfg = inside
+    first, _, one = cleanup._child(repo, cfg)
+    second, private, two = cleanup._child(repo, cfg, 2)
+    child_env.create_record(repo, first.session_id)
+    background._git(second.worktree, "branch", f"agent6/{second.session_id}")
+    reason = "no child session record"
+    if issue == "prefix":
+        child_env.create_record(repo, second.session_id + "0")
+    elif issue in ("descendant", "unbound"):
+        child_env.create_record(repo, second.session_id)
+        if issue == "descendant":
+            reviewer = child_env.create_record(
+                repo, "parent-p1-l2-p1-l1", parent=second.session_id, mode="reviewer"
+            )
+            process.write_worker_pid(reviewer, os.getpid())
+            reason = "live child or descendant"
+        else:
+            (private / "child-2.json").unlink()
+            reason = "launch"
+    kept: list[str] = []
+    assert worktrees.sweep_group_clones(
+        repo, cfg, note_keep=lambda _path, why: kept.append(why)
+    ) == (0, 1)
+    assert reason in kept[0]
+    if issue in ("unconfirmed", "prefix"):
+        assert "work is saved" in kept[0]
+    for spec, receipt in ((first, one), (second, two)):
+        assert (spec.worktree / ".git/HEAD").is_file()
+        assert paths.jail_cache_home_of(receipt.state.name).is_dir()
+
+
+@pytest.mark.parametrize("sibling", ["notes", "child-2", "child-backup"])
+def test_prune_reports_an_unexpected_sibling_on_each_sweep(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sibling: str,
+) -> None:
+    """Prune reported a nonempty group as swept and dropped the known clone and home."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    monkeypatch.chdir(repo)
+    group = worktrees.place(config_model.Config(), repo, "parent-p1")
+    clone = _clone(repo, group)
+    home = paths.jail_cache_home(clone)
+    home.mkdir(parents=True)
+    unknown = group / sibling
+    if sibling == "child-backup":
+        background._git(repo, "clone", "-q", str(repo), str(unknown))
+        background._git(unknown, "branch", "agent6/parent-p1-lbackup")
+    else:
+        unknown.write_text("keep")
+    for _ in range(2):
+        assert entry.main(["sessions", "prune"]) == 0
+        out = capsys.readouterr().out
+        assert "clone groups: swept 0, kept 1" in out and str(unknown) in out
+        assert unknown.exists() and home.exists() and (clone / ".git/HEAD").exists()
+    unknown.rename(tmp_path / "saved")
+    assert entry.main(["sessions", "prune"]) == 0
+    assert "clone groups: swept 1, kept 0" in capsys.readouterr().out
+    assert not group.exists() and not home.exists()
+    assert entry.main(["sessions", "prune"]) == 0
+    assert "nothing to prune" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("issue", ["late-file", "failed", "group-failed", "swap"])
+def test_prune_reports_a_group_that_survives_removal(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    issue: str,
+) -> None:
+    """A new sibling, a failed removal or a swap during deletion cannot count as a sweep."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    monkeypatch.chdir(repo)
+    group = worktrees.place(config_model.Config(), repo, "parent-p1")
+    clone = _clone(repo, group)
+    home = paths.jail_cache_home(clone)
+    home.mkdir(parents=True)
+    rmdir = os.rmdir
+
+    def interrupt(name: str, *, dir_fd: int | None = None) -> None:
+        if name == home.name and issue == "failed":
+            raise PermissionError
+        if name == group.name and issue == "group-failed":
+            raise PermissionError
+        rmdir(name, dir_fd=dir_fd)
+        if name == home.name and issue in ("swap", "late-file"):
+            if issue == "swap":
+                group.rename(tmp_path / "moved")
+                clone.mkdir(parents=True)
+            (group / "sentinel").write_text("replacement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rmdir", interrupt)
+        assert entry.main(["sessions", "prune"]) == 0
+    out = capsys.readouterr().out
+    assert "clone groups: swept 0, kept 1" in out and str(group) in out
+    if issue == "group-failed":
+        assert "PermissionError" in out and group.exists()
+    elif issue == "failed":
+        assert "PermissionError" in out and str(home) in out
+        assert home.exists() and clone.exists()
+        assert entry.main(["sessions", "prune"]) == 0
+        assert "clone groups: swept 1, kept 0" in capsys.readouterr().out
+        assert not home.exists() and not group.exists()
+    else:
+        assert (group / "sentinel").read_text() == "replacement"
+        if issue == "swap":
+            assert "replaced" in out and (tmp_path / "moved/child-1/.git/HEAD").exists()
+        else:
+            assert "not empty" in out
+
+
+@pytest.mark.parametrize("machine", [False, True], ids=["child", "machine"])
+def test_prune_rechecks_idle_workers_after_checking_commits(
+    inside: tuple[pathlib.Path, config_model.Config], monkeypatch: pytest.MonkeyPatch, machine: bool
+) -> None:
+    """A worker resumed while prune checked Git and lost its clone and home."""
+    repo, cfg = inside
+    group = worktrees.place(cfg, repo, "machine-m1" if machine else "parent-p1")
+    clone = _clone(repo, group, machine=machine)
+    home = paths.jail_cache_home(clone)
+    home.mkdir(parents=True)
+    session = paths.state_dir(repo) / ("machines/m1" if machine else "sessions/runs/parent-p1-l1")
+    session.mkdir(parents=True, exist_ok=True)
+    reachable = git_read.commit_is_reachable
+
+    def resume(path: pathlib.Path, sha: str) -> bool:
+        assert reachable(path, sha)
+        process.write_worker_pid(session, os.getpid())
+        return True
+
+    monkeypatch.setattr(git_read, "commit_is_reachable", resume)
+    kept: list[str] = []
+    assert worktrees.sweep_group_clones(
+        repo, cfg, note_keep=lambda _path, why: kept.append(why)
+    ) == (0, 1)
+    assert "live" in kept[0] and clone.exists() and home.exists()
+
+
+@pytest.mark.parametrize("lookalike", [False, True], ids=["other-machine", "branch"])
+def test_machine_clone_needs_its_own_chain(
+    inside: tuple[pathlib.Path, config_model.Config], lookalike: bool
+) -> None:
+    """An unrelated ref or a branch named like the chain passed as the machine's chain."""
+    repo, cfg = inside
+    group = worktrees.place(cfg, repo, "machine-m2")
+    clone = _clone(repo, group, machine=True)
+    if lookalike:
+        background._git(clone, "branch", "refs/agent6/machine-m2/head")
+    home = paths.jail_cache_home(clone)
+    home.mkdir(parents=True)
+    kept: list[str] = []
+    assert worktrees.sweep_group_clones(
+        repo, cfg, note_keep=lambda _path, why: kept.append(why)
+    ) == (0, 1)
+    assert "chain" in kept[0] and clone.exists() and home.exists()
+    background._git(clone, "update-ref", "refs/agent6/machine-m2/head", "HEAD")
+    assert worktrees.sweep_group_clones(repo, cfg) == (1, 0)
+    assert not group.exists() and not home.exists()
 
 
 @pytest.mark.parametrize("anchor", ["grant", "nested"])

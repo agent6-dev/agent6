@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
+import re
 import shlex
 from collections.abc import Callable
 
@@ -218,34 +219,6 @@ def adopt_orphan_child(
     return f"imported orphaned child branch {manifest.run_branch} from {clone}"
 
 
-def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool:
-    """Tell whether a session's manifest records the tip as merged into a live branch.
-
-    A squash-merged child's commits are unreachable by design, so this is the second
-    proof that its clone may go.
-
-    Args:
-        origin: The repository.
-        clone: The child's clone.
-        tip: The commit to prove.
-
-    Returns:
-        Whether a merge stamp covers it.
-    """
-    state = paths.state_dir(origin)
-    for branch in git_read.list_run_branches(clone):
-        layout = sessions_layout.session_layout(state, branch.removeprefix("agent6/"))
-        if layout is None:
-            continue
-        try:
-            merged = sessions_manifest.read_manifest(layout.session_dir).merged
-        except sessions_manifest.ManifestError:
-            continue
-        if merged is not None and merged.tip == tip and git_read.branch_exists(origin, merged.into):
-            return True
-    return False
-
-
 def child_sessions(record_state: pathlib.Path, session_id: str) -> tuple[pathlib.Path, ...]:
     """Find a child's record and its descendants' records.
 
@@ -263,101 +236,85 @@ def child_sessions(record_state: pathlib.Path, session_id: str) -> tuple[pathlib
     return (child, *lineage.descendants_of(child))
 
 
-def clone_sessions(record_state: pathlib.Path, clone: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """Find the records of the child a swept clone belongs to.
-
-    A group's clones sit at `<group>/child-<n>`, and the child's session id is `<group>-l<n>`.
-
-    Args:
-        record_state: The state dir the group's records live under.
-        clone: The child's clone.
-
-    Returns:
-        The child's session dir and its descendants'; empty when the child wrote none.
-    """
-    child_id = f"{clone.parent.name}-l{clone.name.removeprefix('child-')}"
-    return child_sessions(record_state, child_id)
-
-
-def child_keep_reason(record_state: pathlib.Path, clone: pathlib.Path) -> str:
-    """Return why a live child or an unconfirmed startup keeps the clone, else "".
+def _sweep_child(
+    state: pathlib.Path, clone: directories.Entry, git: directories.Entry
+) -> tuple[pathlib.Path, str]:
+    """Identify the child's session and jail home before inspecting its work.
 
     Args:
-        record_state: The state dir the child's record lives under.
-        clone: The child's clone.
+        state: The origin's state directory.
+        clone: The open checkout.
+        git: Its open `.git` directory.
 
     Returns:
-        The keep reason; a spawn timeout can leave a live child with no session record.
+        The session directory and the repo id from the launch receipt.
+
+    Raises:
+        LaunchError: No exact session or private receipt identifies this checkout.
     """
-    dirs = clone_sessions(record_state, clone)
-    if not dirs:
-        return (
-            "no child session record, so a child may still be starting; once none is, remove it"
-            f" with: rm -r -- {shlex.quote(str(clone))}"
+    group = clone.path.parent.name
+    number = int(clone.path.name.removeprefix("child-"))
+    spec = child_records.ChildSpec(number, f"{group}-l{number}", clone.path, None)
+    layout = sessions_layout.session_layout(state, spec.session_id)
+    if layout is None or layout.session_id != spec.session_id:
+        raise child_launch.LaunchError(
+            "no child session record uniquely identifies this clone; a child may still be starting."
+            " Only after confirming no worker needs the clone and all work is saved elsewhere,"
+            f" remove the clone with: rm -r -- {shlex.quote(str(clone.path))}"
         )
-    return (
-        "live child; stop it before pruning"
-        if any(process.worker_is_alive(d) for d in dirs)
-        else ""
-    )
+    refusal = f"no matching private launch receipt for {clone.path}"
+    try:
+        receipt = child_launch.import_receipt(
+            spec, group=group, own_state=state, record_state=state
+        )
+    except child_launch.LaunchError as exc:
+        # A validation error can quote the private launch payload.
+        raise child_launch.LaunchError(refusal) from exc
+    if (
+        not clone.matches(receipt.directory)
+        or not git.matches(receipt.git)
+        or receipt.state != paths.state_base() / paths.repo_id(clone.destination())
+    ):
+        raise child_launch.LaunchError(refusal)
+    return layout.session_dir, receipt.state.name
 
 
-def _clone_keep_reason(held: directories.Existing, clone: directories.Entry, machine: bool) -> str:
+def _clone_keep_reason(
+    held: directories.Existing, clone: directories.Entry, session: pathlib.Path | None
+) -> str:
     """Return why this checkout keeps its group or an empty string if the proof holds.
 
     Args:
         held: The open paths checked before each Git operation.
-        clone: The open checkout and its name for the session lookup and jailed sender.
-        machine: Check a machine state rather than a child.
+        clone: The open checkout and its name for the jailed sender.
+        session: The child's session directory, or None for a machine state.
 
     Returns:
-        A live, pending or unconfirmed worker, unpreserved files or unreachable commits.
+        A missing machine chain, unpreserved files or unreachable commits.
 
     Raises:
         LaunchError: Git found another checkout or none at all.
     """
     origin = held.origin
-    state = paths.state_dir(origin)
-    records = () if machine else clone_sessions(state, clone.path)
-    if any(process.worker_is_alive(d) for d in records):
-        return "live child or descendant; stop it before pruning"
     held.check()
     checkout = clone.checkout()
     # Git reports the physical name or the descriptor path. Never stat a returned name.
     if git_read.toplevel(checkout) not in (clone.path, checkout):
         raise child_launch.LaunchError(f"Git did not identify {clone.path} as the checkout root")
-    tips = [git_read.chain_tip(checkout, br) for br in git_read.list_run_branches(checkout)]
-    # A machine-state clone's work rides its chain ref, not a branch.
-    tips += [sha for _ref, sha in git_read.list_chain_refs(checkout)]
-    if not tips:
-        why = (
-            "no machine chain ref; review this clone before removing it"
-            if machine
-            else child_keep_reason(state, clone.path)
-        )
-        if why:
-            return why
-    if not machine:
+    if session is None:
         group = clone.path.parent.name
-        session = (
-            records[0]
-            if records
-            else sessions_layout.bucket_dir(state, "runs")
-            / f"{group}-l{clone.path.name.removeprefix('child-')}"
-        )
+        # rev-parse alone can resolve a branch named like the missing chain.
+        tip = dict(git_read.list_chain_refs(checkout)).get(group)
+        if not tip or git_read.chain_tip(checkout, git_read.chain_ref_for(group)) != tip:
+            return "no machine chain ref; review this clone before removing it"
+    else:
         held.check()
         # A reviewer's end records no tree, and its clone holds no work to keep.
         if session.parent.name != sessions_layout.EVIDENCE_BUCKET and (
             why := child_trees.preserve(origin, checkout, session, held.cfg, sender_root=clone.path)
         ):
             return why
-        if child_trees.awaits_steer(session, group):
-            return "the parent still needs this clone for its pending or stopped child"
-    # Reachability, not existence: a loose object is one `git gc` from gone.
-    if any(
-        not git_read.commit_is_reachable(origin, tip) and not recorded_merged(origin, checkout, tip)
-        for tip in git_read.commit_tips(checkout)
-    ):
+    if not child_trees.tips_preserved(origin, checkout):
         return "commits this repo cannot reach; merge or archive the clone first"
     return ""
 
@@ -366,31 +323,60 @@ def _sweep_group(held: directories.Existing, repo: int, path: pathlib.Path) -> s
     """Return a keep reason, an empty string for a swept group or None for a non-group."""
     group = held.open(repo, path)
     machine_id = path.name.removeprefix("machine-") if path.name.startswith("machine-") else ""
-    clones: list[directories.Entry] = []
-    for name in group.subdirs("state-" if machine_id else "child-"):
-        clone = held.open(group.fd, name)
-        held.open(clone.fd, name / ".git")
-        clones.append(clone)
-    if not clones:
+    prefix = "state-" if machine_id else "child-"
+    entries = group.entries()
+    if path / ".git" in entries or not any(p.name.startswith(prefix) for p in entries):
         return None
-    if machine_id and process.worker_is_alive(
-        sessions_layout.machines_root(paths.state_dir(held.origin)) / machine_id
-    ):
-        return "live machine; stop it before pruning"
+    state = paths.state_dir(held.origin)
+    pattern = r"state-[0-9]{4,}" if machine_id else r"child-[1-9][0-9]*"
+    clones: dict[directories.Entry, pathlib.Path | None] = {}
     homes: list[directories.Entry] = []
+    for item in entries:
+        if not re.fullmatch(pattern, item.name):
+            return f"unexpected entry: {item}"
+        clone = held.open(group.fd, item)
+        git = held.open(clone.fd, clone.path / ".git")
+        held.check()
+        if machine_id:
+            clones[clone] = None
+            repo_id = paths.repo_id(clone.destination())
+        else:
+            clones[clone], repo_id = _sweep_child(state, clone, git)
+        if home := held.jail_home(repo_id):
+            homes.append(home)
+
+    def keep_reason() -> str:
+        if group.entries() != entries:
+            return "the group contents changed during the sweep"
+        if machine_id and process.worker_is_alive(
+            sessions_layout.machines_root(state) / machine_id
+        ):
+            return "live machine; stop it before pruning"
+        for session in clones.values():
+            if session is None:
+                continue
+            records = child_sessions(state, session.name)
+            if not records or records[0] != session:
+                return f"the child session changed during the sweep: {session}"
+            if any(process.worker_is_alive(d) for d in records):
+                return "live child or descendant; stop it before pruning"
+            if child_trees.awaits_steer(session, path.name):
+                return "the parent still needs this clone for its pending or stopped child"
+        return ""
+
+    if why := keep_reason():
+        return why
     policy = dataclasses.replace(git_policy.current_policy(), check_checkout=held.check)
     with git_policy.use(policy):
-        for clone in clones:
-            if why := _clone_keep_reason(held, clone, bool(machine_id)):
+        for clone, session in clones.items():
+            if why := _clone_keep_reason(held, clone, session):
                 return why
-            held.check()
-            if home := held.jail_home(paths.repo_id(clone.destination())):
-                homes.append(home)
-    held.check()
+    if why := keep_reason():
+        return why
     for entry in (*homes, *clones):
-        entry.remove()
-    group.remove_group()
-    return ""
+        held.remove(entry)
+    held.check()
+    return "" if group.remove_group() else "the group is not empty"
 
 
 def sweep_group_clones(
@@ -399,11 +385,10 @@ def sweep_group_clones(
     *,
     note_keep: Callable[[pathlib.Path, str], None] = lambda _path, _why: None,
 ) -> tuple[int, int]:
-    """Delete idle child and machine clone groups whose tips the origin reaches.
+    """Remove idle child and machine groups only when the origin retains their work.
 
-    Unreachable commits keep the group: it may be the only copy. A child with no session
-    record stays because a spawn timeout can leave a live child before its first write.
-    Groups hold `child-*` clones or `machine-*/state-*` clones; fork worktrees stay separate.
+    A spawn timeout can leave a live child before its first write. Even a reachable
+    branch cannot replace the child's session directory or private launch receipt.
 
     Args:
         origin: The repository.
@@ -411,7 +396,7 @@ def sweep_group_clones(
         note_keep: Receives each kept group path and its reason.
 
     Returns:
-        `(swept, kept)` group counts.
+        `(swept, kept)` group counts. Only a removed group counts as swept.
 
     Raises:
         OperatorError: The worktree base or repository directory is unsafe.
@@ -425,12 +410,12 @@ def sweep_group_clones(
             repo = held.open(held.base(base.parent), base)
         except FileNotFoundError:
             return 0, 0
-        for path in repo.subdirs():
+        for path in repo.entries(directories_only=True):
             try:
                 with contextlib.ExitStack() as group:
                     why = _sweep_group(held.for_group(group), repo.fd, path)
             except (OSError, child_dispatch.DispatchRecordError, child_launch.LaunchError) as exc:
-                why = str(exc)
+                why = str(exc) or type(exc).__name__
             except errors.GitError as exc:
                 why = (
                     f"git could not check its commits: {exc}; review this clone before removing it"
@@ -588,13 +573,7 @@ def cleanup(
                 note_keep(path, why)
                 return
             held.check()
-            tips = git_read.commit_tips(clone.checkout())
-            if any(
-                tip
-                and not git_read.commit_is_reachable(origin, tip)
-                and not recorded_merged(origin, clone.checkout(), tip)
-                for tip in tips
-            ):
+            if not child_trees.tips_preserved(origin, clone.checkout()):
                 note_keep(path, "commits this repo cannot reach; merge or archive the clone first")
                 return
             held.check()

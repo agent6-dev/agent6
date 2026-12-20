@@ -50,6 +50,7 @@ from agent6.vcs.git import read as git_read
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, transcript
 from tests import child_env
+from tests.unit import test_child_tree_cleanup as cleanup
 
 
 def _launch_of(env: dict[str, str]) -> child_launch.ChildLaunch:
@@ -2318,15 +2319,22 @@ def test_sweep_keeps_a_clone_holding_unmerged_commits(
     git_ops.create_branch(foreign, "agent6/fan-c-l1")
 
     for clone in (unmerged, merged):
-        paths.mkdir_for_real_user(paths.jail_cache_home(clone))
+        group = clone.parent.name
+        spec = child_records.ChildSpec(1, f"{group}-l1", clone, None)
+        cleanup._launch(paths.state_dir(origin), spec, parent=group)
+        child_env.create_record(origin, spec.session_id)
+    kept_home = paths.jail_cache_home(unmerged)
+    swept_home = paths.jail_cache_home(merged)
+    paths.mkdir_for_real_user(kept_home)
+    paths.mkdir_for_real_user(swept_home)
 
     swept, kept = worktrees.sweep_group_clones(origin, cfg)
     assert (swept, kept) == (1, 1)  # the foreign repo's dir is not counted
     assert (scoped / "fan-a").is_dir()  # unique commits: kept whole
     assert not (scoped / "fan-b").exists()
     # A swept clone's persistent jail home goes with it; a kept clone's stays.
-    assert paths.jail_cache_home(unmerged).is_dir()
-    assert not paths.jail_cache_home(merged).exists()
+    assert kept_home.is_dir()
+    assert not swept_home.exists()
     assert (foreign / ".git").exists()  # out of scope: untouched
 
 
@@ -2428,6 +2436,8 @@ def test_sweep_keeps_a_commitless_clone_only_while_its_child_lives(
     child = workdir / paths.repo_id(origin) / "fan-starting" / "child-1"
     child.parent.mkdir(parents=True)
     child_repo.clone_worktree(origin, child)
+    spec = child_records.ChildSpec(1, "fan-starting-l1", child, None)
+    cleanup._launch(paths.state_dir(origin), spec, parent="fan-starting")
     # No session dir yet: a child between its clone and its first write looks
     # like one that never started, and a prune in that window must not win.
     assert worktrees.sweep_group_clones(origin, cfg) == (0, 1)
@@ -2447,6 +2457,7 @@ def test_sweep_keeps_a_commitless_clone_only_while_its_child_lives(
     # A child that died in preflight leaves a husk (a session dir with no
     # record and no worker): ended, so its clone goes too.
     child_repo.clone_worktree(origin, child)
+    cleanup._launch(paths.state_dir(origin), spec, parent="fan-starting")
     (session / "logs.jsonl").unlink()
     assert worktrees.sweep_group_clones(origin, cfg) == (1, 0)
 
@@ -2469,6 +2480,9 @@ def test_sweep_keeps_a_clone_whose_tip_the_origin_cannot_reach(
     child.parent.mkdir(parents=True)
     child_repo.clone_worktree(origin, child)
     git_ops.create_branch(child, "agent6/fan-x-l1")
+    spec = child_records.ChildSpec(1, "fan-x-l1", child, None)
+    cleanup._launch(paths.state_dir(origin), spec, parent="fan-x")
+    child_env.create_record(origin, spec.session_id)
     (child / "x.txt").write_text("child work\n", encoding="utf-8")
     _git(child, "add", "-A")
     _git(child, "commit", "-q", "-m", "child work")
@@ -2480,9 +2494,13 @@ def test_sweep_keeps_a_clone_whose_tip_the_origin_cannot_reach(
         ["git", "-C", str(origin), "fetch", str(child), tip], check=True, capture_output=True
     )
 
-    swept, kept = worktrees.sweep_group_clones(origin, cfg)
+    reasons: list[str] = []
+    swept, kept = worktrees.sweep_group_clones(
+        origin, cfg, note_keep=lambda _path, why: reasons.append(why)
+    )
 
     assert (swept, kept) == (0, 1)
+    assert "cannot reach" in reasons[0]
     assert child.is_dir(), "the last ref reaching the child's work was deleted"
 
 

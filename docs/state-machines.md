@@ -248,8 +248,9 @@ Where a run state's commits go:
 - the hub's machine card shows supervision state only
 - configured reviewers use the shared child executor; a machine state cannot claim a child worker's authority without that worker's matching private launch, and a reviewer cannot schedule another panel
 - agent6 removes the state's clone after importing its commits; a failed import keeps the clone
-- `sessions prune` sweeps leftover `machine-*/state-*` clones when their chain tips are reachable in the origin
-  A live machine or unreachable work keeps the group, with a note.
+- `sessions prune` checks leftover `machine-*/state-*` clones as a group once the machine is idle
+    - each clone needs that machine's chain ref and the origin must retain every commit tip
+    - a live machine or unreachable work keeps the group, with a note
 - the chain ref (`refs/agent6/machine-<id>/head`) and visible branch (`agent6/machine-<id>`) outlive the instance dir
     - a fresh instance refuses while either tip is not in HEAD, naming the merge and delete remedies
     - once HEAD contains both tips, it drops any chain ref and starts from HEAD
