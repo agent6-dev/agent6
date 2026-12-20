@@ -208,7 +208,10 @@ def for_session(
     """
     unavailable: dict[str, str] = {}
     mcp = cfg.mcp
-    for transport, enabled in (("stdio", mcp.acp_stdio_servers), ("http", mcp.acp_http_servers)):
+    for transport, enabled, setting in (
+        ("stdio", mcp.acp_stdio_servers, "mcp.acp_stdio_servers"),
+        ("http", mcp.acp_http_servers, "mcp.acp_http_servers"),
+    ):
         # Only v1 stdio has no declaration.
         if (version == 2 or transport == "http") and transport not in declared:
             unavailable[transport] = (
@@ -217,7 +220,7 @@ def for_session(
                 else "initialize did not advertise HTTP"
             )
         elif not mcp.enabled or not enabled:
-            key = "mcp.enabled" if not mcp.enabled else f"mcp.acp_{transport}_servers"
+            key = setting if mcp.enabled else "mcp.enabled"
             reason = f"{key} was false at session setup"
             unavailable[transport] = f"is disabled: {reason}" if version == 2 else reason
     entries = read(raw, version, unavailable=unavailable)
