@@ -856,6 +856,7 @@ def test_conversation_composer_routes_through_the_host_parser(tmp_path: pathlib.
     """
     d = tmp_path / "convcompact1"
     d.mkdir()
+    (d / "manifest.json").write_text("{}")
     (d / "logs.jsonl").write_text(
         "".join(
             json.dumps(e) + "\n"

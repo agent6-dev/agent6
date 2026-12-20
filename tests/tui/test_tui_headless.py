@@ -1984,6 +1984,7 @@ def test_the_composer_title_shows_its_brackets(tmp_path: pathlib.Path) -> None:
 
     async def scenario() -> None:
         (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+        (tmp_path / "manifest.json").write_text("{}")
         process.write_worker_pid(tmp_path, os.getpid())
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(100, 30)) as pilot:
