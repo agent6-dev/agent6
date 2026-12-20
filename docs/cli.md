@@ -71,6 +71,18 @@ isolation = "container"
 runtime = ["sudo", "-n", "docker"]
 ```
 
+With `container.runtime = "auto"`, agent6 warns if one runtime fails to answer but another finds the container.
+If a query fails and no runtime finds a match, discovery fails.
+
+To skip discovery, set `container.exec` to one of these prefixes:
+
+- `["docker", "exec", "-i", "--user", "vscode", "agent6-dev"]`
+- `["sudo", "-n", "docker", "exec", "-i", "agent6-dev"]`
+- `["devcontainer", "exec", "--workspace-folder", "DIR"]`
+
+agent6 resolves the executable, keeps your arguments and appends the launcher setup command.
+The launcher needs stdin without a tty, so agent6 refuses `-t`.
+
 ### Static launcher
 
 Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.

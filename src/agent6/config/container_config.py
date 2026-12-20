@@ -79,22 +79,18 @@ class ContainerConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "argv prefix the launcher invocation is appended to, no shell; `auto`: find this "
-            "workspace's running Docker or Podman dev container by its labels; set: run inside "
-            'a container of your choice, such as `["docker", "exec", "-i", "--user", "vscode", '
-            '"agent6-dev"]`, `["sudo", "-n", "docker", "exec", "-i", "agent6-dev"]`, '
-            '`["podman", "exec", "-i", "NAME"]` or `["devcontainer", "exec", '
-            '"--workspace-folder", "DIR"]`; never rewritten, never given a tty'
+            "Command prefix (argv, no shell) to run the launcher in a container you choose "
+            "instead of discovering one; keep stdin open without a tty, as in "
+            '`["podman", "exec", "-i", "NAME"]`'
         ),
     )
     runtime: validation.Argv | Literal["auto"] = pydantic.Field(
         json_schema_extra={"choice_meanings": {"auto": "Docker, then Podman, found on PATH"}},
         default="auto",
         description=(
-            "argv prefix for the runtime's CLI, used by discovery and by the exec it derives; "
-            "`auto`: the `docker`, then `podman`, found on PATH, passing over with a warning one "
-            "that cannot be asked; set: that runtime alone, which refuses when it cannot be "
-            'asked; a host whose docker needs sudo sets `["sudo", "-n", "docker"]`'
+            "Command prefix for finding the container and building its `exec` command; "
+            "an explicit prefix selects only that runtime and the run refuses if agent6 "
+            "cannot query it"
         ),
     )
     workspace: ContainerPath = pydantic.Field(

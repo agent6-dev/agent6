@@ -429,13 +429,13 @@ For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
 ## `[container]`
 
 The container `sandbox.isolation = "container"` runs every command in; the runtime is the boundary and agent6 adds no confinement there.
-With `exec` empty, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
+With `exec = "auto"`, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
 Filling this table alone changes nothing.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `exec` | `"auto"` | argv prefix the launcher invocation is appended to, no shell; `auto`: find this workspace's running Docker or Podman dev container by its labels; set: run inside a container of your choice, such as `["docker", "exec", "-i", "--user", "vscode", "agent6-dev"]`, `["sudo", "-n", "docker", "exec", "-i", "agent6-dev"]`, `["podman", "exec", "-i", "NAME"]` or `["devcontainer", "exec", "--workspace-folder", "DIR"]`; never rewritten, never given a tty<ul><li><code>auto</code>: Find this workspace&#x27;s running dev container by labels</li></ul> |
-| `runtime` | `"auto"` | argv prefix for the runtime's CLI, used by discovery and by the exec it derives; `auto`: the `docker`, then `podman`, found on PATH, passing over with a warning one that cannot be asked; set: that runtime alone, which refuses when it cannot be asked; a host whose docker needs sudo sets `["sudo", "-n", "docker"]`<ul><li><code>auto</code>: Docker, then Podman, found on PATH</li></ul> |
+| `exec` | `"auto"` | Command prefix (argv, no shell) to run the launcher in a container you choose instead of discovering one; keep stdin open without a tty, as in `["podman", "exec", "-i", "NAME"]`<ul><li><code>auto</code>: Find this workspace&#x27;s running dev container by labels</li></ul> |
+| `runtime` | `"auto"` | Command prefix for finding the container and building its `exec` command; an explicit prefix selects only that runtime and the run refuses if agent6 cannot query it<ul><li><code>auto</code>: Docker, then Podman, found on PATH</li></ul> |
 | `workspace` | `"auto"` | workspace path inside the container; `auto`: the discovered bind mount's path, or the host path under `container.exec`; set: that path, which creates no mount |
 | `worktree_base_dir` | `".agent6/worktrees"` | Where agent6 makes worktrees while commands run in the container, in place of `git.worktree.base_dir`: a relative path under the project root, which the container mounts |
 | `start` | `[]` | Command (argv, no shell) that starts the dev container when discovery finds none, before agent6 looks again; with `container.exec` set, it runs at every run start; empty: a run refuses when none runs |
