@@ -604,7 +604,7 @@ def test_waiting_question_keeps_the_message_box_until_tab(
     tmp_path: pathlib.Path, dashboard: bool, draft: str
 ) -> None:
     """A waiting question took the next message and Enter as its answer."""
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    process.write_worker_pid(tmp_path, os.getpid())
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
 
     async def scenario() -> None:
@@ -1627,7 +1627,7 @@ def test_external_steer_cannot_send_a_search(tmp_path: pathlib.Path, draft: str)
     (tmp_path / "manifest.json").write_text(
         json.dumps({"mode": "run", "session_id": tmp_path.name})
     )
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    process.write_worker_pid(tmp_path, os.getpid())
     (tmp_path / "logs.jsonl").write_text(
         json.dumps(_ev(type="session.start", mode="run", user_task="art")) + "\n",
         encoding="utf-8",
