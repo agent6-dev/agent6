@@ -1179,7 +1179,7 @@ The execution stopped, with its reason; the session stays resumable.
 Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
 
 - `execution_id` (`str`): Execution identifier; empty when unknown.
-- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget'], optional`): What stopped a child: its parent, deadline or budget.
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit'], optional`): What stopped a child: its parent, its deadline, the run's budget or the end of the execution that started it.
 - `verification` (`str, optional`): Final verification state: passed, failed, unverified or not_applicable.
 - `final_verify_id` (`str, optional`): The session's final verification attempt identifier.
 - `child_verification` (`object, optional`): The child's full gate pass covering this tree, when used instead.
@@ -2609,7 +2609,7 @@ Source: `sessions.ipc.StopRequest`.
 
 - `execution` (`str`): The execution this stop addresses.
 - `now` (`bool`): Interrupt the turn instead of waiting for its end.
-- `by` (`Literal['', 'parent', 'deadline', 'budget']`): What stopped a child, empty for a direct stop.
+- `by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): What stopped a child, empty for a direct stop.
 - `live_children` (`tuple[str, ...] | None`): The descendants counted by the stop command, None for a local stop.
 
 ### `agent6 ps` JSON row
@@ -3620,7 +3620,7 @@ How one execution of a child ended, and what it left.
 Source: `child_records.ChildEnd`.
 
 - `status` (`Literal['never_started', 'finished', 'stopped', 'failed']`): `never_started` (its worker never reported a start; it used nothing), `finished` (it ended by itself and left a result), `stopped` (it was stopped and left a result up to the stop; agent6 never merges it by itself) or `failed` (it ended and the parent holds no result).
-- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): What on the parent's side stopped it: its parent, its deadline or the run's budget; "" when nothing there did. A `stopped` child with "" was stopped directly (`agent6 stop`, the Stop control, a signal).
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): What stopped the child: its parent, its deadline, the run's budget or the end of the execution that started it. Empty for a direct stop or no stop.
 - `error` (`str`): Why it never started or left no result; "" otherwise.
 - `ref` (`str`): The ref in the parent's repository that holds its commits; "" when the import brought none.
 - `commits` (`int | None`): The commits on `ref` beyond the child's base; 0 when it brought none; None when `ref` holds a tip whose count is unknown.
@@ -3774,7 +3774,7 @@ Source: `viewmodel.session.records.Lifecycle`.
 - `executions` (`int`): One plus the resumed executions.
 - `task_label` (`TaskLabel`): The first task and the latest resume steer.
 - `stop_reason` (`str`): The session.stop reason word, "" while an execution runs.
-- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): The cause recorded by a stopped child, empty for a direct stop.
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): The cause recorded by a stopped child, empty for a direct stop.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
 - `verify_scoped` (`bool`): The judging gate ran scoped.
 - `stranded` (`bool`): This execution finished with uncommitted edits and no commit.

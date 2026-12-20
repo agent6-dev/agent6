@@ -26,7 +26,7 @@ MergePolicy = Literal["merge", "record_only", "rank"]
 # How one execution of a child ended.
 EndStatus = Literal["never_started", "finished", "stopped", "failed"]
 # What on the parent's side stopped a child; "" when nothing there did.
-StoppedBy = Literal["", "parent", "deadline", "budget"]
+StoppedBy = Literal["", "parent", "deadline", "budget", "parent_exit"]
 # What the parent did with one child's work.
 MergeStatus = Literal["merged", "no_changes", "conflict", "failed", "retained"]
 # The words every surface uses for what stopped a child.
@@ -35,7 +35,26 @@ STOP_WORDS: dict[str, str] = {
     "parent": "stopped by its parent",
     "deadline": "ended at its deadline",
     "budget": "stopped at the run's budget",
+    "parent_exit": "stopped by the end of the execution that started it",
 }
+
+
+def parent_exit_work(stop: str, merge: str, ref: str) -> str:
+    """Return the work label beside a parent's exit in the transcript and list.
+
+    Args:
+        stop: The child's recorded stop cause.
+        merge: The parent's merge status.
+        ref: The imported ref, empty for no import.
+
+    Returns:
+        The unmerged outcome, empty when the usual merge label applies.
+    """
+    if stop != "parent_exit" or merge not in ("no_changes", "retained"):
+        return ""
+    if not ref:
+        return "not merged; no commit imported"
+    return "not merged; retained" if merge == "retained" else "not merged; no changes"
 
 
 # A failed child's error can be a generated worker label or arbitrary prose.
@@ -222,9 +241,8 @@ class ChildEnd:
             `finished` (it ended by itself and left a result), `stopped` (it was stopped and
             left a result up to the stop; agent6 never merges it by itself) or `failed` (it
             ended and the parent holds no result).
-        stopped_by: What on the parent's side stopped it: its parent, its deadline or the
-            run's budget; "" when nothing there did. A `stopped` child with "" was stopped
-            directly (`agent6 stop`, the Stop control, a signal).
+        stopped_by: What stopped the child: its parent, its deadline, the run's budget or the
+            end of the execution that started it. Empty for a direct stop or no stop.
         error: Why it never started or left no result; "" otherwise.
         ref: The ref in the parent's repository that holds its commits; "" when the import
             brought none.

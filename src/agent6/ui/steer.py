@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import pathlib
 import signal
+import sys
 import threading
 from collections.abc import Callable
 from typing import Any
 
+from agent6.app.parallel import launch as child_launch
 from agent6.sessions import ipc
 
 
@@ -59,7 +62,12 @@ def stop_on_sigterm() -> Callable[[], None]:
     if threading.current_thread() is not threading.main_thread():
         return lambda: None
 
+    parent = os.getppid() if sys.platform == "linux" and child_launch.is_child() else None
+
     def _handler(_signum: int, _frame: Any) -> None:
+        # A direct SIGTERM leaves the parent in place. A subreaper need not be PID 1.
+        if parent is not None and os.getppid() != parent:
+            raise child_launch.ParentExited
         raise KeyboardInterrupt
 
     previous = signal.signal(signal.SIGTERM, _handler)

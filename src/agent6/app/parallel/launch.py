@@ -36,6 +36,10 @@ class LaunchError(validation.ConfigError):
     """A launch file or its directory is missing, malformed, foreign-owned or exposed."""
 
 
+class ParentExited(KeyboardInterrupt):
+    """The child received SIGTERM after losing its launching process."""
+
+
 class CloneReceipt(pydantic.BaseModel, frozen=True, extra="forbid"):
     """The independent checkout and state the parent granted for this execution.
 

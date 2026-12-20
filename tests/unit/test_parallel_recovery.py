@@ -9,8 +9,11 @@ marks, and a second harness resumes from the snapshot the first wrote.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import signal
 import subprocess
+import sys
 from collections.abc import Sequence
 from typing import Any
 from unittest import mock
@@ -19,6 +22,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records, credit_usage, paths, token_usage
+from agent6.app import execution_finish
 from agent6.app import stop as app_stop
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
@@ -33,10 +37,13 @@ from agent6.harness import (
 )
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import recovery as parallel_recovery
+from agent6.harness.parallel import work as child_work
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, child_dispatch, event_log, journal
+from agent6.sessions import budget_events, child_dispatch, event_log, ipc, journal
 from agent6.tools import results as tools_results
-from agent6.viewmodel import listing, wire
+from agent6.ui import steer
+from agent6.ui.cli import sessions_children
+from agent6.viewmodel import listing, transcript_text, wire
 from tests import child_env
 
 
@@ -269,7 +276,7 @@ def _reconcile(
     meter: agent6_budget.BudgetTracker,
     *,
     stop_at: str = "",
-) -> None:
+) -> tuple[parallel_dispatch.ParallelDispatcher, loop_conversation.Conversation]:
     cfg = child_env.config()
     dispatcher = child_env.dispatcher(repo, parent, cfg, meter)
     recover = children.build_child_recoverer(cfg, repo, paths.state_dir(repo), mode="run")
@@ -281,12 +288,14 @@ def _reconcile(
         return recover(group, children)
 
     dispatcher.child_recoverer = recover_until
+    conversation = loop_conversation.Conversation()
     parallel_recovery.reconcile(
         dispatcher,
         loop_state.LoopState(original_task="t", tool_calls=0),
-        loop_conversation.Conversation(),
+        conversation,
         turn=1,
     )
+    return dispatcher, conversation
 
 
 @pytest.mark.parametrize(
@@ -705,6 +714,74 @@ def _texts(call: Any) -> list[str]:
             if isinstance(block, dict) and block.get("type") == "text":
                 out.append(block["text"])
     return out
+
+
+def _child_sigterm(
+    child: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, reparented: bool
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setenv("AGENT6_CHILD", "1")
+        patch.setattr(os, "getppid", lambda: 41)
+        restore = steer.stop_on_sigterm()
+        try:
+            if reparented:
+                patch.setattr(os, "getppid", lambda: 42)
+            handler = signal.getsignal(signal.SIGTERM)
+            assert callable(handler)
+            with pytest.raises(KeyboardInterrupt) as stop:
+                handler(signal.SIGTERM, None)
+        finally:
+            restore()
+    execution_finish.journal_escape(
+        event_log.EventSink(child / "logs.jsonl"), stop.value, execution_id="child", turns=1
+    )
+
+
+@pytest.mark.parametrize("requested", [False, True])
+def test_child_sigterm_preserves_direct_and_requested_stops(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, requested: bool
+) -> None:
+    """A direct signal or a parent's explicit stop must not read as a parent exit."""
+    if requested:
+        assert ipc.request_stop(tmp_path, "child", now=True, by="parent")
+    _child_sigterm(tmp_path, monkeypatch, reparented=requested)
+    end = json.loads((tmp_path / "logs.jsonl").read_text())
+    assert end.get("stopped_by", "") == ("parent" if requested else "")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux sends SIGTERM on parent death")
+@pytest.mark.parametrize("committed", [False, True])
+def test_reparented_child_reports_what_stopped_it(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, committed: bool
+) -> None:
+    """A parent's death left the resumed dispatch with a bare stop and no cause."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = _running_child(repo, parent, "parent-p1", work=True)
+    ref = f"agent6/{child.name}"
+    if committed:
+        _make_branch(repo, ref, _head(repo), "work", short_repo / "wt")
+    _child_sigterm(child, monkeypatch, reparented=True)
+    _resume(parent, "next")
+    dispatcher, conversation = _reconcile(repo, parent, _tracker())
+    rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    returned = next(row for row in rows if row["type"] == "parallel.returned")
+    transcript = transcript_text.parallel_returned_body(returned)
+    (line,) = child_work.roster(dispatcher)
+    (listed,) = sessions_children.read_children(parent)
+    listing_text = "\n".join(listed.lines(depth=1))
+    notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
+    assert returned["children"][0]["end"]["stopped_by"] == "parent_exit"
+    cause = "stopped by the end of the execution that started it"
+    held = f"{ref} holds its work" if committed else "no commit imported"
+    outcome = f"{cause}, not merged; {held}; conversation at last call: unknown; last ran"
+    assert f"child {child.name} {outcome}" in notices[0]
+    assert f"{child.name}: {outcome}" in notices[1]
+    assert outcome in line.line()
+    for text in (transcript, listing_text):
+        assert cause in text and "not merged" in text
+        assert (ref if committed else "no commit imported") in text
 
 
 def test_a_child_the_resumed_parent_stops_names_its_parent(

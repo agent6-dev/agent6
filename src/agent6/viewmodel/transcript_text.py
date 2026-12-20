@@ -233,6 +233,7 @@ def _returned_child(row: dict[str, object], *, panel: bool) -> str:
     parts.append(str(merge.get("sha") or "").strip()[:12])
     stop = str(end.get("stopped_by") or "")
     parts.append(child_records.STOP_WORDS.get(stop, stop) if stop else "")
+    parts.append(child_records.parent_exit_work(stop, merge_status, ref))
     conflicts = merge.get("conflicts")
     if merge_status == "conflict" and json_shape.is_array(conflicts) and conflicts:
         parts.append(f"merge conflict in {', '.join(str(c) for c in conflicts)}")

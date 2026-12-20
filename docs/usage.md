@@ -706,6 +706,7 @@ One notice per task names each child's outcome: the commit on the parent chain i
 A child that finished before its parent stopped keeps its own result, even if the parent was still importing its work.
 Its line adds `not merged: parent stopped` for pending commits.
 On resume the parent completes the interrupted dispatch under the same merge rules.
+On Linux, if the parent exits without stopping its running children, they stop at once and `agent6 resume` continues the dispatch.
 A stopped child never merges by itself, whoever stopped it: its parent, the operator, the run's budget or the end of the execution that started it.
 Its end notice and its line say what stopped it, that it did not merge, what holds its work, its conversation size at the last measured provider call, and how long ago it last ran; the model decides what to do with it.
 Missing measurements read as unknown.

@@ -422,7 +422,7 @@ depends_on = []
 # The steer seam + its file-bridge implementation, shared by the CLI's SIGINT
 # machinery and terminal-less fronts (detached spawns, ACP).
 path = "agent6.ui.steer"
-depends_on = ["agent6.sessions.ipc"]
+depends_on = ["agent6.app", "agent6.sessions.ipc"]
 
 [[modules]]
 # The /btw side ask every composer opens (CLI menu, TUI, web).

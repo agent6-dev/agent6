@@ -116,6 +116,8 @@ def journal_escape(
         request = ipc.StopReader(events.path.parent, execution_id)()
         if request and request.by:
             left["stopped_by"] = request.by
+        elif request is None and isinstance(exc, child_launch.ParentExited):
+            left["stopped_by"] = "parent_exit"
         if request and (notice := request.live_notice):
             left["summary"] = notice
     with contextlib.suppress(event_log.EventWriteError):

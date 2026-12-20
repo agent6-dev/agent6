@@ -1757,7 +1757,9 @@ class SessionStop(Event):
     execution_id: str = pydantic.Field(description="Execution identifier; empty when unknown.")
     reason: str = pydantic.Field(description="The reason for the outcome.")
     stopped_by: child_records.StoppedBy = pydantic.Field(
-        default="", description="What stopped a child: its parent, deadline or budget."
+        default="",
+        description="What stopped a child: its parent, its deadline, the run's budget or the"
+        " end of the execution that started it.",
     )
     turns: int = pydantic.Field(
         description="Number of execution turns, or turns spent on one task.",

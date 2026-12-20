@@ -285,7 +285,7 @@ def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:
         return f"{named}: " + (
             conflict if status == "conflict" else f"FAILED -- {merge.error}; nothing merged."
         )
-    if status == "no_changes":
+    if status == "no_changes" and end.stopped_by != "parent_exit":
         # A stopped child, a reviewer included, says what stopped it.
         ranked = f" ({rank})" if rank else ""
         return f"{sid}: {end.words} with no changes to merge{ranked}."
