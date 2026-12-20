@@ -16,7 +16,7 @@ import pytest
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 from agent6.tools import mcp_http as tools_mcp_http
 from tests import mcp_peer
 
@@ -215,7 +215,7 @@ def test_a_failed_initialized_notification_fails_the_handshake(
         http=transport,
     )
 
-    with pytest.raises(mcp_client.MCPError, match="notification refused"):
+    with pytest.raises(mcp_rpc.MCPError, match="notification refused"):
         srv.start()
 
 
@@ -252,7 +252,7 @@ def test_a_transport_error_is_redacted_of_the_token(monkeypatch: pytest.MonkeyPa
         http=transport,
     )
 
-    with pytest.raises(mcp_client.MCPError) as caught:
+    with pytest.raises(mcp_rpc.MCPError) as caught:
         srv.start()
     assert "secret-token-value" not in str(caught.value)
     assert "<REDACTED>" in str(caught.value)
@@ -606,7 +606,7 @@ def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object, show
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             srv._exchange("tools/call", {}, timeout_s=5.0)
         assert str(caught.value) == (
             f"server 's' answered tools/call with a response {shown}, not to 1"
@@ -630,7 +630,7 @@ def test_a_string_id_is_not_shown(monkeypatch: pytest.MonkeyPatch, token: str) -
             http=tools_mcp_http.HttpTransport(name="s", url=url, token_env="MCP_TEST_TOKEN"),
             protocol_version="2025-11-25",
         )
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             srv._exchange("tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()
@@ -687,7 +687,7 @@ def test_a_server_request_is_not_taken_as_a_response() -> None:
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
-        with pytest.raises(mcp_client.MCPError, match="sent no response to tools/call"):
+        with pytest.raises(mcp_rpc.MCPError, match="sent no response to tools/call"):
             srv._exchange("tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()

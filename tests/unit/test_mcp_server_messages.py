@@ -15,7 +15,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6.tools import mcp_client, mcp_http
+from agent6.tools import mcp_client, mcp_http, mcp_rpc
 
 # Called with the parsed request and the handler; it writes the whole HTTP response itself.
 _Answer = Callable[[dict[str, Any], server.BaseHTTPRequestHandler], None]
@@ -254,7 +254,7 @@ def test_answering_server_requests_cannot_stretch_a_call_past_its_timeout(
     mgr = mcp_client.MCPManager.start([spec])
     try:
         started = time.monotonic()
-        with pytest.raises(mcp_client.MCPError):
+        with pytest.raises(mcp_rpc.MCPError):
             mgr.call("mcp__s__t", {})
         assert time.monotonic() - started < 8.0
     finally:
@@ -533,7 +533,7 @@ def _within(seconds: float, work: Callable[[], object]) -> list[object]:
     def run() -> None:
         try:
             outcome.append(work())
-        except mcp_client.MCPError as exc:
+        except mcp_rpc.MCPError as exc:
             outcome.append(exc)
 
     worker = threading.Thread(target=run, daemon=True)
@@ -607,7 +607,7 @@ def test_a_server_that_stops_reading_cannot_hang_the_timeout_restart() -> None:
     try:
         outcome = _within(60.0, lambda: mgr.call("mcp__s__t", {}))
         assert outcome, "the call hung past its timeout"
-        assert isinstance(outcome[0], mcp_client.MCPError)
+        assert isinstance(outcome[0], mcp_rpc.MCPError)
         assert "timed out" in str(outcome[0])
     finally:
         assert _within(30.0, mgr.close), "close hung"
@@ -645,7 +645,7 @@ def test_a_call_too_large_for_a_server_that_stopped_reading_ends_within_its_time
     try:
         outcome = _within(30.0, lambda: mgr.call("mcp__s__t", {"blob": "x" * (1 << 20)}))
         assert outcome, "the call hung past its timeout"
-        assert isinstance(outcome[0], mcp_client.MCPError)
+        assert isinstance(outcome[0], mcp_rpc.MCPError)
         assert "timed out" in str(outcome[0])
     finally:
         assert _within(30.0, mgr.close), "close hung"

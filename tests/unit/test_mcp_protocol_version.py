@@ -18,7 +18,7 @@ import pytest
 
 from agent6.app.session import setup
 from agent6.config import model as config_model
-from agent6.tools import mcp_client, mcp_http
+from agent6.tools import mcp_client, mcp_http, mcp_rpc
 from agent6.ui import mcp_server
 from tests import mcp_peer
 
@@ -308,7 +308,7 @@ def test_a_failed_handshake_after_session_expiry_sends_nothing_unnegotiated() ->
     mgr = mcp_client.MCPManager.start([spec])
     try:
         for _ in range(2):
-            with pytest.raises(mcp_client.MCPError, match="2099-01-01"):
+            with pytest.raises(mcp_rpc.MCPError, match="2099-01-01"):
                 mgr.call("mcp__s__t", {})
     finally:
         mgr.close()
@@ -367,7 +367,7 @@ def test_refusing_a_pin_names_the_key_and_server_versions(
             mcp_client.MCPManager.start([_pin(peer, pin, tmp_path)])
         ) as manager:
             if refused == "tools/call":
-                with pytest.raises(mcp_client.MCPError) as caught:
+                with pytest.raises(mcp_rpc.MCPError) as caught:
                     manager.call("mcp__s__add_numbers", {})
                 error = str(caught.value)
             else:

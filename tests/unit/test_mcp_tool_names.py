@@ -19,7 +19,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sessions import event_log
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 from agent6.viewmodel import log_line, transcript_text
 from tests import mcp_peer
 
@@ -342,7 +342,7 @@ def test_a_header_mismatch_refresh_past_1000_tools_fails_the_call_and_keeps_the_
 
         peer.answers["tools/call"] = mismatch
         with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
-            with pytest.raises(mcp_client.MCPError) as caught:
+            with pytest.raises(mcp_rpc.MCPError) as caught:
                 manager.call("mcp__s__t", {})
             assert str(caught.value) == _TOO_MANY
             assert [d.tool_name for d in manager.descriptors()] == ["t"]
@@ -469,11 +469,11 @@ def test_a_call_cut_short_by_a_restart_does_not_follow_its_name_to_another_tool(
         sent.append(tool_name)
         # What the restart's handshake registers when the new process lists `a_b` first.
         srv._tools = (mcp_client.MCPToolDescriptor("s", "a_b", "", {"type": "object"}),)
-        raise mcp_client.MCPRestarted("replaced under the call")
+        raise mcp_rpc.MCPRestarted("replaced under the call")
 
     monkeypatch.setattr(srv, "_call", call)
     try:
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             mgr.call("mcp__s__a_b", {})
     finally:
         mgr.close()
@@ -531,7 +531,7 @@ def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
         srv = mgr._servers["s"]
         assert srv._proc is not None
         srv._proc.popen.wait(timeout=5)
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             mgr.call("mcp__s__a_b", {})
     assert str(caught.value) == _MOVED
     assert starts.read_text() == "2"

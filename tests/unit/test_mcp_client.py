@@ -29,6 +29,7 @@ from agent6.config import model as config_model
 from agent6.mcp import protocol
 from agent6.sessions import event_log
 from agent6.tools import mcp_client as tools_mcp_client
+from agent6.tools import mcp_rpc
 
 
 def _fake_server_argv(
@@ -228,7 +229,7 @@ def test_call_tool_rejects_unadvertised_tool_name() -> None:
         ]
     )
     try:
-        with pytest.raises(tools_mcp_client.MCPError, match="did not advertise"):
+        with pytest.raises(mcp_rpc.MCPError, match="did not advertise"):
             mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}fake__sneaky", {"text": "hi"})
     finally:
         mgr.close()
@@ -237,7 +238,7 @@ def test_call_tool_rejects_unadvertised_tool_name() -> None:
 def test_manager_rejects_non_mcp_name() -> None:
     mgr = tools_mcp_client.MCPManager.start([])
     try:
-        with pytest.raises(tools_mcp_client.MCPError, match="not an MCP tool name"):
+        with pytest.raises(mcp_rpc.MCPError, match="not an MCP tool name"):
             mgr.call("not_mcp", {})
     finally:
         mgr.close()
@@ -246,7 +247,7 @@ def test_manager_rejects_non_mcp_name() -> None:
 def test_manager_rejects_unknown_server() -> None:
     mgr = tools_mcp_client.MCPManager.start([])
     try:
-        with pytest.raises(tools_mcp_client.MCPError, match="unknown MCP server"):
+        with pytest.raises(mcp_rpc.MCPError, match="unknown MCP server"):
             mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}nope__t", {})
     finally:
         mgr.close()
@@ -357,7 +358,7 @@ def test_only_requests_pending_during_a_line_drop_name_it_on_timeout() -> None:
     try:
 
         def timeout() -> str:
-            with pytest.raises(tools_mcp_client.MCPTimeoutError) as error:
+            with pytest.raises(mcp_rpc.MCPTimeoutError) as error:
                 srv._call("wait", {})
             return str(error.value)
 
@@ -416,7 +417,7 @@ def test_a_broken_stdin_carries_the_servers_own_words() -> None:
         call_timeout_s=1.0,
     )
     try:
-        with pytest.raises(tools_mcp_client.MCPError, match="executable was not found"):
+        with pytest.raises(mcp_rpc.MCPError, match="executable was not found"):
             srv.start()
     finally:
         srv.close()
@@ -486,7 +487,7 @@ def test_a_call_starts_an_exited_server_once(
             assert srv.call_tool(name, {})["content"][0]["text"] == "2"
         else:
             why = "cannot open the database" if replacement == "fails" else "timed out"
-            with pytest.raises(tools_mcp_client.MCPError, match=why):
+            with pytest.raises(mcp_rpc.MCPError, match=why):
                 srv.call_tool(name, {})
             assert starts.read_text() == "2"
             assert srv.call_tool(name, {})["content"][0]["text"] == "3"
@@ -519,7 +520,7 @@ def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
     )
     try:
         with pytest.raises(
-            tools_mcp_client.MCPError,
+            mcp_rpc.MCPError,
             match=r"timed out after 0\.5s on tools/call; the server was restarted",
         ):
             mgr.call(f"{tools_mcp_client.MCP_TOOL_PREFIX}slow__echo", {"text": "sleep"})
@@ -706,25 +707,23 @@ def test_oversized_descriptions_and_results_degrade_instead_of_breaking_turns() 
     descriptions (riding in every provider request) and results (flooding the context); both are
     bounded at the trust boundary with a marker.
     """
-    desc = tools_mcp_client._bounded_inline_text(
-        "d" * (tools_mcp_client._MAX_INLINE_TEXT_CHARS * 4)
-    )
-    assert len(desc) <= tools_mcp_client._MAX_INLINE_TEXT_CHARS + 40 and "truncated" in desc
-    assert tools_mcp_client._bounded_inline_text("short") == "short"
+    desc = mcp_rpc.bounded_inline_text("d" * (mcp_rpc.MAX_INLINE_TEXT_CHARS * 4))
+    assert len(desc) <= mcp_rpc.MAX_INLINE_TEXT_CHARS + 40 and "truncated" in desc
+    assert mcp_rpc.bounded_inline_text("short") == "short"
 
     huge = {
         "content": [
-            {"type": "text", "text": "x" * (tools_mcp_client._MAX_RESULT_CHARS + 100)},
+            {"type": "text", "text": "x" * (mcp_rpc.MAX_RESULT_CHARS + 100)},
             {"type": "image", "data": "A" * 1000},
         ]
     }
-    out = tools_mcp_client._bounded_result(huge)
-    assert len(json.dumps(out)) <= tools_mcp_client._MAX_RESULT_CHARS + 500
+    out = mcp_rpc.bounded_result(huge)
+    assert len(json.dumps(out)) <= mcp_rpc.MAX_RESULT_CHARS + 500
     (block,) = out["content"]
     assert block["type"] == "text" and "everything else dropped" in block["text"]
 
     small = {"content": [{"type": "text", "text": "ok"}]}
-    assert tools_mcp_client._bounded_result(small) is small
+    assert mcp_rpc.bounded_result(small) is small
 
 
 def test_result_media_becomes_one_text_line_before_the_text_cap() -> None:
@@ -733,7 +732,7 @@ def test_result_media_becomes_one_text_line_before_the_text_cap() -> None:
 
     text = {"type": "text", "text": "kept\nverbatim"}
     resource = {"type": "resource", "resource": {"uri": "notes:", "text": "kept too"}}
-    result = tools_mcp_client._bounded_result(
+    result = mcp_rpc.bounded_result(
         {
             "content": [
                 text,
@@ -771,9 +770,9 @@ def test_an_oversized_echo_result_comes_back_bounded() -> None:
         ],
     )
     try:
-        big = "y" * (tools_mcp_client._MAX_RESULT_CHARS + 10)
+        big = "y" * (mcp_rpc.MAX_RESULT_CHARS + 10)
         result = mgr.call(tools_mcp_client.MCP_TOOL_PREFIX + "fake__echo", {"text": big})
-        assert len(json.dumps(result)) <= tools_mcp_client._MAX_RESULT_CHARS + 500
+        assert len(json.dumps(result)) <= mcp_rpc.MAX_RESULT_CHARS + 500
         (block,) = result["content"]
         assert "kept up to" in block["text"]
     finally:
@@ -1038,7 +1037,7 @@ def test_a_call_cut_short_by_another_callers_restart_is_retried_once(
     monkeypatch.setattr(server, "_queue_line", send_in_order)
     try:
         with pytest.raises(
-            tools_mcp_client.MCPError,
+            mcp_rpc.MCPError,
             match=r"timed out after 0\.5s on tools/call; the server was restarted",
         ):
             mgr.call(tool, {"text": "sleep"})

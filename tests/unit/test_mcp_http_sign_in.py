@@ -29,7 +29,7 @@ from agent6.config import mcp_sign_in, sandbox_config
 from agent6.config import model as config_model
 from agent6.mcp import credential
 from agent6.providers import oauth_mcp
-from agent6.tools import mcp_client, mcp_http
+from agent6.tools import mcp_client, mcp_http, mcp_rpc
 from agent6.ui.cli import entry
 from tests import launch_env
 
@@ -613,7 +613,7 @@ def test_an_error_echoing_the_token_a_request_carried_is_redacted_after_a_refres
     def slow() -> None:
         try:
             manager.call("mcp__s__slow", {})
-        except mcp_client.MCPError as exc:
+        except mcp_rpc.MCPError as exc:
             failures.append(str(exc))
 
     try:

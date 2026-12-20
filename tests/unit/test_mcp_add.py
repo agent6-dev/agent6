@@ -450,7 +450,7 @@ def test_a_passed_secret_is_redacted_from_a_server_failure(
     the durable mcp.server_unavailable event, so the passed value is redacted before it leaves the
     transport.
     """
-    from agent6.tools import mcp_client
+    from agent6.tools import mcp_client, mcp_rpc
 
     srv_py = tmp_path / "srv.py"
     srv_py.write_text(
@@ -474,7 +474,7 @@ def test_a_passed_secret_is_redacted_from_a_server_failure(
         policy=None,
     )
     try:
-        with pytest.raises(mcp_client.MCPError) as exc:
+        with pytest.raises(mcp_rpc.MCPError) as exc:
             srv.start()
     finally:
         srv.close()

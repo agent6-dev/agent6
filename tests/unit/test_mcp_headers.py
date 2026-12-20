@@ -13,7 +13,7 @@ from agent6 import kinds
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.mcp import headers as mcp_headers
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 from tests import mcp_peer
 
 
@@ -234,7 +234,7 @@ def test_only_safe_integers_reach_a_marked_integer_header(bad: object) -> None:
         _offer(peer, _tool("t", n=_mark("integer", "N")))
         with (
             contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager,
-            pytest.raises(mcp_client.MCPError, match="integer"),
+            pytest.raises(mcp_rpc.MCPError, match="integer"),
         ):
             manager.call("mcp__s__t", {"n": bad})
         assert "tools/call" not in peer.methods
@@ -253,7 +253,7 @@ def test_a_mismatch_relists_then_retries_the_original_tool_once() -> None:
         peer.answers["tools/call"] = reject
         with (
             contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager,
-            pytest.raises(mcp_client.MCPError, match="still mismatched"),
+            pytest.raises(mcp_rpc.MCPError, match="still mismatched"),
         ):
             manager.call("mcp__s__t", {"x": "original"})
         assert peer.methods == [

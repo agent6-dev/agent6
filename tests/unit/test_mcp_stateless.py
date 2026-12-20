@@ -10,7 +10,7 @@ import pytest
 
 from agent6 import __version__
 from agent6.mcp import protocol
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 from tests import mcp_peer
 
 _M = mcp_peer.MODERN
@@ -152,7 +152,7 @@ def test_stateless_call_errors_name_what_is_unsupported(reply: mcp_peer.Reply, r
         peer.answers["tools/call"] = lambda _: reply
         with (
             contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager,
-            pytest.raises(mcp_client.MCPError, match=reason),
+            pytest.raises(mcp_rpc.MCPError, match=reason),
         ):
             manager.call("mcp__s__add_numbers", {})
 

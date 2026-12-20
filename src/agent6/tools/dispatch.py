@@ -47,6 +47,7 @@ from agent6.tools import (
     fetch,
     fs_tools,
     mcp_client,
+    mcp_rpc,
     operator_prompts,
     output_copies,
     result_format,
@@ -531,7 +532,7 @@ class ToolDispatcher:
             self._approve_mcp_call(name, raw_input)
             try:
                 return results.RawResult(self._mcp_manager.call(name, raw_input))
-            except mcp_client.MCPError as exc:
+            except mcp_rpc.MCPError as exc:
                 raise tool_errors.ToolError(str(exc)) from exc
         if name not in _HANDLERS:
             raise tool_errors.ToolError(f"Unknown tool: {name}")

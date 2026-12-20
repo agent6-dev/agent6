@@ -37,15 +37,15 @@ from agent6.mcp import protocol
 from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
+from agent6.tools import dispatch, mcp_rpc, operator_prompts, tool_errors
 from agent6.viewmodel import listing, transcript_text
 
 _SERVER_INFO = {"name": "agent6", "version": __version__}
 _CAPABILITIES: dict[str, dict[str, Any]] = {"tools": {}}
-_INVALID_REQUEST = {"code": mcp_client.INVALID_REQUEST, "message": "invalid request"}
-_PARSE_ERROR = {"code": mcp_client.PARSE_ERROR, "message": "parse error"}
+_INVALID_REQUEST = {"code": mcp_rpc.INVALID_REQUEST, "message": "invalid request"}
+_PARSE_ERROR = {"code": mcp_rpc.PARSE_ERROR, "message": "parse error"}
 # The client gets no path, type or text of a failure; the operator reads stderr.
-_INTERNAL_ERROR = {"code": mcp_client.INTERNAL_ERROR, "message": "internal error"}
+_INTERNAL_ERROR = {"code": mcp_rpc.INTERNAL_ERROR, "message": "internal error"}
 _MAX_LINE_BYTES = 1 << 22  # 4 MiB per JSON-RPC line
 # `resolve_isolation` answers `none` for `container`: a run wraps each command, this server cannot.
 _CONTAINER_REFUSAL = (
@@ -287,7 +287,7 @@ class MCPServer:
                     while line and not line.endswith(b"\n"):
                         line = self._stdin.readline(_MAX_LINE_BYTES + 1)
                     error = {
-                        "code": mcp_client.INVALID_REQUEST,
+                        "code": mcp_rpc.INVALID_REQUEST,
                         "message": f"request line exceeds {_MAX_LINE_BYTES >> 20} MiB",
                     }
                     self._write(_response(None, error=error))
@@ -452,11 +452,11 @@ class MCPServer:
         ):
             if not isinstance(version := meta.get(protocol.VERSION), str):
                 raise _RpcError(
-                    mcp_client.INVALID_PARAMS, f"_meta requires a string {protocol.VERSION}"
+                    mcp_rpc.INVALID_PARAMS, f"_meta requires a string {protocol.VERSION}"
                 )
             if not isinstance(meta.get(protocol.CLIENT_CAPABILITIES), dict):
                 raise _RpcError(
-                    mcp_client.INVALID_PARAMS,
+                    mcp_rpc.INVALID_PARAMS,
                     f"_meta requires an object {protocol.CLIENT_CAPABILITIES}",
                 )
             if version not in protocol.PROTOCOL_VERSIONS:
@@ -466,9 +466,7 @@ class MCPServer:
                     data={"requested": version, "supported": protocol.PROTOCOL_VERSIONS},
                 )
             if not protocol.stateless(version):
-                raise _RpcError(
-                    mcp_client.INVALID_PARAMS, f"protocol {version} requires initialize"
-                )
+                raise _RpcError(mcp_rpc.INVALID_PARAMS, f"protocol {version} requires initialize")
             # Remember only the era, never a version or capability from a previous request.
             self._expects_meta = True
             fields = {
@@ -511,7 +509,7 @@ class MCPServer:
             }
         if method == "tools/call":
             return {**fields, **self._call_tool(params)}
-        raise _RpcError(mcp_client.METHOD_NOT_FOUND, f"unknown method: {method!r}")
+        raise _RpcError(mcp_rpc.METHOD_NOT_FOUND, f"unknown method: {method!r}")
 
     def _call_tool(self, params: dict[str, pydantic.JsonValue]) -> dict[str, Any]:
         """Run one tool call.
@@ -538,19 +536,19 @@ class MCPServer:
                     else "the operator disabled commands"
                 )
                 raise _RpcError(
-                    mcp_client.INVALID_PARAMS,
+                    mcp_rpc.INVALID_PARAMS,
                     f"{name} is withdrawn: [sandbox].run_commands = {mode!r} ({detail})",
                 )
             if isinstance(name, str) and name in _GATE_TOOLS and self._gate_missing:
                 raise _RpcError(
-                    mcp_client.INVALID_PARAMS,
+                    mcp_rpc.INVALID_PARAMS,
                     f"{name} is withdrawn: this workspace has no"
                     " harness.verify.command, so there is no gate to run",
                 )
-            raise _RpcError(mcp_client.INVALID_PARAMS, f"unknown tool: {name!r}")
+            raise _RpcError(mcp_rpc.INVALID_PARAMS, f"unknown tool: {name!r}")
         raw_args = params.get("arguments")
         if raw_args is not None and not isinstance(raw_args, dict):
-            raise _RpcError(mcp_client.INVALID_PARAMS, "arguments must be an object")
+            raise _RpcError(mcp_rpc.INVALID_PARAMS, "arguments must be an object")
         args: dict[str, pydantic.JsonValue] = raw_args or {}
         violation = _schema_violation(args, self._tools[name].input_schema, "arguments")
         if violation is not None:

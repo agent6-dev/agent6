@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from agent6 import json_shape
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 from tests import mcp_peer
 
 
@@ -68,7 +68,7 @@ def test_continuations_stop_without_making_up_input(
         )
         with (
             contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager,
-            pytest.raises(mcp_client.MCPError, match=reason),
+            pytest.raises(mcp_rpc.MCPError, match=reason),
         ):
             manager.call("mcp__s__add_numbers", {})
         assert peer.methods.count("tools/call") == attempts
@@ -94,7 +94,7 @@ for line in sys.stdin:
     )
     with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
         server = manager._servers["s"]
-        with pytest.raises(mcp_client.MCPTimeoutError):
+        with pytest.raises(mcp_rpc.MCPTimeoutError):
             server._request("tools/call", {"name": "slow"}, timeout_s=0.03)
         seen = server._request("barrier", {}, timeout_s=3)
         assert json_shape.is_object(seen)

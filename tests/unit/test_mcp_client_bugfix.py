@@ -22,7 +22,7 @@ from agent6 import kinds
 from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
-from agent6.tools import mcp_client
+from agent6.tools import mcp_client, mcp_rpc
 
 
 def _iserror_server_argv() -> tuple[str, ...]:
@@ -116,7 +116,7 @@ def test_a_passed_secret_echoed_in_a_protocol_error_is_redacted(
         ]
     )
     try:
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}leaky__fail", {})
     finally:
         mgr.close()
@@ -141,7 +141,7 @@ def test_a_passed_secret_echoed_in_a_tool_error_is_redacted(
         ]
     )
     try:
-        with pytest.raises(mcp_client.MCPError) as caught:
+        with pytest.raises(mcp_rpc.MCPError) as caught:
             mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}leaky__fail", {})
     finally:
         mgr.close()
@@ -225,7 +225,7 @@ def test_an_editor_echo_is_redacted_before_quoting_or_clipping(
             return
         args = {"literal": _LONG, "site": site}
         if site in ("tool", "protocol"):
-            with pytest.raises(mcp_client.MCPError) as caught:
+            with pytest.raises(mcp_rpc.MCPError) as caught:
                 mgr.call("mcp__local__check", args)
             detail = str(caught.value) + repr(vars(caught.value))
             assert "why" in detail and "<REDACTED>" in detail
@@ -302,15 +302,15 @@ def test_a_json_rpc_error_cannot_flood_the_context() -> None:
     A server controls its error message, which reaches the model's context, so it gets the same
     inline bound as a tool-level error.
     """
-    with pytest.raises(mcp_client.MCPError) as caught:
-        mcp_client._result_of(
-            {"error": {"message": "x" * (mcp_client._MAX_INLINE_TEXT_CHARS * 4)}},
+    with pytest.raises(mcp_rpc.MCPError) as caught:
+        mcp_rpc.result_of(
+            {"error": {"message": "x" * (mcp_rpc.MAX_INLINE_TEXT_CHARS * 4)}},
             name="fake",
             method="tools/call",
         )
 
     message = str(caught.value)
-    assert len(message) < mcp_client._MAX_INLINE_TEXT_CHARS + 100
+    assert len(message) < mcp_rpc.MAX_INLINE_TEXT_CHARS + 100
     assert "[agent6: truncated]" in message
 
 
@@ -326,7 +326,7 @@ def test_iserror_tool_result_surfaces_as_error() -> None:
         ]
     )
     try:
-        with pytest.raises(mcp_client.MCPError) as ei:
+        with pytest.raises(mcp_rpc.MCPError) as ei:
             mgr.call(f"{mcp_client.MCP_TOOL_PREFIX}fake__boom", {})
         assert "disk on fire" in str(ei.value)
     finally:
@@ -445,7 +445,7 @@ def test_tools_list_pagination_is_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         http=mcp_http.HttpTransport(name="endless", url="https://example.invalid/mcp"),
     )
 
-    with pytest.raises(mcp_client.MCPError, match="paged past"):
+    with pytest.raises(mcp_rpc.MCPError, match="paged past"):
         srv.start()
     assert pages == 64
 
@@ -577,7 +577,7 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
     try:
         srv = mgr._servers["fake"]
         for _ in range(2):
-            with pytest.raises(mcp_client.MCPError, match="timed out"):
+            with pytest.raises(mcp_rpc.MCPError, match="timed out"):
                 srv._request("tools/call", {"name": "slow"}, timeout_s=0.02)
         # A call through the manager restarts the server on timeout; this pins the reader itself.
         assert srv._request("barrier", {}, timeout_s=5.0) == {}
@@ -602,7 +602,7 @@ def test_a_boolean_response_id_does_not_answer_integer_one() -> None:
         "s", (sys.executable, "-c", script), 0.5, 1, version_setting="2025-11-25"
     )
     try:
-        with pytest.raises(mcp_client.MCPTimeoutError, match="on initialize"):
+        with pytest.raises(mcp_rpc.MCPTimeoutError, match="on initialize"):
             srv.start()
     finally:
         srv.close()
@@ -719,7 +719,7 @@ def test_a_result_nested_past_max_depth_is_dropped_like_any_unparseable_line() -
     mgr = mcp_client.MCPManager.start([spec])
     try:
         with pytest.raises(
-            mcp_client.MCPError,
+            mcp_rpc.MCPError,
             match=(
                 r"timed out after 1\.0s on tools/call; the server's last line was not valid JSON: "
                 r"the value is nested 151 levels deep; the limit is 100; the server was restarted"

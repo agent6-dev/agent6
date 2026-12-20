@@ -17,7 +17,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6.tools import mcp_client, mcp_http
+from agent6.tools import mcp_client, mcp_http, mcp_rpc
 from tests import mcp_peer
 
 
@@ -188,7 +188,7 @@ def test_the_retry_after_a_session_expiry_shares_the_calls_timeout() -> None:
     )
     mgr = mcp_client.MCPManager.start([spec])
     try:
-        with pytest.raises(mcp_client.MCPError):
+        with pytest.raises(mcp_rpc.MCPError):
             mgr.call("mcp__s__t", {})
     finally:
         mgr.close()
@@ -208,7 +208,7 @@ def test_a_handshake_whose_last_message_failed_runs_again_before_the_next_reques
         with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
             peer.answers["tools/call"] = lambda _: (404, b"")
             peer.answers["notifications/initialized"] = lambda _: (500, b"")
-            with pytest.raises(mcp_client.MCPError, match="returned HTTP 500"):
+            with pytest.raises(mcp_rpc.MCPError, match="returned HTTP 500"):
                 manager.call("mcp__s__t", {})
             del peer.answers["notifications/initialized"]
             peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [text]}})
