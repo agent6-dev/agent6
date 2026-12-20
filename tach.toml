@@ -29,6 +29,7 @@ path = "agent6.app"
 depends_on = [
   "agent6",
   "agent6.budget",
+  "agent6.budget_children",
   "agent6.budget_usage",
   "agent6.child_env",
   "agent6.child_records",
@@ -249,6 +250,7 @@ depends_on = [
 path = "agent6.harness"
 depends_on = [
   "agent6.budget",  # loop harness needs BudgetExceededError
+  "agent6.budget_children",
   "agent6.budget_usage",
   "agent6.child_records",
   "agent6.config.git_config",
@@ -781,6 +783,10 @@ depends_on = []
 [[modules]]
 path = "agent6.budget"
 depends_on = ["agent6.budget_usage", "agent6.config.provider_config", "agent6.credit_usage", "agent6.kinds", "agent6.models.pricing", "agent6.terminal", "agent6.token_usage"]
+
+[[modules]]
+path = "agent6.budget_children"
+depends_on = ["agent6.budget_usage", "agent6.credit_usage"]
 
 [[modules]]
 path = "agent6.budget_usage"

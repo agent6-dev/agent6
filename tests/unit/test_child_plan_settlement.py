@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from agent6 import budget, budget_usage, kinds, paths
+from agent6 import budget, budget_children, budget_usage, kinds, paths
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
 from agent6.sessions import budget_events, child_dispatch, event_log, journal, journal_model, layout
@@ -53,7 +53,7 @@ def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
     budget_events.emit_budget_update(panel, leaf_sink.emit)
     leaf_usage = children.child_usage(leaf)
     assert leaf_usage is not None
-    owner.settle_child(leaf.name, leaf_usage)
+    budget_children.settle_child(owner, leaf.name, leaf_usage)
     owner.record_plan_preflight("a", a1)
     sink = event_log.EventSink(worker / "logs.jsonl")
     budget_events.emit_budget_update(owner, sink.emit)
@@ -81,8 +81,8 @@ def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
     )
     usage = children.child_usage(worker)
     assert usage is not None
-    parent.settle_child(worker.name, usage)
-    parent.settle_child(worker.name, usage)
+    budget_children.settle_child(parent, worker.name, usage)
+    budget_children.settle_child(parent, worker.name, usage)
     assert parent.snapshot().plan_observed_points == pytest.approx(4)
     assert parent.snapshot().plans["a"].usage == a1
     assert parent.snapshot().plans["b"].usage == b1
@@ -129,8 +129,8 @@ def test_failed_budget_append_keeps_the_balance_for_child_settlement(
     usage = children.child_usage(tmp_path)
     assert usage is not None and usage.usd_observed_credits == 1
     parent = budget.BudgetTracker(max_usd=2, max_tokens_fallback=-1, max_plan_points=-1)
-    parent.note_running("child", child_watch.running_usage(tmp_path))
-    parent.settle_child("child", usage)
+    budget_children.note_running(parent, "child", child_watch.running_usage(tmp_path))
+    budget_children.settle_child(parent, "child", usage)
     assert parent.snapshot().usd_observed_credits == 1
 
 
@@ -193,7 +193,7 @@ def test_a_retried_append_confirms_only_its_own_readings(
     usage = children.child_usage(tmp_path)
     assert usage is not None and [r.balance_usd for r in usage.credit_readings] == [10, 9, 8]
     parent = budget.BudgetTracker(max_usd=3, max_tokens_fallback=-1, max_plan_points=-1)
-    parent.settle_child("child", usage)
+    budget_children.settle_child(parent, "child", usage)
     assert parent.available().usd == 1
 
 
@@ -218,8 +218,8 @@ def test_an_unchanged_balance_stays_two_readings_through_the_journal_and_the_ses
     assert "credit_readings" not in json.dumps(view.budget_dict(scan.budget))
     parent = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
     _balance(parent, "p", "shared", 20, 10)
-    parent.note_running("child", child_watch.running_usage(tmp_path))
-    parent.settle_child("child", children.child_usage(tmp_path))
+    budget_children.note_running(parent, "child", child_watch.running_usage(tmp_path))
+    budget_children.settle_child(parent, "child", children.child_usage(tmp_path))
     assert parent.snapshot().usd_observed_credits == 3 and parent.available().usd == 7
 
 
@@ -259,7 +259,7 @@ def test_running_and_settled_children_fold_credit_by_account_and_observation_tim
     budget_events.emit_budget_update(child, sink.emit)
 
     for _ in range(2):
-        parent.note_running("child", child_watch.running_usage(child_dir))
+        budget_children.note_running(parent, "child", child_watch.running_usage(child_dir))
         snap = parent.snapshot()
         assert snap.usd_observed_credits == 5  # 10→9, 11→8 and 5→4
         assert snap.usd_own_calls == 0.25 and snap.usd_running_children == 0.50
@@ -267,7 +267,7 @@ def test_running_and_settled_children_fold_credit_by_account_and_observation_tim
     usage = children.child_usage(child_dir)
     assert usage is not None and usage.usd == 1.50
     for _ in range(2):
-        parent.settle_child("child", usage)
+        budget_children.settle_child(parent, "child", usage)
     snap = parent.snapshot()
     assert snap.usd_settled_children == 0.50 and snap.usd_running_children == 0
     assert snap.usd_total == 5.75 and parent.available().usd == 4.25
@@ -300,14 +300,14 @@ def test_a_continued_child_charges_only_new_calls_and_keeps_the_credit_series(
         _balance(child, "p", "shared", at + 10, balance - 1)
         _call(child, call_cost)
         budget_events.emit_budget_update(child, sink.emit)
-        parent.note_running("child", child_watch.running_usage(child_dir))
+        budget_children.note_running(parent, "child", child_watch.running_usage(child_dir))
         usage = children.child_usage(child_dir)
         assert usage is not None
-        parent.settle_child("child", usage)
+        budget_children.settle_child(parent, "child", usage)
         if execution == "first":
             assert parent.available().usd == 8.5
-            parent.child_execution("child", "child:next", prior=usage)
-            parent.note_running("child", child_watch.running_usage(child_dir))
+            budget_children.child_execution(parent, "child", "child:next", prior=usage)
+            budget_children.note_running(parent, "child", child_watch.running_usage(child_dir))
             assert parent.available().usd == 8.5
     assert parent.snapshot().usd_observed_credits == 3
     assert parent.snapshot().usd_settled_children == 0.75
@@ -338,7 +338,7 @@ def test_a_settled_childs_older_plan_reading_leaves_the_parents_newer_one(
     budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
     parent = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     parent.record_plan_preflight("p", plan(70, 300, 0, observed_ns=2_000_000_000))
-    parent.settle_child("child", children.child_usage(tmp_path))
+    budget_children.settle_child(parent, "child", children.child_usage(tmp_path))
     account = budget_events.budget_update(parent).account
     assert account is not None
     assert (account.used_percent, account.observed_ns) == (70, 2_000_000_000)

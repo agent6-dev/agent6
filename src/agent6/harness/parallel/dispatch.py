@@ -20,7 +20,16 @@ from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, child_records, directive, errors, grammar, task_text, token_usage
+from agent6 import (
+    budget_children,
+    budget_usage,
+    child_records,
+    directive,
+    errors,
+    grammar,
+    task_text,
+    token_usage,
+)
 from agent6.graph import curator as graph_curator
 from agent6.harness import run_chain, run_checkpoint
 from agent6.harness.parallel import admission
@@ -786,10 +795,10 @@ class ParallelDispatcher:
             else:
                 if res is not None and self.budget is not None:
                     # Ended with its usage unknown: the summary names it apart from the settled.
-                    self.budget.settle_child(child.session_id, None)
+                    budget_children.settle_child(self.budget, child.session_id, None)
                 continue
             if self.budget is not None:
-                self.budget.settle_child(child.session_id, usage)
+                budget_children.settle_child(self.budget, child.session_id, usage)
             stored = child_dispatch.UsageRecord(
                 usd=usage.usd,
                 usd_observed_credits=usage.usd_observed_credits,

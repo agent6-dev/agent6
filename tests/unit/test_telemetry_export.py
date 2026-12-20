@@ -18,7 +18,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, kinds, paths
+from agent6 import budget_children, budget_usage, kinds, paths
 from agent6.app.parallel import children
 from agent6.config import surface_config
 from agent6.sessions import budget_events, event_log, journal, process
@@ -778,7 +778,7 @@ def test_a_settled_childs_spend_is_exported_once(repo: pathlib.Path) -> None:
     parent, parent_log = started("parent", 0.20)
     usage = children.child_usage(child_log.parent)
     assert usage is not None and usage.usd == pytest.approx(0.30)
-    parent.settle_child("child", usage)
+    budget_children.settle_child(parent, "child", usage)
     budget_events.emit_budget_update(parent, event_log.EventSink(parent_log).emit)
     # The parent's own views keep the child's spend.
     assert session_log.scan_session_log(parent_log).budget.session.usd == pytest.approx(0.50)
@@ -812,7 +812,7 @@ def test_observers_of_one_credit_drop_do_not_export_or_settle_two_dollars(
     assert child.estimate_usd()[0] == 1
     usage = children.child_usage(runs / "child")
     assert usage is not None
-    parent.settle_child("child", usage)
+    budget_children.settle_child(parent, "child", usage)
     budget_events.emit_budget_update(parent, sinks[0].emit)
     assert parent.available().usd == 1
     parent.check()

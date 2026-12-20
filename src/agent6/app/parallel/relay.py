@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, json_shape
+from agent6 import budget_children, budget_usage, json_shape
 from agent6.sessions import budget_events, ipc, journal, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel.session import log as session_log
@@ -149,7 +149,7 @@ class ChildWatch:
         owned = startup is None or (worker is not None and worker.process[0] == startup.pid)
         if self._budget is not None:
             if owned:
-                self._budget.note_running(child_dir.name, running_usage(child_dir))
+                budget_children.note_running(self._budget, child_dir.name, running_usage(child_dir))
             over = self._budget.is_exhausted()
             self._journal_meter(self._budget, now=over)
             if over:

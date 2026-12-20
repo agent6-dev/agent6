@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent6 import budget, budget_usage, child_records, kinds, review_records
+from agent6 import budget, budget_children, budget_usage, child_records, kinds, review_records
 from agent6.app import role_providers
 from agent6.harness import toolset
 from agent6.harness.parallel import admission
@@ -68,7 +68,7 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
         spent = budget_usage.UsageSettlement(usd=1, usd_partial=False, tokens=0)
         for i in (child.number for child in children):
             # The wait's watch counts a reviewer's spend while it runs.
-            meter.note_running(f"parent-{group}-l{i}", spent)
+            budget_children.note_running(meter, f"parent-{group}-l{i}", spent)
         return [
             child_records.ChildResult(
                 child_records.ChildSpec(i, f"parent-{group}-l{i}", repo, child.settings),

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, child_records, credit_usage
+from agent6 import budget_children, budget_usage, child_records, credit_usage
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -174,8 +174,12 @@ class _CreditHistory:
                     f"execution {execution} used {sorted(origins)} for {account}"
                 )
             (origin,) = origins
-            meter.restore_child_credits(
-                child.account_id, account, origin, self.readings.get((origin, account), set())
+            budget_children.restore_child_credits(
+                meter,
+                child.account_id,
+                account,
+                origin,
+                self.readings.get((origin, account), set()),
             )
 
 
@@ -283,13 +287,15 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
         )
         if dispatcher.budget is not None:
             # The journal already holds these children's usage: charged once, by that execution.
-            dispatcher.budget.mark_settled(
-                c.account_id for c in record.children if c.account_id in accounted
+            budget_children.mark_settled(
+                dispatcher.budget,
+                (c.account_id for c in record.children if c.account_id in accounted),
             )
             for child in record.children:
                 if child.continuation is not None:
                     prior = child.continuation.usage_before
-                    dispatcher.budget.child_execution(
+                    budget_children.child_execution(
+                        dispatcher.budget,
                         child.session_id,
                         child.account_id,
                         budget_usage.UsageSettlement(

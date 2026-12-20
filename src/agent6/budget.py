@@ -24,7 +24,7 @@ import dataclasses
 import hashlib
 import math
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 
 from agent6 import budget_usage, credit_usage, kinds, terminal, token_usage
 from agent6.config import provider_config
@@ -74,7 +74,7 @@ class BudgetTracker:
     journal_lock: threading.RLock = dataclasses.field(
         default_factory=threading.RLock, init=False, repr=False
     )
-    _lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     _quotes: dict[tuple[kinds.ModelRoute, str | None], pricing.Quote | None] = dataclasses.field(
         default_factory=dict
     )
@@ -85,7 +85,7 @@ class BudgetTracker:
     _output_total: int = 0
     _cache_read_total: int = 0
     _cache_write_total: int = 0
-    _unmetered_tokens: int = 0
+    unmetered_tokens: int = 0
     _exceeded_reason: str = ""
     # Provider entry to its latest plan reading, the most recently reported last.
     _plans: dict[str, budget_usage.PlanUsage] = dataclasses.field(default_factory=dict)
@@ -100,19 +100,17 @@ class BudgetTracker:
     )
     _settled: bool = False
     # Purchased credits seen leaving each account this run, in dollars; folds into the USD meter.
-    _credits: credit_usage.Ledger = dataclasses.field(default_factory=credit_usage.Ledger)
+    credits: credit_usage.Ledger = dataclasses.field(default_factory=credit_usage.Ledger)
     # Each recovered child uses the series its launching execution recorded for each account.
-    _recovered_children: dict[str, dict[str, int]] = dataclasses.field(default_factory=dict)
+    recovered_children: dict[str, dict[str, int]] = dataclasses.field(default_factory=dict)
     # The spend the settled children's usage charged, and each running child's last reading.
-    _children_usd: float = 0.0
-    _children_partial: bool = False
-    _children_io: token_usage.TokenCounts = token_usage.ZERO
-    _charged_children: set[str] = dataclasses.field(default_factory=set)
-    _unknown_children: set[str] = dataclasses.field(default_factory=set)
-    _running: dict[str, budget_usage.UsageSettlement] = dataclasses.field(default_factory=dict)
-    _child_executions: dict[str, budget_usage.ChildAccount] = dataclasses.field(
-        default_factory=dict
-    )
+    children_usd: float = 0.0
+    children_partial: bool = False
+    children_io: token_usage.TokenCounts = token_usage.ZERO
+    charged_children: set[str] = dataclasses.field(default_factory=set)
+    unknown_children: set[str] = dataclasses.field(default_factory=set)
+    running: dict[str, budget_usage.UsageSettlement] = dataclasses.field(default_factory=dict)
+    child_executions: dict[str, budget_usage.ChildAccount] = dataclasses.field(default_factory=dict)
 
     def record(
         self,
@@ -145,7 +143,7 @@ class BudgetTracker:
                 reported cost or a plan reading already covers their fee; a table price adds
                 the listing's search rate, and without one the fee stays unpriced.
         """
-        with self._lock:
+        with self.lock:
             # A negative count from a gateway would subtract from the ledger, so signs are clamped.
             input_tokens = max(input_tokens, 0)
             output_tokens = max(output_tokens, 0)
@@ -192,7 +190,7 @@ class BudgetTracker:
             self._cache_read_total += cache_read_tokens
             self._cache_write_total += cache_write_tokens
             if not metered:
-                self._unmetered_tokens += input_tokens + output_tokens
+                self.unmetered_tokens += input_tokens + output_tokens
             if plan_usage is None and metered and self.max_usd == 0.0:
                 self._exceeded_reason = (
                     "USD budget is 0: metered calls are refused"
@@ -216,7 +214,7 @@ class BudgetTracker:
         Args:
             route: The requested provider and model.
         """
-        with self._lock:
+        with self.lock:
             self._per_model.setdefault(route, budget_usage.ModelUsage()).calls += 1
 
     def _call_quote(self, route: kinds.ModelRoute, serving: kinds.Serving) -> pricing.Quote | None:
@@ -232,7 +230,7 @@ class BudgetTracker:
 
     def _check_fallback_locked(self) -> None:
         """Trip the fallback-token ledger at its cap, with the lock held."""
-        used = self._unmetered_tokens + self._running_tokens_locked()
+        used = self.unmetered_tokens + self._running_tokens_locked()
         if self.max_tokens_fallback > 0 and used >= self.max_tokens_fallback:
             self._exceeded_reason = (
                 f"fallback token budget exhausted: {used} unmetered"
@@ -241,11 +239,11 @@ class BudgetTracker:
 
     def _running_usd_locked(self) -> float:
         """Return what the running children have spent so far, with the lock held."""
-        return math.fsum(usage.additive_usd for usage in self._running.values())
+        return math.fsum(usage.additive_usd for usage in self.running.values())
 
     def _running_tokens_locked(self) -> int:
         """Return the running children's fallback tokens so far, with the lock held."""
-        return sum(max(usage.tokens, 0) for usage in self._running.values())
+        return sum(max(usage.tokens, 0) for usage in self.running.values())
 
     def available(self) -> budget_usage.BudgetAllowance:
         """Return what is left to spend in each currency, running children's spend taken out.
@@ -256,7 +254,7 @@ class BudgetTracker:
         Returns:
             The allowance, each currency with its cap's meaning: -1 unlimited, 0 nothing.
         """
-        with self._lock:
+        with self.lock:
             return self._available_locked()
 
     def _available_locked(self) -> budget_usage.BudgetAllowance:
@@ -266,135 +264,11 @@ class BudgetTracker:
             usd = max(0.0, usd - spent)
         tokens = self.max_tokens_fallback
         if tokens > 0:
-            tokens = max(0, tokens - self._unmetered_tokens - self._running_tokens_locked())
+            tokens = max(0, tokens - self.unmetered_tokens - self._running_tokens_locked())
         points = self.max_plan_points
         if points > 0.0:
             points = max(0.0, points - self._plan_observed_points())
         return budget_usage.BudgetAllowance(usd=usd, tokens=tokens, plan_points=points)
-
-    def child_execution(self, child: str, key: str, prior: budget_usage.UsageSettlement) -> None:
-        """Register a continued child's accounting key and already charged usage.
-
-        Args:
-            child: The child's session id, as its watch and settlement use it.
-            key: The durable key for this continuation's settlement.
-            prior: The cumulative usage charged before this execution started.
-        """
-        with self._lock:
-            self._child_executions[child] = budget_usage.ChildAccount(key, prior)
-
-    def _child_reading(
-        self, child: str, usage: budget_usage.UsageSettlement
-    ) -> tuple[str, budget_usage.UsageSettlement]:
-        """Return a child's accounting key and new spend, with the lock held.
-
-        Args:
-            child: The child's session id.
-            usage: Its cumulative usage across executions.
-
-        Returns:
-            The key and usage beyond its continuation's baseline.
-        """
-        account = self._child_executions.get(child)
-        if account is None:
-            return child, usage
-        prior_readings = set(account.prior.credit_readings)
-        return account.key, dataclasses.replace(
-            usage,
-            usd=max(0.0, usage.usd - account.prior.usd),
-            usd_observed_credits=max(
-                0.0, usage.usd_observed_credits - account.prior.usd_observed_credits
-            ),
-            credit_readings=tuple(r for r in usage.credit_readings if r not in prior_readings),
-            tokens=max(0, usage.tokens - account.prior.tokens),
-            model_tokens=usage.model_tokens.since(account.prior.model_tokens),
-        )
-
-    def note_running(self, child: str, usage: budget_usage.UsageSettlement) -> None:
-        """Count a running child's spend so far against the caps, replacing its last reading.
-
-        The reading is the child's cumulative usage, its own running children included, so each
-        call replaces the one before. Its plan readings fold through the window rule the
-        run's own readings use.
-
-        Args:
-            child: The child's session id.
-            usage: What the child has used so far.
-        """
-        with self._lock:
-            child, usage = self._child_reading(child, usage)
-            if child in self._charged_children:
-                return
-            self._running[child] = usage
-            self._credits.observe(
-                usage.credit_readings, origins=self._recovered_children.get(child)
-            )
-            provider = ""
-            for provider, plan in usage.plan_readings:
-                self._note_plan_usage(provider, plan)
-            self._check_fallback_locked()
-            self._check_ceilings(provider)
-
-    def restore_child_credits(
-        self, child: str, account: str, origin: int, readings: set[credit_usage.Reading]
-    ) -> None:
-        """Bind one account in the recovered settlement to its recorded series.
-
-        Args:
-            child: The settlement key, including the sequence for a continuation.
-            account: The account the child observed.
-            origin: The execution that started this account series.
-            readings: The balances already journaled for the series.
-        """
-        with self._lock:
-            self._recovered_children.setdefault(child, {})[account] = origin
-            self._credits.restore(origin, account, readings)
-
-    def mark_settled(self, children: Iterable[str]) -> None:
-        """Take children an earlier execution of the session charged as settled.
-
-        Their usage is inside the session's banked spend, so this tracker charges none of it.
-
-        Args:
-            children: The children's session ids.
-        """
-        with self._lock:
-            self._charged_children.update(children)
-
-    def settle_child(self, child: str, usage: budget_usage.UsageSettlement | None) -> None:
-        """Charge a child's final usage once; unknown usage leaves its last reading counted.
-
-        Idempotent per child: a second settlement changes nothing. The plan readings fold
-        through the window rule the run's own readings use, so movement two children both saw
-        counts once.
-
-        Args:
-            child: The child's session id.
-            usage: What the child used; None when it ended with its usage unknown.
-        """
-        with self._lock:
-            if usage is None:
-                if child not in self._charged_children:
-                    self._unknown_children.add(child)
-                return
-            self._unknown_children.discard(child)
-            child, usage = self._child_reading(child, usage)
-            if child in self._charged_children:
-                return
-            self._running.pop(child, None)
-            self._children_usd += usage.additive_usd
-            self._children_partial |= usage.usd_partial
-            self._children_io += usage.model_tokens
-            self._unmetered_tokens += max(usage.tokens, 0)
-            self._charged_children.add(child)
-            self._credits.observe(
-                usage.credit_readings, origins=self._recovered_children.get(child)
-            )
-            provider = ""
-            for provider, plan in usage.plan_readings:
-                self._note_plan_usage(provider, plan)
-            self._check_fallback_locked()
-            self._check_ceilings(provider)
 
     def _plan_observed_points(self, route: str = "") -> float:
         """Return the movement observed on the binding window this run, one route when given."""
@@ -448,7 +322,7 @@ class BudgetTracker:
             account = f"provider:{route}"
             if plan.account_id:
                 account = "account:" + hashlib.sha256(plan.account_id.encode()).hexdigest()
-            self._credits.observe((credit_usage.Reading(account, plan.observed_ns, balance),))
+            self.credits.observe((credit_usage.Reading(account, plan.observed_ns, balance),))
         held = self._plans.get(route)
         if held is None or plan.observed_ns >= held.observed_ns:
             self._plans.pop(route, None)
@@ -518,7 +392,7 @@ class BudgetTracker:
             provider: The provider entry.
             reader: Returns a fresh reading, or None when the plan cannot be read.
         """
-        with self._lock:
+        with self.lock:
             self._plan_readers[provider] = reader
 
     def settle(self) -> bool:
@@ -531,7 +405,7 @@ class BudgetTracker:
         Returns:
             Whether a reading landed.
         """
-        with self._lock:
+        with self.lock:
             if self._settled:
                 return False
             self._settled = True
@@ -546,7 +420,7 @@ class BudgetTracker:
             plan = reader()
             if plan is not None:
                 landed = True
-                with self._lock:
+                with self.lock:
                     self._note_plan_usage(provider, plan)
                     self._check_ceilings(provider, plan)
         return landed
@@ -561,7 +435,7 @@ class BudgetTracker:
             provider: The provider entry.
             plan: The reading.
         """
-        with self._lock:
+        with self.lock:
             self._note_plan_usage(provider, plan)
             self._check_ceilings(provider, plan)
 
@@ -571,14 +445,14 @@ class BudgetTracker:
         Raises:
             BudgetExceededError: A ledger is over its cap.
         """
-        with self._lock:
+        with self.lock:
             reason = self._exceeded_reason
         if reason:
             raise BudgetExceededError(reason)
 
     def is_exhausted(self) -> bool:
         """Return whether a ledger crossed its cap."""
-        with self._lock:
+        with self.lock:
             return bool(self._exceeded_reason)
 
     def fraction_remaining(self) -> float:
@@ -591,7 +465,7 @@ class BudgetTracker:
         Returns:
             A number in [0.0, 1.0].
         """
-        with self._lock:
+        with self.lock:
             if self._exceeded_reason:
                 return 0.0
             used = 0.0
@@ -599,7 +473,7 @@ class BudgetTracker:
                 usd_spent = self._estimate_usd_locked()[0] + self._running_usd_locked()
                 used = max(used, usd_spent / self.max_usd)
             if self.max_tokens_fallback > 0:
-                tokens = self._unmetered_tokens + self._running_tokens_locked()
+                tokens = self.unmetered_tokens + self._running_tokens_locked()
                 used = max(used, tokens / self.max_tokens_fallback)
             if self.max_plan_points > 0.0:
                 used = max(used, self._plan_observed_points() / self.max_plan_points)
@@ -607,8 +481,8 @@ class BudgetTracker:
 
     def credit_readings_published(self, batch: credit_usage.Batch) -> None:
         """Confirm the readings a budget row wrote, leaving concurrent observations pending."""
-        with self._lock:
-            self._credits.published(batch)
+        with self.lock:
+            self.credits.published(batch)
 
     def snapshot(self, *, for_journal: bool = False) -> budget_usage.BudgetSnapshot:
         """Return a point-in-time copy of every counter.
@@ -619,24 +493,24 @@ class BudgetTracker:
         Returns:
             The counters read under one lock.
         """
-        with self._lock:
+        with self.lock:
             per_model = {
                 route: dataclasses.replace(t)
                 for route, t in sorted(self._per_model.items(), key=lambda row: row[0].spec)
             }
             own_usd, partial = self._own_cost_locked()
             return budget_usage.BudgetSnapshot(
-                credit_reading_count=len(self._credits),
-                credits=self._credits.unpublished if for_journal else credit_usage.Batch((), {}),
+                credit_reading_count=len(self.credits),
+                credits=self.credits.unpublished if for_journal else credit_usage.Batch((), {}),
                 usd_own_calls=own_usd,
-                usd_partial=partial or self._children_partial,
+                usd_partial=partial or self.children_partial,
                 search_fee_unpriced=any(t.search_fee_unpriced for t in per_model.values()),
-                usd_observed_credits=self._credits.spent_usd,
+                usd_observed_credits=self.credits.spent_usd,
                 input_total=self._input_total,
                 output_total=self._output_total,
                 cache_read_total=self._cache_read_total,
                 cache_write_total=self._cache_write_total,
-                unmetered_tokens=self._unmetered_tokens,
+                unmetered_tokens=self.unmetered_tokens,
                 max_usd=self.max_usd,
                 max_tokens_fallback=self.max_tokens_fallback,
                 max_plan_points=self.max_plan_points,
@@ -649,11 +523,11 @@ class BudgetTracker:
                 per_model=per_model,
                 usd_running_children=self._running_usd_locked(),
                 tokens_running_children=self._running_tokens_locked(),
-                usd_settled_children=self._children_usd,
+                usd_settled_children=self.children_usd,
                 available=self._available_locked(),
-                settled_children=frozenset(self._charged_children),
-                child_model_tokens=self._children_io,
-                unknown_children=frozenset(self._unknown_children),
+                settled_children=frozenset(self.charged_children),
+                child_model_tokens=self.children_io,
+                unknown_children=frozenset(self.unknown_children),
             )
 
     def estimate_usd(self) -> tuple[float, bool]:
@@ -665,12 +539,12 @@ class BudgetTracker:
             The total, and whether any call could not be priced, which makes it a lower
             bound.
         """
-        with self._lock:
+        with self.lock:
             return self._estimate_usd_locked()
 
     def _estimate_usd_locked(self) -> tuple[float, bool]:
         own, partial = self._own_cost_locked()
-        return own + self._children_usd + self._credits.spent_usd, partial or self._children_partial
+        return own + self.children_usd + self.credits.spent_usd, partial or self.children_partial
 
     def _own_cost_locked(self) -> tuple[float, bool]:
         total_usd = 0.0

@@ -21,7 +21,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, child_records, credit_usage, paths, token_usage
+from agent6 import budget_children, budget_usage, child_records, credit_usage, paths, token_usage
 from agent6.app import execution_finish, worktrees
 from agent6.app import stop as app_stop
 from agent6.app.parallel import children
@@ -351,7 +351,7 @@ def test_resume_settles_only_credit_movement_missing_from_the_parent_journal(
     if split_baseline:
         _balance(first, 20, 8)
     else:
-        first.note_running(child.name, child_watch.running_usage(child))
+        budget_children.note_running(first, child.name, child_watch.running_usage(child))
     budget_events.emit_budget_update(first, parent_sink.emit)
     prior_charge = first.estimate_usd()[0]
     assert prior_charge == (0 if split_baseline else 2)
@@ -359,7 +359,7 @@ def test_resume_settles_only_credit_movement_missing_from_the_parent_journal(
         balance(*extra_reading)
     direct = children.child_usage(child)
     assert direct is not None
-    first.settle_child(child.name, direct)
+    budget_children.settle_child(first, child.name, direct)
     _resume(parent, "next")
     fresh = _tracker()
     _reconcile(repo, parent, fresh)
@@ -511,7 +511,7 @@ def test_recovery_respects_an_account_wide_origin(short_repo: pathlib.Path, conf
         _balance(second, 20, 10)
     budget_events.emit_budget_update(second, sink.emit)
     # The scalar applies to p's whole account, including its $8 live reading after settlement.
-    first.mark_settled(("parent-p1-l1",))
+    budget_children.mark_settled(first, ("parent-p1-l1",))
     for at, balance in ((30, 9), (40, 8)):
         _balance(first, at, balance)
         budget_events.emit_budget_update(
@@ -552,7 +552,7 @@ def test_fresh_credit_cap_starts_at_the_first_live_balance(
     _balance(meter, 20, 8)
     budget_events.emit_budget_update(meter, event_log.EventSink(child / "logs.jsonl").emit)
     first = _tracker()
-    first.note_running(child.name, child_watch.running_usage(child))
+    budget_children.note_running(first, child.name, child_watch.running_usage(child))
     budget_events.emit_budget_update(first, event_log.EventSink(parent / "logs.jsonl").emit)
 
     _resume(parent, "recovery")
@@ -609,7 +609,7 @@ def test_ownerless_continuation_needs_its_launch_execution(
     child_sink = event_log.EventSink(child / "logs.jsonl")
     budget_events.emit_budget_update(meter, child_sink.emit)
     before = _tracker()
-    before.note_running(child.name, child_watch.running_usage(child))
+    budget_children.note_running(before, child.name, child_watch.running_usage(child))
     budget_events.emit_budget_update(before, sink.emit)
     _balance(meter, 30, 7)
     budget_events.emit_budget_update(meter, child_sink.emit)

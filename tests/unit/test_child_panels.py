@@ -16,7 +16,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget, budget_usage, child_records, directive, kinds, paths
+from agent6 import budget, budget_children, budget_usage, child_records, directive, kinds, paths
 from agent6.app import role_providers, stop, worktrees
 from agent6.app.parallel import children
 from agent6.app.parallel import launch as child_launch
@@ -129,7 +129,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
         charged = next(row for row in emitted if row.get("type") == "budget.turn")
         assert charged["cost_usd"] == 1.0 + (panel_cost or 0.0)
         # The worker can die here, before finalization publishes another budget update.
-        parent.settle_child(launch.session_id, children.child_usage(worker_dir))
+        budget_children.settle_child(parent, launch.session_id, children.child_usage(worker_dir))
         assert parent.estimate_usd()[0] == 1.0 + (panel_cost or 0.0)
         assert parent.available().usd == 7.0 - (panel_cost or 0.0)
         assert parent.snapshot().unmetered_tokens == 5 + panel_tokens
@@ -313,7 +313,7 @@ def test_panel_recovery_never_relaunches_merges_or_grants_twice(
             budget_events.emit_budget_update(meter, original_emit)
         before = len(calls)
         ancestor = budget.BudgetTracker(max_usd=5, max_tokens_fallback=1000, max_plan_points=20)
-        ancestor.settle_child(worker_dir.name, children.child_usage(worker_dir))
+        budget_children.settle_child(ancestor, worker_dir.name, children.child_usage(worker_dir))
         if boundary != "complete":
             assert not ancestor.snapshot().settled_children, "an unfinished worker is not charged"
         event_log.EventSink(worker_dir / "logs.jsonl").emit(
@@ -342,8 +342,8 @@ def test_panel_recovery_never_relaunches_merges_or_grants_twice(
         assert recovered_budget.snapshot().usd_running_children == 0
         usage = children.child_usage(worker_dir)
         assert usage is not None and usage.tokens == 2 * len(calls)
-        ancestor.settle_child(worker_dir.name, usage)
-        ancestor.settle_child(worker_dir.name, usage)
+        budget_children.settle_child(ancestor, worker_dir.name, usage)
+        budget_children.settle_child(ancestor, worker_dir.name, usage)
         assert ancestor.snapshot().unmetered_tokens == 2 * len(calls)
         assert ancestor.snapshot().settled_children == frozenset({worker_dir.name})
         record = child_dispatch.read_records(worker_dir)[0]
@@ -597,7 +597,9 @@ def test_a_settled_panel_keeps_the_ancestor_hold_until_the_journal_names_it(
     sink = event_log.EventSink(worker / "logs.jsonl")
     budget_events.emit_budget_update(tracker, sink.emit)
     assert children.child_usage(worker) is None
-    tracker.settle_child(leaf, budget_usage.UsageSettlement(usd=2.0, usd_partial=False, tokens=0))
+    budget_children.settle_child(
+        tracker, leaf, budget_usage.UsageSettlement(usd=2.0, usd_partial=False, tokens=0)
+    )
     budget_events.emit_budget_update(tracker, sink.emit)
     usage = children.child_usage(worker)
     assert usage is not None
@@ -647,7 +649,7 @@ def test_stop_follows_clone_state_and_readonly_bucket_and_leaves_the_worker_unse
         assert all(not process.pid_alive(proc.pid) for proc in procs)
         usage = children.child_usage(worker)
         assert usage is None, "a worker with an unfinished descendant has no final usage"
-        ancestor.settle_child(worker.name, usage)
+        budget_children.settle_child(ancestor, worker.name, usage)
         assert not ancestor.snapshot().settled_children and ancestor.available().usd == 5
     finally:
         for proc in procs:

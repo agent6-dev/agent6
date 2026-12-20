@@ -7,7 +7,7 @@ import dataclasses
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent6 import budget_usage, child_records
+from agent6 import budget_children, budget_usage, child_records
 from agent6.sessions import budget_events, child_dispatch, journal_operator
 
 if TYPE_CHECKING:
@@ -284,7 +284,8 @@ def _launch(
         assert continuation is not None
         if dispatcher.budget is not None:
             prior = continuation.usage_before
-            dispatcher.budget.child_execution(
+            budget_children.child_execution(
+                dispatcher.budget,
                 child.session_id,
                 child.account_id,
                 budget_usage.UsageSettlement(

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import budget, budget_usage, child_records, paths
+from agent6 import budget, budget_children, budget_usage, child_records, paths
 from agent6.app import stop
 from agent6.app.parallel import children
 from agent6.app.parallel import results as parallel_results
@@ -87,7 +87,7 @@ def test_stop_ancestor_interrupts_a_panel_in_the_shared_executor(
                 persisted = child_dispatch.read_records(imported.session_dir)[0]
                 assert persisted.identity == record.identity
                 usage = children.child_usage(imported.session_dir)
-                ancestor.settle_child(worker.name, usage)
+                budget_children.settle_child(ancestor, worker.name, usage)
                 if usage is None:
                     assert not ancestor.snapshot().settled_children
                     assert ancestor.available() == budget_usage.BudgetAllowance(5, 1000, 20)

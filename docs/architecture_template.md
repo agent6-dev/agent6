@@ -385,7 +385,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.
 - `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
 - `sessions/child_dispatch.py` writes the [dispatch record](formats.md#dispatchrecord) to `<session-dir>/dispatch/<group>.json` before any child launches.
-- A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`BudgetTracker.settle_child`).
+- A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`budget_children.settle_child`).
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
 - Children end with the execution that started them (`ParallelDispatcher.close`).
 - A stopped child never merges by itself.
