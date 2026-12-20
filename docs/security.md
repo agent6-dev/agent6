@@ -997,6 +997,8 @@ Agent6 does not screen its argv.
 - Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
+    - a linked worktree added from that checkout (`git.worktree.kind = "linked"`) is made by one `git worktree add` in that jail.
+      For that call, the jail grants one more folder read-write: the new worktree's, which agent6 makes empty first
     - each process shares one git jail per checkout and agent6 config
         - under `git.backend = "git"`, each jail reads the operator's git config, including the commit identity, when it opens; under `"gitoxide"` no git runs in it, and it reads none
         - each `jail_at` block, running command and temporary git folder holds its jail
@@ -1005,6 +1007,8 @@ Agent6 does not screen its argv.
         - if every jail has a hold, all stay open until a hold ends
     - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, copy each object file that has another hard link, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
     - the host still reads by name a session clone's `.git/agent6-origin`, and a linked worktree's `.git` file and `commondir` until its record holds a git dir
+        - agent6 writes the record of a linked worktree it adds from a recorded checkout as part of the add, with the checkout's level and the git dir the checkout's record holds, else the checkout's `.git`.
+          git's own answer for that git dir follows a `commondir` a command can plant: agent6 does not take that answer
         - it reads the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too, from a descriptor: no link followed, a regular file only, 4,097 characters at most
         - under `git.backend = "gitoxide"` the helper opens the repository on the host
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program

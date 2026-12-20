@@ -51,6 +51,10 @@ def add_session_worktree(
 ) -> Checkout:
     """Make a session's own worktree, detached at the sha.
 
+    A linked worktree of a recorded repository (`paths.recorded_checkout`) takes its git dir
+    from the repository's record, else the recorded checkout's `.git`, and gets a record of its
+    own holding that dir and the repository's level: git's answer follows a planted `commondir`.
+
     Args:
         repo: The repository.
         path: Where the worktree goes.
@@ -65,8 +69,9 @@ def add_session_worktree(
         The worktree, with the git dir the session's jail grants from when it is linked.
 
     Raises:
-        GitError: Git refused the worktree.
-        OSError: The clone or its origin could not be recorded.
+        GitError: Git refused the worktree, or the repository's git jail could not run it.
+        OSError: The clone or its origin could not be recorded, or the linked worktree's record
+            could not be written; the worktree is removed.
     """
     if kind == "clone":
         git_ops.clone_repo(repo, path, holding=sha, copy_objects=copy_objects)
@@ -87,9 +92,21 @@ def add_session_worktree(
                 output.write(f"{path.resolve()}\n")
             rollback.pop_all()
         return Checkout(path, None)
-    checkout = Checkout(path, git_read.git_common_dir(repo))
+    recorded = paths.recorded_checkout(repo)
+    held = None if recorded is None else paths.git_exposure(recorded)
+    if recorded is None or held is None:
+        checkout = Checkout(path, git_read.git_common_dir(repo))
+        git_ops.add_worktree(repo, path, sha)
+        return checkout
+    git_dir = held.git_dir or recorded / ".git"
     git_ops.add_worktree(repo, path, sha)
-    return checkout
+    try:
+        paths.write_git_exposure(path, paths.GitExposure(held.level, git_dir))
+    except OSError:
+        # No manifest names it yet, and a start there would read the `.git` the jailed git wrote.
+        git_ops.remove_worktree(repo, path)
+        raise
+    return Checkout(path, git_dir)
 
 
 def is_clone(worktree: pathlib.Path) -> bool:

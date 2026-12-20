@@ -20,6 +20,7 @@ import tempfile
 from collections.abc import Collection, Sequence
 
 from agent6 import errors, kinds, paths, terminal
+from agent6.sandbox import jail
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
@@ -261,13 +262,26 @@ def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
 
     It shares the repository's refs and objects, so a chain commit made there is
     visible from every checkout; the operator's checkout, HEAD and index are untouched.
+    Where the git jail of a recorded repository (`paths.git_exposure_record`) confines, git
+    runs once in it, and `dest` is the one folder it can write beyond the jail's own grants.
 
     Args:
         path: The repository.
         dest: Where the worktree goes.
         sha: The commit to check out.
+
+    Raises:
+        GitError: git refused the worktree or ran past `GIT_TIMEOUT_S`, or the repository's git
+            jail cannot open or run git.
+        OSError: A folder for the worktree could not be made; in a git jail, that includes
+            `dest`, which must not exist yet.
+        GitJailMissingError: A record covers the repository, and this process set up no jail.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    with git_policy.jail_at(path) as found:
+        if found is not None:
+            _add_worktree_in_jail(path, dest, sha, found.jail.policy)
+            return
     git_command.run(
         path,
         "worktree",
@@ -277,6 +291,56 @@ def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
         sha,
         env_extra=git_policy.ref_env(),
     )
+
+
+def _add_worktree_in_jail(
+    path: pathlib.Path, dest: pathlib.Path, sha: str, held: kinds.JailPolicy
+) -> None:
+    """Run `git worktree add` under the policy of the repository's git jail, `dest` writable too.
+
+    Args:
+        path: The repository.
+        dest: Where the worktree goes.
+        sha: The commit to check out.
+        held: The policy of the repository's git jail, which the caller holds open.
+
+    Raises:
+        GitError: git refused the worktree, or the jail could not run git.
+        GitTimeoutError: git ran past `GIT_TIMEOUT_S`.
+        OSError: `dest` exists already, or could not be made.
+    """
+    # Made here, so the grant holds nothing else; the launcher skips a grant that does not exist.
+    where = dest.parent.resolve() / dest.name
+    where.mkdir()
+    args = ("worktree", "add", "--detach", str(where), sha)
+    try:
+        argv, extra = git_command.invocation(path, args, git_policy.ref_env())
+        env = {**dict(held.env), **git_policy.git_environment(extra, in_jail=True)}
+        adding = dataclasses.replace(
+            held,
+            # git starts in the checkout the jail mounts, and `-C` takes it to the repository.
+            argv=(argv[0], "-C", str(path.resolve()), *argv[1:]),
+            env=tuple(sorted(env.items())),
+            extra_rw_paths=(*held.extra_rw_paths, where),
+            timeout_s=git_command.GIT_TIMEOUT_S,
+        )
+        try:
+            added = jail.run_in_jail(adding)
+        except jail.JailUnavailableError as exc:
+            said = f"agent6's git cannot run in the jail of {held.cwd}: {exc}"
+            raise errors.GitError(said) from exc
+        if added.timed_out:
+            reason = f"timed out after {git_command.GIT_TIMEOUT_S:.0f}s (a stuck filesystem?)"
+            raise errors.GitTimeoutError(f"git {' '.join(args)} {reason}", reason=reason)
+        if not added.ok:
+            error = git_command.failure(
+                args, added.returncode, added.stdout, added.stderr, argv=adding.argv, cwd=path
+            )
+            raise error
+    except BaseException:
+        with contextlib.suppress(OSError):
+            where.rmdir()  # the empty folder made above, where git's own cleanup left it
+        raise
 
 
 @backend.routed
