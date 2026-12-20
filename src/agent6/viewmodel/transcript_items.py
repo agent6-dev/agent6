@@ -209,7 +209,7 @@ class PendingItems:
             why: The waiting detail.
 
         Returns:
-            The marked item; nothing for a prompt naming no call in flight.
+            The marked item when the prompt changes a pending call.
         """
         key = event.get("call_id")
         if key is None:
@@ -225,7 +225,9 @@ class PendingItems:
         if not isinstance(key, (int, str)) or key not in self._pending:
             return []
         self._gated[str(event.get("id", ""))] = key
-        return [self._redetail(key, why)]
+        previous, _ = self._pending[key]
+        marked = self._redetail(key, why)
+        return [] if marked == previous else [marked]
 
     def _release_gated_call(self, event: dict[str, Any]) -> list[TranscriptItem]:
         """Return an answered prompt's call re-emitted as running, nothing when none is gated."""

@@ -147,3 +147,20 @@ def test_denial_and_worker_death_do_not_leave_a_running_verification() -> None:
     assert item.ok is False
     (item,) = transcript.fold_transcript(rows, worker_dead=True)
     assert item.ok is False and "no result (the run died)" in item.body
+
+
+@pytest.mark.parametrize("model", [False, True])
+def test_stream_emits_one_wait_per_verification(model: bool) -> None:
+    """The CLI printed the wait at both verify.start and approval.prompt."""
+    fold = transcript.TranscriptFold()
+    lines = [
+        item.body
+        for row in attempt(model=model)
+        for item in fold.feed(row)
+        if item.kind == "verify"
+    ]
+    assert lines == [
+        "verify: waiting for approval",
+        "verify: running `pytest -q`",
+        "verify: ✓ pass · 0.2s",
+    ]
