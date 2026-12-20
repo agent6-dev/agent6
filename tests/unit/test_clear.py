@@ -20,6 +20,7 @@ from agent6.context import memory
 from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
+from agent6.prompts import compaction
 from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import event_log, ipc, journal, layout
 from agent6.tools import operator_prompts, results, schema
@@ -33,6 +34,10 @@ from tests.unit import test_harness
 
 _TASK = "Fix the parser.\nPreserve spacing."
 _NOTICE = "The earlier history was left out without a summary."
+_GRAPH_NOTICE = (
+    '<harness topic="restart">The task graph survives compaction. '
+    "list_tasks returns the current task statuses.</harness>"
+)
 
 
 def _drive(
@@ -113,7 +118,8 @@ def _drive(
     dispatcher = mock.MagicMock(
         config=config, last_verification=None, execution_id="new", verify_withheld=False
     )
-    offered = {"read_file", "list_tasks"}
+    dispatcher.dag_available = graph is not None
+    offered = {"read_file", "list_tasks"} if dispatcher.dag_available else {"read_file"}
     if read_session:
         offered.add("read_session")
     dispatcher.available_tool_names.return_value = offered
@@ -404,6 +410,36 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
         assert any("WARNING" in line and "thinking" in line for line in lines)
 
 
+@pytest.mark.parametrize("truncated", [False, True], ids=["endpoint", "truncated"])
+@pytest.mark.parametrize(
+    ("mode", "dag", "suffix"),
+    [
+        pytest.param("run", True, "\n\n" + _GRAPH_NOTICE, id="run"),
+        pytest.param("plan", True, "\n\n" + _GRAPH_NOTICE, id="plan"),
+        ("run", False, ""),
+        ("plan", False, ""),
+        ("ask", True, ""),
+        ("read_only", True, ""),
+        ("reviewer", True, ""),
+    ],
+)
+def test_restart_only_names_the_graph_with_dag_tools(
+    truncated: bool, mode: kinds.LoopMode, dag: bool, suffix: str
+) -> None:
+    """An endpoint summary and a truncation both leave the graph outside the history."""
+    task = None if truncated else _TASK
+    head = (
+        f'<harness topic="restart">{_NOTICE}</harness>'
+        if truncated
+        else '<harness topic="restart">Continue from the endpoint summary above.</harness>'
+        f"\n\nTASK (the goal, verbatim):\n{_TASK}"
+    )
+    notice = compaction.context_restart_notice(
+        mode, endpoint_task=task, truncated=truncated, dag_available=dag
+    )
+    assert notice == head + suffix
+
+
 @pytest.mark.parametrize("endpoint", [False, True])
 def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool) -> None:
     before, after = _drive(tmp_path, compact=True, endpoint=endpoint)
@@ -412,6 +448,7 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
     messages = after["messages"]
     text = "\n".join(block.get("text", "") for m in messages for block in m["content"])
     assert _NOTICE in text and text.count(_TASK) == 1
+    assert "list_tasks" not in text and "task graph" not in text
     for kept in (
         "Binding pin",
         "Newer instruction",
@@ -419,7 +456,6 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
         "Keep tabs",
         "VERIFICATION",
         "maximize -- score",
-        "Use list_tasks",
         "Unread instruction",
         "OPERATOR ANSWERS",
         "Late answer",
@@ -472,8 +508,11 @@ def test_clear_during_tools_removes_the_endpoint_instruction(tmp_path: pathlib.P
     assert "Continue from the endpoint summary above." not in text
 
 
+@pytest.mark.parametrize("endpoint", [False, True])
 @pytest.mark.parametrize("advance", [False, True])
-def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -> None:
+def test_clear_restates_focus_and_queue(
+    tmp_path: pathlib.Path, advance: bool, endpoint: bool
+) -> None:
     session = layout.SessionLayout(state_dir=tmp_path, session_id="source-AAAA11")
     session.ensure()
     graph = curator.GraphCurator(session)
@@ -485,7 +524,10 @@ def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -
             )
         )
         parent = parent or node.id
-    before, after = _drive(session.session_dir, graph=graph, during_tools=advance)
+    before, after = _drive(
+        session.session_dir, graph=graph, during_tools=advance, endpoint=endpoint
+    )
+    assert str(after["messages"]).count(_GRAPH_NOTICE) == 1
     for call, changed in ((before, False), (after, advance)):
         text = str(call["messages"])
         assert text.count('<harness topic="focus">Current task') == 1

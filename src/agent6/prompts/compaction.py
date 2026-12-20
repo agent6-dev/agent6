@@ -177,7 +177,10 @@ def context_restart_notice(
                 notices.Topic.RESTART,
                 _CONTEXT_RESTART_DAG
                 if endpoint_task is None and not truncated
-                else "Use list_tasks to check the current task statuses.",
+                else (
+                    "The task graph survives compaction. "
+                    "list_tasks returns the current task statuses."
+                ),
             )
         )
     if task:
