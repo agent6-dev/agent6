@@ -7874,7 +7874,7 @@ def test_a_stop_while_waiting_for_a_steer_counts_live_children(
         events=event_log.EventSink(tmp_path / "logs.jsonl"),
         bridge=operator_bridge.OperatorBridge(
             stop_requested=lambda: ipc.stop_request_pending(tmp_path),
-            stop_is_now=lambda: ipc.stop_request_is_now(tmp_path),
+            should_abort=lambda: ipc.immediate_stop(tmp_path),
             stop_clear=lambda: ipc.clear_stop_request(tmp_path),
         ),
     )

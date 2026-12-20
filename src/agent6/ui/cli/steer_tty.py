@@ -338,7 +338,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         clear=clear,
         prompt=prompt,
         restore=restore,
-        abort_pending=lambda: ipc.steer_answer_is_abort(session_dir),
+        abort_pending=lambda: ipc.immediate_stop(session_dir),
         interrupt=interrupt,
         reset_stage=reset_stage,
         armed=armed,

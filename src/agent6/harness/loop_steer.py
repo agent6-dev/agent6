@@ -156,8 +156,8 @@ def finish_stop(
     Returns:
         The stopped execution's result.
     """
-    immediate = call_cut or harness.bridge.stop_is_now() or harness.bridge.should_abort()
     request = ipc.read_stop_request(harness.session_dir)
+    immediate = call_cut or request.now or harness.bridge.should_abort()
     harness.bridge.stop_clear()
     when = f"during turn {turn}" if immediate else f"after turn {turn}"
     cut = "; running command was cut short" if immediate and state.command_cut else ""
@@ -529,10 +529,8 @@ def steer_outcome(
     Returns:
         The end, or None when the execution goes on.
     """
-    if steer_result == "abort":
-        request = ipc.read_stop_request(harness.session_dir)
-        if request.by or request.live_children:
-            return finish_stop(harness, turn, state, call_cut=False)
+    if steer_result == "abort" and harness.bridge.stop_requested():
+        return finish_stop(harness, turn, state, call_cut=False)
     if steer_result in ("abort", "exit"):
         # "exit" is the same stop; its reason tells the CLI to skip the follow-up prompt.
         reason: loop_snapshot.SessionEndReason = (

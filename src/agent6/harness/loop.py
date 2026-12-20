@@ -1042,8 +1042,7 @@ class Harness:
                 ),
             )
             # A reply can beat the stream watchdog's first poll, even with a stop on disk.
-            request = ipc.read_stop_request(self.session_dir)
-            if request.now and (request.by or request.live_children):
+            if self.bridge.should_abort():
                 return loop_steer.finish_stop(self, turn, state, call_cut=True)
             # A signed summary covers the request that produced this reply, not a future request.
             if self.compaction.endpoint.writes_summary:
@@ -1201,14 +1200,15 @@ class Harness:
                 sig = f"{name}:<unhashable>"
             state.spiral.note_call(sig, polling=name == schema.ReadBackgroundInput.TOOL_NAME)
             served = None
-            result = None
-            attachment = None
+            result = attachment = None
             try:
                 refusal = turn.resp.refused.get(tu.id)
                 if refusal is not None:
                     # The provider's front-end refused the input; the same error is the result.
                     raise tool_errors.ToolError(refusal)
                 tree_before = tool_effects.tree_before_command(self, name)
+                if self.bridge.should_abort():
+                    return loop_steer.finish_stop(self, turn.number, state, call_cut=False)
                 result = self.dispatcher.dispatch(
                     name,
                     tool_input,
@@ -1731,10 +1731,12 @@ class Harness:
         Returns:
             The execution's result.
         """
+        # Verification and checkpointing can outlive the call that asked to finish.
+        if end.completed and self.bridge.should_abort():
+            return loop_steer.finish_stop(self, turn, state, call_cut=False)
         # Children end with the execution that started them; a stopped child never merges.
         stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
-        if live_children is not None:
-            ended = tuple(child for child in ended if child not in live_children)
+        ended = tuple(child for child in ended if child not in (live_children or ()))
         counted = live_children if live_children is not None else stopped
         if counted:
             label = "live at stop" if live_children is not None else "stopped with the run"

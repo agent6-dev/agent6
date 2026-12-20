@@ -739,8 +739,9 @@ The knob neither authorizes nor disables `run --parallel`, the `/parallel` steer
 
 A `run --parallel` run made no model call: `agent6 resume <id> --steer "..."` continues it with the worker model from the parent's tree, including any merged child work.
 `agent6 stop ID` on a session with live children stops its descendants too, by the lineage their manifests record, including reviewers behind a worker that already ended.
-An immediate stop cuts each live child's model call and running commands.
-The child discards a reply that arrives after the stop.
+An immediate stop interrupts running commands and model streams.
+HTTP calls waiting for response headers and non-streaming calls can run until the response or a signal.
+Once the session receives the stop, it discards a late reply, skips any remaining tools and rejects a pending finish.
 With `--after-turn` it finishes its current turn first.
 The stop message and the parent's `live at stop:` list count the same descendants, even if one finishes its turn before the parent ends.
 Worker import preserves descendant records and receipts in the original repository's state directory before clone cleanup.

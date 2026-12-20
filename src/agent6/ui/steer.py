@@ -100,7 +100,7 @@ def file_bridge_steer(session_dir: pathlib.Path) -> SteerState:
         clear=clear,
         prompt=prompt,
         restore=stop_on_sigterm(),
-        abort_pending=lambda: ipc.steer_answer_is_abort(session_dir),
+        abort_pending=lambda: ipc.immediate_stop(session_dir),
         interrupt=lambda: ipc.steer_interrupt_pending(session_dir),
         reset_stage=lambda: None,
     )

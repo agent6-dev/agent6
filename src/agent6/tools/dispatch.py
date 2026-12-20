@@ -1026,9 +1026,7 @@ class ToolDispatcher:
         """
         if self._session_dir is None:
             return False
-        return ipc.stop_request_is_now(self._session_dir) or ipc.steer_answer_is_abort(
-            self._session_dir
-        )
+        return ipc.immediate_stop(self._session_dir)
 
     def _background(self) -> background.BackgroundShells:
         """Return the background roster.

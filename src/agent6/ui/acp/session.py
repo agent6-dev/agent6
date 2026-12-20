@@ -544,7 +544,6 @@ class Sessions:
                 out.how == "not_live"
                 and session.is_running()
                 and ipc.request_stop(session_dir, now=True)
-                and ipc.submit_steer(session_dir, "abort", now=True)
             ):
                 return
             # A notification has no reply: stderr is the one channel left.

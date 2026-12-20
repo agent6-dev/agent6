@@ -1,0 +1,104 @@
+"""Stop a real run while the provider, dispatcher or finish still has the turn."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from agent6 import paths, portable
+from agent6.app import stop
+from agent6.config import layer
+from agent6.config import model as config_model
+from agent6.sessions import ipc
+from agent6.tools import dispatch, results
+from agent6.ui.cli import entry
+from tests import launch_env
+from tests.unit import test_children_background as background
+from tests.unit import test_parent_stop as parent_stop
+
+
+def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Enter a new repository and return the run's session directory."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    monkeypatch.chdir(repo)
+    return paths.state_dir(repo) / "sessions" / "runs" / "parent-AAAAAA"
+
+
+def run(parent: pathlib.Path, reply: Callable[[dict[str, Any]], launch_env.Reply]) -> int:
+    """Run a parent against a hand-driven provider, with child dispatch enabled."""
+    tmp_path = pathlib.Path.cwd().parent
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none", "run_commands": "allow"},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
+                "review": {"when": "never"},
+            }
+        )
+        config = tmp_path / "config.toml"
+        config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
+        return entry.cli_main(
+            [
+                "--config",
+                str(config),
+                "run",
+                "--auto-approve",
+                "--session-id",
+                parent.name,
+                "PARENT: split",
+            ]
+        )
+
+
+@pytest.mark.parametrize("when", ["reply", "legacy", "write_error", "list_dir", "finish_session"])
+def test_stop_preempts_tools_and_finish(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """A stop could lose to a reply, a second tool or an already dispatched finish."""
+    parent = prepare(tmp_path, monkeypatch)
+    atomic_write = portable.atomic_write
+    dispatch_tool = dispatch.ToolDispatcher.dispatch
+    called: list[str] = []
+
+    def fail_marker(path: pathlib.Path, *args: Any, **kwargs: Any) -> None:
+        if path == parent / ipc.STOP_REQUEST_FILE:
+            raise OSError("marker unavailable")
+        atomic_write(path, *args, **kwargs)
+
+    def record(
+        dispatcher: dispatch.ToolDispatcher, name: str, *args: Any, **kwargs: Any
+    ) -> results.ToolResult:
+        called.append(name)
+        result = dispatch_tool(dispatcher, name, *args, **kwargs)
+        if when == name:
+            assert stop.stop_session(parent, request_only=True).ok
+        return result
+
+    def reply(_body: dict[str, Any]) -> launch_env.Reply:
+        if when == "legacy":
+            (parent / ipc.STOP_REQUEST_FILE).write_text("now")
+        elif when in ("reply", "write_error"):
+            assert stop.stop_session(parent, request_only=True).ok == (when == "reply")
+        if when == "finish_session":
+            return launch_env.FINISH
+        return [
+            ("list_dir", {}),
+            ("apply_edit", {"path": "late", "new_string": "late"}),
+            launch_env.FINISH,
+        ]
+
+    if when == "write_error":
+        monkeypatch.setattr(portable, "atomic_write", fail_marker)
+    monkeypatch.setattr(dispatch.ToolDispatcher, "dispatch", record)
+    code = run(parent, reply)
+    assert called == ([when] if when in ("list_dir", "finish_session") else [])
+    assert not pathlib.Path("late").exists()
+    assert parent_stop._end(parent)["reason"] == "steer_abort"
+    assert code == 130

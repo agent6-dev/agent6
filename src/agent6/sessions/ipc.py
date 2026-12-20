@@ -1668,28 +1668,26 @@ def request_stop(
         session_dir: The session directory.
         now: Write the urgency into the marker, so a running foreground command is ended at once
             and the turn ends there. The model call in flight is cut by the steer `abort`.
-        by: For a child, who requested the stop. An immediate stop with a cause or a live
-            list sends the abort steer too, after publishing the marker.
+        by: For a child, who requested the stop.
         live_children: The live descendants the stop message counts, if known.
 
     Returns:
-        Whether the marker landed; a failed write neither raises into a front-end action nor
-        reads as a stop nothing will honor.
+        Whether all requested writes succeeded. Either immediate signal suffices to stop.
     """
-    family_stop = bool(by) or live_children is not None
+    written = True
     try:
         paths.mkdir_for_real_user(session_dir)
         # A reader between a create and a write would take a `now` stop for a plain one.
         marker = "now" if now else ""
-        if family_stop:
+        if by or live_children is not None:
             marker = StopRequest(now=now, by=by, live_children=live_children).model_dump_json()
         portable.atomic_write(session_dir / STOP_REQUEST_FILE, marker)
     except OSError:
-        return False
-    if now and family_stop:
-        # Publish the cause and live set before the watchdog can interrupt the call.
-        return submit_steer(session_dir, "abort", now=True)
-    return True
+        written = False
+    # Publish the cause before waking a prompt. Try both channels even if one fails.
+    if now:
+        return submit_steer(session_dir, "abort", now=True) and written
+    return written
 
 
 def stop_request_pending(session_dir: pathlib.Path) -> bool:
@@ -1734,6 +1732,11 @@ def stop_request_is_now(session_dir: pathlib.Path) -> bool:
         True when the marker reads `now`.
     """
     return read_stop_request(session_dir).now
+
+
+def immediate_stop(session_dir: pathlib.Path) -> bool:
+    """Return whether either channel asks to interrupt, including a plain `now` marker."""
+    return stop_request_is_now(session_dir) or steer_answer_is_abort(session_dir)
 
 
 def clear_stop_request(session_dir: pathlib.Path) -> None:
