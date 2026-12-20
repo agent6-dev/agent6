@@ -15,7 +15,7 @@ This page is the reference for the command-line surface; the patterns behind the
 
 - `--auto-approve`: approve every sandboxed command and MCP tool call for the session; `sandbox.run_commands = "deny"` still refuses commands.
 - `--no-commands`: set `sandbox.run_commands` to `deny`, with no `run_command`, verify gate or background commands.
-- `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset).
+- `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution.
   Resumes keep the last `--preset` from `run` or `resume`; without one they reread the preset from config.
 - `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own
   The web and TUI resume composers default to that route and offer the config's routes as choices.
@@ -39,7 +39,7 @@ This page is the reference for the command-line surface; the patterns behind the
 - `--from <id>`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit <id>` answers them first
 - `--decompose`: require a task graph up front.
-  In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 4 times as many turns.
+  In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: send the image at PATH with the task, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images.
   `plan` takes it too.
@@ -201,12 +201,12 @@ agent6 sessions dir [<id>]    # the repo's run history, or that session's direct
 agent6 history search <text>  # grep this repository's sessions' persisted data; --regex
 ```
 
-With `git.merge_method = "tasks"`, `sessions merge` combines each subtask's checkpoints into one commit.
+With `git.merge_method = "tasks"`, `sessions merge` combines each subtask's consecutive checkpoints into one commit.
 Its message is the subtask title and acceptance criteria, appended to the model's message under `model`.
 Checkpoints outside subtasks follow `git.commit.squash_message`, so a run without subtasks merges as one commit:
 
-- `agent6`: the task's first sentence, cut within 72 characters at a clause or else at a word with `…`, then `continued: <steer>` after `resume --steer`.
-  The body uses the worker's last closing statement (a finish summary, a closing answer or a merged child's), or the commit subjects as bullets.
+- `agent6`: the task's first sentence, cut within 72 characters at a clause or else at a word with `…`.
+  The body is `continued: <steer>` after `resume --steer`, then the worker's last closing statement (a finish summary, a closing answer or a merged child's), or the commit subjects as bullets.
 - `conventional`: `type(scope): subject` with the same body.
 - `combine`: the commit log.
 - `model`: the model reads up to 64 KiB of the base-to-tip diff (marked if cut), the task, continuation, closing statements and AGENTS.md commit conventions.
@@ -376,7 +376,7 @@ Exit codes for `agent6 run`, `ask` and `resume`, for scripts to branch on:
 Exit `0` also covers harness-declared and gateless ends, including a run that changed nothing.
 [`git.auto_merge`](config.md#git) can merge a completed `finish_session` or `children_ranked` run into the checkout when the run passed its own gate or had no gate.
 A child's gate pass is evidence about the tree, not permission to merge it into the checkout.
-For other results agent6 skips the auto-merge and prints why.
+For other results agent6 skips the auto-merge and prints why, unless the run was interrupted.
 With `git.branch_per_run = false`, it merges the hidden chain ref.
 A conflict moves nothing and prints the command to merge by hand.
 

@@ -27,7 +27,7 @@ Score delta (decompose minus baseline) by model and task:
 | claude-haiku-4-5 | 0.00 | 0.00 | 0.00 | 0.00 |
 
 - The win is on tasks whose failure is dropping or under-finishing independent components (textkit's five functions); a debug task shows no reliable effect.
-- Capable models sit at the ceiling both ways and pay 2 to 4x the turns (haiku: 6 -> 29 on rpn, 8 -> 29 on bugs) creating subtasks for work they would do directly.
+- Capable models sit at the ceiling both ways and pay 2 to 5x the turns (haiku: 6 -> 29 on rpn, 8 -> 29 on bugs) creating subtasks for work they would do directly.
 - State: `[harness.prompt].decompose` defaults to `auto`, on per worker model from the capability registry; `--decompose` forces it for one run.
 
 ## Spiral guards and their thresholds

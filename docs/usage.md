@@ -187,7 +187,6 @@ One point is one percentage point of the usage window that moved most during the
 Movement between readings accumulates across resets and includes other consumers' use of the account.
 
 The tokens and the points against `max_plan_points` on `sessions show` are the latest execution's.
-Each concurrent run counts the whole account's plan movement, including other users' calls.
 `elapsed` on a resumed run is the wall time from its first start to its last event, the time between executions included.
 `N questions unanswered` beside a status counts the questions of the current execution that nobody was attached to see; a resume starts the count again.
 
@@ -741,7 +740,7 @@ The pending label clears when the worker consumes the last steer.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
 The size settings, `/compact [focus]` and idle limits still apply.
 The cold-start mode, summary writer, gists and history retention settings apply only when agent6 compacts by itself.
-The helper's summary input must fit its known context window.
+The helper's summary input is cut, oldest first, to fit its known context window.
 
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.
 It is also cold if the time since that request began reaches the current provider's `idle_compact_s`.

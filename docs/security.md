@@ -247,7 +247,7 @@ Each `--security-opt` flag on this page turns off a protection of the container 
       A policy with no record gets no grant
     - under `partial` `sandbox.isolation`, a `hide_paths` entry inside the recorded dir refuses like any other unmaskable entry
 - Masked last, after every bind (`full` `sandbox.isolation`): the config dir, the state base, `[sandbox].hide_paths`
-    - agent6 leaves its data dir and cache unmasked so installed skills can load
+    - agent6 leaves its data dir and cache unmasked: the data dir holds installed skills, and the cache holds lists it can regenerate
     - each is masked under its given name and under the path it resolves to, so an entry spelled through a symlink covers the real directory
     - a hidden path inside the tree a symlinked grant resolves to is masked under the grant's spelled name too, where the jail shows that tree
     - a hidden directory reads as an empty directory and a hidden file as an empty file; a write to either fails with `Read-only file system`
@@ -1056,7 +1056,6 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
     - the operator's browser opens the authorization address; agent6 does not dial it
 - **Proxy:** set `http_trust_env = true` if the server needs the environment's proxy.
-  Sign-in fails if the sign-in service itself needs that proxy.
 - **The question:** above `Continue?` agent6 prints the server's `url`, the sign-in service the server names and the scopes asked.
   A declined or unanswered question sends the sign-in service nothing.
   It is asked when no sign-in with that service is stored for the server.
