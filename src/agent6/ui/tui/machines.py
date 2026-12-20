@@ -32,7 +32,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import budget, paths, terminal
+from agent6 import budget, json_shape, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
@@ -516,7 +516,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 evt = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if isinstance(evt, dict):
+            if json_shape.is_object(evt):
                 batch.append(evt)
         # The last unclosed model.call is the only turn that can be in flight.
         open_call = -1
