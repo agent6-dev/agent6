@@ -134,7 +134,7 @@ jobs:
           uv run python docs/gen_formats.py
 
       - name: Build the site (strict)
-        run: uvx zensical==0.1.5 build --clean --strict
+        run: uvx zensical==0.1.6 build --clean --strict
 
       - uses: actions/upload-pages-artifact@v5
         with:
