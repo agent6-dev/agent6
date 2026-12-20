@@ -51,7 +51,7 @@ agent6 --version
 agent6 check                # sandbox (isolation, boundaries, probes), config (provider keys, git version), MCP, verify
 ```
 
-`agent6 check sandbox` runs the jail through live probes and reports the isolation level a run will use on your kernel.
+`agent6 check sandbox` reports the isolation level a run will use and probes the jail under `full` or `partial`.
 `agent6 check verify` infers a gate or checks its first executable without running it.
 For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolchains).
 
@@ -69,11 +69,17 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
   `agent6 system apparmor remove` removes the profile, not the sysctl setting.
 - **Debian**: unprivileged user namespaces are on by default.
 - **Kernels without user namespaces**: `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
-- **macOS**: Apple silicon only.
-  `sandbox.isolation = "auto"` resolves to `none`: commands run without a sandbox after a startup warning, and an explicit `full` or `partial` refuses.
-  Local runs need the native command supervisor at `agent6/sandbox/_bin/agent6-launcher` in the installed package.
-  `agent6 check sandbox` checks the supervisor handshake without running a command.
-  Use [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) to run commands in a Linux dev container.
+- **macOS** (Apple silicon only): macOS has no local sandbox.
+    - `sandbox.isolation = "auto"` resolves to `none` with a warning: local commands have your filesystem, process and network access.
+      With `sandbox.run_commands = "allow"`, the interactive CLI asks once before starting an unconfined run.
+    - Local sessions need the native command supervisor at `agent6/sandbox/_bin/agent6-launcher` in the installed package.
+      [Cleanup](security.md#owned-process-cleanup) targets the command's process group, not descendants that leave it.
+      Local commands require `sandbox.memory_limit_mib = -1` (no cap).
+    - `agent6 check sandbox` checks the supervisor handshake without running a command.
+      The jail check still fails for `auto` (exit 1) and warns for explicit `none` (exit 0 unless another check fails).
+    - Explicit `full` and `partial` refuse before execution.
+      Run agent6 on Linux for a local jail or choose [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) for commands in a Linux dev container.
+      Under both `none` and `container`, agent6's own [git](security.md#7-git) runs on the Mac, outside any jail.
 - **Windows**: use WSL.
 - **Other architectures**: `auto`, `full` and `partial` behave as on macOS.
 - **Older Linux releases**: not supported.

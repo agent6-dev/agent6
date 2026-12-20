@@ -107,7 +107,7 @@ It drops a control sequence inside text the model influenced (a file name, a com
 
 ### 2. Sandbox
 
-Every tool call that allows the model to run arbitrary commands (`run_command`, `run_verify_command`, `run_metric_command`, backgrounded commands, and spawned MCP servers without `unconfined = true`) runs in a jail at the effective isolation level.
+The effective isolation level applies to `run_command`, `run_verify_command`, `run_metric_command`, backgrounded commands and spawned MCP servers without `unconfined = true`.
 Under `sandbox.isolation = "container"` a run refuses a spawned MCP server without `unconfined = true`: agent6 starts MCP servers on this host, where that level runs no jail.
 
 `agent6 check mcp` and `agent6 mcp add` start a spawned MCP server under that jail with the repository bound read-only.
@@ -124,7 +124,7 @@ A ready launcher alone does not prove every configured path exists or every opti
 Startup diagnostics and live sandbox checks retain those qualifications.
 
 The record includes command approval, fetch approvals, path and device grants, HOME, networking, git protection and the per-process memory cap.
-Under `none`, file-tool restrictions remain host-enforced while commands have no filesystem, device or network confinement.
+Under `none`, the host enforces file-tool restrictions, but commands have the operator's filesystem, device, process and network access.
 Under `partial`, Landlock grants do not provide mount masks or a private network.
 Preparing the session does not grant command permission: configured deny and approval requests remain in force.
 Local executable lookup runs a fixed `/bin/sh` probe through that session with its command environment; candidate names are positional arguments, not shell text.
@@ -149,7 +149,10 @@ Under `full` `sandbox.isolation` a kernel without Landlock skips that layer, war
 
 **Resolution**
 
-Probed per host: one `full` jail launch that reads the jail's own `/proc`, the Landlock ABI syscall, the seccomp filter's architecture (x86_64 and aarch64).
+macOS has no local sandbox: `auto` resolves to `none` with a warning.
+Explicit `full` (Linux namespaces and seccomp) and `partial` (Landlock and seccomp) refuse before execution on macOS.
+
+Probed on Linux: one `full` jail launch that reads the jail's own `/proc`, the Landlock ABI syscall, the seccomp filter's architecture (x86_64 and aarch64).
 A failed trial launch makes `full` unavailable; the refusal and automatic downgrade reason quote its failure text.
 That failure does not necessarily mean user namespaces are blocked.
 
@@ -199,11 +202,12 @@ A write grant includes both.
 On macOS, agent6 trusts `AGENT6_JAIL_BIN` or, without an override, the [installed native supervisor](installation.md#platforms).
 Local sessions start that executable with no arguments and an empty environment, without searching `PATH` or trying a Linux launcher.
 The supervisor requires explicit `isolation = "none"` and `mode = "serve"` on the wire.
-The supervisor provides no sandbox, and a failed handshake stops the run.
+The supervisor manages commands and [process-group cleanup](#owned-process-cleanup) without confining them.
+A failed handshake stops the run.
 One-shot commands and long-lived spawns under `none` run directly.
-Agent6's git runs on the host when its isolation resolves to `none`.
+Even under `container`, [agent6's own git](#7-git) uses the isolation level available on the host.
 Neither `network = "none"` nor `network = "host"` restricts network access under `none`.
-On macOS, agent6 cannot verify memory cap enforcement and refuses a positive `sandbox.memory_limit_mib` before starting a local session, one-shot command or long-lived process.
+On macOS, agent6 cannot enforce a positive `sandbox.memory_limit_mib` and refuses it before starting a local session, one-shot command or long-lived process.
 The native supervisor requires `memory_limit_mib = 0` (no cap) in the wire policy and each command request.
 The Linux launcher inside a container enforces the configured cap even on a Mac host.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
@@ -414,8 +418,10 @@ A process that leaves the group survives the group kill, and killing the worker 
 **Verify**
 
 `agent6 check sandbox` prints the `sandbox.isolation` this host resolves to and the reason when it is not `full`.
-It then runs live probes at that isolation.
-It exits 1 when a check fails, 0 otherwise.
+It runs the probes below under `full` or `partial` and skips them under `none`.
+On macOS a successful [supervisor handshake](installation.md#platforms) shows that the supervisor can start, not that commands are confined.
+The jail check fails when `auto` resolves to `none` and warns for explicit `none`.
+`agent6 check sandbox` exits 1 when a check fails, 0 otherwise.
 
 | Probe | Passes when |
 |---|---|
@@ -894,6 +900,8 @@ There is no auto-update or remote control plane.
 
 **agent6's own git**
 
+- On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
+  Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
 - agent6's own commits, refs and merges go through `vcs/git/ops.py`, its queries through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
   Only the `vcs` package's modules may import the private runner, `vcs/git/command.py`, enforced by `test_only_the_vcs_package_imports_the_runner`.
     - the package spells no destructive verb at all: `push`, `reset --hard`, `commit --amend`, `rebase`, `filter-branch` / `filter-repo` and any `--force` / `-f` appear nowhere in it, so there is nothing to enable.
@@ -937,12 +945,15 @@ There is no auto-update or remote control plane.
 
 - Receipts read the journal and manifest, with no provider call, test execution or environment probe.
 - Execution-target stamps persist environment inheritance policy and variable names, not variable values; they record user, HOME, workspace roots and effective controls explicitly.
+- On macOS the isolation control records where agent6 runs git, separately from the warning that model commands could write `.git`.
+  Replay reads the recorded controls, not the viewing machine's platform.
 - Target and lifecycle observations grant no stop authority and do not prove restrictions beyond their recorded enforcement owner and probe state.
 - Reversal guidance uses recorded object IDs and checks commit relationships through read-only git operations.
   A missing stamp or object cannot authorize a guessed reversal.
   See [Session receipts](usage.md#session-receipts) for evidence limits.
 
-**A `git` the model runs through `run_command`** is bounded by the sandbox, and its argv is not screened.
+**A `git` the model runs through `run_command`** runs like any other command: unconfined under `none`, inside the container under `container`, in the local jail under `full` or `partial`.
+Agent6 does not screen its argv.
 
 - A linked checkout's recorded repository git dir and its admin entry are bound read-only under `full`, including for user-created worktrees, with the same hidden-path masks as other binds ([Sandbox](#2-sandbox)).
   `git status` and `git log` can read, but status cannot save refreshed stat data in the index, so later calls may repeat filesystem checks; commits cannot create their locks.
