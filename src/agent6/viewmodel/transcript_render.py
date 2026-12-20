@@ -413,30 +413,45 @@ def _elision_marker(prev: list[Any], msgs: list[Any], upto: int) -> str:
 
 
 def _conversation_calls(
-    transcripts: list[dict[str, Any]], messages: list[Message], *, mode: str
-) -> Iterator[dict[str, Any]]:
+    transcripts: list[dict[str, Any]],
+    messages: list[Message],
+    *,
+    mode: str,
+    restarts: dict[str, list[str]],
+) -> Iterator[tuple[dict[str, Any], bool]]:
     """Mark each attempt that did not complete and yield the driving actors' calls.
 
     Args:
         transcripts: Every actor's records, in seq order.
         messages: The conversation receiving the markers.
         mode: The session mode.
+        restarts: Labels consumed on the first attempt of each driving call.
 
     Yields:
-        Each driving call, after its marker.
+        Each driving call and whether it starts a new context.
     """
     for t in transcripts:
+        driving = drives_conversation(t, mode=mode)
+        identity = t.get("model_call_id")
+        labels = restarts.pop(identity, []) if driving and isinstance(identity, str) else []
+        for label in labels:
+            messages.append(Message(role="marker", text=label, seq=transcript_seq(t)))
         outcome = t.get("outcome")
         if outcome and outcome != "completed":
             notice = f"call {transcript_seq(t)}: {outcome}"
-            if not drives_conversation(t, mode=mode):
+            if not driving:
                 notice += f" ({t.get('actor')})"
             messages.append(Message(role="marker", text=notice, seq=transcript_seq(t)))
-        if drives_conversation(t, mode=mode):
-            yield t
+        if driving:
+            yield t, bool(labels)
 
 
-def fold_conversation(transcripts: list[dict[str, Any]], *, mode: str = "") -> list[Message]:
+def fold_conversation(
+    transcripts: list[dict[str, Any]],
+    *,
+    mode: str = "",
+    restarts: dict[str, list[str]] | None = None,
+) -> list[Message]:
     """Fold per-call transcripts into one ordered conversation.
 
     Each request is reconciled against the prior one rather than predicted: a
@@ -447,6 +462,7 @@ def fold_conversation(transcripts: list[dict[str, Any]], *, mode: str = "") -> l
     Args:
         transcripts: The transcripts, in seq order.
         mode: The session mode, which distinguishes a reviewer from a side call.
+        restarts: Recorded transitions by model call id, in journal order.
 
     Returns:
         The messages, a marker for a compaction restart or an unreadable seq included.
@@ -458,7 +474,9 @@ def fold_conversation(transcripts: list[dict[str, Any]], *, mode: str = "") -> l
     pending_response = False
     prev_output: list[Any] = []
     call_seq = 0
-    for t in _conversation_calls(transcripts, messages, mode=mode):
+    for t, restarted in _conversation_calls(
+        transcripts, messages, mode=mode, restarts=dict(restarts or {})
+    ):
         seq = t.get("seq", 0)
         if not isinstance(seq, int):
             messages.append(Message(role="marker", text=f"unreadable seq {seq!r}: call skipped"))
@@ -467,6 +485,13 @@ def fold_conversation(transcripts: list[dict[str, Any]], *, mode: str = "") -> l
         resp = _as_dict(_as_dict(t.get("response")).get("body"))
         shape = _shape(req, resp)
         msgs = _request_items(req, shape)
+        if restarted or len(msgs) < prev_len:
+            prev_len = call_seq = 0
+            pending_response = False
+            prev_output = []
+            names.clear()
+        elif marker := _elision_marker(prev_msgs, msgs, prev_len):
+            messages.append(Message(role="marker", text=marker, seq=seq))
         # Anthropic and Responses keep the system prompt out of the message list.
         sys = req.get("system") if shape == "anthropic" else req.get("instructions")
         if shape in ("anthropic", "responses") and prev_len == 0 and sys:
@@ -475,12 +500,6 @@ def fold_conversation(transcripts: list[dict[str, Any]], *, mode: str = "") -> l
                     role="system", seq=seq, text=sys if isinstance(sys, str) else json.dumps(sys)
                 )
             )
-        if len(msgs) < prev_len:
-            messages.append(Message(role="marker", text="context summarized / restarted", seq=seq))
-            prev_len = 0
-            pending_response = False
-        elif marker := _elision_marker(prev_msgs, msgs, prev_len):
-            messages.append(Message(role="marker", text=marker, seq=seq))
         # A Responses call's output is several items, echoed back verbatim.
         start = prev_len
         if shape == "responses":

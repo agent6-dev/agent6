@@ -7,10 +7,11 @@ import pathlib
 import sys
 
 from agent6 import kinds, paths
-from agent6.sessions import id, objects, retention
+from agent6.sessions import id, journal, objects, retention
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common
 from agent6.viewmodel import transcript_render
+from agent6.viewmodel.session import log as session_log
 
 
 def parse_seq_window(spec: str) -> tuple[int, int] | None:
@@ -62,14 +63,41 @@ def transcript_layout(cwd: pathlib.Path, session_id: str) -> sessions_layout.Ses
     return found
 
 
+def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
+    """Match each restart to the next driving call, even if its transcript is lost.
+
+    Args:
+        logs: The event journal.
+        mode: The session mode used to identify driving actors.
+
+    Returns:
+        Restart labels in journal order, keyed by model call id.
+    """
+    restarts: dict[str, list[str]] = {}
+    next_call = ""
+    for event in session_log.events_backward(logs):
+        kind = event.get("type")
+        if kind == journal.ModelCall.TYPE and transcript_render.drives_conversation(
+            event, mode=mode
+        ):
+            identity = event.get("model_call_id")
+            next_call = identity if isinstance(identity, str) else ""
+        elif next_call and kind == journal.CompactCleared.TYPE:
+            restarts.setdefault(next_call, []).append("context cleared")
+        elif next_call and kind == journal.CompactSummarizeDone.TYPE:
+            restarts.setdefault(next_call, []).append("context summarized")
+    for labels in restarts.values():
+        labels.reverse()
+    return restarts
+
+
 def cmd_transcript(
     session_id: str, *, as_json: bool, no_thinking: bool, tools: str, seq: str
 ) -> int:
     """Render a session's full LLM conversation from its lossless per-call transcripts.
 
-    The transcripts (`<run>/transcripts/*.json`) are the complete record, needing no join
-    with logs.jsonl: assistant text and thinking plus every tool call with its full I/O,
-    and a marker for every attempt that did not complete.
+    The transcripts supply the requests, responses and attempt outcomes.
+    Markdown adds recorded context clears and summaries from logs.jsonl.
     `agent6 attach` and `history search` are the terse event timeline.
 
     Args:
@@ -115,7 +143,9 @@ def cmd_transcript(
 
     # Fold the full set (the per-seq walk needs every call), then window the messages.
     mode = kinds.bucket_mode(layout.subdir)
-    messages = transcript_render.fold_conversation(transcripts, mode=mode)
+    messages = transcript_render.fold_conversation(
+        transcripts, mode=mode, restarts=_restarts(layout.logs_path, mode)
+    )
     if not messages and not any(
         transcript_render.drives_conversation(t, mode=mode) for t in transcripts
     ):

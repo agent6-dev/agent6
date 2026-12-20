@@ -401,8 +401,8 @@ def test_provider_retry_does_not_duplicate_history() -> None:
     assert not any(t.role == "marker" for t in messages)
 
 
-def test_compaction_restart_shows_marker() -> None:
-    # seq 3's request is SHORTER than the prior history -> a summarize/restart.
+def test_shorter_request_replays_without_inventing_a_restart() -> None:
+    """Neither a shorter request nor its text establishes that the harness summarized it."""
     transcripts = [
         *_OPENAI,
         {
@@ -421,8 +421,65 @@ def test_compaction_restart_shows_marker() -> None:
         },
     ]
     messages = transcript_render.fold_conversation(transcripts)
-    assert any(t.role == "marker" for t in messages)
-    assert messages[-1].text == "resumed"
+    assert not any(t.role == "marker" for t in messages)
+    assert [m.text for m in messages[-2:]] == ["<summary of earlier work>", "resumed"]
+
+
+def test_transcript_restarts_follow_the_next_driving_call_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A retry shares the first attempt's id; a missing attempt cannot move a marker forward."""
+    from agent6.ui.cli import sessions_transcript
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "st"))
+    tdir = paths.state_dir(tmp_path) / "sessions" / "runs" / "restart" / "transcripts"
+    tdir.mkdir(parents=True)
+    call = {"type": "model.call", "actor": "worker"}
+    events = [
+        {**call, "model_call_id": "a"},
+        {"type": "compact.cleared"},
+        {**call, "actor": "helper:summarizer", "model_call_id": "side"},
+        {**call, "model_call_id": "b"},
+        {"type": "compact.summarize.done"},
+        {**call, "model_call_id": "c"},
+        {"type": "compact.cleared"},
+        {**call, "model_call_id": "missing"},
+        {"type": "compact.summarize.done"},
+        call,
+        {"type": "compact.refused"},
+        {**call, "model_call_id": "d"},
+    ]
+    (tdir.parent / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    for seq, identity in enumerate(("a", "side", "b", "b", "c", "d"), 1):
+        record = {
+            "seq": seq,
+            "actor": "worker" if identity != "side" else "helper:summarizer",
+            "model_call_id": identity,
+            "outcome": "failed" if seq == 3 else "completed",
+            "request": {"body": {"messages": [{"role": "user", "content": f"input {identity}"}]}},
+        }
+        (tdir / f"{seq}.json").write_text(json.dumps(record))
+
+    def render(window: str) -> str:
+        assert (
+            sessions_transcript.cmd_transcript(
+                "restart", as_json=False, no_thinking=False, tools="both", seq=window
+            )
+            == 0
+        )
+        return capsys.readouterr().out
+
+    text = render("")
+    assert [line for line in text.splitlines() if line.startswith("---")] == [
+        "--- context cleared ---",
+        "--- call 3: failed ---",
+        "--- context summarized ---",
+    ]
+    assert text.count("input b") == 1
+    assert "context cleared" in render("3")
+    assert "context summarized" in render("5")
+    assert "input c" in render("5")
 
 
 _BARE_ELIDED_A = (
