@@ -412,9 +412,18 @@ class _CliFrontEnd:
             self._read_to,
         )
         if approval:
+            prompt = str(event.get("prompt", ""))
+            scope = event.get("scope")
             with self._view.pause():
                 answer = interact.default_stdin_approver(
-                    str(event.get("prompt", "")), _choices(event), until=watch.closed
+                    prompt,
+                    _choices(event),
+                    policy_line=policy.approval_line(
+                        session_log.current_target(self._session_dir / sessions_layout.LOGS_NAME),
+                        scope if isinstance(scope, str) else None,
+                        prompt,
+                    ),
+                    until=watch.closed,
                 )
             if not watch.closed() and not ipc.write_answer(
                 self._session_dir, prompt_id, answer or "no"

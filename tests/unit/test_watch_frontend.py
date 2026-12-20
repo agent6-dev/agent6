@@ -66,7 +66,7 @@ def _typist(answer: str, asked: list[str]) -> Callable[..., str | None]:
     """Return a terminal approver that types `answer` unless the prompt closed first."""
 
     def approve(
-        prompt: str, _choices: object, *, until: Callable[[], bool] | None = None
+        prompt: str, _choices: object, *, policy_line: str, until: Callable[[], bool] | None = None
     ) -> str | None:
         if until is not None and until():
             return None
@@ -130,7 +130,7 @@ def test_open_prompt_at_attach_is_answered_and_written(
 ) -> None:
     # A run already waiting at approval-1 when you attach: the front-end prompts
     # and writes the answer the worker is blocked reading.
-    def _yes(_prompt: str, _choices: object, *, until: object = None) -> str:
+    def _yes(_prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         return "yes"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _yes)
@@ -262,7 +262,7 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
     """
     asked: list[str] = []
 
-    def _yes(prompt: str, _choices: object, *, until: object = None) -> str:
+    def _yes(prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         asked.append(prompt)
         return "yes"
 
@@ -307,7 +307,7 @@ def test_an_answer_that_lost_to_another_surface_is_reported(
 ) -> None:
     """A prompt answered elsewhere while this terminal asked keeps the first answer, and says so."""
 
-    def _yes(_prompt: str, _choices: object, *, until: object = None) -> str:
+    def _yes(_prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         return "yes"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _yes)
@@ -333,7 +333,9 @@ def test_the_foreground_prompt_offers_the_answers_its_row_lists(
     """
     seen: list[tuple[str, ...]] = []
 
-    def _approver(_prompt: str, choices: tuple[keymap.Answer, ...], *, until: object = None) -> str:
+    def _approver(
+        _prompt: str, choices: tuple[keymap.Answer, ...], *, policy_line: str, until: object = None
+    ) -> str:
         seen.append(tuple(entry.label for entry in choices))
         return "no"
 
@@ -479,7 +481,7 @@ def test_a_line_typed_as_the_prompt_closes_writes_no_answer(
     """
     log = tmp_path / "logs.jsonl"
 
-    def _late_no(_prompt: str, _choices: object, *, until: object = None) -> str:
+    def _late_no(_prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         _append_log(log, {"type": "approval.answer", "id": "approval-1", "approved": True})
         return "no"
 
@@ -504,7 +506,7 @@ def test_a_prompt_whose_execution_ended_takes_no_answer(
     """
     log = tmp_path / "logs.jsonl"
 
-    def _late_yes(_prompt: str, _choices: object, *, until: object = None) -> str:
+    def _late_yes(_prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         _append_log(log, {"type": "session.stop", "reason": "steer_abort"})
         _append_log(log, {"type": "session.resume", "turn": 2})
         _append_log(log, {"type": "approval.prompt", "id": "approval-1", "prompt": "rm -rf x"})
@@ -571,7 +573,7 @@ def test_two_open_prompts_each_close_on_their_own_answer(
     asked: list[str] = []
 
     def _approver(
-        prompt: str, _choices: object, *, until: Callable[[], bool] | None = None
+        prompt: str, _choices: object, *, policy_line: str, until: Callable[[], bool] | None = None
     ) -> str | None:
         if until is not None and until():
             return None

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import sys
 from collections.abc import Callable
 
 import pytest
 
 from agent6 import kinds, portable
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, process
 from agent6.tools import operator_prompts
-from agent6.ui.cli import interact, steer_tty
+from agent6.ui.cli import console_render, interact, plan_watch, steer_tty
 from agent6.ui.web import model
 from agent6.viewmodel.session import state, view
 
@@ -83,6 +85,47 @@ def _line(isolation: str, network: str, scope: str, prompt: str) -> str:
         ]
     )
     return view.session_state_as_dict(folded)["approvals"][0]["policy_line"]
+
+
+@pytest.mark.parametrize(
+    ("execution", "prefix", "expected"),
+    [
+        ("first", "", "runs under isolation partial · network host"),
+        ("second", "", "runs under isolation unknown · network unknown"),
+        ("first", "[child 1 task] ", "command sandbox: isolation unknown · network unknown"),
+    ],
+)
+def test_attach_shows_the_asking_executions_sandbox(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    execution: str,
+    prefix: str,
+    expected: str,
+) -> None:
+    """An attached approval neither omits the policy nor borrows another execution's."""
+    process.write_worker_pid(tmp_path, os.getpid())
+    log = tmp_path / "logs.jsonl"
+    events = event_log.EventSink(log)
+    events.emit(_target("partial", "host"))
+    events.emit(journal.SessionStart(user_task="check", mode="run", execution_id=execution))
+    events.emit(
+        journal.ApprovalPrompt(
+            id="approval-1",
+            prompt=f"{prefix}Allow run_command: pwd",
+            scope=ipc.COMMAND_SCOPE,
+            answers=ipc.SCOPE_ANSWERS,
+        )
+    )
+
+    def answer(rendered: str, *, plain: str, until: Callable[[], bool]) -> str:
+        assert expected in rendered and expected in plain
+        return "no"
+
+    monkeypatch.setattr(steer_tty, "tty_prompt", answer)
+    front = plan_watch._CliFrontEnd(tmp_path, console_render.ConsoleView(sys.stdout))
+    (prompt,) = front.open_prompts_at_attach(log)
+    front.handle(prompt)
+    assert ipc.read_answer(tmp_path, "approval-1", timeout_s=0) == "no"
 
 
 def test_terminal_and_machine_follow_the_current_execution(
