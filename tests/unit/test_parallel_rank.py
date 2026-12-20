@@ -16,7 +16,7 @@ import pytest
 
 from agent6 import budget, budget_usage, child_records, directive, kinds, paths
 from agent6.app import reporter as app_reporter
-from agent6.app.parallel import children as app_children
+from agent6.app.parallel import child_results
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -765,7 +765,7 @@ def test_an_attempt_whose_journal_has_no_spend_reading_ranks_as_unknown(
     call = {"type": "model.call", "actor": "agent", "model": "m", "provider": "p"}
     unread = _journal(tmp_path / "unread", {**call, "model_call_id": "c1"})
     run = _Run(repo, tmp_path / "state")
-    run.usage = {1: app_children.child_usage(unread)}
+    run.usage = {1: child_results.child_usage(unread)}
     dispatcher = _dispatcher(repo, run, [])
     assert dispatcher.settle(_start(dispatcher), 2)
     ranking = _records(run)["root-p1"].ranking
@@ -783,15 +783,15 @@ def test_a_child_killed_mid_call_settles_at_its_last_reading_as_a_lower_bound(
         {"type": "budget.update", "usd_total": 0.5},
         {**call, "model_call_id": "c2"},
     )
-    usage = app_children.child_usage(killed)
+    usage = child_results.child_usage(killed)
     assert usage is not None and (usage.usd, usage.usd_partial) == (0.5, True)
 
 
 def test_an_attempt_that_made_no_model_call_spent_nothing(tmp_path: pathlib.Path) -> None:
     """A child that made no model call spent nothing; one with no journal is unknown."""
-    usage = app_children.child_usage(_journal(tmp_path / "idle"))
+    usage = child_results.child_usage(_journal(tmp_path / "idle"))
     assert usage is not None and (usage.usd, usage.usd_partial) == (0.0, False)
-    assert app_children.child_usage(tmp_path / "missing") is None
+    assert child_results.child_usage(tmp_path / "missing") is None
 
 
 def test_the_executions_end_stops_its_judges_and_a_resume_ranks_from_what_they_left(
@@ -921,7 +921,7 @@ def test_the_compared_event_writes_an_unknown_cost_as_the_table_prints_it(
     run = _Run(repo, origin_state)
     run.usage = {1: None}
     said: list[str] = []
-    recorder = app_children.build_rank_recorder(
+    recorder = child_results.build_rank_recorder(
         repo,
         origin_state,
         parent_dir=root,
@@ -956,7 +956,7 @@ def test_the_apps_recorder_stamps_journals_and_prints_a_ranking_the_harness_made
     run = _Run(repo, origin_state)
     run.gates[2] = top_gate
     said: list[str] = []
-    recorder = app_children.build_rank_recorder(
+    recorder = child_results.build_rank_recorder(
         repo,
         origin_state,
         parent_dir=root,

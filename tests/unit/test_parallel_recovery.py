@@ -24,7 +24,7 @@ from agent6 import budget as agent6_budget
 from agent6 import budget_children, budget_usage, child_records, credit_usage, paths, token_usage
 from agent6.app import execution_finish, worktrees
 from agent6.app import stop as app_stop
-from agent6.app.parallel import children
+from agent6.app.parallel import child_results
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import resume as child_resume
 from agent6.config import model as config_model
@@ -288,7 +288,7 @@ def _reconcile(
 ) -> tuple[parallel_dispatch.ParallelDispatcher, loop_conversation.Conversation]:
     cfg = child_env.config()
     dispatcher = child_env.dispatcher(repo, parent, cfg, meter)
-    recover = children.build_child_recoverer(cfg, repo, paths.state_dir(repo), mode="run")
+    recover = child_results.build_child_recoverer(cfg, repo, paths.state_dir(repo), mode="run")
     assert recover is not None
 
     def recover_until(group: str, children: Sequence[str]) -> list[child_records.ChildResult]:
@@ -357,13 +357,13 @@ def test_resume_settles_only_credit_movement_missing_from_the_parent_journal(
     assert prior_charge == (0 if split_baseline else 2)
     if extra_reading is not None:
         balance(*extra_reading)
-    direct = children.child_usage(child)
+    direct = child_results.child_usage(child)
     assert direct is not None
     budget_children.settle_child(first, child.name, direct)
     _resume(parent, "next")
     fresh = _tracker()
     _reconcile(repo, parent, fresh)
-    usage = children.child_usage(parent)
+    usage = child_results.child_usage(parent)
     assert usage is not None
     assert (usage.usd, fresh.available().usd) == (prior_charge + new_charge, 10 - new_charge)
     assert usage.usd == first.estimate_usd()[0]
@@ -406,7 +406,7 @@ def test_interrupted_recovery_counts_only_what_the_remaining_child_adds(
     _resume(parent, "third")
     fresh = _tracker()
     _reconcile(repo, parent, fresh)
-    usage = children.child_usage(parent)
+    usage = child_results.child_usage(parent)
     assert usage is not None
     assert (usage.usd, fresh.available().usd) == (3, 9)
 
@@ -430,7 +430,7 @@ def test_recovery_settles_each_work_child_in_its_parent_execution(short_repo: pa
     _resume(parent, "recovery")
     fresh = _tracker()
     _reconcile(repo, parent, fresh)
-    usage = children.child_usage(parent)
+    usage = child_results.child_usage(parent)
     assert usage is not None
     assert (usage.usd, fresh.available().usd) == (4, 6)
 
@@ -461,7 +461,7 @@ def test_a_budget_row_keeps_live_and_recovered_balances_apart(short_repo: pathli
     _resume(parent, "third")
     fresh = _tracker()
     _reconcile(repo, parent, fresh)
-    usage = children.child_usage(parent)
+    usage = child_results.child_usage(parent)
     assert usage is not None
     assert (usage.usd, fresh.available().usd) == (3, 9)
 
@@ -625,7 +625,7 @@ def test_ownerless_continuation_needs_its_launch_execution(
         assert not _records(parent)[0].child(child.name).settled
         return
     _reconcile(repo, parent, fresh)
-    usage = children.child_usage(parent)
+    usage = child_results.child_usage(parent)
     assert usage is not None
     assert (usage.usd, fresh.available().usd) == (3, 9)
 
@@ -876,7 +876,7 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
 
     monkeypatch.setattr(listing, "session_is_live", live)
     monkeypatch.setattr(app_stop, "stop_session", stopped)
-    (res,) = children.recover_children(
+    (res,) = child_results.recover_children(
         "parent-p1",
         [child.name],
         cfg=child_env.config(),

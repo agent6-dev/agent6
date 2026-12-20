@@ -15,6 +15,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app import (
     role_providers,
 )
+from agent6.app.parallel import child_results
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import resume as child_resume
@@ -237,10 +238,10 @@ def build_harness(
                 record_state=layout.state_dir,
                 parent=inputs.session_id,
             ),
-            child_recoverer=app_children.build_child_recoverer(
+            child_recoverer=child_results.build_child_recoverer(
                 cfg, cwd, layout.state_dir, mode=mode, reporter=reporter
             ),
-            rank_recorder=app_children.build_rank_recorder(
+            rank_recorder=child_results.build_rank_recorder(
                 cwd,
                 layout.state_dir,
                 parent_dir=layout.session_dir,

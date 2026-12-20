@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import child_records, kinds, paths
 from agent6.app import reporter, worktrees
-from agent6.app.parallel import children, launch, results
+from agent6.app.parallel import child_results, children, launch, results
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.vcs.git import read as git_read
@@ -65,7 +65,7 @@ def test_finish_import_after_git_moves(
     with pytest.raises(launch.LaunchError):
         worker.checked_clone(clone)
 
-    result = children.finish_import(
+    result = child_results.finish_import(
         res, imported, cfg=cfg, origin=repo, group=worker.group, reporter=reporter.STDIO_REPORTER
     )
 
@@ -189,7 +189,7 @@ def test_recovery_needs_one_matching_launch(
             # The launch disappears between carry-back and cleanup.
             path.unlink(missing_ok=True)
 
-    (result,) = children.recover_children(
+    (result,) = child_results.recover_children(
         worker.group,
         [record.name],
         cfg=cfg,

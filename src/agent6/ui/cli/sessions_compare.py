@@ -12,7 +12,7 @@ import pathlib
 
 from agent6 import child_records, errors, grammar
 from agent6.app import compare, resume_record
-from agent6.app.parallel import children as app_children
+from agent6.app.parallel import child_results
 from agent6.config import layer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -133,7 +133,7 @@ def _screen_candidates(
                 task=compare.manifest_task(layout.session_dir, fallback=layout.session_id),
                 diff=diff,
                 verification=summary.verification,
-                cost=child_records.Cost.of(app_children.child_usage(layout.session_dir)),
+                cost=child_records.Cost.of(child_results.child_usage(layout.session_dir)),
                 ref=branch,
                 tip=(git_read.branch_tip_sha(cwd, branch) or "") if branch else "",
                 diff_error=error,

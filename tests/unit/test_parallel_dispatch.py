@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent6 import child_records, directive, errors
-from agent6.app.parallel import children
+from agent6.app.parallel import child_results
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.sessions import child_dispatch
@@ -340,13 +340,15 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     spec = child_records.ChildSpec(number=1, session_id="done", worktree=tmp_path, settings=None)
     done = tmp_path / "done"
     _ended_child(done, reason="finish_session", verification="not_applicable")
-    res = children.recorded_result(spec, "", done, child_records.Imported(done), origin=tmp_path)
+    res = child_results.recorded_result(
+        spec, "", done, child_records.Imported(done), origin=tmp_path
+    )
     assert res.end.status == "finished" and res.report == "The suite passes: 3 tests, exit 0."
 
     # A stopped child keeps its result and reports why it stopped.
     halted = tmp_path / "halted"
     _ended_child(halted, reason="steer_abort", verification="unverified", stopped_by="budget")
-    res = children.recorded_result(
+    res = child_results.recorded_result(
         spec,
         "",
         halted,
@@ -363,7 +365,7 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     # A child the operator stopped, or a resume found stopped, reads stopped, not finished.
     halted = tmp_path / "direct"
     _ended_child(halted, reason="steer_abort", verification="unverified")
-    res = children.recorded_result(
+    res = child_results.recorded_result(
         spec, "", halted, child_records.Imported(halted), origin=tmp_path
     )
     assert (res.end.status, res.end.stopped_by) == ("stopped", "")
@@ -381,5 +383,5 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
 
     cut = tmp_path / "cut"
     _ended_child(cut, reason="max_turns", verification="unverified")
-    res = children.recorded_result(spec, "", cut, child_records.Imported(cut), origin=tmp_path)
+    res = child_results.recorded_result(spec, "", cut, child_records.Imported(cut), origin=tmp_path)
     assert res.end.status == "failed" and res.report == ""

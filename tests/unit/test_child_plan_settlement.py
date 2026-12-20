@@ -11,7 +11,7 @@ import threading
 import pytest
 
 from agent6 import budget, budget_children, budget_usage, kinds, paths
-from agent6.app.parallel import children
+from agent6.app.parallel import child_results
 from agent6.app.parallel import relay as child_watch
 from agent6.sessions import budget_events, child_dispatch, event_log, journal, journal_model, layout
 from agent6.viewmodel.session import log as session_log
@@ -51,7 +51,7 @@ def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
     panel.record_plan_preflight("b", b1)
     leaf_sink = event_log.EventSink(leaf / "logs.jsonl")
     budget_events.emit_budget_update(panel, leaf_sink.emit)
-    leaf_usage = children.child_usage(leaf)
+    leaf_usage = child_results.child_usage(leaf)
     assert leaf_usage is not None
     budget_children.settle_child(owner, leaf.name, leaf_usage)
     owner.record_plan_preflight("a", a1)
@@ -79,7 +79,7 @@ def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
         ),
         now=1,
     )
-    usage = children.child_usage(worker)
+    usage = child_results.child_usage(worker)
     assert usage is not None
     budget_children.settle_child(parent, worker.name, usage)
     budget_children.settle_child(parent, worker.name, usage)
@@ -126,7 +126,7 @@ def test_failed_budget_append_keeps_the_balance_for_child_settlement(
     sink.path.rmdir()
     _balance(child, "p", "shared", 20, 9)
     budget_events.emit_budget_update(child, sink.emit)
-    usage = children.child_usage(tmp_path)
+    usage = child_results.child_usage(tmp_path)
     assert usage is not None and usage.usd_observed_credits == 1
     parent = budget.BudgetTracker(max_usd=2, max_tokens_fallback=-1, max_plan_points=-1)
     budget_children.note_running(parent, "child", child_watch.running_usage(tmp_path))
@@ -159,7 +159,7 @@ def test_two_writers_cannot_append_an_older_budget_snapshot_last(tmp_path: pathl
         newer = writers.submit(concurrent_write)
         older.result(timeout=10)
         newer.result(timeout=10)
-    usage = children.child_usage(tmp_path)
+    usage = child_results.child_usage(tmp_path)
     assert usage is not None and usage.usd == usage.usd_observed_credits == 2
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
     assert [row["usd_total"] for row in rows] == [0, 2]
@@ -190,7 +190,7 @@ def test_a_retried_append_confirms_only_its_own_readings(
         [10, 9],
         [8],
     ]
-    usage = children.child_usage(tmp_path)
+    usage = child_results.child_usage(tmp_path)
     assert usage is not None and [r.balance_usd for r in usage.credit_readings] == [10, 9, 8]
     parent = budget.BudgetTracker(max_usd=3, max_tokens_fallback=-1, max_plan_points=-1)
     budget_children.settle_child(parent, "child", usage)
@@ -219,7 +219,7 @@ def test_an_unchanged_balance_stays_two_readings_through_the_journal_and_the_ses
     parent = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
     _balance(parent, "p", "shared", 20, 10)
     budget_children.note_running(parent, "child", child_watch.running_usage(tmp_path))
-    budget_children.settle_child(parent, "child", children.child_usage(tmp_path))
+    budget_children.settle_child(parent, "child", child_results.child_usage(tmp_path))
     assert parent.snapshot().usd_observed_credits == 3 and parent.available().usd == 7
 
 
@@ -235,7 +235,7 @@ def test_credit_journal_distinguishes_accounts_without_publishing_their_header_v
     budget_events.emit_budget_update(tracker, event_log.EventSink(path).emit)
     wire = path.read_text()
     assert first not in wire and second not in wire
-    usage = children.child_usage(tmp_path)
+    usage = child_results.child_usage(tmp_path)
     assert usage is not None and usage.usd_observed_credits == 1
     assert len({r.account for r in usage.credit_readings}) == 2
 
@@ -264,7 +264,7 @@ def test_running_and_settled_children_fold_credit_by_account_and_observation_tim
         assert snap.usd_observed_credits == 5  # 10→9, 11→8 and 5→4
         assert snap.usd_own_calls == 0.25 and snap.usd_running_children == 0.50
         assert parent.available().usd == 4.25
-    usage = children.child_usage(child_dir)
+    usage = child_results.child_usage(child_dir)
     assert usage is not None and usage.usd == 1.50
     for _ in range(2):
         budget_children.settle_child(parent, "child", usage)
@@ -301,7 +301,7 @@ def test_a_continued_child_charges_only_new_calls_and_keeps_the_credit_series(
         _call(child, call_cost)
         budget_events.emit_budget_update(child, sink.emit)
         budget_children.note_running(parent, "child", child_watch.running_usage(child_dir))
-        usage = children.child_usage(child_dir)
+        usage = child_results.child_usage(child_dir)
         assert usage is not None
         budget_children.settle_child(parent, "child", usage)
         if execution == "first":
@@ -321,7 +321,7 @@ def test_a_settled_childs_plan_reading_keeps_the_time_it_was_read(tmp_path: path
         "p", budget_usage.PlanUsage.single(40, 300, 0, observed_ns=5_000_000_000)
     )
     budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
-    settled = children.child_usage(tmp_path)
+    settled = child_results.child_usage(tmp_path)
     running = child_watch.running_usage(tmp_path)
     assert settled is not None
     assert [plan.observed_ns for _, plan in settled.plan_readings] == [5_000_000_000]
@@ -338,7 +338,7 @@ def test_a_settled_childs_older_plan_reading_leaves_the_parents_newer_one(
     budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
     parent = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     parent.record_plan_preflight("p", plan(70, 300, 0, observed_ns=2_000_000_000))
-    budget_children.settle_child(parent, "child", children.child_usage(tmp_path))
+    budget_children.settle_child(parent, "child", child_results.child_usage(tmp_path))
     account = budget_events.budget_update(parent).account
     assert account is not None
     assert (account.used_percent, account.observed_ns) == (70, 2_000_000_000)

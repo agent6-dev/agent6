@@ -24,6 +24,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_summary, budget_usage, child_records, directive, token_usage
+from agent6.app.parallel import child_results
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
@@ -129,7 +130,7 @@ class _Children:
             manifest = {"version": 0, "session_id": sid, "mode": "run"}
             (session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             imported = child_records.Imported(session_dir, ref=branch, tip=tip)
-            commits = app_children.child_commits(self.repo, session_dir, imported)
+            commits = child_results.child_commits(self.repo, session_dir, imported)
         number = int(sid.rsplit("-l", 1)[1])
         self.results[sid].set_result(
             child_records.ChildResult(

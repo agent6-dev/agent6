@@ -29,6 +29,7 @@ import pytest
 
 from agent6 import child_records, directive, kinds, paths, portable
 from agent6.app import compare, reporter, role_providers, stamps, worktrees
+from agent6.app.parallel import child_results
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
@@ -2270,7 +2271,7 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
         ),
     )
     assert isinstance(result, child_records.Launched), result
-    completed = app_children.finish_import(
+    completed = child_results.finish_import(
         result,
         parallel_results.import_child(result, origin, None, cfg),
         cfg=cfg,

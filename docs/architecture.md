@@ -601,6 +601,8 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - `app/parallel/launch.py` writes the child's launch file (`AGENT6_LAUNCH`, mode `0600`): its task, pins, caps, away mode and lineage.
 - `app/parallel/results.py` imports a finished child and carries its memory and rulings back to the dispatcher's store.
   For a worker's reviewer, the worker receives the changes and the outer run holds the reviewer's session, including conflicts under `memory-held/`.
+- `app/parallel/child_results.py` reads the child's outcome and usage from its record at completion and on recovery.
+  It also records the dispatcher's ranking of attempts.
 - `app/worktrees.py` places the clones (`[git.worktree].base_dir`) and removes imported ones.
 - `app/parallel/trees.py` checks the recorded trees and commit tips for both import cleanup and `sessions prune`.
 - `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.

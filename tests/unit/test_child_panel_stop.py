@@ -14,7 +14,7 @@ import pytest
 
 from agent6 import budget, budget_children, budget_usage, child_records, paths
 from agent6.app import stop
-from agent6.app.parallel import children
+from agent6.app.parallel import child_results
 from agent6.app.parallel import results as parallel_results
 from agent6.sessions import child_dispatch, layout, process
 from agent6.viewmodel import receipt
@@ -86,7 +86,7 @@ def test_stop_ancestor_interrupts_a_panel_in_the_shared_executor(
                 assert imported.session_dir == parent.parent / worker.name
                 persisted = child_dispatch.read_records(imported.session_dir)[0]
                 assert persisted.identity == record.identity
-                usage = children.child_usage(imported.session_dir)
+                usage = child_results.child_usage(imported.session_dir)
                 budget_children.settle_child(ancestor, worker.name, usage)
                 if usage is None:
                     assert not ancestor.snapshot().settled_children
