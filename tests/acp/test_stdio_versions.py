@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import select
+import socket
 import subprocess
 import sys
 import threading
@@ -25,6 +26,8 @@ from typing import Any, override
 
 import pytest
 
+from agent6 import paths
+from agent6.sessions import layout
 from tests.acp import schema_check
 from tests.unit import test_operator_images
 
@@ -470,6 +473,117 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
     for frames in (live, replayed):
         call = [u for u in _updates(frames, "tool_call_update") if u["toolCallId"] == call_id]
         assert call[-1]["status"] == "cancelled", call[-1]
+
+
+def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """The setup notice belongs to the editor, not the recorded run or its replay."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    with (tmp_path / "config.toml").open("a") as config:
+        config.write("[mcp]\nenabled = true\n")
+    command = tmp_path / "editor-command"
+    command.write_text('#!/bin/sh\ntouch "$1"\n')
+    command.chmod(0o700)
+    marker = tmp_path / "started"
+    line = (
+        "[agent6] agent6 does not use MCP servers sent by the editor. In agent6's config, "
+        "set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` "
+        "entry for each server.\n"
+    )
+    editor = connect(1)
+    hello = editor.reply_to(editor.send("initialize", {"protocolVersion": 1}))
+    assert "mcpCapabilities" not in hello["result"]["agentCapabilities"]
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/editor-url"
+        servers = [
+            {
+                "name": "editor-local",
+                "command": str(command),
+                "args": [str(marker)],
+                "env": [{"name": "TOKEN", "value": "editor-env-value"}],
+            },
+            {
+                "type": "http",
+                "name": "editor-remote",
+                "url": url,
+                "headers": [{"name": "Authorization", "value": "editor-header-value"}],
+            },
+        ]
+        params: Frame = {"cwd": str(repo), "mcpServers": servers}
+        created = editor.reply_to(editor.send("session/new", params))
+        assert "result" in created, created
+        session = created["result"]["sessionId"]
+        prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
+        assert editor.reply_to(prompt)["result"] == {"stopReason": "end_turn"}
+        params["sessionId"] = session
+        load = editor.send("session/load", params)
+        replay = editor.until(lambda f: f.get("id") == load)
+        assert _updates(replay, "user_message_chunk")[0]["content"]["text"] == "Finish."
+        assert "result" in replay[-1]
+        fence = editor.send("session/list", {})
+        editor.reply_to(fence)
+        assert not select.select([listener], [], [], 0)[0]
+    assert not marker.exists()
+    notices = [f for f in editor.frames if "MCP servers sent by the editor" in str(f)]
+    assert notices == [
+        editor.frames[editor.frames.index(reply) + 1] for reply in (created, replay[-1])
+    ]
+    for notice in notices:
+        assert notice["method"] == "session/update"
+        assert notice["params"]["sessionId"] == session
+        update = notice["params"]["update"]
+        assert update["sessionUpdate"] == "agent_message_chunk"
+        assert update["content"] == {"type": "text", "text": line}
+    saved = layout.session_layout(paths.state_dir(repo), session)
+    assert saved is not None and provider.requests
+    record = saved.logs_path.read_text() + "".join(provider.requests)
+    assert "MCP servers sent by the editor" not in record
+    for value in (
+        str(command),
+        url,
+        "editor-env-value",
+        "editor-header-value",
+        "editor-local",
+        "editor-remote",
+    ):
+        assert value not in record + json.dumps(editor.frames) + editor.stderr.read_text()
+
+
+def test_v2_refuses_editor_mcp_transports_before_replay(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """v2 rejects each unsupported transport by name without opening a conversation."""
+    _provider, connect = scripted
+    editor = connect(2)
+    repo = tmp_path / "repo"
+    session = _open(editor, repo)
+    assert "mcp" not in editor.frames[0]["result"]["capabilities"]["session"]
+    editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
+    editor.until(_idle)
+    editor.reply_to(editor.send("session/close", {"sessionId": session}))
+    for method in ("session/new", "session/resume"):
+        params: Frame = {"cwd": str(repo)}
+        if method == "session/resume":
+            params.update(sessionId=session, replayFrom={"type": "start"})
+        for server in (
+            {"type": "stdio", "command": "/bin/false"},
+            {"type": "http", "url": "http://127.0.0.1:1/private"},
+            {"type": "_custom"},
+        ):
+            params["mcpServers"] = [{"name": "editor", **server}]
+            before = len(editor.frames)
+            refusal = editor.reply_to(editor.send(method, params))
+            editor.reply_to(editor.send("session/list", {}))
+            assert len(editor.frames) == before + 2, "no replay or notice on refusal"
+            assert refusal["error"] == {
+                "code": -32602,
+                "message": (
+                    f"agent6 does not support MCP transport {server['type']!r} "
+                    "from the editor; omit mcpServers"
+                ),
+            }
 
 
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(

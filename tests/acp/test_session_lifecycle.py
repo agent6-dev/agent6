@@ -265,7 +265,7 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     )
     assert alias_info == info
     assert same["result"] == {"configOptions": []}
-    (editor_servers,) = _drive(
+    second_info, opened, notice = _drive(
         _msg(
             9,
             "session/resume",
@@ -276,7 +276,10 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
         + b"\n",
         sessions,
     )
-    assert "[mcp.servers]" in editor_servers["error"]["message"]
+    assert second_info["params"]["sessionId"] == "quiet-run-BBBBBB"
+    assert opened["result"] == {"configOptions": []}
+    assert notice["params"]["sessionId"] == "quiet-run-BBBBBB"
+    assert "MCP servers" in notice["params"]["update"]["content"]["text"]
 
 
 def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> None:

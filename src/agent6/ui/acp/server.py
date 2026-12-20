@@ -174,10 +174,24 @@ class ACPServer:
                     req_id, error=rpc.RpcError(rpc.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
                 )
             return
-        if result is DEFERRED:
+        if result is DEFERRED or req_id is None:
             return
-        if req_id is not None:
-            self.reply(req_id, result=result)
+        self.reply(req_id, result=result)
+        if (
+            self.protocol_version == 1
+            and method in ("session/new", "session/load", "session/resume")
+            and params.get("mcpServers")
+        ):
+            # The editor learns a new session's id from the reply.
+            session_id = result["sessionId"] if method == "session/new" else params["sessionId"]
+            self.update(
+                session_id,
+                updates.notice(
+                    "agent6 does not use MCP servers sent by the editor. In agent6's config, "
+                    "set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` "
+                    "entry for each server."
+                ),
+            )
 
     def _envelope(  # noqa: PLR0911
         self, line: bytes

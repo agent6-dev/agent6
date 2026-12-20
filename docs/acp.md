@@ -236,6 +236,17 @@ A session is one conversation in one directory.
   Cancellation releases an open permission wait without waiting for the client's reply.
   Late permission replies and responses to requests the server never sent are ignored.
 
+### MCP servers from the editor
+
+agent6 uses only the MCP servers you configure in [agent6's config](config.md#mcp-and-mcpserversname-optional).
+Set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` entry for each server.
+
+- **v1:** If `session/new`, `session/load` or `session/resume` includes a nonempty `mcpServers` list, agent6 ignores the list and sends one `[agent6]` notice after a successful reply.
+  The notice is not part of the replay.
+  agent6 falls short of v1's requirement that every agent support stdio MCP servers from the editor.
+- **v2:** agent6 advertises no MCP transport.
+  v2 requires agents to reject unsupported transports with `-32602`, so `session/new` and `session/resume` reject a nonempty list and name the first transport.
+
 ## Model and effort
 
 `session/new`, `session/load` and `session/resume` answer with `configOptions`: two selects an editor shows as pickers.
@@ -321,7 +332,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - an unknown session answers `-32002` with `data.sessionId`
 - a request with a null `id`, and an `initialize` after another request, answer `-32600`
 - a prompt block that is not `text`, `resource_link` or `image` answers `-32602`
-- `capabilities.session.prompt.image` advertises image blocks; no MCP transport is advertised
+- `capabilities.session.prompt.image` advertises image blocks
 
 ## Not implemented
 
@@ -333,7 +344,8 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - A question's [draft](usage.md#drafts): an editor's option button answers at once.
 - Embedded resources in a prompt: text, `resource_link` and `image` blocks are read (a link rides in as its uri; the workspace boundary still decides what it reaches)
     - v1 drops an embedded resource, as `promptCapabilities.embeddedContext` says; v2 refuses the prompt
-- MCP servers and additional directories from the editor: agent6 takes both from its own config, and a session that carries either is refused.
+- [MCP servers from the editor](#mcp-servers-from-the-editor).
+- Additional workspace roots from the editor: agent6 refuses a nonempty `additionalDirectories` list in both versions.
 
 v2 parts agent6 does not send or serve:
 

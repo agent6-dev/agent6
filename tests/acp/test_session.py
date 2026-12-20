@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from agent6 import paths
 from agent6.app import stop
 from agent6.sandbox import jail
 from agent6.sessions import ipc, process
@@ -53,24 +54,30 @@ def test_a_new_session_needs_an_absolute_cwd() -> None:
     assert "absolute" in reply["error"]["message"]
 
 
-def test_a_new_session_refuses_editor_supplied_mcp_servers(tmp_path: pathlib.Path) -> None:
-    """Editor-supplied MCP servers are refused, naming where operator config holds them.
+def test_v1_warns_only_when_opening_with_editor_mcp_servers(tmp_path: pathlib.Path) -> None:
+    """Ignoring the editor's servers must not skip sign-in or warn on a refused start."""
+    cwd = test_runner._repo(tmp_path / "repo", configured=False)
+    sessions = acp_session.Sessions(run=_ends, state_dir_for=paths.state_dir)
+    start = _msg(1, "session/new", cwd=str(cwd), mcpServers=[{"name": "x", "command": "srv"}])
+    (refused,) = _drive(start, sessions)
+    assert refused["error"]["code"] == -32000
+    assert not sessions._by_id
+    config = paths.repo_config_path(cwd)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(test_runner._KEYLESS)
+    reply, notice = _drive(start, sessions)
+    assert notice["params"]["sessionId"] == reply["result"]["sessionId"]
+    assert "MCP servers" in notice["params"]["update"]["content"]["text"]
+    without_servers: tuple[dict[str, Any], ...] = ({}, {"mcpServers": []})
+    for params in without_servers:
+        (reply,) = _drive(_msg(2, "session/new", cwd=str(cwd), **params), sessions)
+        assert "sessionId" in reply["result"]
 
-    A nonempty list read for nothing showed servers connected that never existed.
-    """
-    test_runner._repo(tmp_path)
-    sessions = _sessions(_ends)
-    (reply,) = _drive(
-        _msg(1, "session/new", cwd=str(tmp_path), mcpServers=[{"name": "x", "command": "srv"}])
-        + b"\n",
-        sessions,
-    )
-    assert "[mcp.servers]" in reply["error"]["message"]
-    (reply,) = _drive(_msg(2, "session/new", cwd=str(tmp_path), mcpServers=[]) + b"\n", sessions)
-    assert "sessionId" in reply["result"]
 
-
-def test_a_new_session_refuses_unsupported_additional_directories(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("servers", [[], [{"name": "x", "command": "srv"}]])
+def test_a_new_session_refuses_unsupported_additional_directories(
+    tmp_path: pathlib.Path, servers: list[dict[str, str]]
+) -> None:
     """An additional workspace root the sandbox cannot reach is refused, not silently ignored."""
     import subprocess
 
@@ -82,12 +89,13 @@ def test_a_new_session_refuses_unsupported_additional_directories(tmp_path: path
             1,
             "session/new",
             cwd=str(tmp_path),
-            mcpServers=[],
+            mcpServers=servers,
             additionalDirectories=[str(extra)],
         )
         + b"\n",
         sessions,
     )
+    assert reply["error"]["code"] == -32602
     assert "additionalDirectories" in reply["error"]["message"]
 
 
