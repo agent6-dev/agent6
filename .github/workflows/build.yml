@@ -10,10 +10,11 @@ name: build
 # is architecture-independent, so it is built once (on amd64). The macOS wheel
 # is built on Linux from both Linux wheels' launchers.
 #
-# Only actions from `actions/*`, `astral-sh/*`, and `pypa/*` are used. The
-# first-party `actions/*` track a major tag (e.g. @v6) for patches; `setup-uv`
-# and `gh-action-pypi-publish` ship immutable releases, so they are pinned to a
-# full version and bumped by hand. Rust is pre-installed on both runner images.
+# `actions/*` track major tags for patches.
+# `astral-sh/setup-uv` is pinned to a full version.
+# In pypi.yml, `pypa/gh-action-pypi-publish` tracks `release/v1`.
+# Dependabot proposes updates to the action pins.
+# Rust is pre-installed on both runner images.
 
 on:
   push:
