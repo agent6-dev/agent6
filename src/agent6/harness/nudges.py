@@ -307,9 +307,9 @@ PLAN_ON_DISK_HEADER = (
 SILENT_NO_WORK_PATIENCE = 2
 SILENT_NO_WORK_NUDGE = (
     "[harness] The last turn had no tool call. In the first three turns of a run"
-    " with no edit and no verify pass on a changed tree, such a turn is returned,"
-    " twice at most; the tools do the work, and finish_session ends the run"
-    " (its summary carries a blocker)."
+    " with no workspace change by the edit tools and no verify pass on a changed tree,"
+    " such a turn is returned, twice at most; the tools do the work, and finish_session"
+    " ends the run (its summary carries a blocker)."
 )
 
 

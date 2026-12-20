@@ -60,8 +60,8 @@ def test_a_green_baseline_does_not_count_as_a_pass_on_a_changed_tree() -> None:
     nudge = quiet_turns.silent_no_work(state, early)
     assert nudge is not None
     assert (
-        "of a run with no edit and no verify pass on a changed tree, such a turn is returned,"
-        " twice at most;" in nudge.text
+        "of a run with no workspace change by the edit tools and no verify pass on a changed tree,"
+        " such a turn is returned, twice at most;" in nudge.text
     )
     state.verify.note_pass()
     assert quiet_turns.silent_no_work(state, early) is None
