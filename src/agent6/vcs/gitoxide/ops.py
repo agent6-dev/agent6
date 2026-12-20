@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import pathlib
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 
 import pydantic
 
@@ -148,36 +148,6 @@ def _ref_identity(path: pathlib.Path) -> tuple[bytes, bytes]:
     return gitoxide_read.request_identity(path, git_policy.current_policy().ref_identity)
 
 
-def chain_commit(
-    path: pathlib.Path,
-    message: str,
-    *,
-    ref: str,
-    fallback_parent: str | None,
-    trailers: dict[str, str] | None = None,
-    identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
-    exclude: Collection[str] = (),
-) -> str | None:
-    """Return the chain's commit of the worktree, or None when the parent holds its tree."""
-    parent = gitoxide_read.chain_tip(path, ref) or fallback_parent
-    who = gitoxide_read.request_identity(path, identity)
-    made = helper.run(
-        path,
-        "chain_commit",
-        _CHAIN,
-        identity=who,
-        ref_name=os.fsencode(ref),
-        message=os.fsencode(_full_message(message, trailers, identity)),
-        fallback=None if fallback_parent is None else os.fsencode(fallback_parent),
-        exclude=[os.fsencode(e) for e in sorted(exclude)],
-    )
-    if made is None:
-        return None
-    _advance_run_branch(path, who, also_branch, made.sha, expected=parent)
-    return made.sha
-
-
 def _chain_merge(
     path: pathlib.Path,
     merge_rev: str,
@@ -211,84 +181,6 @@ def _chain_merge(
     return commit_data.ChainMerge(
         merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
     )
-
-
-def chain_merge(
-    path: pathlib.Path,
-    merge_rev: str,
-    message: str,
-    *,
-    ref: str,
-    fallback_parent: str | None = None,
-    identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
-) -> str | None:
-    """Return the chain's sha after a rev merges into it, or None on a conflict."""
-    merged = _chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=False,
-    )
-    return None if merged is None else merged.sha
-
-
-def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ...]:
-    """Return the paths git cannot merge between two commits, moving nothing."""
-    return _merge_tree(path, ours, theirs, merge_base=None).paths
-
-
-def chain_merge_with_markers(
-    path: pathlib.Path,
-    merge_rev: str,
-    message: str,
-    *,
-    ref: str,
-    fallback_parent: str | None = None,
-    identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
-) -> commit_data.ChainMerge:
-    """Return a rev's merge into the chain, a conflict's markers committed."""
-    merged = _chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=True,
-    )
-    assert merged is not None
-    return merged
-
-
-def chain_continue_from(
-    path: pathlib.Path,
-    head: str,
-    message: str,
-    *,
-    ref: str,
-    tip: str,
-    identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
-) -> str:
-    """Return the chain's sha, continued from a commit holding its merged work."""
-    who = gitoxide_read.request_identity(path, identity)
-    if gitoxide_read.is_ancestor(path, head, tip):
-        sha = tip
-    elif gitoxide_read.is_ancestor(path, tip, head):
-        sha = head
-    else:
-        text = _full_message(message, None, identity)
-        sha = _commit_tree(path, who, f"{head}^{{tree}}", [tip, head], text)
-    _update_ref(path, who, ref, sha)
-    _advance_run_branch(path, who, also_branch, sha, expected=tip)
-    return sha
 
 
 def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
@@ -340,95 +232,3 @@ def _fetch_local(
         refspecs=[os.fsencode(s) for s in refspecs],
         update_head_ok=update_head_ok,
     )
-
-
-def holds_content(
-    path: pathlib.Path, target: str, rev: str, *, merge_base: str | None = None
-) -> bool:
-    """Return whether merging a rev into the target would leave its tree unchanged."""
-    merged = _merged_tree(path, target, rev, merge_base)
-    return not merged.conflicted and merged.tree == gitoxide_read.tree_sha(path, target)
-
-
-def plumb_merge(
-    path: pathlib.Path,
-    target: str,
-    merge_rev: str,
-    *,
-    method: str,
-    message: str | None = None,
-    identity: git_read.CommitIdentity | None = None,
-    merge_base: str | None = None,
-) -> commit_data.MergeResult:
-    """Merge a rev into a branch with plumbing only: no checkout, no clean-tree requirement.
-
-    Args:
-        path: The repository.
-        target: The target branch.
-        merge_rev: The commit to merge.
-        method: "merge" (a two-parent commit), "squash" (a single-parent commit) or
-            "ff_only" (the ref moves to the rev).
-        message: The merge commit's message.
-        identity: The author and committer overrides.
-        merge_base: The base instead of the one git would find: a run squash-merged
-            earlier is content the target holds under a commit unrelated to the chain.
-
-    Returns:
-        The merge, or the conflicted paths.
-
-    Raises:
-        GitError: `ff_only` and the branch has moved past the rev.
-    """
-    ref = f"refs/heads/{target}"
-    ours = _commit_of(path, ref)
-    theirs = _commit_of(path, merge_rev)
-    if gitoxide_read.is_ancestor(path, theirs, ours):
-        return commit_data.MergeResult(ours, False, ())
-    if method == "ff_only":
-        if not gitoxide_read.is_ancestor(path, ours, theirs):
-            raise errors.GitError(
-                f"{target!r} has moved; a fast-forward to {merge_rev!r} is impossible"
-            )
-        sha = theirs
-    else:
-        made = merge_commit(
-            path,
-            ours,
-            theirs,
-            method=method,
-            message=message or f"Merge {merge_rev}",
-            identity=identity,
-            merge_base=merge_base,
-        )
-        if made.conflicted or made.merged_sha == ours:
-            return made
-        sha = made.merged_sha
-    _update_ref(path, gitoxide_read.request_identity(path, identity), ref, sha, ours)
-    return commit_data.MergeResult(sha, False, (), _bring_index_forward(path, target, ours, sha))
-
-
-def merge_commit(
-    path: pathlib.Path,
-    ours: str,
-    theirs: str,
-    *,
-    method: str,
-    message: str,
-    identity: git_read.CommitIdentity | None = None,
-    merge_base: str | None = None,
-) -> commit_data.MergeResult:
-    """Return a squash or two-parent merge commit made without moving a ref."""
-    merged = _merged_tree(path, ours, theirs, merge_base)
-    if merged.conflicted:
-        return commit_data.MergeResult("", True, merged.paths)
-    if merged.tree == gitoxide_read.tree_sha(path, ours):
-        return commit_data.MergeResult(ours, False, ())
-    text = message
-    trailer = identity.trailer if identity else None
-    if trailer and trailer not in text:
-        text = f"{text}\n\n{trailer}"
-    parents = [ours] if method == "squash" else [ours, theirs]
-    sha = _commit_tree(
-        path, gitoxide_read.request_identity(path, identity), merged.tree, parents, text
-    )
-    return commit_data.MergeResult(sha, False, ())
