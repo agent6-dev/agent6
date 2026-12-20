@@ -188,15 +188,13 @@ def tool_error_signature(name: str, error_text: str) -> str:
 
 NO_PROGRESS_NUDGE = notices.render(
     notices.Topic.VERIFY,
-    "Verify has failed four times with the same error;"
-    " the edits so far have not changed the outcome.",
+    "Four consecutive verify failures have the same error signature.",
 )
 
 NO_PROGRESS_ESCALATION = notices.render(
     notices.Topic.VERIFY,
-    "The identical failure persists; the run ends at"
-    " the tenth. Earlier file content is readable (`git show HEAD:<path>`)"
-    " and restorable with apply_edit.",
+    "Seven consecutive verify failures have the same error signature. "
+    "The no_progress stop applies at ten consecutive failures with that signature.",
 )
 
 _SIG_NOISE = re.compile(r"line \d+|0x[0-9a-fA-F]+|\d+\.\d+s\b|:\d+:|/tmp/\S+|\bin \d+(\.\d+)?s\b")

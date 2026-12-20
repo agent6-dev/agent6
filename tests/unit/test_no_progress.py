@@ -2,8 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The no-progress ladder.
 
-A plain run's streak of identical verify failures draws a nudge, an escalation, then a soft stop; a
-metric run is left alone.
+Matching verify failure signatures draw a nudge, an escalation, then a soft stop on plain runs.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ def _climb(
 ) -> list[advice.Nudge | advice.Stop]:
     answers: list[advice.Nudge | advice.Stop] = []
     for i in range(1, failures + 1):
-        state.verify.note_fail("same signature")
+        state.verify.note_fail(nudges.verify_failure_signature("", f"line {i}: missing value"))
         answer = guards.no_progress(_failed_turn(i), state, turn_context(**ctx))
         if answer is not None:
             answers.append(answer)
@@ -37,18 +36,23 @@ def _climb(
 
 def test_the_ladder_nudges_escalates_then_stops_softly() -> None:
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    nudge, escalation, stop = _climb(state, nudges.NO_PROGRESS_STOP_AFTER)
-    assert isinstance(nudge, advice.Nudge) and nudge.text == nudges.NO_PROGRESS_NUDGE
-    assert nudge.event == journal.NudgeNoProgress(
-        turn=nudges.NO_PROGRESS_NUDGE_AFTER, streak=4, level=1
+    nudge, escalation, stop = _climb(state, 10)
+    assert isinstance(nudge, advice.Nudge)
+    assert nudge.event == journal.NudgeNoProgress(turn=4, streak=4, level=1)
+    assert nudge.text == (
+        '<harness topic="verify">Four consecutive verify failures have the same error signature.'
+        "</harness>"
     )
-    assert isinstance(escalation, advice.Nudge) and escalation.text == nudges.NO_PROGRESS_ESCALATION
-    assert isinstance(escalation.event, journal.NudgeNoProgress)
-    assert escalation.event.streak == nudges.NO_PROGRESS_ESCALATE_AFTER
+    assert isinstance(escalation, advice.Nudge)
+    assert escalation.event == journal.NudgeNoProgress(turn=7, streak=7, level=2)
+    assert escalation.text == (
+        '<harness topic="verify">Seven consecutive verify failures have the same error signature. '
+        "The no_progress stop applies at ten consecutive failures with that signature.</harness>"
+    )
     assert isinstance(stop, advice.Stop) and stop.end().reason == "no_progress"
     assert stop.soft == "no_progress" and stop.declared == ""
-    assert f"through {nudges.NO_PROGRESS_STOP_AFTER} consecutive runs" in stop.end().summary
-    assert stop.log == f"LOOP: no_progress stop at turn {nudges.NO_PROGRESS_STOP_AFTER} (streak 10)"
+    assert "through 10 consecutive runs" in stop.end().summary
+    assert stop.log == "LOOP: no_progress stop at turn 10 (streak 10)"
 
 
 def test_a_turn_whose_verify_passed_or_a_metric_run_climbs_nothing() -> None:

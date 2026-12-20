@@ -5837,101 +5837,61 @@ def test_ends_with_question_detection() -> None:
     assert nudges.ends_with_question("Should I proceed?  ")  # trailing space tolerated
 
 
-def test_drive_loop_no_progress_nudges_on_identical_failures(tmp_path: pathlib.Path) -> None:
-    """Identical verify failures draw a root-cause nudge at the 4th and an escalation at the 7th.
-
-    The signature ignores cosmetic drift like line numbers.
-    """
-    from agent6.harness import nudges
-
-    class ProviderStub:
-        def __init__(self) -> None:
-            self.calls = 0
-            self.nudges = 0
-            self.escalations = 0
-
-        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
-            self.calls += 1
-            last = _turn_input(kwargs["messages"])
-            if nudges.NO_PROGRESS_NUDGE[:28] in last:
-                self.nudges += 1
-            if nudges.NO_PROGRESS_ESCALATION[:28] in last:
-                self.escalations += 1
-            if self.calls >= 18:
-                return _tool_resp("finish_session", {"summary": "stuck"}, tool_id="f")
-            if self.calls % 2 == 1:
-                return _tool_resp(
-                    "apply_edit",
-                    {"path": "f.py", "edits": [{"old_string": "a", "new_string": "b"}]},
-                    tool_id=f"e{self.calls}",
-                )
-            return _tool_resp("run_verify_command", tool_id=f"v{self.calls}")
-
-    class DispatcherStub(_StubDispatcher):
-        def __init__(self) -> None:
-            self.verifies = 0
-
-        def dispatch(
-            self, name: str, raw_input: dict[str, Any], *, origin: object = None
-        ) -> tools_results.ToolResult:
-            if name == "run_verify_command":
-                self.verifies += 1
-                return tools_results.ExecResult(
-                    returncode=1,
+def test_drive_loop_no_progress_rearms_after_a_pass_or_a_different_failure(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., tools_dispatch.ToolDispatcher]
+) -> None:
+    """A new line number preserves the streak. A pass or a new assertion starts it over."""
+    first = "AssertionError: want 3 got 2"
+    second = "AssertionError: want 5 got 1"
+    attempts: list[tools_results.ExecResult] = []
+    replies: list[provider_types.ProviderResponse] = []
+    # The second edit splits a streak without breaking it or reaching the identical-call stop.
+    for old, new, errors in (
+        ("x", "y", [first] * 4 + [""] + [first] * 3),
+        ("y", "z", [first] + [second] * 8),
+    ):
+        edit = {"path": "a.txt", "old_string": old, "new_string": new}
+        replies.append(_tool_resp("apply_edit", edit, tool_id=f"edit-{new}"))
+        for error in errors:
+            number = len(attempts) + 1
+            replies.append(_tool_resp("run_verify_command", tool_id=f"v{number}"))
+            attempts.append(
+                tools_results.ExecResult(
+                    returncode=1 if error else 0,
                     stdout="",
-                    stderr=f'File "t.py", line {40 + self.verifies}\nAssertionError: want 3 got 2',
+                    stderr=f'File "t.py", line {number}\n{error}' if error else "",
                     duration_s=0.1,
                     exec_failed=False,
                 )
-            if name == "apply_edit":
-                return tools_results.RawResult({"applied": True, "path": "f.py"})
-            return tools_results.RawResult({"ok": True})
-
-    provider = ProviderStub()
-    config = types.SimpleNamespace(
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        git=_GIT_STUB,
-        budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            went_quiet_max_nudges=4,
-            loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
-            verify=types.SimpleNamespace(
-                when="never",
-                at_start=True,
-                retries=2,
-                command=("true",),
-                timeout_s=60.0,
-            ),
-        ),
+            )
+    replies.append(_tool_resp("finish_session", {"summary": "stuck"}, tool_id="finish"))
+    provider = mock.MagicMock()
+    provider.call.side_effect = replies
+    wf, _ = test_verification_evidence._gate_harness(
+        tmp_path, build_dispatcher, provider, {"command": ["pytest"]}
     )
-    wf = _wf(
-        root=tmp_path,
-        config=config,
-        mode="run",
-        provider=provider,
-        dispatcher=DispatcherStub(),
-        max_turns=40,
+    with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=attempts):
+        result = wf.run("Edit a.txt and check the tree.")
+    assert result.completed
+    received: list[tuple[str, str]] = []
+    for call in provider.call.call_args_list[1:]:
+        check, *texts = call.kwargs["messages"][-1]["content"]
+        for block in texts:
+            if block["text"].startswith('<harness topic="verify">'):
+                received.append((check["tool_use_id"], block["text"]))
+    fourth = (
+        '<harness topic="verify">Four consecutive verify failures have the same error signature.'
+        "</harness>"
     )
-    messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nfix"}]}]
-    with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
-        result = wf._drive_loop(
-            system="s",
-            conversation=loop_conversation.Conversation.from_wire(messages),
-            tool_calls=0,
-            start_turn=1,
-            root_task_id=None,
-            original_task="t",
-        )
-    assert provider.nudges == 1
-    assert provider.escalations == 1
-    assert result.completed is True
+    seventh = (
+        '<harness topic="verify">Seven consecutive verify failures have the same error signature. '
+        "The no_progress stop applies at ten consecutive failures with that signature.</harness>"
+    )
+    assert received == [("v4", fourth), ("v9", fourth), ("v13", fourth), ("v16", seventh)]
 
 
 def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Path) -> None:
-    """Distinct failures mean real progress through the error list; the guard must stay quiet."""
-    from agent6.harness import nudges
+    """Distinct failure signatures draw no verify notices."""
 
     class ProviderStub:
         def __init__(self) -> None:
@@ -5940,7 +5900,7 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if nudges.NO_PROGRESS_NUDGE[:28] in _turn_input(kwargs["messages"]):
+            if '<harness topic="verify">' in _turn_input(kwargs["messages"]):
                 self.nudges += 1
             if self.calls >= 20:
                 return _tool_resp("finish_session", {"summary": "done"}, tool_id="f")
@@ -6089,7 +6049,7 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
         )
     assert result.completed is False
     assert result.reason == "no_progress"
-    assert result.turns < 30  # stopped well before the 60-turn cap
+    assert result.turns == 20  # Ten edit and verify pairs.
 
 
 def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.Path) -> None:
@@ -6224,7 +6184,6 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
 
 def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) -> None:
     """On a metric run repeated identical verify failures are search; no no-progress stop."""
-    from agent6.harness import nudges
 
     class ProviderStub:
         def __init__(self) -> None:
@@ -6233,7 +6192,7 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if nudges.NO_PROGRESS_NUDGE[:28] in _turn_input(kwargs["messages"]):
+            if '<harness topic="verify">' in _turn_input(kwargs["messages"]):
                 self.nudges += 1
             if self.calls >= 18:
                 return _tool_resp("finish_session", {"summary": "done"}, tool_id="f")
