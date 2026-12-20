@@ -114,7 +114,13 @@ function childRow(sid, card, readOnly) {
       controls.remove();
     } finally { busy = false; }
   };
-  row.ontoggle = () => { if (row.open) { seenStatus = null; row.refresh(); } };
+  row.ontoggle = async () => {
+    if (!row.open) return;
+    seenStatus = null;
+    await row.refresh();
+    // Reveal the controls on opening, never on a poll or after focus has moved.
+    if (row.open && document.activeElement === summary) row.scrollIntoView({ block: 'nearest' });
+  };
   return row;
 }
 
