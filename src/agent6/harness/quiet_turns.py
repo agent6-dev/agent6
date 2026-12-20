@@ -203,7 +203,7 @@ def handle_silent_finish(
     # A prose turn has no tool results, so the gates' notices go to the conversation.
     for item in turn.tool_results:
         if isinstance(item, loop_conversation.Notice):
-            conversation.notice(item.text)
+            conversation.notice(item.text, outputs=item.outputs)
     if aborted is not None or turn.end_returned:
         return aborted
     if (asked := question_in_prose(state, ctx, text)) is not None:

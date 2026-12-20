@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import time
 import types
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any
 from unittest import mock
 
@@ -31,13 +31,15 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.graph import storage
+from agent6.graph import curator, storage
 from agent6.harness import (
     loop,
+    loop_advice,
     loop_conversation,
     loop_resume,
     loop_snapshot,
     loop_state,
+    quiet_turns,
     result_fit,
     run_chain,
     toolset,
@@ -49,7 +51,7 @@ from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.viewmodel.session import view as state_view
-from tests.unit import test_operator_images, turn_context
+from tests.unit import test_opening_task, test_operator_images, turn_context
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -473,6 +475,50 @@ def test_fork_copies_the_images_its_checkpoint_names(
     forked = state / "sessions" / "plans" / "plan-fork-BBBB22"
     assert [p.name for p in (forked / "attachments").iterdir()] == [named.sha256]
     assert attachments.load(forked, named).data == png(1)
+
+
+def test_fork_keeps_the_verify_output_of_a_refused_prose_finish(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """The verify notice names a saved file that must also be readable in the fork."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    state_dir = paths.state_dir(repo)
+    source = _seed_source_run(state_dir, "source-AAAA11", head_sha=head, turns=(1,))
+    command = ["sh", "-c", "printf '%03000d' 0; exit 1"]
+    config = config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": "none", "run_commands": "allow"},
+            "harness": {"verify": {"command": command, "when": "finish", "at_start": False}},
+        }
+    )
+    wf = _wf(
+        root=repo,
+        config=config,
+        dispatcher=build_dispatcher(root=repo, config=config, session_dir=source.session_dir),
+        events=event_log.EventSink(source.logs_path),
+        curator=curator.GraphCurator(source),
+        resume_state_path=source.session_dir / "loop_state.json",
+    )
+    state = loop_state.LoopState(original_task="do the thing", tool_calls=0, root_task_id="0001")
+    conversation = loop_conversation.Conversation()
+    conversation.notice(state.original_task)
+    reply = test_opening_task._prose()
+    assistant = conversation.assistant(reply.raw["content"])
+    ctx = loop_advice.turn_context(wf, state, turn=4, execution_start=1)
+    assert quiet_turns.handle_no_tool_use(wf, reply, assistant, conversation, state, ctx) is None
+    assert state.gates.verify_retries_used == 1
+    loop_resume.save_resume_snapshot(
+        wf, state, conversation.to_wire(snapshot=True), next_turn=5, write_checkpoint=True
+    )
+
+    (saved,) = (source.session_dir / "outputs").glob("*.txt")
+    checkpoint = loop_snapshot.load_session_snapshot(source.checkpoint_path(5))
+    assert saved.name in str(checkpoint.messages)
+    child, rc = app_fork.create_fork((), source.session_id, cwd=repo, new_session_id="child-BBBB22")
+    assert rc == 0
+    copied = state_dir / "sessions" / "runs" / child / "outputs" / saved.name
+    assert copied.read_text() == "0" * 3000
 
 
 def test_fork_copies_only_the_outputs_its_checkpoint_names(
