@@ -18,6 +18,7 @@ from agent6 import errors, kinds, paths
 from agent6.sessions import child_dispatch, ipc, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import comparison, events, format, merges, review
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -310,7 +311,7 @@ def same_path_runs(
 
     def changed(old: str, new: str) -> frozenset[str]:
         try:
-            return frozenset(git_read.tree_diff_paths(cwd, old, new))
+            return frozenset(tree_read.tree_diff_paths(cwd, old, new))
         except errors.GitError:
             return frozenset()
 

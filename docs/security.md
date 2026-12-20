@@ -965,7 +965,8 @@ There is no auto-update or remote control plane.
 - agent6 commits selected paths or the index through `vcs/git/index_ops.py`.
   `vcs/git/worktree_ops.py` handles checkouts, stashes and refs, and `vcs/git/merge_ops.py` handles chain commits and merges.
   `vcs/git/ops.py` holds the private helpers, worktree sync and the squash-merged branch deletion below.
-  `vcs/git/status_read.py` reads HEAD and worktree status, and `vcs/git/read.py` handles ref and index queries, trees and diffs.
+  `vcs/git/status_read.py` reads HEAD and worktree status, and `vcs/git/tree_read.py` reads trees, commit ranges and diffs.
+  `vcs/git/read.py` handles ref and index queries.
   The web Git and Files tabs read through `vcs/git/history.py` and `vcs/git/files.py`.
   Only the `vcs` package's modules may import the private runner, `vcs/git/command.py`, enforced by `test_only_the_vcs_package_imports_the_runner`.
     - the package spells no destructive verb at all: `push`, `reset --hard`, `commit --amend`, `rebase`, `filter-branch` / `filter-repo` and any `--force` / `-f` appear nowhere in it, so there is nothing to enable.

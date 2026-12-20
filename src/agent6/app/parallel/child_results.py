@@ -30,6 +30,7 @@ from agent6.sessions import (
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import events, format, listing, tail, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as session_state
@@ -406,7 +407,7 @@ def child_commits(
         return None
     if not base:
         return None
-    return 0 if imported.tip == base else git_read.commit_count(origin, base, imported.tip)
+    return 0 if imported.tip == base else tree_read.commit_count(origin, base, imported.tip)
 
 
 def build_rank_recorder(

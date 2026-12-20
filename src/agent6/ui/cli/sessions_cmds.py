@@ -25,7 +25,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import patches
 
@@ -374,7 +374,7 @@ def _cmd_commits(*, session_id: str) -> int:
     if pruned is not None:
         print(pruned.note)
         return 0
-    rows = git_read.list_run_commits(cwd, base_sha, head_ref)
+    rows = tree_read.list_run_commits(cwd, base_sha, head_ref)
     if not rows:
         print(f"[agent6] no commits on {head_ref}.")
         return 0

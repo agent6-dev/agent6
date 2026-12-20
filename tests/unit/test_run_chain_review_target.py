@@ -10,6 +10,7 @@ import pytest
 from agent6 import errors
 from agent6.harness import run_chain
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -42,7 +43,7 @@ def test_a_model_controlled_run_is_reviewed_from_its_base_to_the_checkout(
     untouched = chain.review_target()
     assert untouched is not None
     assert untouched.base_commit == base and untouched.head_commit == base
-    assert git_read.diff_range(repo, untouched.base_tree, untouched.head_tree) == ""
+    assert tree_read.diff_range(repo, untouched.base_tree, untouched.head_tree) == ""
 
     (repo / "seed.txt").write_text("model\n", encoding="utf-8")
     _git(repo, "commit", "-qam", "model commit")
@@ -51,14 +52,14 @@ def test_a_model_controlled_run_is_reviewed_from_its_base_to_the_checkout(
     assert committed is not None
     assert (committed.base_commit, committed.head_commit) == (base, head)
     assert committed.source == "revisions" and committed.snapshot_commit == head
-    assert "seed.txt" in git_read.diff_range(repo, committed.base_tree, committed.head_tree)
+    assert "seed.txt" in tree_read.diff_range(repo, committed.base_tree, committed.head_tree)
 
     (repo / "later.txt").write_text("uncommitted\n", encoding="utf-8")
     edited = chain.review_target()
     assert edited is not None
     assert edited.source == "worktree" and edited.head_commit is None
     assert edited.head_tree != committed.head_tree
-    assert "later.txt" in git_read.diff_range(repo, edited.base_tree, edited.head_tree)
+    assert "later.txt" in tree_read.diff_range(repo, edited.base_tree, edited.head_tree)
 
 
 def test_unreadable_worktree_never_falls_back_to_a_committed_review(
@@ -84,5 +85,5 @@ def test_unborn_uncommitted_review_has_an_exact_tree(tmp_path: pathlib.Path) -> 
     chain = run_chain.RunChain(tmp_path, ref=git_read.chain_ref_for("new"), per_turn=False)
     target = chain.review_target()
     assert target is not None
-    assert target.base_tree == git_read.empty_tree(tmp_path) and target.head_commit is None
-    assert git_read.read_file_at(tmp_path, target.head_tree, "new.py") == "first work\n"
+    assert target.base_tree == tree_read.empty_tree(tmp_path) and target.head_commit is None
+    assert tree_read.read_file_at(tmp_path, target.head_tree, "new.py") == "first work\n"

@@ -17,7 +17,7 @@ from agent6.providers import provider_calls
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
-from agent6.vcs.git import merge_ops, status_read
+from agent6.vcs.git import merge_ops, status_read, tree_read
 from agent6.vcs.git import read as git_read
 from tests.unit import test_child_tree_cleanup as cleanup
 
@@ -1398,8 +1398,8 @@ def test_model_squash_message_spends_the_runs_budget_and_reaches_the_log(
         return ""
 
     monkeypatch.setattr(transport, "http_post", post)
-    monkeypatch.setattr(git_read, "range_name_status", _no_files)
-    monkeypatch.setattr(git_read, "diff_range", _no_diff)
+    monkeypatch.setattr(tree_read, "range_name_status", _no_files)
+    monkeypatch.setattr(tree_read, "diff_range", _no_diff)
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     transcripts = tmp_path / "transcripts"
     tracker = agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)

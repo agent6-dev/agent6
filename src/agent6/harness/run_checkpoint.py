@@ -18,8 +18,7 @@ from agent6.harness import run_chain
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import journal_tools
 from agent6.vcs import commit_message
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -37,7 +36,7 @@ def diff_event(repo: pathlib.Path, sha: str) -> journal_tools.DiffUpdated:
     """
     cap = journal_tools.DiffUpdated.MAX_CHARS
     try:
-        patch = git_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
+        patch = tree_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
     except (errors.GitError, OSError) as exc:
         reason = exc.reason if isinstance(exc, errors.GitError) else str(exc)
         if len(reason) > 2000:

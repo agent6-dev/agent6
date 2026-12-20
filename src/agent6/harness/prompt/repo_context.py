@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from agent6 import errors, kinds, path_safety, review_records, terminal
 from agent6.vcs import review_rule_reader
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 _REPO_MAP_MAX_LINES = 60
 _REPO_MAP_MAX_FILES_PER_DIR = 6
@@ -114,7 +114,7 @@ def _read_at(base: pathlib.Path, at: str, name: str, hide: tuple[str, ...]) -> s
         path_safety.host_workspace(base, hide).resolve_read(name)
     except (OSError, path_safety.ContainmentError):
         return ""
-    return git_read.read_file_at(base, at, name)
+    return tree_read.read_file_at(base, at, name)
 
 
 def agents_md_chain(
@@ -335,7 +335,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         top_level_omitted=omitted,
         agents_md=_joined(directories[-1], sources),
         agents_md_files=tuple(name for name, _ in sources),
-        recent_log=git_read.recent_log(root, n=20) if in_git else "",
+        recent_log=tree_read.recent_log(root, n=20) if in_git else "",
         repo_map=_build_repo_map(tracked),
         is_git=in_git,
     )

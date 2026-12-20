@@ -22,7 +22,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, status_read, worktree_ops
+from agent6.vcs.git import index_ops, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
 
@@ -154,7 +154,7 @@ def _resolve(
             " never a commit or a base"
         )
     sha = git_history.resolve_commit(repo, rev)
-    if not sha and rev == git_read.empty_tree(repo):
+    if not sha and rev == tree_read.empty_tree(repo):
         if tree_ok:
             return rev
         raise GitRequestError(f"not a commit: {rev}")
@@ -431,7 +431,7 @@ def commit_payload(repo: pathlib.Path, rev: str) -> dict[str, Any]:
     _repo(repo)
     sha = _resolve(repo, rev)
     info = git_history.commit_info(repo, sha)
-    base = info.parents[0] if info.parents else git_read.empty_tree(repo)
+    base = info.parents[0] if info.parents else tree_read.empty_tree(repo)
     files, truncated, _ = _files(repo, base, sha)
     return {
         "sha": sha,
@@ -469,7 +469,7 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
     """
     _repo(repo)
     sha, _branch = status_read.head_commit(repo)
-    base = sha or git_read.empty_tree(repo)
+    base = sha or tree_read.empty_tree(repo)
     files, truncated, _ = _files(repo, base, git_history.WORKTREE)
     return {"base": base, "files": files, "truncated": truncated}
 
@@ -744,7 +744,7 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
     base_sha = _resolve(repo, base, tree_ok=True)
     head_sha = _resolve(repo, head, worktree_ok=True)
     files, truncated, worktree_dirty = _files(repo, base_sha, head_sha)
-    empty_tree = git_read.empty_tree(repo)
+    empty_tree = tree_read.empty_tree(repo)
     tip = git_history.resolve_commit(repo, "HEAD") if head_sha == git_history.WORKTREE else head_sha
     commit_range = None
     if base_sha != empty_tree and tip:

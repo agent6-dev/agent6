@@ -22,7 +22,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 from agent6.viewmodel import listing, wire
 from agent6.viewmodel.session import log as session_log
 
@@ -326,7 +326,7 @@ def run_merge(
     )
     if isinstance(plan, int):
         return MergeEnd(plan)
-    if not git_read.list_run_commits(cwd, plan.base_sha, plan.run_branch):
+    if not tree_read.list_run_commits(cwd, plan.base_sha, plan.run_branch):
         # A success line here would be indistinguishable from a real merge.
         reporter.out(f"[agent6] nothing to merge: run branch {plan.run_branch} has no commits.")
         return MergeEnd(0)

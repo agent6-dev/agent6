@@ -24,7 +24,7 @@ from agent6.prompts import review
 from agent6.sessions import child_dispatch, completion
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema as tools_schema
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 if TYPE_CHECKING:
     from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -127,7 +127,7 @@ def candidates(
         diff, error = "", ""
         if res.imported_tip and base:
             try:
-                diff = git_read.diff_range(root, base, res.imported_tip)
+                diff = tree_read.diff_range(root, base, res.imported_tip)
             except errors.GitError as exc:
                 error = exc.safe_message
         briefs.append(

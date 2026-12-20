@@ -42,7 +42,7 @@ from agent6.ui.web import git_model
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, status_read
+from agent6.vcs.git import index_ops, status_read, tree_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -315,7 +315,7 @@ def test_the_run_diff_fails_instead_of_reading_empty(tmp_path: pathlib.Path) -> 
     root = _rigged(tmp_path / "r")
     head = _git(root, "rev-parse", "HEAD").strip()
     with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
-        git_read.diff_since(root, head)
+        tree_read.diff_since(root, head)
     with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
         run_chain.RunChain(root, base_sha=head).diff_since_base()
 
@@ -324,9 +324,9 @@ def test_a_worktree_comparison_git_cannot_make_raises(tmp_path: pathlib.Path) ->
     """`diff --quiet` exited 128 and read as "differs", the same answer as an edit."""
     root = _rigged(tmp_path / "r")
     with pytest.raises(errors.GitError, match="filter 'x' is marked required"):
-        git_read.worktree_matches(root, "HEAD", ["f.txt"])
+        tree_read.worktree_matches(root, "HEAD", ["f.txt"])
     # A file the filter does not cover still compares.
-    assert git_read.worktree_matches(root, "HEAD", [".gitattributes"])
+    assert tree_read.worktree_matches(root, "HEAD", [".gitattributes"])
 
 
 def test_an_ignore_check_git_refuses_raises(tmp_path: pathlib.Path) -> None:

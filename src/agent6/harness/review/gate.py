@@ -24,7 +24,7 @@ from agent6.prompts import review
 from agent6.providers import provider_calls
 from agent6.sessions import completion, journal_gates, layout
 from agent6.tools import schema as tools_schema
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -460,7 +460,7 @@ class ReviewGate:
         try:
             target = self.chain.review_target()
             diff = (
-                git_read.diff_range(self.chain.root, target.base_tree, target.head_tree)
+                tree_read.diff_range(self.chain.root, target.base_tree, target.head_tree)
                 if target
                 else ""
             )

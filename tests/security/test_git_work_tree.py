@@ -22,7 +22,7 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import merge_ops, status_read, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, tree_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -184,7 +184,7 @@ def test_a_checkpoint_stages_the_checkout_whatever_core_worktree_names(
         root / "pkg", "turn", ref="refs/agent6/s/head", fallback_parent=base
     )
     assert sha is not None
-    assert git_read.tree_paths(root, sha) == {"new.txt", "pkg/f.txt"}
+    assert tree_read.tree_paths(root, sha) == {"new.txt", "pkg/f.txt"}
 
 
 def test_a_tree_move_writes_the_checkout_whatever_core_worktree_names(
@@ -220,7 +220,7 @@ def test_a_linked_worktree_refuses_a_work_tree_that_is_not_its_own(
     (linked / "new.txt").write_text("new\n", encoding="utf-8")
     sha = merge_ops.chain_commit(linked, "turn", ref="refs/agent6/s/head", fallback_parent=base)
     assert sha is not None
-    assert git_read.tree_paths(root, sha) == {"new.txt", "pkg/f.txt"}
+    assert tree_read.tree_paths(root, sha) == {"new.txt", "pkg/f.txt"}
 
     _git(root, "config", "extensions.worktreeConfig", "true")
     _git(linked, "config", "--worktree", "core.worktree", str(_outside(tmp_path)))

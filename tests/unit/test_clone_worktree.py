@@ -20,6 +20,7 @@ from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 _CONFIG = """
 [sandbox]
@@ -152,7 +153,7 @@ def test_a_run_in_a_clone_copies_its_commits_into_the_repository(
     assert tip is not None and tip == git_read.chain_tip(
         worktree, git_read.chain_ref_for("cl-AAAA01")
     )
-    assert git_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
+    assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
     assert git_read.branch_tip_sha(repo, "agent6/cl-AAAA01") == tip
     assert (_git(repo, "status", "--porcelain"), _git(repo, "rev-parse", "HEAD")) == before
     assert len(_git(repo, "worktree", "list", "--porcelain").split("worktree ")) == 2  # itself
@@ -186,7 +187,7 @@ def test_resume_from_the_checkout_continues_in_the_clone(
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("cl-RESU01"))
     assert tip is not None and tip != first
     assert (worktree / "more.txt").exists() and not (repo / "more.txt").exists()
-    assert "more.txt" in git_read.tree_paths(repo, tip)
+    assert "more.txt" in tree_read.tree_paths(repo, tip)
 
 
 def test_prune_removes_the_clone_after_its_work_merges(
@@ -267,7 +268,7 @@ def test_auto_merge_targets_the_repositorys_branch_not_the_clones(
     worktree = _run(repo, monkeypatch, "cl-AUTO01")
 
     assert _git(repo, "rev-parse", "main") != seed
-    assert "new.txt" in git_read.tree_paths(repo, "main")
+    assert "new.txt" in tree_read.tree_paths(repo, "main")
     assert _git(worktree, "rev-parse", "main") == seed
     assert _manifest(repo, "cl-AUTO01").merged is not None
 
@@ -286,7 +287,7 @@ def test_a_fork_gets_a_clone_at_the_turn_it_forks_from(
     assert worktree is not None and fork_worktrees.is_clone(worktree)
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("cl-FORK01"))
     assert tip is not None
-    assert {"new.txt", "fork.txt"} <= git_read.tree_paths(repo, tip)
+    assert {"new.txt", "fork.txt"} <= tree_read.tree_paths(repo, tip)
 
 
 def test_a_model_that_commits_itself_has_its_head_copied_as_the_chain(

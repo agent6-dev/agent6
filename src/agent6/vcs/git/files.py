@@ -13,7 +13,7 @@ from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 C_ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, '"': 34, "\\": 92}
 
@@ -83,7 +83,7 @@ def blob_at(path: pathlib.Path, rev: str, name: str, *, max_bytes: int) -> Blob 
     Raises:
         GitError: The rev cannot be read.
     """
-    metadata = git_read.tree_entry(path, rev, name)
+    metadata = tree_read.tree_entry(path, rev, name)
     if not metadata.startswith(("100644 blob ", "100755 blob ")):
         return None
     return read_blob(path, metadata.split()[2], max_bytes=max_bytes)

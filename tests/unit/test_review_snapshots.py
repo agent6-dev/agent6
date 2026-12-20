@@ -12,7 +12,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log, layout
 from agent6.vcs import review
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import tree_read, worktree_ops
 from tests import review_env, review_helpers
 from tests.unit import test_review_gate
 
@@ -62,10 +62,10 @@ def test_panel_records_the_chain_tree_without_mutating_git(tmp_path: pathlib.Pat
     target = panel.get("target")
     assert isinstance(target, dict)
     assert target["snapshot_commit"] == tip
-    assert target["base_tree"] == git_read.tree_sha(tmp_path, base)
-    assert target["head_tree"] == git_read.tree_sha(tmp_path, tip)
-    assert git_read.read_file_at(tmp_path, target["head_tree"], "foo.py") == "x = 2\n"
-    assert not git_read.tree_entry(tmp_path, target["head_tree"], "operator.txt")
+    assert target["base_tree"] == tree_read.tree_sha(tmp_path, base)
+    assert target["head_tree"] == tree_read.tree_sha(tmp_path, tip)
+    assert tree_read.read_file_at(tmp_path, target["head_tree"], "foo.py") == "x = 2\n"
+    assert not tree_read.tree_entry(tmp_path, target["head_tree"], "operator.txt")
     assert chain.tip() == tip
     assert git(tmp_path, "rev-parse", "HEAD").strip() == base
     assert (tmp_path / ".git" / "index").read_bytes() == index
@@ -181,7 +181,7 @@ def test_unborn_panel_records_empty_base_and_no_base_rules(tmp_path: pathlib.Pat
     target = starts[0]["target"]
     assert isinstance(target, dict)
     assert target["base_commit"] is None
-    assert target["base_tree"] == git_read.empty_tree(tmp_path)
+    assert target["base_tree"] == tree_read.empty_tree(tmp_path)
     assert starts[0]["rules_complete"] is True and starts[0]["rule_sources"] == []
     message = provider.call.call_args.kwargs["messages"][0]["content"][0]["text"]
     assert "REVIEW RULES (base tree):\nNo base rules exist." in message
@@ -261,9 +261,9 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     assert target.hidden_paths == ("hidden",)
     assert (target.head_commit is not None) is (checkpoint == "current")
     if checkpoint == "earlier":
-        assert git_read.read_file_at(repo, tip, "foo.py") == "earlier checkpoint\n"
-        assert target.head_tree != git_read.tree_sha(repo, tip)
-    assert target.base_tree == git_read.tree_sha(repo, base)
+        assert tree_read.read_file_at(repo, tip, "foo.py") == "earlier checkpoint\n"
+        assert target.head_tree != tree_read.tree_sha(repo, tip)
+    assert target.base_tree == tree_read.tree_sha(repo, base)
     assert chain.tip() == tip
     assert git(repo, "rev-parse", "HEAD").strip() == base
     assert git(repo, "for-each-ref", "refs/heads/") == branches
@@ -290,7 +290,7 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     )
     assert (clone / "hidden/modified").read_text() == "historical modified\n"
     assert (clone / "hidden/deleted").read_text() == "historical deleted\n"
-    assert git_read.read_file_at(clone, target.base_tree, "AGENTS.md") == "base rule\n"
+    assert tree_read.read_file_at(clone, target.base_tree, "AGENTS.md") == "base rule\n"
     (repo / "foo.py").write_text("reviewed\n")
     assert gate.critique(state, trigger="periodic", turn=2) is not None
     assert len(state.review_panels) == 1
@@ -369,7 +369,7 @@ def test_review_session_retains_its_supplied_target_not_the_checkout(
     worktree_ops.fetch_branch(clone, repo, target.snapshot_ref, sender=None)
     worktree_ops.checkout_detached(clone, target.snapshot_commit)
     assert (clone / "foo.py").read_text() == "head\n"
-    assert git_read.read_file_at(clone, target.base_tree, "foo.py") == "base\n"
+    assert tree_read.read_file_at(clone, target.base_tree, "foo.py") == "base\n"
 
 
 @pytest.fixture(autouse=True)

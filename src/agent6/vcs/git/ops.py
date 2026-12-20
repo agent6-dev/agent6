@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from agent6 import errors, kinds, terminal
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import commit_data
+from agent6.vcs.git import commit_data, tree_read
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -247,7 +247,7 @@ def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
         from_rev: The tree the worktree holds.
         to_rev: The tree to move it to.
     """
-    _check_required_filters(path, git_read.tree_diff_paths(path, from_rev, to_rev), target=to_rev)
+    _check_required_filters(path, tree_read.tree_diff_paths(path, from_rev, to_rev), target=to_rev)
     with git_command.temp_root(path, prefix="agent6-chain-") as tmp:
         env = {"GIT_INDEX_FILE": str(tmp / "index")}
         git_command.run(path, "read-tree", from_rev, env_extra=env)
@@ -369,7 +369,7 @@ def _merged_tree(
 ) -> commit_data.MergedTree:
     """Return the tree for merging theirs into ours; a fast-forward takes their tree."""
     if git_read.is_ancestor(path, ours, theirs):
-        return commit_data.MergedTree(git_read.tree_sha(path, theirs), False)
+        return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
 

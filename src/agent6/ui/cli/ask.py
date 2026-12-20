@@ -19,6 +19,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import media_files, tool_errors
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import events, listing
 from agent6.viewmodel.session import log as session_log
 
@@ -87,7 +88,7 @@ def _git_diff_text(cwd: pathlib.Path, range_spec: str) -> tuple[bool, str, str]:
         True with the diff and "", or False with "" and the reason.
     """
     try:
-        return True, git_read.revision_diff(cwd, range_spec), ""
+        return True, tree_read.revision_diff(cwd, range_spec), ""
     except errors.GitError as exc:
         return False, "", str(exc)
 

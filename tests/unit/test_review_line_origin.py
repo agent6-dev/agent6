@@ -10,7 +10,7 @@ import pytest
 from agent6 import review_records
 from agent6.harness.review import history as review_history
 from agent6.vcs.git import files as git_files
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from tests import review_helpers
 
 
@@ -24,9 +24,9 @@ def _commit(root: pathlib.Path, text: bytes, name: str = "code.py") -> str:
 def _target(root: pathlib.Path, base: str | None, head: str) -> review_records.ReviewTarget:
     return review_records.ReviewTarget(
         base,
-        git_read.tree_sha(root, base) if base else git_read.empty_tree(root),
+        tree_read.tree_sha(root, base) if base else tree_read.empty_tree(root),
         head,
-        git_read.tree_sha(root, head),
+        tree_read.tree_sha(root, head),
         head,
         (),
         "revisions",

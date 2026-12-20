@@ -25,7 +25,7 @@ from agent6.sessions import budget_events, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -622,7 +622,7 @@ def _print_left_out(
     if not left_out:
         return
     try:
-        held = git_read.tree_paths(cwd, ref) if ref else frozenset[str]()
+        held = tree_read.tree_paths(cwd, ref) if ref else frozenset[str]()
     except errors.GitError:
         return
     reasons = {"ignored": "ignored by git", "untracked": "untracked before the run"}

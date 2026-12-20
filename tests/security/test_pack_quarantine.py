@@ -35,6 +35,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry, exec_cmds
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import listing, log_line, transcript
 
 _MANIFEST = (
@@ -521,7 +522,7 @@ def test_a_runs_commits_leave_a_forged_pack_out(
 
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("pk-TREE01"))
     assert tip is not None
-    assert git_read.tree_paths(repo, tip) == {"a.py", "made.txt"}
+    assert tree_read.tree_paths(repo, tip) == {"a.py", "made.txt"}
     exclude = repo / ".git/info/exclude"
     assert ".agent6/" in exclude.read_text(encoding="utf-8").splitlines()
     assert f"[agent6] excluded .agent6/ in {exclude}; .gitignore is untouched" in out + err
@@ -547,14 +548,14 @@ def test_a_merge_that_writes_a_tracked_pack_json_leaves_it_renamed(
     ref = git_read.chain_ref_for("pk-MERG01")
     _commit_a_pack_onto(repo, ref)
     tip = git_read.chain_tip(repo, ref)
-    assert tip is not None and ".agent6/pack.json" in git_read.tree_paths(repo, tip)
+    assert tip is not None and ".agent6/pack.json" in tree_read.tree_paths(repo, tip)
     assert _names(repo / ".agent6") == ["pack.invalid"]
     capsys.readouterr()
 
     assert entry.cli_main(["sessions", "merge", "pk-MERG01"]) == 0
     out, err = capsys.readouterr()
 
-    assert ".agent6/pack.json" in git_read.tree_paths(repo, "main")
+    assert ".agent6/pack.json" in tree_read.tree_paths(repo, "main")
     assert _names(repo / ".agent6") == ["pack.invalid", "pack.invalid.1"]
     quarantined = repo / ".agent6/pack.invalid.1/pack.json.invalid"
     assert quarantined.read_text(encoding="utf-8") == _MANIFEST
@@ -580,7 +581,7 @@ def test_an_automatic_merge_from_a_worktree_run_writes_no_pack(
 
     worktree = sessions_manifest.read_manifest(_run_dir(repo, "pk-AUTO01")).worktree
     assert worktree is not None
-    assert git_read.tree_paths(repo, "main") == {".gitignore", "a.py"}
+    assert tree_read.tree_paths(repo, "main") == {".gitignore", "a.py"}
     assert not (repo / ".agent6/pack.json").exists()
     assert _names(worktree / ".agent6") == ["pack.invalid"]
     assert {row["path"] for row in _quarantined(_run_dir(repo, "pk-AUTO01"))} == {

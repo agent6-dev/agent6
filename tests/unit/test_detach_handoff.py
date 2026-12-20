@@ -151,7 +151,7 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
     """
     import subprocess
 
-    from agent6.vcs.git import merge_ops
+    from agent6.vcs.git import merge_ops, tree_read
     from agent6.vcs.git import read as git_read
 
     repo = tmp_path / "repo"
@@ -171,11 +171,11 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")  # the run's own execution-1 work
     merge_ops.chain_commit(repo, "turn 1", ref=ref, fallback_parent=base)
 
-    assert git_read.chain_dirty_paths(repo, ref, base, 5) == []
+    assert tree_read.chain_dirty_paths(repo, ref, base, 5) == []
 
     (repo / "a.py").write_text("x = 2\n# the operator's note\n", encoding="utf-8")
 
-    assert git_read.chain_dirty_paths(repo, ref, base, 5) == ["a.py"]
+    assert tree_read.chain_dirty_paths(repo, ref, base, 5) == ["a.py"]
 
 
 def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(tmp_path: pathlib.Path) -> None:

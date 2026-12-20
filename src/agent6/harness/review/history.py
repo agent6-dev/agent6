@@ -11,7 +11,7 @@ import pydantic
 from agent6 import errors, json_shape, review_records
 from agent6.sessions import event_log
 from agent6.vcs import review
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 
 class ReviewHistoryError(Exception):
@@ -56,7 +56,7 @@ def _blob(
 ) -> str:
     tree = target.base_tree if finding.location.side == "base" else target.head_tree
     try:
-        entry = git_read.tree_entry(root, tree, finding.location.path).split()
+        entry = tree_read.tree_entry(root, tree, finding.location.path).split()
     except errors.GitError:
         return ""  # historical records may name unretained trees: their findings match nothing
     return entry[2] if len(entry) == 3 and entry[1] == "blob" else ""

@@ -25,6 +25,7 @@ from agent6.tools import (
     tool_errors,
 )
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import format, listing, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as session_state
@@ -249,7 +250,7 @@ def test_attempt_records_tree_id_scope_and_output_caps(
     assert start["target_id"] == end["target_id"] == target["target_id"]
     assert end.get("verify_id"), end
     assert start["verify_id"] == end["verify_id"]
-    assert end["tree_before"] == end["tree_after"] == git_read.tree_sha(repo, head)
+    assert end["tree_before"] == end["tree_after"] == tree_read.tree_sha(repo, head)
     assert end["outcome"] == outcome
     assert end["scoped"] is scoped
     assert end["selected_paths"] == (["tests/test_x.py"] if scoped else [])
@@ -471,7 +472,7 @@ def test_resume_uses_content_identity_and_keeps_final_id(tmp_path: pathlib.Path)
     """A different commit with identical content preserves the observed tree and verify id."""
     head = gate_tests._git_seed(tmp_path)
     harness = gate_tests._wf(verify=True, root=tmp_path)
-    tree = git_read.tree_sha(tmp_path, head)
+    tree = tree_read.tree_sha(tmp_path, head)
     snap = gate_tests._snap(
         head_sha="different commit",
         last_verify_ok=True,

@@ -47,7 +47,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, operator_prompts
 from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import merge_ops, worktree_ops
+from agent6.vcs.git import merge_ops, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import view as state_view
 from tests.unit import test_operator_images, turn_context
@@ -1506,7 +1506,7 @@ def test_a_fork_gets_its_own_worktree_and_commits_only_its_own_edits(
         worktree, "fork step", ref=git_read.chain_ref_for("child-BBBB22"), fallback_parent=turn1
     )
     assert sha is not None
-    assert git_read.tree_diff_paths(repo, turn1, sha) == ["fork.txt"]
+    assert tree_read.tree_diff_paths(repo, turn1, sha) == ["fork.txt"]
 
     # The source checkout: HEAD, its uncommitted edit, and the operator's file.
     assert (

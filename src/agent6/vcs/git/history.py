@@ -20,6 +20,7 @@ from agent6 import errors, path_safety
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 # The revision that names the working tree as the head of a diff or compare.
 WORKTREE = "WORKTREE"
@@ -39,7 +40,7 @@ def tree_has_entry(path: pathlib.Path, rev: str, name: str) -> bool:
     Returns:
         True for a blob or a gitlink entry.
     """
-    metadata = git_read.tree_entry(path, rev, name)
+    metadata = tree_read.tree_entry(path, rev, name)
     return " blob " in metadata or " commit " in metadata
 
 
@@ -427,7 +428,7 @@ def changed_files(path: pathlib.Path, base: str, head: str) -> tuple[ChangedFile
 
     Args:
         path: The repository.
-        base: The older commit or tree; `git_read.empty_tree` lists a root commit's files.
+        base: The older commit or tree; `tree_read.empty_tree` lists a root commit's files.
         head: The newer commit or tree.
 
     Returns:
@@ -495,7 +496,7 @@ def worktree_files(path: pathlib.Path, base: str) -> tuple[ChangedFile, ...]:
 
     Args:
         path: The repository.
-        base: The commit or tree to diff against; `git_read.empty_tree` on an unborn branch.
+        base: The commit or tree to diff against; `tree_read.empty_tree` on an unborn branch.
 
     Returns:
         One row per changed or untracked path; a file gone before it was read is left out.

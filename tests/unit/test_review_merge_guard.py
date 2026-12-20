@@ -20,7 +20,7 @@ from agent6.ui.cli import entry
 from agent6.ui.tui import home
 from agent6.ui.web import server
 from agent6.vcs import review
-from agent6.vcs.git import commit_data, merge_ops
+from agent6.vcs.git import commit_data, merge_ops, tree_read
 from agent6.vcs.git import read as git_read
 from tests import review_helpers
 from tests.web import signin
@@ -51,9 +51,9 @@ def run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> layout.Sessi
     head = _git(tmp_path, "rev-parse", "agent6/review-run")
     target = review_records.ReviewTarget(
         base,
-        git_read.tree_sha(tmp_path, base),
+        tree_read.tree_sha(tmp_path, base),
         head,
-        git_read.tree_sha(tmp_path, head),
+        tree_read.tree_sha(tmp_path, head),
         head,
         (),
         "revisions",

@@ -23,7 +23,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 from agent6.sessions import event_log, journal
 from agent6.tools import results
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from tests import review_env, review_helpers
 from tests.unit.test_review_gate import (
     _exec,
@@ -92,8 +92,8 @@ def immutable_target(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_chain.RunChain, "review_target", moving_target)
     monkeypatch.setattr(run_chain.RunChain, "retain_review_target", retain_target)
     monkeypatch.setattr(run_chain.RunChain, "diff_since_base", mock.Mock(return_value=_DIFF))
-    monkeypatch.setattr(git_read, "diff_range", mock.Mock(return_value=_DIFF))
-    monkeypatch.setattr(git_read, "tree_entry", mock.Mock(return_value="100644 blob cited-blob"))
+    monkeypatch.setattr(tree_read, "diff_range", mock.Mock(return_value=_DIFF))
+    monkeypatch.setattr(tree_read, "tree_entry", mock.Mock(return_value="100644 blob cited-blob"))
 
 
 def _reviewer(provider: Any, focus: str = "security", model: str = "m1") -> review_gate.Reviewer:

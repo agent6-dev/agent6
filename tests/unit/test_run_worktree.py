@@ -47,7 +47,7 @@ from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.ui.cli import run as cli_run
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import tree_read, worktree_ops
 from agent6.viewmodel import listing
 from tests import child_env, launch_env
 
@@ -259,7 +259,7 @@ def test_the_run_works_in_its_own_worktree_and_the_checkout_stays_as_it_was(
     assert not (worktree / "notes.md").exists()
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-AAAA01"))
     assert tip is not None
-    assert git_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
+    assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
 
     assert _checkout_facts(repo) == before
     assert not (repo / "new.txt").exists()
@@ -293,7 +293,7 @@ def test_resume_from_the_checkout_continues_in_the_worktree(
     assert _checkout_facts(repo) == before
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-RESU01"))
     assert tip is not None
-    assert git_read.tree_diff_paths(repo, before[0].strip(), tip) == ["more.txt", "new.txt"]
+    assert tree_read.tree_diff_paths(repo, before[0].strip(), tip) == ["more.txt", "new.txt"]
 
 
 @pytest.mark.parametrize("forked", [False, True], ids=["worktree-run", "fork"])
@@ -1109,7 +1109,7 @@ def test_the_setup_command_runs_in_the_new_worktree_before_the_first_turn(
     manifest = sessions_manifest.read_manifest(_run_dir(repo, "wt-SETU01"))
     tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-SETU01"))
     assert tip is not None
-    assert git_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
+    assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
 
 
 def test_a_failed_setup_command_ends_the_session_before_any_turn(

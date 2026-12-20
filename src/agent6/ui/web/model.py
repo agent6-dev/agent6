@@ -24,7 +24,7 @@ from agent6.sessions import layout, manifest, process
 from agent6.ui import path_completion
 from agent6.ui.web import diff_highlight
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import config_view, format, listing, tail, transcript, transcript_style
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
@@ -136,7 +136,7 @@ def draft_commit_diff_payload(
     return _diff_payload(
         workspace,
         sha,
-        base=git_read.empty_tree(workspace),
+        base=tree_read.empty_tree(workspace),
         cumulative=cumulative,
         miss="not a commit of this draft",
     )
@@ -179,7 +179,7 @@ def _diff_payload(
     whole = cumulative and bool(base)
     failure = ""
     try:
-        patch = git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
+        patch = tree_read.diff_range(repo, base, sha) if whole else tree_read.commit_diff(repo, sha)
     except (errors.GitError, OSError) as exc:
         patch = ""
         failure = f"git could not read the diff of {sha[:12]}: {exc}"
@@ -189,7 +189,7 @@ def _diff_payload(
         return None, failure or f"no diff for {sha[:12]} ({miss})"
     if not whole:
         parents = git_history.commit_info(repo, sha).parents
-        base = parents[0] if parents else git_read.empty_tree(repo)
+        base = parents[0] if parents else tree_read.empty_tree(repo)
     old_spans, new_spans = diff_highlight.revision_spans(repo, base, sha, patch)
     return {
         "cumulative": whole,

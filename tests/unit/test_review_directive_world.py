@@ -9,7 +9,7 @@ import pytest
 from agent6.app import fork_worktrees
 from agent6.app.review import directive as review_directive
 from agent6.vcs import review
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 
 def git(repo: pathlib.Path, *args: str) -> str:
@@ -159,7 +159,7 @@ def test_single_root_commit_uses_the_empty_tree(repo: pathlib.Path) -> None:
     sha = git(repo, "rev-parse", "main")
     world = review_directive.build(repo, f"{sha}^..{sha}")
     assert world.target.base_commit is None
-    assert world.target.base_tree == git_read.empty_tree(repo)
+    assert world.target.base_tree == tree_read.empty_tree(repo)
     assert world.target.head_commit == sha
     assert "+x = 1" in world.message
 

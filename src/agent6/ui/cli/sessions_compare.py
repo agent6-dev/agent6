@@ -18,6 +18,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, compare_ranking, sessions_cmds
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import comparison, format, listing, wire
 from agent6.viewmodel.session import status as session_status
 
@@ -42,7 +43,7 @@ def _candidate_diff(
         return "", "", False
     if ref := wire.commits_ref(manifest, cwd):
         try:
-            return git_read.diff_range(cwd, base_sha, ref), "", False
+            return tree_read.diff_range(cwd, base_sha, ref), "", False
         except errors.GitError as exc:
             return "", exc.safe_message, False
     if manifest.merged is None:
@@ -70,7 +71,7 @@ def _merged_diff(
     error = ""
     if merged.tip:
         try:
-            return git_read.diff_range(cwd, base_sha, merged.tip), "", True
+            return tree_read.diff_range(cwd, base_sha, merged.tip), "", True
         except errors.GitError as exc:
             error = exc.safe_message
     sha = merged.sha
@@ -79,7 +80,7 @@ def _merged_diff(
     if merged.method not in ("merge", "squash") or merged.via:
         return "", "the recorded merge cannot isolate this run's change", False
     try:
-        return git_read.diff_range(cwd, f"{sha}^1", sha), "", True
+        return tree_read.diff_range(cwd, f"{sha}^1", sha), "", True
     except errors.GitError as exc:
         return "", exc.safe_message, False
 

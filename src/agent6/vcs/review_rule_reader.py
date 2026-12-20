@@ -7,7 +7,7 @@ import posixpath
 
 from agent6 import errors, path_safety, review_records
 from agent6.vcs.git import files as git_files
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 _LINK_LIMIT = 8
 _LINK_BYTES = 64 * 1024
@@ -43,7 +43,7 @@ def _rule_entry(workspace: path_safety.Workspace, tree: str, name: str) -> tuple
             if pending:
                 continue
             raise errors.GitError(_NOT_REGULAR)
-        entry = git_read.tree_entry(root, tree, resolved.as_posix())
+        entry = tree_read.tree_entry(root, tree, resolved.as_posix())
         if not entry:
             if links:
                 raise errors.GitError(_NOT_REGULAR)

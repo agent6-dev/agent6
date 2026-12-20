@@ -19,7 +19,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import upload_pack
+from agent6.vcs.git import tree_read, upload_pack
 
 
 @backend.routed
@@ -39,7 +39,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
         git_command.run(path, "stash", "push", "--message", message, env_extra=git_policy.ref_env())
         return
     if paths:
-        tracked = git_read.tree_paths(path, "HEAD") | set(git_read.tracked_files(path))
+        tracked = tree_read.tree_paths(path, "HEAD") | set(git_read.tracked_files(path))
         kept |= tracked - set(paths)
     # Select the root and exclude other tracked paths: stash's add rejects a staged deletion.
     specs = [":/", *(f":(top,exclude,literal){rel}" for rel in sorted(kept))]
@@ -475,10 +475,10 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
         path: The repository.
         name: The branch, validated by the caller.
     """
-    base = git_read.chain_tip(path, "HEAD") or git_read.empty_tree(path)
+    base = git_read.chain_tip(path, "HEAD") or tree_read.empty_tree(path)
     target = f"refs/heads/{name}"
     git_ops._check_required_filters(
-        path, git_read.tree_diff_paths(path, base, target), target=target
+        path, tree_read.tree_diff_paths(path, base, target), target=target
     )
     git_command.run(path, "switch", name, env_extra=git_policy.ref_env())
 

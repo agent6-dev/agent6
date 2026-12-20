@@ -20,7 +20,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import git_jail
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 
@@ -200,7 +200,7 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
     head = tip or record.base_sha
     if (
         continuation.commits
-        and git_read.commit_count(origin, record.base_sha, head) != continuation.commits
+        and tree_read.commit_count(origin, record.base_sha, head) != continuation.commits
     ):
         raise child_launch.LaunchError(f"{ref} no longer holds the child's recorded commits")
     if snapshot.head_sha and not git_read.is_ancestor(origin, snapshot.head_sha, head):

@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc, journal, lock
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, merge_ops, worktree_ops
+from agent6.vcs.git import commit_data, merge_ops, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -498,7 +498,7 @@ def note_uncommitted_changes(
     # The previous execution's tail and any operator edit since; the operator's untracked
     # files stay out.
     with contextlib.suppress(errors.GitError, OSError):
-        dirty = git_read.chain_dirty_paths(
+        dirty = tree_read.chain_dirty_paths(
             target.cwd,
             git_read.chain_ref_for(target.layout.session_id),
             base_sha,

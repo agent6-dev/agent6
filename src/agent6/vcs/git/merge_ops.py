@@ -10,7 +10,7 @@ from collections.abc import Collection
 from agent6 import errors
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import commit_data
+from agent6.vcs.git import commit_data, tree_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -54,7 +54,7 @@ def chain_commit(
     tree = git_read.worktree_tree(path, parent, exclude)
     parent_args: list[str] = []
     if parent is not None:
-        if git_read.tree_sha(path, parent) == tree:
+        if tree_read.tree_sha(path, parent) == tree:
             return None
         parent_args = ["-p", parent]
     full_message = commit_data.full_message(message, trailers, identity)
@@ -256,7 +256,7 @@ def holds_content(
         GitError: A commit is missing, or git cannot merge trees.
     """
     merged = git_ops._merged_tree(path, target, rev, merge_base)
-    return not merged.conflicted and merged.tree == git_read.tree_sha(path, target)
+    return not merged.conflicted and merged.tree == tree_read.tree_sha(path, target)
 
 
 @backend.routed
@@ -360,7 +360,7 @@ def merge_commit(
     if merged.conflicted:
         return commit_data.MergeResult("", True, merged.paths)
     tree = merged.tree
-    if tree == git_read.tree_sha(path, ours):
+    if tree == tree_read.tree_sha(path, ours):
         return commit_data.MergeResult(ours, False, ())  # Same content: no new commit.
     text = message
     trailer = identity.trailer if identity else None

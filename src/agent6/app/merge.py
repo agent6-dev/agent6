@@ -29,7 +29,7 @@ from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import commit_data, merge_ops
+from agent6.vcs.git import commit_data, merge_ops, tree_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import tail, transcript
@@ -223,7 +223,7 @@ def dispatch_merge(
         written = merge_message.model_squash_message(
             cwd,
             cfg,
-            git_read.list_run_commits(cwd, range_base, range_tip),
+            tree_read.list_run_commits(cwd, range_base, range_tip),
             base_sha=range_base,
             run_branch=range_tip,
             task=record.splitlines()[0],

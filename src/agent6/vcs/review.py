@@ -18,7 +18,7 @@ from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 # Diff grounding: the (path, line) citations this diff supports.
 # Both the old-side and new-side line numbers, so a deletion grounds against the pre-image path.
@@ -123,7 +123,7 @@ class LineOriginError(Exception):
 
 
 def _blob_lines(root: pathlib.Path, tree: str, name: str) -> list[bytes]:
-    if not name or not git_read.tree_entry(root, tree, name):
+    if not name or not tree_read.tree_entry(root, tree, name):
         return []
     blob = git_files.blob_at(root, tree, name, max_bytes=_EVIDENCE_MAX_BYTES)
     if blob is None:
@@ -233,7 +233,7 @@ def _classify(
     lexical_hidden = tuple(pathlib.Path(os.path.abspath(p)) for p in hide)  # noqa: PTH100
     workspace = dataclasses.replace(workspace, denied=(*workspace.denied, *lexical_hidden))
     # Rename detection and line counts can read every changed blob, not just the citation.
-    names = git_read.tree_diff_paths(root, target.base_tree, target.head_tree)
+    names = tree_read.tree_diff_paths(root, target.base_tree, target.head_tree)
     if any(workspace.is_denied(root / name) for name in (location.path, *names)):
         raise LineOriginError("sandbox.hide_paths prevents complete line-origin evidence.")
     start, end = location.start_line, location.end_line
@@ -279,7 +279,7 @@ def _classify(
     head_start, head_end = head_range
     if before[base_start - 1 : base_end] != after[head_start - 1 : head_end]:
         raise LineOriginError("The mapped line bytes differ between the base and head blobs.")
-    if not target.base_commit or git_read.tree_sha(root, target.base_commit) != target.base_tree:
+    if not target.base_commit or tree_read.tree_sha(root, target.base_commit) != target.base_tree:
         raise LineOriginError("The reviewed base has no matching commit history.")
     if status_read.is_shallow(root):
         raise LineOriginError("Shallow history cannot provide complete base attribution.")
@@ -460,8 +460,8 @@ def comparison(
     """
     base_commit, head_commit = _comparison_commits(root, base, head)
     repo = (git_read.toplevel(root) or root).resolve()
-    base_tree = git_read.tree_sha(repo, base_commit) if base_commit else git_read.empty_tree(repo)
-    head_tree = git_read.tree_sha(repo, head_commit) if head_commit else base_tree
+    base_tree = tree_read.tree_sha(repo, base_commit) if base_commit else tree_read.empty_tree(repo)
+    head_tree = tree_read.tree_sha(repo, head_commit) if head_commit else base_tree
     workspace = path_safety.host_workspace(repo, hide)
     lexical_hidden = tuple(pathlib.Path(os.path.abspath(p)) for p in hide)  # noqa: PTH100
     workspace = dataclasses.replace(workspace, denied=(*workspace.denied, *lexical_hidden))

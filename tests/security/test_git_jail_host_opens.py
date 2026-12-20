@@ -33,8 +33,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from tests.security import test_git_jail_routing as routing
 
 _LEVELS = routing._LEVELS
@@ -106,7 +105,7 @@ _INDEX_PATH = ("rev-parse", "--path-format=absolute", "--git-path", "index")
 
 _SITES: dict[str, Callable[[pathlib.Path], object]] = {
     "worktree_files": lambda repo: git_history.worktree_files(repo, "HEAD"),
-    "diff_since": lambda repo: git_read.diff_since(repo, status_read.head_commit(repo)[0]),
+    "diff_since": lambda repo: tree_read.diff_since(repo, status_read.head_commit(repo)[0]),
     "comparison": lambda repo: review.comparison(repo, base="", head="", paths=()),
 }
 

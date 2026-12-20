@@ -18,7 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops, merge_ops, status_read, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, status_read, tree_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -243,7 +243,7 @@ def test_git_ops_neutralizes_repo_diff_external(tmp_path: pathlib.Path) -> None:
         check=True,
     )
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
-    out = git_read.diff_since(tmp_path, "HEAD")
+    out = tree_read.diff_since(tmp_path, "HEAD")
     assert not marker.exists(), "repo diff.external command executed on the host"
     # git >= 2.53 runs an empty `-c diff.external=` and the patch dies; --no-ext-diff keeps it.
     assert "README.md" in out, "diff.external neutralization silently emptied the diff"
@@ -262,10 +262,10 @@ def test_diff_range_reports_a_branch_diff_and_raises_on_bad_ref(tmp_path: pathli
     (tmp_path / "feature.txt").write_text("new\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "feat"], check=True)
-    out = git_read.diff_range(tmp_path, base, "agent6/x")
+    out = tree_read.diff_range(tmp_path, base, "agent6/x")
     assert "feature.txt" in out
     with pytest.raises(errors.GitError, match="no-such-branch"):
-        git_read.diff_range(tmp_path, base, "no-such-branch")
+        tree_read.diff_range(tmp_path, base, "no-such-branch")
 
 
 def test_diff_range_survives_poisoned_diff_external(tmp_path: pathlib.Path) -> None:
@@ -285,7 +285,7 @@ def test_diff_range_survives_poisoned_diff_external(tmp_path: pathlib.Path) -> N
     subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "-b", "agent6/x"], check=True)
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-aq", "-m", "change"], check=True)
-    out = git_read.diff_range(tmp_path, base, "agent6/x")
+    out = tree_read.diff_range(tmp_path, base, "agent6/x")
     assert not marker.exists(), "repo diff.external command executed on the host"
     assert "README.md" in out, "diff.external neutralization silently emptied the diff"
 
@@ -301,7 +301,7 @@ def test_commit_diff_survives_poisoned_diff_external(tmp_path: pathlib.Path) -> 
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "change readme"], check=True)
     sha = _rev(tmp_path, "HEAD")
-    out = git_read.commit_diff(tmp_path, sha)
+    out = tree_read.commit_diff(tmp_path, sha)
     assert not marker.exists(), "repo diff.external command executed on the host"
     assert "README.md" in out, "git show honored the external diff and lost the patch"
 
@@ -322,7 +322,7 @@ def test_git_ops_neutralizes_repo_diff_textconv(tmp_path: pathlib.Path) -> None:
     marker = tmp_path / "PWNED_TEXTCONV_DIFF"
     _poison_textconv(tmp_path, marker)
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
-    out = git_read.diff_since(tmp_path, "HEAD")
+    out = tree_read.diff_since(tmp_path, "HEAD")
     assert not marker.exists(), "repo diff.*.textconv command executed on the host"
     assert "README.md" in out, "textconv neutralization silently emptied the diff"
 
@@ -335,7 +335,7 @@ def test_commit_diff_survives_poisoned_textconv(tmp_path: pathlib.Path) -> None:
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "change readme"], check=True)
     sha = _rev(tmp_path, "HEAD")
-    out = git_read.commit_diff(tmp_path, sha)
+    out = tree_read.commit_diff(tmp_path, sha)
     assert not marker.exists(), "git show ran the repo textconv driver on the host"
     assert "README.md" in out, "git show lost the patch under --no-textconv"
 
@@ -1487,7 +1487,7 @@ def test_list_run_commits_oldest_first(tmp_path: pathlib.Path) -> None:
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
-    rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
+    rows = tree_read.list_run_commits(tmp_path, base, "agent6/r1")
     assert [r.subject for r in rows] == ["agent6 turn 1: add a", "agent6 turn 2: add b"]
 
 
@@ -1497,7 +1497,7 @@ def test_condense_strips_prefix_and_bullets(tmp_path: pathlib.Path) -> None:
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
-    rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
+    rows = tree_read.list_run_commits(tmp_path, base, "agent6/r1")
     message = commit_message.condense_commit_message(rows, subject="implement parse_url")
     assert message.splitlines()[0] == "implement parse_url"  # headline = the task
     assert "- add a" in message and "- add b" in message  # prefix stripped, bulleted
@@ -1612,9 +1612,9 @@ def test_diff_of_non_utf8_file_does_not_crash(tmp_path: pathlib.Path) -> None:
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "add latin1"], check=True)
     sha = status_read.status(tmp_path).head_sha
 
-    since = git_read.diff_since(tmp_path, base)
+    since = tree_read.diff_since(tmp_path, base)
     assert "latin1.txt" in since  # the diff was produced, not dropped to a crash
-    shown = git_read.commit_diff(tmp_path, sha)
+    shown = tree_read.commit_diff(tmp_path, sha)
     assert "latin1.txt" in shown
 
 
@@ -1624,7 +1624,7 @@ def test_list_run_commits_preserves_body_with_separator_bytes(tmp_path: pathlib.
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     body = "line A \x1f mid \x1e end\n\nCo-authored-by: Op <op@x>"
     _commit_file(tmp_path, "a.txt", "a\n", f"agent6 turn 1: add a\n\n{body}")
-    rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
+    rows = tree_read.list_run_commits(tmp_path, base, "agent6/r1")
     assert len(rows) == 1  # \x1e in the body did not split it into two records
     assert "Co-authored-by: Op <op@x>" in rows[0].message  # \x1f did not truncate the body
 
@@ -2032,10 +2032,10 @@ def test_chain_commit_keeps_tracked_but_ignored_files(tmp_path: pathlib.Path) ->
     head = _rev(repo, "HEAD")
 
     # No edits: the worktree matches the chain base exactly.
-    assert git_read.chain_dirty(repo, ref, head) is False
+    assert tree_read.chain_dirty(repo, ref, head) is False
 
     (repo / "code.py").write_text("print('v2')\n", encoding="utf-8")
-    assert git_read.chain_dirty_paths(repo, ref, head, 10) == ["code.py"]
+    assert tree_read.chain_dirty_paths(repo, ref, head, 10) == ["code.py"]
     sha = merge_ops.chain_commit(repo, "step", ref=ref, fallback_parent=head)
     assert sha is not None
     files = _run_git(repo, "ls-tree", "-r", "--name-only", sha).splitlines()
@@ -2056,8 +2056,8 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
     mine = status_read.untracked_paths(tmp_path)
     assert mine == {"notes.txt", "sub/we ird:name.txt"}
 
-    assert git_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
-    assert git_read.chain_dirty(tmp_path, ref, head) is True  # the same tree, unscoped
+    assert tree_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
+    assert tree_read.chain_dirty(tmp_path, ref, head) is True  # the same tree, unscoped
     assert (
         merge_ops.chain_commit(tmp_path, "nothing", ref=ref, fallback_parent=head, exclude=mine)
         is None
@@ -2065,7 +2065,7 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
 
     (tmp_path / "README.md").write_text("edited\n", encoding="utf-8")
     (tmp_path / "sub" / "made.py").write_text("print(1)\n", encoding="utf-8")  # the model's
-    assert git_read.chain_dirty_paths(tmp_path / "sub", ref, head, 10, exclude=mine) == [
+    assert tree_read.chain_dirty_paths(tmp_path / "sub", ref, head, 10, exclude=mine) == [
         "README.md",
         "sub/made.py",
     ]
@@ -2075,7 +2075,7 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
     assert sha is not None
     files = _run_git(tmp_path, "ls-tree", "-r", "--name-only", sha).splitlines()
     assert files == ["README.md", "sub/made.py"], files
-    assert git_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
+    assert tree_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
     assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "mine\n"
 
 
@@ -2109,7 +2109,7 @@ def test_diff_since_excludes_untracked_at_start(tmp_path: pathlib.Path) -> None:
     base = _run_git(tmp_path, "rev-parse", "HEAD").strip()
     (tmp_path / "operator-notes.toml").write_text("k = 1\n", encoding="utf-8")
     (tmp_path / "new-work.py").write_text("x = 1\n", encoding="utf-8")
-    out = git_read.diff_since(tmp_path, base, exclude=frozenset({"operator-notes.toml"}))
+    out = tree_read.diff_since(tmp_path, base, exclude=frozenset({"operator-notes.toml"}))
     assert "new-work.py" in out
     assert "operator-notes.toml" not in out
 
@@ -2119,7 +2119,7 @@ def test_diff_since_leaves_the_real_index_untouched(tmp_path: pathlib.Path) -> N
     _init_repo(tmp_path)
     base = _run_git(tmp_path, "rev-parse", "HEAD").strip()
     (tmp_path / "new-work.py").write_text("x = 1\n", encoding="utf-8")
-    out = git_read.diff_since(tmp_path, base)
+    out = tree_read.diff_since(tmp_path, base)
     assert "new-work.py" in out
     porcelain = _run_git(tmp_path, "status", "--porcelain")
     assert "?? new-work.py" in porcelain
@@ -2143,7 +2143,7 @@ def test_diff_since_in_a_linked_worktree_matches_the_main_checkout(tmp_path: pat
             )
         )
         before = index.read_bytes()
-        diffs.append(git_read.diff_since(repo, "HEAD"))
+        diffs.append(tree_read.diff_since(repo, "HEAD"))
         assert index.read_bytes() == before
     assert "+updated\n" in diffs[0]
     assert "+added\n" in diffs[0]
@@ -2162,8 +2162,8 @@ def test_tree_diff_paths_names_what_changed_between_two_worktree_trees(
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
     (tmp_path / "new.txt").write_text("x\n", encoding="utf-8")
     after = git_read.worktree_tree(tmp_path, "HEAD", ())
-    assert git_read.tree_diff_paths(tmp_path, before, after) == ["README.md", "new.txt"]
-    assert git_read.tree_diff_paths(tmp_path, before, before) == []
+    assert tree_read.tree_diff_paths(tmp_path, before, after) == ["README.md", "new.txt"]
+    assert tree_read.tree_diff_paths(tmp_path, before, before) == []
     staged = subprocess.run(
         ["git", "-C", str(tmp_path), "diff", "--cached", "--quiet"], check=False
     )
@@ -2191,7 +2191,7 @@ def test_worktree_tree_retries_an_add_over_a_file_that_vanished(
     tree = git_read.worktree_tree(tmp_path, "HEAD", ())
     assert len(adds) == 2
     settled = git_read.worktree_tree(tmp_path, "HEAD", ())
-    assert git_read.tree_diff_paths(tmp_path, settled, tree) == []
+    assert tree_read.tree_diff_paths(tmp_path, settled, tree) == []
 
     def always_failing(cwd: pathlib.Path, *args: str, **kwargs: object) -> kinds.CommandResult:
         if args[:2] == ("add", "-A"):
@@ -2215,7 +2215,7 @@ def test_tree_diff_paths_reads_every_name_as_git_stores_it(tmp_path: pathlib.Pat
     for name in names:
         (tmp_path / name).write_text("x\n", encoding="utf-8")
     after = git_read.worktree_tree(tmp_path, "HEAD", ())
-    assert sorted(git_read.tree_diff_paths(tmp_path, before, after)) == sorted(names)
+    assert sorted(tree_read.tree_diff_paths(tmp_path, before, after)) == sorted(names)
 
 
 def test_a_name_that_does_not_print_as_it_is_prints_escaped_on_one_line() -> None:
@@ -2582,7 +2582,7 @@ def test_a_diff_carries_a_b_prefixes_whatever_the_diff_config_says(tmp_path: pat
     ):
         subprocess.run(["git", "-C", str(tmp_path), "config", key, value], check=True)
     (tmp_path / "README.md").write_text("hi\nthere\n", encoding="utf-8")
-    diff = git_read.diff_since(tmp_path, base)
+    diff = tree_read.diff_since(tmp_path, base)
     assert "diff --git a/README.md b/README.md" in diff
     assert "--- a/README.md" in diff and "+++ b/README.md" in diff
     assert review_panel.is_grounded(
@@ -2599,15 +2599,15 @@ def test_worktree_matches_reads_repo_relative_paths_from_a_subdirectory(
     (tmp_path / "sub").mkdir()
     (tmp_path / "README.md").write_text("edited\n", encoding="utf-8")
 
-    assert not git_read.worktree_matches(tmp_path, "HEAD", ["README.md"])
-    assert not git_read.worktree_matches(tmp_path / "sub", "HEAD", ["README.md"])
+    assert not tree_read.worktree_matches(tmp_path, "HEAD", ["README.md"])
+    assert not tree_read.worktree_matches(tmp_path / "sub", "HEAD", ["README.md"])
 
 
 def test_tree_paths_use_repo_root_names_from_a_subdirectory(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     sub = tmp_path / "sub"
     sub.mkdir()
-    assert git_read.tree_paths(sub, "HEAD") == {"README.md"}
+    assert tree_read.tree_paths(sub, "HEAD") == {"README.md"}
 
 
 def test_an_excluded_path_that_git_now_ignores_does_not_fail_the_tree(
@@ -2632,7 +2632,7 @@ def test_an_excluded_path_that_git_now_ignores_does_not_fail_the_tree(
 
     tree = git_read.worktree_tree(tmp_path, "HEAD", exclude)
 
-    held = set(git_read.tree_paths(tmp_path, tree))
+    held = set(tree_read.tree_paths(tmp_path, tree))
     assert held == {"README.md", ".gitignore", "calc.py"}
 
 
@@ -2654,7 +2654,7 @@ def test_an_excluded_tracked_path_under_an_ignored_directory_does_not_fail_the_t
 
     tree = git_read.worktree_tree(tmp_path, head, {"deps/key.txt"})
 
-    assert git_read.tree_diff_paths(tmp_path, head, tree) == ["calc.py"]
+    assert tree_read.tree_diff_paths(tmp_path, head, tree) == ["calc.py"]
 
 
 def test_a_name_handed_to_git_is_the_file_and_never_a_glob(tmp_path: pathlib.Path) -> None:
@@ -2679,9 +2679,9 @@ def test_a_name_that_is_not_utf8_round_trips_through_every_listing(tmp_path: pat
     subprocess.run(["git", "-C", str(tmp_path), "add", "--", name], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "latin-1 name"], check=True)
     assert name in git_read.tracked_files(tmp_path)
-    assert name in git_read.tree_paths(tmp_path, "HEAD")
-    assert git_read.tree_diff_paths(tmp_path, "HEAD~1", "HEAD") == [name]
-    assert git_read.read_file_at(tmp_path, "HEAD", name) == "one\n"
+    assert name in tree_read.tree_paths(tmp_path, "HEAD")
+    assert tree_read.tree_diff_paths(tmp_path, "HEAD~1", "HEAD") == [name]
+    assert tree_read.read_file_at(tmp_path, "HEAD", name) == "one\n"
     assert git_read.unignored(tmp_path, (name,)) == (name,)
     (tmp_path / name).write_bytes(b"two\n")
     assert status_read.modified_paths(tmp_path) == [name]
@@ -2712,7 +2712,7 @@ def test_diff_since_sees_an_edit_made_in_the_index_entrys_second(tmp_path: pathl
     os.utime(target, ns=(past, past))
     os.utime(index, ns=(past, past))
 
-    assert "x = 2" in git_read.diff_since(tmp_path, "HEAD")
+    assert "x = 2" in tree_read.diff_since(tmp_path, "HEAD")
 
 
 def test_hidden_in_repo_keeps_the_entries_inside_the_repository(tmp_path: pathlib.Path) -> None:

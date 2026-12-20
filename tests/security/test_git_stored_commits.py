@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 
 def _git(repo: pathlib.Path, *args: str, stdin: str | None = None) -> str:
@@ -38,7 +38,7 @@ def test_a_view_shows_the_stored_commit(tmp_path: pathlib.Path, rigging: str) ->
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     base = _commit(repo, "print('base')\n", "base")
     real = _commit(repo, "print('base')\nprint('added by the run')\n", "the run's change")
-    stored = git_read.commit_diff(repo, real)
+    stored = tree_read.commit_diff(repo, real)
     assert "+print('added by the run')" in stored
 
     if rigging == "replace ref":
@@ -54,7 +54,7 @@ def test_a_view_shows_the_stored_commit(tmp_path: pathlib.Path, rigging: str) ->
     shown = _git(repo, "show", "--format=", "--no-color", real, "--", ".")
     assert "+print('added by the run')" not in shown, "the rigging changes nothing in plain git"
 
-    assert git_read.commit_diff(repo, real) == stored
+    assert tree_read.commit_diff(repo, real) == stored
 
 
 def test_the_graft_switch_keeps_git_quiet(tmp_path: pathlib.Path) -> None:

@@ -20,7 +20,7 @@ from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import tail
 from agent6.viewmodel.session import state as session_state
 
@@ -40,7 +40,7 @@ def squash_message(
 ) -> str | None:
     """Return the squash message per `[git.commit].squash_message`; None lets git combine."""
     style = cfg.git.commit.squash_message
-    rows = git_read.list_run_commits(cwd, base_sha, run_branch)
+    rows = tree_read.list_run_commits(cwd, base_sha, run_branch)
     if style == "combine":
         # Git's own SQUASH_MSG shape; the plumbing merge never runs `merge --squash`.
         parts = ["Squashed commit of the following:\n"]
@@ -58,7 +58,7 @@ def squash_message(
             rows, subject=task, summary=summary, continued=continued, fit=False
         ).splitlines()
         subject = commit_message.conventional_commit_subject(
-            git_read.range_name_status(cwd, base_sha, run_branch), summary=whole[0]
+            tree_read.range_name_status(cwd, base_sha, run_branch), summary=whole[0]
         )
         return "\n".join([subject, *whole[1:]])
     base_msg = commit_message.condense_commit_message(
@@ -145,9 +145,9 @@ def model_squash_message(
             )
         subjects = "\n".join(f"- {r.subject}" for r in rows[:100])
         files = "\n".join(
-            f"{s}\t{p}" for s, p in git_read.range_name_status(cwd, base_sha, run_branch)[:200]
+            f"{s}\t{p}" for s, p in tree_read.range_name_status(cwd, base_sha, run_branch)[:200]
         )
-        diff = git_read.diff_range(cwd, base_sha, run_branch)
+        diff = tree_read.diff_range(cwd, base_sha, run_branch)
         diff_bytes = diff.encode("utf-8")
         if len(diff_bytes) > 65536:
             # Keep whole lines, including when one line alone exceeds the byte budget.

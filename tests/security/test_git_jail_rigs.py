@@ -32,7 +32,7 @@ from agent6.harness import run_chain
 from agent6.tools import git_jail
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import merge_ops, status_read
+from agent6.vcs.git import merge_ops, status_read, tree_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from tests import jail_cases
@@ -318,9 +318,9 @@ def _surfaces(world: World) -> Answers:
     refs = [row.full for row in rows if isinstance(row, git_history.RefRow)]
     for rev in [*refs, "HEAD", secret]:
         call(f"log {rev}", functools.partial(git_history.log_commits, repo, [rev], limit=10))
-    call("diff_since", functools.partial(git_read.diff_since, repo, base))
+    call("diff_since", functools.partial(tree_read.diff_since, repo, base))
     for sha in (base, secret):
-        call(f"commit_diff {sha}", functools.partial(git_read.commit_diff, repo, sha, check=True))
+        call(f"commit_diff {sha}", functools.partial(tree_read.commit_diff, repo, sha, check=True))
     app = b"print('app')\n"
     call(
         "blame app.py", functools.partial(git_files.blame_lines, repo, base, "app.py", app, lines=1)

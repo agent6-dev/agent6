@@ -12,7 +12,7 @@ import pathlib
 
 from agent6 import errors, kinds, review_records
 from agent6.config import git_config
-from agent6.vcs.git import merge_ops, status_read, worktree_ops
+from agent6.vcs.git import merge_ops, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
 
@@ -202,7 +202,7 @@ class RunChain:
             OSError: The repository could not be read.
         """
         if self.ref is not None:
-            return git_read.chain_dirty(
+            return tree_read.chain_dirty(
                 self.root, self.ref, self.fallback_parent, exclude=self.excluded
             )
         return not status_read.status(self.root, exclude=self.excluded).is_clean
@@ -219,7 +219,7 @@ class RunChain:
         if self.ref is None:
             return ""
         try:
-            paths = git_read.chain_dirty_paths(
+            paths = tree_read.chain_dirty_paths(
                 self.root,
                 self.ref,
                 self.fallback_parent,
@@ -259,7 +259,7 @@ class RunChain:
             GitError: git could not read the worktree.
             OSError: The repository could not be read.
         """
-        staged = git_read.index_tree(self.root) if self.model_git else ""
+        staged = tree_read.index_tree(self.root) if self.model_git else ""
         seed = staged or self.checkpoint_head_sha() or self.fallback_parent
         return git_read.worktree_tree(self.root, seed, self.excluded), staged
 
@@ -290,16 +290,16 @@ class RunChain:
             return ()
         parent = git_read.chain_tip(self.root, self.ref) or self.fallback_parent
         old_tree = (
-            git_read.tree_sha(self.root, parent) if parent else git_read.empty_tree(self.root)
+            tree_read.tree_sha(self.root, parent) if parent else tree_read.empty_tree(self.root)
         )
         new_tree = git_read.worktree_tree(self.root, parent, self.excluded)
-        return git_read.tree_name_status(self.root, old_tree, new_tree)
+        return tree_read.tree_name_status(self.root, old_tree, new_tree)
 
     def diff_since_base(self) -> str:
         """Return the run's cumulative change: the base commit against the working tree.
 
         Committed and uncommitted edits alike, the run's new untracked files as
-        additions, the operator's excluded. Routed through `git_read` so a poisoned
+        additions, the operator's excluded. Routed through `tree_read` so a poisoned
         `.git/config` (fsmonitor, diff.external, hooks) runs nothing on the host.
 
         Returns:
@@ -310,7 +310,7 @@ class RunChain:
         """
         if not self.base_sha:
             return ""
-        return git_read.diff_since(self.root, self.base_sha, exclude=self.excluded)
+        return tree_read.diff_since(self.root, self.base_sha, exclude=self.excluded)
 
     def review_target(self) -> review_records.ReviewTarget | None:
         """Return the base and head a panel reviews.
@@ -333,7 +333,7 @@ class RunChain:
             if self.ref is not None
             else git_read.chain_tip(self.root, "HEAD")
         )
-        committed = git_read.tree_sha(self.root, tip) if tip else git_read.empty_tree(self.root)
+        committed = tree_read.tree_sha(self.root, tip) if tip else tree_read.empty_tree(self.root)
         worktree = git_read.worktree_tree(self.root, tip, self.excluded)
         if not tip and worktree == committed:
             return None
@@ -341,9 +341,9 @@ class RunChain:
         return review_records.ReviewTarget(
             base_commit=self.base_sha or None,
             base_tree=(
-                git_read.tree_sha(self.root, self.base_sha)
+                tree_read.tree_sha(self.root, self.base_sha)
                 if self.base_sha
-                else git_read.empty_tree(self.root)
+                else tree_read.empty_tree(self.root)
             ),
             head_commit=None if uncommitted else tip,
             head_tree=worktree if uncommitted else committed,
@@ -370,14 +370,14 @@ class RunChain:
             OSError: The repository cannot be read.
         """
         base = target.base_commit
-        if base and git_read.tree_sha(self.root, base) != target.base_tree:
+        if base and tree_read.tree_sha(self.root, base) != target.base_tree:
             raise errors.GitError("review base commit does not match its tree")
         if (
             target.head_commit
-            and git_read.tree_sha(self.root, target.head_commit) != target.head_tree
+            and tree_read.tree_sha(self.root, target.head_commit) != target.head_tree
         ):
             raise errors.GitError("review head commit does not match its tree")
-        if not base and target.base_tree != git_read.empty_tree(self.root):
+        if not base and target.base_tree != tree_read.empty_tree(self.root):
             base = git_snapshots.snapshot_commit(
                 self.root,
                 target.base_tree,

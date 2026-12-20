@@ -14,7 +14,7 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.vcs.gitoxide import helper
 
 pytestmark = pytest.mark.skipif(
@@ -145,7 +145,7 @@ def test_a_patch_quotes_each_name_as_git_does(same_second: pathlib.Path) -> None
     patches = {}
     for backend in ("git", "gitoxide"):
         with git_policy.use(git_policy.GitPolicy(backend=backend)):
-            patches[backend] = git_read.diff_since(root, base)
+            patches[backend] = tree_read.diff_since(root, base)
     assert '"b/caf\\351.txt"' in patches["git"]
     assert patches["gitoxide"] == patches["git"]
 
@@ -170,6 +170,6 @@ def test_a_combined_diff_quotes_its_name_as_git_does(same_second: pathlib.Path) 
     shown = {}
     for backend in ("git", "gitoxide"):
         with git_policy.use(git_policy.GitPolicy(backend=backend)):
-            shown[backend] = git_read.commit_diff(root, sha)
+            shown[backend] = tree_read.commit_diff(root, sha)
     assert 'diff --cc "caf\\351.txt"' in shown["git"]
     assert shown["gitoxide"] == shown["git"]

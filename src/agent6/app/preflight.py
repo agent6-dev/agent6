@@ -30,7 +30,7 @@ from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 from agent6.viewmodel import format, listing
 
 
@@ -338,7 +338,7 @@ def unmerged_run_holding_the_tree(
         if tip is None:
             continue
         try:
-            if git_read.worktree_matches(cwd, tip, modified):
+            if tree_read.worktree_matches(cwd, tip, modified):
                 return d.name
         except errors.GitError:
             return ""
@@ -367,7 +367,7 @@ def included_run(
         if tip is None:
             return None
         start = git_read.worktree_tree(cwd, base_sha or None, exclude)
-        if git_read.tree_diff_paths(cwd, tip, start):
+        if tree_read.tree_diff_paths(cwd, tip, start):
             return None
     except errors.GitError:
         return None

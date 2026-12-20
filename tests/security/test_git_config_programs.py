@@ -23,7 +23,7 @@ import pytest
 from agent6 import errors
 from agent6.vcs import commit_graph
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from tests import jail_env
 
@@ -111,8 +111,8 @@ def test_a_log_never_verifies_a_signature(tmp_path: pathlib.Path) -> None:
     assert [c.sha for c in git_history.log_commits(root, ["main"], limit=5)] == [signed, base]
     assert len(git_history.search_log(root, "", limit=5)) == 2
     assert commit_graph.parents(root, signed) == (base,)
-    assert "signed" in git_read.recent_log(root)
-    assert [row.sha for row in git_read.list_run_commits(root, base, "main")] == [signed]
+    assert "signed" in tree_read.recent_log(root)
+    assert [row.sha for row in tree_read.list_run_commits(root, base, "main")] == [signed]
     assert git_read.chain_task_ranges(root, base, signed) == [("", signed)]
     assert not marker.exists(), "the repository's gpg.program ran on the host"
 
@@ -289,5 +289,5 @@ def test_a_missing_object_is_never_fetched_from_a_promisor_remote(tmp_path: path
     assert git_read.object_exists(root, absent) is False
     assert git_history.resolve_commit(root, absent) == ""
     assert git_read.is_ancestor(root, absent, "HEAD") is False
-    assert git_read.commit_diff(root, absent) == ""
+    assert tree_read.commit_diff(root, absent) == ""
     assert not marker.exists(), "the repository's core.sshCommand ran on the host"

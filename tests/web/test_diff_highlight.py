@@ -8,7 +8,7 @@ import pytest
 from agent6.ui.web import git_model, highlight, model, review_routes
 from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from tests.unit import test_git_history
 
 
@@ -124,7 +124,7 @@ def test_run_diff_spans_cover_renames_multiple_files_and_cumulative_base(
     assert (0, 4, "keyword") in payload["old_spans"]["code.py"][0]
     assert payload["new_spans"]["renamed.txt"] == []
     assert (0, 5, "keyword") in payload["new_spans"]["second.py"][0]
-    root = _payload(tmp_path, "run", git_read.empty_tree(tmp_path), base)
+    root = _payload(tmp_path, "run", tree_read.empty_tree(tmp_path), base)
     assert root["old_spans"]["code.py"] == []
     assert (0, 4, "keyword") in root["new_spans"]["code.py"][0]
 

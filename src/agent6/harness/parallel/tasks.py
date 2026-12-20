@@ -13,7 +13,7 @@ from agent6.graph import models, order
 from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import tool_errors
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel.session import log as session_log
 
 if TYPE_CHECKING:
@@ -154,6 +154,6 @@ def _verification(bucket: pathlib.Path, session_id: str) -> tuple[kinds.Verifica
 def _holds(dispatcher: parallel_dispatch.ParallelDispatcher, ref: str, tree: str) -> bool:
     """Return whether the ref's tree is this tree; False when git cannot read the ref."""
     try:
-        return bool(tree) and git_read.tree_sha(dispatcher.chain.root, ref) == tree
+        return bool(tree) and tree_read.tree_sha(dispatcher.chain.root, ref) == tree
     except errors.GitError:
         return False

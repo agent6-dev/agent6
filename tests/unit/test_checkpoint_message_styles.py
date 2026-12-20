@@ -18,7 +18,7 @@ from agent6.sessions import event_log, journal_tools
 from agent6.tools import dispatch
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import tree_read, worktree_ops
 from agent6.viewmodel import events
 
 
@@ -99,7 +99,7 @@ def test_each_checkpoint_subject_names_only_its_delta(tmp_path: pathlib.Path, st
     )
     second = wf.checkpoints.commit(second_subject, turn=4)
     assert second
-    row = git_read.list_run_commits(tmp_path, first, second)[0]
+    row = tree_read.list_run_commits(tmp_path, first, second)[0]
     assert "second.py" in row.subject
     assert "first.py" not in row.subject and "2 files" not in row.subject
 
@@ -136,13 +136,13 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
     (repo / "a").write_text("é\n")
     sample = wf.chain.commit("sample")
     assert sample
-    overhead = len(git_read.commit_diff(repo, sample)) - 1
+    overhead = len(tree_read.commit_diff(repo, sample)) - 1
     (repo / "b").write_text("é" * (length - overhead) + "\n")
     logs = tmp_path / "logs.jsonl"
     sha = dataclasses.replace(wf.checkpoints, emit=event_log.EventSink(logs).emit).commit(
         "work", turn=1
     )
-    full = git_read.commit_diff(repo, sha)
+    full = tree_read.commit_diff(repo, sha)
     assert len(full) == length
     committed, diff = map(json.loads, logs.read_text().splitlines())
     assert committed["sha"] == diff["sha"] == sha

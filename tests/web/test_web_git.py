@@ -33,7 +33,7 @@ from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 from agent6.viewmodel import format
 from tests.unit.test_git_history import (
@@ -265,7 +265,7 @@ def test_commit_lists_its_files_against_the_first_parent(
     assert {r["name"] for r in merge["refs"]} == {"main", "origin/main", "v2"}
 
     root = _ok(port, f"/api/git/commit/{shas['root'][:8]}")
-    assert root["base"] == git_read.empty_tree(path) and root["parents"] == []
+    assert root["base"] == tree_read.empty_tree(path) and root["parents"] == []
     assert sorted(f["path"] for f in root["files"]) == ["a.txt", "d.txt", "img.bin"]
     feature = _ok(port, "/api/git/commit/feature")
     assert feature["body"] == "A second paragraph."
@@ -301,7 +301,7 @@ def test_compare_reads_like_the_commits_own_diff(
         "img.bin",
         "logo.png",
     ]
-    empty = _ok(port, f"/api/git/compare?base={git_read.empty_tree(path)}&head=v1")
+    empty = _ok(port, f"/api/git/compare?base={tree_read.empty_tree(path)}&head=v1")
     assert empty["base"]["subject"] == "(empty tree)"
     assert empty["commit_range"] is None
     assert len(empty["files"]) == 3
@@ -393,7 +393,7 @@ def test_diff_digests_identify_each_side_including_absent_sides(
     body = _ok(port, f"/api/git/diff?base={shas['root']}&head=feature&path=b.txt&old_path=a.txt")
     assert body["base_digest"] == hashlib.sha256(b"one\ntwo\n").hexdigest()
     assert body["head_digest"] == hashlib.sha256(b"one\ntwo\nthree\n").hexdigest()
-    root = _ok(port, f"/api/git/diff?base={git_read.empty_tree(path)}&head=v1&path=a.txt")
+    root = _ok(port, f"/api/git/diff?base={tree_read.empty_tree(path)}&head=v1&path=a.txt")
     assert root["base_digest"] is None and root["head_digest"] == body["base_digest"]
     deleted = _ok(port, "/api/git/diff?base=v1&head=main&path=d.txt")
     assert deleted["base_digest"] == hashlib.sha256(b"doomed\n").hexdigest()
@@ -967,7 +967,7 @@ def test_a_rev_or_path_shaped_like_a_flag_is_refused(
     assert "unknown revision" in _refused(port, "/api/git/compare?base=main&head=nope")
     assert "a revision is required" in _refused(port, "/api/git/compare?base=&head=main")
     assert "not a commit" in _refused(
-        port, f"/api/git/compare?base=main&head={git_read.empty_tree(path)}"
+        port, f"/api/git/compare?base=main&head={tree_read.empty_tree(path)}"
     )
     assert "not a revision" in _refused(port, "/api/git/commit/a%0Ab")
     assert "no file" in _refused(port, "/api/git/diff?base=v1&head=v2&path=nope.txt")

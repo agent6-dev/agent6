@@ -15,11 +15,11 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import errors
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 _READS: dict[str, Callable[[pathlib.Path, str], str]] = {
-    "revision_diff": git_read.revision_diff,
-    "diff_range": lambda repo, revision: git_read.diff_range(repo, revision, "HEAD"),
+    "revision_diff": tree_read.revision_diff,
+    "diff_range": lambda repo, revision: tree_read.diff_range(repo, revision, "HEAD"),
 }
 
 

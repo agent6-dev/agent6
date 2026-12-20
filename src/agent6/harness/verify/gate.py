@@ -23,8 +23,7 @@ from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import notices
 from agent6.sessions import journal_context, journal_gates
 from agent6.tools import dispatch, results, tool_errors, verify_infer
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -634,7 +633,7 @@ class VerifyGate:
         if not tree:
             return ()
         try:
-            paths = git_read.tree_diff_paths(self.chain.root, red_tree, tree)
+            paths = tree_read.tree_diff_paths(self.chain.root, red_tree, tree)
         except (errors.GitError, OSError):
             return ()
         if paths and all(nudges.is_test_path(p) for p in paths):

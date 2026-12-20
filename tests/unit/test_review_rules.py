@@ -16,7 +16,7 @@ from agent6.harness.review import panel as review_panel
 from agent6.harness.review import verdict as review_verdict
 from agent6.sessions import event_log
 from agent6.vcs.git import files as git_files
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from tests import review_env, review_helpers
 from tests.unit import test_review_gate
 
@@ -262,7 +262,7 @@ def test_in_loop_records_base_rules_and_sends_exact_text(repo: pathlib.Path, lin
     reviewer = _reviewer_for(repo, provider, sink)
     target = reviewer.chain.review_target()
     assert target is not None
-    diff = git_read.diff_range(repo, target.base_tree, target.head_tree)
+    diff = tree_read.diff_range(repo, target.base_tree, target.head_tree)
     result = reviewer.critique(
         loop_state.LoopState(original_task="t", tool_calls=0), trigger="periodic", turn=1
     )
@@ -308,7 +308,7 @@ def test_dangling_base_directory_link_is_not_an_absent_rule(repo: pathlib.Path) 
 
 def test_unborn_tree_has_no_base_rules(repo: pathlib.Path) -> None:
     (repo / "AGENTS.md").write_text("uncommitted rule")
-    rules = repo_context.review_rules(repo, git_read.empty_tree(repo))
+    rules = repo_context.review_rules(repo, tree_read.empty_tree(repo))
     assert rules.complete and rules.sources == ()
     assert "No base rules exist." in review_verdict.build_user_message(
         review_panel.ReviewContext(rules=rules)
@@ -417,7 +417,7 @@ def test_the_review_target_is_the_worktree_while_edits_sit_uncommitted(repo: pat
     assert dirty is not None
     assert (dirty.head_commit, dirty.source, dirty.snapshot_commit) == (None, "worktree", "")
     assert dirty.head_tree == chain.tree_sha() != committed.head_tree
-    assert "+x = 3" in git_read.diff_range(repo, dirty.base_tree, dirty.head_tree)
+    assert "+x = 3" in tree_read.diff_range(repo, dirty.base_tree, dirty.head_tree)
     chain.commit("again")
     settled = chain.review_target()
     assert settled is not None and settled.source == "revisions"
@@ -481,7 +481,7 @@ def test_prepared_review_freezes_rules_findings_and_failed_verification(repo: pa
     (repo / "AGENTS.md").write_text("changed rules must not govern\n")
     target = reviewer.chain.review_target()
     assert target is not None
-    diff = git_read.diff_range(repo, target.base_tree, target.head_tree)
+    diff = tree_read.diff_range(repo, target.base_tree, target.head_tree)
     state.verify.last_ok = False
     state.verify.last_tail = "failed verify evidence"
     prepared = reviewer.prepare(state, target, diff, panel_id="prepared")

@@ -14,7 +14,7 @@ from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -49,7 +49,7 @@ def verify_pin(repo: pathlib.Path, session_id: str, kind: str, tree: str) -> Non
         GitError: The parent does not have the recorded tree on its session ref.
     """
     ref = pin(session_id, tree)
-    if not git_read.object_exists(repo, ref) or git_read.tree_sha(repo, ref) != tree:
+    if not git_read.object_exists(repo, ref) or tree_read.tree_sha(repo, ref) != tree:
         raise errors.GitError(f"the child's recorded {kind} tree is missing from {ref}")
 
 
@@ -153,8 +153,8 @@ def preserve(
                 sender = child_repo.sender_jail(source, record, cfg)
                 worktree_ops.fetch_branch(origin, source, f"{tree}:{ref}", sender=sender)
                 verify_pin(origin, record.name, kind, tree)
-        head = git_read.tree_sha(clone, "HEAD")
-        index = git_read.index_tree(clone)
+        head = tree_read.tree_sha(clone, "HEAD")
+        index = tree_read.index_tree(clone)
         if index != (scan.index_tree or head):
             return "uncommitted staged files outside the recorded index tree"
         seed = (
@@ -168,16 +168,16 @@ def preserve(
             | {".agent6"}
         )
         work = git_read.worktree_tree(clone, seed, excluded)
-        if work != (scan.end_tree or git_read.tree_sha(clone, seed)):
+        if work != (scan.end_tree or tree_read.tree_sha(clone, seed)):
             return "uncommitted files outside the recorded end tree"
         try:
             base = sessions_manifest.read_manifest(record).base_sha
         except sessions_manifest.ManifestError:
             base = ""
         # The origin holds the base's gitlinks. An unrecorded base accounts for none.
-        known = git_read.tree_gitlinks(clone, base) if base else {}
+        known = tree_read.tree_gitlinks(clone, base) if base else {}
         for tree in {head, index, work}:
-            for path, commit in git_read.tree_gitlinks(clone, tree).items():
+            for path, commit in tree_read.tree_gitlinks(clone, tree).items():
                 if known.get(path) != commit or os.path.lexists(clone / path / ".git"):
                     return "a gitlink records a nested commit, not the nested checkout's files"
     except (

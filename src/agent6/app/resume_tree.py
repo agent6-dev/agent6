@@ -30,7 +30,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import schema
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _LISTED = 10
@@ -51,7 +51,9 @@ def visible_changes(
         The differing paths outside the exclusions.
     """
     return [
-        p for p in git_read.tree_diff_paths(cwd, before, after) if not git_read.excluded(p, exclude)
+        p
+        for p in tree_read.tree_diff_paths(cwd, before, after)
+        if not git_read.excluded(p, exclude)
     ]
 
 
@@ -84,7 +86,7 @@ def outside_edits(
         return visible_changes(cwd, end_tree, tree, exclude)
     if seed is None:
         return []
-    return [p for p in git_read.tree_diff_paths(cwd, seed, tree) if p not in written]
+    return [p for p in tree_read.tree_diff_paths(cwd, seed, tree) if p not in written]
 
 
 def _description(end_tree: str) -> str:
@@ -113,7 +115,7 @@ def _also_the_runs(cwd: pathlib.Path, left: str, outside: Sequence[str]) -> list
     """
     if not left:
         return []
-    changed = set(git_read.tree_diff_paths(cwd, "HEAD", left))
+    changed = set(tree_read.tree_diff_paths(cwd, "HEAD", left))
     return [p for p in outside if p in changed]
 
 
@@ -133,7 +135,7 @@ def _shared_refusal(
     if (
         run_branch
         and git_read.branch_exists(cwd, run_branch)
-        and not git_read.tree_diff_paths(cwd, run_branch, end_tree)
+        and not tree_read.tree_diff_paths(cwd, run_branch, end_tree)
     ):
         source = run_branch
     # Literal pathspecs: a name holding `*`, `?` or `[` would restore other files too. A name
@@ -339,11 +341,11 @@ def _arrived(cwd: pathlib.Path, record: _Record, untracked: frozenset[str]) -> f
     Returns:
         The files the run did not leave, its record does not hold and none of its tools wrote.
     """
-    stopped_paths = git_read.tree_paths(cwd, record.end_tree) if record.end_tree else frozenset()
+    stopped_paths = tree_read.tree_paths(cwd, record.end_tree) if record.end_tree else frozenset()
     arrived = (
         status_read.untracked_paths(cwd)
         - untracked
-        - git_read.tree_paths(cwd, record.record_ref)
+        - tree_read.tree_paths(cwd, record.record_ref)
         - stopped_paths
         - record.written
     )
@@ -428,8 +430,8 @@ def _under_the_models_git(
         preflight.SessionRefusedError: `.agent6` holds a tracked edit, or staged edits have no
             record to tell them from the run's and the policy does not include them.
     """
-    committed = head_sha or git_read.empty_tree(cwd)
-    staged = git_read.index_tree(cwd)
+    committed = head_sha or tree_read.empty_tree(cwd)
+    staged = tree_read.index_tree(cwd)
     if any(
         code != "??"
         and code[1] != " "

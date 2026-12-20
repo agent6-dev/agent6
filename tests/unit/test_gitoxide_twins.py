@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from agent6.vcs.git import index_ops
+from agent6.vcs.git import index_ops, tree_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
@@ -39,8 +39,8 @@ def test_a_name_that_is_not_utf8_goes_through_status_diff_and_commit_unchanged(
     with git_policy.use(git_policy.GitPolicy(backend="gitoxide")):
         assert git_read.porcelain_entries(tmp_path) == [("??", name)]
         sha = index_ops.commit_paths(tmp_path, "add", (name,))
-        assert git_read.tree_diff_paths(tmp_path, f"{sha}~1", sha) == [name]
-        assert git_read.range_name_status(tmp_path, f"{sha}~1", sha) == (("A", name),)
+        assert tree_read.tree_diff_paths(tmp_path, f"{sha}~1", sha) == [name]
+        assert tree_read.range_name_status(tmp_path, f"{sha}~1", sha) == (("A", name),)
         assert git_read.porcelain_entries(tmp_path) == []
     assert _git(tmp_path, "ls-tree", "-z", "--name-only", sha).split(b"\0") == [
         b"a.txt",

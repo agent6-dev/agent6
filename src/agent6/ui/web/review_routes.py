@@ -20,6 +20,7 @@ from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import listing, receipt, review
 from agent6.viewmodel.session import log as session_log
 
@@ -52,7 +53,7 @@ def _tree(cwd: pathlib.Path, revision: str) -> str:
         raise git_model.GitRequestError(f"unknown revision {revision!r}")
     if not commit and not git_read.object_exists(cwd, revision):
         raise git_model.GitRequestError(f"tree {revision[:12]} is not in this repository")
-    return git_read.tree_sha(cwd, commit or revision)
+    return tree_read.tree_sha(cwd, commit or revision)
 
 
 def comparison(cwd: pathlib.Path, base: str, head: str) -> dict[str, Any]:

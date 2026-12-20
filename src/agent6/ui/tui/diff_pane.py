@@ -23,6 +23,7 @@ from agent6.ui import keymap
 from agent6.ui.tui import forms
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 from agent6.viewmodel import format
 from agent6.viewmodel.session import patches
 from agent6.viewmodel.session import records as state_types
@@ -127,7 +128,7 @@ class DiffPane(forms.ScrollPane):
         failure = ""
         try:
             patch = (
-                git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
+                tree_read.diff_range(repo, base, sha) if whole else tree_read.commit_diff(repo, sha)
             )
         except (errors.GitError, OSError) as exc:
             patch = ""

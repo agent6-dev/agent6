@@ -28,7 +28,7 @@ from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import target_policy, tool_errors, verify_infer
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import tree_read
 
 # The lines of the command's output a failure's summary carries.
 _TAIL_LINES = 20
@@ -175,7 +175,7 @@ def gate_refusal(
         return None
     if cfg.git.worktree.setup_command == "auto" and stated_setup(cfg, origin, at=at) is not None:
         return None
-    if path in git_read.tree_paths(origin, at or "HEAD"):
+    if path in tree_read.tree_paths(origin, at or "HEAD"):
         return None
     return _no_setup_text(gate[0], worktree)
 

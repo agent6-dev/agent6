@@ -23,7 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, merge_ops, status_read, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, status_read, tree_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -114,7 +114,7 @@ def test_a_status_or_a_diff_runs_no_git_inside_a_nested_repository(
     assert status_read.status(root).is_clean
     assert status_read.modified_paths(root) == []
     assert not status_read.paths_dirty(root, ("vendor",))
-    assert git_read.worktree_matches(root, "HEAD", ["vendor"])
+    assert tree_read.worktree_matches(root, "HEAD", ["vendor"])
     assert git_history.worktree_files(root, "HEAD") == ()
     assert git_history.worktree_patch(root, "HEAD", "vendor", max_bytes=None) == ("", False)
     assert git_command.nul_fields(root, "diff-files", "--name-only", "-z") == [""]
@@ -123,7 +123,7 @@ def test_a_status_or_a_diff_runs_no_git_inside_a_nested_repository(
     # The commit the nested repository is at still counts: git reads it without running there.
     _git(nested, "-c", "filter.x.clean=", "commit", "-qam", "edited")
     assert status_read.modified_paths(root) == ["vendor"]
-    assert not git_read.worktree_matches(root, "HEAD", ["vendor"])
+    assert not tree_read.worktree_matches(root, "HEAD", ["vendor"])
     assert not marker.exists(), "the nested repository's clean filter ran on the host"
 
 
@@ -188,8 +188,8 @@ def test_a_diff_never_renders_inside_a_submodule(tmp_path: pathlib.Path) -> None
     _git(root, "config", "diff.submodule", "diff")
     _arm(nested, program)
 
-    assert "Subproject commit" in git_read.commit_diff(root, newer)
-    assert "Subproject commit" in git_read.diff_range(root, older, newer)
+    assert "Subproject commit" in tree_read.commit_diff(root, newer)
+    assert "Subproject commit" in tree_read.diff_range(root, older, newer)
     assert (
         "Subproject commit"
         in git_history.file_patch(root, older, newer, "vendor", max_bytes=None)[0]
@@ -284,11 +284,11 @@ def test_automatic_staging_skips_only_unborn_nested_repositories(
             root, "turn", ref="refs/agent6/s/head", fallback_parent=base, exclude=exclude
         )
         assert tip is not None
-        assert git_read.tree_paths(root, tip) == {"f.txt", "pkg/lib1", "vendor"}
-        assert git_read.tree_entry(root, tip, "vendor") == f"160000 commit {at}"
+        assert tree_read.tree_paths(root, tip) == {"f.txt", "pkg/lib1", "vendor"}
+        assert tree_read.tree_entry(root, tip, "vendor") == f"160000 commit {at}"
         assert _git(root, "show", f"{tip}:f.txt") == "v2"
     else:
-        diff = git_read.diff_since(root, base, exclude=exclude)
+        diff = tree_read.diff_since(root, base, exclude=exclude)
         assert "+sibling" in diff and "+v2" in diff and f"+Subproject commit {at}" in diff
         assert "empty" not in diff and "lib[1]" not in diff
     assert (root / ".git/index").read_bytes() == index
@@ -311,15 +311,15 @@ def test_a_checkpoint_runs_no_git_inside_the_nested_repository_it_recorded(
     first = merge_ops.chain_commit(root, "turn 1", ref=ref, fallback_parent=base)
     assert first is not None
     recorded = f"160000 commit {_git(nested, 'rev-parse', 'HEAD')}"
-    assert git_read.tree_entry(root, first, "vendor") == recorded
+    assert tree_read.tree_entry(root, first, "vendor") == recorded
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
     (root / "other.txt").write_text("x\n", encoding="utf-8")
     second = merge_ops.chain_commit(root, "turn 2", ref=ref, fallback_parent=base)
     assert second is not None
-    assert git_read.tree_paths(root, second) == {"f.txt", "other.txt", "vendor"}
-    assert git_read.tree_entry(root, second, "vendor") == recorded
-    assert not git_read.chain_dirty(root, ref, base)
-    assert git_read.chain_dirty_paths(root, ref, base, 5) == []
+    assert tree_read.tree_paths(root, second) == {"f.txt", "other.txt", "vendor"}
+    assert tree_read.tree_entry(root, second, "vendor") == recorded
+    assert not tree_read.chain_dirty(root, ref, base)
+    assert tree_read.chain_dirty_paths(root, ref, base, 5) == []
     assert not marker.exists(), _RAN
 
 
@@ -344,8 +344,8 @@ def test_a_checkpoint_records_the_commit_a_nested_repository_is_at(
 
     tree = git_read.worktree_tree(root, head, ())
     entry = "" if state == "deleted" else f"160000 commit {at}"
-    assert git_read.tree_entry(root, tree, "vendor") == entry
-    assert (tree == git_read.tree_sha(root, head)) == (state == "edited")
+    assert tree_read.tree_entry(root, tree, "vendor") == entry
+    assert (tree == tree_read.tree_sha(root, head)) == (state == "edited")
     assert not marker.exists(), _RAN
 
 
@@ -364,8 +364,8 @@ def test_a_checkpoint_from_a_subdirectory_records_a_nested_repository(
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
 
     tree = git_read.worktree_tree(root / "pkg", head, ())
-    assert git_read.tree_entry(root, tree, "vendor") == f"160000 commit {at}"
-    assert git_read.tree_entry(root, tree, "pkg/g.txt").startswith("100644 blob ")
+    assert tree_read.tree_entry(root, tree, "vendor") == f"160000 commit {at}"
+    assert tree_read.tree_entry(root, tree, "pkg/g.txt").startswith("100644 blob ")
     assert not marker.exists(), _RAN
 
 
@@ -377,13 +377,13 @@ def test_an_excluded_nested_repository_keeps_the_commit_the_seed_records(
     program, marker = _program(tmp_path)
     nested = _record_nested(root)
     head = _git(root, "rev-parse", "HEAD")
-    seeded = git_read.tree_entry(root, head, "vendor")
+    seeded = tree_read.tree_entry(root, head, "vendor")
     _arm(nested, program)
     _move(nested, "v2\n")
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
 
     tree = git_read.worktree_tree(root, head, {"vendor"})
-    assert git_read.tree_entry(root, tree, "vendor") == seeded
+    assert tree_read.tree_entry(root, tree, "vendor") == seeded
     assert not marker.exists(), _RAN
 
 
@@ -440,7 +440,7 @@ def test_a_checkpoint_records_a_nested_repository_under_an_ignored_path(
 
     tree = git_read.worktree_tree(root, head, ())
     assert tree == plain
-    assert git_read.tree_entry(root, tree, where) == f"160000 commit {at}"
+    assert tree_read.tree_entry(root, tree, where) == f"160000 commit {at}"
     assert not marker.exists(), _RAN
 
 
@@ -455,7 +455,7 @@ def test_a_checkpoint_records_a_repository_made_beside_one_under_an_ignored_dire
 
     tree = git_read.worktree_tree(root, head, ())
     assert (
-        git_read.tree_entry(root, tree, "made")
+        tree_read.tree_entry(root, tree, "made")
         == f"160000 commit {_git(made, 'rev-parse', 'HEAD')}"
     )
 
@@ -498,13 +498,13 @@ def test_a_run_diff_runs_no_git_inside_a_nested_repository(tmp_path: pathlib.Pat
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
     (root / "new.txt").write_text("new\n", encoding="utf-8")
 
-    diff = git_read.diff_since(root, head)
+    diff = tree_read.diff_since(root, head)
     assert "+++ b/new.txt" in diff
     assert "vendor" not in diff
     assert not marker.exists(), _RAN
 
     at = _move(nested, "v2\n")
-    assert f"+Subproject commit {at}" in git_read.diff_since(root, head)
+    assert f"+Subproject commit {at}" in tree_read.diff_since(root, head)
     assert not marker.exists(), _RAN
 
 
@@ -571,8 +571,8 @@ def test_a_path_commit_runs_no_git_inside_a_nested_repository(tmp_path: pathlib.
     at = _move(nested, "v2\n")
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     sha = index_ops.commit_paths(root, "pointer", ("vendor",))
-    assert git_read.tree_entry(root, sha, "vendor") == f"160000 commit {at}"
-    assert git_read.tree_diff_paths(root, head, sha) == ["vendor"]
+    assert tree_read.tree_entry(root, sha, "vendor") == f"160000 commit {at}"
+    assert tree_read.tree_diff_paths(root, head, sha) == ["vendor"]
     assert not marker.exists(), _RAN
 
 
@@ -604,7 +604,7 @@ def test_a_change_undone_before_the_commit_gets_no_status_from_git(
         index_ops.stage_paths(root, ["f.txt"])
         sha = index_ops.commit_index(root, "raced")
     assert not marker.exists(), _RAN
-    assert git_read.tree_sha(root, sha) == git_read.tree_sha(root, head)  # an empty commit
+    assert tree_read.tree_sha(root, sha) == tree_read.tree_sha(root, head)  # an empty commit
 
 
 @pytest.mark.parametrize("paths", [(), ("f.txt",), ("f.txt", "vendor")])
@@ -622,7 +622,7 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     worktree_ops.stash_tracked_changes(root, "kept", paths)
     entry = git_read.find_stash(root, "kept")
     assert entry is not None
-    assert git_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
+    assert tree_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
     assert (root / "f.txt").read_text(encoding="utf-8") == "v1\n"
     assert not marker.exists(), _RAN
 
@@ -632,6 +632,6 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     worktree_ops.stash_tracked_changes(root, "later", paths)
     entry = git_read.find_stash(root, "later")
     assert entry is not None
-    assert git_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
+    assert tree_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
     assert _git(nested, "rev-parse", "HEAD") == at
     assert not marker.exists(), _RAN

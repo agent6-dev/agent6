@@ -20,7 +20,7 @@ from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import status_read, tree_read, worktree_ops
 from agent6.viewmodel import listing
 
 
@@ -207,10 +207,10 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
     tips = (*tips, "HEAD")
     try:
         for tip in tips:
-            if not git_read.chain_dirty(worktree, tip, None):
+            if not tree_read.chain_dirty(worktree, tip, None):
                 return ""
         # Named against the closest commit: against HEAD every file the run changed differs.
-        held = min((git_read.chain_dirty_paths(worktree, tip, None, 5) for tip in tips), key=len)
+        held = min((tree_read.chain_dirty_paths(worktree, tip, None, 5) for tip in tips), key=len)
     except (errors.GitError, OSError) as exc:
         # git runs with cwd=worktree, so a directory that vanished is an OSError: not dirt.
         return _unread(exc) if worktree.is_dir() else ""
@@ -294,7 +294,7 @@ def _still_needs_worktree(
     head_sha, branch = head
     base = git_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
     if base and head_sha:
-        count = len(git_read.list_run_commits(repo, base, head_sha))
+        count = len(tree_read.list_run_commits(repo, base, head_sha))
         # Squash and task merges cover the fork point without making it reachable from the base.
         if count and not (
             merged
