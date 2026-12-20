@@ -20,7 +20,7 @@
  
 --- a/src/agent6/harness/prompt/blocks.py
 +++ b/src/agent6/harness/prompt/blocks.py
-@@ -105,8 +105,7 @@
+@@ -89,6 +89,5 @@
      if mode == "ask":
          return notices.render(
              notices.Topic.TASK,
@@ -28,5 +28,3 @@
 -            " (`agent6_docs` covers agent6's own behaviour).",
 +            "The question is above; a message with no tool call is the answer.",
          )
-     if run_commands == "deny" or not has_gate:
-         return notices.render(
