@@ -170,7 +170,7 @@ The web composer and an editor over ACP send images with a task or an instructio
 The model receives each as an image, as it does one `read_file` reads.
 
 - on the web, paste or drop an image on a composer, or press **Image…**; an editor puts `image` blocks in its prompt; `agent6 ask --image shot.png "why is this button cut off?"` reads the file on your machine, repeatable
-- a message carries at most four images: static PNG, JPEG, GIF or WebP, each at most 2 MiB, 4 MiB together
+- a message carries at most four images: static PNG, JPEG, GIF or WebP, each at most 2 MiB and 8,000 pixels per side, 4 MiB together
 - an image can be the whole message
 - anything else is refused with the reason and nothing is sent: an SVG, a PDF, an animation, an image whose bytes are not the type it was sent as
 - an image goes with the task of a run or a plan, with an `agent6 ask` question, with an instruction to a live session, and with the instruction that resumes an ended one
@@ -970,7 +970,7 @@ Children start without a metric.
 It identifies media by content, not the filename.
 A media read ignores `limit` and refuses a `start_line` other than 1.
 
-- Images: 2 MiB each, at most four and 4 MiB total per turn and outbound request.
+- Images: at most 2 MiB and 8,000 pixels per side per image, at most four images and 4 MiB total per turn and outbound request.
 - PDFs: 10 MiB each, at most one per turn and outbound request, counted separately from images.
 - Claude Code also refuses any encoded request line over 8 MiB, including the envelope and notices.
 - Malformed or animated images are refused, not resized or truncated; crop or convert them with an otherwise-permitted jailed command.

@@ -1563,7 +1563,7 @@ The structural defenses above confine a model that follows an injection.
 
 `read_file` sends supported static images and PDFs from the workspace or an explicit read grant to the calling provider.
 The read uses `Workspace.resolve_read` and `open_contained`, retaining hidden-path, regular-file and symlink-race checks.
-It reads media under the 10 MiB document cap plus one byte, checks image containers without decoding pixels, and recognizes PDFs by their header.
+It reads media under the 10 MiB document cap plus one byte, checks [image dimensions](usage.md#tools) and containers without decoding pixels, and recognizes PDFs by their header.
 
 Transcripts, snapshots, checkpoints and shared message objects omit recognized payloads and retain metadata (path, media type, SHA-256 and byte size).
 A resume or fork needs a fresh `read_file`; it never reopens a saved workspace path automatically.

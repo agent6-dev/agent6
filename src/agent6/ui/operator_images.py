@@ -37,8 +37,7 @@ def decode(encoded: Sequence[EncodedImage]) -> tuple[kinds.MediaAttachment, ...]
         encoded: The images in the order given.
 
     Returns:
-        The images: static PNG, JPEG, GIF or WebP, each at most 2 MiB, at most four and
-        4 MiB together.
+        Static PNG, JPEG, GIF or WebP images within the size and count limits.
 
     Raises:
         ImageRefusedError: An image is too large, malformed, animated, not an image, or its
@@ -99,12 +98,14 @@ def _inspect(raw: bytes, name: str) -> kinds.MediaAttachment:
         The image.
 
     Raises:
-        ImageRefusedError: The bytes are over 2 MiB, a PDF, or no static image.
+        ImageRefusedError: The image exceeds a size limit or the bytes hold no static image.
     """
     if len(raw) > media.IMAGE_MAX_BYTES:
         raise ImageRefusedError(f"{name} is over the 2MiB limit")
     try:
         image = media_files.inspect_media(raw, name)
+    except media_files.ImageDimensionError as exc:
+        raise ImageRefusedError(str(exc)) from None
     except tool_errors.ToolError:
         raise ImageRefusedError(
             f"{name} is not a static PNG, JPEG, GIF or WebP image of at most 2MiB"

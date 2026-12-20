@@ -14,6 +14,7 @@ from agent6 import kinds
 from agent6.graph import models
 
 # Caps the tool descriptions quote, so the model and the handler read one number.
+IMAGE_MAX_SIDE = 8_000
 LIST_DIR_CAP = 1_000
 ROSTER_MAX = 40
 # In bytes of the JSON-escaped text; a test pins a full page under the smallest tool-result cap.
@@ -44,9 +45,9 @@ class ReadFileInput(_ToolInput):
         " 5,000,000 characters are read, and `truncated: true` marks a longer file) or a static"
         " PNG/JPEG/GIF/WebP image or PDF attachment"
         " from a repo-relative path (absolute only inside granted directories)."
-        " Media ignores `limit`, refuses a `start_line` other than 1, and is limited to 2 MiB"
-        " per image, four and 4 MiB total per turn/request, and PDFs to 10 MiB each and one per"
-        " turn/request."
+        " Media ignores `limit` and refuses a `start_line` other than 1."
+        f" Each image is limited to 2 MiB and {IMAGE_MAX_SIDE:,} pixels per side."
+        " Each turn and each request can hold up to four images (4 MiB total) and one PDF (10 MiB)."
     )
 
     path: str = pydantic.Field(min_length=1)

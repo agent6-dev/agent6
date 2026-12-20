@@ -16,17 +16,25 @@ from agent6.sessions import attachments, ipc
 from agent6.ui import operator_images
 
 
-def png(shade: int = 0) -> bytes:
-    """Return a valid one-pixel greyscale PNG; each shade is a different file."""
+def png(shade: int = 0, *, width: int = 1, height: int = 1) -> bytes:
+    """Return a solid greyscale PNG; each shade is a different file."""
 
     def chunk(tag: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
-    pixels = zlib.compress(bytes((0, shade)))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    pixels = zlib.compress((b"\0" + bytes([shade]) * width) * height)
     return (
         b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
     )
+
+
+def test_an_operator_image_over_the_dimension_limit_names_the_limit(tmp_path: pathlib.Path) -> None:
+    """A wide PNG is still a valid PNG below the byte cap."""
+    path = tmp_path / "wide.png"
+    path.write_bytes(png(width=8001))
+    with pytest.raises(operator_images.ImageRefusedError, match=r"wide.png.*Crop.*8,000 pixels"):
+        operator_images.read([path])
 
 
 def stored(session_dir: pathlib.Path, shade: int = 0) -> operator_input.ImageRef:
