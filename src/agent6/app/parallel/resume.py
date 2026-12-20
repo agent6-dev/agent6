@@ -19,6 +19,7 @@ from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
+from agent6.tools import git_jail
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
@@ -327,6 +328,7 @@ def prepare(
         else:
             # Keep an unmeasured checkout outside the group sweep.
             previous = check_workspace(spec, private, parent=parent, record_state=record_state)
+            git_jail.close_checkout(spec.worktree)
             attempt.group.check()
             current = os.stat(spec.worktree.name, dir_fd=group.fd, follow_symlinks=False)
             if (current.st_dev, current.st_ino) != previous.directory:

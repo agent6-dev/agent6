@@ -17,7 +17,7 @@ from typing import Literal
 from agent6 import paths
 from agent6.app.parallel import launch
 from agent6.config import model
-from agent6.tools import policy
+from agent6.tools import git_jail, policy
 from agent6.vcs.git import policy as git_policy
 
 _DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
@@ -194,6 +194,7 @@ class Entry:
         """
         file = stat.S_ISREG(os.fstat(self.fd).st_mode)
         if not file:
+            git_jail.close_checkout(self.path)
             with os.scandir(self.fd) as entries:
                 for entry in entries:
                     with contextlib.suppress(FileNotFoundError):

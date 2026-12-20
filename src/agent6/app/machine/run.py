@@ -33,8 +33,8 @@ from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
 from agent6.sessions import ipc, layout, lock, process
+from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
-from agent6.tools import result_format, target_policy
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.machine import logs as machine_logs
@@ -168,6 +168,7 @@ def machine_tool_runner(
                 copy_objects=child_repo.copies_objects(resolved.config, resolved.isolation),
             )
         except (child_repo.ChildRepoError, errors.GitError) as exc:
+            git_jail.close_checkout(dest)
             shutil.rmtree(dest, ignore_errors=True)
             raise jail.JailUnavailableError(f"machine tree clone failed: {exc}") from exc
         try:

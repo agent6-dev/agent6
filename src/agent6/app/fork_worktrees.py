@@ -18,6 +18,7 @@ from typing import Literal
 from agent6 import errors, paths, terminal
 from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
+from agent6.tools import git_jail
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import listing
@@ -73,6 +74,7 @@ def add_session_worktree(
         # Until the origin record is complete, nothing else owns cleanup of this clone.
         with contextlib.ExitStack() as rollback:
             rollback.callback(shutil.rmtree, path)
+            rollback.callback(git_jail.close_checkout, path)
             git_ops.checkout_detached(path, sha)
             # A clone turns the repository's branches into `origin/<name>`.
             for ref, oid in refs:
@@ -152,6 +154,7 @@ def remove_fork_worktree(
     if dirt:
         return False, dirt
     lock_path = lock.checkout_lock_path(paths.state_dir(worktree), worktree)
+    git_jail.close_checkout(worktree)
     if is_clone(worktree):
         record = paths.session_clone_record(paths.checkout_root(repo), worktree)
         try:

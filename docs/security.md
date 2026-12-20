@@ -992,6 +992,7 @@ Agent6 does not screen its argv.
     - each process shares one git jail per checkout and agent6 config
         - each jail reads the operator's git config, including the commit identity, when it opens
         - each `jail_at` block, running command and temporary git folder holds its jail
+        - when agent6 removes or moves a checkout, it stops reusing that checkout's git jails and closes each as soon as it has no holds
         - above eight open git jails, the process closes the least recently used jail without a hold
         - if every jail has a hold, all stay open until a hold ends
     - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads

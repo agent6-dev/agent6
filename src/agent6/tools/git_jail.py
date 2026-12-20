@@ -126,9 +126,10 @@ class Open:
         """
         merged = {**dict(self.jail.policy.env), **env}
         with _opened_lock:
-            if self not in _opened:
+            holds = _retired if self in _retired else _opened
+            if self not in holds:
                 raise jail.JailUnavailableError("the spawner is closed")
-            _opened[self] += 1
+            holds[self] += 1
         try:
             return self.spawner.spawn(
                 argv,
@@ -149,6 +150,8 @@ class Open:
 _MAX_OPEN = 8
 # Hold counts in order of last lookup, oldest first. A process finalizer can run during a lookup.
 _opened: collections.OrderedDict[Open, int] = collections.OrderedDict()
+# A block can still spawn in its jail after the checkout leaves the lookup table.
+_retired: dict[Open, int] = {}
 _opened_lock = threading.RLock()
 
 
@@ -157,12 +160,17 @@ def _update() -> Generator[None]:
     closing: list[Open] = []
     with _opened_lock:
         yield
-        if len(_opened) > _MAX_OPEN:
+        for opened in tuple(_retired):
+            if _retired.get(opened) == 0:
+                del _retired[opened]
+                closing.append(opened)
+        limit = _MAX_OPEN - len(_retired)
+        if len(_opened) > limit:
             for opened in tuple(_opened):
                 if _opened.get(opened) == 0:
                     del _opened[opened]
                     closing.append(opened)
-                    if len(_opened) <= _MAX_OPEN:
+                    if len(_opened) <= limit:
                         break
     for opened in closing:
         opened.close()
@@ -170,8 +178,25 @@ def _update() -> Generator[None]:
 
 def _release(opened: Open) -> None:
     with _update():
-        if opened in _opened:  # close_all and a forked child forget even held jails.
-            _opened[opened] -= 1
+        holds = _retired if opened in _retired else _opened
+        if opened in holds:  # close_all and a forked child forget even held jails.
+            holds[opened] -= 1
+
+
+def close_checkout(checkout: pathlib.Path) -> None:
+    """Stop reusing a checkout's git jails and close each when its last hold ends.
+
+    Args:
+        checkout: The directory agent6 is about to remove or move.
+    """
+    with _update():
+        if not _opened:
+            return
+        # A reserved name can already be a link to a different checkout.
+        resolved = checkout.parent.resolve() / checkout.name
+        for opened in tuple(_opened):
+            if opened.checkout == resolved and opened in _opened:
+                _retired[opened] = _opened.pop(opened)
 
 
 def opener(
@@ -182,7 +207,8 @@ def opener(
     A checkout shares one jail across equal agent6 configs. Each jail reads the operator's
     git config, including the commit identity, when it opens. Each block, command and
     temporary folder holds its jail. Above eight open jails the process closes the least
-    recently used jail without a hold, if any.
+    recently used jail without a hold, if any. When agent6 removes or moves a checkout,
+    its jails close as soon as they have no holds.
 
     Args:
         config: The config of the process that runs git.
@@ -258,14 +284,16 @@ def _launch(checkout: pathlib.Path, config: config_model.Config) -> Open | None:
 def close_all() -> None:
     """Close every git jail this process opened."""
     with _opened_lock:
-        opened = list(_opened)
+        opened = [*_opened, *_retired]
         _opened.clear()
+        _retired.clear()
     for entry in opened:
         entry.close()
 
 
 # A forked child shares its parent's launchers and folders: they stay the parent's to close.
 os.register_at_fork(after_in_child=_opened.clear)
+os.register_at_fork(after_in_child=_retired.clear)
 
 
 def operator_config() -> OperatorGitConfig:

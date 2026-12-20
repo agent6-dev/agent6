@@ -46,7 +46,7 @@ from agent6.machine import contracts, semantics
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import jail
 from agent6.sessions import event_log, ipc, journal, process
-from agent6.tools import dispatch, operator_prompts
+from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
 from agent6.vcs.git import ops as git_ops
@@ -871,6 +871,7 @@ def clone_at_machine_chain(
         GitError: The fetch or checkout failed.
     """
     if dest.exists():
+        git_jail.close_checkout(dest)
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
@@ -937,6 +938,7 @@ def drop_clone(clone: pathlib.Path) -> None:
     Args:
         clone: The checkout to discard.
     """
+    git_jail.close_checkout(clone)
     shutil.rmtree(clone, ignore_errors=True)
     shutil.rmtree(paths.jail_cache_home(clone), ignore_errors=True)
     if not clone.exists(follow_symlinks=False):

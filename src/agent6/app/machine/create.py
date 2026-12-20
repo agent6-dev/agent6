@@ -27,6 +27,7 @@ from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.machine import schema
 from agent6.sessions import event_log, id, journal, layout, lock, process
+from agent6.tools import git_jail
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import execution_settings
@@ -90,6 +91,7 @@ def _discard_workspace(workspace: pathlib.Path, reporter: app_reporter.Reporter)
         reporter: Receives the note when a removal fails.
     """
     errors: list[str] = []
+    git_jail.close_checkout(workspace)
     for path in (paths.state_dir(workspace), workspace):
         # A workspace that never ran has no state dir; rmtree reports a missing path through onexc.
         if path.exists():
