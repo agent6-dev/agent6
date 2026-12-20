@@ -202,6 +202,48 @@ def test_a_questions_control_characters_show_escaped_in_the_list_and_the_dialog(
     assert picked == r"o1\x1b[2Jx"
 
 
+def test_terminal_questions_send_the_picked_option_not_its_escape(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The visible escape in an option became the answer; a draft must keep the same pick."""
+    monkeypatch.chdir(tmp_path)
+    option = "p\u200bg"
+    ask = {"question": "A\u202eB?", "options": [option, r"p\u200bg"]}
+    run = _run(tmp_path, "ctrl-run-AAAAAA", {"questions": [ask, ask]}, live=True)
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await pilot.press("enter")
+            await waits.mounted(pilot, modals.QuestionModal)
+            await pilot.click("#opt-0-0")
+            await pilot.click("#opt-1-0")
+            await waits.wait_for(
+                pilot,
+                lambda: ipc.read_question_draft(run, "question-1", 2) == (option, option),
+                "the two picks",
+            )
+            await pilot.click("#opt-1-1")
+            await waits.wait_for(
+                pilot,
+                lambda: ipc.read_question_draft(run, "question-1", 2) == (option, r"p\u200bg"),
+                "the changed pick with the same label",
+            )
+            await pilot.press("escape")
+            await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await pilot.press("enter")
+            await waits.mounted(pilot, modals.QuestionModal)
+            await pilot.pause()
+            shown = "\n".join(line.text for line in app.screen._compositor.render_strips())
+            assert r"A\u202eB?" in shown and shown.count(r"p\u200bg") == 6
+            assert "\u202e" not in shown and "\u200b" not in shown
+            await pilot.press("ctrl+s")
+            assert ipc.peek_question_answers(run, "question-1") == (option, r"p\u200bg")
+
+    asyncio.run(scenario())
+
+
 def test_a_set_answered_elsewhere_withdraws_its_form(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

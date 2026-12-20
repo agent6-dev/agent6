@@ -323,7 +323,7 @@ def build_questioner(
                 f"  {q.question}" + (f" (options: {', '.join(q.options)})" if q.options else "")
                 for q in questions
             )
-            _note(f"{request.id} unanswered (away-deny):\n{asked}")
+            _note(f"{request.id} unanswered (away-deny):\n{terminal.escape_unprintable(asked)}")
             return operator_prompts.QuestionAnswer(
                 empty,
                 "away-deny",
@@ -382,7 +382,8 @@ def ask_one_stdin(
         *(f"  {i}) {opt}" for i, opt in enumerate(q.options, start=1)),
         *([f"  draft: {drafted} (Enter keeps it)"] if drafted else []),
     ]
-    ans = steer_tty.tty_prompt("\n".join(lines) + "\n> ", fall_back_to_stdin=False, until=until)
+    prompt = terminal.escape_unprintable("\n".join(lines))
+    ans = steer_tty.tty_prompt(prompt + "\n> ", fall_back_to_stdin=False, until=until)
     if ans is None:
         return None
     ans = ans.strip() or drafted
@@ -502,7 +503,8 @@ def _answer_series(
             for n, (q, a) in enumerate(zip(questions, answers, strict=True), start=1)
         )
         pick = steer_tty.tty_prompt(
-            f"Review:\n{summary}\nEnter to send, or a number to change that answer: ",
+            f"Review:\n{terminal.escape_unprintable(summary)}\n"
+            "Enter to send, or a number to change that answer: ",
             fall_back_to_stdin=False,
             until=until,
         )

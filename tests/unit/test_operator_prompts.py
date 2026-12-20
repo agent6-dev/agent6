@@ -610,6 +610,47 @@ def _typed(*lines: str) -> Callable[..., str]:
     return prompt
 
 
+@pytest.mark.parametrize("route", ["stdin", "tty", "away"])
+def test_terminal_questions_escape_only_for_display(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    route: str,
+) -> None:
+    """Prompts and review printed invisible characters; a number still picks the raw option."""
+    question = schema.UserQuestion(question="A\u202eB?", options=("p\u200bg", r"p\u200bg"))
+    replies = iter(["1", "2", ""])
+
+    def pick(prompt: str, **_kwargs: object) -> str:
+        print(prompt)
+        return next(replies)
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", pick)
+    monkeypatch.setattr(steer_tty, "tty_prompt", pick)
+    if route == "away":
+        ipc.set_away_mode(tmp_path, "deny")
+    questioner = (
+        operator_prompts._default_questioner
+        if route == "stdin"
+        else interact.build_questioner(tmp_path)
+    )
+    if route == "tty":
+        monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: True)
+    answer = _prompts(tmp_path, _sink(tmp_path), questioner=questioner).ask((question, question))
+    assert _of(tmp_path, "question.prompt")[0]["questions"][0] == {
+        "question": "A\u202eB?",
+        "options": ["p\u200bg", r"p\u200bg"],
+    }
+    assert answer.answers == (("", "") if route == "away" else question.options)
+    out, err = capsys.readouterr()
+    shown = out + err
+    assert r"A\u202eB?" in shown and r"p\u200bg" in shown
+    assert "\u202e" not in shown and "\u200b" not in shown and r"\\u" not in shown
+    if route == "tty":
+        assert r"1) A\u202eB? -> p\u200bg" in shown
+
+
 # What each pick prompt reads a typed line as: an option's number picks it, other text answers.
 _TYPED = pytest.mark.parametrize(
     ("typed", "answer"),

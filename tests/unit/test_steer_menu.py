@@ -842,6 +842,35 @@ def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     assert "answered question-2; the run reads it at its next turn\n  1. pg\n" in printed
 
 
+def test_terminal_questions_in_the_pause_menu_keep_the_original_pick(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The menu listed the raw question and echoed the raw choice after sending it."""
+    from agent6.sessions import ipc
+    from agent6.ui.cli import steer_tty
+
+    event = {
+        "type": "question.prompt",
+        "id": "question-1",
+        "wait": False,
+        "questions": [{"question": "A\u202eB?", "options": ["p\u200bg"]}],
+    }
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    (tmp_path / "logs.jsonl").write_text(json.dumps(start) + "\n" + json.dumps(event) + "\n")
+    ipc.write_question_draft(tmp_path, "question-1", ["p\u200bg"])
+
+    def pick(prompt: str, **_kwargs: object) -> str:
+        print(prompt)
+        return "1"
+
+    monkeypatch.setattr(steer_tty, "tty_prompt", pick)
+    steer_menu.pause_menu(tmp_path, input_fn=_feed(["/answer", "/answer question-1", ""]))
+    shown = capsys.readouterr().out
+    assert shown.count(r"A\u202eB?") == 2 and shown.count(r"p\u200bg") == 3
+    assert "\u202e" not in shown and "\u200b" not in shown
+    assert ipc.peek_question_answers(tmp_path, "question-1") == ("p\u200bg",)
+
+
 def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

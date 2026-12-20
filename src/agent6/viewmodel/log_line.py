@@ -219,6 +219,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = f"{str(event.get('sha', ''))[:12]} {event.get('subject', '')}".strip()
         case "tool.call":
             salient = f"{event.get('name', '')}({render_args(events.call_args(event))})"
+            if event.get("name") == "ask_user":
+                salient = terminal.escape_unprintable(salient)
         case "tool.result":
             summ = events.readable_summary(event.get("summary", ""))
             salient = f"{event.get('name', '')} ok={event.get('ok')} {summ}"
@@ -338,7 +340,9 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
         case "question.prompt":
             qs = _as_list(event.get("questions"))
             first = str(qs[0].get("question", "")) if qs and isinstance(qs[0], dict) else ""
-            salient = (f"[{len(qs)}] " if len(qs) > 1 else "") + _cut(first, 80)
+            salient = (f"[{len(qs)}] " if len(qs) > 1 else "") + _cut(
+                terminal.escape_unprintable(first), 80
+            )
         case "question.answer":
             ans = _as_list(event.get("answers"))
             salient = f"id={event.get('id')} answers={len(ans)}"

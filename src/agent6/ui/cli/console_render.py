@@ -95,7 +95,7 @@ class ConsoleView:
         self._btw: list[str] = []
         self._out = out if out is not None else sys.stderr
         self._color = self._out.isatty() if color is None else color
-        self._fold = transcript.TranscriptFold()
+        self._fold = transcript.TranscriptFold(escape_questions=True)
         # Reentrant: the SIGINT steer handler emits an event while a delta write holds the lock.
         self._lock = threading.RLock()
         self._phase: str | None = None  # the open prose block: None, "thinking" or "text"
@@ -220,8 +220,9 @@ class ConsoleView:
         """Return the line for a question the model queued: its text and the ways to answer it."""
         qid = str(event.get("id", ""))
         run = self._session_id or "<run>"
+        asked = terminal.escape_unprintable(transcript_items.queued_question_line(event))
         return (
-            self._c("dim", f"[agent6] {transcript_items.queued_question_line(event)}")
+            self._c("dim", f"[agent6] {asked}")
             + "\n"
             + self._c(
                 "dim",

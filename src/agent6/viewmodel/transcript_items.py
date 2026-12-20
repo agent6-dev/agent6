@@ -137,11 +137,17 @@ def queued_question_line(event: Mapping[str, Any]) -> str:
 class PendingItems:
     """Pair tool calls, verification attempts and the prompts that gate them."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, escape_questions: bool = False) -> None:
+        """Keep question text verbatim except in a terminal view."""
+        self._escape_questions = escape_questions
         self._pending: dict[int | str, tuple[TranscriptItem, str]] = {}
         self._gated: dict[str, int | str] = {}
         self._verifications: dict[str, int | str] = {}
         self._next_verify = 0
+
+    def _question_text(self, text: str) -> str:
+        """Return a question or its answer as this view shows it."""
+        return terminal.escape_unprintable(text) if self._escape_questions else text
 
     def start_tool(self, event: dict[str, Any]) -> list[TranscriptItem]:
         """Start a dispatched call's in-flight item, kept until its result.
@@ -163,10 +169,11 @@ class PendingItems:
         if key in self._pending:
             first, _preview = self._pending.pop(key)
             out.append(dataclasses.replace(first, ok=False, detail="no result (superseded)"))
+        arg = transcript_text.salient_arg(args)
         pending = TranscriptItem(
             "tool",
             name=name,
-            arg=transcript_text.salient_arg(args),
+            arg=self._question_text(arg) if name == "ask_user" else arg,
             call_id=str(key),
             args_detail=""
             if transcript_text.head_shows_every_arg(args)
@@ -190,10 +197,12 @@ class PendingItems:
             The items, or None when the event is not a prompt or an answer.
         """
         if etype == "question.prompt" and event.get("wait") is False:
-            return [TranscriptItem("marker", body=queued_question_line(event))]
+            body = self._question_text(queued_question_line(event))
+            return [TranscriptItem("marker", body=body)]
         if etype == "question.answer" and event.get("source") == "late":
             given = ", ".join(str(a) for a in (event.get("answers") or []))
-            return [TranscriptItem("marker", body=f"{event.get('id', '')} answered: {given}")]
+            body = self._question_text(f"{event.get('id', '')} answered: {given}")
+            return [TranscriptItem("marker", body=body)]
         if etype in ("approval.prompt", "question.prompt"):
             why = "awaiting approval" if etype == "approval.prompt" else "awaiting answer"
             return self._mark_gated_call(event, why)

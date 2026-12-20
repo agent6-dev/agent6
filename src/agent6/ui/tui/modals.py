@@ -476,7 +476,12 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self.from_harness = from_harness
         self.queued = queued
         self.live = live
-        self.draft = draft
+        # Two options can look identical once escaped. Keep the original until the field is edited.
+        self._originals = (
+            {f"ans-{i}": value for i, value in enumerate(draft)}
+            if len(draft) == len(questions)
+            else {}
+        )
         self._save_draft = save_draft
         self._draft_timer: textual_timer.Timer | None = None
         self._answered_elsewhere = False
@@ -527,7 +532,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                             )
                 pick = "pick above or " if q.options else ""
                 yield widgets.Input(
-                    self.draft[qi] if len(self.draft) == len(self.questions) else "",
+                    terminal.escape_unprintable(self._originals.get(f"ans-{qi}", "")),
                     placeholder=f"{pick}type an answer",
                     id=f"ans-{qi}",
                     classes="q-ans",
@@ -548,20 +553,34 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         elif bid.startswith("opt-"):
             _, qi, oi = bid.split("-")
             option = self.questions[int(qi)].options[int(oi)]
-            # The field takes the option as its button shows it, so it draws no control character.
-            self.query_one(f"#ans-{qi}", widgets.Input).value = terminal.escape_unprintable(option)
+            key = f"ans-{qi}"
+            self._originals[key] = option
+            field = self.query_one(f"#{key}", widgets.Input)
+            shown = terminal.escape_unprintable(option)
+            if field.value == shown:
+                self._schedule_draft()  # no Input.Changed for identical labels
+            else:
+                field.value = shown
 
-    def on_input_changed(self, _event: widgets.Input.Changed) -> None:
+    def on_input_changed(self, event: widgets.Input.Changed) -> None:
         """Save the fields as the draft once they rest for `DRAFT_PAUSE_S`."""
+        key = event.input.id or ""
+        original = self._originals.get(key)
+        if original is not None and event.value != terminal.escape_unprintable(original):
+            del self._originals[key]
+        self._schedule_draft()
+
+    def _schedule_draft(self) -> None:
+        """Save the new answer after the last change."""
         if self._save_draft is None:
             return
         self._stop_draft_timer()
         self._draft_timer = self.set_timer(self.DRAFT_PAUSE_S, self._keep_draft)
 
     def _fields(self) -> tuple[str, ...]:
-        """Return each answer field's text, as typed."""
+        """Return each original pick or draft until edited, then the text as typed."""
         return tuple(
-            self.query_one(f"#ans-{qi}", widgets.Input).value for qi in range(len(self.questions))
+            self._originals.get(field.id or "", field.value) for field in self.query(widgets.Input)
         )
 
     def _keep_draft(self) -> None:
@@ -578,9 +597,6 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
     def on_input_submitted(self, event: widgets.Input.Submitted) -> None:
         """Advance to the next field on Enter, or send from the last one unless all are empty.
-
-        An all-empty Enter does nothing: its confirm takes a bare `y`, which the next
-        keystroke of an answer being typed would give.
 
         Args:
             event: The Enter in an answer field.

@@ -94,12 +94,13 @@ class TranscriptFold:
     reader that knows the worker died calls `settle_open_calls` itself.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, escape_questions: bool = False) -> None:
+        """Start a conversation, escaping question text for terminal views only."""
         self._thinking: list[str] = []
         self._text: list[str] = []
         # The call in flight already emitted streamed text, so its result adds none.
         self._spoke = False
-        self._calls = transcript_items.PendingItems()
+        self._calls = transcript_items.PendingItems(escape_questions=escape_questions)
         # The last gate verdict (ok, timed out), kept past the tool result that consumed it.
         self._gate: tuple[bool, bool] | None = None
         self._stranded = False

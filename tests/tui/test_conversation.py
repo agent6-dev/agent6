@@ -70,6 +70,28 @@ def _hosted(
     return tui_app.Agent6TUI(run)
 
 
+def test_terminal_questions_in_scrollback_show_invisible_characters(tmp_path: pathlib.Path) -> None:
+    """A queued question printed raw in scrollback even when the form escaped it."""
+    questions = [{"question": "A\u202eB?", "options": ["p\u200bg"]}]
+    events: list[dict[str, object]] = [
+        _EVENTS[0],
+        {"type": "tool.call", "name": "ask_user", "args_preview": {"questions": questions}},
+        {"type": "question.prompt", "id": "q1", "questions": questions, "wait": False},
+        {"type": "tool.result", "name": "ask_user", "ok": True},
+        {"type": "question.answer", "id": "q1", "source": "late", "answers": ["p\u200bg"]},
+    ]
+
+    async def scenario() -> None:
+        app = _hosted(tmp_path / "run", events)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            shown = _body_text(app)
+            assert r"A\u202eB? (options: p\u200bg)" in shown
+            assert "\u202e" not in shown and "\u200b" not in shown and r"\\u" not in shown
+
+    asyncio.run(scenario())
+
+
 def test_conversation_opens_with_the_task_and_policy_line(tmp_path: pathlib.Path) -> None:
     """The TUI conversation opens with the same task and policy as the CLI stream."""
     from agent6.viewmodel import policy

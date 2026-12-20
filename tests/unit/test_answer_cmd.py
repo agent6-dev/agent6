@@ -95,6 +95,23 @@ def test_answer_with_no_text_prints_the_question_and_its_options(
     assert "options: 8080, 9090" in out
 
 
+def test_terminal_questions_from_the_journal_escape_options_and_drafts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The listing, draft and receipt printed invisible characters raw."""
+    option = "p\u200bg"
+    layout = _run_with_question(
+        tmp_path, monkeypatch, questions=[{"question": "A\u202eB?", "options": [option]}]
+    )
+    ipc.write_question_draft(layout.session_dir, "question-1", [option])
+    assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
+    assert cli_answer_cmd._cmd_answer("curious-fox", (option,)) == 0
+    shown = capsys.readouterr().out
+    assert r"A\u202eB?" in shown and shown.count(r"p\u200bg") == 3
+    assert "\u202e" not in shown and "\u200b" not in shown
+    assert ipc.peek_question_answers(layout.session_dir, "question-1") == (option,)
+
+
 def test_a_short_answer_list_is_refused_rather_than_misaligned(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

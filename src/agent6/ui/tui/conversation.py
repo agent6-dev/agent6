@@ -279,7 +279,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             "collapsed"  # one shortcut cycles hidden/collapsed/expanded
         )
         self._tail = viewmodel_tail.LogTail(logs_path)
-        self._fold = transcript.TranscriptFold()
+        self._fold = transcript.TranscriptFold(escape_questions=True)
         self._content = rich_text.Text()  # the whole transcript, for copy and anchors
         self._item_starts: list[int] = []  # the logical start line of each rendered item
         self._content_lines = 0
@@ -581,7 +581,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     def _reload(self) -> None:
         """Re-read the whole log from scratch: on mount, a reload, a detail cycle."""
         self._tail = viewmodel_tail.LogTail(self._logs_path)
-        self._fold = transcript.TranscriptFold()
+        self._fold = transcript.TranscriptFold(escape_questions=True)
         self._content = rich_text.Text()
         self._item_starts = []
         self._content_lines = 0

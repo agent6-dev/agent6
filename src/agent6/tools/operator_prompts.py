@@ -214,7 +214,7 @@ def _default_questioner(request: QuestionRequest, /) -> QuestionAnswer:  # pragm
     for q in request.questions:
         lines = [q.question, *(f"  {i}) {opt}" for i, opt in enumerate(q.options, start=1))]
         try:
-            ans = input("\n".join(lines) + "\n> ").strip()
+            ans = input(terminal.escape_unprintable("\n".join(lines)) + "\n> ").strip()
         except EOFError:
             ans = ""
         if (index := chosen_index(ans, len(q.options))) is not None:

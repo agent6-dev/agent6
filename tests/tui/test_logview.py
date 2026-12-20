@@ -161,6 +161,16 @@ def test_logscreen_empty_log(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+def test_terminal_questions_in_the_log_escape_the_preview_and_prompt() -> None:
+    """The log echoed a bidi override in both rows for the same question."""
+    questions = [{"question": "A\u202eB?"}]
+    for row in (
+        {"type": "tool.call", "name": "ask_user", "args_preview": {"questions": questions}},
+        {"type": "question.prompt", "questions": questions},
+    ):
+        assert r"A\u202eB?" in log_line.format_log_line(row)
+
+
 def test_format_log_line_is_public_and_compact() -> None:
     line = log_line.format_log_line(
         {"type": "tool.call", "name": "grep", "args_preview": {}, "ts": "t"}

@@ -577,6 +577,21 @@ def test_a_streamed_answer_is_not_repeated_on_the_answered_line() -> None:
     assert out.count("CoreTest") == 1
 
 
+def test_terminal_questions_in_a_replayed_console_show_invisible_characters() -> None:
+    """Both the queued question and its tool preview echoed a raw bidi override."""
+    questions = [{"question": "A\u202eB?", "options": ["p\u200bg"]}]
+    out = _render(
+        [
+            {"type": "tool.call", "name": "ask_user", "args": {"questions": questions}},
+            {"type": "question.prompt", "id": "q1", "questions": questions, "wait": False},
+            {"type": "tool.result", "name": "ask_user", "ok": True},
+            {"type": "question.answer", "id": "q1", "source": "late", "answers": ["p\u200bg"]},
+        ]
+    )
+    assert r"A\u202eB? (options: p\u200bg)" in out
+    assert "\u202e" not in out and "\u200b" not in out and r"\\u" not in out
+
+
 def test_a_queued_question_prints_its_text_and_how_to_answer() -> None:
     """A question the model queued is announced on the console with the ways to answer it."""
     buf = io.StringIO()

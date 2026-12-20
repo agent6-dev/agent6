@@ -17,7 +17,7 @@ import dataclasses
 import pathlib
 from collections.abc import Callable
 
-from agent6 import directive, grammar
+from agent6 import directive, grammar, terminal
 from agent6.config import layer
 from agent6.graph import order
 from agent6.sessions import ipc, layout, manifest, shells
@@ -172,7 +172,7 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
     if not question_id:
         lines = [f"[agent6] {len(prompts)} pending; `/answer ID` asks one here:"]
         for prompt in prompts:
-            asked = " | ".join(q.question for q in prompt.questions)
+            asked = " | ".join(terminal.escape_unprintable(q.question) for q in prompt.questions)
             drafted = ipc.read_question_draft(session_dir, prompt.id, len(prompt.questions))
             mark = f"; {ipc.DRAFT_SAVED}" if drafted is not None else ""
             lines.append(f"  {prompt.id} ({prompt.kind()}{mark}): {asked}")
@@ -194,9 +194,8 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         )
     if not ipc.write_question_answers(session_dir, prompt.id, answers):
         return f"[agent6] {prompt.id}: {ipc.ANSWERED_ELSEWHERE}"
-    return format.answered_lines(
-        f"[agent6] answered {prompt.id}; the run reads it at its next turn", answers
-    )
+    head = f"[agent6] answered {prompt.id}; the run reads it at its next turn"
+    return terminal.escape_unprintable(format.answered_lines(head, answers))
 
 
 def _print_tasks(session_dir: pathlib.Path) -> None:

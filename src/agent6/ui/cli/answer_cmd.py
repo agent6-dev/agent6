@@ -8,7 +8,7 @@ import pathlib
 import sys
 import time
 
-from agent6 import grammar
+from agent6 import grammar, terminal
 from agent6.sessions import id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
@@ -40,11 +40,11 @@ def _print_set(
     if note:
         print(f"  {note}")
     for i, q in enumerate(prompt.questions, start=1):
-        print(f"  {i}. {q.question}")
+        print(f"  {i}. {terminal.escape_unprintable(q.question)}")
         if q.options:
-            print(f"     options: {', '.join(q.options)}")
+            print(f"     options: {terminal.escape_unprintable(', '.join(q.options))}")
         if draft is not None and draft[i - 1]:
-            print(f"     draft: {draft[i - 1]}")
+            print(f"     draft: {terminal.escape_unprintable(draft[i - 1])}")
     if session_id:
         texts = " ".join(["TEXT"] * len(prompt.questions))
         print(f"  answer with: agent6 answer {session_id} --question {prompt.id} {texts}")
@@ -173,7 +173,7 @@ def _write(
         given += f"; saved: `agent6 resume {resume}` delivers it"
     elif not prompt.blocking:
         given += "; the run reads it at its next turn"
-    print(format.answered_lines(given, answers))
+    print(terminal.escape_unprintable(format.answered_lines(given, answers)))
     return 0
 
 
