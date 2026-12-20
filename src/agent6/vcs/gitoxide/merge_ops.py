@@ -11,7 +11,7 @@ from collections.abc import Collection
 from agent6 import errors
 from agent6.vcs.git import commit_data
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper
+from agent6.vcs.gitoxide import helper, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
 
@@ -129,7 +129,7 @@ def holds_content(
 ) -> bool:
     """Return whether merging a rev into the target would leave its tree unchanged."""
     merged = gitoxide_ops._merged_tree(path, target, rev, merge_base)
-    return not merged.conflicted and merged.tree == gitoxide_read.tree_sha(path, target)
+    return not merged.conflicted and merged.tree == tree_read.tree_sha(path, target)
 
 
 def plumb_merge(
@@ -205,7 +205,7 @@ def merge_commit(
     merged = gitoxide_ops._merged_tree(path, ours, theirs, merge_base)
     if merged.conflicted:
         return commit_data.MergeResult("", True, merged.paths)
-    if merged.tree == gitoxide_read.tree_sha(path, ours):
+    if merged.tree == tree_read.tree_sha(path, ours):
         return commit_data.MergeResult(ours, False, ())
     text = message
     trailer = identity.trailer if identity else None

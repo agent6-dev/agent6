@@ -12,7 +12,7 @@ from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper
+from agent6.vcs.gitoxide import helper, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
 
@@ -21,7 +21,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
     """Stash the tracked files' uncommitted changes; untracked files stay in place."""
     kept: Collection[str] = ()
     if paths:
-        tracked = gitoxide_read.tree_paths(path, "HEAD") | set(gitoxide_read.tracked_files(path))
+        tracked = tree_read.tree_paths(path, "HEAD") | set(gitoxide_read.tracked_files(path))
         kept = tracked - set(paths)
     helper.run(
         path,

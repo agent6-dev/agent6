@@ -11,7 +11,7 @@ import pydantic
 
 from agent6 import errors
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper
+from agent6.vcs.gitoxide import helper, tree_read
 from agent6.vcs.gitoxide import read as gitoxide_read
 
 _SHA = pydantic.TypeAdapter(helper.Sha)
@@ -44,10 +44,10 @@ def snapshot_commit(
     """
     if not ref.startswith(f"{git_read.CHAIN_NS}/") or "/review/" not in ref:
         raise errors.GitError("snapshot requires a hidden review ref")
-    if gitoxide_read.tree_sha(path, tree) != tree:
+    if tree_read.tree_sha(path, tree) != tree:
         raise errors.GitError("snapshot requires an exact tree id")
     existing = gitoxide_read.chain_tip(path, ref)
-    if existing and gitoxide_read.tree_sha(path, existing) != tree:
+    if existing and tree_read.tree_sha(path, existing) != tree:
         raise errors.GitError("snapshot ref already retains a different tree")
     parents = tuple(dict.fromkeys(parents))
     tips = [tree, *parents, *((existing,) if existing else ())]
@@ -60,7 +60,7 @@ def snapshot_commit(
         (
             parent
             for parent in parents
-            if gitoxide_read.tree_sha(path, parent) == tree
+            if tree_read.tree_sha(path, parent) == tree
             and all(
                 other == parent or gitoxide_read.is_ancestor(path, other, parent)
                 for other in parents
@@ -90,7 +90,7 @@ def snapshot_commit(
         )
     except errors.GitError as exc:
         existing = gitoxide_read.chain_tip(path, ref)
-        if existing and gitoxide_read.tree_sha(path, existing) == tree:
+        if existing and tree_read.tree_sha(path, existing) == tree:
             return existing
         raise errors.GitError("could not retain review snapshot ref") from exc
     return sha

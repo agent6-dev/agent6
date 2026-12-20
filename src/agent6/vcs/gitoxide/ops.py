@@ -18,7 +18,7 @@ from agent6 import errors, kinds
 from agent6.vcs.git import commit_data
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper
+from agent6.vcs.gitoxide import helper, tree_read
 from agent6.vcs.gitoxide import read as gitoxide_read
 
 _SHA = pydantic.TypeAdapter(helper.Sha)
@@ -128,7 +128,7 @@ def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
 ) -> commit_data.MergedTree:
     if gitoxide_read.is_ancestor(path, ours, theirs):
-        return commit_data.MergedTree(gitoxide_read.tree_sha(path, theirs), False)
+        return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
 
