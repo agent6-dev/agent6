@@ -104,7 +104,10 @@ def _yaml_unquote(s: str) -> str:
     s = s.strip()
     if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
         # strict=False: a stored scalar may hold raw control characters.
-        return json.loads(s, strict=False)
+        decoded: object = json.loads(s, strict=False)
+        if not isinstance(decoded, str):
+            raise ValueError("quoted scalar is not a JSON string")
+        return decoded
     return s
 
 
@@ -202,22 +205,16 @@ def _parse_frontmatter(text: str) -> models.TaskNode:
     notes = "\n".join(lines[i:]).strip("\n")
 
     def _str(k: str) -> str:
-        v = fm.get(k, "")
-        if isinstance(v, list) or v is None:
-            return ""
-        return v
+        v = fm.get(k)
+        return v if isinstance(v, str) else ""
 
     def _opt(k: str) -> str | None:
         v = fm.get(k)
-        if isinstance(v, list):
-            return None
-        return v
+        return v if isinstance(v, str) else None
 
     def _list(k: str) -> tuple[str, ...]:
-        v = fm.get(k, ())
-        if isinstance(v, list):
-            return tuple(v)
-        return ()
+        v = fm.get(k)
+        return tuple(v) if isinstance(v, list) else ()
 
     created_at = datetime.datetime.fromisoformat(_str("created_at"))
     updated_at = datetime.datetime.fromisoformat(_str("updated_at"))
@@ -485,7 +482,7 @@ def _cursor_of(raw: object) -> str | None:
         raise ValueError(f"not an object: {raw!r}")
     if "node_id" not in raw:
         raise ValueError("no node_id")
-    cursor = raw["node_id"]
+    cursor: object = raw["node_id"]
     if cursor is None or isinstance(cursor, str):
         return cursor
     raise ValueError(f"node_id is {cursor!r}")
