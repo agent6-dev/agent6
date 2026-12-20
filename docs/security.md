@@ -1118,6 +1118,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
     - leading `..` components of a relative `git.worktree.base_dir` select ancestors of the working directory before the launcher chooses a root
     - for the worktree and state directories, the launcher follows operator links only until it reaches the checkout root, host `/tmp` or a write grant of the run or a jailed MCP server
+    - a session whose checkout lies in another checkout's worktrees, such as a child's review panel, also stops at that outer checkout, and refuses to dispatch when its checkout resolves out of it
     - it opens that root, or the resolved base outside those roots, and refuses `..` and links at every level below it, including the repo id, group and clone
     - the operator must not expose another writable name for these paths through a mount alias
     - a sibling can rename a group in a [shared container](#container-transport-boundary) or under `partial` when the worktree base lies under host `/tmp` or a write grant

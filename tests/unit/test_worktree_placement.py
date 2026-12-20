@@ -12,6 +12,8 @@ import pytest
 
 from agent6 import errors, path_safety, paths
 from agent6.app import worktrees
+from agent6.app.parallel import directories
+from agent6.app.parallel import launch as child_launch
 from agent6.config import container_config
 from agent6.config import model as config_model
 from agent6.tools import index
@@ -82,6 +84,31 @@ def test_the_mounted_workspace_is_the_checkout_above_every_base(tmp_path: pathli
     assert worktrees.mounted_workspace(_CONTAINER, root) == root
     assert not worktrees.holds(_CONTAINER, root)
     assert not worktrees.holds(_CONTAINER, root / ".agent6")
+
+
+def test_a_nested_session_anchors_at_the_outer_checkout(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A command writing the outer checkout linked a child's group to move its panel's anchor."""
+    group = worktrees.place(_CONTAINER, repo, "run-p1")
+    child = group / "child-1"
+    subprocess.run(["git", "init", "-q", str(child)], check=True)
+    other = tmp_path / "other"
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    (other / "sub" / "child-1").mkdir(parents=True)
+    anchor, panel = worktrees.placement(_CONTAINER, child, "panel")
+    assert anchor == repo.resolve()
+    held = directories.Group(1)
+    private = child_launch.launch_dir(paths.state_dir(child), "panel")
+    group.rename(group.with_name("moved"))
+    group.symlink_to(other / "sub")
+    with pytest.raises(OSError, match="resolves to"):
+        worktrees.placement(_CONTAINER, child, "panel")
+    held.open(_CONTAINER, group.with_name("moved") / "child-1", anchor, panel, private)
+    with pytest.raises(child_launch.LaunchError, match=r"symlink|symbolic link"):
+        held.check()
+    held.settle(lambda *_: None)
+    assert not (other / "sub" / "child-1" / ".agent6").exists()
 
 
 def test_a_local_run_holds_only_trees_under_its_configured_base(tmp_path: pathlib.Path) -> None:

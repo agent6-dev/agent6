@@ -28,13 +28,21 @@ def location(
     """Return the anchor and the base, following only operator links.
 
     A link outside the checkout can lead back into it, even through another link.
+    A session in another checkout's worktrees anchors at that checkout: commands of the
+    outer session can link any directory between the two.
 
     Raises:
-        OSError: A link loops or the path backs out of a writable directory.
+        OSError: A link loops, the path backs out of a writable directory, or the
+            session's checkout resolves out of the outer checkout around it.
     """
     root = paths.checkout_root(origin)
     grants = policy.write_grants(cfg, root, policy.resolve_grants(cfg, root))
     anchors = {root, policy.HOST_TMP, *(grant.real for grant in grants)}
+    outer = _outer_checkout(origin)
+    if outer is not None:
+        if not root.is_relative_to(outer):
+            raise OSError(f"{origin} lies in the worktrees of {outer} but resolves to {root}")
+        anchors.add(outer)
     current = pathlib.Path("/")
     pending = list(reversed(base.absolute().parts[1:]))
     links = 0
@@ -60,6 +68,16 @@ def location(
             target = target.relative_to(target.anchor)
         pending.extend(reversed(target.parts))
     return current, current
+
+
+def _outer_checkout(origin: pathlib.Path) -> pathlib.Path | None:
+    """Return the outermost checkout whose worktrees hold `origin`, resolved, or None."""
+    path = origin.absolute()
+    for parent in reversed(path.parents):
+        # Worktrees sit under a directory named for their repository's id.
+        if (parent / ".git").exists() and paths.repo_id(parent) in path.relative_to(parent).parts:
+            return parent.resolve()
+    return None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
