@@ -12,7 +12,6 @@ from __future__ import annotations
 import functools
 import importlib
 from collections.abc import Callable
-from typing import Any
 
 from agent6 import errors
 from agent6.vcs.git import policy as git_policy
@@ -33,13 +32,13 @@ def lacks_helper(backend: str) -> errors.OperatorError:
     )
 
 
-def _twin(backend: str, module: str, name: str) -> Callable[..., Any]:
+def _twin[**P, R](backend: str, module: str, func: Callable[P, R]) -> Callable[P, R]:
     """Return the function of a name in a backend's module.
 
     Args:
         backend: The backend's package name under `agent6.vcs`.
         module: The routed function's module name, its last part only.
-        name: The routed function's name.
+        func: The routed function whose signature the twin shares.
 
     Returns:
         The twin.
@@ -58,7 +57,8 @@ def _twin(backend: str, module: str, name: str) -> Callable[..., Any]:
         if exc.name != f"{package}.{module}":
             raise
         found = None
-    twin = getattr(found, name, None)
+    name = func.__name__
+    twin: Callable[P, R] | None = getattr(found, name, None)
     if twin is None:
         raise errors.OperatorError(
             f'git.backend = "{backend}" runs no {module}.{name}: the agent6-{backend} helper'
@@ -83,6 +83,6 @@ def routed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
         backend = git_policy.current_policy().backend
         if backend == "git":
             return func(*args, **kwargs)
-        return _twin(backend, module, func.__name__)(*args, **kwargs)
+        return _twin(backend, module, func)(*args, **kwargs)
 
     return dispatch

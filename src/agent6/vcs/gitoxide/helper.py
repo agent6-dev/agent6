@@ -20,7 +20,7 @@ import signal
 import subprocess
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from typing import IO, Annotated, Any, Literal
+from typing import IO, Annotated, Literal
 
 import pydantic
 
@@ -275,9 +275,10 @@ class Worktree(Record):
 type Argument = (
     bytes | pathlib.Path | str | int | bool | Sequence[Argument] | Mapping[str, Argument] | None
 )
+type _Encoded = str | int | bool | list[_Encoded] | dict[str, _Encoded] | None
 
 
-def _encoded(value: Argument) -> Any:
+def _encoded(value: Argument) -> _Encoded:
     """Return an argument as the request carries it."""
     if isinstance(value, pathlib.Path):
         value = os.fsencode(value)
