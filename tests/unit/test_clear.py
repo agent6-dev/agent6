@@ -42,6 +42,7 @@ def _drive(
     signed: bool = True,
     compact: bool = False,
     during_tools: bool = False,
+    read_session: bool = True,
     keep: int = -1,
     chars: int = 80000,
     provider: Any = None,
@@ -112,7 +113,9 @@ def _drive(
     dispatcher = mock.MagicMock(
         config=config, last_verification=None, execution_id="new", verify_withheld=False
     )
-    offered = {"read_file", "list_tasks", "read_session"}
+    offered = {"read_file", "list_tasks"}
+    if read_session:
+        offered.add("read_session")
     dispatcher.available_tool_names.return_value = offered
 
     def withheld(name: str) -> bool:
@@ -220,6 +223,22 @@ def _drive(
     assert not ipc.clear_requested(directory)
     assert ipc.read_compact_request(directory) is None
     return calls
+
+
+@pytest.mark.parametrize("offered", [False, True])
+def test_clear_names_the_journal_and_its_limit_only_when_readable(
+    tmp_path: pathlib.Path, offered: bool
+) -> None:
+    """The next request after a clear must not promise full command output."""
+    _, after = _drive(tmp_path, read_session=offered)
+    assert any(t.name == "read_session" for t in after["tools"]) == offered
+    messages = str(after["messages"])
+    assert _NOTICE in messages
+    if offered:
+        assert f'read_session with id "{tmp_path.name}".' in messages
+        assert "Tool results in read_session are summaries, not full command output." in messages
+    else:
+        assert "read_session" not in messages and "full command output" not in messages
 
 
 def test_headless_clear_reports_both_outcomes(tmp_path: pathlib.Path) -> None:

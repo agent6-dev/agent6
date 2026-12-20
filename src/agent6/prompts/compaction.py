@@ -167,7 +167,8 @@ def context_restart_notice(
         parts.append(
             notices.render(
                 notices.Topic.RESTART,
-                f'Earlier entries are available from read_session with id "{session_id}".',
+                f'Earlier entries are available from read_session with id "{session_id}".'
+                " Tool results in read_session are summaries, not full command output.",
             )
         )
     if dag_available and mode in ("run", "plan"):
