@@ -74,22 +74,29 @@ def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:
     return (ipc.COMMAND_SCOPE, *servers)
 
 
-def settle_away_mode(session_dir: pathlib.Path, cfg: config_model.Config, *, can_ask: bool) -> None:
+def settle_away_mode(
+    session_dir: pathlib.Path,
+    cfg: config_model.Config,
+    *,
+    can_ask: bool,
+    from_next_prompt: bool = False,
+) -> None:
     """Settle the away mode at an execution's start.
 
     A front-end that can ask (a terminal, an ACP client) drops a stale detach answer, since
     someone is there to answer; a start nobody can answer for honours the away marker the
-    launcher set. A terminal start also drops every approve-all grant: the operator is back to
-    answer afresh. An editor's grant covers its session's later prompts, so an ACP turn keeps it.
+    launcher set. The first execution of a terminal command drops all grants. An allow lasts
+    through follow-ups at `next` until the command exits. An ACP turn keeps its session's grants.
 
     Args:
         session_dir: The session dir holding the away marker and the grants.
         cfg: The resolved config, for the scopes `AGENT6_DETACHED_AWAY=approve` grants.
         can_ask: Whether approvals and questions reach a human.
+        from_next_prompt: Whether this execution continues the same terminal command.
     """
     if can_ask:
         ipc.clear_away_mode(session_dir)
-        if portable.has_controlling_tty():
+        if not from_next_prompt and portable.has_controlling_tty():
             ipc.clear_session_grants(session_dir)
     else:
         apply_spawned_away_default(session_dir, approval_scopes(cfg))

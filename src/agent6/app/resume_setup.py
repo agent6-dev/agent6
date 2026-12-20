@@ -225,6 +225,7 @@ def resume_start(
     snapshot: loop_snapshot.SessionSnapshot,
     carried: resume_questions.CarriedQuestions,
     *,
+    from_next_prompt: bool = False,
     config_paths: tuple[pathlib.Path, ...],
     frontend: app_frontend.SessionFrontend,
     tui: bool,
@@ -240,6 +241,7 @@ def resume_start(
         target: The session.
         snapshot: The run's last snapshot, for the questions it already delivered.
         carried: The questions the journal carries over.
+        from_next_prompt: Whether to keep this terminal command's grants.
         config_paths: The `--config` files.
         frontend: The surface's seam.
         tui: Whether `--tui` was asked for.
@@ -269,7 +271,12 @@ def resume_start(
     if worktree_setup.session_needs_setup(layout.session_dir):
         cfg = worktree_setup.read_if_unset(cfg, repo, reporter=reporter, at=manifest.base_sha)
     # Needs the config: the away grant is per scope, one per configured MCP server.
-    app_frontend.settle_away_mode(layout.session_dir, cfg, can_ask=frontend.capabilities.can_ask)
+    app_frontend.settle_away_mode(
+        layout.session_dir,
+        cfg,
+        can_ask=frontend.capabilities.can_ask,
+        from_next_prompt=from_next_prompt,
+    )
     if not preflight.route_preflight(
         cfg, target.role, reporter=reporter, model_flag=session_setup.route_text(target.route)
     ):

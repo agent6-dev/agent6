@@ -108,6 +108,7 @@ def end_of_session_prompt(
             config_paths,
             session_id,
             force=False,
+            from_next_prompt=True,
             steer=answer,
             budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,

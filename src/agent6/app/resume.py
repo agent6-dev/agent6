@@ -185,6 +185,7 @@ def resume_task(
     started_at: float,
     execution_id: str | None = None,
     shared_worker: bool = False,
+    from_next_prompt: bool = False,
     tui: bool = False,
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
@@ -214,6 +215,7 @@ def resume_task(
         shared_worker: The worker also serves other executions.
         started_at: The instant this execution began; the stale-state clear keeps
             bridge markers written since.
+        from_next_prompt: Whether the terminal command already started its first execution.
         tui: Whether `--tui` was asked for.
         budget_overrides: The budget flags the lifecycle re-reads.
         sandbox_overrides: The sandbox flags the lifecycle re-reads.
@@ -276,6 +278,7 @@ def resume_task(
                 carried,
                 config_paths=config_paths,
                 frontend=frontend,
+                from_next_prompt=from_next_prompt,
                 tui=tui,
                 interactive=interactive,
                 sandbox_overrides=sandbox_overrides,

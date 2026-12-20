@@ -9,7 +9,9 @@ import json
 import os
 import pathlib
 import pty
+import select
 import subprocess
+import sys
 import time
 
 import pytest
@@ -30,10 +32,11 @@ _SESSION = "after-answer-AAAAAA"
 _START = ("run", "--session-id", _SESSION, "Read the index")
 _TASK = "Check the index links"
 _NEXT = b"next (/exit to finish):"
+_APPROVAL = b"[y/N/a/d]"
 
 
 def _prepare(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str, *, ask: bool = False
 ) -> layout.SessionLayout:
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
@@ -42,12 +45,14 @@ def _prepare(
     cfg = tmp_path / "config" / "agent6" / "config.toml"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent.parent))
     cfg.parent.mkdir(parents=True, exist_ok=True)
+    policy = "ask" if ask else "allow"
+    gate = "command = []" if ask else 'command = ["true"]\nwhen = "finish"'
     cfg.write_text(
         f'[providers.test]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
         '[models.default]\nmodel = "test/smoke"\n'
-        '[sandbox]\nisolation = "none"\nprotect_git = "off"\nrun_commands = "allow"\n'
+        f'[sandbox]\nisolation = "none"\nprotect_git = "off"\nrun_commands = "{policy}"\n'
         '[git]\ncontrol = "model"\n[review]\nwhen = "never"\n'
-        '[harness.verify]\ncommand = ["true"]\nwhen = "finish"\n'
+        f"[harness.verify]\n{gate}\n"
         '[harness.prompt]\ndecompose = "off"\n'
     )
     session_setup.apply_git_ops_policy(layer.load_effective(repo, ()).config)
@@ -59,15 +64,31 @@ def _terminal(args: tuple[str, ...], *answers: tuple[bytes, str]) -> None:
     exe = spawn.agent6_exe()
     pid, master = pty.fork()
     if pid == 0:  # pragma: no cover
+        if not pathlib.Path("/dev/tty").exists():
+            # A jail can expose the PTY slave without the /dev/tty alias.
+            script = (
+                "import os; from agent6 import portable; "
+                "from agent6.ui.cli import entry, steer_tty; "
+                "steer_tty.TTY_PATH = os.ttyname(0); "
+                "portable.has_controlling_tty = lambda: os.tcgetpgrp(0) == os.getpgrp(); "
+                "raise SystemExit(entry.cli_main())"
+            )
+            os.execv(sys.executable, [sys.executable, "-c", script, *args])
         os.execv(exe, [exe, *args])
     deadline = time.monotonic() + 60
     try:
         for prompt, answer in answers:
-            output = test_tty_prompt._read_until(master, prompt, b"", deadline)
+            output = b""
+            while prompt not in output and _APPROVAL not in output and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.5)[0]:
+                    try:
+                        output += os.read(master, 4096)
+                    except OSError:
+                        break
             assert prompt in output, output.decode(errors="replace")
             os.write(master, (answer + "\n").encode())
     finally:
-        code = test_tty_prompt._reap(pid, deadline)
+        code = test_tty_prompt._reap(pid, deadline if sys.exception() is None else 0)
         os.close(master)
     assert code == 0
 
@@ -135,3 +156,25 @@ def test_task_after_answer(
         assert f"[harness focus] Current task (0002): {_TASK}" in messages
         assert f"/task {_TASK}" not in messages
         assert not any(row["type"] == "steer.injected" for row in events)
+
+
+@pytest.mark.needs_pty
+@pytest.mark.filterwarnings(
+    "ignore:This process.*is multi-threaded, use of fork:DeprecationWarning"
+)
+def test_allow_all_lasts_one_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next prompt lost the command grant; a new CLI invocation must still clear it."""
+    command = ("run_command", {"argv": ["true"]})
+    with launch_env.scripted_provider([command, launch_env.FINISH] * 3) as (url, calls):
+        run = _prepare(tmp_path, monkeypatch, url, ask=True)
+        _terminal(_START, (_APPROVAL, "a"), (_NEXT, "Check again"), (_NEXT, "/exit"))
+        assert len(calls) == 4
+        _terminal(("resume", _SESSION, "--steer=Check again"), (_APPROVAL, "y"), (_NEXT, "/exit"))
+        events = [json.loads(line) for line in run.logs_path.read_text().splitlines()]
+        assert [
+            row["ok"]
+            for row in events
+            if row["type"] == "tool.result" and row["name"] == "run_command"
+        ] == [True] * 3

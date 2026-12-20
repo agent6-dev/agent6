@@ -741,7 +741,10 @@ Limits:
 
 - `[sandbox].run_commands` (`ask` default, `allow`, `deny`) gates every command tool; an `ask` prompt shows the argv
 - Each `mcp__<server>__<tool>` call prompts with its arguments (`[mcp.servers.<name>].approve`, default `ask`).
-- An "allow all" answer covers that server for the run, never the command tools or another server
+- An "allow all" answer to an MCP prompt covers that server, never the command tools or another server.
+- At a terminal, "allow all" and "allow host" last through follow-ups at `next` until the `agent6` command exits.
+  The first execution of a new terminal command clears the session's grants, even for `agent6 resume`.
+  A "deny all" answer lasts for the session.
 - A "deny all" answer to an MCP prompt withdraws that server's tools from the next turn.
 - A tool name matching no tool advertised by a configured server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
@@ -749,7 +752,7 @@ Limits:
   The detach prompt's "approve all" is an answer too: it replaces an earlier "deny all" for `command` and each `mcp.<server>`.
   `AGENT6_DETACHED_AWAY=approve` grants only a scope that holds no answer.
 - A `fetch` prompt for a host off `sandbox.hosts` offers "allow" for this URL once, "allow host", "deny", "deny host" and "deny unlisted".
-  A host answer is remembered under the scope `host.<name>` for the session: an allow until the next start at a terminal, a deny for the whole session.
+  A host answer is remembered under the scope `host.<name>`: an allow until the next terminal command starts an execution, a deny for the whole session.
   "deny unlisted" refuses every host off `sandbox.hosts` for the whole session without asking, under the scope `host`; a listed host still passes.
   A host given as a literal IPv6 address carries the scope `host` with the one-call answers: it is asked about each time until "deny unlisted" refuses it.
 - A command's ask about a host its connection reached under `sandbox.network = "listed"` offers the same answers but the one-call allow, under the same scope: an answer given on a `fetch` covers a command, and the reverse.

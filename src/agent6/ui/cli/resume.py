@@ -21,6 +21,7 @@ def _cmd_resume(
     session_id: str,
     *,
     force: bool,
+    from_next_prompt: bool = False,
     tui: bool = False,
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
@@ -36,6 +37,7 @@ def _cmd_resume(
         config_paths: The `--config` files in command-line order, if any.
         session_id: The session, or "" for the newest resumable one.
         force: Resume past a head mismatch.
+        from_next_prompt: Whether this execution continues the same terminal command.
         tui: Open the dashboard.
         budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
@@ -56,6 +58,7 @@ def _cmd_resume(
         session_id,
         frontend=run.session_frontend(config_paths),
         force=force,
+        from_next_prompt=from_next_prompt,
         started_at=time.time(),
         execution_id=uuid.uuid4().hex,
         tui=tui,
