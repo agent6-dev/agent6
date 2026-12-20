@@ -276,6 +276,7 @@ def test_existing_destination_is_not_claimed(
         assert not result.spec.worktree.exists()
     if name.endswith(".tmp"):
         assert "failed to start" in result.end.error
+        assert list(private.iterdir()) == [target]
     else:
         assert f"kept {target}" in result.end.error
 
