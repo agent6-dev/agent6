@@ -21,7 +21,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from agent6 import errors, kinds
+from agent6 import errors, kinds, paths
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import upload_pack
@@ -173,6 +173,36 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
     assert served == [(isolation, source.resolve())] * 2
     assert import_boundary._git(into, "rev-parse", "fetched") == tip
     assert import_boundary._git(into, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_recorded_receiver_whose_commondir_names_another_repository_writes_nothing_there(
+    tmp_path: pathlib.Path, elsewhere: pathlib.Path, isolation: str
+) -> None:
+    """agent6's git followed a receiving clone's `commondir` and wrote the fetch there.
+
+    The other repository gained the fetched commit, its pack and the ref. In the clone's git
+    jail that repository is out of reach.
+    """
+    source = _source(tmp_path / "source")
+    tip = import_boundary._git(source, "rev-parse", "main")
+    other, _theirs = _other(elsewhere)
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(source), str(clone)], check=True)
+    (clone / ".git" / "commondir").write_text(f"{other / '.git'}\n", encoding="utf-8")
+    clone_boundary._recorded(clone, isolation)
+    before = clone_boundary._files(other)
+    spec = "main:refs/heads/fetched"
+
+    with contextlib.suppress(errors.GitError):
+        git_ops.fetch_branch(clone, source, spec, sender=None)
+
+    assert clone_boundary._files(other) == before
+    # The rigging is live: with no record the same fetch writes the commit and the ref there.
+    paths.git_exposure_record(clone).unlink()
+    git_ops.fetch_branch(clone, source, spec, sender=None)
+    assert import_boundary._has(other, tip), "the rigging writes nothing: the test pins nothing"
+    assert import_boundary._git(other, "rev-parse", "fetched") == tip
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)

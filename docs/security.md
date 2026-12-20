@@ -1025,7 +1025,8 @@ Agent6 does not screen its argv.
       git also serves `<path>.git` where the path a fetch names holds no repository: a fetch whose path no record covers refuses where a record covers `<path>.git` and its git jail runs at `full` or `partial`
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
-    - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
+    - where agent6's own git runs on the host, it writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there.
+      In a recorded clone's git jail, it writes only where that jail can
     - a clone holds its own copy of the repository's object files where a jailed command or a container's command can write its `.git` (the table below)
     - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
       Dropping a machine state's clone removes its record.
