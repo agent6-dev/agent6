@@ -624,12 +624,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             _restore_refused(bar, text)
             return
         target = self.continue_as or self.session_dir.name
-        self._spawn_resume(
-            target,
-            steer=text,
-            bar=bar,
-            started=f"resuming {target}{self._resume_under()} with your instruction…",
-        )
+        self._spawn_resume(target, steer=text, bar=bar)
 
     def _resume_under(self) -> str:
         """Return the row's picks for a notice: " under preset P, model M", or ""."""
@@ -642,7 +637,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     @textual.work(thread=True)
     def _spawn_resume(
-        self, target: str, *, started: str, steer: str = "", bar: composer.SteerInput | None = None
+        self,
+        target: str,
+        *,
+        started: str = "",
+        steer: str = "",
+        bar: composer.SteerInput | None = None,
     ) -> None:
         """Spawn the detached resume off the UI thread and post its notice.
 
@@ -664,9 +664,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         )
         if err:
             self.call_from_thread(_restore_refused, bar, steer)
-        self.call_from_thread(
-            self.notify, err or started, severity="error" if err else "information"
-        )
+            self.call_from_thread(self.notify, err, severity="error")
+        elif started:
+            self.call_from_thread(self.notify, started)
 
     def _focus_composer(self) -> None:
         """Focus the visible composer bar; under a viewer or modal the notice points at it."""

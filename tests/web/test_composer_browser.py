@@ -90,7 +90,7 @@ def test_a_sessions_button_sits_right_of_its_entry_and_sends_what_enter_sends(
     resume = {"text": "check the tests", "preset": "", "model": ""}
     for session, name, verb, body in (
         ("live-AAA111", "Send", "steer", steer),
-        ("ended-AAA111", "Resume", "resume", resume),
+        ("ended-AAA111", "Send", "resume", resume),
     ):
         page.goto(f"http://127.0.0.1:{port}/#/session/{session}")
         button = page.get_by_role("button", name=name, exact=True)
@@ -109,7 +109,7 @@ def test_a_sessions_button_sits_right_of_its_entry_and_sends_what_enter_sends(
     # A typed directive runs from the button as from Enter.
     page.reload()
     entry.fill("/restate")
-    page.get_by_role("button", name="Resume", exact=True).click()
+    page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_role("dialog", name="Since your last message")).to_be_visible()
     assert not errors
 
@@ -123,8 +123,8 @@ def test_a_phones_session_button_is_a_named_icon_that_leaves_the_entry_the_row(
     session_logs.write_run(tmp_path, "ended-AAA111", [STOP])
     page = touch_page(port, 390, 844, True)
     page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
-    button = page.get_by_role("button", name="Resume", exact=True)
-    expect(button).to_have_attribute("title", "Resume")
+    button = page.get_by_role("button", name="Send", exact=True)
+    expect(button).to_have_attribute("title", "Send")
     expect(button.locator("svg")).to_be_visible()
     expect(button.locator("span")).to_be_hidden()
     entry = page.locator(".composer textarea")
@@ -169,7 +169,7 @@ def test_a_sessions_button_waits_for_something_to_send(
     entry = page.locator(".composer textarea")
     for session, name, placeholder, bare in (
         ("live-AAA111", "Send", "message the session", False),
-        ("ended-AAA111", "Resume", "what should it do next…", False),
+        ("ended-AAA111", "Send", "what should it do next…", False),
         ("short-AAA111", "Resume", "continue this session…", True),
     ):
         page.goto(f"http://127.0.0.1:{port}/#/session/{session}")
@@ -326,7 +326,7 @@ def test_a_sessions_button_keeps_its_entrys_line_height_and_bottom_edge(
     page.context.new_cdp_session(page).send("Page.setFontSizes", {"fontSizes": {"standard": font}})
     page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
     entry = page.locator(".composer textarea")
-    button = page.get_by_role("button", name="Resume", exact=True)
+    button = page.get_by_role("button", name="Send", exact=True)
     expect(entry).to_have_attribute("placeholder", "what should it do next…")  # the first frame
     field, key = _box(entry), _box(button)
     assert field["height"] == pytest.approx(2 * font, abs=0.1)  # --ctl-h, 2rem

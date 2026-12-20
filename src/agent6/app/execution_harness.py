@@ -103,6 +103,7 @@ def build_harness(
     reporter: app_reporter.Reporter,
     cwd: pathlib.Path,
     state_dir: pathlib.Path,
+    from_next_prompt: bool = False,
 ) -> loop.Harness:
     """Wire the Harness an execution drives: the one place a fresh and a resumed one meet.
 
@@ -125,6 +126,7 @@ def build_harness(
         reporter: The output channels.
         cwd: The workspace.
         state_dir: The repo's state directory.
+        from_next_prompt: Whether the terminal command already printed its start lines.
 
     Returns:
         The harness.
@@ -152,7 +154,7 @@ def build_harness(
 
     launch = child_launch.read()
     settings = execution_settings.observations(cfg, inputs.effective)
-    if not inputs.tui_enabled:
+    if not inputs.tui_enabled and not from_next_prompt:
         events.subscribe(
             functools.partial(
                 start_header,

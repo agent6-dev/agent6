@@ -109,7 +109,7 @@ function makeComposer(id) {
     refusal.textContent = closed ? 'cannot resume: ' + refused : '';
     ta.title = refusal.textContent;
     hint.hidden = closed;
-    const word = finished ? 'Resume' : 'Send';
+    const word = finished && !needsWork ? 'Resume' : 'Send';
     verb.textContent = sendBtn.title = word;
     sendBtn.setAttribute('aria-label', word);
     sendBtn.sync();
@@ -128,7 +128,7 @@ function makeComposer(id) {
     if (finished && needsWork) {
       ta.placeholder = 'what should it do next…';
       hint.replaceChildren(...enterHint('Enter resumes it with your instruction · Shift+Enter newline',
-        'Resume continues it with your instruction · Enter newline'), keys);
+        'Send continues it with your instruction · Enter newline'), keys);
     } else if (finished) {
       ta.placeholder = 'continue this session…';
       hint.replaceChildren(...enterHint('Enter resumes this session with the instruction · Resume with none just resumes · Shift+Enter newline',

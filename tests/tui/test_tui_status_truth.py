@@ -576,9 +576,7 @@ def test_a_resume_from_the_composer_carries_the_picked_preset(
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert spawned == [("parked2", "go ahead", "no_review", "o/b")]
-            assert any(
-                "under preset no_review, model o/b with your instruction" in note for note in notes
-            )
+            assert not any("resuming parked2" in note for note in notes)
             app.action_resume()
             await app.workers.wait_for_complete()
             await pilot.pause()

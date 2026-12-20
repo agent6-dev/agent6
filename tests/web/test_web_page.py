@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "90a49cdb82572c856f7ea81337b00b296c6837d3b4e178559e22d9fe654a5c62"
+PAGE_SHA256 = "2caedd1e8061224a4fb01efd57ff4d0ef4d1fc861f960893e9335d897714485d"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -35,6 +35,10 @@ def test_rendered_page_bytes_are_pinned() -> None:
 
 def test_live_composer_invites_a_message_without_listing_directives() -> None:
     assert "ta.placeholder = 'message the session'" in client_assets.script("composer")
+
+
+def test_only_a_bare_continuation_offers_resume() -> None:
+    assert "finished && !needsWork ? 'Resume' : 'Send'" in client_assets.script("composer")
 
 
 def test_new_session_hint_sticks_to_the_form_controls() -> None:

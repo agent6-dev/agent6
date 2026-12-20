@@ -360,6 +360,7 @@ def resume_task(
                 transcript_sink=start.channels.transcript_sink,
                 cwd=target.cwd,
                 state_dir=target.state,
+                from_next_prompt=from_next_prompt,
             )
             held.detached = end.detach_requested
     except preflight.SessionRefusedError as refusal:

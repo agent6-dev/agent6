@@ -267,6 +267,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     transcript_sink: provider_types.TranscriptSink,
     cwd: pathlib.Path,
     state_dir: pathlib.Path,
+    from_next_prompt: bool = False,
 ) -> ExecutionEnd:
     """Drive one execution to its end block.
 
@@ -281,6 +282,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         transcript_sink: Where every provider call is transcribed.
         cwd: The workspace.
         state_dir: The repo's state directory.
+        from_next_prompt: Whether the terminal command already printed its start lines.
 
     Returns:
         The exit code, and whether the operator detached.
@@ -401,7 +403,8 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     spawner: app_children.GroupSpawner | None = None
     mcp_manager = None
     try:
-        reporter.note(f"{'resume ' if inputs.resuming else ''}session id: {inputs.session_id}")
+        if not from_next_prompt:
+            reporter.note(f"{'resume ' if inputs.resuming else ''}session id: {inputs.session_id}")
 
         # A bounded conversation starts no server: its tool surface is the contract's.
         if inputs.contract is None:
@@ -511,6 +514,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             mirror=mirror,
             loop_log=loop_log,
             console_stream=console_stream,
+            from_next_prompt=from_next_prompt,
             events=events,
             reporter=reporter,
             cwd=cwd,

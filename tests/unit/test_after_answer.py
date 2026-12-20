@@ -59,7 +59,7 @@ def _prepare(
     return layout.SessionLayout(paths.state_dir(repo), _SESSION)
 
 
-def _terminal(args: tuple[str, ...], *answers: tuple[bytes, str]) -> None:
+def _terminal(args: tuple[str, ...], *answers: tuple[bytes, str]) -> bytes:
     """Drive each prompt separately so a repeated prompt cannot eat the next answer."""
     exe = spawn.agent6_exe()
     pid, master = pty.fork()
@@ -76,6 +76,7 @@ def _terminal(args: tuple[str, ...], *answers: tuple[bytes, str]) -> None:
             os.execv(sys.executable, [sys.executable, "-c", script, *args])
         os.execv(exe, [exe, *args])
     deadline = time.monotonic() + 60
+    captured = b""
     try:
         for prompt, answer in answers:
             output = b""
@@ -86,11 +87,13 @@ def _terminal(args: tuple[str, ...], *answers: tuple[bytes, str]) -> None:
                     except OSError:
                         break
             assert prompt in output, output.decode(errors="replace")
+            captured += output
             os.write(master, (answer + "\n").encode())
     finally:
         code = test_tty_prompt._reap(pid, deadline if sys.exception() is None else 0)
         os.close(master)
     assert code == 0
+    return captured
 
 
 def _resume(argv: list[str], cwd: pathlib.Path, **_kwargs: object) -> str:
@@ -169,9 +172,15 @@ def test_allow_all_lasts_one_command(
     command = ("run_command", {"argv": ["true"]})
     with launch_env.scripted_provider([command, launch_env.FINISH] * 3) as (url, calls):
         run = _prepare(tmp_path, monkeypatch, url, ask=True)
-        _terminal(_START, (_APPROVAL, "a"), (_NEXT, "Check again"), (_NEXT, "/exit"))
+        first = _terminal(_START, (_APPROVAL, "a"), (_NEXT, "Check again"), (_NEXT, "/exit"))
         assert len(calls) == 4
-        _terminal(("resume", _SESSION, "--steer=Check again"), (_APPROVAL, "y"), (_NEXT, "/exit"))
+        explicit = _terminal(
+            ("resume", _SESSION, "--steer=Check again"), (_APPROVAL, "y"), (_NEXT, "/exit")
+        )
+        assert first.count(b"Environment: ") == 1, first
+        assert b"resume session id:" not in first
+        assert b"resume session id:" in explicit
+        assert explicit.count(b"Environment: ") == 1
         events = [json.loads(line) for line in run.logs_path.read_text().splitlines()]
         assert [
             row["ok"]
