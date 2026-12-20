@@ -22,8 +22,8 @@ from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 if TYPE_CHECKING:
     from agent6.app import execution
@@ -220,7 +220,7 @@ def finish_chain(
         # under `git.control = "model"` the model's own commits are the record.
         try:
             if cfg.git.control == "model":
-                git_ops.mirror_session(
+                worktree_ops.mirror_session(
                     mirror.repository,
                     cwd,
                     git_read.chain_ref_for(inputs.session_id),

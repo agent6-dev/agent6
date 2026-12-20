@@ -48,6 +48,7 @@ from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, transcript
 from tests import child_env
@@ -241,9 +242,9 @@ class _FakeSpawner:
             ),
         )
         if spec.number in self.branch_at_base:
-            git_ops.create_branch(spec.worktree, branch)
+            worktree_ops.create_branch(spec.worktree, branch)
         elif spec.number not in self.no_commit:
-            git_ops.create_branch(spec.worktree, branch)
+            worktree_ops.create_branch(spec.worktree, branch)
             (spec.worktree / f"child{spec.number}.txt").write_text(
                 f"child {spec.number}\n", encoding="utf-8"
             )
@@ -1277,7 +1278,7 @@ def test_cleanup_preserves_unimported_child(
     cfg = config_model.Config()
     children = _specs(tmp_path, cfg, "fan", "2")
     # Pre-existing branch in the origin makes child 1's import refuse.
-    git_ops.create_branch(origin, "agent6/fan-l1")
+    worktree_ops.create_branch(origin, "agent6/fan-l1")
     _git(origin, "checkout", "main")
     spawner = _FakeSpawner(origin, origin_state, tmp_path / "child-state")
     # Each clone's persistent jail home, as the first command of a child under `partial` leaves it.
@@ -1666,8 +1667,8 @@ def test_run_child_to_completion_cleans_up_imported_clone(
     assert per_repo.is_dir()  # never the per-repo dir another dispatch may hold
 
     # Import refused (branch already exists): the child keeps its clone.
-    git_ops.create_branch(origin, "agent6/co-p8-l1")
-    git_ops.create_branch(origin, "main")
+    worktree_ops.create_branch(origin, "agent6/co-p8-l1")
+    worktree_ops.create_branch(origin, "main")
     spawner2 = _FakeSpawner(origin, origin_state, tmp_path / "child-state-2")
     spec2 = child_records.ChildSpec(
         number=1,
@@ -2234,7 +2235,7 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
                 == ()
             )
             stamps.stamp_execution(layout.session_dir, effective.config, "run", "none")
-        git_ops.create_branch(cwd, f"agent6/{spec.session_id}")
+        worktree_ops.create_branch(cwd, f"agent6/{spec.session_id}")
         layout.logs_path.write_text(
             json.dumps({"type": "session.stop", "reason": "finish_session"}) + "\n"
         )
@@ -2300,7 +2301,7 @@ def test_sweep_keeps_a_clone_holding_unmerged_commits(
     unmerged = scoped / "fan-a" / "child-1"
     unmerged.parent.mkdir(parents=True)
     child_repo.clone_worktree(origin, unmerged)
-    git_ops.create_branch(unmerged, "agent6/fan-a-l1")
+    worktree_ops.create_branch(unmerged, "agent6/fan-a-l1")
     (unmerged / "x.txt").write_text("x\n", encoding="utf-8")
     _git(unmerged, "add", "-A")
     _git(unmerged, "commit", "-q", "-m", "child work")
@@ -2308,12 +2309,12 @@ def test_sweep_keeps_a_clone_holding_unmerged_commits(
     merged = scoped / "fan-b" / "child-1"
     merged.parent.mkdir(parents=True)
     child_repo.clone_worktree(origin, merged)
-    git_ops.create_branch(merged, "agent6/fan-b-l1")  # tip == origin HEAD: nothing unique
+    worktree_ops.create_branch(merged, "agent6/fan-b-l1")  # tip == origin HEAD: nothing unique
 
     foreign = workdir / "other-repo-0" / "fan-c" / "child-1"
     foreign.mkdir(parents=True)
     child_repo.clone_worktree(origin, foreign)
-    git_ops.create_branch(foreign, "agent6/fan-c-l1")
+    worktree_ops.create_branch(foreign, "agent6/fan-c-l1")
 
     for clone in (unmerged, merged):
         group = clone.parent.name
@@ -2476,7 +2477,7 @@ def test_sweep_keeps_a_clone_whose_tip_the_origin_cannot_reach(
     child = scoped / "fan-x" / "child-1"
     child.parent.mkdir(parents=True)
     child_repo.clone_worktree(origin, child)
-    git_ops.create_branch(child, "agent6/fan-x-l1")
+    worktree_ops.create_branch(child, "agent6/fan-x-l1")
     spec = child_records.ChildSpec(1, "fan-x-l1", child, None)
     cleanup._launch(paths.state_dir(origin), spec, parent="fan-x")
     child_env.create_record(origin, spec.session_id)

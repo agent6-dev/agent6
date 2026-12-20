@@ -15,6 +15,7 @@ from agent6.config import git_config
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
+from agent6.vcs.git import worktree_ops
 
 _DIRTY_NOTE_CAP = 500  # paths a dirty-worktree note counts before it says "+"
 
@@ -137,7 +138,7 @@ class RunChain:
     def mirror(self) -> None:
         """Copy the chain's refs into the repository a session's clone belongs to, if any."""
         if self.mirror_into is not None and self.ref is not None:
-            git_ops.mirror_session(
+            worktree_ops.mirror_session(
                 self.mirror_into.repository,
                 self.root,
                 self.ref,

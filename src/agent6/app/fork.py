@@ -34,9 +34,9 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import detect
 from agent6.sessions import attachments, event_log, id, journal_gates, layout, outputs, retention
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
@@ -636,9 +636,9 @@ def _materialize_fork(
     try:
         # The branch can refuse (it may exist at another sha), so it goes first.
         if run_branch is not None:
-            git_ops.create_branch_at(cwd, run_branch, plan.forked_from_sha)
+            worktree_ops.create_branch_at(cwd, run_branch, plan.forked_from_sha)
         if plan.mode == "run":
-            git_ops.set_ref(cwd, git_read.chain_ref_for(dst.session_id), plan.forked_from_sha)
+            worktree_ops.set_ref(cwd, git_read.chain_ref_for(dst.session_id), plan.forked_from_sha)
     except errors.GitError as exc:
         reporter.error(f"could not cut fork refs at {plan.forked_from_sha[:12]}: {exc}")
         # A fork exists only with its refs; a chain ref under this id predates the fork.

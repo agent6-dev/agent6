@@ -22,6 +22,7 @@ from agent6.sessions import lock, process
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -756,7 +757,7 @@ def test_an_undo_resolved_in_an_ancestor_keeps_the_undone_sessions_checkout(
     _checkpoint(parent, 1, head_sha=c1, ops=1)
     _checkpoint(parent, 2, head_sha=c2, ops=2)
     worktree = tmp_path / "fork-wt"
-    git_ops.add_worktree(repo, worktree, c2)
+    worktree_ops.add_worktree(repo, worktree, c2)
     fork = sessions_layout.SessionLayout(state_dir=state, session_id="fork-BBBB22")
     fork.ensure()
     stamps.write_session_manifest(

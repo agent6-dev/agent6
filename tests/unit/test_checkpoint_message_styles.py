@@ -17,8 +17,8 @@ from agent6.harness import loop, loop_state, run_chain, run_checkpoint
 from agent6.sessions import event_log, journal_tools
 from agent6.tools import dispatch
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import events
 
 
@@ -26,7 +26,7 @@ def _wf(
     tmp_path: pathlib.Path, style: str, provider: Any = None, logger: Any = print
 ) -> loop.Harness:
     cfg = config_model.Config.model_validate({"git": {"commit": {"checkpoint_message": style}}})
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     return loop.Harness(
         chain=run_chain.RunChain(
             tmp_path,
@@ -153,7 +153,7 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
 
 def test_checkpoint_diff_keeps_the_missing_objects_reason(tmp_path: pathlib.Path) -> None:
     """A failed git show records the diagnostic instead of claiming an empty patch."""
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     sha = "f" * 40
     logs = tmp_path / "logs.jsonl"
     event_log.EventSink(logs).emit(run_checkpoint.diff_event(tmp_path, sha))
@@ -182,7 +182,7 @@ def test_checkpoint_timeout_omits_argv(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The timeout reason does not include the command line."""
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     monkeypatch.setattr(git_command, "GIT_TIMEOUT_S", 0)
     reason = run_checkpoint.diff_event(tmp_path, "f" * 40).error
     assert "timed out" in reason and "--format" not in reason
@@ -191,7 +191,7 @@ def test_checkpoint_timeout_omits_argv(
 @pytest.mark.parametrize("stderr", ["", "fatal: missing", pytest.param("a" * 2001, id="cut")])
 def test_checkpoint_failure_omits_partial_patch(tmp_path: pathlib.Path, stderr: str) -> None:
     """A patch on stdout cannot enter the diagnostic, even without stderr."""
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     result = (["git", "show"], 1, b"private patch", stderr.encode())
     with mock.patch.object(git_command, "spawn", return_value=result):
         reason = run_checkpoint.diff_event(tmp_path, "f" * 40).error
@@ -205,7 +205,7 @@ def test_gitoxide_failure_reaches_the_checkpoint_log(tmp_path: pathlib.Path) -> 
 
     if not helper.HELPER.is_file():
         pytest.skip("the agent6-gitoxide helper is not built")
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     logs = tmp_path / "logs.jsonl"
     sha = "f" * 40
     with policy.use(policy.GitPolicy(backend="gitoxide")):

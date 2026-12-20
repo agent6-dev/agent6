@@ -23,9 +23,9 @@ from agent6.sessions import id, lineage, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, steer_tty
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import patches
 
@@ -33,7 +33,7 @@ from agent6.viewmodel.session import patches
 def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: bool = True) -> int:
     """Print the git diff a run produced, from its base sha to its branch head.
 
-    Streams to the terminal, so it cannot go through git_ops; it carries the same host-RCE
+    Streams to the terminal, so it bypasses the git runner; it carries the same host-RCE
     hardening (a poisoned `.git/config` `diff.external`, textconv, `core.fsmonitor` or hook
     must not execute on the host) plus `DIFF_SAFETY_FLAGS`, which force the builtin
     renderer (git 2.53 executes even an empty `diff.external` override) and disable the
@@ -75,7 +75,7 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
         return 2
 
     head_ref = ref.head_ref
-    # Printed without the -c hardening overrides, as git_ops error messages are; executed with them.
+    # Printed without the -c hardening overrides, like the runner's errors; executed with them.
     args: list[str] = ["diff", *git_policy.DIFF_SAFETY_FLAGS]
     if stat:
         args.append("--stat")
@@ -454,7 +454,7 @@ def _remove_asks(cwd: pathlib.Path, session_id: str, *, yes: bool) -> int:
         if git_read.is_git_repo(cwd):
             for session in (*sessions, *reviewers):
                 for ref in git_read.session_refs(cwd, session.name):
-                    git_ops.delete_ref(cwd, ref)
+                    worktree_ops.delete_ref(cwd, ref)
     except errors.GitError as exc:
         common.error(f"removed asks, but could not remove their refs: {exc.safe_message}")
         return 1
@@ -648,7 +648,7 @@ def _remove_session(
         if (chain_head := git_read.chain_tip(cwd, chain)) is not None:
             branch = git_read.run_branch_for(layout.session_id)
             branch_kept = git_read.branch_exists(cwd, branch)
-            git_ops.delete_ref(cwd, chain)
+            worktree_ops.delete_ref(cwd, chain)
             # A chain ref has no reflog: the sha on the deleting line is the only way back.
             went.append(
                 "its chain ref"
@@ -664,7 +664,7 @@ def _remove_session(
             *snapshots,
             *(r for child in children for r in git_read.session_refs(cwd, child.name)),
         ):
-            git_ops.delete_ref(cwd, ref)
+            worktree_ops.delete_ref(cwd, ref)
         if snapshots:
             count = len(snapshots)
             went.append(f"{count} review snapshot{'' if count == 1 else 's'}")

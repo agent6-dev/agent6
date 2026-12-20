@@ -963,7 +963,8 @@ There is no auto-update or remote control plane.
 - On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
   Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
 - agent6 commits selected paths or the index through `vcs/git/index_ops.py`.
-  Chain commits, refs and merges go through `vcs/git/ops.py`, queries through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
+  Checkouts, stashes and refs go through `vcs/git/worktree_ops.py`, chain commits and merges through `vcs/git/ops.py`.
+  Queries go through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
   Only the `vcs` package's modules may import the private runner, `vcs/git/command.py`, enforced by `test_only_the_vcs_package_imports_the_runner`.
     - the package spells no destructive verb at all: `push`, `reset --hard`, `commit --amend`, `rebase`, `filter-branch` / `filter-repo` and any `--force` / `-f` appear nowhere in it, so there is nothing to enable.
       `test_the_vcs_package_never_spells_a_destructive_verb` pins every verb but `filter-repo` in every module of the package, exempting two argv: `push` inside a `git stash push`, and the one `branch -D` below
@@ -1471,7 +1472,8 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - A child's config carries key references, never secret values
     - the parent writes each child's config snapshot beside its launch file (the resolved `Config`: provider `base_url`, `api_key_env` names)
     - the child reads the same `secrets.toml` or provider env var as any other run
-- Child git plumbing (clone, fetch, merge) goes through `vcs/git/ops.py` and its private runner; child spawning goes through `ui/spawn.py` (see the [subprocess allowlist](#12-host-side-subprocess-allowlist)).
+- Child clones and fetches go through `vcs/git/worktree_ops.py` and merges through `vcs/git/ops.py`, all with the same private runner.
+  Child spawning goes through `ui/spawn.py` (see the [subprocess allowlist](#12-host-side-subprocess-allowlist)).
     - the clone's side of a child's import runs under the child's jail ([Git](#7-git))
 - A child starts from committed state only
     - a dispatch cuts children at the run's chain tip after chain-committing changes, and a merge first chain-commits the parent's own changes

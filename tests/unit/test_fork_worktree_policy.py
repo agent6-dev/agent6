@@ -17,7 +17,7 @@ from agent6.app import confine
 from agent6.config import model as config_model
 from agent6.sandbox import jail_launcher
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 
 
 def _repo_and_worktree(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -27,7 +27,7 @@ def _repo_and_worktree(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
     worktree = tmp_path / "wt"
-    git_ops.add_worktree(repo, worktree, "HEAD")
+    worktree_ops.add_worktree(repo, worktree, "HEAD")
     return repo, worktree
 
 

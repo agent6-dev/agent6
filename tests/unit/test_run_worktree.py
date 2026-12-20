@@ -46,8 +46,8 @@ from agent6.tools import dispatch
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.ui.cli import run as cli_run
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import listing
 from tests import child_env, launch_env
 
@@ -333,7 +333,7 @@ def test_resume_stash_restore_command_targets_the_sessions_worktree(
     assert cli_entry.cli_main(["resume", session_id, "--steer", "add more.txt"]) == 0
 
     err = capsys.readouterr().err
-    entry = git_read.find_stash(repo, git_ops.auto_stash_message(session_id))
+    entry = git_read.find_stash(repo, worktree_ops.auto_stash_message(session_id))
     assert entry is not None
     restore = next(
         line.partition("restore them with: ")[2]
@@ -378,7 +378,7 @@ def test_resume_auto_stash_pop_keeps_the_run_branch_checked_out_in_its_worktree(
     assert (worktree / "more.txt").read_text(encoding="utf-8") == "two\n"
     assert _git(worktree, "branch", "--show-current").strip() == "agent6/wt-STAS02"
     assert _checkout_facts(repo)[:3] == before
-    assert git_read.find_stash(repo, git_ops.auto_stash_message(session_id)) is None
+    assert git_read.find_stash(repo, worktree_ops.auto_stash_message(session_id)) is None
     assert f"restored your pre-run changes in the worktree {worktree}" in capsys.readouterr().err
 
 
@@ -741,7 +741,7 @@ def test_a_failed_worktree_add_leaves_nothing_behind(
     def _fail(_repo: pathlib.Path, _dest: pathlib.Path, _sha: str) -> None:
         raise errors.GitError("fatal: could not create the worktree")
 
-    monkeypatch.setattr(git_ops, "add_worktree", _fail)
+    monkeypatch.setattr(worktree_ops, "add_worktree", _fail)
 
     assert cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-FAIL01", "task"]) == 1
     err = capsys.readouterr().err

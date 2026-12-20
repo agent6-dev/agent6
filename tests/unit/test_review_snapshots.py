@@ -11,8 +11,8 @@ from agent6.harness import loop_state, run_chain
 from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log, layout
 from agent6.vcs import review
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from tests import review_env, review_helpers
 from tests.unit import test_review_gate
 
@@ -278,9 +278,9 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     )
     git(repo, "gc", "--prune=now")
     clone = tmp_path / "clone"
-    git_ops.clone_repo(repo, clone)
-    git_ops.fetch_branch(clone, repo, target.snapshot_ref, sender=None)
-    git_ops.checkout_detached(clone, target.snapshot_commit)
+    worktree_ops.clone_repo(repo, clone)
+    worktree_ops.fetch_branch(clone, repo, target.snapshot_ref, sender=None)
+    worktree_ops.checkout_detached(clone, target.snapshot_commit)
     assert (clone / "foo.py").read_text() == "reviewed\n"
     assert (clone / "new.py").read_text() == "model-created\n"
     assert (clone / "renamed.py").read_text() == "before\n"
@@ -365,9 +365,9 @@ def test_review_session_retains_its_supplied_target_not_the_checkout(
     assert target.snapshot_ref
     git(repo, "gc", "--prune=now")
     clone = tmp_path / "clone"
-    git_ops.clone_repo(repo, clone)
-    git_ops.fetch_branch(clone, repo, target.snapshot_ref, sender=None)
-    git_ops.checkout_detached(clone, target.snapshot_commit)
+    worktree_ops.clone_repo(repo, clone)
+    worktree_ops.fetch_branch(clone, repo, target.snapshot_ref, sender=None)
+    worktree_ops.checkout_detached(clone, target.snapshot_commit)
     assert (clone / "foo.py").read_text() == "head\n"
     assert git_read.read_file_at(clone, target.base_tree, "foo.py") == "base\n"
 

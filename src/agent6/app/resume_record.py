@@ -25,8 +25,8 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
@@ -308,7 +308,7 @@ def reopen_record(
         # The repository's refs are the record between executions: a fork's seed, a merge.
         try:
             # The repository is the sender, as it was when the clone was made.
-            git_ops.mirror_session(
+            worktree_ops.mirror_session(
                 target.cwd,
                 target.repo,
                 git_read.chain_ref_for(session_id),

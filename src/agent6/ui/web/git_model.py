@@ -22,8 +22,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
 
@@ -616,7 +615,10 @@ def create_branch(repo: pathlib.Path, name: str, start_point: str = "") -> str:
     start = _resolve(repo, start_point) if start_point else None
     return _git_write(
         repo,
-        lambda: (git_ops.create_branch(repo, name, start_point=start), f"on new branch {name}")[1],
+        lambda: (
+            worktree_ops.create_branch(repo, name, start_point=start),
+            f"on new branch {name}",
+        )[1],
     )
 
 
@@ -637,7 +639,9 @@ def switch(repo: pathlib.Path, name: str) -> str:
     _branch_name(name)
     if not git_read.branch_exists(repo, name):
         raise GitRequestError(f"no branch {name!r}")
-    return _git_write(repo, lambda: (git_ops.switch_branch(repo, name), f"on branch {name}")[1])
+    return _git_write(
+        repo, lambda: (worktree_ops.switch_branch(repo, name), f"on branch {name}")[1]
+    )
 
 
 def fetch(repo: pathlib.Path, remote: str, pull: int | None = None) -> str:

@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc, journal, lock
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data
+from agent6.vcs.git import commit_data, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -402,7 +402,7 @@ def merge_in(
     if fork_worktrees.mirror_origin(target.repo, cwd) is not None:
         # The branch is the repository's; a clone's copy of it is as old as the clone.
         with contextlib.suppress(errors.GitError):
-            git_ops.fetch_branch(
+            worktree_ops.fetch_branch(
                 cwd, target.repo, f"+refs/heads/{merge_from}:refs/heads/{merge_from}", sender=None
             )
     if target.mode != "run":

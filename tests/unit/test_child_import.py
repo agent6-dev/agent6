@@ -21,7 +21,7 @@ from agent6.sandbox import detect
 from agent6.sessions import child_dispatch
 from agent6.tools import tool_errors
 from agent6.ui.cli import entry
-from agent6.vcs.git import ops
+from agent6.vcs.git import worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env, launch_env
 
@@ -108,7 +108,7 @@ def test_work_admission_matches_the_fetch_sender(
         assert children.resolve(cfg, reporter.STDIO_REPORTER, work)
         return
     with pytest.raises(errors.OperatorError, match=f'"{resolved}" jail'):
-        ops.fetch_branch(origin, clone, "HEAD:refs/x", sender=sender)
+        worktree_ops.fetch_branch(origin, clone, "HEAD:refs/x", sender=sender)
     with pytest.raises(child_records.SelectionError) as refusal:
         children.resolve(cfg, reporter.STDIO_REPORTER, work)
     assert str(refusal.value) == _REFUSAL.format(resolved)

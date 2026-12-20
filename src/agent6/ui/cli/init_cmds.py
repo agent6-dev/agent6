@@ -11,8 +11,7 @@ from agent6 import errors, paths
 from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.ui.cli import common, init_wizard
-from agent6.vcs.git import index_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 
 _SCAFFOLD_COMMIT_MESSAGE = "chore: scaffold agent6 config"
@@ -75,7 +74,7 @@ def _offer_git_setup(
         print("  Skipped. `agent6 run` needs a repo; run `git init` here first.")
         return
     try:
-        git_ops.init_repo(root)
+        worktree_ops.init_repo(root)
     except errors.GitError as exc:
         print(f"  git init failed: {exc}")
         return

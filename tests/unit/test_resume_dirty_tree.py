@@ -28,6 +28,7 @@ from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import run
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 _CONFIG = """
 [sandbox]
@@ -350,11 +351,11 @@ def test_resume_stashes_a_staged_rename_without_taking_run_work(
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 5\n"
     assert (repo / "b.py").read_text(encoding="utf-8") == "y = 1\n"
     assert not (repo / "b.rst").exists()
-    entry = git_read.find_stash(repo, git_ops.auto_stash_message(session_id))
+    entry = git_read.find_stash(repo, worktree_ops.auto_stash_message(session_id))
     assert entry is not None
     assert "restore them with:" in capsys.readouterr().err
 
-    assert git_ops.restore_stash(repo, entry)
+    assert worktree_ops.restore_stash(repo, entry)
     assert not (repo / "b.py").exists()
     assert (repo / "b.rst").read_text(encoding="utf-8") == "y = 2  # operator draft\n"
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 5\n"
@@ -412,7 +413,7 @@ def test_auto_stash_pop_keeps_a_stash_that_would_overwrite_run_work(
     assert cli_entry.cli_main(["run", "--session-id", "tree-POP002", "task"]) == 0
 
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 5\n"
-    entry = git_read.find_stash(repo, git_ops.auto_stash_message("tree-POP002"))
+    entry = git_read.find_stash(repo, worktree_ops.auto_stash_message("tree-POP002"))
     assert entry is not None
     err = capsys.readouterr().err
     assert "stash is preserved" in err and f"git stash apply {entry.sha}" in err

@@ -435,7 +435,7 @@ def test_boundaries_report_lists_a_fork_worktrees_git_dir_grant(
     import subprocess
 
     from agent6.sessions import layout as sessions_layout
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import worktree_ops
 
     monkeypatch.setenv("XDG_DATA_HOME", _DATA_HOME)
     repo = tmp_path / "repo"
@@ -447,7 +447,7 @@ def test_boundaries_report_lists_a_fork_worktrees_git_dir_grant(
         check=True,
     )
     worktree = tmp_path / "wt"
-    git_ops.add_worktree(repo, worktree, "HEAD")
+    worktree_ops.add_worktree(repo, worktree, "HEAD")
     git_dir = (repo / ".git").resolve()
     layout = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(repo), session_id="fork-AAAA11"

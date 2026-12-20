@@ -15,8 +15,7 @@ from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.ui.cli import entry, init_wizard
 from agent6.ui.cli import init_cmds as ic
-from agent6.vcs.git import index_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -79,7 +78,7 @@ def test_require_git_repo_errors_outside_repo(
 
 
 def test_require_git_repo_ok_inside_repo(tmp_path: pathlib.Path) -> None:
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     assert preflight.require_git_repo(tmp_path) is True
 
 
@@ -162,7 +161,7 @@ def _existing_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
         monkeypatch.setenv(k, "Test")
     for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
         monkeypatch.setenv(k, "t@t.t")
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     (tmp_path / "README.md").write_text("x\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "init"], check=True)
@@ -286,7 +285,7 @@ def test_an_unanswerable_run_creates_no_session(
     A dir created before the refusal answers "already exists, use resume" to the retried
     `--session-id` while resume finds no snapshot, and sits in `agent6 sessions` forever.
     """
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     for key, value in (("user.email", "t@example.com"), ("user.name", "t")):
         subprocess.run(["git", "-C", str(tmp_path), "config", key, value], check=True)
     (tmp_path / "agent6.toml").write_text(
@@ -335,7 +334,7 @@ def test_init_never_commits_the_operators_own_edits(
     """
     repo = tmp_path / "repo"
     repo.mkdir()
-    git_ops.init_repo(repo)
+    worktree_ops.init_repo(repo)
     (repo / "AGENTS.md").write_text("theirs v1\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(
@@ -397,7 +396,7 @@ def test_init_does_not_call_a_committed_scaffold_uncommitted(
     """Init leaves a committed, untouched AGENTS.md alone and does not call it uncommitted."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    git_ops.init_repo(repo)
+    worktree_ops.init_repo(repo)
     (repo / "AGENTS.md").write_text("theirs v1\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(

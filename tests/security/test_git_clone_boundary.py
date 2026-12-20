@@ -25,7 +25,7 @@ import pytest
 
 from agent6 import errors, paths
 from agent6.app import fork_worktrees
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 from tests import jail_cases
 from tests.security import test_git_import_boundary as import_boundary
 from tests.security import test_git_jail_routing as routing
@@ -36,14 +36,14 @@ import pathlib, sys
 from agent6 import errors
 from agent6.config import model as config_model
 from agent6.tools import git_jail
-from agent6.vcs.git import command, ops, policy
+from agent6.vcs.git import command, policy, worktree_ops
 command.GIT_TRANSFER_TIMEOUT_S, command.GIT_TERM_GRACE_S = 2.0, 1.0
 config = config_model.Config.model_validate(
     {"sandbox": {"isolation": sys.argv[3], "protect_git": "off"}}
 )
 policy.set_policy(policy.GitPolicy(jail=git_jail.opener(config)))
 try:
-    ops.clone_repo(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+    worktree_ops.clone_repo(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
 except errors.GitError as exc:
     print(exc)
 """
@@ -112,13 +112,13 @@ def test_a_rigged_origin_s_clone_holds_nothing_of_another_repository(
     before = _files(other)
 
     # The rigging is live: the same clone of a repository with no record takes the commit.
-    git_ops.clone_repo(origin, tmp_path / "host")
+    worktree_ops.clone_repo(origin, tmp_path / "host")
     assert import_boundary._has(tmp_path / "host", theirs[0]), "the rigging reaches nothing"
 
     _recorded(origin, isolation)
     clone = tmp_path / "clone"
     with contextlib.suppress(errors.GitError):
-        git_ops.clone_repo(origin, clone)
+        worktree_ops.clone_repo(origin, clone)
     held = (clone / ".git").is_dir()
     arrived = [sha for sha in theirs if held and import_boundary._has(clone, sha)]
     assert not arrived, f"the clone holds another repository's objects: {arrived}"
@@ -143,8 +143,8 @@ def test_a_recorded_origin_s_clone_holds_the_commits_of_its_hidden_refs(
     _recorded(origin, isolation)
     clone = tmp_path / "clone"
 
-    git_ops.clone_repo(origin, clone)
-    git_ops.checkout_detached(clone, hidden)
+    worktree_ops.clone_repo(origin, clone)
+    worktree_ops.checkout_detached(clone, hidden)
 
     assert import_boundary._git(clone, "rev-parse", "HEAD") == hidden
     assert import_boundary._git(clone, "for-each-ref", "refs/agent6/") == ""
@@ -186,7 +186,7 @@ def test_a_clone_by_transfer_leaves_no_trace_of_its_sender(
     _recorded(origin, isolation)
     clone = tmp_path / "clone"
 
-    git_ops.clone_repo(origin, clone)
+    worktree_ops.clone_repo(origin, clone)
 
     assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
     keys = import_boundary._git(clone, "config", "--local", "--name-only", "--list").split("\n")

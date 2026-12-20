@@ -29,8 +29,8 @@ from agent6.sessions import ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import schema
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _LISTED = 10
@@ -628,7 +628,9 @@ def settle(
             reporter.refuse(_shared_refusal(cwd, shared, end_tree=left, run_branch=run_branch))
             raise preflight.SessionRefusedError(2)
     try:
-        git_ops.stash_tracked_changes(cwd, git_ops.auto_stash_message(session_id), outside)
+        worktree_ops.stash_tracked_changes(
+            cwd, worktree_ops.auto_stash_message(session_id), outside
+        )
     except errors.GitError as exc:
         reporter.refuse(f"stashing the edits made outside the run failed: {exc}")
         raise preflight.SessionRefusedError(2) from exc

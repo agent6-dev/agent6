@@ -12,7 +12,7 @@ from agent6 import paths
 from agent6.config import layer
 from agent6.tools import verify_infer
 from agent6.ui.cli import init_wizard
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 
 
 @pytest.fixture(autouse=True)
@@ -203,7 +203,7 @@ def test_init_never_touches_the_gitignore(
     from agent6.ui.cli import entry as cli_entry
 
     repo = _repo(tmp_path)
-    git_ops.init_repo(repo)
+    worktree_ops.init_repo(repo)
     gitignore = repo / ".gitignore"
     if before is not None:
         gitignore.write_bytes(before)

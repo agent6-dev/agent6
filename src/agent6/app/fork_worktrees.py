@@ -19,8 +19,8 @@ from agent6 import errors, paths, terminal
 from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import listing
 
 
@@ -74,15 +74,15 @@ def add_session_worktree(
             could not be written; the worktree is removed.
     """
     if kind == "clone":
-        git_ops.clone_repo(repo, path, holding=sha, copy_objects=copy_objects)
+        worktree_ops.clone_repo(repo, path, holding=sha, copy_objects=copy_objects)
         # Until the origin record is complete, nothing else owns cleanup of this clone.
         with contextlib.ExitStack() as rollback:
             rollback.callback(shutil.rmtree, path)
             rollback.callback(git_jail.close_checkout, path)
-            git_ops.checkout_detached(path, sha)
+            worktree_ops.checkout_detached(path, sha)
             # A clone turns the repository's branches into `origin/<name>`.
             for ref, oid in refs:
-                git_ops.set_ref(path, ref, oid)
+                worktree_ops.set_ref(path, ref, oid)
             origin = paths.checkout_root(repo)
             (path / ".git" / paths.SESSION_CLONE_ORIGIN).write_text(f"{origin}\n", encoding="utf-8")
             record = paths.session_clone_record(origin, path)
@@ -96,15 +96,15 @@ def add_session_worktree(
     held = None if recorded is None else paths.git_exposure(recorded)
     if recorded is None or held is None:
         checkout = Checkout(path, git_read.git_common_dir(repo))
-        git_ops.add_worktree(repo, path, sha)
+        worktree_ops.add_worktree(repo, path, sha)
         return checkout
     git_dir = held.git_dir or recorded / ".git"
-    git_ops.add_worktree(repo, path, sha)
+    worktree_ops.add_worktree(repo, path, sha)
     try:
         paths.write_git_exposure(path, paths.GitExposure(held.level, git_dir))
     except OSError:
         # No manifest names it yet, and a start there would read the `.git` the jailed git wrote.
-        git_ops.remove_worktree(repo, path)
+        worktree_ops.remove_worktree(repo, path)
         raise
     return Checkout(path, git_dir)
 
@@ -178,7 +178,7 @@ def remove_fork_worktree(
         except OSError:
             return False, "could not be removed: a file in it would not delete"
         record.unlink(missing_ok=True)
-    elif not git_ops.remove_worktree(repo, worktree):
+    elif not worktree_ops.remove_worktree(repo, worktree):
         return False, (
             "could not be removed: not a linked worktree of this repository,"
             " or a file in it would not delete"

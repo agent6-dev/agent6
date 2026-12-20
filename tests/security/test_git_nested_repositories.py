@@ -23,7 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -135,10 +135,10 @@ def test_a_branch_switch_runs_no_git_inside_a_nested_repository(tmp_path: pathli
     _arm(nested, program)
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
 
-    git_ops.create_branch(root, "topic")
-    git_ops.create_branch(root, "main")  # exists: a plain checkout
-    git_ops.switch_branch(root, "topic")
-    git_ops.checkout_detached(root, "main")
+    worktree_ops.create_branch(root, "topic")
+    worktree_ops.create_branch(root, "main")  # exists: a plain checkout
+    worktree_ops.switch_branch(root, "topic")
+    worktree_ops.checkout_detached(root, "main")
     assert not marker.exists(), "the nested repository's clean filter ran on the host"
 
 
@@ -148,13 +148,13 @@ def test_restoring_a_stash_runs_no_git_inside_a_nested_repository(tmp_path: path
     program, marker = _program(tmp_path)
     nested = _record_nested(root)
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(root, "kept")
+    worktree_ops.stash_tracked_changes(root, "kept")
     entry = git_read.find_stash(root, "kept")
     assert entry is not None
     _arm(nested, program)
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
 
-    assert git_ops.restore_stash(root, entry)
+    assert worktree_ops.restore_stash(root, entry)
     assert (root / "f.txt").read_text(encoding="utf-8") == "v2\n"
     assert not marker.exists(), "the nested repository's clean filter ran on the host"
 
@@ -171,9 +171,9 @@ def test_moving_a_checkout_never_recurses_into_a_submodule(tmp_path: pathlib.Pat
     _arm(nested, program)
 
     git_ops.sync_worktree(root, newer, older)
-    git_ops.checkout_detached(root, older)
-    git_ops.create_branch(root, "topic", start_point=newer)
-    git_ops.switch_branch(root, "main")
+    worktree_ops.checkout_detached(root, older)
+    worktree_ops.create_branch(root, "topic", start_point=newer)
+    worktree_ops.switch_branch(root, "main")
     assert (nested / "f.txt").read_text(encoding="utf-8") == "v2\n"  # git left it alone
     assert not marker.exists(), "the submodule's own filter ran on the host"
 
@@ -619,7 +619,7 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
 
-    git_ops.stash_tracked_changes(root, "kept", paths)
+    worktree_ops.stash_tracked_changes(root, "kept", paths)
     entry = git_read.find_stash(root, "kept")
     assert entry is not None
     assert git_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
@@ -629,7 +629,7 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     # A moved nested repository is left out and stays where it is: no stash ever moved one.
     at = _move(nested, "v2\n")
     (root / "f.txt").write_text("v3\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(root, "later", paths)
+    worktree_ops.stash_tracked_changes(root, "later", paths)
     entry = git_read.find_stash(root, "later")
     assert entry is not None
     assert git_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]

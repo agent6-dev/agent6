@@ -28,7 +28,7 @@ from agent6.sandbox import jail_launcher
 from agent6.tools import target_policy
 from agent6.ui.cli import entry
 from agent6.ui.cli import parallel as parallel_cmd
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 from tests import child_env, jail_cases, jail_env
 from tests.unit import test_clone_worktree as clone_tests
 from tests.unit import test_machine_agent_clone as machine_tests
@@ -133,7 +133,7 @@ def test_a_container_s_clone_copies_its_objects(
     )
     clone = linked / ".agent6" / "worktrees" / "child"
     clone.parent.mkdir(parents=True)
-    git_ops.clone_repo(linked, clone, copy_objects=child_repo.copies_objects(config))
+    worktree_ops.clone_repo(linked, clone, copy_objects=child_repo.copies_objects(config))
     assert not _hard_links(clone) and not _hard_links(main)
 
 
@@ -225,9 +225,9 @@ def test_clone_repo_copies_the_object_files_unless_told_to_share_them(
 ) -> None:
     """A write to a clone's object file reached the repository through a hard link."""
     origin = _repo(tmp_path / "origin")
-    git_ops.clone_repo(origin, tmp_path / "copied")
+    worktree_ops.clone_repo(origin, tmp_path / "copied")
     assert not _hard_links(tmp_path / "copied") and not _hard_links(origin)
-    git_ops.clone_repo(origin, tmp_path / "shared", copy_objects=False)
+    worktree_ops.clone_repo(origin, tmp_path / "shared", copy_objects=False)
     assert _hard_links(tmp_path / "shared")
 
 

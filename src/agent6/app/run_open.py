@@ -25,8 +25,8 @@ from agent6.sessions import ipc, journal_gates, lock
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -342,9 +342,9 @@ def settle_dirty_tree(
             reporter=reporter,
         )
     try:
-        git_ops.stash_tracked_changes(
+        worktree_ops.stash_tracked_changes(
             start.cwd,
-            git_ops.auto_stash_message(start.layout.session_id),
+            worktree_ops.auto_stash_message(start.layout.session_id),
             paths=dirty.modified if dirty.hidden else (),
         )
     except errors.GitError as exc:

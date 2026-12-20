@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Clone a child's workspace and import its finished branch.
 
-Git plumbing over `agent6.vcs.git.ops`, with no model, UI or process spawning;
+Git plumbing over `agent6.vcs.git.worktree_ops`, with no model, UI or process spawning;
 `app.parallel.child_runtime` drives a `ChildSpawner` over it.
 """
 
@@ -17,8 +17,8 @@ from agent6.sessions import lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 class ChildRepoError(Exception):
@@ -34,7 +34,7 @@ def copies_objects(
     changes the repository. A copy keeps that write in the clone where a sandbox confines
     the commands that can write the clone's `.git`. Under `none` nothing confines them, and
     the clone shares. A clone of a recorded repository whose git jail confines holds a pack
-    of its own whatever this returns (`git_ops.clone_repo`).
+    of its own whatever this returns (`worktree_ops.clone_repo`).
 
     Args:
         config: The config the clone's session runs under.
@@ -70,7 +70,7 @@ def clone_worktree(
     Args:
         origin: The repo to clone.
         dest: The worktree's path, absent or an empty directory reserved by the caller.
-        holding: The commit the caller checks out in the clone next (`git_ops.clone_repo`);
+        holding: The commit the caller checks out in the clone next (`worktree_ops.clone_repo`);
             None for none.
         copy_objects: Copy the object files; False shares them by hard link (`copies_objects`).
 
@@ -78,7 +78,7 @@ def clone_worktree(
         ChildRepoError: When the clone fails.
     """
     try:
-        git_ops.clone_repo(origin, dest, holding=holding, copy_objects=copy_objects)
+        worktree_ops.clone_repo(origin, dest, holding=holding, copy_objects=copy_objects)
     except errors.GitError as exc:
         raise ChildRepoError(f"clone {origin} -> {dest} failed: {exc}") from exc
 
@@ -155,15 +155,15 @@ def import_run(
         try:
             head_sha, branch_name = git_read.head_commit(child_worktree)
             chain = git_read.chain_ref_for(child_session_dir.name)
-            git_ops.fetch_branch(origin, child_worktree, f"HEAD:{chain}", sender=sender)
+            worktree_ops.fetch_branch(origin, child_worktree, f"HEAD:{chain}", sender=sender)
             if branch_name and not git_read.branch_exists(origin, branch_name):
-                git_ops.create_branch_at(origin, branch_name, head_sha)
+                worktree_ops.create_branch_at(origin, branch_name, head_sha)
         except errors.GitError as exc:
             raise ChildRepoError(f"import HEAD from {child_worktree} failed: {exc}") from exc
         ref, tip = chain, head_sha
     elif git_read.branch_exists(child_worktree, branch):
         try:
-            git_ops.fetch_branch(origin, child_worktree, f"{branch}:{branch}", sender=sender)
+            worktree_ops.fetch_branch(origin, child_worktree, f"{branch}:{branch}", sender=sender)
         except errors.GitError as exc:
             raise ChildRepoError(f"fetch {branch!r} from {child_worktree} failed: {exc}") from exc
         ref, tip = branch, git_read.branch_tip_sha(origin, branch) or ""
@@ -194,7 +194,7 @@ def fetch_retained_refs(
         raise ChildRepoError("a descendant is still running; its worker clone must be retained")
     try:
         for session in (child_session_dir, *descendants):
-            git_ops.fetch_session_refs(origin, child_worktree, session.name, sender=sender)
+            worktree_ops.fetch_session_refs(origin, child_worktree, session.name, sender=sender)
     except errors.GitError as exc:
         raise ChildRepoError(
             f"import retained session targets from {child_worktree} failed: {exc}"

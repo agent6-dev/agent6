@@ -37,8 +37,8 @@ from agent6.tools import (
     verify_infer,
 )
 from agent6.ui.cli import exec_cmds
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 def _noop(*_args: object, **_kwargs: object) -> None:
@@ -129,7 +129,7 @@ def test_agent6_and_server_policies_keep_the_fixed_search_path(
         clone.mkdir()
         with (
             mock.patch.object(git_read, "chain_tip", side_effect=["new", "old"]),
-            mock.patch.object(git_ops, "fetch_branch") as fetch,
+            mock.patch.object(worktree_ops, "fetch_branch") as fetch,
         ):
             agent._import_machine_clone(
                 tmp_path,

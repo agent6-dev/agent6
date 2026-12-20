@@ -49,8 +49,8 @@ from agent6.sessions import event_log, ipc, journal, process
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import execution_settings
 from agent6.viewmodel.machine import logs as machine_logs
 
@@ -879,8 +879,8 @@ def clone_at_machine_chain(
     tip = git_read.chain_tip(origin, chain_ref)
     if tip is not None:
         # No sender: the checkout's `.git` access record decides where its side runs.
-        git_ops.fetch_branch(dest, origin, f"{chain_ref}:{chain_ref}", sender=None)
-        git_ops.checkout_detached(dest, tip)
+        worktree_ops.fetch_branch(dest, origin, f"{chain_ref}:{chain_ref}", sender=None)
+        worktree_ops.checkout_detached(dest, tip)
 
 
 def _import_machine_clone(
@@ -923,8 +923,8 @@ def _import_machine_clone(
             (),
             grants=tools_policy.resolve_grants(cfg, clone, shared_writes=shared_writes),
         )
-        git_ops.fetch_branch(origin, clone, f"{chain_ref}:{chain_ref}", sender=sender)
-        git_ops.fetch_branch(origin, clone, f"{chain_ref}:refs/heads/{branch}", sender=sender)
+        worktree_ops.fetch_branch(origin, clone, f"{chain_ref}:{chain_ref}", sender=sender)
+        worktree_ops.fetch_branch(origin, clone, f"{chain_ref}:refs/heads/{branch}", sender=sender)
     except (errors.GitError, jail_launcher.JailUnavailableError) as exc:
         return result.model_copy(
             update={"reason": f"import of machine work failed: {exc}", "payload": None}

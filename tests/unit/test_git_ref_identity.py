@@ -16,7 +16,7 @@ from agent6.config import model
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.ui.cli import parallel
-from agent6.vcs.git import fetch, ops, read
+from agent6.vcs.git import fetch, read, worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -46,7 +46,7 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
     repo = tmp_path / "repo"
     background._init_repo(repo)
     clone = tmp_path / "child"
-    ops.clone_repo(repo, clone)
+    worktree_ops.clone_repo(repo, clone)
     tip = background._git(repo, "rev-parse", "HEAD")
     if operation == "tracking":
         ref = "refs/remotes/origin/other"
@@ -54,12 +54,12 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
     elif operation == "worktree":
         ref = "HEAD"
         linked = tmp_path / "linked"
-        ops.add_worktree(clone, linked, tip)
+        worktree_ops.add_worktree(clone, linked, tip)
         clone = linked
     else:
         ref = "refs/stash"
         (clone / "README.md").write_text("edited")
-        ops.stash_tracked_changes(
+        worktree_ops.stash_tracked_changes(
             clone, "tracked", ["README.md"] if operation == "stash_paths" else []
         )
     assert (
@@ -103,7 +103,7 @@ def test_fresh_continuation_fetch(
     background._git(repo, "checkout", "-q", "-")
     _clear_identity(tmp_path, monkeypatch)
     setup.apply_git_ops_policy(cfg)
-    checkout = ops.checkout_detached
+    checkout = worktree_ops.checkout_detached
 
     def log_all(root: pathlib.Path, rev: str) -> None:
         checkout(root, rev)
@@ -120,7 +120,7 @@ def test_fresh_continuation_fetch(
         )
         return [str(tmp_path / "missing")]
 
-    monkeypatch.setattr(ops, "checkout_detached", log_all)
+    monkeypatch.setattr(worktree_ops, "checkout_detached", log_all)
     monkeypatch.setattr(launch, "bootstrap_argv", bootstrap)
     group = children.build_child_spawner(
         cfg,

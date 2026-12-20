@@ -25,6 +25,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 def _git(root: pathlib.Path, *args: str) -> str:
@@ -213,7 +214,7 @@ def test_a_linked_worktree_refuses_a_work_tree_that_is_not_its_own(
     root = _repo(tmp_path / "r")
     base = _git(root, "rev-parse", "HEAD")
     linked = tmp_path / "linked"
-    git_ops.add_worktree(root, linked, base)
+    worktree_ops.add_worktree(root, linked, base)
     (linked / "new.txt").write_text("new\n", encoding="utf-8")
     sha = git_ops.chain_commit(linked, "turn", ref="refs/agent6/s/head", fallback_parent=base)
     assert sha is not None

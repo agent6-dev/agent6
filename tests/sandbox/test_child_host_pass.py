@@ -20,7 +20,7 @@ from agent6.harness import loop_snapshot
 from agent6.sandbox import jail
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import parallel
-from agent6.vcs.git import ops, read
+from agent6.vcs.git import read, worktree_ops
 from tests import child_env, jail_cases
 from tests.unit import test_child_reservations as reservations
 from tests.unit import test_child_start as child_start
@@ -205,7 +205,7 @@ def test_a_partial_command_links_each_level_during_a_start(
         for clone in clones:
             repository = target / pathlib.Path(*clone.relative_to(base).parts[level:])
             if repository not in outside:
-                ops.clone_repo(repo, repository)
+                worktree_ops.clone_repo(repo, repository)
                 outside[repository] = reservations._repository_state(repository)
         stop = root / "stop"
         argv = (*loop, str(stop), str(pattern[level]), str(target))

@@ -26,7 +26,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, process
 from agent6.tools import policy
 from agent6.ui.cli import parallel
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env, jail_cases, launch_env
 from tests.unit import test_children_background as background
@@ -225,12 +225,12 @@ def test_failed_start_removes_the_fresh_clone(
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         (directory / "older").write_text("keep")
     if failure == "checkout":
-        checkout = git_ops.checkout_detached
+        checkout = worktree_ops.checkout_detached
 
         def missing(root: pathlib.Path, rev: str) -> None:
             checkout(root, "1" * 40)
 
-        monkeypatch.setattr(git_ops, "checkout_detached", missing)
+        monkeypatch.setattr(worktree_ops, "checkout_detached", missing)
     elif failure == "receipt":
 
         def refuse(root: pathlib.Path) -> None:
@@ -439,7 +439,7 @@ def test_launch_exception(
         def fail_checkout(root: pathlib.Path, rev: str) -> None:
             raise errors.OperatorError("lost helper")
 
-        monkeypatch.setattr(git_ops, "checkout_detached", fail_checkout)
+        monkeypatch.setattr(worktree_ops, "checkout_detached", fail_checkout)
     before = _fds()
     with pytest.raises(errors.OperatorError, match="lost"):
         _dispatch(cfg, repo)
@@ -582,7 +582,7 @@ def test_continuation_start_failure(
     with (directory / "logs.jsonl").open("a") as log:
         log.write('{"type":"model.call"}\n')
     clone = worktrees.place(cfg, repo, "co-p1") / "child-1"
-    git_ops.clone_repo(repo, clone)
+    worktree_ops.clone_repo(repo, clone)
     (clone / "draft").write_text("uncommitted")
     receipt = launch.CloneReceipt.capture(clone)
     receipt.state.mkdir(parents=True)
@@ -665,7 +665,7 @@ def test_continuation_start_failure(
                 def fail_checkout(root: pathlib.Path, rev: str) -> None:
                     raise OSError("restore failed")
 
-                patch.setattr(git_ops, "checkout_detached", fail_checkout)
+                patch.setattr(worktree_ops, "checkout_detached", fail_checkout)
                 with pytest.raises(children.ParallelError, match="restore failed"):
                     group(tasks, "p1")
             assert not clone.exists()
@@ -919,7 +919,7 @@ def test_recorded_clone_is_checked_out_by_name(
         raise OSError("observed")
 
     monkeypatch.setattr(child_repo, "clone_worktree", record)
-    monkeypatch.setattr(git_ops, "checkout_detached", observe)
+    monkeypatch.setattr(worktree_ops, "checkout_detached", observe)
     result = _dispatch(cfg, tmp_path / "repo")
     assert "observed" in result.end.error
     if cfg.git.backend == "git":

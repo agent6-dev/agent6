@@ -379,14 +379,14 @@ def test_create_commit_guidance_applies_only_to_a_target_in_git(
     in_git: bool,
 ) -> None:
     """The commit hint describes run's repository check, not a rule for non-git bundles."""
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import worktree_ops
 
     monkeypatch.chdir(tmp_path)
     _stub_preflight(monkeypatch)
     target = tmp_path / "output"
     target.mkdir()
     if in_git:
-        git_ops.init_repo(target)
+        worktree_ops.init_repo(target)
     _stub_runner(
         monkeypatch,
         [(_draft(VALID_MACHINE), contracts.AgentExecResult(payload=None, reason="finish_session"))],

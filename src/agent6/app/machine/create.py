@@ -28,8 +28,8 @@ from agent6.config import model as config_model
 from agent6.machine import schema
 from agent6.sessions import event_log, id, journal, layout, lock, process
 from agent6.tools import git_jail
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import execution_settings
 
 
@@ -216,7 +216,7 @@ def _prepare_runner(draft: drafting.Draft) -> drafting.Runner:
     cfg = draft.cfg
     try:
         workspace.mkdir(parents=True)
-        git_ops.init_repo(workspace)
+        worktree_ops.init_repo(workspace)
     except (OSError, errors.GitError) as exc:
         draft.reporter.error(f"could not prepare the drafting workspace {workspace}: {exc}")
         draft.stop("workspace_failed")

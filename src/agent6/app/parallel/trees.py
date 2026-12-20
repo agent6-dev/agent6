@@ -13,8 +13,8 @@ from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -151,7 +151,7 @@ def preserve(
                 ref = pin(record.name, tree)
                 source = sender_root or clone
                 sender = child_repo.sender_jail(source, record, cfg)
-                git_ops.fetch_branch(origin, source, f"{tree}:{ref}", sender=sender)
+                worktree_ops.fetch_branch(origin, source, f"{tree}:{ref}", sender=sender)
                 verify_pin(origin, record.name, kind, tree)
         head = git_read.tree_sha(clone, "HEAD")
         index = git_read.index_tree(clone)

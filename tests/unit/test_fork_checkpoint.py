@@ -49,6 +49,7 @@ from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import view as state_view
 from tests.unit import test_operator_images, turn_context
 
@@ -1910,7 +1911,7 @@ def test_a_refused_fork_leaves_no_chain_ref_behind(
     anchor = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
-    git_ops.set_ref(repo, git_read.chain_ref_for("brave-yak-BBBB22"), anchor)
+    worktree_ops.set_ref(repo, git_read.chain_ref_for("brave-yak-BBBB22"), anchor)
 
     assert fork._cmd_fork((), "sunny-otter", new_session_id="brave-yak-BBBB22", no_run=True) == 1
 

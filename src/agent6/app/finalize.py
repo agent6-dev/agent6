@@ -24,8 +24,8 @@ from agent6.harness import advice, loop_snapshot
 from agent6.sessions import budget_events, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -811,7 +811,7 @@ def finalize_auto_merge(
     # auto_prune is a branch verb: the chain ref stays as the run's record.
     merged = outcome.status == "merged" or outcome.recorded
     if merged and cfg.git.auto_prune and manifest.run_branch:
-        if git_ops.delete_branch_if_merged(cwd, run_branch):
+        if worktree_ops.delete_branch_if_merged(cwd, run_branch):
             reporter.note(f"auto_pruned {run_branch}")
         else:
             reporter.note(
@@ -855,7 +855,7 @@ def stash_recovery_hint(
     Returns:
         The command, or None when the run pushed no stash.
     """
-    entry = git_read.find_stash(cwd, git_ops.auto_stash_message(session_id))
+    entry = git_read.find_stash(cwd, worktree_ops.auto_stash_message(session_id))
     if entry is None:
         return None
     return _stash_apply_cmd(cwd, entry.sha, base_branch, in_worktree=in_worktree)
@@ -887,7 +887,7 @@ def finalize_auto_stash(
         exclude: The operator's untracked files, left out of the status check.
         reporter: Receives the notes.
     """
-    message = git_ops.auto_stash_message(session_id)
+    message = worktree_ops.auto_stash_message(session_id)
     entry = git_read.find_stash(cwd, message)
     if entry is None:
         reporter.note("pre-run auto-stash not found (already restored?); nothing to pop")
@@ -911,7 +911,7 @@ def finalize_auto_stash(
             )
             return
         try:
-            git_ops.create_branch(cwd, base_branch)  # checks out the existing base branch
+            worktree_ops.create_branch(cwd, base_branch)  # checks out the existing base branch
         except errors.GitError as exc:
             reporter.note(
                 f"could not switch to {base_branch} to restore the stash ({exc}); "
@@ -920,7 +920,7 @@ def finalize_auto_stash(
             return
     where = f"in the worktree {cwd}" if in_worktree else f"onto {base_branch}"
     try:
-        restored = git_ops.restore_stash(cwd, entry)
+        restored = worktree_ops.restore_stash(cwd, entry)
     except errors.GitError as exc:
         # The stash applied, but restoring a concurrent stash displaced by the drop failed.
         reporter.note(f"restored your pre-run changes {where}, but {exc}")

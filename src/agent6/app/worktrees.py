@@ -21,9 +21,9 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, lineage, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib.Path:
@@ -128,7 +128,7 @@ def exclude_base(cfg: config_model.Config, origin: pathlib.Path, base: pathlib.P
         name = base.relative_to(root).as_posix()
         probe = f"{name}/worktree"
         if not git_read.is_ignored(root, probe):
-            git_ops.exclude_locally(root, f"/{name}/")
+            worktree_ops.exclude_locally(root, f"/{name}/")
             if not git_read.is_ignored(root, probe):
                 key = (
                     "[container].worktree_base_dir"

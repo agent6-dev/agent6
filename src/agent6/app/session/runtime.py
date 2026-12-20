@@ -60,7 +60,7 @@ from agent6.tools import (
     target_policy,
 )
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import status as session_status
 
 
@@ -392,7 +392,7 @@ def record_git_exposure(
         return
     root = checkout.resolve()
     try:
-        copied = git_ops.copy_shared_objects(root, (git_dir or root / ".git") / "objects")
+        copied = worktree_ops.copy_shared_objects(root, (git_dir or root / ".git") / "objects")
     except (OSError, errors.GitError, errors.GitJailMissingError) as exc:
         raise jail_launcher.JailUnavailableError(
             f"{root}: cannot copy the object files that have another hard link: {exc}"

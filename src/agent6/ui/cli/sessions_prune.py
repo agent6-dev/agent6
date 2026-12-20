@@ -20,6 +20,7 @@ from agent6.sessions import process
 from agent6.ui.cli import common
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _UNSTARTED_FORK = "unmerged; fork has not started"
@@ -258,7 +259,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
             print(f"[agent6] kept {br} (live)")
             continue
         stamp, why = _stamp_or_record(cwd, layout, br, git_read.branch_tip_sha(cwd, br), current)
-        if why != _UNSTARTED_FORK and git_ops.delete_branch_if_merged(cwd, br):
+        if why != _UNSTARTED_FORK and worktree_ops.delete_branch_if_merged(cwd, br):
             deleted += 1
             print(f"[agent6] deleted {br} (merged)")
             continue
@@ -393,7 +394,7 @@ def _prune_chain_refs(
             kept[state.why] += 1
             continue
         ref = git_read.chain_ref_for(sid)
-        git_ops.delete_ref(cwd, ref)
+        worktree_ops.delete_ref(cwd, ref)
         refs_deleted += 1
         how = "merged" if state.verdict == "merged" else "squash-merged"
         print(f"[agent6] deleted {ref} ({how} into {stamp.into})")

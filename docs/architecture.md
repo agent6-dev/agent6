@@ -171,7 +171,7 @@ graph TD
     - At or under a checkout with a `.git` access record, git starts in that checkout's jail (`jailed`), which the `GitPolicy.jail` the composition root hands over opens (`tools/git_jail.py`).
     - There, agent6 opens no file by name in the checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts do that work in the jail (`command.file_command`).
     - Both backends return the merge results defined in `commit_data`.
-    - Main modules: `command`, `policy`, `ops`, `index_ops`, `read`, `history`, `files`, `fetch`, `snapshots`.
+    - Main modules: `command`, `policy`, `ops`, `index_ops`, `worktree_ops`, `read`, `history`, `files`, `fetch`, `snapshots`.
 - **[`vcs/gitoxide`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/vcs/gitoxide)**: The gitoxide backend: the twins `git.backend = "gitoxide"` runs, over the helper program.
     - Part of `vcs`: it imports no layer above it.
     - Each module holds the twins of one git module's routed functions, with the same names and signatures.

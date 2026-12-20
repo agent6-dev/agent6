@@ -35,8 +35,8 @@ from agent6.sandbox import detect, jail, jail_launcher, tool_paths
 from agent6.sessions import ipc, layout, lock, process
 from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 
@@ -761,7 +761,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                     return 2
                 ref = git_read.machine_chain_ref_for(spec.machine)
                 if has_run_agent and git_read.chain_tip(cwd, ref) is not None:
-                    git_ops.delete_ref(cwd, ref)
+                    worktree_ops.delete_ref(cwd, ref)
                     reporter.note(
                         "the previous instance's work on"
                         f" {git_read.machine_branch_for(spec.machine)!r} is in HEAD;"

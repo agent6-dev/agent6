@@ -32,9 +32,9 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from tests.security import test_git_jail_routing as routing
 
 _LEVELS = routing._LEVELS
@@ -260,7 +260,7 @@ def test_the_exclude_edit_follows_a_planted_link_only_inside_the_jail(
     pointed at and appended a line to it. The read and the append run where git runs.
     """
     checkout = _recorded(tmp_path, isolation)
-    exclude_file = git_ops.exclude_file
+    exclude_file = worktree_ops.exclude_file
 
     def planting(path: pathlib.Path) -> pathlib.Path:
         named = exclude_file(path)
@@ -269,10 +269,10 @@ def test_the_exclude_edit_follows_a_planted_link_only_inside_the_jail(
         )
         return named
 
-    monkeypatch.setattr(git_ops, "exclude_file", planting)
+    monkeypatch.setattr(worktree_ops, "exclude_file", planting)
 
     with contextlib.suppress(OSError):
-        git_ops.exclude_locally(checkout, "/planted/")
+        worktree_ops.exclude_locally(checkout, "/planted/")
 
     assert (checkout / ".git" / "info" / "exclude").is_symlink(), "the rig planted nothing"
     assert (outside / "victim").read_text(encoding="utf-8") == "victim\n"

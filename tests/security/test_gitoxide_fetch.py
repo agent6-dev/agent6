@@ -13,8 +13,8 @@ import pytest
 from agent6 import errors, kinds, paths
 from agent6.config import model as config_model
 from agent6.tools import git_jail
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import jail_cases
 
@@ -40,7 +40,7 @@ def test_a_fetch_git_would_serve_from_a_jail_refuses_and_starts_no_helper(
         git_policy.use(git_policy.GitPolicy(backend="gitoxide")),
         pytest.raises(errors.OperatorError, match=f'"{isolation}" jail'),
     ):
-        git_ops.fetch_branch(tmp_path, tmp_path / "clone", "HEAD:refs/x", sender=sender)
+        worktree_ops.fetch_branch(tmp_path, tmp_path / "clone", "HEAD:refs/x", sender=sender)
     assert not started.exists()
 
 
@@ -62,7 +62,7 @@ def test_a_fetch_naming_no_sender_from_a_recorded_repository_refuses_and_starts_
     jailed = git_policy.GitPolicy(backend="gitoxide", jail=git_jail.opener(config))
 
     with git_policy.use(jailed), pytest.raises(errors.OperatorError) as refused:
-        git_ops.fetch_branch(tmp_path / "into", source, "HEAD:refs/x", sender=None)
+        worktree_ops.fetch_branch(tmp_path / "into", source, "HEAD:refs/x", sender=None)
 
     assert str(refused.value) == (
         f'git.backend = "gitoxide" cannot fetch from {source}: git reads that workspace under'
@@ -87,7 +87,7 @@ def test_a_clone_of_a_recorded_repository_refuses_and_starts_no_helper(
     jailed = git_policy.GitPolicy(backend="gitoxide", jail=git_jail.opener(config))
 
     with git_policy.use(jailed), pytest.raises(errors.OperatorError) as refused:
-        git_ops.clone_repo(origin, tmp_path / "clone")
+        worktree_ops.clone_repo(origin, tmp_path / "clone")
 
     assert str(refused.value) == (
         f'git.backend = "gitoxide" cannot clone {origin}: git reads that repository under its'
@@ -113,7 +113,7 @@ def test_a_linked_worktree_of_a_recorded_repository_refuses_and_starts_no_helper
     dest = tmp_path / "worktrees" / "fork"
 
     with git_policy.use(jailed), pytest.raises(errors.OperatorError) as refused:
-        git_ops.add_worktree(repo, dest, "HEAD")
+        worktree_ops.add_worktree(repo, dest, "HEAD")
 
     assert str(refused.value) == (
         f'git.backend = "gitoxide" cannot add a linked worktree of {repo}: git writes that'

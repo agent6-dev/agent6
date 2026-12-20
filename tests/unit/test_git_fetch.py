@@ -16,7 +16,7 @@ import pytest
 from agent6 import errors, paths, terminal
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -78,7 +78,7 @@ def test_local_fetch_timeout_ends_its_host_sender(
     monkeypatch.setattr(git_command, "GIT_TIMEOUT_S", 1.0)
     monkeypatch.setattr(git_command, "GIT_TERM_GRACE_S", 0.5)
     with pytest.raises(errors.GitError, match="got no answer within 1s"):
-        git_ops.fetch_branch(work, upstream, "main:refs/remotes/check/main", sender=None)
+        worktree_ops.fetch_branch(work, upstream, "main:refs/remotes/check/main", sender=None)
     assert started.exists()
     assert not finished.exists()
 
@@ -484,7 +484,7 @@ def test_the_scratch_repository_is_out_of_a_jailed_commands_reach(
 
     monkeypatch.setattr(git_command.subprocess, "Popen", spy)
     git_fetch.fetch_remote(work, "origin")
-    git_ops.fetch_branch(work, upstream, "refs/heads/main:refs/agent6/s/head", sender=None)
+    worktree_ops.fetch_branch(work, upstream, "refs/heads/main:refs/agent6/s/head", sender=None)
 
     for scratch in scratches:
         assert not scratch.is_relative_to(work)

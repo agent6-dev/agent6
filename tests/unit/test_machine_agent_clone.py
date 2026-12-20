@@ -26,8 +26,8 @@ from agent6.machine import contracts
 from agent6.providers import provider_types
 from agent6.sandbox import jail as sandbox_jail
 from agent6.sandbox import jail_launcher
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 BRANCH = "agent6/machine-m1"
 CHAIN = git_read.chain_ref_for("machine-m1")
@@ -694,7 +694,7 @@ def test_prune_handles_a_machine_clone_after_failed_import(
         raise errors.GitError("refs locked")
 
     with monkeypatch.context() as patch:
-        patch.setattr(git_ops, "fetch_branch", fail_import)
+        patch.setattr(worktree_ops, "fetch_branch", fail_import)
         result = runner(_req(0), None)
     assert result.reason.startswith("import of")
     assert result.payload is None

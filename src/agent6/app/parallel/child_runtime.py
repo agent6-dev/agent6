@@ -28,7 +28,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import event_log, ipc, journal, journal_operator, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import tail
 
 type PollChild = Callable[
@@ -230,7 +230,7 @@ def bridge_spawner(
             else:
                 attempt.clone(origin, holding=at, copy_objects=child_repo.copies_objects(cfg))
                 if at is not None:
-                    git_ops.checkout_detached(attempt.checkout(), at)
+                    worktree_ops.checkout_detached(attempt.checkout(), at)
                 clone = attempt.receipt()
             attempt.prepare_private(private, reuse=bool(continuation))
             config = worktrees.write_child_config(

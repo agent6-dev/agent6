@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Tests for agent6.vcs.git.ops on a temporary repository."""
+"""Tests for agent6's git operations on a temporary repository."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -42,7 +42,7 @@ def _stash_change(path: pathlib.Path, name: str, content: str, message: str) -> 
         subprocess.run(["git", "-C", str(path), "add", "--", name], check=True)
         subprocess.run(["git", "-C", str(path), "commit", "-q", "-m", f"track {name}"], check=True)
     target.write_text(content, encoding="utf-8")
-    git_ops.stash_tracked_changes(path, message)
+    worktree_ops.stash_tracked_changes(path, message)
 
 
 def test_modified_and_untracked_paths_split_the_operators_work(tmp_path: pathlib.Path) -> None:
@@ -68,7 +68,7 @@ def test_stash_tracked_changes_leaves_untracked_files_in_place(tmp_path: pathlib
     _init_repo(tmp_path)
     (tmp_path / "notes.txt").write_text("mine\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(tmp_path, "agent6 auto-stash")
+    worktree_ops.stash_tracked_changes(tmp_path, "agent6 auto-stash")
     assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "mine\n"
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\n"
     assert git_read.untracked_paths(tmp_path) == {"notes.txt"}
@@ -94,7 +94,7 @@ def test_path_limited_stash_keeps_staged_deletions_and_renames(
     else:
         subprocess.run(["git", "rm", "README.md"], cwd=tmp_path, check=True)
 
-    git_ops.stash_tracked_changes(tmp_path, "selected edits", selected)
+    worktree_ops.stash_tracked_changes(tmp_path, "selected edits", selected)
 
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\n"
     assert not (tmp_path / destination).exists()
@@ -111,7 +111,7 @@ def test_path_limited_stash_keeps_staged_deletions_and_renames(
     ).stdout
     assert saved_run == "x = 1\n"
 
-    assert git_ops.restore_stash(tmp_path, entry)
+    assert worktree_ops.restore_stash(tmp_path, entry)
     assert not (tmp_path / "README.md").exists()
     if rename:
         assert (tmp_path / destination).read_text(encoding="utf-8") == "operator draft\n"
@@ -394,12 +394,12 @@ def test_a_probe_of_a_missing_directory_answers_and_a_command_there_refuses(
 
 def test_init_repo_creates_repository(tmp_path: pathlib.Path) -> None:
     assert git_read.is_git_repo(tmp_path) is False
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     assert git_read.is_git_repo(tmp_path) is True
 
 
 def test_unignored_filters_gitignored_paths(tmp_path: pathlib.Path) -> None:
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     (tmp_path / ".gitignore").write_text(".agent6/\n", encoding="utf-8")
     (tmp_path / ".agent6").mkdir()
     (tmp_path / ".agent6" / "config.toml").write_text("x", encoding="utf-8")
@@ -414,7 +414,7 @@ def test_unignored_reads_a_file_name_as_a_name_never_as_pathspec_magic(
     tmp_path: pathlib.Path,
 ) -> None:
     """`check-ignore --stdin` read `:(glob)` as magic and failed, so no checkpoint committed."""
-    git_ops.init_repo(tmp_path)
+    worktree_ops.init_repo(tmp_path)
     (tmp_path / ".gitignore").write_text("*.log\n:!x\n", encoding="utf-8")
     names = (":(glob)notes", ":!x", "-n", ":(glob)a.log", "kept.txt", "dropped.log")
     for name in names:
@@ -440,7 +440,7 @@ def test_status_dirty_repo(tmp_path: pathlib.Path) -> None:
 
 def test_create_branch(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    git_ops.create_branch(tmp_path, "agent6/test")
+    worktree_ops.create_branch(tmp_path, "agent6/test")
     assert git_read.status(tmp_path).branch == "agent6/test"
 
 
@@ -452,7 +452,7 @@ def test_create_branch_at_is_additive_no_checkout(tmp_path: pathlib.Path) -> Non
     (tmp_path / "b.txt").write_text("b\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "second"], check=True)
-    git_ops.create_branch_at(tmp_path, "agent6/fork", base)
+    worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)
     assert git_read.status(tmp_path).branch == "main", "must not check out the new branch"
     forked = subprocess.run(
         ["git", "-C", str(tmp_path), "rev-parse", "agent6/fork"],
@@ -466,18 +466,18 @@ def test_create_branch_at_is_additive_no_checkout(tmp_path: pathlib.Path) -> Non
 def test_create_branch_at_idempotent_and_refuses_move(tmp_path: pathlib.Path) -> None:
     """A no-op when the branch already points at the sha; a GitError if it points elsewhere.
 
-    Moving a branch would be a rewrite, which git_ops refuses.
+    Moving a branch would be a rewrite, which `create_branch_at` refuses.
     """
     _init_repo(tmp_path)
     base = git_read.status(tmp_path).head_sha
-    git_ops.create_branch_at(tmp_path, "agent6/fork", base)
-    git_ops.create_branch_at(tmp_path, "agent6/fork", base)  # idempotent: no raise
+    worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)
+    worktree_ops.create_branch_at(tmp_path, "agent6/fork", base)  # idempotent: no raise
     (tmp_path / "c.txt").write_text("c\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "third"], check=True)
     other = _rev(tmp_path, "HEAD")
     with pytest.raises(errors.GitError):
-        git_ops.create_branch_at(tmp_path, "agent6/fork", other)
+        worktree_ops.create_branch_at(tmp_path, "agent6/fork", other)
 
 
 def test_a_requests_policy_is_its_own_and_ends_with_it() -> None:
@@ -645,7 +645,7 @@ def test_restore_stash_clean_apply_restores_and_drops(tmp_path: pathlib.Path) ->
     assert (tmp_path / "wip.txt").read_text(encoding="utf-8") == ""  # stashed away, tree clean
     entry = git_read.find_stash(tmp_path, "agent6 auto-stash")
     assert entry is not None
-    assert git_ops.restore_stash(tmp_path, entry) is True
+    assert worktree_ops.restore_stash(tmp_path, entry) is True
     assert (tmp_path / "wip.txt").read_text(encoding="utf-8") == "work in progress\n"
     listing = subprocess.run(
         ["git", "-C", str(tmp_path), "stash", "list"], capture_output=True, text=True, check=True
@@ -656,7 +656,7 @@ def test_restore_stash_clean_apply_restores_and_drops(tmp_path: pathlib.Path) ->
 def test_restore_stash_conflict_keeps_stash(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     (tmp_path / "README.md").write_text("stashed change\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(tmp_path, "agent6 auto-stash")
+    worktree_ops.stash_tracked_changes(tmp_path, "agent6 auto-stash")
     # A conflicting commit on the same line means the stash cannot apply cleanly.
     (tmp_path / "README.md").write_text("committed change\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
@@ -665,7 +665,7 @@ def test_restore_stash_conflict_keeps_stash(tmp_path: pathlib.Path) -> None:
     )
     entry = git_read.find_stash(tmp_path, "agent6 auto-stash")
     assert entry is not None
-    assert git_ops.restore_stash(tmp_path, entry) is False
+    assert worktree_ops.restore_stash(tmp_path, entry) is False
     listing = subprocess.run(
         ["git", "-C", str(tmp_path), "stash", "list"], capture_output=True, text=True, check=True
     ).stdout
@@ -676,15 +676,15 @@ def test_find_stash_targets_the_run_stash_not_the_latest(tmp_path: pathlib.Path)
     """The run's stash is found by its run-id message; a stash pushed mid-run is untouched."""
     _init_repo(tmp_path)
     _stash_change(
-        tmp_path, "pre.txt", "pre-run work\n", git_ops.auto_stash_message("sunny-otter-AAA111")
+        tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
     _stash_change(
         tmp_path, "mid.txt", "mid-run stash by someone else\n", "user work stashed mid-run"
     )
-    entry = git_read.find_stash(tmp_path, git_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
     assert entry.ref == "stash@{1}"
-    assert git_ops.restore_stash(tmp_path, entry) is True
+    assert worktree_ops.restore_stash(tmp_path, entry) is True
     assert (tmp_path / "pre.txt").read_text(encoding="utf-8") == "pre-run work\n"
     # the mid-run stash stays a stash
     assert (tmp_path / "mid.txt").read_text(encoding="utf-8") == ""
@@ -704,9 +704,9 @@ def test_restore_stash_raced_drop_puts_the_bystander_back(
     """
     _init_repo(tmp_path)
     _stash_change(
-        tmp_path, "pre.txt", "pre-run work\n", git_ops.auto_stash_message("sunny-otter-AAA111")
+        tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, git_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
 
     real_run = git_command.run
@@ -740,7 +740,7 @@ def test_restore_stash_raced_drop_puts_the_bystander_back(
     monkeypatch.setattr(git_command, "run", racing_run)
     identity = git_read.CommitIdentity(name="Configured", email="configured@example.org")
     with git_policy.use(git_policy.GitPolicy(ref_identity=identity)):
-        assert git_ops.restore_stash(tmp_path, entry) is True
+        assert worktree_ops.restore_stash(tmp_path, entry) is True
     reflog = subprocess.run(
         ["git", "reflog", "-1", "--format=%gn <%ge>", "refs/stash"],
         cwd=tmp_path,
@@ -755,16 +755,20 @@ def test_restore_stash_raced_drop_puts_the_bystander_back(
     ).stdout
     assert "bystander" in listing  # never silently destroyed
     # Ours survives too: dropping it again would race the same way.
-    assert git_ops.auto_stash_message("sunny-otter-AAA111") in listing
+    assert worktree_ops.auto_stash_message("sunny-otter-AAA111") in listing
 
 
 def test_find_stash_does_not_prefix_match_another_runs_stash(tmp_path: pathlib.Path) -> None:
     """The stash lookup matches the pushed message exactly: `-l1` is a prefix of `-l10`."""
     _init_repo(tmp_path)
-    _stash_change(tmp_path, "one.txt", "child l1 work\n", git_ops.auto_stash_message("group-l1"))
+    _stash_change(
+        tmp_path, "one.txt", "child l1 work\n", worktree_ops.auto_stash_message("group-l1")
+    )
     # newer: listed first
-    _stash_change(tmp_path, "ten.txt", "child l10 work\n", git_ops.auto_stash_message("group-l10"))
-    entry = git_read.find_stash(tmp_path, git_ops.auto_stash_message("group-l1"))
+    _stash_change(
+        tmp_path, "ten.txt", "child l10 work\n", worktree_ops.auto_stash_message("group-l10")
+    )
+    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("group-l1"))
     assert entry is not None
     assert entry.ref == "stash@{1}"  # the l1 stash, not the newer l10 one
 
@@ -779,9 +783,9 @@ def test_raced_drop_failed_putback_raises_with_recovery(
     """
     _init_repo(tmp_path)
     _stash_change(
-        tmp_path, "pre.txt", "pre-run work\n", git_ops.auto_stash_message("sunny-otter-AAA111")
+        tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, git_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
 
     real_run = git_command.run
@@ -818,7 +822,7 @@ def test_raced_drop_failed_putback_raises_with_recovery(
 
     monkeypatch.setattr(git_command, "run", racing_run)
     with pytest.raises(errors.GitError) as excinfo:
-        git_ops.restore_stash(tmp_path, entry)
+        worktree_ops.restore_stash(tmp_path, entry)
     msg = str(excinfo.value)
     assert "git stash store" in msg  # the recovery command, ready to paste
     assert "bystander" in msg  # names whose work went missing
@@ -1001,7 +1005,7 @@ def test_stuck_lock_cleanup_gets_only_the_term_grace(tmp_path: pathlib.Path) -> 
 
 def test_find_stash_missing_returns_none(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    assert git_read.find_stash(tmp_path, git_ops.auto_stash_message("nope")) is None
+    assert git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("nope")) is None
 
 
 def test_restore_stash_survives_index_shift_after_lookup(tmp_path: pathlib.Path) -> None:
@@ -1011,13 +1015,13 @@ def test_restore_stash_survives_index_shift_after_lookup(tmp_path: pathlib.Path)
     """
     _init_repo(tmp_path)
     _stash_change(
-        tmp_path, "pre.txt", "pre-run work\n", git_ops.auto_stash_message("sunny-otter-AAA111")
+        tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, git_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None and entry.ref == "stash@{0}"
     # A stash pushed after the lookup makes the recorded position point at someone else's work.
     _stash_change(tmp_path, "mid.txt", "mid work\n", "pushed after lookup")
-    assert git_ops.restore_stash(tmp_path, entry) is True
+    assert worktree_ops.restore_stash(tmp_path, entry) is True
     assert (tmp_path / "pre.txt").read_text(encoding="utf-8") == "pre-run work\n"
     assert (tmp_path / "mid.txt").read_text(encoding="utf-8") == ""  # the other stash stays a stash
     listing = subprocess.run(
@@ -1172,7 +1176,7 @@ def test_add_worktree_is_detached_shares_refs_and_is_removed_alone(tmp_path: pat
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", "second"], check=True)
     wt = tmp_path / "wt"
 
-    git_ops.add_worktree(repo, wt, base)
+    worktree_ops.add_worktree(repo, wt, base)
     assert (wt / ".git").is_file()
     assert _rev(wt, "HEAD") == base
     assert (wt / "README.md").read_text(encoding="utf-8") == "hi\n"
@@ -1185,15 +1189,15 @@ def test_add_worktree_is_detached_shares_refs_and_is_removed_alone(tmp_path: pat
     )  # the main checkout: untouched
 
     other = tmp_path / "other"
-    git_ops.add_worktree(repo, other, base)
+    worktree_ops.add_worktree(repo, other, base)
     shutil.rmtree(other)  # missing, its record kept: not agent6's to prune
     plain = tmp_path / "plain"
     plain.mkdir()
     (plain / ".git").write_text("gitdir: /nowhere/.git/worktrees/x\n", encoding="utf-8")
 
-    assert git_ops.remove_worktree(repo, plain) is False
+    assert worktree_ops.remove_worktree(repo, plain) is False
     assert (plain / ".git").is_file()
-    assert git_ops.remove_worktree(repo, wt) is True
+    assert worktree_ops.remove_worktree(repo, wt) is True
     assert not wt.exists()
     listed = subprocess.run(
         ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
@@ -1219,7 +1223,7 @@ def test_plumb_merge_from_a_linked_worktree_brings_the_main_checkout_forward(
     run_tip = _child_commit(repo, base, "feat.txt", "x\n")
     subprocess.run(["git", "-C", str(repo), "update-ref", "refs/agent6/r1", run_tip], check=True)
     wt = tmp_path / "wt"
-    git_ops.add_worktree(repo, wt, base)
+    worktree_ops.add_worktree(repo, wt, base)
 
     res = git_ops.plumb_merge(wt, "main", "refs/agent6/r1", method="merge", message="Merge")
     assert not res.conflicted
@@ -1368,7 +1372,7 @@ def test_clone_repo_local_clone(tmp_path: pathlib.Path) -> None:
     origin.mkdir()
     _init_repo(origin)
     dest = tmp_path / "clone"
-    git_ops.clone_repo(origin, dest)
+    worktree_ops.clone_repo(origin, dest)
     assert (dest / "README.md").read_text(encoding="utf-8") == "hi\n"
     assert git_read.status(dest).head_sha == git_read.status(origin).head_sha
 
@@ -1381,7 +1385,7 @@ def test_clone_repo_raises_on_existing_dest(tmp_path: pathlib.Path) -> None:
     dest.mkdir()
     (dest / "occupied.txt").write_text("x\n", encoding="utf-8")
     with pytest.raises(errors.GitError):
-        git_ops.clone_repo(origin, dest)
+        worktree_ops.clone_repo(origin, dest)
 
 
 def test_fetch_branch_imports_the_branch_from_the_path(tmp_path: pathlib.Path) -> None:
@@ -1389,10 +1393,12 @@ def test_fetch_branch_imports_the_branch_from_the_path(tmp_path: pathlib.Path) -
     origin.mkdir()
     _init_repo(origin)
     clone = tmp_path / "clone"
-    git_ops.clone_repo(origin, clone)
-    git_ops.create_branch(clone, "agent6/r1")
+    worktree_ops.clone_repo(origin, clone)
+    worktree_ops.create_branch(clone, "agent6/r1")
     _commit_file(clone, "feat.txt", "x\n", "add feat")
-    git_ops.fetch_branch(origin, clone, "agent6/r1:agent6/r1", sender=jail_env.clone_jail(clone))
+    worktree_ops.fetch_branch(
+        origin, clone, "agent6/r1:agent6/r1", sender=jail_env.clone_jail(clone)
+    )
     sha = subprocess.run(
         ["git", "-C", str(origin), "rev-parse", "refs/heads/agent6/r1"],
         capture_output=True,
@@ -1407,18 +1413,18 @@ def test_fetch_branch_refuses_non_ff_update(tmp_path: pathlib.Path) -> None:
     origin = tmp_path / "origin"
     origin.mkdir()
     _init_repo(origin)
-    git_ops.create_branch(origin, "agent6/r1")
+    worktree_ops.create_branch(origin, "agent6/r1")
     _commit_file(origin, "ours.txt", "o\n", "origin r1")
     origin_sha = git_read.status(origin).head_sha
-    git_ops.create_branch(origin, "main")
+    worktree_ops.create_branch(origin, "main")
     clone = tmp_path / "clone"
-    git_ops.clone_repo(origin, clone)
+    worktree_ops.clone_repo(origin, clone)
     subprocess.run(
         ["git", "-C", str(clone), "checkout", "-q", "-b", "agent6/r1", "main"], check=True
     )
     _commit_file(clone, "theirs.txt", "t\n", "clone r1")  # diverged from origin's r1
     with pytest.raises(errors.GitError):
-        git_ops.fetch_branch(
+        worktree_ops.fetch_branch(
             origin, clone, "agent6/r1:agent6/r1", sender=jail_env.clone_jail(clone)
         )
     kept = subprocess.run(
@@ -1436,24 +1442,24 @@ def test_fetch_branch_refuses_a_non_ff_update_of_any_ref(tmp_path: pathlib.Path,
     origin = tmp_path / "origin"
     origin.mkdir()
     _init_repo(origin)
-    git_ops.set_ref(origin, ref, "HEAD")
+    worktree_ops.set_ref(origin, ref, "HEAD")
     clone = tmp_path / "clone"
-    git_ops.clone_repo(origin, clone)
-    git_ops.fetch_branch(clone, origin, f"{ref}:{ref}", sender=None)
-    git_ops.set_ref(clone, ref, _commit_file(clone, "theirs.txt", "t\n", "clone work"))
+    worktree_ops.clone_repo(origin, clone)
+    worktree_ops.fetch_branch(clone, origin, f"{ref}:{ref}", sender=None)
+    worktree_ops.set_ref(clone, ref, _commit_file(clone, "theirs.txt", "t\n", "clone work"))
     ours = _commit_file(origin, "ours.txt", "o\n", "origin work")
-    git_ops.set_ref(origin, ref, ours)
+    worktree_ops.set_ref(origin, ref, ours)
 
     sender = jail_env.clone_jail(clone)
     with pytest.raises(errors.GitError, match="refusing to move it"):
-        git_ops.fetch_branch(origin, clone, f"{ref}:{ref}", sender=sender)
+        worktree_ops.fetch_branch(origin, clone, f"{ref}:{ref}", sender=sender)
     assert _rev(origin, ref) == ours
     # A `+` forces the move, and a ref the fetched commit contains moves without one.
-    git_ops.fetch_branch(origin, clone, f"+{ref}:{ref}", sender=sender)
+    worktree_ops.fetch_branch(origin, clone, f"+{ref}:{ref}", sender=sender)
     assert _rev(origin, ref) == _rev(clone, ref)
     ahead = _commit_file(clone, "more.txt", "m\n", "more clone work")
-    git_ops.set_ref(clone, ref, ahead)
-    git_ops.fetch_branch(origin, clone, f"{ref}:{ref}", sender=sender)
+    worktree_ops.set_ref(clone, ref, ahead)
+    worktree_ops.fetch_branch(origin, clone, f"{ref}:{ref}", sender=sender)
     assert _rev(origin, ref) == ahead
 
 
@@ -1463,22 +1469,22 @@ def test_fetch_branch_leaves_a_checked_out_branch_alone(tmp_path: pathlib.Path) 
     origin.mkdir()
     _init_repo(origin)
     clone = tmp_path / "clone"
-    git_ops.clone_repo(origin, clone)
+    worktree_ops.clone_repo(origin, clone)
     _commit_file(clone, "feat.txt", "x\n", "add feat")
     origin_sha = git_read.status(origin).head_sha
     sender = jail_env.clone_jail(clone)
     with pytest.raises(errors.GitError, match="checked out"):
-        git_ops.fetch_branch(origin, clone, "main:main", sender=sender)
+        worktree_ops.fetch_branch(origin, clone, "main:main", sender=sender)
     assert git_read.status(origin).head_sha == origin_sha
     # A session's mirror moves its own branch wherever it is checked out.
-    git_ops.mirror_session(origin, clone, "refs/agent6/s/head", "main", sender=sender)
+    worktree_ops.mirror_session(origin, clone, "refs/agent6/s/head", "main", sender=sender)
     assert git_read.status(origin).head_sha == git_read.status(clone).head_sha
 
 
 def test_list_run_commits_oldest_first(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     base = git_read.status(tmp_path).head_sha
-    git_ops.create_branch(tmp_path, "agent6/r1")
+    worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
     rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
@@ -1488,7 +1494,7 @@ def test_list_run_commits_oldest_first(tmp_path: pathlib.Path) -> None:
 def test_condense_strips_prefix_and_bullets(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     base = git_read.status(tmp_path).head_sha
-    git_ops.create_branch(tmp_path, "agent6/r1")
+    worktree_ops.create_branch(tmp_path, "agent6/r1")
     _commit_file(tmp_path, "a.txt", "a\n", "agent6 turn 1: add a")
     _commit_file(tmp_path, "b.txt", "b\n", "agent6 turn 2: add b")
     rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
@@ -1615,7 +1621,7 @@ def test_diff_of_non_utf8_file_does_not_crash(tmp_path: pathlib.Path) -> None:
 def test_list_run_commits_preserves_body_with_separator_bytes(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
     base = git_read.status(tmp_path).head_sha
-    git_ops.create_branch(tmp_path, "agent6/r1")
+    worktree_ops.create_branch(tmp_path, "agent6/r1")
     body = "line A \x1f mid \x1e end\n\nCo-authored-by: Op <op@x>"
     _commit_file(tmp_path, "a.txt", "a\n", f"agent6 turn 1: add a\n\n{body}")
     rows = git_read.list_run_commits(tmp_path, base, "agent6/r1")
@@ -1697,7 +1703,7 @@ def test_chain_commit_brings_a_checked_out_run_branch_index_forward(tmp_path: pa
     """Moving a checked-out run branch advances its clean index with the ref."""
     _init_repo(tmp_path)
     base = _rev(tmp_path, "HEAD")
-    git_ops.create_branch(tmp_path, "agent6/r1")
+    worktree_ops.create_branch(tmp_path, "agent6/r1")
     (tmp_path / "README.md").write_text("run\n", encoding="utf-8")
 
     sha = git_ops.chain_commit(
@@ -1720,7 +1726,7 @@ def test_chain_merge_adds_a_child_to_a_checked_out_run_branch(tmp_path: pathlib.
     """
     _init_repo(tmp_path)
     base = _rev(tmp_path, "HEAD")
-    git_ops.create_branch(tmp_path, "agent6/r1")
+    worktree_ops.create_branch(tmp_path, "agent6/r1")
     (tmp_path / "README.md").write_text("run\n", encoding="utf-8")
     tip = git_ops.chain_commit(
         tmp_path, "step", ref="refs/agent6/r1/head", fallback_parent=base, also_branch="agent6/r1"
@@ -2506,13 +2512,13 @@ def test_remove_worktree_reports_a_tree_it_could_not_delete(tmp_path: pathlib.Pa
     _init_repo(repo)
     base = _rev(repo, "HEAD")
     wt = tmp_path / "wt"
-    git_ops.add_worktree(repo, wt, base)
+    worktree_ops.add_worktree(repo, wt, base)
     held = wt / "held"
     held.mkdir()
     (held / "f").write_text("x\n", encoding="utf-8")
     held.chmod(0o500)
     try:
-        assert git_ops.remove_worktree(repo, wt) is False
+        assert worktree_ops.remove_worktree(repo, wt) is False
         assert held.is_dir()
     finally:
         held.chmod(0o700)
@@ -2524,14 +2530,14 @@ def test_remove_worktree_ignores_the_pointer_the_worktree_holds(tmp_path: pathli
     _init_repo(repo)
     base = _rev(repo, "HEAD")
     fork, other = tmp_path / "fork", tmp_path / "other"
-    git_ops.add_worktree(repo, fork, base)
-    git_ops.add_worktree(repo, other, base)
+    worktree_ops.add_worktree(repo, fork, base)
+    worktree_ops.add_worktree(repo, other, base)
     (other / "staged.txt").write_text("kept\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(other), "add", "staged.txt"], check=True)
     records = repo / ".git" / "worktrees"
     (fork / ".git").write_text(f"gitdir: {records / 'other'}\n", encoding="utf-8")
 
-    assert git_ops.remove_worktree(repo, fork) is True
+    assert worktree_ops.remove_worktree(repo, fork) is True
     assert not fork.exists()
     assert sorted(p.name for p in records.iterdir()) == ["other"]
     assert git_read.porcelain_entries(other) == [("A ", "staged.txt")]
@@ -2542,10 +2548,10 @@ def test_remove_worktree_keeps_a_locked_worktree(tmp_path: pathlib.Path) -> None
     repo = tmp_path / "repo"
     _init_repo(repo)
     wt = tmp_path / "wt"
-    git_ops.add_worktree(repo, wt, _rev(repo, "HEAD"))
+    worktree_ops.add_worktree(repo, wt, _rev(repo, "HEAD"))
     subprocess.run(["git", "-C", str(repo), "worktree", "lock", str(wt)], check=True)
 
-    assert git_ops.remove_worktree(repo, wt) is False
+    assert worktree_ops.remove_worktree(repo, wt) is False
     assert (wt / "README.md").is_file()
 
 
@@ -2671,7 +2677,7 @@ def test_a_name_that_is_not_utf8_round_trips_through_every_listing(tmp_path: pat
     assert git_read.unignored(tmp_path, (name,)) == (name,)
     (tmp_path / name).write_bytes(b"two\n")
     assert git_read.modified_paths(tmp_path) == [name]
-    git_ops.stash_tracked_changes(tmp_path, "m", [name])
+    worktree_ops.stash_tracked_changes(tmp_path, "m", [name])
     assert git_read.modified_paths(tmp_path) == []
     assert (tmp_path / name).read_bytes() == b"one\n"
 

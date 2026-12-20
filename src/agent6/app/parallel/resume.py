@@ -20,8 +20,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import git_jail
-from agent6.vcs.git import index_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import index_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
 
@@ -348,14 +347,14 @@ def prepare(
             attempt.keep(archive, "earlier checkout")
         try:
             attempt.clone(origin, holding=end.tip, copy_objects=copy_objects)
-            git_ops.checkout_detached(attempt.checkout(), end.tip)
+            worktree_ops.checkout_detached(attempt.checkout(), end.tip)
             if end.record.git_control != "model" and end.tip != end.record.base_sha:
                 tip = end.tip
                 chain = git_read.chain_ref_for(spec.session_id)
                 ref = git_read.run_branch_for(spec.session_id)
                 # No sender: the origin's `.git` access record decides where its side runs.
-                git_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
-                git_ops.create_branch_at(attempt.checkout(), ref, tip)
+                worktree_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
+                worktree_ops.create_branch_at(attempt.checkout(), ref, tip)
             if end.end_tree:
                 index_ops.restore_child_trees(attempt.checkout(), end.end_tree, end.index_tree)
             clone = attempt.receipt()

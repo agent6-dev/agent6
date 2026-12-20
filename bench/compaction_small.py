@@ -16,7 +16,7 @@ from agent6 import paths
 from agent6.config import io
 from agent6.config import model as config_model
 from agent6.sessions import ipc
-from agent6.vcs.git import index_ops, ops, read
+from agent6.vcs.git import index_ops, read, worktree_ops
 
 TASK = (
     "Extend the six modules in spec.md in the given order. Add one unittest per rule, "
@@ -75,7 +75,7 @@ def prepare(dest: pathlib.Path) -> compaction_slot.Opening:
     (repo / "spec.md").write_bytes((FIXTURE / "spec.md").read_bytes())
     (repo / ".gitignore").write_text("__pycache__/\n")
     files_to_commit = tuple(p.name for p in repo.iterdir())
-    ops.init_repo(repo)
+    worktree_ops.init_repo(repo)
     index_ops.commit_paths(
         repo, "seed", files_to_commit, identity=read.CommitIdentity("bench", "bench@localhost")
     )

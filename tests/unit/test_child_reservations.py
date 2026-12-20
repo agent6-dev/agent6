@@ -23,7 +23,7 @@ from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import lock
 from agent6.ui.cli import parallel
-from agent6.vcs.git import index_ops, ops, read
+from agent6.vcs.git import index_ops, read, worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -157,8 +157,8 @@ def test_swapped_reservation(
     cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
     root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     other = tmp_path / "other"
-    ops.clone_repo(repo, other)
-    checkout = ops.checkout_detached
+    worktree_ops.clone_repo(repo, other)
+    checkout = worktree_ops.checkout_detached
     clone = child_repo.clone_worktree
 
     def swap() -> None:
@@ -181,7 +181,7 @@ def test_swapped_reservation(
             swap()
 
     monkeypatch.setattr(child_repo, "clone_worktree", after_clone)
-    monkeypatch.setattr(ops, "checkout_detached", after_checkout)
+    monkeypatch.setattr(worktree_ops, "checkout_detached", after_checkout)
     monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
     group = children.build_child_spawner(
         cfg,
@@ -272,11 +272,11 @@ def test_swapped_continuation(
 
     root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     other = tmp_path / "other"
-    ops.clone_repo(repo, other)
+    worktree_ops.clone_repo(repo, other)
     held = _repository_state(other)
     modules = {"clone_worktree": child_repo, "restore_child_trees": index_ops}
-    source = modules.get(after, ops)
-    target = modules.get(before, ops)
+    source = modules.get(after, worktree_ops)
+    target = modules.get(before, worktree_ops)
     operation = getattr(source, after)
 
     def swap(*args: object, **kwargs: object) -> None:

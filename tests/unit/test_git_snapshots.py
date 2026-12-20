@@ -5,9 +5,9 @@ import pathlib
 import pytest
 
 from agent6 import errors
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
+from agent6.vcs.git import worktree_ops
 from tests import review_helpers
 
 
@@ -22,7 +22,7 @@ def test_snapshot_is_idempotent_cloneable_and_not_a_run_tip(tmp_path: pathlib.Pa
     git(repo, "commit", "-qm", "base")
     base = git(repo, "rev-parse", "HEAD").strip()
     chain = git_read.chain_ref_for("test")
-    git_ops.set_ref(repo, chain, base)
+    worktree_ops.set_ref(repo, chain, base)
     (repo / "a").write_text("reviewed\n")
     tree = git_read.worktree_tree(repo, base, ())
     ref = git_read.review_snapshot_ref_for("test", git_read.tree_sha(repo, base), tree)
@@ -38,9 +38,9 @@ def test_snapshot_is_idempotent_cloneable_and_not_a_run_tip(tmp_path: pathlib.Pa
     assert git(repo, "rev-parse", "HEAD").strip() == base
     assert (repo / "a").read_text() == "later\n"
     clone = tmp_path / "clone"
-    git_ops.clone_repo(repo, clone)
-    git_ops.fetch_branch(clone, repo, ref, sender=None)
-    git_ops.checkout_detached(clone, sha)
+    worktree_ops.clone_repo(repo, clone)
+    worktree_ops.fetch_branch(clone, repo, ref, sender=None)
+    worktree_ops.checkout_detached(clone, sha)
     assert (clone / "a").read_text() == "reviewed\n"
     with pytest.raises(errors.GitError, match="snapshot"):
         git_snapshots.snapshot_commit(repo, git_read.tree_sha(repo, base), parents=(base,), ref=ref)

@@ -23,8 +23,7 @@ import pytest
 
 from agent6 import errors, kinds, paths
 from agent6.vcs.git import fetch as git_fetch
-from agent6.vcs.git import ops as git_ops
-from agent6.vcs.git import upload_pack
+from agent6.vcs.git import upload_pack, worktree_ops
 from tests import jail_cases
 from tests.security import test_git_clone_boundary as clone_boundary
 from tests.security import test_git_import_boundary as import_boundary
@@ -102,14 +101,14 @@ def test_a_rigged_recorded_source_sends_nothing_of_another_repository(
 
     # The rigging is live: the same fetch from a source with no record brings the commit.
     host = _receiver(tmp_path / "host")
-    git_ops.fetch_branch(host, source, _SPEC, sender=None)
+    worktree_ops.fetch_branch(host, source, _SPEC, sender=None)
     assert import_boundary._has(host, theirs[0]), "the rigging sends nothing: the test pins nothing"
 
     clone_boundary._recorded(source, isolation)
     before = clone_boundary._files(other)
     into = _receiver(tmp_path / "into")
     with contextlib.suppress(errors.GitError):
-        git_ops.fetch_branch(into, source, _SPEC, sender=None)
+        worktree_ops.fetch_branch(into, source, _SPEC, sender=None)
     arrived = [sha for sha in theirs if import_boundary._has(into, sha)]
     assert not arrived, f"the fetch brought another repository's objects: {arrived}"
     assert clone_boundary._files(other) == before
@@ -167,7 +166,7 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
 
     monkeypatch.setattr(upload_pack, "command", spying)
 
-    git_ops.fetch_branch(into, source, "main:refs/heads/fetched", sender=None)
+    worktree_ops.fetch_branch(into, source, "main:refs/heads/fetched", sender=None)
     assert git_fetch.fetch_remote(into, "origin") == f"fetched origin: {_BRANCH}, main"
 
     assert served == [(isolation, source.resolve())] * 2
@@ -195,12 +194,12 @@ def test_a_recorded_receiver_whose_commondir_names_another_repository_writes_not
     spec = "main:refs/heads/fetched"
 
     with contextlib.suppress(errors.GitError):
-        git_ops.fetch_branch(clone, source, spec, sender=None)
+        worktree_ops.fetch_branch(clone, source, spec, sender=None)
 
     assert clone_boundary._files(other) == before
     # The rigging is live: with no record the same fetch writes the commit and the ref there.
     paths.git_exposure_record(clone).unlink()
-    git_ops.fetch_branch(clone, source, spec, sender=None)
+    worktree_ops.fetch_branch(clone, source, spec, sender=None)
     assert import_boundary._has(other, tip), "the rigging writes nothing: the test pins nothing"
     assert import_boundary._git(other, "rev-parse", "fetched") == tip
 
@@ -263,7 +262,7 @@ def test_a_fetch_git_can_serve_from_a_recorded_dot_git_beside_its_path_refuses(
 
     # The rigging is live: with no record, the fetch that names the path sends the commit.
     host = _receiver(tmp_path / "host")
-    git_ops.fetch_branch(host, named, _SPEC, sender=None)
+    worktree_ops.fetch_branch(host, named, _SPEC, sender=None)
     assert import_boundary._has(host, theirs[0]), (
         "git served no `.git` sibling: the test pins nothing"
     )
@@ -271,7 +270,7 @@ def test_a_fetch_git_can_serve_from_a_recorded_dot_git_beside_its_path_refuses(
     clone_boundary._recorded(source, isolation)
     into = _receiver(tmp_path / "into")
     with pytest.raises(errors.GitError) as refused:
-        git_ops.fetch_branch(into, named, _SPEC, sender=None)
+        worktree_ops.fetch_branch(into, named, _SPEC, sender=None)
     assert str(refused.value) == (
         f"fetch from {named} refused: git sends from {source} when {named} holds no repository,"
         f" and {source} has a .git access record; name {source} to send from its git jail"

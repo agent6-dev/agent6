@@ -27,8 +27,8 @@ import pytest
 import agent6
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 from tests import jail_cases
 
 _SESSION = "kid1"
@@ -40,13 +40,13 @@ import pathlib, sys
 from agent6 import errors
 from agent6.config import model as config_model
 from agent6.tools import policy
-from agent6.vcs.git import command, ops
+from agent6.vcs.git import command, worktree_ops
 command.GIT_TRANSFER_TIMEOUT_S, command.GIT_TERM_GRACE_S = 3.0, 1.0
 origin, child, level = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[4]
 confined = config_model.Config.model_validate({"sandbox": {"isolation": level}})
 sender = policy.workspace_jail(child, confined, ran_under=level)
 try:
-    ops.fetch_branch(origin, child, sys.argv[3], sender=sender)
+    worktree_ops.fetch_branch(origin, child, sys.argv[3], sender=sender)
 except errors.GitError as exc:
     print(exc)
 """
@@ -154,7 +154,7 @@ def test_a_rigged_clone_imports_nothing_of_another_repository(
     # The rigging is live: the same fetch with the clone's side on the host sends the commit.
     host = tmp_path / "host"
     subprocess.run(["git", "clone", "-q", str(origin), str(host)], check=True)
-    git_ops.fetch_branch(host, child, spec, sender=None)
+    worktree_ops.fetch_branch(host, child, spec, sender=None)
     assert _has(host, theirs[0]), "the rigging sends nothing on the host: the test pins nothing"
 
     refused = False

@@ -17,8 +17,8 @@ from agent6.app import finalize as _finalize
 from agent6.app import reporter
 from agent6.harness import advice, loop_snapshot
 from agent6.sessions import layout as sessions_layout
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 def _layout(
@@ -927,9 +927,9 @@ def test_finalize_auto_stash_pops_the_run_stash_not_the_latest(
     git("add", "-A")
     git("commit", "-qm", "base")
     (repo / "pre.txt").write_text("pre-run work\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(repo, git_ops.auto_stash_message("r1"))
+    worktree_ops.stash_tracked_changes(repo, worktree_ops.auto_stash_message("r1"))
     (repo / "mid.txt").write_text("mid-run work\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(repo, "operator stash pushed mid-run")
+    worktree_ops.stash_tracked_changes(repo, "operator stash pushed mid-run")
     base = subprocess.run(
         ["git", "-C", str(repo), "branch", "--show-current"],
         check=True,
@@ -988,7 +988,7 @@ def test_finalize_auto_stash_prints_a_failed_bystander_putback(
     git("add", "-A")
     git("commit", "-qm", "base")
     (repo / "base.txt").write_text("pre-run work\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(repo, git_ops.auto_stash_message("r1"))
+    worktree_ops.stash_tracked_changes(repo, worktree_ops.auto_stash_message("r1"))
 
     def raising_restore(cwd: object, entry: object) -> bool:
         raise errors.GitError(
@@ -996,7 +996,7 @@ def test_finalize_auto_stash_prints_a_failed_bystander_putback(
             " it back failed; restore it with:\n    git stash store -m 'x' abc123"
         )
 
-    monkeypatch.setattr(git_ops, "restore_stash", raising_restore)
+    monkeypatch.setattr(worktree_ops, "restore_stash", raising_restore)
     _finalize.finalize_auto_stash(
         repo,
         base_branch="main",
@@ -1026,10 +1026,10 @@ def test_stash_recovery_hint_is_identity_stable(tmp_path: pathlib.Path) -> None:
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
     (repo / "f.txt").write_text("pre-run work\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(repo, git_ops.auto_stash_message("r9"))
+    worktree_ops.stash_tracked_changes(repo, worktree_ops.auto_stash_message("r9"))
     # A stash pushed later shifts every position; the hint must not care.
     (repo / "f.txt").write_text("someone else\n", encoding="utf-8")
-    git_ops.stash_tracked_changes(repo, "an unrelated stash")
+    worktree_ops.stash_tracked_changes(repo, "an unrelated stash")
 
     hint = _finalize.stash_recovery_hint(repo, session_id="r9", base_branch="main")
     assert hint is not None

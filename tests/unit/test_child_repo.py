@@ -11,8 +11,8 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 
 def _git(repo: pathlib.Path, *args: str) -> None:
@@ -67,7 +67,7 @@ def test_import_run_fetches_the_branch_and_leaves_the_record_in_place(
     child_repo.clone_worktree(origin, child_worktree)
 
     branch = "agent6/child-1"
-    git_ops.create_branch(child_worktree, branch)
+    worktree_ops.create_branch(child_worktree, branch)
     (child_worktree / "feature.txt").write_text("new stuff\n", encoding="utf-8")
     _git(child_worktree, "add", "-A")
     _git(child_worktree, "commit", "-q", "-m", "child change")
@@ -148,7 +148,7 @@ def test_import_run_refuses_existing_branch(tmp_path: pathlib.Path) -> None:
     origin = tmp_path / "origin"
     _init_repo(origin)
     branch = "agent6/child-1"
-    git_ops.create_branch(origin, branch)
+    worktree_ops.create_branch(origin, branch)
     _git(origin, "checkout", "main")
 
     child_worktree = tmp_path / "child-1"

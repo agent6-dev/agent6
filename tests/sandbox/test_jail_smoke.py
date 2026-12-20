@@ -1108,7 +1108,7 @@ def test_jail_fork_worktree_reads_the_repository_git(
     """
     from agent6.config import model as config_model
     from agent6.tools import policy as tools_policy
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import worktree_ops
 
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
@@ -1116,7 +1116,7 @@ def test_jail_fork_worktree_reads_the_repository_git(
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
     wt = tmp_path / "wt"
-    git_ops.add_worktree(repo, wt, "HEAD")
+    worktree_ops.add_worktree(repo, wt, "HEAD")
 
     def jailed(*argv: str, granted: bool) -> tuple[int, str, str]:
         # A git command needs no network; the run's own policy would attach

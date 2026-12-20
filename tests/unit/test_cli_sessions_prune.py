@@ -17,6 +17,7 @@ from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import worktree_ops
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -829,9 +830,9 @@ def _fork_with_worktree(
 
     base = _git(repo, "rev-parse", "HEAD")
     worktree = worktrees.child_worktree_root(config_model.Config(), repo, session_id)
-    git_ops.add_worktree(repo, worktree, base)
+    worktree_ops.add_worktree(repo, worktree, base)
     _git(repo, "branch", f"agent6/{session_id}", base)
-    git_ops.set_ref(repo, git_read.chain_ref_for(session_id), base)
+    worktree_ops.set_ref(repo, git_read.chain_ref_for(session_id), base)
     if record:
         layout = sessions_layout.SessionLayout(
             state_dir=paths.state_dir(repo), session_id=session_id
@@ -956,7 +957,7 @@ def test_prune_leaves_a_worktree_no_manifest_records_alone(
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-q", "-m", "init")
     foreign = worktrees.child_worktree_root(config_model.Config(), tmp_path, "my-experiment")
-    git_ops.add_worktree(tmp_path, foreign, _git(tmp_path, "rev-parse", "HEAD"))
+    worktree_ops.add_worktree(tmp_path, foreign, _git(tmp_path, "rev-parse", "HEAD"))
     (foreign / "draft.txt").write_text("uncommitted\n", encoding="utf-8")
     forgotten = _fork_with_worktree(tmp_path, "fork-forgot11", merged=False, record=False)
     (forgotten / "wip.txt").write_text("in flight\n", encoding="utf-8")
@@ -998,7 +999,7 @@ def _record(
 ) -> pathlib.Path:
     """A session manifest naming *worktree* (an `/undo` fork's shares its source's)."""
     base = _git(repo, "rev-parse", "HEAD")
-    git_ops.set_ref(repo, git_read.chain_ref_for(session_id), base)
+    worktree_ops.set_ref(repo, git_read.chain_ref_for(session_id), base)
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id=session_id)
     layout.ensure()
     data: dict[str, object] = {
