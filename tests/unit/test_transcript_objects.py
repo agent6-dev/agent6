@@ -126,6 +126,28 @@ def test_transcript_readers_materialize_before_search_and_seq_window(
     assert json.loads(capsys.readouterr().out) == [record]
 
 
+@pytest.mark.parametrize("digest", [False, "a" * 63, "A" * 64])
+def test_malformed_object_hash_is_rejected_before_reading(
+    tmp_path: pathlib.Path, digest: object
+) -> None:
+    """An invalid digest must never reach the file reader."""
+    from agent6.sessions import objects
+
+    def unexpected_read(path: pathlib.Path) -> bytes:
+        pytest.fail(f"read {path}")
+
+    with pytest.raises(objects.ObjectStoreError, match="invalid object hash"):
+        objects.materialize({"$object": digest}, tmp_path, read_bytes=unexpected_read)
+
+
+def test_an_object_key_beside_another_key_is_data(tmp_path: pathlib.Path) -> None:
+    """Only the nested reference in the list should be replaced."""
+    from agent6.sessions import objects
+
+    record = {"$object": "literal", "items": [objects.put("saved", tmp_path)]}
+    assert objects.materialize(record, tmp_path) == {"$object": "literal", "items": ["saved"]}
+
+
 def test_missing_object_names_hash_and_record_in_every_reader(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

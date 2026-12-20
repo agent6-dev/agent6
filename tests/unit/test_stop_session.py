@@ -231,6 +231,22 @@ def test_a_started_shell_records_no_host_signal_authority(tmp_path: pathlib.Path
         shells.stop_all()
 
 
+@pytest.mark.parametrize(("pid", "start"), [(True, "123"), (0, "123"), (1, 123)])
+def test_invalid_shell_identities_never_reach_the_liveness_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pid: object, start: object
+) -> None:
+    """A JSON true must not probe PID 1, even on a host where PID 1 is inaccessible."""
+
+    def unexpected_probe(identity: process.ProcessIdentity) -> bool:
+        pytest.fail(f"probed {identity!r}")
+
+    monkeypatch.setattr(process, "process_is_alive", unexpected_probe)
+    shell = tmp_path / "shells" / "bg1"
+    shell.mkdir(parents=True)
+    (shell / "meta.json").write_text(json.dumps({"pid": pid, "pid_start": start}))
+    assert session_shells.shell_host_processes(tmp_path / "shells") == []
+
+
 def test_a_gone_shell_pid_is_ignored(tmp_path: pathlib.Path) -> None:
     proc = _spawn("import time; time.sleep(60)")
     pid_start = process.pid_record(proc.pid).partition(" ")[2]

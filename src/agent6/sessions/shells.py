@@ -32,6 +32,14 @@ def shells_text(session_dir: pathlib.Path) -> str:
     return "\n".join(roster_from_dir(session_dir / SHELLS_DIR)) or "no background commands this run"
 
 
+def _read_meta(directory: pathlib.Path) -> dict[str, object] | None:
+    try:
+        meta: object = json.loads((directory / META_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
 def shell_host_processes(root: pathlib.Path) -> list[process.ProcessIdentity]:
     """Return the live host processes the run's background commands recorded.
 
@@ -52,12 +60,10 @@ def shell_host_processes(root: pathlib.Path) -> list[process.ProcessIdentity]:
     except OSError:
         return []
     for d in directories:
-        try:
-            meta = json.loads((d / META_NAME).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        if (meta := _read_meta(d)) is None:
             continue
-        pid = meta.get("pid") if isinstance(meta, dict) else None
-        started = meta.get("pid_start") if isinstance(meta, dict) else None
+        pid = meta.get("pid")
+        started = meta.get("pid_start")
         if type(pid) is int and pid > 0 and isinstance(started, str):
             identity = (pid, started)
             if process.process_is_alive(identity):
@@ -86,7 +92,7 @@ def result_record(root: pathlib.Path, shell_id: str) -> dict[str, object] | None
         return None
     if len(raw) <= 65536:
         with contextlib.suppress(ValueError, IndexError):
-            value = json.loads(raw.rstrip().splitlines()[-1])
+            value: object = json.loads(raw.rstrip().splitlines()[-1])
             if isinstance(value, dict):
                 return value
     return {}
@@ -113,13 +119,7 @@ def roster_from_dir(root: pathlib.Path) -> list[str]:
     except OSError:
         return []
     for d in directories:
-        if not d.is_dir():
-            continue
-        try:
-            meta = json.loads((d / META_NAME).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(meta, dict):
+        if not d.is_dir() or (meta := _read_meta(d)) is None:
             continue
         command = str(meta.get("command", ""))
         record = result_record(root, d.name)

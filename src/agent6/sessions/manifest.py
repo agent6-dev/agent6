@@ -456,6 +456,16 @@ def _mismatch_note(data: dict[str, object]) -> str | None:
     return f"record in another format ({facts})"
 
 
+def _read_fields(session_dir: pathlib.Path) -> dict[str, object]:
+    try:
+        data: object = json.loads((session_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ManifestError(str(exc)) from exc
+    if not isinstance(data, dict):
+        raise ManifestError("manifest is not a JSON object")
+    return data
+
+
 def version_mismatch(session_dir: pathlib.Path) -> str | None:
     """Return the note for a manifest version this agent6 does not read; None for any other file.
 
@@ -470,10 +480,10 @@ def version_mismatch(session_dir: pathlib.Path) -> str | None:
         it, or None.
     """
     try:
-        data = json.loads((session_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = _read_fields(session_dir)
+    except ManifestError:
         return None
-    return _mismatch_note(data) if isinstance(data, dict) else None
+    return _mismatch_note(data)
 
 
 def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
@@ -490,13 +500,7 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
             tail), is not a JSON object, carries a version this agent6 does not read, or
             fails validation.
     """
-    path = session_dir / MANIFEST_NAME
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ManifestError(str(exc)) from exc
-    if not isinstance(data, dict):
-        raise ManifestError("manifest is not a JSON object")
+    data = _read_fields(session_dir)
     if (mismatch := _mismatch_note(data)) is not None:
         # `extra="ignore"` would read a record it cannot interpret as one it can.
         raise ManifestError(mismatch)

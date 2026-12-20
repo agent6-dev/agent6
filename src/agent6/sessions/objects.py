@@ -8,7 +8,7 @@ import pathlib
 import re
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeIs
 
 from agent6 import portable
 
@@ -19,7 +19,11 @@ class ObjectStoreError(ValueError):
     """A record references an absent or unreadable session object."""
 
 
-def put(value: Any, objects_dir: pathlib.Path) -> dict[str, str]:
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
+
+
+def put(value: object, objects_dir: pathlib.Path) -> dict[str, str]:
     """Publish a JSON value once and return its reference.
 
     Args:
@@ -39,7 +43,7 @@ def put(value: Any, objects_dir: pathlib.Path) -> dict[str, str]:
     return {"$object": digest}
 
 
-def reference_fields(record: dict[str, Any], objects_dir: pathlib.Path) -> dict[str, Any]:
+def reference_fields(record: dict[str, object], objects_dir: pathlib.Path) -> dict[str, object]:
     """Replace a sanitized request or snapshot's repeated values with references.
 
     Args:
@@ -51,7 +55,7 @@ def reference_fields(record: dict[str, Any], objects_dir: pathlib.Path) -> dict[
     """
     out = dict(record)
     for key in ("messages", "input"):
-        if isinstance(items := out.get(key), list):
+        if _is_list(items := out.get(key)):
             out[key] = [put(item, objects_dir) for item in items]
     for key in ("system", "instructions", "tools"):
         if key in out:
@@ -60,7 +64,7 @@ def reference_fields(record: dict[str, Any], objects_dir: pathlib.Path) -> dict[
 
 
 def materialize(
-    record: Any,
+    record: object,
     objects_dir: pathlib.Path,
     *,
     record_path: pathlib.Path | None = None,
@@ -82,14 +86,15 @@ def materialize(
     """
     label = str(record_path) if record_path is not None else repr(record)[:200]
 
-    def decode(value: Any) -> Any:
-        if isinstance(value, list):
+    def decode(value: object) -> object:
+        if _is_list(value):
             return [decode(item) for item in value]
         if not isinstance(value, dict):
             return value
-        if set(value) != {"$object"}:
-            return {key: decode(item) for key, item in value.items()}
-        digest = value["$object"]
+        fields: dict[object, object] = value
+        if fields.keys() != {"$object"}:
+            return {key: decode(item) for key, item in fields.items()}
+        digest = fields["$object"]
         if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
             raise ObjectStoreError(f"invalid object hash {digest!r} in record {label}")
         try:

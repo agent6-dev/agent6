@@ -900,13 +900,16 @@ _UNANSWERED = "unanswered"
 def _question_reply(raw: str) -> QuestionReply:
     """Return an answer file's text as the reply it holds."""
     try:
-        data = json.loads(raw)
+        data: object = json.loads(raw)
     except ValueError:
         return QuestionReply((raw,))
-    if isinstance(data, dict) and set(cast("dict[str, object]", data)) == {_UNANSWERED}:
-        return QuestionReply((), unanswered=str(cast("dict[str, object]", data)[_UNANSWERED]))
+    if isinstance(data, dict):
+        fields: dict[str, object] = data
+        if fields.keys() == {_UNANSWERED}:
+            return QuestionReply((), unanswered=str(fields[_UNANSWERED]))
     if isinstance(data, list):
-        return QuestionReply(tuple(str(x) for x in cast("list[object]", data)))
+        answers: list[object] = data
+        return QuestionReply(tuple(str(answer) for answer in answers))
     return QuestionReply((str(data),))
 
 
@@ -1026,15 +1029,20 @@ def read_question_draft(
             target.unlink(missing_ok=True)
         return None
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
+        data: object = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(data, list):
         return None
-    entries = cast("list[object]", data)
-    if len(entries) != count or not all(isinstance(entry, str) for entry in entries):
+    entries: list[object] = data
+    if len(entries) != count:
         return None
-    return tuple(cast("list[str]", entries))
+    draft: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            return None
+        draft.append(entry)
+    return tuple(draft)
 
 
 def read_question_reply(

@@ -41,6 +41,27 @@ def test_a_draft_of_another_shape_or_length_reads_as_none(tmp_path: pathlib.Path
     assert ipc.read_question_draft(tmp_path, "question-1", 2) is None
 
 
+@pytest.mark.parametrize(
+    ("raw", "reply"),
+    [
+        ('{"unanswered": "away"}', ipc.QuestionReply((), unanswered="away")),
+        ('{"unanswered": 1, "x": 2}', ipc.QuestionReply(("{'unanswered': 1, 'x': 2}",))),
+        ('["pg", 4]', ipc.QuestionReply(("pg", "4"))),
+        ('"pg"', ipc.QuestionReply(("pg",))),
+        ("plain text", ipc.QuestionReply(("plain text",))),
+    ],
+)
+def test_reply_forms_that_are_not_drafts(
+    tmp_path: pathlib.Path, raw: str, reply: ipc.QuestionReply
+) -> None:
+    """A draft requires a list of strings even when a reply accepts the same file contents."""
+    directory = ipc.questions_dir(tmp_path)
+    _draft_file(tmp_path).write_text(raw, encoding="utf-8")
+    assert ipc.read_question_draft(tmp_path, "question-1", 2) is None
+    (directory / "question-1.answer").write_text(raw, encoding="utf-8")
+    assert ipc.read_question_reply(tmp_path, "question-1", timeout_s=0.0) == reply
+
+
 @pytest.mark.parametrize("hostile", ["../escape", "a/b", "", "x\x00y"])
 def test_a_hostile_id_never_leaves_the_questions_folder(
     tmp_path: pathlib.Path, hostile: str
