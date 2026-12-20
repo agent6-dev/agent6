@@ -794,7 +794,7 @@ class Harness:
         if not endpoint and not cleared and action in (None, "resend", "drop"):
             restarted = self.compactor.compact(context)
         if restarted and self.contract is None:
-            self._maybe_surface_current_task(conversation, state, replay=True)
+            self._maybe_surface_current_task(conversation, state, replay=True, cleared=cleared)
         if local_cold and self.contract is None:
             # The operator can edit plan.md while the helper is running, including on a resend.
             plan = self._maybe_inject_plan(
@@ -947,6 +947,7 @@ class Harness:
         state: loop_state.LoopState,
         *,
         replay: bool = False,
+        cleared: bool = False,
     ) -> None:
         """Keep the worker on one task: advance the cursor and post the focus banner.
 
@@ -958,6 +959,7 @@ class Harness:
             conversation: The conversation the banner enters.
             state: The execution's state; remembers the surfaced task.
             replay: Restore a missing banner after a restart within the same turn.
+            cleared: A clear keeps a newly posted banner as unread input.
         """
         if self.mode != "run" or self.curator is None:
             return
@@ -977,7 +979,7 @@ class Harness:
         banner = dag_focus.current_task_banner(
             current_id, node, decompose=self.config.harness.prompt.decompose == "on"
         )
-        if replay and current_id == state.focus.surfaced_task_id:
+        if cleared and current_id == state.focus.surfaced_task_id:
             if conversation.latest_notice(banner) is None:
                 conversation.notice(banner)
             return
