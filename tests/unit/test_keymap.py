@@ -192,9 +192,9 @@ def test_command_word_completion_never_fires_inside_an_instruction() -> None:
     from agent6.ui.tui import composer
     from agent6.ui.web import page
 
-    assert [c for c, _ in composer.steer_suggestion_rows("/t", mode="steer")] == ["/task"]
+    assert [c for c, _ in composer.steer_completion_rows("/t", mode="steer")] == ["/task"]
     for line in ("fix it /t", "please /ta", "/task already typed "):
-        assert composer.steer_suggestion_rows(line, mode="steer") == [], line
+        assert composer.steer_completion_rows(line, mode="steer") == [], line
 
         reader = menu_input._Reader("", {"/task": "task"}, [])
         reader.insert(line)

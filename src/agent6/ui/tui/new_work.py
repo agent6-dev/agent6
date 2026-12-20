@@ -159,7 +159,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         """Lay out the screen.
 
         Yields:
-            The menu bar, the notice pane, the suggestion line, the picker row, the
+            The menu bar, the notice pane, the completion line, the picker row, the
             composer and the footer.
         """
         yield menubar.MenuBar(self.MENUS)
@@ -169,7 +169,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             containers.VerticalScroll(id="draft-scroll", can_focus=False),
         ):
             yield widgets.Static(rich_text.Text(_INTRO, style="dim italic"), id="draft-notice")
-        yield composer.SteerSuggest(id="draft-suggest")
+        yield composer.SteerCompletions(id="draft-completions")
         with forms.PickerRow(id="draft-options"):
             yield widgets.Static("mode", classes="picker-label")
             yield forms.Picker(
@@ -269,12 +269,12 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         """Describe the draft and keep the model matches under the caret."""
         bar = self.query_one("#draft-input", composer.SteerInput)
         if self._starting:
-            self.query_one("#draft-suggest", composer.SteerSuggest).show_text(None)
+            self.query_one("#draft-completions", composer.SteerCompletions).show_text(None)
             return
         text = bar.text
         hint = bar.argument_hint()
-        if hint is None and (refs := bar.ref_suggestions()) is not None:
-            hint = composer.ref_suggestion_line(refs)
+        if hint is None and (paths := bar.path_completions()) is not None:
+            hint = composer.path_completion_line(paths)
         if self.query_one("#draft-mode", widgets.Select).value == "run":
             preset = str(self.query_one("#draft-preset", widgets.Select).value)
             preview = parallel_preview.describe(
@@ -286,7 +286,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                     if hint
                     else rich_text.Text(preview.text)
                 )
-        self.query_one("#draft-suggest", composer.SteerSuggest).show_text(hint)
+        self.query_one("#draft-completions", composer.SteerCompletions).show_text(hint)
 
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
         """Start the session with the picked mode, checkout, preset, model, plan and cap."""

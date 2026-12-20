@@ -21,7 +21,7 @@ from agent6.ui.tui import composer, menubar
 
 def test_each_composer_offers_its_registered_rows() -> None:
     for mode in ("start", "plan/ask", "steer", "resume"):
-        rows = dict(composer.steer_suggestion_rows("/", mode=mode))
+        rows = dict(composer.steer_completion_rows("/", mode=mode))
         for c in directive.commands_for(mode):
             assert rows.pop(c.name) == (
                 "interrupt the current call: /now <text>, then Enter"
@@ -29,22 +29,22 @@ def test_each_composer_offers_its_registered_rows() -> None:
                 else c.help
             )
         assert not rows
-    assert not composer.steer_suggestion_rows("/", mode="draft")
+    assert not composer.steer_completion_rows("/", mode="draft")
 
 
 def test_rows_match_the_typed_prefix() -> None:
-    assert [c for c, _ in composer.steer_suggestion_rows("/p", mode="steer")] == [
+    assert [c for c, _ in composer.steer_completion_rows("/p", mode="steer")] == [
         "/pin",
         "/parallel",
     ]
-    assert composer.steer_suggestion_rows("fix it", mode="steer") == []
+    assert composer.steer_completion_rows("fix it", mode="steer") == []
     assert (
-        composer.steer_suggestion_rows("/pin keep this", mode="steer") == []
+        composer.steer_completion_rows("/pin keep this", mode="steer") == []
     )  # args typed: hints gone
 
 
 def test_compact_and_btw_are_live_only() -> None:
-    assert [c for c, _ in composer.steer_suggestion_rows("/", mode="resume")] == [
+    assert [c for c, _ in composer.steer_completion_rows("/", mode="resume")] == [
         "/pin",
         "/parallel",
         "/restate",
@@ -61,7 +61,7 @@ def test_compact_and_btw_are_live_only() -> None:
 
 
 def test_a_start_offers_parallel_review_and_help() -> None:
-    assert [c for c, _ in composer.steer_suggestion_rows("/", mode="start")] == [
+    assert [c for c, _ in composer.steer_completion_rows("/", mode="start")] == [
         "/parallel",
         "/review",
         "/help",
@@ -96,21 +96,21 @@ def test_typing_slash_shows_hints_and_tab_completes(tmp_path: pathlib.Path) -> N
             await pilot.pause()
             await pilot.press("slash")
             await pilot.pause()
-            sug = app.screen.query_one("#conv-suggest", composer.SteerSuggest)
-            assert sug.display is True
-            shown = str(sug.render())
+            completions = app.screen.query_one("#conv-completions", composer.SteerCompletions)
+            assert completions.display is True
+            shown = str(completions.render())
             assert "/parallel" in shown and "/compact" in shown
             await pilot.press("p", "i", "tab")
             await pilot.pause()
             assert app.screen.query_one("#conv-input", composer.SteerInput).text == "/pin "
-            assert not sug.display  # a space follows the word: hints gone
+            assert not completions.display  # a space follows the word: hints gone
             bar = app.screen.query_one("#conv-input", composer.SteerInput)
             bar.load_text("/help")
             await pilot.press("enter")
             await pilot.pause()
             assert isinstance(app.screen, menubar.HelpScreen)
             shown = "\n".join(str(w.render()) for w in app.screen.query(widgets.Static))
-            for cmd, description in composer.steer_suggestion_rows("/", mode="steer"):
+            for cmd, description in composer.steer_completion_rows("/", mode="steer"):
                 assert cmd in shown and description in shown
             assert "F10" in shown and "/exit" not in shown
             await pilot.press("escape")
@@ -133,7 +133,7 @@ def test_unsent_parallel_shows_each_task_in_the_conversation(tmp_path: pathlib.P
             bar = app.screen.query_one("#conv-input", composer.SteerInput)
             bar.load_text("/parallel 2 -- fix parser /parallel p/m -- test CLI")
             await pilot.pause()
-            hint = app.screen.query_one("#conv-suggest", composer.SteerSuggest)
+            hint = app.screen.query_one("#conv-completions", composer.SteerCompletions)
             rendered = "\n".join(hint.render_line(y).text for y in range(hint.size.height))
             assert "3 children for 2 tasks" in rendered, rendered
             assert "2 attempts (2): fix parser" in rendered
@@ -165,7 +165,7 @@ def test_an_at_reference_lists_files_and_tab_accepts_one(
         async with app.run_test(size=(100, 35)) as pilot:
             await pilot.pause()
             bar = app.screen.query_one("#conv-input", composer.SteerInput)
-            hint = app.screen.query_one("#conv-suggest", composer.SteerSuggest)
+            hint = app.screen.query_one("#conv-completions", composer.SteerCompletions)
             bar.insert("read @src")
             await pilot.pause()
             assert hint.display
@@ -183,8 +183,8 @@ def test_an_at_reference_lists_files_and_tab_accepts_one(
     asyncio.run(scenario())
 
 
-def test_metric_suggestion_fits_on_one_line() -> None:
-    ((_, help_text),) = composer.steer_suggestion_rows("/met", mode="steer")
+def test_metric_completion_fits_on_one_line() -> None:
+    ((_, help_text),) = composer.steer_completion_rows("/met", mode="steer")
     assert help_text == "show, set, or turn off the run metric"
 
 
@@ -206,7 +206,9 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
             bar.insert("/parallel ")
             await pilot.press("tab")
             assert bar.text == "/parallel o/"
-            hint = str(app.screen.query_one("#conv-suggest", composer.SteerSuggest).render())
+            hint = str(
+                app.screen.query_one("#conv-completions", composer.SteerCompletions).render()
+            )
             assert "o/alpha" in hint and "o/beta" in hint
             bar.insert("alpha, low:o/bTAIL -- task")
             bar.move_cursor((0, bar.text.index("TAIL")))
@@ -215,7 +217,7 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
             for text in ("/parallel 2 ", "/parallel o/alpha -- o/b"):
                 bar.load_text(text)
                 bar.move_cursor(bar.document.end)
-                assert bar.argument_suggestions() is None
+                assert bar.argument_completions() is None
 
     asyncio.run(scenario())
 
@@ -237,7 +239,7 @@ def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.P
             bar.clear()
             bar.insert("/stop ")
             await pilot.press("tab")
-            hint = app.screen.query_one("#conv-suggest", composer.SteerSuggest)
+            hint = app.screen.query_one("#conv-completions", composer.SteerCompletions)
             assert hint.display and "  ".join(stop_env.IDS) in str(hint.render())
             await pilot.press("b", "g", "2", "tab", "enter")
             assert ipc.read_background_stops(run) == {"bg2"}

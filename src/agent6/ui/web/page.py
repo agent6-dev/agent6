@@ -30,7 +30,7 @@ _CLIENT_FILES = (
     "client_notifications.js",
     "client_live.js",
     "client_router.js",
-    "client_suggestions.js",
+    "client_completions.js",
     "client_docks.js",
     "client_hub.js",
     "client_conversation.js",
@@ -67,7 +67,7 @@ def client_script(name: str) -> str:
             f"const pruneMergedConfirm = {json.dumps(keymap.PRUNE_MERGED_CONFIRM)};\n"
             f"const stopTurnConfirm = {json.dumps(keymap.STOP_TURN_CONFIRM)};\n" + source
         )
-    if name == "client_suggestions.js":
+    if name == "client_completions.js":
         commands = {
             mode: [
                 (c.name, keymap.composer_help(c.name, c.help, web=True), c.completes)

@@ -2091,7 +2091,7 @@ def test_reload_on_an_invalid_on_disk_config_keeps_the_last_good_view(repo: path
             notes = [n.message for n in app._notifications]
             assert any("config fix" in m for m in notes), notes
             assert "Config reloaded." not in notes
-            # Model suggestions use the last-good config too, never re-reading the invalid file.
+            # Model completions use the last-good config too, never re-reading the invalid file.
             table = screen.query_one("#tbl-models", widgets.DataTable)
             table.focus()
             row = next(

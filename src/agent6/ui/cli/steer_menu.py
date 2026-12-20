@@ -315,7 +315,7 @@ def _line_reader(
     def arguments(kind: str) -> tuple[str, ...]:
         if kind == "models":
             return models
-        return directive_completion.suggest_arguments(
+        return directive_completion.complete_arguments(
             kind, cwd=pathlib.Path.cwd(), config_paths=(), session_dir=session_dir
         )
 

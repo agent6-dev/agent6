@@ -91,7 +91,7 @@ def _never_raises(fn: Callable[..., list[str]]) -> Callable[..., list[str]]:
 
     @functools.wraps(fn)
     def guarded(*args: Any, **kwargs: Any) -> list[str]:
-        """Return the suggestions, or none."""
+        """Return the completions, or none."""
         try:
             return fn(*args, **kwargs)
         except Exception:

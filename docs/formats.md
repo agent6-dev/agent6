@@ -1813,7 +1813,7 @@ Source: `ui.web.sse._with_idle_age`.
 
 - `last_event_age_s` (`JSON`): Seconds since the reasoning snapshot's last event at frame emission.
 
-### `/api/meta` payload
+### `/api/server_metadata` payload
 
 Source: `ui.web.server._Handler._route`.
 
@@ -1831,15 +1831,15 @@ Source: `ui.web.server._Handler._route`.
 - `tables[].leaf` (`JSON`): Whether each entry is a scalar instead of a subtable.
 - `tables[].fields` (`JSON`): The editable fields of an entry.
 - `tables[].fields[].name` (`JSON`): The field name accepted by the config writer.
-- `tables[].fields[].choices` (`JSON`): Suggested values for the field.
+- `tables[].fields[].choices` (`JSON`): Choices for the field.
 - `tables[].fields[].description` (`JSON`): The config model's field meaning.
 - `tables[].templates` (`JSON`): Provider templates, only on the providers table.
 
-### `/api/config/suggest/<key>` payload
+### `/api/config/completion/<key>` payload
 
 Source: `ui.web.server._Handler._route`.
 
-- `values` (`JSON`): Suggestions for the requested config key.
+- `values` (`JSON`): Completions for the requested config key.
 
 ### `/api/login` result
 
@@ -1989,11 +1989,11 @@ Source: `ui.web.model.list_machine_files`.
 - `[].file` (`JSON`): The file column `agent6 machine` prints.
 - `[].actions` (`JSON`): The available start buttons, in display order.
 
-### `/api/routes` payload
+### `/api/model_routes` payload
 
 Return the new-work composer's model choices and USD cap.
 
-Source: `ui.web.model.routes_payload`.
+Source: `ui.web.model.model_routes_payload`.
 
 - `routes` (`JSON`): The provider/model routes the config can run.
 - `default_label` (`JSON`): The composer's no-flag model label.
@@ -2825,7 +2825,7 @@ Source: `ui.web.server.ImageBody`.
 
 ### NewWorkBody
 
-The `/api/new` body: a session of `mode` on `task`, under a preset and a model.
+The `/api/session/new` body: a session of `mode` on `task`, under a preset and a model.
 
 Source: `ui.web.server.NewWorkBody`.
 

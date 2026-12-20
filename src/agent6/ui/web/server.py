@@ -56,13 +56,25 @@ _MAX_IMAGE_BODY_BYTES = _MAX_BODY_BYTES + operator_images.ENCODED_TOTAL_MAX
 # The verbs under `/api/session/<id>/` whose body may carry images.
 _IMAGE_VERBS = ("resume", "steer")
 # The public routes hold no state: the page shell, static assets and sign-in.
-PUBLIC_GET = frozenset({"/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/sw.js"})
+PUBLIC_GET = frozenset(
+    {"/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/service_worker.js"}
+)
 PUBLIC_POST = frozenset({"/api/login"})
 # The views and verbs under `/api/session/<id>/` that start git in this process, "" the run's
 # own view; the rest start none, or start the CLI, which loads its own config.
 _SESSION_GIT_VIEWS = frozenset({"", "diff", "events", "merge", "receipt"})
 _SESSION_GIT_VERBS = frozenset({"fork", "merge", "undo"})
 _DRAFT_GIT_VIEWS = frozenset({"diff", "events"})
+_FILES_PREVIEW_PATHS = frozenset(
+    {
+        "/api/files/preview",
+        "/api/files/preview/answers",
+        "/api/files/preview/close",
+        "/api/files/preview/remote",
+        "/api/files/preview/renew",
+        "/api/files/preview/scripts",
+    }
+)
 
 
 def _config_invalid(action: str, exc: validation.ConfigError) -> str:
@@ -79,7 +91,7 @@ def _body_limit(path: str) -> int:
         return files_edit.MAX_BODY_BYTES
     parts = path.strip("/").split("/")
     session_verb = parts[3] if parts[:2] == ["api", "session"] and len(parts) == 4 else ""
-    carries_images = path == "/api/new" or session_verb in _IMAGE_VERBS
+    carries_images = path == "/api/session/new" or session_verb in _IMAGE_VERBS
     return _MAX_IMAGE_BODY_BYTES if carries_images else _MAX_BODY_BYTES
 
 
@@ -107,7 +119,7 @@ def _encoded(images: list[ImageBody]) -> list[operator_images.EncodedImage]:
 
 
 class NewWorkBody(_Body):
-    """The `/api/new` body: a session of `mode` on `task`, under a preset and a model.
+    """The `/api/session/new` body: a session of `mode` on `task`, under a preset and a model.
 
     Attributes:
         mode: The session mode to start.
@@ -817,14 +829,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/login":
             self._login()
             return
-        if path in (
-            "/api/files/preview",
-            "/api/files/preview/answers",
-            "/api/files/preview/close",
-            "/api/files/preview/remote",
-            "/api/files/preview/renew",
-            "/api/files/preview/scripts",
-        ):
+        if path in _FILES_PREVIEW_PATHS:
             self._preview_action(path)
             return
         if path == "/api/files/text":
@@ -835,10 +840,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 functools.partial(self._route_git_post, path.removeprefix("/api/git/"))
             )
             return
-        if path in ("/api/new", "/api/parallel-preview"):
+        if path in ("/api/parallel_preview", "/api/session/new"):
             self._route_composer_post(path)
             return
-        if path in ("/api/sessions/rm_asks", "/api/sessions/prune"):
+        if path in ("/api/sessions/prune", "/api/sessions/remove_asks"):
             self._route_sessions_post(path)
             return
         if path in (
@@ -885,7 +890,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         Args:
             path: The requested route path.
         """
-        if path == "/api/parallel-preview":
+        if path == "/api/parallel_preview":
             draft = ParallelPreviewBody.model_validate(self._read_body())
             preview = parallel_preview.describe(
                 draft.text,
@@ -946,7 +951,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def _route_sessions_post(self, path: str) -> None:
         """Dispatch the session-store maintenance writes."""
-        if path == "/api/sessions/rm_asks":
+        if path == "/api/sessions/remove_asks":
             self._read_body()  # drains the body for keep-alive framing
             ok, msg = actions.remove_asks(self.cwd, self.config_paths)
         else:
@@ -1154,7 +1159,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif verb == "clear":
             self._read_body()
             ok, msg = actions.steer(self.cwd, session_id, "/clear")
-        elif verb == "rm":
+        elif verb == "remove":
             self._read_body()
             ok, msg = actions.remove_session(self.cwd, session_id, self.config_paths)
         elif verb == "review":
@@ -1267,34 +1272,34 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         else:
             self._send_json({"ok": False, "error": err}, status=422)
 
-    def _send_routes(self) -> None:
-        """Send `/api/routes?mode=&preset=`, the composer's model box; an unknown mode is 422."""
+    def _send_model_routes(self) -> None:
+        """Send model routes for a mode and preset; an unknown mode is 422."""
         q = parse.parse_qs(parse.urlsplit(self.path).query)
         mode = (q.get("mode") or ["run"])[0]
         if mode not in kinds.OPERATOR_MODES:
             self._send_json({"error": f"unknown mode {mode!r}"}, status=422)
             return
         self._send_json(
-            model.routes_payload(
+            model.model_routes_payload(
                 self.cwd, self.config_paths, mode=mode, preset=(q.get("preset") or [""])[0]
             )
         )
 
-    def _send_directive_suggestions(self, kind: str) -> None:
-        """Send the argument choices for a composer, optionally attached to a session."""
+    def _send_directive_completions(self, kind: str) -> None:
+        """Send directive argument completions for a composer, optionally in a session."""
         q = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
         session_id = (q.get("session") or [""])[0]
         session_dir = model.session_dir_for(self.cwd, session_id) if session_id else None
         if session_id and session_dir is None:
             self._send_json({"error": f"no session {session_id!r}"}, status=404)
             return
-        values = directive_completion.suggest_arguments(
+        values = directive_completion.complete_arguments(
             kind, cwd=self.cwd, config_paths=self.config_paths, session_dir=session_dir
         )
         self._send_json({"values": values})
 
-    def _send_refs(self) -> None:
-        """Send `/api/refs?q=&session=`, a composer's `@path` completion; no session is new work."""
+    def _send_path_completions(self) -> None:
+        """Send `@path` completions for a session or, without one, for new work."""
         q = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
         session_id = (q.get("session") or [""])[0]
         session_dir = model.session_dir_for(self.cwd, session_id) if session_id else None
@@ -1302,7 +1307,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"error": f"no session {session_id!r}"}, status=404)
             return
         try:
-            payload = model.ref_suggestions(
+            payload = model.path_completions(
                 self.cwd, (q.get("q") or [""])[0], self.config_paths, session_dir=session_dir
             )
         except validation.ConfigError as exc:
@@ -1323,10 +1328,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             tables[].leaf: Whether each entry is a scalar instead of a subtable.
             tables[].fields: The editable fields of an entry.
             tables[].fields[].name: The field name accepted by the config writer.
-            tables[].fields[].choices: Suggested values for the field.
+            tables[].fields[].choices: Choices for the field.
             tables[].fields[].description: The config model's field meaning.
             tables[].templates: Provider templates, only on the providers table.
-            values: Suggestions for the requested config key.
+            values: Completions for the requested config key.
 
         Args:
             path: The requested route path.
@@ -1346,7 +1351,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == "/manifest.webmanifest":
             self._send_bytes(page.MANIFEST_JSON.encode("utf-8"), "application/manifest+json")
             return
-        if path == "/sw.js":
+        if path == "/service_worker.js":
             self._send_bytes(
                 page.SERVICE_WORKER_JS.encode("utf-8"), "text/javascript; charset=utf-8"
             )
@@ -1357,7 +1362,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == "/favicon.svg":
             self._send_bytes(page.FAVICON_SVG.encode("utf-8"), "image/svg+xml")
             return
-        if path == "/api/meta":
+        if path == "/api/server_metadata":
             self._send_json(
                 {
                     "version": __version__,
@@ -1368,11 +1373,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         reads = {
             "/api/hub": lambda: self._send_json(model.hub_payload(self.cwd, self.config_paths)),
+            "/api/model_routes": self._send_model_routes,
+            "/api/path/completion": functools.partial(
+                self._under_git_policy, self._send_path_completions
+            ),
             "/api/questions": lambda: self._send_json(
                 question_sets.payload(self.cwd, self.server.question_folds)
             ),
-            "/api/refs": functools.partial(self._under_git_policy, self._send_refs),
-            "/api/routes": self._send_routes,
         }
         if read := reads.get(path):
             read()
@@ -1410,17 +1417,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/config/reviewer_choices":
             self._send_json(write.reviewer_choices())
             return
-        if path.startswith("/api/directive/suggest/"):
-            kind = path.removeprefix("/api/directive/suggest/")
-            self._under_git_policy(functools.partial(self._send_directive_suggestions, kind))
+        if path.startswith("/api/directive/completion/"):
+            kind = path.removeprefix("/api/directive/completion/")
+            self._under_git_policy(functools.partial(self._send_directive_completions, kind))
             return
-        if path.startswith("/api/config/suggest/"):
-            key = path.removeprefix("/api/config/suggest/")
+        if path.startswith("/api/config/completion/"):
+            key = path.removeprefix("/api/config/completion/")
             query = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
             provider = query.get("provider", [None])[0]
             self._send_json(
                 {
-                    "values": model.config_suggestions(
+                    "values": model.config_completions(
                         self.cwd, key, self.config_paths, provider=provider
                     )
                 }

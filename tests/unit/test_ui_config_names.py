@@ -50,7 +50,6 @@ _NON_CONFIG = {
     ("web/client_review.js", "review.fix.failed"),
     ("web/client_review.js", "review.fix.requested"),
     ("web/client_review.js", "review.fix.submitted"),
-    ("web/client_suggestions.js", "/api/config/suggest/parallel.models"),
 }
 
 

@@ -129,7 +129,7 @@ Open **Receipt** (`e`) from the Findings screen to inspect [recorded evidence](u
 ## Configuration
 
 The config page shows every setting, its effective value, and the layer that set it: `default`, `preset`, `global`, `repo`, or `flag` (a `--config FILE`).
-Editing a role's model opens one `provider/model` field with live suggestions; unlisted routes are accepted.
+Editing a role's model opens one `provider/model` field with live completions; unlisted routes are accepted.
 
 In a named-entry form, a blank field keeps an existing value or uses the schema default.
 

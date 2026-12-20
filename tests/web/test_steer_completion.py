@@ -58,7 +58,7 @@ def test_the_client_copies_only_the_spinner() -> None:
     assert "function when(" not in page.CLIENT_JS
 
 
-def test_the_refs_route_lists_the_files_of_the_workspace_a_composer_writes_to(
+def test_path_completion_lists_the_files_of_the_workspace_a_composer_writes_to(
     tmp_path: pathlib.Path,
 ) -> None:
     """New work completes in the repository; a worktree session completes in its worktree."""
@@ -84,12 +84,12 @@ def test_the_refs_route_lists_the_files_of_the_workspace_a_composer_writes_to(
             conn.close()
 
     try:
-        assert get("/api/refs?q=no") == (
+        assert get("/api/path/completion?q=no") == (
             200,
             {"paths": ["notes.md"], "more": 0, "common": "notes.md"},
         )
-        assert get("/api/refs?q=no&session=wt-run-AAAAAA")[1]["paths"] == ["notes-wt.md"]
-        assert get("/api/refs?q=no&session=gone")[0] == 404
+        assert get("/api/path/completion?q=no&session=wt-run-AAAAAA")[1]["paths"] == ["notes-wt.md"]
+        assert get("/api/path/completion?q=no&session=gone")[0] == 404
     finally:
         srv.shutdown()
         srv.server_close()

@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The composer every conversation surface shares.
 
-The steer input and its mode labels, the slash-command suggestions, the resume
+The steer input and its mode labels, the slash-command completions, the resume
 picker row, the history search, and the inline approval row.
 """
 
@@ -71,7 +71,7 @@ def composer_labels(
     return ("new session", "Enter starts · Ctrl-J newline")
 
 
-def steer_suggestion_rows(
+def steer_completion_rows(
     text: str, *, mode: ComposerMode, context: bool = True
 ) -> list[tuple[str, str]]:
     """Return the (command, help) rows matching a `/…` first word still being typed.
@@ -108,7 +108,7 @@ def complete_steer(text: str, *, mode: ComposerMode, context: bool = True) -> st
     Returns:
         The unique match and a space, else the matches' common prefix; None without a match.
     """
-    rows = steer_suggestion_rows(text, mode=mode, context=context)
+    rows = steer_completion_rows(text, mode=mode, context=context)
     if not rows:
         return None
     if len(rows) == 1:
@@ -117,7 +117,7 @@ def complete_steer(text: str, *, mode: ComposerMode, context: bool = True) -> st
     return lcp if len(lcp) > len(text) else text
 
 
-def ref_suggestion_line(found: path_completion.RefSuggestions) -> rich_text.Text:
+def path_completion_line(found: path_completion.PathCompletions) -> rich_text.Text:
     """Return the hint line for the files an `@path` under the caret completes to.
 
     Args:
@@ -133,12 +133,12 @@ def ref_suggestion_line(found: path_completion.RefSuggestions) -> rich_text.Text
     return rich_text.Text.assemble(("files: ", "dim"), shown, (more, "dim"))
 
 
-class SteerSuggest(widgets.Static):
+class SteerCompletions(widgets.Static):
     """The unsent parallel draft, the matching commands or the matching files above a composer."""
 
     ALLOW_SELECT = False
     DEFAULT_CSS = """
-    SteerSuggest { display: none; height: auto; padding: 0 1; background: $surface; }
+    SteerCompletions { display: none; height: auto; padding: 0 1; background: $surface; }
     """
 
     def show_for(
@@ -148,7 +148,7 @@ class SteerSuggest(widgets.Static):
         mode: ComposerMode,
         preview: parallel_preview.ParallelPreview | None = None,
         arguments: rich_text.Text | None = None,
-        refs: path_completion.RefSuggestions | None = None,
+        paths: path_completion.PathCompletions | None = None,
     ) -> None:
         """Show the rows matching the composer's text, or hide the line."""
         if preview is not None:
@@ -157,10 +157,10 @@ class SteerSuggest(widgets.Static):
                 body.append("\n").append(arguments)
             self.show_text(body)
             return
-        rows = steer_suggestion_rows(
+        rows = steer_completion_rows(
             text, mode=mode, context=mode != "steer" or self.app.check_action("clear", ()) is True
         )
-        body = ref_suggestion_line(refs) if refs is not None else arguments
+        body = path_completion_line(paths) if paths is not None else arguments
         if rows:
             body = rich_text.Text()
             for i, (cmd, help_) in enumerate(rows):
@@ -473,7 +473,7 @@ class SteerInput(widgets.TextArea):
         self._session = session
         self._models = models
 
-    def argument_suggestions(self) -> tuple[directive_completion.Fragment, list[str]] | None:
+    def argument_completions(self) -> tuple[directive_completion.Fragment, list[str]] | None:
         """Return the argument under the caret and the choices matching it."""
         if self.mode == "draft":
             return None
@@ -484,7 +484,7 @@ class SteerInput(widgets.TextArea):
         if fragment.kind == "models" and self._models is not None:
             values = self._models
         else:
-            values = directive_completion.suggest_arguments(
+            values = directive_completion.complete_arguments(
                 fragment.kind,
                 cwd=pathlib.Path.cwd(),
                 config_paths=self._config_paths,
@@ -496,7 +496,7 @@ class SteerInput(widgets.TextArea):
 
     def argument_hint(self) -> rich_text.Text | None:
         """Return matching ids for the hint above the bar."""
-        if not (found := self.argument_suggestions()):
+        if not (found := self.argument_completions()):
             return None
         fragment, matches = found
         if not matches:
@@ -516,7 +516,7 @@ class SteerInput(widgets.TextArea):
 
     def _complete_argument(self) -> bool:
         """Return whether Tab completed an argument or held an ambiguous prefix."""
-        if not (found := self.argument_suggestions()):
+        if not (found := self.argument_completions()):
             return False
         fragment, matches = found
         if not matches:
@@ -528,23 +528,23 @@ class SteerInput(widgets.TextArea):
             self.move_cursor(locate(fragment.start + len(value)))
         return True
 
-    def ref_suggestions(self) -> path_completion.RefSuggestions | None:
+    def path_completions(self) -> path_completion.PathCompletions | None:
         """Return the files the `@path` under the caret completes to; None outside one."""
         if self._workspace is None:
             return None
-        fragment = path_completion.ref_fragment(self.get_text_range((0, 0), self.cursor_location))
+        fragment = path_completion.path_fragment(self.get_text_range((0, 0), self.cursor_location))
         if fragment is None:
             return None
         try:
             root, hide = self._workspace()
         except validation.ConfigError:
             return None  # the hidden paths are unknown, so nothing is offered
-        return path_completion.suggest_refs(root, hide, fragment)
+        return path_completion.complete_paths(root, hide, fragment)
 
-    def _complete_ref(self, found: path_completion.RefSuggestions) -> None:
+    def _complete_path(self, found: path_completion.PathCompletions) -> None:
         """Replace the fragment under the caret with the only match, else the shared prefix."""
         row, column = self.cursor_location
-        fragment = path_completion.ref_fragment(self.get_text_range((0, 0), (row, column))) or ""
+        fragment = path_completion.path_fragment(self.get_text_range((0, 0), (row, column))) or ""
         start = column - len(fragment)
         if len(found.paths) == 1 and not found.more:
             self.replace(found.paths[0] + " ", (row, start - 1), (row, column))
@@ -609,7 +609,7 @@ class SteerInput(widgets.TextArea):
                 and self.mode != "draft"
                 and isinstance(self.screen, screen_chrome.ScreenChrome)
             ):
-                rows = steer_suggestion_rows(
+                rows = steer_completion_rows(
                     "/",
                     mode=self.mode,
                     context=self.mode != "steer" or self.app.check_action("clear", ()) is True,
@@ -635,10 +635,10 @@ class SteerInput(widgets.TextArea):
                 if completed != self.text:
                     self.load_text(completed)
                     self.move_cursor(self.document.end)
-            elif (found := self.ref_suggestions()) is not None and found.paths:
+            elif (found := self.path_completions()) is not None and found.paths:
                 event.prevent_default()
                 event.stop()
-                self._complete_ref(found)
+                self._complete_path(found)
             elif self._complete_argument():
                 event.prevent_default()
                 event.stop()

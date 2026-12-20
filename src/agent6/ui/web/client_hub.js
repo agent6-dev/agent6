@@ -223,7 +223,7 @@ function sessionsCard() {
   action('Prune merged runs, squash-merged too…', () => prune(true));
   action('Clear saved asks…', async () => {
     if (!await confirmDialog('Delete every saved ask?', 'Runs `agent6 sessions remove --asks`: removes every saved `agent6 ask` transcript for this directory. Asks run elsewhere are untouched.', 'Delete', true)) return;
-    try { const d = await postJSON('/api/sessions/rm_asks', {}); toast(d.message || 'cleared'); route(); }
+    try { const d = await postJSON('/api/sessions/remove_asks', {}); toast(d.message || 'cleared'); route(); }
     catch (e) { toast(e.message, true); }
   });
   maintenance.appendChild(toolbar);

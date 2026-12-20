@@ -679,10 +679,10 @@ def test_config_entry_rows_name_the_whole_entrys_highest_layer(tmp_path: pathlib
     assert "entry" not in payload["sandbox.network"]
 
 
-def test_config_suggestions_providers_and_models(
+def test_config_completions_providers_and_models(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Model suggestions are qualified routes; the payload has no provider leaf."""
+    """Model completions are qualified routes; the payload has no provider leaf."""
     cfg_home = paths.global_config_dir()
     cfg_home.mkdir(parents=True, exist_ok=True)
     (cfg_home / "config.toml").write_text(
@@ -708,24 +708,24 @@ def test_config_suggestions_providers_and_models(
     payload = model.config_payload(tmp_path)
     assert "models.worker.provider" not in payload
     assert payload["agent6.preset"]["choices"] == ["deep_review", "no_review", "none", "review"]
-    assert model.config_suggestions(tmp_path, "models.worker.provider") == []
-    assert model.config_suggestions(tmp_path, "models.worker.model") == [
+    assert model.config_completions(tmp_path, "models.worker.provider") == []
+    assert model.config_completions(tmp_path, "models.worker.model") == [
         "openrouter/kimi",
         "openrouter/qwen3",
     ]
     assert seen["provider"] == "openrouter"
-    assert model.config_suggestions(tmp_path, "agent6.preset") == [
+    assert model.config_completions(tmp_path, "agent6.preset") == [
         "deep_review",
         "no_review",
         "none",
         "review",
     ]
-    # unknown keys / roles suggest nothing
-    assert model.config_suggestions(tmp_path, "web.port") == []
-    assert model.config_suggestions(tmp_path, "models.nosuch.model") == []
+    # unknown keys / roles offer no completions
+    assert model.config_completions(tmp_path, "web.port") == []
+    assert model.config_completions(tmp_path, "models.nosuch.model") == []
 
 
-def test_model_suggestions_use_the_unsaved_provider(
+def test_model_completions_use_the_unsaved_provider(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The model editor lists the selected provider without first writing it."""
@@ -745,13 +745,13 @@ def test_model_suggestions_use_the_unsaved_provider(
         return [provider + "-live"]
 
     monkeypatch.setattr(models_cache, "list_models", listing)
-    assert model.config_suggestions(tmp_path, "models.worker.model", provider="b") == ["b/b-live"]
-    assert model.config_suggestions(tmp_path, "models.planner.model", provider="b") == ["b/b-live"]
-    assert model.config_suggestions(tmp_path, "models.worker.model", provider="unknown") == []
+    assert model.config_completions(tmp_path, "models.worker.model", provider="b") == ["b/b-live"]
+    assert model.config_completions(tmp_path, "models.planner.model", provider="b") == ["b/b-live"]
+    assert model.config_completions(tmp_path, "models.worker.model", provider="unknown") == []
     assert cfg.read_text() == before
 
 
-def test_config_suggestions_parallel_models_pseudo_key(
+def test_config_completions_parallel_models_pseudo_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The /parallel autocomplete lists every provider's routes, cache-only so it never blocks.
@@ -769,7 +769,7 @@ def test_config_suggestions_parallel_models_pseudo_key(
     (cache / "openrouter.json").write_text(
         json.dumps({"models": ["moonshotai/kimi-k2.6", "z-ai/glm-4.6"]}), encoding="utf-8"
     )
-    out = model.config_suggestions(tmp_path, "parallel.models")
+    out = model.config_completions(tmp_path, "parallel.models")
     assert out == [
         "openrouter/moonshotai/kimi-k2.6",
         "openrouter/role-only-model",
@@ -777,7 +777,7 @@ def test_config_suggestions_parallel_models_pseudo_key(
     ]
 
 
-def test_parallel_models_suggestions_span_every_provider(
+def test_parallel_models_completions_span_every_provider(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A child names its provider, so a sibling provider's catalog is offered too.
@@ -794,7 +794,7 @@ def test_parallel_models_suggestions_span_every_provider(
     cache.mkdir(parents=True)
     (cache / "w.json").write_text(json.dumps({"models": ["model-a"]}), encoding="utf-8")
     (cache / "s.json").write_text(json.dumps({"models": ["only-model"]}), encoding="utf-8")
-    assert model.config_suggestions(tmp_path, "parallel.models") == [
+    assert model.config_completions(tmp_path, "parallel.models") == [
         "s/only-model",
         "w/base-model",
         "w/model-a",

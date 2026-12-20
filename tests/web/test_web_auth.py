@@ -100,7 +100,7 @@ def test_the_same_config_write_with_the_token_succeeds(port: int, tmp_path: path
     "path",
     [
         "/api/hub",
-        "/api/meta",
+        "/api/server_metadata",
         "/api/config",
         f"/api/session/{_RUN}",
         f"/api/session/{_RUN}/conversation",
@@ -319,19 +319,20 @@ def test_a_short_operator_secret_refuses_to_start(
 
 
 _PUBLIC = {
-    "GET": {"/", "/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.svg"},
+    "GET": {"/", "/manifest.webmanifest", "/service_worker.js", "/icon.svg", "/favicon.svg"},
     "POST": {"/api/login"},
 }
 
 
 def _routed_paths() -> dict[str, set[str]]:
-    """Every literal path the two routers compare against, by method."""
+    """Every fixed path the two routers compare against, by method."""
     source = pathlib.Path(web_server.__file__).read_text(encoding="utf-8")
     found: dict[str, set[str]] = {}
     for method, router in (("GET", "def _route("), ("POST", "def _route_post(")):
         body = source[source.index(router) :]
         body = body[: body.index("\n    def ", 1)]
         found[method] = set(re.findall(r'"(/[a-z0-9_./]*)"', body))
+    found["POST"].update(web_server._FILES_PREVIEW_PATHS)
     return found
 
 

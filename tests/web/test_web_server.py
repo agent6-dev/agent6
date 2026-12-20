@@ -273,8 +273,8 @@ def test_unknown_run_is_404(server: tuple[web_server.WebServer, int]) -> None:
     assert "no session" in json.loads(body)["error"]
 
 
-def test_meta_resolves_the_target_kind(tmp_path: pathlib.Path) -> None:
-    # `agent6 web <target>` deep-links on load; the page asks /api/meta what the target names.
+def test_server_metadata_resolves_the_target_kind(tmp_path: pathlib.Path) -> None:
+    # `agent6 web <target>` asks /api/server_metadata what the target names on load.
     runs = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-t"
     runs.mkdir(parents=True)
     (runs / "logs.jsonl").write_text('{"type": "session.start"}\n', encoding="utf-8")
@@ -283,7 +283,7 @@ def test_meta_resolves_the_target_kind(tmp_path: pathlib.Path) -> None:
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     try:
-        status, body, _ = _get(port, "/api/meta")
+        status, body, _ = _get(port, "/api/server_metadata")
         assert status == 200
         meta = json.loads(body)
         assert meta["target"] == "run-t"
@@ -337,7 +337,7 @@ def test_new_work_from_a_plan_needs_no_task_and_leaves_the_plan_unchanged(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/api/new` with `seed_from` spawns `run --from <plan>`; an empty task is the plan's."""
+    """`seed_from` spawns `run --from <plan>`; an empty task is the plan's."""
     _srv, port = server
     plan = paths.state_dir(tmp_path) / "sessions" / "plans" / "plan-http-AAAAAA"
     plan.mkdir(parents=True)
@@ -359,12 +359,14 @@ def test_new_work_from_a_plan_needs_no_task_and_leaves_the_plan_unchanged(
     monkeypatch.setattr(spawn, "spawn_and_locate", fake_spawn)
 
     status, data = _post(
-        port, "/api/new", {"mode": "run", "task": "", "seed_from": plan.name, "max_usd": 3.0}
+        port,
+        "/api/session/new",
+        {"mode": "run", "task": "", "seed_from": plan.name, "max_usd": 3.0},
     )
     assert status == 200
     assert data == {"ok": True, "session_id": child.name}
     assert {name: (plan / name).read_bytes() for name in before} == before
-    status, data = _post(port, "/api/new", {"mode": "plan", "task": "x", "worktree": True})
+    status, data = _post(port, "/api/session/new", {"mode": "plan", "task": "x", "worktree": True})
     assert status == 422 and "run options" in str(data["error"])
 
 
@@ -952,7 +954,7 @@ def test_pwa_assets_served(server: tuple[web_server.WebServer, int]) -> None:
     st, body, ctype = _get(port, "/manifest.webmanifest")
     assert st == 200 and "manifest" in ctype
     assert json.loads(body)["name"] == "agent6"
-    assert _get(port, "/sw.js")[0] == 200
+    assert _get(port, "/service_worker.js")[0] == 200
     assert _get(port, "/icon.svg")[0] == 200
 
 
@@ -1016,7 +1018,7 @@ def test_web_refuses_non_loopback_host_without_optin(
 
 def test_new_work_empty_task_rejected(server: tuple[web_server.WebServer, int]) -> None:
     _srv, port = server
-    status, body = _post(port, "/api/new", {"mode": "run", "task": "   "})
+    status, body = _post(port, "/api/session/new", {"mode": "run", "task": "   "})
     assert status == 422
     assert body["ok"] is False
 
@@ -1033,10 +1035,10 @@ def test_bad_post_body_is_400_with_the_field_named(
 ) -> None:
     """A validation failure toasts one human line per failed field, not pydantic's error list."""
     _srv, port = server
-    status, body = _post(port, "/api/new", {"mode": "run"})
+    status, body = _post(port, "/api/session/new", {"mode": "run"})
     assert (status, body["error"]) == (400, "task: field required")
     # extra="forbid": an unknown field fails validation loudly.
-    status, body = _post(port, "/api/new", {"mode": "run", "task": "x", "bogus": 1})
+    status, body = _post(port, "/api/session/new", {"mode": "run", "task": "x", "bogus": 1})
     assert (status, body["error"]) == (400, "bogus: extra inputs are not permitted")
 
 
@@ -1721,7 +1723,7 @@ def test_oversize_post_body_is_413(server: tuple[web_server.WebServer, int]) -> 
     _srv, port = server
     conn = signin.SignedIn(port, timeout=10)
     try:
-        conn.putrequest("POST", "/api/parallel-preview")
+        conn.putrequest("POST", "/api/parallel_preview")
         conn.putheader("Content-Type", "application/json")
         conn.putheader("Content-Length", str((1 << 20) + 100))
         conn.endheaders()
@@ -1770,7 +1772,7 @@ def test_negative_content_length_is_rejected(server: tuple[web_server.WebServer,
     _srv, port = server
     status, body = _post_raw(
         port,
-        "/api/new",
+        "/api/session/new",
         b"",
         {"Content-Type": "application/json", "Content-Length": "-1"},
     )
@@ -1789,7 +1791,7 @@ def test_conflicting_content_lengths_are_rejected(server: tuple[web_server.WebSe
             b"Content-Type: application/json\r\n"
             b"Content-Length: 2\r\n"
             b"Content-Length: 20\r\n\r\n"
-            b"{}GET /api/meta"
+            b"{}GET /api/server_metadata"
         )
         raw = sock.recv(4096)
     finally:
@@ -1808,7 +1810,7 @@ def test_a_non_canonical_content_length_is_rejected(
         sock.sendall(
             b"POST /api/sessions/prune HTTP/1.1\r\nHost: 127.0.0.1\r\n"
             b"Content-Type: application/json\r\nContent-Length: 1_0\r\n\r\n"
-            b'{"a": 12345}GET /api/meta'
+            b'{"a": 12345}GET /api/server_metadata'
         )
         raw = sock.recv(4096)
     finally:
@@ -1823,7 +1825,7 @@ def test_a_get_with_a_body_is_refused(server: tuple[web_server.WebServer, int]) 
     sock = socket.create_connection(("127.0.0.1", port), timeout=10)
     try:
         sock.sendall(
-            b"GET /api/meta HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 30\r\n\r\n"
+            b"GET /api/server_metadata HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 30\r\n\r\n"
             b"GET /api/sessions HTTP/1.1\r\n\r\n"
         )
         raw = sock.recv(4096)
@@ -2027,10 +2029,10 @@ def test_machine_answer_state_hint_traversal_is_contained(
     assert not escape.exists()
 
 
-def test_config_suggest_endpoint(server: tuple[web_server.WebServer, int]) -> None:
-    # Best-effort suggestions: an env with no providers suggests nothing, and the endpoint answers.
+def test_config_completion_endpoint(server: tuple[web_server.WebServer, int]) -> None:
+    # Best-effort completions: an env with no providers offers nothing, and the endpoint answers.
     _srv, port = server
-    st, body, _ = _get(port, "/api/config/suggest/models.worker.provider")
+    st, body, _ = _get(port, "/api/config/completion/models.worker.provider")
     assert st == 200
     assert json.loads(body) == {"values": []}
 
@@ -2099,7 +2101,7 @@ def test_config_page_edits_the_selected_preset(server: tuple[web_server.WebServe
     assert status != 200 and "reserved" in str(answer.get("error", answer))
 
 
-def test_config_suggest_endpoint_accepts_the_selected_provider(
+def test_config_completion_endpoint_accepts_the_selected_provider(
     server: tuple[web_server.WebServer, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unsaved provider choice reaches the live listing through the HTTP query."""
@@ -2117,7 +2119,7 @@ def test_config_suggest_endpoint_accepts_the_selected_provider(
 
     monkeypatch.setattr(cache, "list_models", listing)
     _, port = server
-    status, body, _ = _get(port, "/api/config/suggest/models.worker.model?provider=b")
+    status, body, _ = _get(port, "/api/config/completion/models.worker.model?provider=b")
     assert status == 200
     assert json.loads(body) == {"values": ["b/b-live"]}
 
@@ -2542,9 +2544,9 @@ def test_a_malformed_body_is_the_clients_error(server: tuple[web_server.WebServe
     """A body that is not JSON, or not an object, is a 400 with the reason, never a 500."""
     _srv, port = server
     headers = {"Content-Type": "application/json"}
-    status, body = _post_raw(port, "/api/new", b"not json", headers)
+    status, body = _post_raw(port, "/api/session/new", b"not json", headers)
     assert status == 400 and "bad request" in str(body.get("error"))
-    status, body = _post_raw(port, "/api/new", b"[1, 2]", headers)
+    status, body = _post_raw(port, "/api/session/new", b"[1, 2]", headers)
     assert status == 400 and "JSON object" in str(body.get("error"))
 
 
@@ -2554,7 +2556,7 @@ def test_a_body_nested_deeply_is_the_clients_error(
     """A body nested 100,000 deep answered 500 with Python's stack overflow, not a 400."""
     _srv, port = server
     deep = b"[" * 100_000 + b"]" * 100_000
-    status, body = _post_raw(port, "/api/new", deep, {"Content-Type": "application/json"})
+    status, body = _post_raw(port, "/api/session/new", deep, {"Content-Type": "application/json"})
     assert (status, body) == (
         400,
         {"error": "bad request: the value is nested 100000 levels deep; the limit is 100"},
@@ -2882,10 +2884,12 @@ def test_a_content_length_that_is_not_a_number_closes_the_connection(
     try:
         body = b'{"mode":"run","task":"t"}'
         bad = (
-            b"POST /api/new HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"POST /api/session/new HTTP/1.1\r\nHost: 127.0.0.1\r\n"
             b"Content-Type: application/json\r\nContent-Length: " + length + b"\r\n\r\n" + body
         )
-        follow = b"GET /api/meta HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        follow = (
+            b"GET /api/server_metadata HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        )
         sock.sendall(bad + follow)
         chunks = []
         while True:
@@ -3492,12 +3496,12 @@ def test_the_merge_preview_route_answers_for_a_session_and_404s_without_one(
     assert (status, json.loads(body)) == (404, {"error": "no session 'run-none'"})
 
 
-def test_routes_payload_lists_every_route_and_the_modes_default(
+def test_model_routes_payload_lists_every_route_and_the_modes_default(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/api/routes?mode=&preset=` feeds the composer's model box.
+    """`/api/model_routes?mode=&preset=` feeds the composer's model box.
 
     Every route the config can run and the label naming the one the mode runs under the preset;
     an unknown mode is refused. The hub names the config's preset.
@@ -3514,19 +3518,19 @@ def test_routes_payload_lists_every_route_and_the_modes_default(
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
-    status, body, _ = _get(port, "/api/routes?mode=run&preset=")
+    status, body, _ = _get(port, "/api/model_routes?mode=run&preset=")
     assert status == 200
     assert json.loads(body) == {
         "routes": ["o/m", "o/p"],
         "default_label": "o/m (config default)",
         "cap_label": "10 (default)",
     }
-    status, body, _ = _get(port, "/api/routes?mode=plan&preset=fast")
+    status, body, _ = _get(port, "/api/model_routes?mode=plan&preset=fast")
     assert json.loads(body)["default_label"] == "o/p (config default)"
-    status, body, _ = _get(port, "/api/routes?mode=run&preset=fast")
+    status, body, _ = _get(port, "/api/model_routes?mode=run&preset=fast")
     assert json.loads(body)["default_label"] == "o/f (config default)"
     assert json.loads(body)["cap_label"] == "3 (preset)"
-    status, body, _ = _get(port, "/api/routes?mode=machine")
+    status, body, _ = _get(port, "/api/model_routes?mode=machine")
     assert (status, json.loads(body)["error"]) == (422, "unknown mode 'machine'")
     status, body, _ = _get(port, "/api/hub")
     assert json.loads(body)["preset_default_label"] == "none (config default)"
@@ -3575,7 +3579,7 @@ def test_new_work_carries_the_picked_model(
 
     monkeypatch.setattr(spawn, "spawn_new_work", _spawn)
     status, body = _post(
-        port, "/api/new", {"mode": "plan", "task": "t", "preset": "fast", "model": "o/f"}
+        port, "/api/session/new", {"mode": "plan", "task": "t", "preset": "fast", "model": "o/f"}
     )
     assert (status, body["session_id"]) == (200, "sid")
     assert seen == [("plan", "t", "fast", "o/f")]
@@ -3643,10 +3647,10 @@ def test_failed_pick_prefers_recorded_reason(
     assert "timed out" in model.commit_diff_payload(tmp_path, tmp_path, sha, cumulative=True)[1]
 
 
-def test_directive_suggestions(
+def test_directive_completions(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:
-    """Only a session has running ids. Model suggestions use the config picker's list."""
+    """Only a session has running ids. Model completions use the config picker's list."""
     from tests.web import session_logs
 
     _, port = server
@@ -3666,9 +3670,9 @@ def test_directive_suggestions(
         return json.loads(body)["values"]
 
     assert (
-        values("/api/directive/suggest/models")
-        == values("/api/config/suggest/parallel.models")
+        values("/api/directive/completion/models")
+        == values("/api/config/completion/parallel.models")
         == ["o/alpha"]
     )
-    assert values("/api/directive/suggest/running") == []
-    assert values("/api/directive/suggest/running?session=sample") == ["bg1"]
+    assert values("/api/directive/completion/running") == []
+    assert values("/api/directive/completion/running?session=sample") == ["bg1"]

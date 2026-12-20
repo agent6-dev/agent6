@@ -1396,7 +1396,7 @@ def test_a_composer_completes_paths_under_the_policy_its_config_gives(
     served = _serve(root)
     port = next(served)
     try:
-        status, answer = _get(port, "/api/refs?q=f")
+        status, answer = _get(port, "/api/path/completion?q=f")
         assert (status, answer["paths"]) == (200, ["f.txt"])
     finally:
         served.close()

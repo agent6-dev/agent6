@@ -283,7 +283,7 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
     ]
 
 
-def routes_payload(
+def model_routes_payload(
     cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], *, mode: str, preset: str
 ) -> dict[str, Any]:
     """Return the new-work composer's model choices and USD cap.
@@ -620,7 +620,7 @@ def config_payload(
     return payload
 
 
-def ref_suggestions(
+def path_completions(
     cwd: pathlib.Path,
     fragment: str,
     config_paths: tuple[pathlib.Path, ...] = (),
@@ -641,23 +641,23 @@ def ref_suggestions(
         session_dir: The session the composer writes to; None for new work.
 
     Returns:
-        The suggestions, as `path_completion.RefSuggestions`.
+        The completions, as `path_completion.PathCompletions`.
 
     Raises:
         ConfigError: The config does not load, so the hidden paths are unknown.
     """
     root, hide = path_completion.session_workspace(cwd, config_paths, session_dir)
-    return dataclasses.asdict(path_completion.suggest_refs(root, hide, fragment))
+    return dataclasses.asdict(path_completion.complete_paths(root, hide, fragment))
 
 
-def config_suggestions(
+def config_completions(
     cwd: pathlib.Path,
     key: str,
     config_paths: tuple[pathlib.Path, ...] = (),
     *,
     provider: str | None = None,
 ) -> list[str]:
-    """Return value suggestions for one open-text config leaf.
+    """Return value completions for one open-text config leaf.
 
     Args:
         cwd: The repository.

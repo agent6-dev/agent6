@@ -1,6 +1,6 @@
 // Notifications belong to the open page; the service worker handles no push.
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(()=>{}); });
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/service_worker.js').catch(()=>{}); });
 }
 function osNotifyOn() { return 'Notification' in window && Notification.permission === 'granted'; }
 function osNotify(title, body) {

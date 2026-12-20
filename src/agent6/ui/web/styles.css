@@ -281,7 +281,7 @@ button.fold::before { margin-top: calc((1lh - 0.3125rem) / 2); }
 .composer .attachment { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.375rem;
   border: 1px solid var(--border); border-radius: 6px; font-size: var(--fs-s); max-width: 100%; }
 .composer .attachment img { max-height: 2.5rem; max-width: 4rem; border-radius: 4px; }
-/* Suggestions use the side of the entry with more room. The anchor area bounds the scroller. */
+/* Completions use the side of the entry with more room. The anchor area bounds the scroller. */
 .composer { anchor-scope: --entry; }
 .composer textarea.field { anchor-name: --entry; }
 .ac-pop { position: fixed; position-anchor: --entry; position-area: block-start span-inline-end;
@@ -539,7 +539,7 @@ aside.rail, #rail-show { display: none; }
 /* Docked composers: the new-work, create-machine and machine docks and the run view's composer.
    A dock sticks to the screen's bottom while the page scrolls and takes its own room at the
    page's end, so the last row always scrolls clear of it, at any height; the top margin
-   pushes it to the bottom of a short page. The .ac-pop suggestion popups anchor to it. */
+   pushes it to the bottom of a short page. The .ac-pop completion popups anchor to it. */
 .composer.dock {
   position: sticky; bottom: 0; z-index: 15; margin: auto 0 0;
   border-top: 1px solid var(--border); background: var(--surface);
@@ -592,7 +592,7 @@ aside.rail, #rail-show { display: none; }
      scroller), so nothing in a card widens the page. */
   .card.scroll { overflow-x: clip; overflow-wrap: break-word; }
   .composer .hint { display: none; } /* the dock's buttons say what sends; space is tight */
-  /* A suggestion's help wraps under it; the history search's rows keep one line each. */
+  /* A completion's help wraps under it; the history search's rows keep one line each. */
   .ac-pop .ac-item { white-space: normal; }
 }
 /* A pressed toggle: a class where a view tracks it, aria-pressed where the button says it. */

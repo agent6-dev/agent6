@@ -536,10 +536,10 @@ def test_the_filter_opens_folded_matches_and_says_when_nothing_matches(
     assert not errors
 
 
-def test_the_model_suggestions_leave_every_button_in_reach(
+def test_the_model_completions_leave_every_button_in_reach(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """The model suggestions floated over the editor's checkbox, Save and Cancel.
+    """The model completions floated over the editor's checkbox, Save and Cancel.
 
     A press where Save sat picked a model, and Enter in the field only closed the list.
     """
@@ -549,7 +549,7 @@ def test_the_model_suggestions_leave_every_button_in_reach(
     )
     page, errors = open_page(port)
     values = [f"a/model-{n}" for n in range(20)]
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": values}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": values}))
     _config(page, port)
     page.locator('[data-key="models.worker.model"]').click()
     dialog = page.get_by_role("dialog")
@@ -1149,7 +1149,7 @@ def test_enter_in_any_config_dialog_field_presses_its_add_or_save(
 ) -> None:
     """Enter in Add provider, Add MCP server, Add skill or Add reviewer did nothing.
 
-    Add preset and the editors took it; Enter on a model suggestion picks it and sends nothing.
+    Add preset and the editors took it; Enter on a model completion picks it and sends nothing.
     """
     from playwright.sync_api import TimeoutError as Unanswered
 
@@ -1168,7 +1168,7 @@ def test_enter_in_any_config_dialog_field_presses_its_add_or_save(
         route.fulfill(status=400, json={"error": "refused by the test"})
 
     page.route("**/api/config**", refuse)
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": ["a/m"]}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": ["a/m"]}))
     _config(page, port)
     sent = {}
     opens = {name: page.get_by_role("button", name=name) for name in ADD_DIALOGS} | {
@@ -1287,7 +1287,7 @@ def test_the_model_editors_buttons_share_one_line_on_a_phone(
         '[models.worker]\nmodel = "a/old"\n'
     )
     page, errors = open_page(port)
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": []}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": []}))
     _config(page, port, 390)
     page.locator('[data-key="models.worker.model"]').click()
     dialog = page.get_by_role("dialog")
@@ -1302,7 +1302,7 @@ def test_the_model_editors_buttons_share_one_line_on_a_phone(
     assert not errors
 
 
-def test_only_the_arrow_keys_model_suggestion_reads_as_active(
+def test_only_the_arrow_keys_model_completion_reads_as_active(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
     """The option under the pointer wore the active option's accent, so two read as chosen."""
@@ -1312,7 +1312,7 @@ def test_only_the_arrow_keys_model_suggestion_reads_as_active(
     )
     page, errors = open_page(port)
     values = [f"a/model-{n}" for n in range(6)]
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": values}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": values}))
     _config(page, port)
     page.locator('[data-key="models.worker.model"]').click()
     dialog = page.get_by_role("dialog")
@@ -1386,18 +1386,18 @@ def test_an_empty_reviewer_roster_explains_no_remove(
     assert not errors
 
 
-def test_add_reviewer_suggests_catalog_models(
+def test_add_reviewer_completes_catalog_models(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """Add reviewer's model was a bare text box; the model editor suggests the same routes."""
+    """Add reviewer's model was a bare text box; the model editor offers the same routes."""
     page, errors = open_page(port)
     asked: list[str] = []
 
-    def suggest(route: Route) -> None:
+    def complete(route: Route) -> None:
         asked.append(route.request.url)
         route.fulfill(json={"values": ["a/fast", "a/deep", "b/deep"]})
 
-    page.route("**/api/config/suggest/**", suggest)
+    page.route("**/api/config/completion/**", complete)
     posts: list[str] = []
 
     def refuse(route: Route) -> None:
@@ -1411,15 +1411,15 @@ def test_add_reviewer_suggests_catalog_models(
     dialog.get_by_label("focus").fill("security")
     model = dialog.get_by_role("combobox", name="model")
     model.fill("deep")
-    suggestions = dialog.get_by_role("listbox", name="Model suggestions").get_by_role("option")
-    assert suggestions.all_inner_texts() == ["a/deep", "b/deep"]
+    completions = dialog.get_by_role("listbox", name="Model completions").get_by_role("option")
+    assert completions.all_inner_texts() == ["a/deep", "b/deep"]
     model.press("ArrowDown")
     model.press("Enter")
     assert model.input_value() == "a/deep"
     assert posts == []
     model.press("Enter")
     dialog.get_by_role("alert").wait_for()
-    assert asked[0].endswith("/api/config/suggest/models.reviewer.model")
+    assert asked[0].endswith("/api/config/completion/models.reviewer.model")
     assert [json.loads(body)["model"] for body in posts] == ["a/deep"]
     assert not [error for error in errors if "400 (Bad Request)" not in error]
 
@@ -1429,11 +1429,11 @@ def test_an_add_dialog_reads_its_values_in_the_tables_type(
 ) -> None:
     """Add dialogs took values in the page's sans, though an editor shows one in the table's type.
 
-    Add reviewer's model field read in sans over its monospace suggestions. A new entry's name and
+    Add reviewer's model field read in sans over its monospace completions. A new entry's name and
     a reviewer's focus stay in sans.
     """
     page, errors = open_page(port)
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": []}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": []}))
     _config(page, port)
     table = page.locator('[data-key="budget.max_usd"] .val').evaluate(FONT)
     typed: dict[str, bool] = {}
@@ -1462,7 +1462,7 @@ def test_the_catalog_failure_line_ends_its_reason_with_one_period(
     reason = "NetworkError when attempting to fetch resource."
     page, errors = open_page(port)
     page.route(
-        "**/api/config/suggest/**",
+        "**/api/config/completion/**",
         lambda route: route.fulfill(status=500, json={"error": reason}),
     )
     _config(page, port)
@@ -1483,7 +1483,7 @@ def test_the_model_lists_status_line_stays_outside_the_listbox(
 
     page, errors = open_page(port)
     values = ["a/fast", "b/deep"]
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": values}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": values}))
     _config(page, port)
     page.get_by_role("button", name="Add reviewer…").click()
     dialog = page.get_by_role("dialog")

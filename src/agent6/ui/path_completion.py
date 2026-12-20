@@ -16,12 +16,12 @@ from agent6.sessions import manifest
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import read as git_read
 
-_REF_CHAR = r"[A-Za-z0-9_./\-]"
-_FRAGMENT_RE = re.compile(rf"(?<![\w@/])@({_REF_CHAR}*)\Z")
-_REF_PATH_RE = re.compile(rf"{_REF_CHAR}+")
+_PATH_CHAR = r"[A-Za-z0-9_./\-]"
+_FRAGMENT_RE = re.compile(rf"(?<![\w@/])@({_PATH_CHAR}*)\Z")
+_PATH_RE = re.compile(rf"{_PATH_CHAR}+")
 
 
-REF_SUGGESTIONS_MAX = 8  # the paths one completion offers
+PATH_COMPLETIONS_MAX = 8  # the paths one completion offers
 
 
 def common_prefix(texts: Sequence[str]) -> str:
@@ -63,7 +63,7 @@ def session_workspace(
     return worktree, tuple(cfg.with_hidden_in_checkout(repo, worktree).sandbox.hide_paths)
 
 
-def ref_fragment(before_caret: str) -> str | None:
+def path_fragment(before_caret: str) -> str | None:
     """Return the `@path` fragment at the end of the text.
 
     Args:
@@ -77,7 +77,7 @@ def ref_fragment(before_caret: str) -> str | None:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class RefSuggestions:
+class PathCompletions:
     """The workspace files a fragment completes to.
 
     Attributes:
@@ -93,13 +93,13 @@ class RefSuggestions:
     common: str
 
 
-def suggest_refs(
+def complete_paths(
     root: pathlib.Path,
     hide: Iterable[str],
     fragment: str,
     *,
-    limit: int = REF_SUGGESTIONS_MAX,
-) -> RefSuggestions:
+    limit: int = PATH_COMPLETIONS_MAX,
+) -> PathCompletions:
     """Return the working-tree files an `@fragment` completes to.
 
     Git lists the working-tree files, excluding ignored files. Completion skips hidden paths,
@@ -117,13 +117,13 @@ def suggest_refs(
     try:
         entries = git_files.worktree_tree_files(root)
     except errors.GitError:
-        return RefSuggestions((), 0, fragment)
+        return PathCompletions((), 0, fragment)
     hidden = git_read.hidden_in_repo(root, tuple(hide))
     names = [
         entry.path
         for entry in entries
         if entry.kind == "file"
-        and _REF_PATH_RE.fullmatch(entry.path)
+        and _PATH_RE.fullmatch(entry.path)
         and not git_read.excluded(entry.path, hidden)
     ]
     wanted = fragment.lower()
@@ -132,4 +132,4 @@ def suggest_refs(
         name for name in names if wanted in name.lower() and not name.lower().startswith(wanted)
     ]
     common = common_prefix(starts) if starts else fragment
-    return RefSuggestions(tuple(matches[:limit]), max(len(matches) - limit, 0), common)
+    return PathCompletions(tuple(matches[:limit]), max(len(matches) - limit, 0), common)

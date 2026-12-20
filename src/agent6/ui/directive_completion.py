@@ -27,7 +27,7 @@ def model_ids(effective: layer_data.EffectiveConfig) -> tuple[str, ...]:
     return tuple(choices.config_value_choices(effective, "parallel.models"))
 
 
-def suggest_arguments(
+def complete_arguments(
     kind: str,
     *,
     cwd: pathlib.Path,

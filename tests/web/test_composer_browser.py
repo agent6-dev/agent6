@@ -32,7 +32,7 @@ OUT_OF_TURNS = {"type": "session.stop", "reason": "max_turns", "verification": "
 # Each docked composer's page and the request its Enter sends from a keyboard.
 COMPOSERS = {
     "session": ("#/session/live-AAA111", "/api/session/live-AAA111/steer"),
-    "new work": ("#/", "/api/new"),
+    "new work": ("#/", "/api/session/new"),
     "create machine": ("#/machines", "/api/machine/create"),
     "machine": ("#/machine/working", "/api/machine/working/steer"),
 }

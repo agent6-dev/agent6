@@ -12,7 +12,7 @@ html:has(.cfg-section:focus-within) { scroll-padding-block-start: calc(var(--hdr
    checkbox under them. */
 .cfg-meta { margin-bottom: 0.625rem; }
 .cfg-label { display: block; margin-top: 0.5rem; }
-/* A value field and its suggestions read in the table's monospace. A list, table or string value
+/* A value field and its completions read in the table's monospace. A list, table or string value
    rests at a field's height and grows with the value to 40% of the screen, then scrolls. */
 .field.cfg-value { font-family: var(--mono); font-size: var(--fs-m); }
 textarea.field.cfg-value {
@@ -85,7 +85,7 @@ textarea.field.cfg-value {
   .cfg td.key { grid-column: 1 / -1; }
   .cfg td { border-bottom: 0; padding: 0.25rem 0.5rem; }
 }
-/* The model suggestions: a list under the field at a fixed height, so the dialog keeps its size
+/* The model completions: a list under the field at a fixed height, so the dialog keeps its size
    while the catalog loads or the typing narrows it, and the buttons under it stay in view. */
 .cfg-options {
   height: 13.75rem; overflow-y: auto; border: 1px solid var(--border);

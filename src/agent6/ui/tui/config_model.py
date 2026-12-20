@@ -72,7 +72,7 @@ class ModelModal(config_forms.FormModal[None]):
                 yield forms.ActionItem("Cancel", "cancel")
 
     def on_mount(self) -> None:
-        """Focus the route and fetch model suggestions off the UI thread."""
+        """Focus the route and fetch model completions off the UI thread."""
         self.query_one("#model-name").focus()
         self.query_one("#model-catalog", widgets.Static).update("Loading models…")
         host = self.app
@@ -87,7 +87,7 @@ class ModelModal(config_forms.FormModal[None]):
         """Ignore a listing for a closed editor."""
         if not self.is_mounted:
             return
-        self.query_one("#model-name", forms.TypeaheadField).set_suggestions(models)
+        self.query_one("#model-name", forms.TypeaheadField).set_completions(models)
         self.query_one("#model-catalog", widgets.Static).update(
             "Unlisted provider/model routes are accepted."
             if models

@@ -504,7 +504,7 @@ def test_a_repeated_start_or_prune_sends_one_request(
     def hold(route: Route) -> None:
         held.append(route)
 
-    for url in ("**/api/new", "**/api/sessions/prune"):
+    for url in ("**/api/session/new", "**/api/sessions/prune"):
         page.route(url, hold)
     page.goto(f"http://127.0.0.1:{port}/#/")
     task = page.locator(".dock textarea")
@@ -722,12 +722,12 @@ def test_a_draft_comes_back_with_its_picks(
     expect(cap).to_have_value("2.5")
     expect(cap).to_have_attribute("placeholder", "10 (default)")
     # A model list that fails to load leaves the draft's model to the next one that answers.
-    page.route("**/api/routes*", lambda r: r.fulfill(status=503, json={"error": "down"}))
+    page.route("**/api/model_routes*", lambda r: r.fulfill(status=503, json={"error": "down"}))
     page.reload()
     expect(page.locator(".toast")).to_contain_text("could not list the models")
     expect(cap).to_have_value("2.5")
     expect(cap).to_have_attribute("placeholder", "config unavailable")
-    page.unroute("**/api/routes*")
+    page.unroute("**/api/model_routes*")
     assert all("503" in e for e in errors), errors  # the refused list's console line
     errors.clear()
     page.reload()
@@ -754,7 +754,7 @@ def test_a_phones_summary_line_says_when_no_model_resolves(
     assert not errors
 
 
-def test_a_suggestion_popup_opens_on_its_entry_at_the_entrys_width(
+def test_a_completion_popup_opens_on_its_entry_at_the_entrys_width(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
     """The directive popup opened 10px left of the entry and over the pickers, cut at 480px."""
@@ -943,7 +943,7 @@ def test_only_the_last_preset_sets_the_blank_spend_cap(
     def hold(route: Route) -> None:
         held.append(route)
 
-    page.route("**/api/routes*preset=none", hold)
+    page.route("**/api/model_routes*preset=none", hold)
     preset.select_option("none")
     blank("…")
     preset.select_option("free")
@@ -970,11 +970,11 @@ def test_only_the_last_preset_sets_the_blank_spend_cap(
 def test_a_model_list_that_fails_to_load_leaves_the_config_default(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """A failed /api/routes left the model dropdown reading "…", as if it were still resolving."""
+    """A failed /api/model_routes left the model dropdown stuck on "…"."""
     from playwright.sync_api import expect
 
     page, errors = open_page(port)
-    page.route("**/api/routes*", lambda route: route.abort())
+    page.route("**/api/model_routes*", lambda route: route.abort())
     page.goto(f"http://127.0.0.1:{port}/#/")
     model = page.locator(".dock select[title^='the model']")
     expect(model).to_be_enabled()
@@ -995,7 +995,7 @@ def test_a_model_list_that_fails_to_load_leaves_the_config_default(
 def test_the_model_picker_says_it_is_resolving_until_its_routes_arrive(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """The model dropdown painted empty and 40px wide until /api/routes answered."""
+    """The model dropdown painted empty and 40px wide until /api/model_routes answered."""
     from playwright.sync_api import Route, expect
 
     page, errors = open_page(port)
@@ -1004,7 +1004,7 @@ def test_the_model_picker_says_it_is_resolving_until_its_routes_arrive(
     def hold(route: Route) -> None:
         held.append(route)
 
-    page.route("**/api/routes*", hold)
+    page.route("**/api/model_routes*", hold)
     page.goto(f"http://127.0.0.1:{port}/#/")
     model = page.locator(".dock select[title^='the model']")
     expect(model.locator("option")).to_have_text(["…"])
@@ -1066,7 +1066,7 @@ def test_a_spend_cap_the_page_cannot_read_holds_start_back(
         posted.append(json.loads(route.request.post_data or "{}")["max_usd"])
         route.fulfill(json={"ok": False, "error": "held"})
 
-    page.route("**/api/new", capture)
+    page.route("**/api/session/new", capture)
     page.goto(f"http://127.0.0.1:{port}/#/")
     advanced = page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True)
     advanced.click()
@@ -1095,7 +1095,7 @@ def test_a_spend_cap_the_page_cannot_read_holds_start_back(
     assert posted == [-1]
     cap.fill("")
     expect(cap).to_have_attribute("placeholder", "10 (default)")
-    with page.expect_response("**/api/new"):
+    with page.expect_response("**/api/session/new"):
         start.click()
     assert posted == [-1, None]
     advanced.click()
@@ -1197,7 +1197,7 @@ def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
         route.fulfill(json={"values": ["prov/one", "prov/two"]})
 
     page, errors = open_page(port)
-    page.route("**/api/directive/suggest/models", models)
+    page.route("**/api/directive/completion/models", models)
     page.goto(f"http://127.0.0.1:{port}/#/")
     entry = page.locator(".dock textarea")
     entry.fill("/parallel ")
@@ -1241,7 +1241,7 @@ def test_the_directive_popup_is_a_listbox_the_entry_points_into(
         route.fulfill(json={"values": ["prov/one", "prov/two"]})
 
     page, errors = open_page(port)
-    page.route("**/api/directive/suggest/models", models)
+    page.route("**/api/directive/completion/models", models)
     page.goto(f"http://127.0.0.1:{port}/#/")
     entry = page.locator(".dock textarea")
     popup = page.locator(".ac-pop")

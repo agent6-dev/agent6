@@ -14,13 +14,13 @@ from agent6.ui.web import page
 def test_argument_completers_never_name_a_command() -> None:
     """Only the registry maps a command word to a completion kind."""
     js = (
-        page.client_script("client_suggestions.js")
-        .split("function attachDirectiveSuggest(", 1)[1]
+        page.client_script("client_completions.js")
+        .split("function attachDirectiveCompletion(", 1)[1]
         .split("\n}", 1)[0]
     )
     for source in (
         inspect.getsource(directive_completion),
-        inspect.getsource(composer.SteerInput.argument_suggestions),
+        inspect.getsource(composer.SteerInput.argument_completions),
         inspect.getsource(composer.SteerInput._complete_argument),
         inspect.getsource(composer.SteerInput.argument_hint),
         inspect.getsource(menu_input._Reader.open_menu),

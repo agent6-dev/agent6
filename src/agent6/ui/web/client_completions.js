@@ -26,7 +26,7 @@ function attachParallelPreview(field, root, options) {
     if (!extra || !/^\s*\/parallel(?:\s|$)/i.test(text)) return;
     timer = setTimeout(async () => {
       try {
-        const reply = await postJSON('/api/parallel-preview', {text, ...extra});
+        const reply = await postJSON('/api/parallel_preview', {text, ...extra});
         if (current !== generation) return;
         box.textContent = reply.preview;
       } catch (error) {
@@ -42,13 +42,13 @@ function attachParallelPreview(field, root, options) {
 }
 
 // The command and argument popups share one entry and must not clear each other's selection.
-let suggestLists = 0;
+let completionLists = 0;
 function unpointPopup(entry, box) {
   if (entry.getAttribute('aria-controls') !== box.id) return;
   entry.removeAttribute('aria-controls'); entry.removeAttribute('aria-activedescendant');
 }
 // The fragment matches directive_completion.argument_fragment.
-function attachDirectiveSuggest(task, root, offered, session = () => '') {
+function attachDirectiveCompletion(task, root, offered, session = () => '') {
   let request = null, box = null, items = [], active = -1;
   task.setAttribute('aria-autocomplete', 'list');
   const frag = () => {
@@ -104,7 +104,7 @@ function attachDirectiveSuggest(task, root, offered, session = () => '') {
     const f = frag();
     if (!f) { close(); return; }
     const id = f.kind === 'running' ? session() : '';
-    const url = '/api/directive/suggest/' + f.kind + (id ? '?session=' + encodeURIComponent(id) : '');
+    const url = '/api/directive/completion/' + f.kind + (id ? '?session=' + encodeURIComponent(id) : '');
     if (request?.url !== url) {
       close();
       const current = request = {url, values: []};
@@ -122,7 +122,7 @@ function attachDirectiveSuggest(task, root, offered, session = () => '') {
     if (!items.length) { if (box) close(); return; }
     if (active >= items.length) active = -1;
     if (!box) {
-      box = el('div', 'ac-pop'); box.id = 'suggest-' + ++suggestLists; box.setAttribute('role', 'listbox');
+      box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
       box.setAttribute('aria-label', f.kind === 'models' ? 'Model ids' : 'Running ids');
       root.appendChild(box); task.setAttribute('aria-controls', box.id);
     }
@@ -210,8 +210,8 @@ function attachImages(ta, root, onChange = () => {}) {
   };
 }
 
-// The fragment matches agent6.ui.path_completion.ref_fragment.
-function attachRefSuggest(ta, root, session = () => '') {
+// The fragment matches agent6.ui.path_completion.path_fragment.
+function attachPathCompletion(ta, root, session = () => '') {
   let box = null, items = [], more = 0, active = -1, timer, generation = 0;
   ta.setAttribute('aria-autocomplete', 'list');
   const frag = () => {
@@ -239,7 +239,7 @@ function attachRefSuggest(ta, root, session = () => '') {
     if (!items.length) { close(); return; }
     if (active >= items.length) active = -1;
     if (!box) {
-      box = el('div', 'ac-pop'); box.id = 'suggest-' + ++suggestLists; box.setAttribute('role', 'listbox');
+      box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
       box.setAttribute('aria-label', 'Workspace files');
       root.appendChild(box); ta.setAttribute('aria-controls', box.id);
     }
@@ -261,7 +261,7 @@ function attachRefSuggest(ta, root, session = () => '') {
     if (!f) { close(); return; }
     timer = setTimeout(async () => {
       let d;
-      try { d = await getJSON('/api/refs?q=' + encodeURIComponent(f.text) + '&session=' + encodeURIComponent(session())); }
+      try { d = await getJSON('/api/path/completion?q=' + encodeURIComponent(f.text) + '&session=' + encodeURIComponent(session())); }
       catch (_) { if (current === generation) close(); return; }
       if (current !== generation) return;
       items = d.paths || []; more = d.more || 0; active = -1;
@@ -282,7 +282,7 @@ function attachRefSuggest(ta, root, session = () => '') {
   } };
 }
 
-function attachCommandSuggest(ta, root, offered) {
+function attachCommandCompletion(ta, root, offered) {
   let box = null, items = [], active = -1;
   ta.setAttribute('aria-autocomplete', 'list');
   const word = () => {
@@ -304,7 +304,7 @@ function attachCommandSuggest(ta, root, offered) {
     if (!items.length) { close(); return; }
     if (active >= items.length) active = -1;
     if (!box) {
-      box = el('div', 'ac-pop'); box.id = 'suggest-' + ++suggestLists; box.setAttribute('role', 'listbox');
+      box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
       box.setAttribute('aria-label', 'Directives');
       root.appendChild(box); ta.setAttribute('aria-controls', box.id);
     }

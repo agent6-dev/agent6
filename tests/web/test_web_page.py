@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "3a9369f1f2af50a5b04cff745af8bb86bfb638b59ee23957c3130d454097518f"
+PAGE_SHA256 = "3622cb5b88929a09cb5e9ba1f1be15322e215ed7d4de2e837884c44a959a7d87"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -252,7 +252,7 @@ def test_new_work_route_refresh_clears_and_ignores_stale_models() -> None:
     refresh = client_assets.script("docks")
     request = refresh.index("const request = ++routeRequest;")
     cleared = refresh.index("model.value = '';")
-    awaited = refresh.index("await getJSON('/api/routes")
+    awaited = refresh.index("await getJSON('/api/model_routes")
     stale_guard = refresh.index("if (request !== routeRequest) return;")
     populated = refresh.index("resolved.textContent = d.default_label;")
     assert request < cleared < awaited < stale_guard < populated
@@ -358,7 +358,7 @@ def test_parallel_model_completion_handles_each_whole_fragment() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is needed to exercise the web composer")
-    suggest = client_assets.script("suggestions")
+    completions = client_assets.script("completions")
     scenario = r"""
 const assert = require('node:assert/strict');
 const getJSON = async () => ({values: ['o/alpha', 'o/beta']});
@@ -381,7 +381,7 @@ async function check(text, wanted, caret = text.length, replacement = null) {
     focus() {}, setAttribute() {}, getAttribute() {}, removeAttribute() {},
   };
   const root = el('div');
-  attachDirectiveSuggest(task, root, () => composerCommands.start);
+  attachDirectiveCompletion(task, root, () => composerCommands.start);
   listeners.input();
   await Promise.resolve();
   const rows = root.children.filter(box => !box.removed).flatMap(box => box.children);
@@ -410,7 +410,7 @@ async function check(text, wanted, caret = text.length, replacement = null) {
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run(
-        [node, "-"], input=suggest + scenario, check=False, capture_output=True, text=True
+        [node, "-"], input=completions + scenario, check=False, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

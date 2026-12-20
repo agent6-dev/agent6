@@ -372,7 +372,16 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - sign-in: `POST` `/api/login` with `{"secret": "<secret>"}` answers the token; a wrong secret answers `403`
 - every other `/api/...` route answers `401` with `{"error": ..., "login": true}` without the token
 - `GET /metrics` answers Prometheus text when `web.metrics_route = true`, with the web secret as the bearer, not the sign-in token ([telemetry export](cli.md#telemetry-export))
-- reads: `/api/meta`, `/api/hub`, `/api/questions` (the open question sets), `/api/session/<id>/{receipt,findings,merge,resume_defaults}` (`merge` is what the Merge confirm states), `/api/reviews/<panel_id>` with `/diff` and `/file`, `/api/routes?mode=&preset=`, `/api/refs?q=&session=` ([path completion](usage.md#path-completion)), `/api/config` with `/suggest/<key>?provider=<name>` (an optional provider filter), `/entry_tables` and `/reviewer_choices`, `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`) and `/events`, `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=` (a question's [draft](usage.md#drafts)), `/api/machine/<name>` with `/reasoning`, `/conversation` and `/events`, `/api/draft/<name>` with `/conversation`, `/diff` and `/events`
+- reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (model choices, default and spend cap)
+- completion (`GET`):
+    - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#path-completion) matching the text after `@`
+    - `/api/directive/completion/<kind>?session=` lists model routes for `models` or live child and unfinished command IDs for `running` (only in a session)
+    - `/api/config/completion/<key>?provider=<name>` lists config values with an optional provider filter
+- config reads: `/api/config`, `/api/config/entry_tables` and `/api/config/reviewer_choices`
+- session reads: `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`), `/events`, `/receipt`, `/findings`, `/merge` (merge preview) and `/resume_defaults?preset=`
+- reviews: `/api/reviews/<panel_id>` with `/diff` and `/file`
+- [draft answers](usage.md#drafts): `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=`
+- machine reads: `/api/machine/<name>` with `/reasoning`, `/conversation` and `/events`, `/api/draft/<name>` with `/conversation`, `/diff` and `/events`
 - git reads, all of the repository the server runs in: `/api/git/refs`, `/api/git/graph` (`?refs=<full ref name or resolved sha>` repeated, `&limit=&skip=`), `/api/git/commit/<rev>`, `/api/git/compare?base=&head=`, `/api/git/diff?base=&head=&path=&old_path=`, `/api/git/search?q=`, `/api/git/worktree`
     - ref graph pages return `tips`, the resolved shas to pass as `refs` with the next `skip`. **Refresh** starts from live refs.
     - a revision is a branch, tag, full ref name, sha prefix or expression git resolves to a commit; the empty tree sha is accepted as a `base`
@@ -416,22 +425,22 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
     - markdown runs only its nonce-authorized owned script and escapes raw HTML
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list
     - other resource types gain no remote permission; scheme-relative image addresses use HTTPS
-- composer preview: `POST` `/api/parallel-preview` reads the draft and returns its tasks and attempt counts without starting a run
+- composer preview: `POST` `/api/parallel_preview` reads the draft and returns its tasks and attempt counts without starting a run
 - Git writes (`POST`): `/api/git/{stage,unstage,discard,commit,branch,switch}` (409 while a session is live in the checkout, 422 for git's own refusal), `/api/git/fetch`
-- new work (`POST`): `/api/new` starts fixed argv with the task after `--`; `/api/machine/{create,run}` drafts a machine or starts one from the list of authored files
-- session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,compact,clear,rm}`
+- new work (`POST`): `/api/session/new` starts fixed argv with the task after `--`; `/api/machine/{create,run}` drafts a machine or starts one from the list of authored files
+- session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,compact,clear,remove}`
 - finding writes (`POST`): `/api/session/<id>/findings/<fid>/{fix,resolve,reopen}`, `/api/session/<id>/findings/fix` ([finding actions](#finding-actions-api))
 - machine writes (`POST`): `/api/machine/<name>/{poke,stop,steer,approve,answer,draft}`
     - `poke` leaves inert JSON in the instance's signal file for a waiting machine; `stop` writes its stop marker
     - `steer`, `approve`, `answer` and `draft` target the current agent state's directory
-- maintenance (`POST`): `/api/sessions/{prune,rm_asks}`, `/api/config`, `/api/config/entry`, `/api/config/entry/remove`, `/api/config/preset`, `/api/config/preset/remove`, `/api/config/reviewer`, `/api/config/reviewer/remove`
+- maintenance (`POST`): `/api/sessions/{prune,remove_asks}`, `/api/config`, `/api/config/entry`, `/api/config/entry/remove`, `/api/config/preset`, `/api/config/preset/remove`, `/api/config/reviewer`, `/api/config/reviewer/remove`
     - prune and config-set use fixed agent6 subcommands
-- `/api/new`, `/api/session/<id>/steer` and `/api/session/<id>/resume` take `images`, a list of [inline images](formats.md#imagebody)
+- `/api/session/new`, `/api/session/<id>/steer` and `/api/session/<id>/resume` take `images`, a list of [inline images](formats.md#imagebody)
 - session rows, session snapshots and machine snapshots list their fields, the operator's words and the spend among them, on [Formats](formats.md#cli-json)
 - roster writes use the [typed request bodies](formats.md#reviewerbody) for additions and [removals](formats.md#removereviewerbody)
 - writes use the shared config writer or the CLI's spawn and answer-file contracts; answers write only the addressed run's answer files
     - session ids, machine names, target state directories and answer ids each validate to one path component
-- the page and its PWA assets, served without the token (they hold no state): `/`, `/manifest.webmanifest`, `/sw.js`, `/icon.svg`, `/favicon.svg`
+- the page and its PWA assets, served without the token (they hold no state): `/`, `/manifest.webmanifest`, `/service_worker.js`, `/icon.svg`, `/favicon.svg`
 
 Session snapshots and streams use the hub's status label, including the mode and the merge state on ended runs.
 A child's status names the parent's chain when the parent merge covers its work.

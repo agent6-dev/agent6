@@ -169,9 +169,9 @@ def test_arrows_reveal_the_active_directive(
     """An active descendant below the scroll box has to scroll into view without taking focus."""
     from playwright import sync_api
 
-    session_logs.write_run(tmp_path, "suggest", [], live=True)
+    session_logs.write_run(tmp_path, "completion", [], live=True)
     page, errors = open_page(port)
-    page.goto(f"http://127.0.0.1:{port}/#/session/suggest")
+    page.goto(f"http://127.0.0.1:{port}/#/session/completion")
     entry = page.get_by_label("Message to the run")
     entry.fill("/")
     popup = page.get_by_role("listbox", name="Directives")

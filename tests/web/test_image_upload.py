@@ -197,7 +197,7 @@ def test_new_work_reserves_the_session_and_launches_it_with_the_images(
     monkeypatch.setattr(spawn, "spawn_and_locate", fake_spawn)
 
     status, data = _post(
-        port, "/api/new", {"mode": "run", "task": "match this mockup", "images": _body(7)}
+        port, "/api/session/new", {"mode": "run", "task": "match this mockup", "images": _body(7)}
     )
 
     assert (status, data["ok"]) == (200, True)
@@ -210,10 +210,12 @@ def test_new_work_reserves_the_session_and_launches_it_with_the_images(
     (ref,) = ipc.take_launch_input(session, task).images
     assert ref.sha256 == blob.name
     # An ask reserves no session, and a /parallel task has several: both refuse in words.
-    status, data = _post(port, "/api/new", {"mode": "ask", "task": "what?", "images": _body(1)})
+    status, data = _post(
+        port, "/api/session/new", {"mode": "ask", "task": "what?", "images": _body(1)}
+    )
     assert status == 422 and data["error"].startswith("an ask takes no image")
     status, data = _post(
-        port, "/api/new", {"mode": "run", "task": "/parallel 2 -- go", "images": _body(1)}
+        port, "/api/session/new", {"mode": "run", "task": "/parallel 2 -- go", "images": _body(1)}
     )
     assert status == 422 and "drop the worktree, the seed session and the images" in data["error"]
 
@@ -226,7 +228,7 @@ def test_a_launch_that_never_starts_leaves_no_image_behind(
 
     monkeypatch.setattr(spawn, "spawn_and_locate", refused)
 
-    status, data = _post(port, "/api/new", {"mode": "run", "task": "t", "images": _body(1)})
+    status, data = _post(port, "/api/session/new", {"mode": "run", "task": "t", "images": _body(1)})
 
     assert (status, data["error"]) == (422, "the run refused to start")
     runs = paths.state_dir(tmp_path) / "sessions" / "runs"

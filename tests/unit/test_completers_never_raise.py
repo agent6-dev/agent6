@@ -64,8 +64,8 @@ def test_an_unresolvable_state_dir_does_not_reach_the_shell(
     assert calls, f"{name} never consulted the state dir; drop it from _STATE_DIR_CONSUMERS"
 
 
-def test_any_completer_bug_yields_no_suggestions_not_a_traceback() -> None:
-    """Any completer bug yields no suggestions, never a traceback.
+def test_any_completer_bug_yields_no_completions_not_a_traceback() -> None:
+    """Any completer bug yields no completions, never a traceback.
 
     The guard catches every exception.
     """

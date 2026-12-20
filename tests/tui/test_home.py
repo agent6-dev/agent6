@@ -256,7 +256,7 @@ def test_the_model_hint_dims_its_label_not_the_model_ids(tmp_path: pathlib.Path)
             app.push_screen(tui_new_work.NewWorkScreen(tmp_path, routes=["o/alpha", "o/beta"]))
             await pilot.pause()
             await pilot.press(*"/parallel o")
-            hint = app.screen.query_one("#draft-suggest", composer.SteerSuggest)
+            hint = app.screen.query_one("#draft-completions", composer.SteerCompletions)
 
             def segments() -> list[segment.Segment]:
                 # A widget shown this frame has no size, so no lines, until the next layout.

@@ -380,7 +380,12 @@ WEB = (
     ),
     Producer("ui.web.sse", "stream_machine", "`/api/machine/<name>/events` frames", caption=False),
     Producer("ui.web.sse", "_with_idle_age", "`/api/machine/<name>/events` reasoning age", "fresh"),
-    Producer("ui.web.server", "_Handler._route", "`/api/meta` payload", branch="/api/meta"),
+    Producer(
+        "ui.web.server",
+        "_Handler._route",
+        "`/api/server_metadata` payload",
+        branch="/api/server_metadata",
+    ),
     Producer(
         "ui.web.server",
         "_Handler._route",
@@ -390,8 +395,8 @@ WEB = (
     Producer(
         "ui.web.server",
         "_Handler._route",
-        "`/api/config/suggest/<key>` payload",
-        branch="/api/config/suggest/",
+        "`/api/config/completion/<key>` payload",
+        branch="/api/config/completion/",
     ),
     Producer("ui.web.server", "_Handler._login", "`/api/login` result"),
     Producer("ui.web.server", "_Handler._send_sign_in_required", "Web API sign-in refusal"),
@@ -407,7 +412,7 @@ WEB = (
     Producer("ui.web.question_sets", "_question_set", "`/api/questions` set", "row"),
     Producer("ui.web.model", "_machine_row", "`/api/hub` machine row", "entry", caption=False),
     Producer("ui.web.model", "list_machine_files", "`/api/hub` machine-file rows", caption=False),
-    Producer("ui.web.model", "routes_payload", "`/api/routes` payload"),
+    Producer("ui.web.model", "model_routes_payload", "`/api/model_routes` payload"),
     Producer("ui.web.model", "merge_preview_payload", "`GET /api/session/<id>/merge` payload"),
     Producer(
         "ui.web.model", "resume_defaults_payload", "`/api/session/<id>/resume_defaults` payload"

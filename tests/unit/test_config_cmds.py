@@ -22,7 +22,7 @@ def _noop_overlay(*_a: object, **_k: object) -> None:
 
 
 def test_extra_body_value_completer_offers_routing_presets() -> None:
-    # TAB after `config set providers.<name>.extra_body` suggests the routing presets by suffix.
+    # Tab after `config set providers.<name>.extra_body` completes routing presets by suffix.
     import argparse
 
     from agent6.ui.cli import completers as cli_completers

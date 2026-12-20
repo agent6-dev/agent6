@@ -31,7 +31,7 @@ async function route() {
     booted = true;
     if (h === '/') {
       try {
-        const meta = await getJSON('/api/meta');
+        const meta = await getJSON('/api/server_metadata');
         if (gen !== routeGen) return;
         if (meta.target && meta.target_kind) {
           location.hash = '#/' + meta.target_kind + '/' + encodeURIComponent(meta.target);

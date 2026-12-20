@@ -270,7 +270,7 @@ async function run() {
     value: '{model = "masked/old", effort = "high", temperature = 0.4}',
   });
   await renderConfig();
-  getJSON = path => path.includes('/api/config/suggest/')
+  getJSON = path => path.includes('/api/config/completion/')
     ? Promise.resolve({values: ['b/alpha', 'b/beta']}) : request(path);
   row('models.worker.model').onclick();
   assert.ok(!all(dialog()).some(e => e.id === 'cfg-provider'));
@@ -295,7 +295,7 @@ async function run() {
   assert.equal(writes.at(-1).body.key, 'models.worker.model');
   assert.equal(updated['models.worker.effort'].value, 'high');
   assert.equal(updated['models.worker.temperature'].value, 0.4);
-  getJSON = path => path.includes('/api/config/suggest/')
+  getJSON = path => path.includes('/api/config/completion/')
     ? Promise.resolve({values: []}) : request(path);
   row('models.worker.model').onclick();
   all(dialog()).find(e => e.role === 'combobox').focus();
@@ -303,7 +303,7 @@ async function run() {
   assert.ok(all(dialog()).some(e =>
     e.role === 'status' && e.textContent.includes('Catalog empty or unavailable')));
   await button('Cancel', dialog()).onclick();
-  getJSON = path => path.includes('/api/config/suggest/')
+  getJSON = path => path.includes('/api/config/completion/')
     ? Promise.reject(new Error('offline')) : request(path);
   row('models.worker.model').onclick();
   all(dialog()).find(e => e.role === 'combobox').focus();

@@ -141,7 +141,7 @@ class _TypeaheadScrollHost(textual_app.App[None]):
         self.query_one(forms.TypeaheadField).focus()
 
 
-def test_typeahead_highlight_stays_visible_when_suggestions_expand() -> None:
+def test_typeahead_highlight_stays_visible_when_completions_expand() -> None:
     async def scenario() -> None:
         app = _TypeaheadScrollHost()
         async with app.run_test(size=(50, 15)) as pilot:
@@ -177,7 +177,7 @@ def test_typeahead_text_line_never_wraps() -> None:
         async with app.run_test(size=(30, 10)) as pilot:
             await pilot.pause()
             field = app.query_one(forms.TypeaheadField)
-            assert field.region.height == 2  # text line plus one suggestion
+            assert field.region.height == 2  # text line plus one completion
 
     asyncio.run(scenario())
 
@@ -215,7 +215,7 @@ def test_typeahead_live_refresh_preserves_highlighted_value() -> None:
             field = app.query_one(forms.TypeaheadField)
             await pilot.press("down")
             assert field.value == "alpha"
-            field.set_suggestions(["zeta", "alpha", "beta"])
+            field.set_completions(["zeta", "alpha", "beta"])
             await pilot.pause()
             assert field.value == "alpha"
 
@@ -265,7 +265,7 @@ class _TypeaheadRowsHost(textual_app.App[None]):
 
 
 def test_typeahead_rows_sit_under_the_text_line() -> None:
-    """The suggestion rows start in the text line's first column; the bar marks the chosen row."""
+    """The completion rows start in the text line's first column; the bar marks the chosen row."""
 
     async def scenario() -> None:
         app = _TypeaheadRowsHost()

@@ -120,7 +120,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
     """
 
     COMMANDS: ClassVar = screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
-    APPROVAL_DOCK_BEFORE: ClassVar = "#dash-suggest"
+    APPROVAL_DOCK_BEFORE: ClassVar = "#dash-completions"
     APPROVAL_FOCUS_AFTER: ClassVar = "#dash-input"
     HELP_HINTS: ClassVar = (
         "Tab focuses a pane · PgUp/PgDn, Home/End scroll it",
@@ -287,7 +287,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                 max_lines=state.MAX_LOG_TAIL,
             )
             yield diff_pane.DiffPane(self._tui.session_dir, id="diff")
-        yield composer.SteerSuggest(id="dash-suggest")  # command hints while typing `/…`
+        yield composer.SteerCompletions(id="dash-completions")  # command hints while typing `/…`
         yield composer.ResumeOptions(
             self._presets, self._routes, id="dash-resume"
         )  # while resuming
@@ -367,11 +367,11 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         if event.text_area.id != "dash-input":
             return
         with contextlib.suppress(query.NoMatches):
-            self.query_one("#dash-suggest", composer.SteerSuggest).show_for(
+            self.query_one("#dash-completions", composer.SteerCompletions).show_for(
                 event.text_area.text,
                 mode="steer" if self._tui.session_controllable() else "resume",
                 arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
-                refs=cast(composer.SteerInput, event.text_area).ref_suggestions(),
+                paths=cast(composer.SteerInput, event.text_area).path_completions(),
             )
 
     def action_toggle_dashboard(self) -> None:

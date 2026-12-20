@@ -345,7 +345,7 @@ async function addReviewer(refresh) {
   for (const name of ['focus', 'model', 'effort', 'temperature']) {
     const label = el('label', 'muted cfg-label', name === 'focus' ? 'focus (required)' : name);
     const cls = name === 'focus' ? 'field' : 'field cfg-value'; // the rest are values, as in an editor
-    // The model suggests from the catalog, as the model editor does.
+    // The model field completes from the catalog, as the model editor does.
     const combo = name === 'model' ? configCombobox('', 'models.reviewer.model', cls) : null;
     const field = combo ? combo.field : el(choices[name] ? 'select' : 'input', cls);
     field.id = 'reviewer-' + name; label.htmlFor = field.id;
@@ -368,9 +368,9 @@ async function addReviewer(refresh) {
   });
 }
 
-// A model field over the catalog's suggestions for the leaf `key`. Suggestions guide text entry;
+// A model field over the catalog's completions for the leaf `key`. Completions guide text entry;
 // catalog membership is not validation. The list stays open under the field, so the dialog's
-// buttons stay in view. Enter picks the active suggestion; with none active it reaches the dialog,
+// buttons stay in view. Enter picks the active completion; with none active it reaches the dialog,
 // which presses its Add or Save.
 function configCombobox(current, key, cls) {
   const element = el('div', 'cfg-combo'), field = el('input', cls);
@@ -380,7 +380,7 @@ function configCombobox(current, key, cls) {
   field.setAttribute('aria-expanded', 'true');
   const list = el('div', 'cfg-options'); list.id = 'cfg-model-options';
   list.tabIndex = -1; // a scroller is a Tab stop; the field's arrow keys move through the list
-  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Model suggestions');
+  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Model completions');
   field.setAttribute('aria-controls', list.id);
   // The list's state (loading, no match, no catalog): one live line over the empty list.
   const status = el('div', 'cfg-catalog sub muted'); status.setAttribute('role', 'status');
@@ -420,7 +420,7 @@ function configCombobox(current, key, cls) {
   // The list says it is loading until the catalog answers; a dialog closed meanwhile stays closed.
   const load = async () => {
     try {
-      values = (await getJSON('/api/config/suggest/' + key)).values || [];
+      values = (await getJSON('/api/config/completion/' + key)).values || [];
       message = values.length ? '' : 'Catalog empty or unavailable. You can type a model id.';
     } catch (e) {
       message = 'Catalog unavailable: ' + e.message.replace(/\.$/, '') + '. You can type a model id.';

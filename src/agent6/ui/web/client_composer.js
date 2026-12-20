@@ -79,10 +79,10 @@ function makeComposer(id) {
   const fillPresets = () => {
     if (presetsFilled) return;
     presetsFilled = true;
-    getJSON('/api/config/suggest/preset').then(d => {
+    getJSON('/api/config/completion/preset').then(d => {
       for (const p of (d.values || [])) { const o = el('option', null, p); o.value = p; preset.appendChild(o); }
     }).catch(() => {});
-    getJSON('/api/routes').then(d => {
+    getJSON('/api/model_routes').then(d => {
       for (const r of (d.routes || [])) { const o = el('option', null, r); o.value = r; model.appendChild(o); }
     }).catch(() => {});
   };
@@ -98,9 +98,9 @@ function makeComposer(id) {
       (command !== '/clear' || actions?.clear === true) &&
       (command !== '/compact' || actions?.compact === true));
   };
-  const suggest = attachCommandSuggest(ta, root, commandRows);
-  const args = attachDirectiveSuggest(ta, root, commandRows, () => id);
-  const refs = attachRefSuggest(ta, root, () => id);
+  const commands = attachCommandCompletion(ta, root, commandRows);
+  const args = attachDirectiveCompletion(ta, root, commandRows, () => id);
+  const paths = attachPathCompletion(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
   const apply = () => {
     const closed = !!finished && !!refused;
@@ -163,7 +163,7 @@ function makeComposer(id) {
   }
   ta.onkeydown = (e) => {
     if (composing(e)) return;
-    if (suggest.onKeyDown(e) || args.onKeyDown(e) || refs.onKeyDown(e)) return;
+    if (commands.onKeyDown(e) || args.onKeyDown(e) || paths.onKeyDown(e)) return;
     if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       if (!busy) openHistorySearch(id, (text) => fillAsEdit(ta, text));

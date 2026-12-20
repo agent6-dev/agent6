@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """A completer offers exactly what its argument accepts.
 
-Offering less hides a valid input; offering more suggests one refused on Enter.
+Offering less hides a valid input; offering more completes to one refused on Enter.
 """
 
 from __future__ import annotations
@@ -209,7 +209,7 @@ def test_config_list_edit_completion_offers_only_list_leaves(
 def test_config_list_edit_value_completion_omits_scalar_choices(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A scalar key typed on `config add` or `remove` gets no enum suggestions."""
+    """A scalar key typed on `config add` or `remove` gets no enum completions."""
     import argparse
 
     monkeypatch.chdir(tmp_path)
@@ -288,7 +288,7 @@ def test_machine_overlay_key_completion_omits_operator_only_leaves(
 def test_machine_overlay_value_completion_omits_operator_only_leaves(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A protected machine-overlay key typed by hand gets no suggested value the write rejects."""
+    """A protected machine-overlay key typed by hand gets no completion the write rejects."""
     import argparse
 
     monkeypatch.chdir(tmp_path)

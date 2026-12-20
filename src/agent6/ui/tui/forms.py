@@ -318,9 +318,9 @@ class ChoiceField(Widget, can_focus=True):
 class TypeaheadField(Widget, can_focus=True):
     """A type-to-narrow picker for big lists such as model ids.
 
-    An editable text line plus, while focused, the top matching suggestions; the
-    down arrow highlights one, Enter saves the highlighted suggestion or the typed
-    text. Hands off the arrows at its edges like `ChoiceField`; `set_suggestions`
+    An editable text line plus, while focused, the top matching completions; the
+    down arrow highlights one, Enter saves the highlighted completion or the typed
+    text. Hands off the arrows at its edges like `ChoiceField`; `set_completions`
     swaps the list in later, after a background fetch.
     """
 
@@ -343,26 +343,26 @@ class TypeaheadField(Widget, can_focus=True):
     def __init__(
         self,
         current: str,
-        suggestions: list[str],
+        completions: list[str],
         *,
         id: str | None = None,
         classes: str | None = None,
     ) -> None:
-        """Create the picker with the current value and its suggestions."""
+        """Create the picker with the current value and its completions."""
         super().__init__(id=id, classes=classes)
         self._text = current
         self._cursor = len(current)
-        self._all = list(suggestions)
+        self._all = list(completions)
         self._index = -1  # -1 while editing the text, else the highlighted match
-        # Fresh: the untouched current value lists every suggestion, and the first keystroke
+        # Fresh: the untouched current value lists every completion, and the first keystroke
         # replaces it.
         self._fresh = bool(current)
 
-    def set_suggestions(self, suggestions: list[str]) -> None:
-        """Replace the suggestions, keeping the highlighted one when it is still listed."""
+    def set_completions(self, completions: list[str]) -> None:
+        """Replace the completions, keeping the highlighted one when it is still listed."""
         matches = self._matches
         highlighted = matches[self._index] if 0 <= self._index < len(matches) else None
-        self._all = list(suggestions)
+        self._all = list(completions)
         if highlighted is not None:
             matches = self._matches
             self._index = matches.index(highlighted) if highlighted in matches else -1
@@ -370,7 +370,7 @@ class TypeaheadField(Widget, can_focus=True):
             self.refresh(layout=True)
 
     def on_focus(self) -> None:
-        """Grow to show the suggestions."""
+        """Grow to show the completions."""
         self.refresh(layout=True)
 
     def on_blur(self) -> None:
@@ -379,7 +379,7 @@ class TypeaheadField(Widget, can_focus=True):
 
     @property
     def _matches(self) -> list[str]:
-        """The suggestions matching the text, prefix matches first, capped."""
+        """The completions matching the text, prefix matches first, capped."""
         q = "" if self._fresh else self._text.strip().lower()
         if not q:
             shown = self._all
@@ -391,7 +391,7 @@ class TypeaheadField(Widget, can_focus=True):
 
     @property
     def value(self) -> str:
-        """The highlighted suggestion, else the typed text."""
+        """The highlighted completion, else the typed text."""
         matches = self._matches
         if 0 <= self._index < len(matches):
             return matches[self._index]
@@ -399,7 +399,7 @@ class TypeaheadField(Widget, can_focus=True):
 
     @override
     def render(self) -> rich_text.Text:
-        """Render the text line and, while focused, the suggestions.
+        """Render the text line and, while focused, the completions.
 
         Returns:
             The rows as one text.
@@ -517,7 +517,7 @@ class TypeaheadField(Widget, can_focus=True):
             self._moved()
 
     def on_click(self, event: events.Click) -> None:
-        """Focus the text line, or highlight the clicked suggestion."""
+        """Focus the text line, or highlight the clicked completion."""
         row = event.offset.y - self.styles.padding.top
         matches = self._matches if self.has_focus else []
         if row == 0:

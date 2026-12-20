@@ -57,7 +57,7 @@ _SCRIPT = """
   };
   const ignore = promise => promise.catch(() => {});
   switch (probe) {
-    case 'api': ignore(fetch(app + '/api/meta')); break;
+    case 'api': ignore(fetch(app + '/api/server_metadata')); break;
     case 'fetch': ignore(fetch(url, {mode:'no-cors'})); break;
     case 'font':
       add('style', {textContent:'@font-face {font-family:outside;src:url(' + url + ')} body {font-family:outside}'});

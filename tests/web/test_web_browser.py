@@ -114,7 +114,9 @@ def test_enter_confirming_an_input_method_candidate_sends_nothing(
     """An Enter that confirms an IME candidate started a run on the half-converted task."""
     page, _ = open_page(port)
     posted: list[str] = []
-    page.route("**/api/new", lambda route: (posted.append(route.request.url), route.abort()))
+    page.route(
+        "**/api/session/new", lambda route: (posted.append(route.request.url), route.abort())
+    )
     page.goto(f"http://127.0.0.1:{port}/#/")
     task = page.locator(".dock textarea")
     task.fill("にほんご")
@@ -438,7 +440,7 @@ def test_removal_controls_reach_the_cli(
     button = page.get_by_role("button", name="Clear saved asks…" if asks else "Delete…", exact=True)
     expect(button).to_be_enabled()
     button.click()
-    endpoint = "/api/sessions/rm_asks" if asks else f"/api/session/{session_id}/rm"
+    endpoint = "/api/sessions/remove_asks" if asks else f"/api/session/{session_id}/remove"
     with page.expect_response(lambda response: response.url.endswith(endpoint)) as response:
         page.get_by_role("alertdialog").get_by_role("button", name="Delete", exact=True).click()
     assert response.value.ok, response.value.text()
@@ -623,10 +625,10 @@ def test_modified_only_includes_explicit_defaults_and_combines_with_search(
     assert not errors
 
 
-def test_the_model_editor_selects_qualified_suggestions_without_saving(
+def test_the_model_editor_selects_qualified_completions_without_saving(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """Selecting a qualified suggestion never submits the editor."""
+    """Selecting a qualified completion never submits the editor."""
     from playwright.sync_api import expect
 
     cfg = paths.global_config_path()
@@ -639,7 +641,7 @@ def test_the_model_editor_selects_qualified_suggestions_without_saving(
     )
     page, errors = open_page(port)
     page.route(
-        "**/api/config/suggest/**",
+        "**/api/config/completion/**",
         lambda route: route.fulfill(json={"values": ["b/alpha", "b/beta"]}),
     )
     page.goto(f"http://127.0.0.1:{port}/#/config")
@@ -696,7 +698,7 @@ def test_model_catalog_ignores_a_closed_editors_response(
         else:
             route.fulfill(json={"values": []})
 
-    page.route("**/api/config/suggest/**", listing)
+    page.route("**/api/config/completion/**", listing)
     page.goto(f"http://127.0.0.1:{port}/#/config")
     page.get_by_role("button", name="edit models.worker.model", exact=True).click()
     dialog = page.get_by_role("dialog")
@@ -728,7 +730,7 @@ def test_model_catalog_ignores_a_closed_editors_response(
 def test_the_model_editor_opens_with_its_buttons_in_reach(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """The editor focused the model field at open, and its suggestions covered Save and Cancel."""
+    """The editor focused the model field at open, and its completions covered Save and Cancel."""
     from playwright.sync_api import expect
 
     cfg = paths.global_config_path()
@@ -739,7 +741,7 @@ def test_the_model_editor_opens_with_its_buttons_in_reach(
     )
     page, errors = open_page(port)
     values = [f"a/model-{n}" for n in range(20)]
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": values}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": values}))
     page.goto(f"http://127.0.0.1:{port}/#/config")
     page.get_by_role("button", name="edit models.worker.model", exact=True).click()
     dialog = page.get_by_role("dialog", name="Model: worker")
@@ -763,7 +765,7 @@ def test_tab_moves_from_the_model_field_to_the_next_control(
     )
     page, errors = open_page(port)
     values = [f"a/model-{n}" for n in range(20)]
-    page.route("**/api/config/suggest/**", lambda route: route.fulfill(json={"values": values}))
+    page.route("**/api/config/completion/**", lambda route: route.fulfill(json={"values": values}))
     page.goto(f"http://127.0.0.1:{port}/#/config")
     page.get_by_role("button", name="edit models.worker.model", exact=True).click()
     dialog = page.get_by_role("dialog", name="Model: worker")

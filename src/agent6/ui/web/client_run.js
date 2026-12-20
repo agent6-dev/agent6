@@ -92,7 +92,7 @@ async function renderRun(id, opts, gen) {
       if (!await confirmDialog('Delete this session\'s history?', 'This cannot be undone.' + kept + wt, 'Delete', true)) return;
       closeLive(); cc.conv.close(); // no poll or refresh may ask for the session while it goes
       try {
-        const d = await postJSON('/api/session/' + encodeURIComponent(id) + '/rm', {});
+        const d = await postJSON('/api/session/' + encodeURIComponent(id) + '/remove', {});
         toast(d.message || 'removed');
         location.hash = '#/';
       } catch (e) { toast(e.message, true); route(); } // the view polls again

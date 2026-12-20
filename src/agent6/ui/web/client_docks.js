@@ -55,7 +55,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     model.disabled = true;
     let d;
     try {
-      d = await getJSON('/api/routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value));
+      d = await getJSON('/api/model_routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value));
     } catch (e) {
       if (request === routeRequest) {
         cap.placeholder = 'config unavailable';
@@ -88,7 +88,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     }
     task.readOnly = true;
     try {
-      const d = await postJSON('/api/new', attached.into({
+      const d = await postJSON('/api/session/new', attached.into({
         mode: mode.value, task: task.value, preset: preset.value, model: model.value,
         worktree: mode.value === 'run' && worktree.checked,
         seed_from: mode.value === 'run' ? seed.value : '',
@@ -113,14 +113,14 @@ function newWorkDock(presets, presetDefault, sessions) {
   };
   root.addEventListener('input', save); root.addEventListener('change', save);
   const commandRows = () => mode.value === 'run' ? composerCommands.start : composerCommands['plan/ask'];
-  const commands = attachCommandSuggest(task, root, commandRows);
-  const ac = attachDirectiveSuggest(task, root, commandRows);
-  const refs = attachRefSuggest(task, root);
+  const commands = attachCommandCompletion(task, root, commandRows);
+  const args = attachDirectiveCompletion(task, root, commandRows);
+  const paths = attachPathCompletion(task, root);
   task.onkeydown = (e) => {
     if (composing(e)) return;
     if (commands.onKeyDown(e)) return;
-    if (ac.onKeyDown(e)) return;
-    if (refs.onKeyDown(e)) return;
+    if (args.onKeyDown(e)) return;
+    if (paths.onKeyDown(e)) return;
     if (enterSends(e)) { e.preventDefault(); go.click(); }
   };
   row.appendChild(task); row.appendChild(go);

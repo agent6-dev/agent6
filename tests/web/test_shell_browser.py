@@ -1025,7 +1025,7 @@ def test_keys_typed_while_the_switchers_rows_load_land_in_its_field(
 
     page, errors = open_page(port)
     posts: list[str] = []
-    page.route("**/api/new", lambda route: (posts.append(route.request.url), route.abort()))
+    page.route("**/api/session/new", lambda route: (posts.append(route.request.url), route.abort()))
     page.goto(f"http://127.0.0.1:{port}/#/")
     entry = page.locator(".dock textarea")
     expect(entry).to_be_visible()
@@ -1269,7 +1269,15 @@ def test_a_dialog_keeps_its_close_button_in_view_while_it_scrolls(
 @pytest.mark.parametrize(
     ("hash_", "files", "asker", "title", "action", "opens_on", "post"),
     [
-        ("#/", [], "Clear saved asks…", "Delete every saved ask?", "Delete", "Cancel", "rm_asks"),
+        (
+            "#/",
+            [],
+            "Clear saved asks…",
+            "Delete every saved ask?",
+            "Delete",
+            "Cancel",
+            "remove_asks",
+        ),
         ("#/machines", ["code-fixer"], "Run code-fixer", "Run code-fixer?", "Run", "Cancel", "run"),
         (
             "#/machines",

@@ -227,7 +227,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     ]
     COMMANDS: ClassVar = {screen_chrome.MenuCommands}
     HELP_TITLE: ClassVar = "agent6: conversation"
-    APPROVAL_DOCK_BEFORE: ClassVar = "#conv-suggest"
+    APPROVAL_DOCK_BEFORE: ClassVar = "#conv-completions"
     APPROVAL_FOCUS_AFTER: ClassVar = "#conv-input"
     APPROVAL_ROW_SHOWS_PROMPT: ClassVar = False  # the transcript item carries it
     HELP_HINTS: ClassVar = (
@@ -313,7 +313,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             yield _ChromeStatic("", id="conv-live")
         yield self._find
         yield widgets.Static(id="conv-approval", classes="conv-chunk")  # the open approval, inline
-        yield composer.SteerSuggest(id="conv-suggest")  # command hints while typing `/…`
+        yield composer.SteerCompletions(id="conv-completions")  # command hints while typing `/…`
         yield composer.ResumeOptions(
             self._presets, self._routes, id="conv-resume"
         )  # while resuming
@@ -724,7 +724,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if event.text_area.id != "conv-input":
             return
         with contextlib.suppress(query.NoMatches):
-            self.query_one("#conv-suggest", composer.SteerSuggest).show_for(
+            self.query_one("#conv-completions", composer.SteerCompletions).show_for(
                 event.text_area.text,
                 mode="steer" if self._host_live() else "resume",
                 preview=parallel_preview.describe(
@@ -737,7 +737,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 if self._host.mode == "run"
                 else None,
                 arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
-                refs=cast(composer.SteerInput, event.text_area).ref_suggestions(),
+                paths=cast(composer.SteerInput, event.text_area).path_completions(),
             )
 
     def _emit(self, seq: str) -> None:

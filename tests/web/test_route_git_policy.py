@@ -181,12 +181,25 @@ def _repository(tmp_path: pathlib.Path, config: pathlib.Path) -> tuple[pathlib.P
 def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] | None]]:
     """Return a request for every route but a preview's, the ones that remove state last."""
     gets = [
-        *("/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/sw.js", "/metrics"),
-        *("/api/meta", "/api/hub", "/api/questions", "/api/refs?q=a", "/api/routes?mode=run"),
+        *(
+            "/",
+            "/favicon.svg",
+            "/icon.svg",
+            "/manifest.webmanifest",
+            "/service_worker.js",
+            "/metrics",
+        ),
+        *(
+            "/api/server_metadata",
+            "/api/hub",
+            "/api/questions",
+            "/api/path/completion?q=a",
+            "/api/model_routes?mode=run",
+        ),
         *("/api/config", "/api/config/entry_tables", "/api/config/reviewer_choices"),
-        "/api/config/suggest/model",
-        "/api/directive/suggest/models",
-        f"/api/directive/suggest/running?session={RUN}",
+        "/api/config/completion/model",
+        "/api/directive/completion/models",
+        f"/api/directive/completion/running?session={RUN}",
         "/api/files/text?path=README.md",
         "/api/git/blame?rev=HEAD&path=README.md",
         "/api/git/blob?rev=HEAD&path=README.md",
@@ -218,8 +231,8 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
     provider = {"table": "providers", "name": "local", "repo": False}
     posts: list[tuple[str, dict[str, Any]]] = [
         ("/api/login", {"secret": signin.SECRET}),
-        ("/api/parallel-preview", {"text": "do it"}),
-        ("/api/new", {"mode": "run", "task": "do it"}),
+        ("/api/parallel_preview", {"text": "do it"}),
+        ("/api/session/new", {"mode": "run", "task": "do it"}),
         ("/api/machine/create", {"task": "a machine"}),
         ("/api/machine/run", {"file": "machine.asm.toml"}),
         ("/api/config", {"key": "ui.theme", "value": "dark"}),
@@ -259,8 +272,8 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
             (f"/api/session/{RUN}/{verb}", {})
             for verb in ("stop", "compact", "clear", "review", "merge")
         ),
-        *((f"/api/session/{RUN}/{verb}", {}) for verb in ("fork", "undo", "rm")),
-        ("/api/sessions/rm_asks", {}),
+        *((f"/api/session/{RUN}/{verb}", {}) for verb in ("fork", "undo", "remove")),
+        ("/api/sessions/remove_asks", {}),
         ("/api/sessions/prune", {}),
     ]
     return [("GET", path, None) for path in gets] + [("POST", p, body) for p, body in posts]
@@ -347,10 +360,11 @@ def git_starts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, git_policy.Gi
     return starts
 
 
-def test_every_route_runs_its_git_under_the_config_its_request_loads(
+@pytest.fixture
+def sweep(
     tmp_path: pathlib.Path, git_starts: list[tuple[str, git_policy.GitPolicy]]
-) -> None:
-    """A merged run's receipt ran its git under the config the server started with."""
+) -> tuple[set[tuple[str, str]], git_policy.GitPolicy]:
+    """Return the dispatched method/path pairs and the policy their git should use."""
     config = tmp_path / "web.toml"
     config.write_text("[web]\nmetrics_route = true\n", encoding="utf-8")
     root, sha, draft_sha = _repository(tmp_path, config)
@@ -372,8 +386,35 @@ def test_every_route_runs_its_git_under_the_config_its_request_loads(
         srv.shutdown()
         srv.server_close()
         thread.join(timeout=10)
-    assert _unswept([(method, parse.urlsplit(path).path) for method, path in answered]) == set()
     assert {route: status for route, status in answered.items() if status in (404, 500)} == {}
+    return {(method, parse.urlsplit(path).path) for method, path in answered}, wanted
+
+
+def test_route_sets_name_dispatched_routes(
+    sweep: tuple[set[tuple[str, str]], git_policy.GitPolicy],
+) -> None:
+    """A stale gate can match a fallback handler, so check the HTTP sweep's independent names."""
+    routes, _ = sweep
+    gets = {path for method, path in routes if method == "GET"}
+    posts = {path for method, path in routes if method == "POST"}
+    assert gets >= web_server.PUBLIC_GET
+    assert posts >= web_server.PUBLIC_POST
+    assert posts >= web_server._FILES_PREVIEW_PATHS
+    for sub in web_server._DRAFT_GIT_VIEWS:
+        assert f"/api/draft/{DRAFT}/{sub}" in gets
+    for sub in web_server._SESSION_GIT_VIEWS:
+        assert f"/api/session/{RUN}" + (f"/{sub}" if sub else "") in gets
+    for verb in (*web_server._IMAGE_VERBS, *web_server._SESSION_GIT_VERBS):
+        assert f"/api/session/{RUN}/{verb}" in posts
+    assert _unswept(list(routes)) == set()
+
+
+def test_every_route_runs_its_git_under_the_config_its_request_loads(
+    sweep: tuple[set[tuple[str, str]], git_policy.GitPolicy],
+    git_starts: list[tuple[str, git_policy.GitPolicy]],
+) -> None:
+    """A merged run's receipt ran its git under the config the server started with."""
+    _, wanted = sweep
     assert f"GET /api/session/{RUN}/receipt" in {route for route, _ in git_starts}
     wrong = {
         route
