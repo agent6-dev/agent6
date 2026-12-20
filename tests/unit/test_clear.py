@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import pathlib
@@ -38,6 +39,7 @@ def _drive(
     endpoint: bool = False,
     signed: bool = True,
     compact: bool = False,
+    during_tools: bool = False,
     keep: int = -1,
     chars: int = 80000,
     provider: Any = None,
@@ -113,7 +115,13 @@ def _drive(
         return name not in offered
 
     dispatcher.tool_is_withheld.side_effect = withheld
-    dispatcher.dispatch.return_value = results.RawResult({"content": "Unread evidence"})
+
+    def dispatch(*args: Any, **kwargs: Any) -> results.RawResult:
+        if during_tools:
+            assert ipc.request_clear(directory)
+        return results.RawResult({"content": "Unread evidence"})
+
+    dispatcher.dispatch.side_effect = dispatch
     pending = tuple(
         operator_prompts.QuestionRequest(
             key, (schema.UserQuestion(question=text),), None, wait=False
@@ -126,17 +134,26 @@ def _drive(
 
     def worker(**kwargs: Any) -> provider_types.ProviderResponse:
         nonlocal prior_log
+        if isinstance(kwargs.get("compaction"), provider_types.Summarize):
+            assert during_tools
+            return dataclasses.replace(
+                test_harness._resp("Signed summary"),
+                summary_block={"type": "compaction", "content": "Signed summary"},
+                stop_reason="compaction",
+            )
         calls.append(kwargs)
         if len(calls) == 1:
             prior_log = log.read_bytes()
             assert prior_log
-            assert directive_actions.submit_composer_line(directory, "/clear")[0]
+            if not during_tools:
+                assert directive_actions.submit_composer_line(directory, "/clear")[0]
             if compact:
                 assert directive_actions.submit_composer_line(
                     directory, "/compact Keep this focus"
                 )[0]
             assert ipc.write_question_answers(directory, "q1", ["Late answer"])
-            steer.append("Unread instruction")
+            if not during_tools:
+                steer.append("Unread instruction")
         else:
             assert log.read_bytes().startswith(prior_log)
             assert ruling in memory.decisions_path(directory).read_text()
@@ -344,6 +361,19 @@ def test_endpoint_clear_drops_a_local_restart(tmp_path: pathlib.Path) -> None:
     _, after = _drive(tmp_path, endpoint=True, signed=False)
     assert "Old summary" not in str(after["messages"])
     assert "Preserve spacing." in str(after["messages"])
+
+
+def test_clear_during_tools_removes_the_endpoint_instruction(tmp_path: pathlib.Path) -> None:
+    _, after = _drive(tmp_path, endpoint=True, compact=True, during_tools=True)
+    assert [e["type"] for e in _events(tmp_path) if e["type"].startswith("compact.")][-4:] == [
+        "compact.requested",
+        "compact.summarize.call",
+        "compact.summarize.done",
+        "compact.cleared",
+    ]
+    text = str(after["messages"])
+    assert "Unread evidence" in text and _NOTICE in text and "Signed summary" not in text
+    assert "Continue from the endpoint summary above." not in text
 
 
 def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path) -> None:

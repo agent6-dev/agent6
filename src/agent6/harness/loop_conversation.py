@@ -369,7 +369,7 @@ class Conversation:
 
     def _deliver_restart_notice(self) -> None:
         if self._after_results is not None:
-            self.notice(self._after_results)
+            self.notice(self._after_results, origin="restart")
             self._after_results = None
 
     def adopt(
@@ -397,7 +397,7 @@ class Conversation:
         ):
             self._after_results = notice
         else:
-            self.notice(notice)
+            self.notice(notice, origin="restart")
 
     def unsign(self, notice: Callable[[str], str]) -> None:
         """Replace a leading summary block with a notice any route can read.
