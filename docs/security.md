@@ -39,8 +39,10 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 - `partial` `sandbox.isolation` confines the content of files and nothing else: a command runs as your user, beside your processes, on your network.
   It can hand work to a daemon of yours (tmux, `systemd --user`, an ssh agent), change the mode and timestamps of files you own, and reach every address this machine reaches.
   Abstract unix sockets and signals are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves both open, and the run warns
-    - the environment carries no address for one, but a daemon's socket sits at its usual path.
-      A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host, plus `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` set by agent6 (a machine tool also `AGENT6_MACHINE_DATA_DIR`), and the `[git.commit]` name and email as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` when the config sets them.
+    - by default the environment carries no address for one, but a daemon's socket sits at its usual path.
+      A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host by default.
+      agent6 sets `HOME` and `PATH`, defaults `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` to `1` and passes the configured `[git.commit]` identity as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`.
+      A machine tool also gets `AGENT6_MACHINE_DATA_DIR` when the machine has a data directory.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
     - `full` `sandbox.isolation` does not expose them; under `sandbox.network = "host"` a daemon on an abstract unix socket (an X server) is scoped out on Landlock ABI 6 and reachable below it, warned
 
@@ -278,7 +280,7 @@ That can prevent creating or removing siblings, even at the workspace root.
 
 **Tool shims.** For a target reached through directory links, agent6 grants the first link's parent read-only to keep the link visible.
 Without such a link, or if widening fails, a target in `<root>/bin` grants `<root>` (just `bin` if refused); other targets grant their directory.
-Widening excludes directories holding a jail PATH directory, directories overlapping agent6's private directories in either direction, and the operator's home or its ancestors.
+Widening excludes directories holding a standard tool directory, directories overlapping agent6's private directories in either direction, and the operator's home or its ancestors.
 `agent6 check sandbox` names the link and each refusal in the tool's row.
 
 **Credentials.** An explicit grant covering your home exposes other tools' credentials (`~/.ssh`, `~/.aws`, other agents' logins) to commands and file tools unless hidden.
@@ -1236,9 +1238,10 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 - Secrets are absent from transcripts, redacted in `config show`, and masked from the jail under `full` `sandbox.isolation` ([Sandbox](#2-sandbox)).
 - `config show` and `config get` mask mapping values unless the config model marks the field display-safe (`skills.state`, `review.reviewers`); other mappings expose only their keys, including in JSON output.
 - Child processes inherit no provider keys.
-    - a jailed command's environment is built from its policy
+    - the command policy overrides inherited values for `HOME`, `PATH`, `TMPDIR` when set, the configured git identity and the `listed` network's proxy variables
     - unconfined paths (`sandbox.isolation = "none"`, git subprocesses, MCP servers, token commands) drop every configured `api_key_env` name
     - a command with no jail (`sandbox.isolation = "none"`, `agent6 exec` included) inherits agent6's environment minus those names, the `agent6 web` secret and git's repository-location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_PREFIX`, `GIT_IMPLICIT_WORK_TREE`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_NAMESPACE`), so a git hook that started agent6 cannot point the command's git at another repository; git's config variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_PARAMETERS`) stay
+      Other credentials in the environment reach the command, including when `auto` resolves to `none`.
     - config load refuses `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
     - the execution roster takes an editor stdio server's `env` values literally, without looking up those names on the host
       Only that server's policy carries the values, including on restart.
@@ -1644,7 +1647,11 @@ agent6 looks for the programs it starts by name on its own PATH without the entr
 
 - At its start, and when a front-end takes a workspace, agent6 drops from its process environment each PATH entry whose path passes through the checkout: an entry inside it, a link into it, a link inside it that points out.
 - An empty or relative entry counts from the directory agent6 started in.
-- A program started by name (the pager, the editor, `tmux`, a token command) and every child process search what is left; so does a program `git` starts.
+- agent6 searches what is left for its own programs (the pager, the editor, `tmux`, a token command, host git).
+- Outside a container, the model's commands and `agent6 exec` search the `PATH` agent6 started with, then the standard bin folders missing from it.
+  A checkout entry such as `.venv/bin` can choose the program a command runs by name.
+  The search path grants no file access.
+- agent6's jailed git and jailed MCP servers search only the fixed list of bin folders.
 - After two consecutive sandbox exec failures for the same command name, the harness also checks dropped entries for an executable without running it or restoring PATH.
 - A run's start and `agent6 check sandbox` name the dropped entries.
 - **Not covered:** a PATH entry in another place a jailed command can write (`/tmp` under `partial` `sandbox.isolation`, a write grant, another checkout a run worked in), the workspace under a second name (a bind mount, another letter case on a case-insensitive disk), and the operator's own shell, which still searches every entry.

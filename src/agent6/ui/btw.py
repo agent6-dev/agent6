@@ -8,13 +8,13 @@ and landing the answer in the run's journal.
 
 from __future__ import annotations
 
-import os
 import pathlib
 import subprocess
 import threading
 import time
 from collections.abc import Callable
 
+from agent6 import host_path
 from agent6.app import btw
 from agent6.sandbox import jail
 from agent6.sessions import event_log, journal, layout
@@ -44,7 +44,7 @@ def direct_launch(cwd: pathlib.Path, argv: list[str], env_extra: dict[str, str])
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
-            env={**os.environ, **env_extra},
+            env=host_path.agent6_env() | env_extra,
         )
     except OSError as exc:
         return f"could not start the btw: {exc}"

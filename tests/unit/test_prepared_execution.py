@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 import subprocess
 from collections.abc import Callable
@@ -10,27 +11,34 @@ from unittest import mock
 
 import pytest
 
-from agent6 import kinds
+from agent6 import child_env, host_path, kinds
 from agent6.app import execution, stamps, worktree_setup
 from agent6.app import reporter as app_reporter
+from agent6.app.machine import agent
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config
+from agent6.config import harness_config, sandbox_config
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.verify import gate as verify_gate
+from agent6.machine import contracts
 from agent6.providers import provider_types
 from agent6.sandbox import jail, jail_session, tool_paths
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import (
     command_tools,
     dispatch,
+    git_jail,
     operator_prompts,
+    policy,
     results,
     target_policy,
     tool_errors,
     verify_infer,
 )
+from agent6.ui.cli import exec_cmds
+from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import read as git_read
 
 
 def _noop(*_args: object, **_kwargs: object) -> None:
@@ -79,6 +87,90 @@ def _tools(
     )
 
 
+@pytest.mark.parametrize("short", [False, True])
+def test_prepared_and_exec_paths_preserve_the_start_path_and_fill_gaps(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, short: bool
+) -> None:
+    (tmp_path / ".git").mkdir()
+    venv = f"{tmp_path}/.venv/bin"
+    start = "/usr/bin:/bin" if short else f"{venv}::/bin/:{venv}:tools"
+    monkeypatch.setenv("PATH", start)
+    monkeypatch.chdir(tmp_path)
+    host_path.drop_workspace(tmp_path)
+    assert venv not in os.environ["PATH"]
+    fixed = tool_paths.operator_tool_paths()[0]
+    expected = fixed if short else f"{start}:{fixed.replace('/usr/bin:/bin', '/usr/bin')}"
+    cfg = _config()
+    access = session_runtime.prepare_local_execution(cfg, tmp_path, "none")
+    try:
+        assert dict(access.policy.env)["PATH"] == expected
+    finally:
+        access.close()
+    with exec_cmds.exec_policy(tmp_path, cfg, "none", ("true",)) as command:
+        assert dict(command.env)["PATH"] == expected
+
+
+def test_agent6_and_server_policies_keep_the_fixed_search_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", f"{tmp_path}/bin:/usr/bin")
+    cfg = _config(isolation="partial")
+    monkeypatch.setattr(policy, "host_isolation", mock.Mock(return_value="partial"))
+    fixed = tool_paths.operator_tool_paths()[0]
+    server = session_setup.mcp_server_policy(
+        cfg, tmp_path, "partial", sandbox_config.MCPServerEntry(command=("server",))
+    )
+    assert server is not None
+    workspace = policy.workspace_jail(tmp_path, cfg, ran_under="partial")
+    git = git_jail.for_checkout(tmp_path, cfg, git_jail.OperatorGitConfig((), None, None))
+    assert git is not None
+    try:
+        clone = tmp_path / "clone"
+        clone.mkdir()
+        with (
+            mock.patch.object(git_read, "chain_tip", side_effect=["new", "old"]),
+            mock.patch.object(git_ops, "fetch_branch") as fetch,
+        ):
+            agent._import_machine_clone(
+                tmp_path,
+                clone,
+                "chain",
+                "work",
+                contracts.AgentExecResult(reason="finish_session", payload=None, usd=0),
+                agent.StateOverlay({}, "partial"),
+                (),
+            )
+        sender = fetch.call_args.kwargs["sender"]
+        for built in (server, workspace, git.policy, sender):
+            assert dict(built.env)["PATH"] == fixed
+        assert tool_paths.jail_search_path() != fixed
+    finally:
+        git.close()
+
+
+def test_unconfined_commands_inherit_only_under_the_policy_without_secrets(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child_env.register_provider_keys(["A6_TEST_KEY"])
+    denied = ("A6_TEST_KEY", "AGENT6_WEB_SECRET", "GIT_DIR", "AGENT6_OPERATOR_PATH")
+    for key in denied:
+        monkeypatch.setenv(key, "private")
+    monkeypatch.setenv("AGENT6_OPERATOR_PATH", "/operator/bin")
+    monkeypatch.setenv("A6_PROBE", "1")
+    host_path.drop_workspace(tmp_path)
+    access = session_runtime.prepare_local_execution(_config(home="cache"), tmp_path, "none")
+    try:
+        result = access.session.run(("/usr/bin/env",), env=access.policy.env)
+        assert isinstance(result, kinds.CommandResult) and result.ok
+        env = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        assert env.get("A6_PROBE") == "1"
+        assert not set(denied).intersection(env)
+        assert env["HOME"] == dict(access.policy.env)["HOME"] != os.environ["HOME"]
+        assert env["PATH"].startswith("/operator/bin:")
+    finally:
+        access.close()
+
+
 @pytest.mark.parametrize(
     "isolation,network,home",
     [("full", "session", "tmp"), ("partial", "host", "cache"), ("none", "host", "host")],
@@ -113,7 +205,6 @@ def test_effective_controls_cover_every_sandbox_leaf(
 def test_preparation_precedes_work_and_all_commands_share_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    jail_bin: pathlib.Path,
     isolation: kinds.IsolationLevel,
 ) -> None:
     """Setup, baseline, model commands and verification use the already-open session."""
@@ -202,7 +293,6 @@ def test_preparation_failure_refuses_before_dispatch_exists(
 def test_run_execution_prepares_before_inference_and_reuses_the_session(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    jail_bin: pathlib.Path,
     failure: str,
     isolation: kinds.IsolationLevel,
 ) -> None:
@@ -389,7 +479,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
 
 @pytest.mark.parametrize("permission", ["deny", "ask"])
 def test_prepared_session_does_not_grant_command_permission(
-    tmp_path: pathlib.Path, permission: str, jail_bin: pathlib.Path
+    tmp_path: pathlib.Path, permission: str
 ) -> None:
     """Owning a ready transport grants neither a denied nor an unapproved command."""
     d = _tools(tmp_path, _config(run_commands=permission)).dispatcher
@@ -403,7 +493,7 @@ def test_prepared_session_does_not_grant_command_permission(
 
 
 def test_prepared_session_asks_then_runs_an_approved_command(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, jail_bin: pathlib.Path
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An approving ask reaches the existing session after one command-scoped request."""
     opened: list[jail_session.JailSession] = []

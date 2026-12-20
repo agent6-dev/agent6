@@ -37,7 +37,7 @@ from agent6.graph import curator as graph_curator
 from agent6.harness import result_fit
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_calls, provider_types
-from agent6.sandbox import container, detect, jail, jail_session, jail_spawn
+from agent6.sandbox import container, detect, jail, jail_session, jail_spawn, tool_paths
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import (
@@ -489,6 +489,8 @@ def prepare_local_execution(
             cfg,
             isolation,
             (),
+            search_path=tool_paths.jail_search_path(),
+            env_base=tools_policy.command_env(cfg, isolation),
             grants=grants,
             temp_dir=pathlib.Path(temp.name) if temp is not None else None,
             worktree_git_dir=worktree_git_dir,

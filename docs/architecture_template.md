@@ -495,4 +495,6 @@ agent6 also sets markers for its own children:
 - `AGENT6_CHILD=1`: a child of a session (a child, a machine state, a `/btw` question), which cannot dispatch work ([Parallel runs](#parallel-runs)).
 - `AGENT6_STREAM_TO_LOG=1`: a detached spawn or child emits its stream deltas as events with no console echo.
 - `AGENT6_LAUNCH=<path>`: the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed.
+- `AGENT6_OPERATOR_PATH=<entries>`: agent6 passes its unfiltered start PATH to the agent6 processes it starts.
+  Each child reads and removes the variable at startup for command lookup only (`host_path.py`).
 - `AGENT6_SKIPPED_PATH=<entries>`: the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names.

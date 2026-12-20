@@ -277,8 +277,7 @@ class RunCommandInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Run a command in the sandbox. argv is an array of strings, no shell."
         " Requires the run_commands capability; 'ask' prompts the operator."
-        " Under jailed isolation PATH is minimal; absolute paths like"
-        " /usr/bin/python3 resolve regardless. A command still running at the"
+        " A command still running at the"
         " check-in is handed back with returncode null, still_running true,"
         " and a background_id,"
         " and keeps running: poll with read_background, stop with"

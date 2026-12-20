@@ -917,12 +917,7 @@ class ToolDispatcher:
         if res.exec_failed:
             raise tool_errors.OperatorCommandUnexecutableError(
                 f"verify_command {list(argv)} could not be executed in the sandbox: "
-                f"{res.stderr}. The jail PATH is /usr/bin:/bin plus the standard bin "
-                "dirs that exist (/usr/local/bin, /usr/local/sbin, ~/.local/bin, "
-                "~/.cargo/bin, /opt/homebrew/bin, /snap/bin), each mounted read-only. "
-                "Install the tool into one of those on the host, use a "
-                "path inside the workspace (e.g. .venv/bin/pytest), or grant its real "
-                "directory via sandbox.extra_read_paths."
+                f"{res.stderr}. {command_tools.COMMAND_PATH_NOTE}"
             )
         return res
 

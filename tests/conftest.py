@@ -186,6 +186,8 @@ def _own_path(monkeypatch: pytest.MonkeyPatch) -> None:
     if (path := os.environ.get("PATH")) is not None:
         monkeypatch.setenv("PATH", path)
     monkeypatch.delenv(host_path.SKIPPED_ENV, raising=False)
+    monkeypatch.delenv(host_path.OPERATOR_PATH_ENV, raising=False)
+    monkeypatch.setattr(host_path, "_start", {})
 
 
 @pytest.fixture

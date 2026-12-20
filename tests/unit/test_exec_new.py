@@ -256,7 +256,9 @@ def test_new_builds_the_policy_a_runs_command_gets(
     )
     argv = ("ls", "-la")
     assert exec_cmds.exec_new(cfg, tmp_path, argv) == 5
-    want = tools_policy.jail_policy(tmp_path, cfg, "full", argv, timeout_s=0.0)
+    want = tools_policy.jail_policy(
+        tmp_path, cfg, "full", argv, timeout_s=0.0, search_path=tool_paths.jail_search_path()
+    )
     assert host["policy"] == want
     assert (want.isolation, want.network, want.timeout_s) == ("full", "session", 0.0)
     assert want.hide_paths == (tmp_path / "private",)
@@ -372,7 +374,9 @@ def test_new_unsandboxed_gets_the_env_an_unsandboxed_command_gets(
     monkeypatch.setattr("agent6.child_env._provider_key_env", {"EXEC_NEW_KEY"})
     cfg = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
     assert exec_cmds.exec_new(cfg, tmp_path, ("true",)) == 5
-    plain = tools_policy.jail_policy(tmp_path, cfg, "none", ("true",), timeout_s=0.0)
+    plain = tools_policy.jail_policy(
+        tmp_path, cfg, "none", ("true",), timeout_s=0.0, search_path=tool_paths.jail_search_path()
+    )
     want = child_env.without_provider_keys({**os.environ, **dict(plain.env)})
     del want["GIT_DIR"]
     got = dict(host["policy"].env)

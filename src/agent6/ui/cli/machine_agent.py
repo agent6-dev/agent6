@@ -14,6 +14,7 @@ import os
 import pathlib
 import sys
 
+from agent6 import host_path
 from agent6.app.machine import agent
 from agent6.sessions import event_log
 from agent6.ui.cli import common, console_render
@@ -38,6 +39,7 @@ def main() -> int:
         The exit code; 1 when the per-state journal could not be written.
     """
     req = agent.MachineAgentRequest.model_validate_json(pathlib.Path(sys.argv[1]).read_bytes())
+    host_path.drop_workspace(req.root)
     try:
         out = agent.run_one(req, attach_console=_attach_console)
     except event_log.EventWriteError as exc:

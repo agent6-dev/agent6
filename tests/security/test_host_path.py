@@ -13,6 +13,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,8 @@ from agent6 import errors, host_path
 from agent6.app import confine, preflight
 from agent6.config import model as config_model
 from agent6.sandbox import detect
+from agent6.ui import btw, spawn
+from agent6.ui.cli import common, live, plan_watch
 from agent6.vcs.git import policy as git_policy
 
 _AGENT6 = pathlib.Path(sys.executable).with_name("agent6")
@@ -35,6 +38,92 @@ def _plant(folder: pathlib.Path, name: str, marker: pathlib.Path) -> None:
     script = folder / name
     script.write_text(f'#!/bin/sh\necho ran >> "{marker}"\nexit 1\n', encoding="utf-8")
     script.chmod(0o755)
+
+
+@pytest.mark.parametrize("start", [None, "", "bin::/bin:/bin"])
+def test_first_drop_remembers_the_operator_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, start: str | None
+) -> None:
+    repo = _repo(tmp_path / "repo")
+    monkeypatch.chdir(repo)
+    if start is None:
+        monkeypatch.delenv("PATH")
+    else:
+        monkeypatch.setenv("PATH", start)
+    assert host_path.operator_path() == start
+    host_path.drop_workspace(repo)
+    assert host_path.operator_path() == start
+    monkeypatch.setenv("PATH", "/another/bin")
+    host_path.drop_workspace(repo)
+    assert host_path.operator_path() == start
+
+
+def test_a_child_consumes_the_carrier_even_without_a_host_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PATH")
+    monkeypatch.setenv("AGENT6_OPERATOR_PATH", "/parent/bin")
+    host_path.drop_workspace(tmp_path)
+    assert "AGENT6_OPERATOR_PATH" not in os.environ
+    assert host_path.operator_path() == "/parent/bin"
+    assert "PATH" not in os.environ
+
+
+def test_the_carrier_never_reaches_host_git_or_the_editor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repo(tmp_path / "repo")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_OPERATOR_PATH", "/parent/bin")
+    host_path.drop_workspace(repo)
+    git = git_policy.fixed_query(
+        [git_policy.git(), "-c", "alias.probe=!echo ${AGENT6_OPERATOR_PATH-unset}", "probe"],
+        cwd=repo,
+        timeout=10,
+    )
+    plan = common._plans_dir(repo) / "test-plan" / "plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.touch()
+    monkeypatch.setenv("EDITOR", "sh -c 'echo ${AGENT6_OPERATOR_PATH-unset} > \"$1\"' editor")
+    assert plan_watch._cmd_plan_edit(plan.parent.name) == 0
+    assert (git.stdout.strip(), plan.read_text().strip()) == ("unset", "unset")
+    assert host_path.operator_path() == "/parent/bin"
+
+
+@pytest.mark.parametrize("launch", ["detached", "cli", "btw", "dashboard"])
+def test_only_an_agent6_child_gets_the_start_path_alongside_the_filtered_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: str
+) -> None:
+    repo = _repo(tmp_path / "repo")
+    start = f"{repo}/.venv/bin:/usr/bin"
+    monkeypatch.setenv("PATH", start)
+    host_path.drop_workspace(repo)
+    seen = tmp_path / "seen"
+    script = tmp_path / "agent6"
+    script.write_text(f'#!/bin/sh\nprintf "%s\\n" "$AGENT6_OPERATOR_PATH" "$PATH" > "{seen}"\n')
+    script.chmod(0o755)
+    if launch == "detached":
+        assert not spawn.spawn_and_confirm([str(script)], repo, started=lambda _pid: False)
+    elif launch == "cli":
+        assert spawn.run_cli_output([str(script)], repo)[0]
+    elif launch == "btw":
+        monkeypatch.setattr(spawn, "agent6_exe", lambda: str(script))
+        popen = subprocess.Popen
+        children: list[subprocess.Popen[Any]] = []
+
+        def track(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(subprocess, "Popen", track)
+        assert not btw.direct_launch(repo, [], {})
+        assert children[0].wait(timeout=10) == 0
+    else:
+        monkeypatch.setattr(sys, "executable", str(script))
+        with live.tui_session(repo, enabled=True, config_paths=()):
+            pass
+    assert seen.read_text().splitlines() == [start, "/usr/bin"]
 
 
 @pytest.mark.parametrize(

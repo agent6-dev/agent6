@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import IO, Any
 
-from agent6 import directive, errors, kinds, paths, unicode_text
+from agent6 import directive, errors, host_path, kinds, paths, unicode_text
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
@@ -480,6 +480,7 @@ def _run_cli(
             cwd=str(cwd),
             stdin=subprocess.DEVNULL,
             start_new_session=True,
+            env=host_path.agent6_env(),
             capture_output=True,
             text=True,
             timeout=timeout_s,
@@ -679,7 +680,7 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
                 stdout=capture if owned else subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL if owned else capture,
                 start_new_session=True,
-                env=env,
+                env=host_path.agent6_env(env),
                 preexec_fn=preexec,  # noqa: PLW1509  # async-signal-minimal: one prctl
             )
         except (OSError, subprocess.SubprocessError) as exc:

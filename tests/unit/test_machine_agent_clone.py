@@ -17,7 +17,7 @@ from typing import Any, ClassVar, Literal
 
 import pytest
 
-from agent6 import errors, paths
+from agent6 import errors, host_path, paths
 from agent6.app import reporter, role_providers
 from agent6.app.machine import agent, state_configs
 from agent6.app.session import setup as session_setup
@@ -121,6 +121,26 @@ def _req(seq: int, mode: str = "run") -> contracts.AgentRequest:
     return contracts.AgentRequest(
         prompt="p", timeout_s=60.0, mode=mode, state_name=f"s{seq}", step_seq=seq
     )
+
+
+def test_machine_agent_receives_the_commands_path_separately_from_its_own(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = _origin(tmp_path)
+    start = f"{origin}/bin:/usr/bin"
+    monkeypatch.setenv("PATH", start)
+    host_path.drop_workspace(origin)
+    seen = tmp_path / "seen"
+    script = tmp_path / "agent"
+    script.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$AGENT6_OPERATOR_PATH" "$PATH" "$AGENT6_CHILD" > "{seen}"\n'
+        'echo \'{"reason":"finish_session","payload":null,"usd":0}\' > "$5"\n'
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(script))
+    runner = agent.build_machine_agent_runner(_OVERLAYS, origin, tmp_path / "transcripts")
+    assert runner(_req(0, mode="read_only"), None).reason == "finish_session"
+    assert seen.read_text().splitlines() == [start, "/usr/bin", "1"]
 
 
 @pytest.mark.needs_namespaces

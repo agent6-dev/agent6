@@ -13,6 +13,7 @@ import sys
 import time
 from collections.abc import Callable, Generator
 
+from agent6 import host_path
 from agent6.sessions import process
 from agent6.ui.cli import console_render
 
@@ -188,7 +189,8 @@ def tui_session(
                 str(session_dir),
                 "--exit-on-end",
                 *(arg for path in config_paths for arg in ("--config", str(path))),
-            ]
+            ],
+            env=host_path.agent6_env(),
         )
     except OSError as exc:
         log_fh.close()

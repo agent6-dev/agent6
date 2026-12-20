@@ -1920,7 +1920,7 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
 
     monkeypatch.setattr(jail, "run_in_jail", fake_run_in_jail)
     monkeypatch.setattr("agent6.sandbox.tool_paths.operator_tool_paths", fake_tool_paths)
-    monkeypatch.setenv("PATH", "/host/only/path")  # must NOT leak into the jail
+    monkeypatch.setenv("PATH", "/host/only/path")
     world = live_world.LiveWorld(
         cwd=tmp_path,
         journal=machine_journal.MachineJournal(tmp_path),
@@ -1936,9 +1936,8 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
 
     policy = captured["policy"]
     env = dict(policy.env)
-    assert env["PATH"] == "/usr/bin:/bin:/fake/bin"  # the jail-correct PATH
+    assert env["PATH"] == "/host/only/path:/usr/bin:/bin:/fake/bin"
     assert policy.tool_paths == (pathlib.Path("/fake/real-tools"),)  # with its mounts
-    assert "/host/only/path" not in env.values()
     assert env["UV_NO_SYNC"] == "1"  # same offline-jail rule as run_command
 
 

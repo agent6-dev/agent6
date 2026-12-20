@@ -4,8 +4,7 @@
 
 At `isolation = "none"` a model-chosen command runs as the operator, so the filesystem
 is already open to it, but a key named by `[providers.*].api_key_env` lives in the shell
-environment and not on that disk. A command's environment is the policy's passthrough
-set, built without the operator's shell environment, so the key never reaches it.
+environment and not on that disk. The command inherits the environment without those keys.
 """
 
 from __future__ import annotations
@@ -48,5 +47,5 @@ def test_an_unconfined_command_does_not_see_the_provider_key(
         dispatcher.close()
 
     assert "sk-ant-SECRET" not in out
-    assert "A_HARMLESS_VAR" not in out, "the operator's shell environment is not the command's"
-    assert "HOME=" in out, "the passthrough set still resolves"
+    assert "A_HARMLESS_VAR=keep-me" in out
+    assert "HOME=" in out

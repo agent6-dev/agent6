@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Sequence
 from typing import Any
 
-from agent6 import kinds, path_safety, paths
+from agent6 import child_env, kinds, path_safety, paths
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, proxy, tool_paths
 from agent6.tools import result_format, target_policy
@@ -506,6 +506,21 @@ def command_temp(
     return tempfile.TemporaryDirectory(prefix=f"agent6-{name[:12]}-", dir=root)
 
 
+def command_env(config: config_model.Config, isolation: kinds.IsolationLevel) -> dict[str, str]:
+    """Build the environment the model's commands inherit before the policy sets its values.
+
+    Args:
+        config: The run's config.
+        isolation: The resolved local isolation level.
+
+    Returns:
+        The unjailed environment at `none`, otherwise the allowed variables.
+    """
+    if isolation == "none":
+        return child_env.unjailed_env({})
+    return result_format.passthrough_env()
+
+
 def jail_policy(
     root: pathlib.Path,
     config: config_model.Config,
@@ -518,6 +533,7 @@ def jail_policy(
     extra_protect_paths: tuple[pathlib.Path, ...] = (),
     network: kinds.NetworkMode | None = None,
     env_base: dict[str, str] | None = None,
+    search_path: str | None = None,
     temp_dir: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
     grants: Grants | None = None,
@@ -525,7 +541,7 @@ def jail_policy(
     """Build the sandbox policy every LLM-influenced argv runs under.
 
     One owner, so a foreground command, a detached one, the baseline gate re-run and a spawned
-    MCP server get the same protect paths, env, tool mounts and memory cap. Callers name only
+    MCP server get the same protect paths, tool mounts and memory cap. Callers name only
     what is extra: the system dirs, the operator's tool dirs and a writable HOME are here.
 
     Args:
@@ -540,6 +556,7 @@ def jail_policy(
         network: A caller's own network answer; see `resolve_network`.
         env_base: The child's env instead of the passthrough set; the jail defaults (PATH, HOME,
             the `[git.commit]` identity, the uv and bytecode settings) apply either way.
+        search_path: The child's PATH. None keeps the fixed PATH for agent6 and MCP servers.
         temp_dir: The caller-owned temporary directory for command files.
         worktree_git_dir: The repository git dir recorded at session start or when agent6
             added the worktree, granted read-only while `paths.linked_worktree_git_dir` names
@@ -605,9 +622,8 @@ def jail_policy(
     # The jail is offline, so `uv run` must use the venv the operator already synced.
     env.setdefault("UV_NO_SYNC", "1")
     env.update(LISTED_ENV if network == "listed" else {})
-    # A controlled PATH plus the operator's tool dirs as RO+exec mounts; else `uv run` dies 127.
     tool_path, tool_mounts = tool_paths.operator_tool_paths()
-    env["PATH"] = tool_path
+    env["PATH"] = tool_path if search_path is None else search_path
     git_dir: pathlib.Path | None = None
     if worktree_git_dir is not None:
         pointed = paths.linked_worktree_git_dir(root)

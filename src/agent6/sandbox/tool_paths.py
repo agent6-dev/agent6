@@ -10,10 +10,11 @@ more than a tool.
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 import shutil
 
-from agent6 import paths
+from agent6 import host_path, paths
 
 # The jail mounts only these system roots; a tool elsewhere needs a read+exec mount of its
 # real dir, or a jailed command dies 127. One owner, so dispatch, machine.engine and
@@ -174,7 +175,7 @@ def operator_tool_mounts() -> tuple[ToolMount, ...]:
 
 
 def operator_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
-    """Return the jail's PATH and the real-location dirs to mount read+exec.
+    """Return the fixed PATH and the real-location dirs to mount read+exec.
 
     Returns:
         The PATH string and the sorted mount dirs.
@@ -248,19 +249,23 @@ def tool_mount_notes() -> ToolMountNotes:
 
 
 def jail_search_path() -> str:
-    """Return the PATH a jailed command resolves against, for host-side probes.
-
-    Advisory only; the jail recomputes its own per call.
+    """Return the PATH commands search, including an active virtualenv in the checkout.
 
     Returns:
-        `/usr/bin:/bin`, then each existing bin dir scanned for operator tools, such as
-        `~/.local/bin`.
+        The operator's PATH as spelled, then the fixed folders missing from it.
+        An empty or unset PATH gets the fixed folders alone.
     """
-    return operator_tool_paths()[0]
+    fixed, _ = operator_tool_paths()
+    start = host_path.operator_path()
+    if not start:
+        return fixed
+    present = {os.path.normpath(entry) for entry in start.split(os.pathsep)}
+    tail = (entry for entry in fixed.split(os.pathsep) if os.path.normpath(entry) not in present)
+    return os.pathsep.join((start, *tail))
 
 
 def jail_resolves(exe: str) -> bool:
-    """Return whether a command's first word resolves in the jail, by the same advisory probe.
+    """Probe the commands' PATH on the host without checking sandbox visibility.
 
     Args:
         exe: The command's first word.

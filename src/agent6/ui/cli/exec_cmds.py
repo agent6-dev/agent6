@@ -24,7 +24,7 @@ import types
 from collections.abc import Generator
 from typing import Any
 
-from agent6 import child_env, kinds, pack, paths
+from agent6 import kinds, pack, paths
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -158,7 +158,6 @@ def exec_policy(
     # A run refuses this at its start; the config read for a live run can have the entry since.
     if (hidden := confine.check_workspace_outside_hidden_paths(cfg, cwd)) is not None:
         raise jail.JailUnavailableError(hidden)
-    env_base = child_env.unjailed_env({}) if isolation == "none" else None
     grants = tools_policy.resolve_grants(cfg, cwd)
     skills = skill_folders.resolve(
         cfg,
@@ -176,7 +175,8 @@ def exec_policy(
             argv,
             network=network,
             timeout_s=0.0,
-            env_base=env_base,
+            search_path=tool_paths.jail_search_path(),
+            env_base=tools_policy.command_env(cfg, isolation),
             temp_dir=pathlib.Path(temp) if temp is not None else None,
             worktree_git_dir=worktree_git_dir,
             grants=grants,

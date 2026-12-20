@@ -31,7 +31,7 @@ from typing import Any
 import pydantic
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, kinds, paths
+from agent6 import errors, host_path, kinds, paths
 from agent6.app import confine, role_providers, worktree_setup
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import state_configs
@@ -812,7 +812,7 @@ def build_machine_agent_runner(
                 proc = subprocess.Popen(
                     argv,
                     start_new_session=True,
-                    env={**os.environ, "AGENT6_CHILD": "1"},
+                    env=host_path.agent6_env() | {"AGENT6_CHILD": "1"},
                     preexec_fn=jail.die_with_parent(os.getpid()),  # noqa: PLW1509
                 )
             except OSError as exc:

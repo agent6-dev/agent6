@@ -343,7 +343,7 @@ network = "host"                    # except this reviewed tool
     - for a bundle outside that directory, agent6 names the script by its full path, and the `tool` state's jail reads the bundle's `scripts/` alone, read-only
     - the run refuses to start when that `scripts/` overlaps a place a state of the machine can write: a `sandbox.extra_write_paths` entry, host `/tmp` below `full` `sandbox.isolation`, the jail's persistent HOME, or the instance's `data/`
     - the run refuses to start when that `scripts/` lies inside a `sandbox.hide_paths` entry, as for every grant
-- a bare binary in `command[0]` resolves against the jail PATH (the set `machine check` probes and `run_command` uses), never the host `PATH`; absolute paths for anything elsewhere
+- a bare binary in `command[0]` resolves against the commands' `PATH`, the one `machine check` probes and `run_command` uses
 - `machine check` validates the bundle: `scripts/` resolves to a folder inside it, and every entry and static command reference resolves inside `scripts/` (escaping symlinks rejected)
 - the bundle is read-only in every jail, so a tool or agent cannot rewrite its own machine logic mid-run
     - under `partial` `sandbox.isolation`, a jailed command also cannot create a new top-level entry in a workspace that holds the bundle, so a tool writes its output to `$AGENT6_MACHINE_DATA_DIR`

@@ -19,6 +19,9 @@ from agent6 import paths
 
 # The dropped entries, for each process that inherits this PATH: a run's start names them.
 SKIPPED_ENV = "AGENT6_SKIPPED_PATH"
+# Only an agent6 child needs the unfiltered PATH, for its commands.
+OPERATOR_PATH_ENV = "AGENT6_OPERATOR_PATH"
+_start: dict[str, str | None] = {}
 # `1` lets a run start from an agent6 installed inside its workspace; `--allow-workspace-install`
 # sets it, so every session the process starts inherits the opt-in.
 ALLOW_INSTALL_ENV = "AGENT6_ALLOW_WORKSPACE_INSTALL"
@@ -114,6 +117,8 @@ def drop_workspace(directory: pathlib.Path) -> None:
         directory: The directory a command started in, or the one a run works in.
     """
     before = os.environ.get("PATH")
+    if not _start:
+        _start["PATH"] = os.environ.pop(OPERATOR_PATH_ENV, before)
     if before is None:
         return
     root = paths.checkout_root(directory)
@@ -133,6 +138,26 @@ def drop_workspace(directory: pathlib.Path) -> None:
         del os.environ["PATH"]  # as with PATH unset, a search takes the system's default
     if skipped:
         os.environ[SKIPPED_ENV] = os.pathsep.join(skipped)
+
+
+def operator_path() -> str | None:
+    """Return the unfiltered start PATH, or the current PATH before the first drop."""
+    return _start.get("PATH", os.environ.get("PATH"))
+
+
+def agent6_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    """Carry the commands' PATH to another agent6 without restoring it for host lookup.
+
+    Args:
+        env: The child's environment, defaulting to this process's.
+
+    Returns:
+        A copy for the agent6 child alone.
+    """
+    child = os.environ.copy() if env is None else env.copy()
+    if (path := operator_path()) is not None:
+        child[OPERATOR_PATH_ENV] = path
+    return child
 
 
 def skipped_entries() -> list[str]:

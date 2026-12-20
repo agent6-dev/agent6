@@ -486,8 +486,8 @@ VERIFY_INFER_SYSTEM_PROMPT = (
     " repository passes (build + tests). You are given the repo's manifest files and AGENTS.md.\n\n"
     'Reply with ONLY a JSON array of argv strings and nothing else, e.g. ["pytest","-q"].\n'
     "Hard rules:\n"
-    "- The command runs in a locked-down sandbox: PATH is /usr/bin:/bin, the standard bin"
-    " dirs that exist (/usr/local/bin, ~/.local/bin, ~/.cargo/bin, ...), and the repo dir,"
+    "- The command runs in a locked-down sandbox: PATH is the operator's, then /usr/bin:/bin"
+    " and the standard bin dirs that exist (/usr/local/bin, ~/.local/bin, ~/.cargo/bin, ...),"
     " with an ephemeral $HOME and NO network. Operator tools resolve, so `uv run pytest`"
     " works (it uses the already-synced venv; the sandbox cannot sync). Prefer the"
     " project's real runner: `uv run ...` for a uv project, else a stdlib .venv/bin/python"

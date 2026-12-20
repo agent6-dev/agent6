@@ -18,12 +18,37 @@ from typing import cast
 
 import pytest
 
-from agent6 import kinds
+from agent6 import host_path, kinds
+from agent6.app.session import runtime
+from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_jobs, jail_session, jail_spawn
 from tests import jail_cases
 
 # `partial` and `none` need no namespaces; the `full` case is marked per-test.
 _NO_NAMESPACE_LEVELS = (jail_cases.PARTIAL, "none")
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_commands_find_a_checkout_virtualenv_first(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    (tmp_path / ".git").mkdir()
+    python = tmp_path / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\nexit 0\n")
+    python.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{python.parent}:/usr/bin:/bin")
+    host_path.drop_workspace(tmp_path)
+    assert os.environ["PATH"] == "/usr/bin:/bin"
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": isolation, "network": "host"}}
+    )
+    access = runtime.prepare_local_execution(cfg, tmp_path, isolation)
+    try:
+        result = access.session.run(("/bin/sh", "-c", "command -v python"), env=access.policy.env)
+        assert isinstance(result, kinds.CommandResult) and result.stdout.strip() == str(python)
+    finally:
+        access.close()
 
 
 def _session(cwd: pathlib.Path, isolation: kinds.IsolationLevel) -> jail_session.JailSession:

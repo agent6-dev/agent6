@@ -8,6 +8,7 @@ import argparse
 import pathlib
 import sys
 
+from agent6 import host_path
 from agent6.app.session import setup as session_setup
 from agent6.config import validation
 
@@ -22,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
         The exit code: 2 for a missing session dir or an unknown `~user`, 3 when textual is
         not installed.
     """
+    host_path.drop_workspace(pathlib.Path.cwd())
     parser = argparse.ArgumentParser(prog="python -m agent6.ui.tui")
     parser.add_argument("--watch", required=True, help="Session directory to tail (<session-dir>)")
     parser.add_argument(

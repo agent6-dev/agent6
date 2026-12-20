@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import evidence, kinds, paths
+from agent6 import evidence, host_path, kinds, paths
 from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
@@ -48,7 +48,11 @@ def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     return bundled
 
 
-def _serve(root: pathlib.Path, binary: pathlib.Path) -> None:
+def _serve(root: pathlib.Path, binary: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    start = f"{root}/bin:/usr/bin"
+    monkeypatch.setenv("PATH", start)
+    (root / ".git").mkdir()
+    host_path.drop_workspace(root)
     cfg = config_model.Config()
     selected = runtime.select_isolation(
         cfg, cwd=root, confirm_unconfined=lambda *_: True, reporter=reporter.STDIO_REPORTER
@@ -59,6 +63,7 @@ def _serve(root: pathlib.Path, binary: pathlib.Path) -> None:
         session = access.session
         assert session._proc.args == [str(binary)]
         assert session.target is not None and session.target.transport == "local"
+        assert dict(session.target.environment.variables)["PATH"].startswith(f"{start}:")
         assert session.target.launcher_instance and not session.spawn
         with git_jail.opener(cfg)(root) as opened:
             assert opened is None
@@ -80,7 +85,7 @@ def test_auto_prepares_only_the_native_supervisor(
         darwin.rename(binary)
         monkeypatch.setenv("AGENT6_JAIL_BIN", binary.name)
     with mock.patch.object(jail.subprocess, "Popen", wraps=jail.subprocess.Popen) as spawn:
-        _serve(tmp_path, binary)
+        _serve(tmp_path, binary, monkeypatch)
     calls = [c for c in spawn.call_args_list if c.args[0] == [str(binary)]]
     assert len(calls) == 1 and calls[0].kwargs["env"] == {}
 
@@ -91,7 +96,11 @@ def test_installed_macos_supervisor_serves_a_command(
 ) -> None:
     monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
-    _serve(tmp_path, pathlib.Path(jail.__file__).resolve().parent / "_bin" / "agent6-launcher")
+    _serve(
+        tmp_path,
+        pathlib.Path(jail.__file__).resolve().parent / "_bin" / "agent6-launcher",
+        monkeypatch,
+    )
 
 
 @pytest.mark.parametrize(

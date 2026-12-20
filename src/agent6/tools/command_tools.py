@@ -31,6 +31,11 @@ from agent6.tools import (
 if TYPE_CHECKING:
     from agent6.tools import dispatch
 
+COMMAND_PATH_NOTE = (
+    "Commands search the PATH agent6 was started with, then the standard bin folders not on it;"
+    " sandbox.extra_read_paths adds a folder the sandbox does not show."
+)
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class JailAccess:
@@ -393,10 +398,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
     if outcome.exec_failed:
         raise tool_errors.OperatorCommandUnexecutableError(
             f"metric_command {list(argv)} could not be executed in the sandbox: "
-            f"{outcome.stderr}. See run_verify_command's note: PATH is /usr/bin:/bin "
-            "plus the standard bin dirs; install the tool into one of those on the "
-            "host, use a path inside the workspace, or grant its real directory "
-            "via sandbox.extra_read_paths."
+            f"{outcome.stderr}. {COMMAND_PATH_NOTE}"
         )
     # The operator's pattern can match terminal escapes.
     score = result_format.parse_metric_score(outcome.stdout, outcome.stderr, pattern=metric.pattern)
