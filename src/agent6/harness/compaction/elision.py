@@ -236,10 +236,8 @@ CLAUDE_CODE_RESULT_CAP_BYTES = (
 def cap_tool_result(content: str, *, tool_name: str, cap: int = TOOL_RESULT_CAP_BYTES) -> str:
     """Cap a serialized tool_result payload without producing malformed JSON.
 
-    A payload over the cap becomes a JSON envelope that says it was truncated,
-    how many chars were shown of the total, the head of the content, and what
-    to call next; a raw mid-JSON slice reads as a partial result the model
-    re-calls for.
+    A payload over the cap becomes a JSON envelope with the byte limit, the
+    head of the content and the shown and total character counts.
 
     Args:
         content: The serialized result.
@@ -251,24 +249,9 @@ def cap_tool_result(content: str, *, tool_name: str, cap: int = TOOL_RESULT_CAP_
     """
     if len(content.encode()) <= cap:
         return content
+    guidance = f"The result exceeded {cap} bytes."
     if tool_name == "read_file":
-        guidance = (
-            "Use `read_file` again with `start_line` and `limit` to read the rest"
-            " of the file in chunks. Do NOT re-call with identical arguments"
-            " expecting a different result - you will get the same truncated"
-            " head and waste budget."
-        )
-    elif tool_name in ("run_command", "run_verify_command"):
-        guidance = (
-            "Re-run with a narrower scope (e.g. a single test, a narrower"
-            " search, head/tail) to get a result that fits. Do NOT re-call"
-            " with identical arguments expecting different output."
-        )
-    else:
-        guidance = (
-            "Re-call with arguments that produce less output. Do NOT re-call"
-            " with identical arguments expecting different output."
-        )
+        guidance += " For text, `start_line` and `limit` select lines."
 
     def envelope(head_len: int) -> str:
         head = content[:head_len]
