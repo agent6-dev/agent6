@@ -62,6 +62,26 @@ isolation = "container"
 runtime = ["sudo", "-n", "docker"]
 ```
 
+### Static launcher
+
+Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.
+Preparation asks the container for `uname -m`, then takes `AGENT6_JAIL_BIN`, else the bundled `agent6-jail-<arch>`, else the bundled host launcher `agent6-jail`.
+The [launchers in the PyPI wheels](installation.md#from-source) are static musl builds.
+A native editable build may be dynamically linked and is valid for local execution, but container preparation refuses it.
+The launcher waits on commands through `pidfd_open`: inside the container it needs Linux 5.3 and a seccomp profile that allows the call, as Docker's and Podman's defaults do, and it refuses by name without them.
+To build the transferable binary from source on Linux:
+
+```sh
+target="$(uname -m)-unknown-linux-musl"
+rustup target add "$target"
+AGENT6_JAIL_TARGET="$target" uv sync --reinstall-package agent6
+```
+
+The target needs `/bin/sh`, `uname`, `mktemp`, `head -c`, `chmod`, executable writable `/tmp` and readable `/proc/self`.
+It needs no Python, Node or Rust toolchain.
+Preparation never installs dependencies, downloads a launcher or falls back to the host.
+See the [installation trust boundary](security.md#container-transport-boundary).
+
 ### agent6 inside the container
 
 agent6 installed in the container runs there, in its own jail, what container isolation refuses: a run with spawned MCP servers, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create`.

@@ -58,25 +58,32 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 ## Requirements
 
 - Python 3.13 or newer
-- A Rust toolchain where `tree-sitter-language-pack` has no wheel (it ships wheels for glibc 2.34 and newer on x86_64 and aarch64 and for macOS 15 and newer on Apple silicon, and builds with maturin elsewhere)
 - git 2.47 or newer
 - One provider: Anthropic, any OpenAI-compatible endpoint (a local one needs no key), a ChatGPT subscription, or a Claude Code login (`agent6 connect claude`)
-- A Linux release as recent as Debian 13 or Ubuntu 26.04 LTS; older ones are not supported
-- Linux on x86_64 or aarch64 for the sandbox
-- On a Mac, Apple silicon; Intel Macs are not supported
-- Unprivileged user namespaces for `full` `sandbox.isolation`
-- A Rust toolchain to build from source (the PyPI wheels bundle the launchers: `agent6-jail` on Linux, `agent6-jail-x86_64` and `agent6-jail-aarch64` on macOS)
+- For the sandbox, Linux on x86_64 or aarch64, as recent as Debian 13 or Ubuntu 26.04 LTS
 
-- On other architectures and on macOS, `sandbox.isolation = "auto"` resolves to `none`: commands run as ordinary subprocesses behind a startup warning, and an explicit `full` or `partial` refuses.
-- On macOS, `sandbox.isolation = "container"` runs commands in a Linux dev container ([static launcher](#static-launcher-for-commands-inside-a-dev-container)).
-- On Windows, use WSL.
-- Unprivileged user namespaces are on by default on Debian
-- On Ubuntu, AppArmor blocks them (`kernel.apparmor_restrict_unprivileged_userns = 1`): set it to 0, or `agent6 system apparmor install` (`agent6 system apparmor remove` removes the profile, not the sysctl setting)
-- Without user namespaces `sandbox.isolation = "auto"` falls back to `partial`, and to `none` on a kernel with no Landlock.
+## Platforms
+
+- **Ubuntu**: AppArmor (`kernel.apparmor_restrict_unprivileged_userns = 1`) blocks the unprivileged user namespaces that `full` `sandbox.isolation` needs.
+  Run `agent6 system apparmor install` or set the sysctl to `0`.
+  `agent6 system apparmor remove` removes the profile, not the sysctl setting.
+- **Debian**: unprivileged user namespaces are on by default.
+- **Kernels without user namespaces**: `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
+- **macOS**: Apple silicon only.
+  `sandbox.isolation = "auto"` resolves to `none`: commands run as ordinary subprocesses after a startup warning, and an explicit `full` or `partial` refuses.
+  Use [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) to run commands in a Linux dev container.
+- **Windows**: use WSL.
+- **Other architectures**: `auto`, `full` and `partial` behave as on macOS.
+- **Older Linux releases**: not supported.
+- **No `tree-sitter-language-pack` wheel**: installation builds it with maturin and needs a Rust toolchain.
+  It ships wheels for glibc 2.34 and newer on x86_64 and aarch64, and for macOS 15 and newer on Apple silicon.
 
 The [security model](security.md) describes what each isolation level enforces.
 
 ## From source
+
+Building the launcher from source needs a Rust toolchain.
+PyPI wheels bundle `agent6-jail` for the wheel's architecture on Linux, and `agent6-jail-x86_64` and `agent6-jail-aarch64` on macOS.
 
 ```sh
 git clone https://github.com/agent6-dev/agent6
@@ -86,25 +93,3 @@ uv run agent6 --help
 ```
 
 `AGENT6_JAIL_BIN=/path/to/agent6-jail` overrides the bundled jail binary.
-
-## Static launcher for commands inside a dev container
-
-Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.
-Preparation asks the container for `uname -m`, then takes `AGENT6_JAIL_BIN`, else the bundled `agent6-jail-<arch>`, else the bundled host launcher `agent6-jail`.
-Published Linux wheels bundle their architecture's static-musl binary as `agent6-jail`.
-The macOS wheel bundles both, as `agent6-jail-x86_64` and `agent6-jail-aarch64`.
-A native editable build may be dynamically linked and is valid for local execution, but container preparation refuses it.
-The launcher waits on commands through `pidfd_open`: inside the container it needs Linux 5.3 and a seccomp profile that allows the call, as Docker's and Podman's defaults do, and it refuses by name without them.
-To build the transferable binary from source on Linux:
-
-```sh
-target="$(uname -m)-unknown-linux-musl"
-rustup target add "$target"
-AGENT6_JAIL_TARGET="$target" uv sync --reinstall-package agent6
-```
-
-The target needs `/bin/sh`, `uname`, `mktemp`, `head -c`, `chmod`, executable writable `/tmp` and readable `/proc/self`.
-It needs no Python, Node or Rust toolchain.
-Preparation never installs dependencies, downloads a launcher or falls back to the host.
-`sandbox.isolation = "container"` activates it ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
-See the [installation trust boundary](security.md#container-transport-boundary).
