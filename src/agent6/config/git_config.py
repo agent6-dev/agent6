@@ -30,29 +30,25 @@ class GitCommitConfig(pydantic.BaseModel):
     name: str | None = pydantic.Field(
         default=None,
         description=(
-            "author and committer name for agent6 commits; also passed as `GIT_AUTHOR_NAME` and "
-            "`GIT_COMMITTER_NAME` to every jailed command, so a `git commit` the model runs "
-            "carries it; "
-            "`GIT_COMMITTER_NAME`, then the repo's own `git config` identity, when unset; "
-            "startup refused without a resolvable identity"
+            "Author and committer name for agent6's commits, also given to jailed commands as "
+            "`GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME`; unset: `GIT_COMMITTER_NAME`, then the "
+            "repository's `user.name`"
         ),
     )
     email: str | None = pydantic.Field(
         default=None,
         description=(
-            "author and committer email for agent6 commits; also passed as `GIT_AUTHOR_EMAIL` "
-            "and `GIT_COMMITTER_EMAIL` to every jailed command, so a `git commit` the model "
-            "runs carries it; "
-            "the `GIT_COMMITTER_*` variables, then the repo's own `git config` identity, when"
-            " unset; startup refused without a resolvable identity"
+            "Author and committer email for agent6's commits, also given to jailed commands as "
+            "`GIT_AUTHOR_EMAIL` and `GIT_COMMITTER_EMAIL`; unset: `GIT_COMMITTER_EMAIL`, then the "
+            "repository's `user.email`"
         ),
     )
     trailer: str = pydantic.Field(
         default="",
         description=(
-            'git trailer line (`Key: value`) on every agent6 commit, such as `"Assisted-by: '
-            'agent6:{model}"` or `"Co-authored-by: agent6:{model} <noreply@agent6.dev>"`; '
-            "`{model}`: the code-writing model, several joined with `, `; no trailer when empty"
+            'A trailer line (`Key: value`) on every agent6 commit, such as `"Assisted-by: '
+            'agent6:{model}"`; `{model}` is the model that wrote the code, several joined with `, '
+            "`; empty: no trailer"
         ),
     )
     checkpoint_message: Literal["agent6", "conventional", "model"] = pydantic.Field(
@@ -65,9 +61,8 @@ class GitCommitConfig(pydantic.BaseModel):
         },
         default="agent6",
         description=(
-            "Per-turn commit message style; generated messages use `agent6 turn N: <summary>` "
-            "or `type(scope): subject`; model messages use git facts and fall back to the "
-            "generated agent6 message with a warning on failure"
+            "Per-turn commit message style: `agent6 turn N: <summary>`, `type(scope): subject`, or "
+            "one the model writes from git facts, falling back to `agent6` with a warning"
         ),
     )
     squash_message: Literal["agent6", "conventional", "combine", "model"] = pydantic.Field(
@@ -81,15 +76,8 @@ class GitCommitConfig(pydantic.BaseModel):
         },
         default="agent6",
         description=(
-            "Squash commit message style; generated messages use the task's first sentence, "
-            "cut within 72 characters at a clause, else at a word with `…`, "
-            "then `continued: <steer>` for a run resumed with `--steer`, with the worker's last "
-            "closing statement (a finish summary, a closing answer or a merged child's) as body "
-            "or commit subjects as bullets; conventional subjects use "
-            "`type(scope): subject` with the same body; model messages use up to 64 KiB of "
-            "base-to-tip diff (marked if truncated), the task, continuation and the worker's "
-            "closing statements, and AGENTS.md commit conventions; failure warns and falls "
-            "back to the generated agent6 message"
+            "Squash commit message style; `model` writes from the run's diff, task and closing "
+            "statements, and falls back to `agent6` with a warning"
         ),
     )
 
@@ -151,12 +139,8 @@ class GitWorktreeConfig(pydantic.BaseModel):
         },
         default="clone",
         description=(
-            "Worktree a fork or a `run --worktree` run works in; a clone runs at any path, in "
-            "any container, and agent6 copies its commits into the repository as the run makes "
-            "them; a linked worktree is smaller for a large repository where a clone copies "
-            "the object files (a base on another filesystem, or a `.git` the model can write), "
-            "commits straight into the repository, and under a container needs the workspace "
-            "mounted at its host path; children and reviewers are clones."
+            "The worktree a fork or a `run --worktree` run works in; `linked` saves space for a "
+            "large repository when `git.worktree.base_dir` is on another filesystem"
         ),
     )
     setup_command: validation.Argv | Literal["auto"] = pydantic.Field(
@@ -165,14 +149,9 @@ class GitWorktreeConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "environment-setup command for a new worktree as argv, no shell (pipeline "
-            'form: `["sh", "-c", "a && b"]`); `run --worktree` and fork worktrees, child and '
-            "machine-state clones: tracked files only, no untracked `.venv` or `node_modules`; "
-            "command run once in each worktree before the first turn, under the run's command "
-            "sandbox (same isolation, network and grants); nonzero exit or 600-second timeout: "
-            "session ended before any turn; `auto`: the `## Setup command` fenced block of the "
-            "AGENTS.md nearest the working directory that has one, parsed like "
-            "`## Verify command`, command and file printed, else nothing run; `[]`: nothing run"
+            "Command (argv, no shell) run once per new worktree before turn one in the run's "
+            "sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero "
+            "exit or a 600 s timeout ends the session"
         ),
     )
 
@@ -218,26 +197,15 @@ class GitConfig(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            "Tracked files' uncommitted changes at run start; asking requires someone to "
-            "answer, with cancellation parking the run for resume; stashes are restored per "
-            "`git.auto_stash_pop`, otherwise a printed restore command names the stash by "
-            "sha, and in a worktree session its directory without switching branches; merging "
-            "included changes also marks a run merged if its unmerged work matches exactly; files "
-            "already untracked at the start stay out of the run's commits, and files the run "
-            "creates are its own; `--parallel` refuses asking; a resume applies the same "
-            "policy to changes since the last execution, the run's own files included, "
-            "refuses stash if the run also changed a file, and names included files to the "
-            "model"
+            "What a run does with uncommitted changes to tracked files at its start, and a resume "
+            "with the changes made since its last execution; `ask` needs someone to answer"
         ),
     )
     auto_stash_pop: bool = pydantic.Field(
         default=False,
         description=(
-            "pre-run stash applied over the working tree at run or resume end, even over the "
-            "run's uncommitted work; worktree sessions restored in their own directory without "
-            "a branch switch; stash dropped only after a clean apply; failed apply: stash "
-            "preserved, restore command printed, conflicts visible in `git status`; no `reset "
-            '--hard`; requires `git.dirty_tree = "stash"`'
+            "At run or resume end, apply the pre-run stash back over the working tree, even over "
+            'the run\'s uncommitted work; requires `git.dirty_tree = "stash"`'
         ),
     )
     # The chain is refs/agent6/<session>/head, parented on HEAD at run start.
@@ -250,29 +218,25 @@ class GitConfig(pydantic.BaseModel):
         },
         default="agent6",
         description=(
-            "Git ownership during a run; harness control leaves HEAD untouched; model control "
-            "has no per-turn chain or run branch and refuses `sessions diff`/`merge`, `/undo` "
-            "and `fork`; automatic git protection is disabled and explicit protection refused."
+            "Who owns git during a run; under `model`, agent6 keeps no per-turn chain or run "
+            "branch, and refuses `sessions diff`, `sessions merge`, `/undo`, `fork` and "
+            '`sandbox.protect_git = "on"`'
         ),
     )
     branch_per_run: bool = pydantic.Field(
         default=True,
         description=(
-            "visible `agent6/<run-id>` branch advanced to the run's chain tip; "
-            "`git.branch_per_run = false`: only the hidden `refs/agent6/<run-id>/head` ref; "
-            "forced on for `--parallel` children, whose work is imported by branch"
+            "Keep a visible `agent6/<run-id>` branch at the run's chain tip; `false`: only the "
+            "hidden `refs/agent6/<run-id>/head` ref; `--parallel` children always get one, since "
+            "their work is imported by branch"
         ),
     )
     # Off, resume still works from snapshots; the step-history surfaces degrade.
     commit_per_turn: bool = pydantic.Field(
         default=True,
         description=(
-            "each editing turn committed to the run's detached chain through a temp index; HEAD "
-            "never moved; index and working tree touched only with the run's own branch checked "
-            "out; `git.commit_per_turn = false`: no agent6 commits, work only in the worktree, "
-            "degraded resume-from-git and `sessions diff`/`merge`; `/parallel` dispatch from a "
-            "changed tree refused; machine run states require true because only the committed "
-            "chain leaves a clone"
+            "Commit each editing turn to the run's own chain without moving HEAD; `false`: no "
+            "agent6 commits, so resume from git, `sessions diff` and `sessions merge` degrade"
         ),
     )
     merge_method: Literal["tasks", "squash", "merge", "ff_only"] = pydantic.Field(
@@ -286,34 +250,25 @@ class GitConfig(pydantic.BaseModel):
         },
         default="tasks",
         description=(
-            "Method for `agent6 sessions merge` to merge a run into its base; a task's commit "
-            "follows `git.commit.squash_message` under the `model` style with the subtask's "
-            "title and acceptance as its body, else the subtask's title; checkpoints outside "
-            "subtasks follow `git.commit.squash_message`, so a run that never decomposed merges "
-            "as one commit; "
-            "consolidation only, per-turn commits stay on the run's chain; `sessions merge "
-            "-m` creates one commit with that message"
+            "How `agent6 sessions merge` merges a run into its base; the run's per-turn commits "
+            "stay on its chain either way; `sessions merge -m` makes one commit with that message"
         ),
     )
     # With auto_stash_pop the merge happens first, then the stash goes back on top.
     auto_merge: bool = pydantic.Field(
         default=False,
         description=(
-            "automatic merge into the base branch only for end reason `finish_session`, or "
-            "`children_ranked` for a `run --parallel` run that merged its first-ranked child, with "
-            "a passed or absent verify gate; other ends: no auto-merge, reason printed; hidden "
-            "chain ref merged with `git.branch_per_run = false`; conflict: nothing moved, "
-            "instructions printed"
+            "Merge the run into its base branch when it ends by `finish_session`, or by "
+            "`children_ranked` after merging its first-ranked child, with its gate passed or absent"
         ),
     )
     # The hidden chain ref stays as the run's record until `sessions remove`.
     auto_prune: bool = pydantic.Field(
         default=False,
         description=(
-            "run branch deleted after auto-merge only when `git branch -d` allows it "
-            '(`git.merge_method = "merge"` or `"ff_only"`); squash-merged branch: `-D` command '
-            "printed, never force-deleted; requires `git.auto_merge = true`; no action without "
-            "a run branch"
+            "After an auto-merge, delete the run's branch where `git branch -d` allows it (`merge` "
+            "and `ff_only`); after a squash, print the `-D` command instead; requires "
+            "`git.auto_merge`"
         ),
     )
     # A hook runs on the host outside the jail: host RCE for an adversarial repo.
@@ -321,21 +276,17 @@ class GitConfig(pydantic.BaseModel):
     run_repo_hooks: bool = pydantic.Field(
         default=False,
         description=(
-            "repo's `.git/hooks/*` during agent6 git operations; `git.run_repo_hooks = false`: "
-            "hooks skipped to prevent repo-controlled code running on the host; "
-            "`core.fsmonitor` and `diff.external` always neutralized"
+            "Run the repository's `.git/hooks/*` during agent6's own git operations; `false` skips "
+            "them, so repository code does not run on the host"
         ),
     )
     # A driver in a poisoned `.git/config` runs on the host at every stage or merge.
     run_repo_drivers: bool = pydantic.Field(
         default=False,
         description=(
-            "repo's filter and merge drivers (`filter.<name>.clean/smudge/process`, "
-            "`merge.<name>.driver`) during agent6 git operations; `git.run_repo_drivers = "
-            "false`: each driver neutralized by name to prevent repo-controlled `.git/config` "
-            "code running on the host at every commit; `git.run_repo_drivers = true` required "
-            "for Git LFS installed in the repository (`git lfs install --local`); a global "
-            "`git lfs install` works without it"
+            "Run the repository's filter and merge drivers during agent6's own git operations; "
+            "`false` switches each off by name, so repository code does not run on the host; "
+            "repo-local Git LFS needs `true`"
         ),
     )
     # gitoxide is an experimental second backend; git stays the default.

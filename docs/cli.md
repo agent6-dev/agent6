@@ -198,6 +198,16 @@ agent6 sessions dir [<id>]    # the repo's run history, or that session's direct
 agent6 history search <text>  # grep this repository's sessions' persisted data; --regex
 ```
 
+With `git.merge_method = "tasks"`, `sessions merge` combines each subtask's checkpoints into one commit.
+Its message is the subtask title and acceptance criteria, appended to the model's message under `model`.
+Checkpoints outside subtasks follow `git.commit.squash_message`, so a run without subtasks merges as one commit:
+
+- `agent6`: the task's first sentence, cut within 72 characters at a clause or else at a word with `…`, then `continued: <steer>` after `resume --steer`.
+  The body uses the worker's last closing statement (a finish summary, a closing answer or a merged child's), or the commit subjects as bullets.
+- `conventional`: `type(scope): subject` with the same body.
+- `combine`: the commit log.
+- `model`: the model reads up to 64 KiB of the base-to-tip diff (marked if cut), the task, continuation, closing statements and AGENTS.md commit conventions.
+
 `history search` searches the conversations, not the system prompt, the skill index or the tool declarations.
 It keeps the matches it read if a file disappears or another search error occurs, prints `search incomplete: some files were not read.` and the error, and exits with code 2.
 It does not report `no matches` when the search is incomplete.
@@ -363,6 +373,9 @@ Exit codes for `agent6 run`, `ask` and `resume`, for scripts to branch on:
 Exit `0` also covers harness-declared and gateless ends, including a run that changed nothing.
 [`git.auto_merge`](config.md#git) can merge a completed `finish_session` or `children_ranked` run into the checkout when the run passed its own gate or had no gate.
 A child's gate pass is evidence about the tree, not permission to merge it into the checkout.
+For other results agent6 skips the auto-merge and prints why.
+With `git.branch_per_run = false`, it merges the hidden chain ref.
+A conflict moves nothing and prints the command to merge by hand.
 
 The status label prints a stop code such as `max_turns` as "max turns" and keeps names, paths and other detail as written.
 Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `sessions list --json`), and each reason one row:

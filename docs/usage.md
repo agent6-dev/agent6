@@ -121,6 +121,18 @@ agent6 edits your working tree and commits each editing turn to the run's own ch
 Your branch, HEAD and index stay untouched until you merge the work with [`sessions merge`](cli.md#inspect-and-merge-a-session) or [`git.auto_merge`](config.md#git) merges it for you.
 For a separate checkout, use [`agent6 run --worktree "your task"`](#worktrees).
 
+Files the run creates belong to it.
+For uncommitted changes to tracked files, [`git.dirty_tree`](config.md#git) decides:
+
+- `ask`: cancelling parks the run for `agent6 resume`.
+- `include`: merging the run also marks an earlier unmerged run as merged if its work matched the changes exactly.
+- `stash`: at the end, agent6 prints a restore command naming the stash by SHA unless `git.auto_stash_pop` is on.
+  With it on, or if you chose to stash at the prompt, agent6 drops the stash only after a clean apply.
+  A worktree session restores in its own directory without switching branches.
+  A failed apply keeps the stash, prints the restore command and leaves conflicts in `git status`; agent6 never runs `reset --hard`.
+
+During the run:
+
 - commands ask for approval by default (`sandbox.run_commands = "ask"`): allow one call or the whole session
 - without a terminal (CI, [cron](cli.md#scheduled-runs)) a run refuses to start under `ask` unless an away-mode is set; a hub-spawned run parks at a prompt until a front-end answers it ([approvals](security.md#6-approvals))
 - the run ends when the model declares it finished, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
@@ -518,6 +530,7 @@ These rules apply to the in-loop panel, not to `sessions review` or the worker's
 `run --worktree`, a run-mode fork, each `--parallel` child and a run-mode machine state work in a worktree of their own.
 
 - `[git.worktree].kind` chooses the worktree of a fork and a `--worktree` run: `clone` (the default), a clone of the repository whose commits agent6 copies into the repository as the run makes them, or `linked`, a linked git worktree; a child, a reviewer and a machine state work in a clone.
+  A linked worktree commits directly to the repository and saves space when a clone must copy the objects, including when the model can write `.git`.
 - It starts with the repository's tracked files at the commit it was cut from: no uncommitted change, and nothing git does not track (`.venv`, `node_modules`, a build directory).
 - `[git.worktree].setup_command` builds what is missing; it runs once in each new worktree, before the first turn:
 
@@ -525,7 +538,9 @@ These rules apply to the in-loop panel, not to `sessions review` or the worker's
     agent6 config set --repo git.worktree.setup_command '["uv", "sync"]'
     ```
 
-- Unset, a `## Setup command` fenced block in the nearest AGENTS.md supplies it ([AGENTS.md](#agentsmd)); a `--worktree` run and a child read it from the commit the worktree is cut from, not from an uncommitted edit, and print the command and the AGENTS.md that gave it.
+- With `auto`, agent6 reads the nearest [AGENTS.md](#agentsmd) with a `## Setup command` fenced block, parsed like `## Verify command`.
+  A `--worktree` run and a child read it from the commit the worktree is cut from, not from an uncommitted edit, and print the command and the AGENTS.md that gave it.
+    - in config, write a pipeline as `["sh", "-c", "a && b"]`
     - an AGENTS.md that is a symlink is not read there: set `git.worktree.setup_command`
 - The command runs in the run's own sandbox, under the isolation, network and grants of every command of that run; with no route out it has to work offline ([the offline recipe](security.md#4-commands-and-environment)).
 - Machine clones follow the [state setup and failure rules](state-machines.md#agent) and [setup approval policy](security.md#4-commands-and-environment).
@@ -542,6 +557,7 @@ These rules apply to the in-loop panel, not to `sessions review` or the worker's
 ### Parallel directive
 
 `/parallel [SPEC --] TASK` runs a task in isolated children, including as the first prompt to `agent6 run`, through the same dispatch as `run --parallel SPEC TASK`.
+With `git.commit_per_turn = false`, `/parallel` refuses a working tree with uncommitted changes.
 A child belongs to the run that dispatched it: the parent hands down, the child pushes up, and the root is the one owner.
 The child gets its config, task and remaining budget from its parent; its approvals, questions and spend go up to the parent while it runs; its work and memory reach the repository only when the parent imports it at its end.
 Inspect the parent with `agent6 sessions list --children`, `agent6 sessions show <parent>` or `agent6 attach <parent>`.

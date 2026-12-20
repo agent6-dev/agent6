@@ -364,6 +364,8 @@ See [Git](security.md#7-git) for where `sandbox.protect_git` enforces `git.contr
 
 ### `[git.commit]`
 
+A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then the repository's `git config` leave either name or email missing.
+
 <!-- config-table: git.commit -->
 
 ### `[git.worktree]`

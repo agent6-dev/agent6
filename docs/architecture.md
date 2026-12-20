@@ -309,6 +309,7 @@ flowchart TD
 - Git runs from the agent's own process, so the read-only bind of `.git` stops the worker without stopping the harness's commits.
 - Where the worker's commands can write `.git`, agent6's git runs in that checkout's own jail.
 - Each commit is staged through a temp index, so the operator's HEAD never moves during a run.
+  Advancing the run's branch updates the index and working tree only where that branch is checked out.
 - A turn the gate judged green commits as verified, and every other editing turn commits as a checkpoint.
 - `git.branch_per_run` also advances a visible `agent6/<id>` branch.
 - `sessions merge` consolidates the chain under `git.merge_method` (default `tasks`: one commit per task range).

@@ -57,14 +57,14 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             git_config.GitConfig,
             "commit_per_turn",
             (
-                "degraded resume-from-git and `sessions diff`/`merge`",
-                "`/parallel` dispatch from a changed tree refused",
+                "without moving HEAD",
+                "resume from git, `sessions diff` and `sessions merge` degrade",
             ),
         ),
         (
             git_config.GitCommitConfig,
             "name",
-            ("`GIT_COMMITTER_NAME`, then the repo's own `git config` identity, when unset",),
+            ("unset: `GIT_COMMITTER_NAME`, then the repository's `user.name`",),
         ),
         (
             model_roles.ModelsConfig,
@@ -100,7 +100,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         "temperature",
         "responses-url",
         "deployment-url",
-        "parallel-refusal",
+        "commit-history",
         "git-name",
         "worker-consumers",
         "reviewer-consumers",
