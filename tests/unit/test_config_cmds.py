@@ -41,6 +41,15 @@ def test_extra_body_value_completer_offers_routing_presets() -> None:
     ]
 
 
+def test_config_set_completes_task_start_choices() -> None:
+    import argparse
+
+    from agent6.ui.cli import completers
+
+    args = argparse.Namespace(key="compaction.clear_at_task_start")
+    assert completers._complete_config_values("", args) == ["off", "queued", "top_level", "all"]
+
+
 def test_profile_value_completer_offers_profile_names(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

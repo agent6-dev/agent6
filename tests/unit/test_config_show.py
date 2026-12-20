@@ -47,12 +47,21 @@ def test_config_show_uses_compaction_keys(
     cold = settings["compaction.cold_start"]
     assert (cold["value"], cold["source"]) == ("drop", "default")
     assert set(cold["choices"]) == {"resend", "drop", "summarize", "truncate"}
+    start = settings["compaction.clear_at_task_start"]
+    assert (start["value"], start["source"]) == ("off", "default")
+    assert start["choices"] == ["off", "queued", "top_level", "all"]
     for key in ("compaction.keep_operator_messages", "compaction.keep_recent_turns"):
         assert (settings[key]["value"], settings[key]["source"]) == (-1, "default")
     assert not any(key.startswith("context.") for key in settings)
 
     assert cli_entry.main(["config", "show"]) == 0
     assert "[compaction]" in capsys.readouterr().out
+
+    path = tmp_path / "tasks.toml"
+    path.write_text('[compaction]\nclear_at_task_start = "queued"\n')
+    assert cli_entry.main(["--config", str(path), "config", "show", "--json"]) == 0
+    start = json.loads(capsys.readouterr().out)["compaction.clear_at_task_start"]
+    assert (start["value"], start["source"]) == ("queued", f"flag ({path})")
 
 
 def test_config_show_prints_the_clamped_local_restart_cap(

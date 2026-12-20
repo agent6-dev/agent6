@@ -467,6 +467,19 @@ class CompactionConfig(pydantic.BaseModel):
 
     model_config = validation.MODEL_CONFIG
 
+    clear_at_task_start: Literal["off", "queued", "top_level", "all"] = pydantic.Field(
+        default="off",
+        description="Which task starts trigger `/clear` after the opening job passes",
+        json_schema_extra={
+            "choice_meanings": {
+                "off": "Continue the conversation across tasks",
+                "queued": "Only tasks you queue with `/task`",
+                "top_level": "All top-level tasks, including the model's own",
+                "all": "Every task, including nested steps",
+            }
+        },
+    )
+
     cold_start: kinds.ColdStart = pydantic.Field(
         default="drop",
         description=(
