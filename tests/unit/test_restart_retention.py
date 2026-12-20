@@ -15,7 +15,7 @@ import pytest
 from agent6 import directive
 from agent6.context import skills
 from agent6.harness import loop_conversation as history
-from agent6.harness import loop_opening, loop_resume, loop_snapshot, tool_effects
+from agent6.harness import loop_opening, loop_resume, loop_snapshot, loop_tools, tool_effects
 from agent6.harness.compaction import driver, window
 from agent6.prompts import compaction
 from agent6.providers import (
@@ -432,7 +432,7 @@ def test_answer_before_tool_capping_reaches_the_local_restart(operators: int) ->
     resp = test_harness._tool_resp("ask_user", {"questions": [{"question": "Which?"}]})
     turn = test_harness._turn(resp=resp, assistant=conv.assistant(resp.raw["content"]))
     state = test_harness._state()
-    wf._turn_dispatch_tools(state, turn, test_harness._ctx(wf, state))
+    loop_tools.turn_dispatch_tools(wf, state, turn, test_harness._ctx(wf, state))
     conv.results(turn.tool_results)
     assert len(conv.to_wire()[-1]["content"][0]["content"].encode()) <= 60000
     _reply(conv, "done")
@@ -506,7 +506,7 @@ def test_interrupted_turn_keeps_answers_to_repeated_call_ids_in_order(
         mock.patch.object(wf.dispatcher, "dispatch", side_effect=dispatches),
         pytest.raises(test_harness._Died),
     ):
-        wf._turn_dispatch_tools(state, turn, test_harness._ctx(wf, state))
+        loop_tools.turn_dispatch_tools(wf, state, turn, test_harness._ctx(wf, state))
     assert [
         (r.tool_use_id, r.unshown_answer)
         for r in turn.tool_results

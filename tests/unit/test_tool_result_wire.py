@@ -3,7 +3,7 @@
 """FROZEN model-facing wire: the bytes each tool handler serializes to the LLM.
 
 The loop JSON-dumps a dispatched tool's result verbatim into the tool_result
-the model reads (harness/loop.py). That JSON -- keys, key ORDER (dicts
+the model reads (harness/loop_tools.py). That JSON -- keys, key ORDER (dicts
 preserve insertion order), and value formats -- is frozen LLM I/O: a drift
 silently changes every model's tool feedback. This pins a representative
 handler from each family, including the optional-field, score-append, preview,

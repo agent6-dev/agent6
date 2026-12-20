@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 import pytest
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_state, run_chain
+from agent6.harness import loop, loop_conversation, loop_state, loop_tools, run_chain
 from agent6.providers import openai, openai_parse, openai_recovery, provider_types
 from agent6.sessions import event_log
 from agent6.tools import dispatch
@@ -122,8 +122,11 @@ def test_unknown_tagged_call_returns_the_dispatcher_error(tmp_path: pathlib.Path
     )
     turn = loop_state.TurnState(number=1, resp=response, assistant=assistant)
 
-    harness._turn_dispatch_tools(
-        loop_state.LoopState(original_task="Write a.py", tool_calls=0), turn, turn_context()
+    loop_tools.turn_dispatch_tools(
+        harness,
+        loop_state.LoopState(original_task="Write a.py", tool_calls=0),
+        turn,
+        turn_context(),
     )
 
     results = [
@@ -230,8 +233,11 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
     turn = loop_state.TurnState(number=1, resp=response, assistant=assistant)
 
     assert (
-        harness._turn_dispatch_tools(
-            loop_state.LoopState(original_task="Read a.py", tool_calls=0), turn, turn_context()
+        loop_tools.turn_dispatch_tools(
+            harness,
+            loop_state.LoopState(original_task="Read a.py", tool_calls=0),
+            turn,
+            turn_context(),
         )
         is None
     )
@@ -291,8 +297,8 @@ def test_malformed_recovered_call_returns_only_its_error(
     )
     turn = loop_state.TurnState(number=1, resp=response, assistant=assistant)
 
-    harness._turn_dispatch_tools(
-        loop_state.LoopState(original_task="Read a.py", tool_calls=0), turn, turn_context()
+    loop_tools.turn_dispatch_tools(
+        harness, loop_state.LoopState(original_task="Read a.py", tool_calls=0), turn, turn_context()
     )
 
     assert response.text == ""

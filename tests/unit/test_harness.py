@@ -37,6 +37,7 @@ from agent6.harness import (
     loop_snapshot,
     loop_state,
     loop_steer,
+    loop_tools,
     metric_rules,
     operator_bridge,
     provider_call,
@@ -1165,13 +1166,13 @@ def test_the_metric_is_sampled_once_per_state_of_the_tree(tmp_path: pathlib.Path
     state = _state()
 
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")  # the run's edit
-    wf._sample_metric(state, _turn(number=1), sha="")
-    wf._sample_metric(state, _turn(number=2), sha="")
+    loop_tools.sample_metric(wf, state, _turn(number=1), sha="")
+    loop_tools.sample_metric(wf, state, _turn(number=2), sha="")
 
     assert calls == ["run_metric_command"], "a read-only turn re-ran the benchmark"
 
     (repo / "a.py").write_text("x = 3\n", encoding="utf-8")  # a new state of the tree
-    wf._sample_metric(state, _turn(number=3), sha="")
+    loop_tools.sample_metric(wf, state, _turn(number=3), sha="")
 
     assert calls == ["run_metric_command", "run_metric_command"]
 
@@ -5671,7 +5672,8 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
     import inspect
 
     reasons: set[str] = set()
-    source = "\n".join(inspect.getsource(module) for module in (loop, loop_finish, guards))
+    modules = (guards, loop, loop_finish, loop_tools)
+    source = "\n".join(inspect.getsource(module) for module in modules)
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
             continue
@@ -7262,7 +7264,7 @@ def test_refused_finish_tool_is_not_captured_as_a_finish() -> None:
             ),
         ),
     )
-    out = wf._turn_dispatch_tools(_state(), turn, turn_context.turn_context())
+    out = loop_tools.turn_dispatch_tools(wf, _state(), turn, turn_context.turn_context())
     assert out is None  # the refusal is served as an error result, not an abort
     assert turn.finish is None  # and never captured as a finish
 
@@ -7289,7 +7291,7 @@ def test_finish_dispatch_is_not_work_for_the_standing_streak() -> None:
             ),
         ),
     )
-    wf._turn_dispatch_tools(state, turn, turn_context.turn_context())
+    loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
     assert state.ok_tool_calls == 0  # a control verb is not work
 
     worked = loop_state.TurnState(
@@ -7300,7 +7302,7 @@ def test_finish_dispatch_is_not_work_for_the_standing_streak() -> None:
             tool_uses=(loop_conversation.ToolUse(id="tu2", name="read_file", input={"path": "x"}),),
         ),
     )
-    wf._turn_dispatch_tools(state, worked, turn_context.turn_context())
+    loop_tools.turn_dispatch_tools(wf, state, worked, turn_context.turn_context())
     assert state.ok_tool_calls == 1
 
 
@@ -8007,7 +8009,7 @@ def test_auto_commit_with_nothing_changed_emits_no_event(tmp_path: pathlib.Path)
     turn.verify_just_passed = True
     turn.edit_since_verify_pass = False
     with mock.patch.object(run_chain.RunChain, "commit", return_value=""):
-        wf._turn_auto_commit_and_metric(_state(), turn)
+        loop_tools.turn_auto_commit_and_metric(wf, _state(), turn)
     assert [e for e in events if e["type"] == "checkpoint.committed"] == []
     assert turn.committed is False
 
@@ -8693,7 +8695,7 @@ def test_the_workers_own_metric_call_is_not_re_run_by_the_harness(tmp_path: path
     (repo / "x.txt").write_text("an improvement\n", encoding="utf-8")
 
     tool_effects.note(wf, state, turn, "run_metric_command", _metric_result(42.0), {})
-    wf._turn_auto_commit_and_metric(state, turn)
+    loop_tools.turn_auto_commit_and_metric(wf, state, turn)
 
     assert dispatched == [], "the harness re-ran the operator's metric over an unchanged tree"
     assert [s.score for s in state.metric.history] == [42.0]
@@ -8704,7 +8706,7 @@ def test_the_workers_own_metric_call_is_not_re_run_by_the_harness(tmp_path: path
         resp=_resp(""),
         assistant=loop_conversation.AssistantMessage(raw_content=(), tool_uses=()),
     )
-    wf._turn_auto_commit_and_metric(state, later)
+    loop_tools.turn_auto_commit_and_metric(wf, state, later)
     assert dispatched == []
     assert [s.score for s in state.metric.history] == [42.0]
 
@@ -8730,7 +8732,7 @@ def test_three_real_improvements_do_not_read_as_a_plateau(tmp_path: pathlib.Path
         (repo / "x.txt").write_text(f"improvement {i}\n", encoding="utf-8")
         turn = _edited_turn(i)
         tool_effects.note(wf, state, turn, "run_metric_command", _metric_result(score["v"]), {})
-        wf._turn_auto_commit_and_metric(state, turn)
+        loop_tools.turn_auto_commit_and_metric(wf, state, turn)
         if turn.metric_plateau_finish is not None:
             plateaus.append(turn.metric_plateau_finish)
 
@@ -8747,7 +8749,7 @@ def _nudged_at(
     if gated:
         state.verify.note_pass()
         first.verify_just_passed = True
-    wf._turn_auto_commit_and_metric(state, first)
+    loop_tools.turn_auto_commit_and_metric(wf, state, first)
     guards.verify_settled(first, state, _ctx(wf, state, 1))
     for i in range(2, 36):
         turn = loop_state.TurnState(
@@ -8755,7 +8757,7 @@ def _nudged_at(
             resp=_resp(""),
             assistant=loop_conversation.AssistantMessage(raw_content=(), tool_uses=()),
         )
-        wf._turn_auto_commit_and_metric(state, turn)
+        loop_tools.turn_auto_commit_and_metric(wf, state, turn)
         if isinstance(guards.verify_settled(turn, state, _ctx(wf, state, i)), advice.Nudge):
             return i
     return None
@@ -9674,7 +9676,7 @@ def test_image_results_bypass_cap_and_repeat_stubbing() -> None:
     for number in (1, 2):
         tu = loop_conversation.ToolUse(f"t{number}", "read_file", {"path": image.source_path})
         turn = _turn(number=number, assistant=loop_conversation.AssistantMessage((), (tu,)))
-        wf._turn_dispatch_tools(state, turn, turn_context.turn_context())
+        loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
         item = turn.tool_results[0]
         assert item.attachment is image
         assert json.loads(item.content) == tools_results.ReadMediaResult(image).to_wire()
@@ -9812,7 +9814,7 @@ def test_a_subject_that_cannot_read_git_reports_the_failed_commit(tmp_path: path
     turn.edited = True
     fault = errors.GitError("unable to read tree")
     with mock.patch.object(type(wf.chain), "name_status", side_effect=fault):
-        wf._turn_auto_commit_and_metric(_state(), turn)
+        loop_tools.turn_auto_commit_and_metric(wf, _state(), turn)
     (evt,) = [e for e in events if e["type"] == "checkpoint.failed"]
     assert evt["commit_subject"] == "checkpoint" and "unable to read tree" in evt["error"]
     assert turn.committed is False

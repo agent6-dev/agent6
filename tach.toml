@@ -218,8 +218,9 @@ depends_on = [
 
 [[modules]]
 # loop, loop_resume and tool_effects use loop_opening for task and execution state.
-# loop and quiet_turns use loop_finish, which shares stop handling with loop_steer.
-# loop and quiet_turns use loop_advice to apply advisor and gate decisions.
+# loop calls loop_tools for dispatch, checkpoints and metric samples.
+# loop, loop_tools and quiet_turns use loop_finish, which shares stop handling with loop_steer.
+# loop, loop_tools and quiet_turns use loop_advice to apply advisor and gate decisions.
 # review.gate uses parallel.dispatch and parallel.panel; toolset has no reviewer coupling.
 # review.verdict parses bound completion artifacts with review.panel and llm_json.
 # review.gate and loop use review.history to restore durable panel evidence.

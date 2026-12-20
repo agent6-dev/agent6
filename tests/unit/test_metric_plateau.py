@@ -13,7 +13,14 @@ from unittest import mock
 import pytest
 
 from agent6 import directive
-from agent6.harness import advice, loop_advice, loop_conversation, loop_state, metric_rules
+from agent6.harness import (
+    advice,
+    loop_advice,
+    loop_conversation,
+    loop_state,
+    loop_tools,
+    metric_rules,
+)
 from agent6.sessions import journal
 from agent6.tools import results as tools_results
 from tests.unit import test_harness
@@ -47,7 +54,7 @@ def _metric_notices(
     ]
     turn = test_harness._turn(number=len(scores) + 1)
     ctx = turn_context(turn=turn.number, metric=metric, budget_remaining=lambda: remaining)
-    assert wf._sample_metric(state, turn, sha="") is None
+    assert loop_tools.sample_metric(wf, state, turn, sha="") is None
     assert loop_advice.turn_advisors(wf, state, turn, ctx) is None
     conversation = loop_conversation.Conversation()
     conversation.results(turn.tool_results)

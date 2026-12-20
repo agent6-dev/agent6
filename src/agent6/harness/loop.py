@@ -22,14 +22,12 @@ from typing import TYPE_CHECKING, Any
 from agent6 import budget as agent6_budget
 from agent6 import (
     directive,
-    errors,
     kinds,
     media,
     operator_input,
     review_records,
     task_text,
     terminal,
-    unicode_text,
 )
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
@@ -46,6 +44,7 @@ from agent6.harness import (
     loop_snapshot,
     loop_state,
     loop_steer,
+    loop_tools,
     metric_sampler,
     nudges,
     operator_bridge,
@@ -53,7 +52,6 @@ from agent6.harness import (
     quiet_turns,
     run_chain,
     run_checkpoint,
-    tool_effects,
     toolset,
 )
 from agent6.harness.compaction import calls as compaction_calls
@@ -77,10 +75,6 @@ from agent6.providers import provider_calls, provider_types
 from agent6.sessions import budget_events, ipc, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
-
-# Bytes a repeated tool result must exceed before the dedupe stub replaces it.
-_DEDUPE_MIN_CHARS = 500
-
 
 if TYPE_CHECKING:
     from agent6.sessions import event_log
@@ -523,7 +517,7 @@ class Harness:
             loop_resume.mark_turn(self, turn_state)
             try:
                 with waits.bind(state.idle_deadline):
-                    result = self._turn_dispatch_tools(state, turn_state, ctx)
+                    result = loop_tools.turn_dispatch_tools(self, state, turn_state, ctx)
             except tool_errors.DispatchStoppedError:
                 loop_snapshot.complete_interrupted_turn(
                     conversation, assistant.tool_uses, turn_state.tool_results
@@ -537,7 +531,7 @@ class Harness:
             # One graph snapshot per turn, however many mutations the turn made.
             if turn_state.dag_mutated:
                 loop_opening.emit_graph_snapshot(self)
-            if (result := self._turn_after_tools(state, turn_state, ctx)) is not None:
+            if (result := loop_tools.turn_after_tools(self, state, turn_state, ctx)) is not None:
                 return result
             conversation.results(turn_state.tool_results)
             # Snapshot, then clear the marker: a stale marker is cleared, never missed.
@@ -595,28 +589,6 @@ class Harness:
         if notice := self.review_gate.target_notice(state, self.review_target):
             conversation.notice(notice)
         return None
-
-    def _turn_after_tools(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState, ctx: advice.TurnContext
-    ) -> loop_snapshot.SessionResult | None:
-        """Run the worker's phases after the turn's tools: commit and metric, review, gates, advice.
-
-        A contract keeps the commit step, which run mode alone takes, and none of the others.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-
-        Returns:
-            The end a phase declared, else None.
-        """
-        result = self._turn_auto_commit_and_metric(state, turn)
-        if result is not None or self.contract is not None:
-            return result
-        self.review_gate.triggers(state, turn)
-        loop_advice.turn_finish_gates(self, state, turn, ctx)
-        return loop_advice.turn_advisors(self, state, turn, ctx)
 
     def _clear_context(
         self, state: loop_state.LoopState, context: strategy.Context, starting_task: str = ""
@@ -1180,239 +1152,6 @@ class Harness:
         ):
             return max(self.call.per_call_max_tokens, self.call.metric_task_max_tokens)
         return self.call.per_call_max_tokens
-
-    def _turn_dispatch_tools(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState, ctx: advice.TurnContext
-    ) -> loop_snapshot.SessionResult | None:
-        """Dispatch the turn's tool calls, then the harness's own gate run when one is due.
-
-        Each call appends one tool result and notes its effects on `turn`; a tool error is
-        an error result the model recovers from.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-
-        Returns:
-            The end when the operator's command cannot execute, else None.
-
-        Raises:
-            tool_errors.DispatchStoppedError: An immediate stop interrupted dispatch.
-        """  # noqa: DOC501  # the refusal's ToolError is caught below
-        # A turn with tool calls refills the went-quiet nudge budget.
-        state.quiet.went_quiet_nudges_used = 0
-        media_budget = media.AttachmentBudget()
-        for tu in turn.assistant.tool_uses:
-            name, tool_input = tu.name, tu.input
-            if turn.finish is not None:
-                # The calls after a finish are not executed, as the finish tools state.
-                turn.tool_results.append(
-                    loop_conversation.ToolResultItem(
-                        tool_use_id=tu.id,
-                        content=json.dumps(
-                            {"error": f"{name} not executed: it follows {turn.finish.kind}"}
-                        ),
-                        for_call=tu,
-                    )
-                )
-                loop_resume.mark_turn(self, turn)
-                continue
-            state.tool_calls += 1
-            # The call's signature for the spiral guard; stable JSON so key order cannot differ.
-            try:
-                sig = f"{name}:{json.dumps(tool_input, sort_keys=True, ensure_ascii=False)}"
-            except (TypeError, ValueError):
-                sig = f"{name}:<unhashable>"
-            state.spiral.note_call(sig, polling=name == schema.ReadBackgroundInput.TOOL_NAME)
-            served = None
-            result = attachment = None
-            try:
-                if (refusal := turn.resp.refused.get(tu.id)) is not None:
-                    # The provider's front-end refused the input; the same error is the result.
-                    raise tool_errors.ToolError(refusal)
-                tree_before = tool_effects.tree_before_command(self, name)
-                if self.bridge.stop_now():
-                    raise tool_errors.DispatchStoppedError
-                result = self.dispatcher.dispatch(
-                    name,
-                    tool_input,
-                    origin=(
-                        kinds.ToolCallOrigin(state.call_context, tu.id, turn.number)
-                        if state.call_context is not None
-                        else None
-                    ),
-                )
-                attachment = result.attachment
-                if attachment is not None and (reason := media_budget.refusal(attachment)):
-                    attachment = None
-                    self.emit(journal.MediaRefused(provider_tool_call_id=tu.id, reason=reason))
-                    raise tool_errors.ToolError(reason)
-                wire_result = result.to_wire()
-                if note := tool_effects.left_out_note(self, turn, result):
-                    wire_result["note"] = note
-                # The result enters the run here: a name or an MCP text may hold a lone surrogate.
-                content = unicode_text.valid_unicode(json.dumps(wire_result, ensure_ascii=False))
-                tool_effects.note(
-                    self, state, turn, name, result, tool_input, tree_before=tree_before
-                )
-                # A repeated call with an unchanged result serves a stub, so a re-read stays small.
-                if (
-                    not self.compaction.endpoint.clears_tool_results
-                    and attachment is None
-                    and state.spiral.stub_repeat(content, min_chars=_DEDUPE_MIN_CHARS)
-                ):
-                    served = json.dumps(
-                        {
-                            "repeated": (
-                                f"The previous identical {name} call returned the same result "
-                                f"({len(content.encode())} bytes elided)."
-                            )
-                        }
-                    )
-                state.spiral.note_success(content)
-                # A finish call is not work: counting it would reset the standing fruitless streak.
-                if name not in ("finish_session", "finish_planning"):
-                    state.ok_tool_calls += 1
-                loop_advice.take(
-                    self, state, turn, ctx, guards.unreachable_tool(state, name, tool_input, result)
-                )
-                # Only a dispatched finish counts; a refused one is an error result.
-                tool_effects.capture_finish(self, state, turn, name, tool_input)
-            except tool_errors.ToolError as exc:
-                content = tool_effects.note_tool_error(self, state, name, tool_input, exc)
-                loop_advice.take(self, state, turn, ctx, guards.tool_error_ladder(turn, state, ctx))
-            except tool_errors.OperatorCommandUnexecutableError as exc:
-                return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
-            # The AGENTS.md files this call's touch gives ride after its bounded answer.
-            turn.tool_results.append(
-                agents_md.give(
-                    self,
-                    state,
-                    turn,
-                    tool_effects.bounded_result(
-                        tu,
-                        content,
-                        served,
-                        attachment,
-                        result,
-                        self.compaction.tool_result_cap_bytes,
-                    ),
-                    result,
-                )
-            )
-            loop_resume.mark_turn(self, turn)
-        # The gate run the harness adds to the turn, after the model's calls.
-        try:
-            self.gate.harness_verify(state, turn)
-        except tool_errors.OperatorCommandUnexecutableError as exc:
-            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
-        return None
-
-    def _turn_auto_commit_and_metric(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState
-    ) -> loop_snapshot.SessionResult | None:
-        """Commit the turn's work, then take the automatic metric sample.
-
-        A step the gate judged green commits as verified; any other step that changed the
-        tree commits as a checkpoint. Plan mode never commits; a failed read or commit logs
-        and the execution goes on.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-
-        Returns:
-            The end when the operator stops at the commit hook or the metric command cannot
-            execute, else None.
-        """
-        # A green verify with no edit after it makes a verified step; any other editing turn
-        # makes a checkpoint, whatever the gate policy, so every turn stays a point to cut at.
-        verified_commit = turn.verify_just_passed and not turn.edit_since_verify_pass
-        unread: errors.GitError | OSError | None = None
-        try:
-            unjudged_changed = not verified_commit and (turn.edited or self.chain.is_dirty())
-        except (errors.GitError, OSError) as exc:
-            # No edit is known: the next turn's read asks for the checkpoint again.
-            unjudged_changed, unread = False, exc
-        if self.mode != "run" or not (verified_commit or unjudged_changed or unread is not None):
-            return None
-        if unread is not None:
-            self.checkpoints.report_failure(unread, "", turn=turn.number, label="worktree read")
-        if unjudged_changed:
-            # The settled nudge needs this where no green verify fires per step.
-            state.settled.gateless_ever_edited = True
-        if unread is not None or not self.chain.per_turn:
-            # `commit_per_turn` governs the commit only; the metric block is promised regardless.
-            return self._sample_metric(state, turn, sha="")
-        fallback = "checkpoint" if unjudged_changed else "verify passed"
-        commit_subject = fallback
-        sha = ""
-        try:
-            # The subject reads git too (the chain's delta): a fault there is a failed commit.
-            commit_subject = self.checkpoints.subject(turn, fallback=fallback)
-            sha = self.checkpoints.commit(
-                commit_subject, turn=turn.number, task_id=state.focus.surfaced_task_id
-            )
-            turn.committed = bool(sha)
-            # Adoption fills an absent command; a configured gate nobody may run stays as is.
-            if sha and not self.gate.command(state.verify) and self.gate.may_run():
-                self.gate.maybe_adopt(state, turn)
-        except (errors.GitError, OSError) as exc:
-            self.checkpoints.report_failure(exc, commit_subject, turn=turn.number)
-        # The operator's after-commit hook; the default answers "continue".
-        if sha:
-            directive = self.bridge.after_auto_commit(turn.number, sha)
-            if directive in ("undo", "exit"):
-                ended = loop_steer.steer_outcome(self, directive, turn.number, state)
-                if ended is not None:
-                    return ended
-            if directive == "stop":
-                self.log(f"LOOP: interactive stop at turn {turn.number}")
-                # An operator stop reads "stopped", never "passed".
-                return loop_finish.finish(
-                    self,
-                    state,
-                    loop_snapshot.End(
-                        "interactive_stop",
-                        f"stopped interactively after turn {turn.number}"
-                        f"{loop_finish.dirty_tree_note(self)}",
-                        completed=True,
-                        checkpoint=False,
-                        roots=True,
-                    ),
-                    turn=turn.number,
-                )
-        return self._sample_metric(state, turn, sha=sha)
-
-    def _sample_metric(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState, *, sha: str
-    ) -> loop_snapshot.SessionResult | None:
-        """Run the configured metric over the step and hand the model the reading.
-
-        One reading per state of the tree, and none when the model ran the metric itself.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            sha: The step's commit, or "" when nothing committed.
-
-        Returns:
-            The end when the operator's metric command cannot execute, else None.
-        """
-        if turn.metric_sampled or state.metric.denied:
-            return None
-        tree = self.chain.tree_sha()
-        if tree and tree == state.metric.tree:
-            return None
-        state.metric.tree = tree
-        # The same abort as the per-tool handler's.
-        try:
-            turn.metric_feedback = self.metrics.auto_feedback(state, turn=turn.number, sha=sha)
-        except tool_errors.OperatorCommandUnexecutableError as exc:
-            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
-        turn.metric_plateau_finish = self.metrics.plateau_finish(state.metric.history)
-        return None
 
     # ---- the run's helpers ---------------------------------------------------
 

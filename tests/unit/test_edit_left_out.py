@@ -16,7 +16,14 @@ from agent6 import budget
 from agent6.app import finalize, reporter
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.harness import loop_conversation, loop_snapshot, loop_state, run_chain, tool_effects
+from agent6.harness import (
+    loop_conversation,
+    loop_snapshot,
+    loop_state,
+    loop_tools,
+    run_chain,
+    tool_effects,
+)
 from agent6.sessions import journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
@@ -110,7 +117,8 @@ def _dispatch_edit(
             ),
         ),
     )
-    wf._turn_dispatch_tools(
+    loop_tools.turn_dispatch_tools(
+        wf,
         test_harness._state(),
         turn,
         turn_context(),

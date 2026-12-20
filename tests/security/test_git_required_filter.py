@@ -25,7 +25,14 @@ import pytest
 from agent6 import errors, kinds, paths
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_state, run_chain, run_checkpoint
+from agent6.harness import (
+    loop,
+    loop_conversation,
+    loop_state,
+    loop_tools,
+    run_chain,
+    run_checkpoint,
+)
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import verdict as verify_verdict
@@ -454,7 +461,7 @@ def test_a_turn_over_an_unreadable_worktree_reports_why_it_did_not_commit(
         number=1, resp=resp, assistant=loop_conversation.AssistantMessage((), ())
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    harness._turn_auto_commit_and_metric(state, turn)
+    loop_tools.turn_auto_commit_and_metric(harness, state, turn)
     (said,) = [line for line in logged if "filter 'x' is marked required" in line]
     assert said.startswith("[agent6]   worktree read failed: ")
     (failed,) = [c.args[0] for c in events.emit.call_args_list]
