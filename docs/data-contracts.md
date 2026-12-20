@@ -155,7 +155,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 Public fields: [Formats](formats.md#sessionmanifest).
 
 - **Written by:** app/stamps
-- **Read by:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{layout, lineage}, tools/sessions, ui/{directive_actions, mcp_server, parallel_preview, path_completion}, ui/cli/{ask, entry, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
+- **Read by:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{mcp_server, parallel_preview, path_completion}, ui/cli/{ask, entry, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
 - **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py) (58 test files exercise it)
 
 ## SessionSnapshot
@@ -222,7 +222,7 @@ Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaRes
 
 - **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, nav_tools, sessions, skill_tools}
 - **Read by:** app/review/actions, harness/{agents_md, guards, memory_touch, metric_sampler, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
-- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (51 test files exercise it)
+- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py) (52 test files exercise it)
 
 ## Event union
 
@@ -234,7 +234,7 @@ Public fields: [Formats](formats.md#journal).
 
 - **Written by:** viewmodel/events
 - **Read by:** app/parallel/children, app/review/recap, harness/parallel/recovery, ui/acp/updates, ui/cli/{ask, console_render, machine_cmds, plan_watch, repl}, ui/tui/machines, viewmodel/{listing, log_line, review, telemetry, transcript, transcript_items, transcript_text}, viewmodel/session/{core, log, patches, state}
-- **Guarded by:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl) (12 test files exercise it)
+- **Guarded by:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl) (13 test files exercise it)
 
 ## MachineSpec
 
