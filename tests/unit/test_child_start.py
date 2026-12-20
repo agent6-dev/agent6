@@ -708,8 +708,10 @@ def test_finish_exception_releases_group(
             raise RuntimeError("journal error")
 
         patch.setattr(preparation.Attempt, "_started", fail)
+        before = _fds()
         with pytest.raises(RuntimeError, match="journal error"):
             _dispatch(cfg, repo, prepared=True)
+        assert _fds() == before
     assert (root / "child-1" / "README.md").exists()
     root.rename(root.with_name("old"))
     launch.launch_dir(paths.state_dir(repo), "co-p1").rename(tmp_path / "old-launch")
