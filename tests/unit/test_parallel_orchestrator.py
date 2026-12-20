@@ -2755,10 +2755,10 @@ def test_cleanup_keeps_unreachable_model_head(
         _git(spec.worktree, "checkout", "main")
     notes: list[str] = []
     worktrees.cleanup(
-        [spec],
+        spec,
+        child_launch.CloneReceipt.capture(spec.worktree),
         origin=origin,
         record_state=paths.state_dir(origin),
-        worktree_root=spec.worktree.parent,
         launch_dir=spec.worktree.parent / "launch",
         cfg=cfg,
         note_keep=lambda _p, why: notes.append(why),

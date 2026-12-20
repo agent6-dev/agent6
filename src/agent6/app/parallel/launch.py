@@ -144,6 +144,32 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     contract: kinds.ConversationContract | None = None
     continuation: str = ""
 
+    def mismatch(
+        self, spec: child_records.ChildSpec, *, group: str, record_state: pathlib.Path
+    ) -> str:
+        """Return the first mismatched launch field, or an empty string for this child.
+
+        Compare the granted names, never the checkout their paths resolve to at import.
+
+        Args:
+            spec: The child the dispatcher started.
+            group: The dispatch group id.
+            record_state: The state directory holding the child's session.
+
+        Returns:
+            The field name, or "" for a match.
+        """
+        for field, saved, expected in (
+            ("group", self.group, group),
+            ("number", self.number, spec.number),
+            ("session_id", self.session_id, spec.session_id),
+            ("worktree", self.worktree, spec.worktree),
+            ("record_state", self.record_state, record_state),
+        ):
+            if saved != expected:
+                return field
+        return ""
+
     def checked_clone(self, root: pathlib.Path) -> CloneReceipt:
         """Return the original grant, never a state dir selected by a replacement checkout.
 
@@ -337,6 +363,43 @@ def read_file(path: pathlib.Path) -> ChildLaunch:
         return ChildLaunch.model_validate_json(text)
     except pydantic.ValidationError as exc:
         raise LaunchError(f"invalid child launch {path}: {exc}") from exc
+
+
+def import_receipt(
+    spec: child_records.ChildSpec,
+    *,
+    group: str,
+    own_state: pathlib.Path,
+    record_state: pathlib.Path,
+) -> CloneReceipt:
+    """Read the store granted to this child, independent of the checkout's current contents.
+
+    Args:
+        spec: The imported child.
+        group: The dispatch group id.
+        own_state: The dispatcher's store, which holds the launch.
+        record_state: The store holding the child's session.
+
+    Returns:
+        The receipt for carry-back and cleanup.
+
+    Raises:
+        LaunchError: The private launch does not identify this child's store.
+    """
+    path = launch_dir(own_state, group) / f"child-{spec.number}.json"
+    try:
+        launch = read_file(path)
+    except OSError as exc:
+        raise LaunchError(f"cannot read child launch {path}: {exc}") from exc
+    if field := launch.mismatch(spec, group=group, record_state=record_state):
+        raise LaunchError(f"child launch {path} has a different {field}")
+    if launch.clone is None:
+        raise LaunchError(f"child launch {path} names no state directory")
+    if launch.clone.state in (own_state, record_state):
+        raise LaunchError(
+            f"child launch {path} names a parent state directory: {launch.clone.state}"
+        )
+    return launch.clone
 
 
 def read_private(path: pathlib.Path) -> str:

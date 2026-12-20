@@ -107,21 +107,13 @@ def test_a_parent_command_renames_the_clone_git_before_cleanup(tmp_path: pathlib
     sid = "parent-p1-l1"
     cli._git(repo, "clone", str(repo), str(clone))
     state = paths.state_dir(repo)
-    private = tree_cleanup._launch(state, clone, sid)
-    own = launch.read_file(private / "child-1.json").clone
-    assert own is not None
+    spec = child_records.ChildSpec(1, sid, clone, None)
+    private, own = tree_cleanup._launch(state, spec)
     own.state.mkdir(parents=True)
     (state / "journal").write_text("parent")
     _jailed(repo, cfg, "full", 'mv "$1/.git" "$1/moved"', clone)
     assert paths.state_dir(clone) == state
-    worktrees.cleanup(
-        [child_records.ChildSpec(1, sid, clone, None)],
-        origin=repo,
-        record_state=state,
-        worktree_root=group,
-        launch_dir=private,
-        cfg=cfg,
-    )
+    worktrees.cleanup(spec, own, origin=repo, record_state=state, launch_dir=private, cfg=cfg)
     assert (state / "journal").read_text() == "parent"
     assert not own.state.exists() and not clone.exists()
 

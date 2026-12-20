@@ -141,11 +141,12 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             None,
             cfg,
         )
+        assert launch.clone is not None
         worktrees.cleanup(
-            [spec],
+            spec,
+            launch.clone,
             origin=repo,
             record_state=paths.state_dir(repo),
-            worktree_root=short_repo,
             launch_dir=child_launch.launch_dir(paths.state_dir(repo), "parent-p1"),
             cfg=cfg,
         )
@@ -533,10 +534,10 @@ def test_cleanup_keeps_a_live_descendant_even_when_all_commits_are_reachable(
     process.write_worker_pid(leaf, os.getpid())
     kept: list[str] = []
     worktrees.cleanup(
-        [child_records.ChildSpec(1, worker.name, clone, None)],
+        child_records.ChildSpec(1, worker.name, clone, None),
+        child_launch.CloneReceipt.capture(clone),
         origin=repo,
         record_state=paths.state_dir(repo),
-        worktree_root=short_repo,
         launch_dir=child_launch.launch_dir(paths.state_dir(repo), "parent-p1"),
         cfg=child_env.config(),
         note_keep=lambda _p, why: kept.append(why),

@@ -17,25 +17,28 @@ from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
 
 
-def _launch(state: pathlib.Path, clone: pathlib.Path, sid: str) -> pathlib.Path:
-    """Write the launch file whose receipt names the clone's state, as a launch does."""
-    private = launch.launch_dir(state, clone.parent.name)
+def _launch(
+    state: pathlib.Path, spec: child_records.ChildSpec
+) -> tuple[pathlib.Path, launch.CloneReceipt]:
+    """Write and read the private launch that supplies cleanup's receipt."""
+    group = spec.worktree.parent.name
+    private = launch.launch_dir(state, group)
     launch.write(
         private,
         launch.ChildLaunch(
-            worktree=clone,
-            clone=launch.CloneReceipt.capture(clone),
+            worktree=spec.worktree,
+            clone=launch.CloneReceipt.capture(spec.worktree),
             record_state=state,
-            session_id=sid,
+            session_id=spec.session_id,
             task="work",
             standing_dir=None,
-            config=private / "child-1-config.toml",
+            config=private / f"child-{spec.number}-config.toml",
             parent="parent",
-            group=clone.parent.name,
-            number=1,
+            group=group,
+            number=spec.number,
         ),
     )
-    return private
+    return private, launch.import_receipt(spec, group=group, own_state=state, record_state=state)
 
 
 def test_cleanup_removes_the_state_its_receipt_names(tmp_path: pathlib.Path) -> None:
@@ -50,20 +53,12 @@ def test_cleanup_removes_the_state_its_receipt_names(tmp_path: pathlib.Path) -> 
     sid = "parent-p1-l1"
     cli._git(repo, "clone", str(repo), str(clone))
     state = paths.state_dir(repo)
-    private = _launch(state, clone, sid)
-    own = launch.read_file(private / "child-1.json").clone
-    assert own is not None
+    spec = child_records.ChildSpec(1, sid, clone, None)
+    private, own = _launch(state, spec)
     own.state.mkdir(parents=True)
     (state / "journal").write_text("parent")
     (clone / ".git").rename(clone / "moved")
-    worktrees.cleanup(
-        [child_records.ChildSpec(1, sid, clone, None)],
-        origin=repo,
-        record_state=state,
-        worktree_root=group,
-        launch_dir=private,
-        cfg=cfg,
-    )
+    worktrees.cleanup(spec, own, origin=repo, record_state=state, launch_dir=private, cfg=cfg)
     assert (state / "journal").read_text() == "parent"
     assert not own.state.exists() and not clone.exists()
 
@@ -78,16 +73,12 @@ def test_cleanup_leaves_the_directories_another_dispatch_holds(tmp_path: pathlib
     sid = "parent-p1-l1"
     cli._git(repo, "clone", str(repo), str(clone))
     state = paths.state_dir(repo)
-    private = _launch(state, clone, sid)
+    spec = child_records.ChildSpec(1, sid, clone, None)
+    private, receipt = _launch(state, spec)
     held = [os.open(path, os.O_RDONLY | os.O_DIRECTORY) for path in (group.parent, private.parent)]
     try:
         worktrees.cleanup(
-            [child_records.ChildSpec(1, sid, clone, None)],
-            origin=repo,
-            record_state=state,
-            worktree_root=group,
-            launch_dir=private,
-            cfg=cfg,
+            spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
         assert not group.exists() and not private.exists()
         for fd in held:
@@ -142,13 +133,9 @@ def test_cleanup_requires_both_dirty_trees(
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
+        private, receipt = _launch(state, spec)
         worktrees.cleanup(
-            [spec],
-            origin=repo,
-            record_state=state,
-            worktree_root=group,
-            launch_dir=_launch(state, clone, sid),
-            cfg=cfg,
+            spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
     if nested:
         assert (clone / "nested" / "README.md").read_text() == "uncommitted nested work"
@@ -237,13 +224,10 @@ def test_cleanup_keeps_a_clone_for_nested_work_only(
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
+        spec = child_records.ChildSpec(1, sid, clone, None)
+        private, receipt = _launch(state, spec)
         worktrees.cleanup(
-            [child_records.ChildSpec(1, sid, clone, None)],
-            origin=repo,
-            record_state=state,
-            worktree_root=group,
-            launch_dir=_launch(state, clone, sid),
-            cfg=cfg,
+            spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
     assert clone.exists() is (nested != "unchanged")
     if nested == "populated":
@@ -277,12 +261,9 @@ def test_cleanup_removes_a_reviewer_clone_that_holds_a_command_artifact(
     if sweep:
         worktrees.sweep_group_clones(repo, cfg)
     else:
+        spec = child_records.ChildSpec(1, sid, clone, None, mode="reviewer")
+        private, receipt = _launch(state, spec)
         worktrees.cleanup(
-            [child_records.ChildSpec(1, sid, clone, None, mode="reviewer")],
-            origin=repo,
-            record_state=state,
-            worktree_root=group,
-            launch_dir=_launch(state, clone, sid),
-            cfg=cfg,
+            spec, receipt, origin=repo, record_state=state, launch_dir=private, cfg=cfg
         )
     assert not clone.exists()

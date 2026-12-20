@@ -18,8 +18,8 @@ from typing import Any, Protocol
 from agent6 import budget as agent6_budget
 from agent6 import child_records, directive, errors, kinds, paths, task_text
 from agent6.app import compare as app_compare
+from agent6.app import finalize, role_providers, stop, worktrees
 from agent6.app import reporter as app_reporter
-from agent6.app import role_providers, stop, worktrees
 from agent6.app.parallel import directories, preparation
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
@@ -575,33 +575,42 @@ def finish_import(
     Returns:
         The child's result over the imported dir, its usage read from its record.
     """
-    dest = imported.session_dir
-    # The dispatcher's own state takes the memory back and holds the launch files.
+    spec, dest = res.spec, imported.session_dir
+    result = recorded_result(spec, res.branch, dest, imported, origin=origin)
+    finalize.print_child_config_notes(dest, reporter=reporter, prefix=f"{spec.number_label}: ")
+    # A worker's reviewer keeps its record with the outer run, its launch with the worker.
+    record_state = sessions_layout.layout_of(dest).state_dir
     own_state = paths.state_dir(origin)
-    parallel_results.carry_back(
-        paths.state_dir(res.spec.worktree),
-        own_state,
-        dest,
-        label=res.spec.number_label,
-        reporter=reporter,
-    )
-    result = recorded_result(res.spec, res.branch, dest, imported, origin=origin)
-    # A child recorded `stopped` keeps its clone and private launch for its continuation.
+    try:
+        receipt = child_launch.import_receipt(
+            spec, group=group, own_state=own_state, record_state=record_state
+        )
+    except child_launch.LaunchError as exc:
+        receipt = None
+        reporter.note(
+            f"{spec.number_label} [{spec.session_id}]: imported; kept {spec.worktree} and"
+            f" the child's state. Did not carry back decisions or memory: {exc}"
+        )
+    else:
+        parallel_results.carry_back(
+            receipt.state, own_state, dest, label=spec.number_label, reporter=reporter
+        )
+    # A stopped child keeps its workspace and private launch for continuation.
     if result.end.status == "stopped":
         return result
-    # Each child removes its own dirs only; the group dir goes with whichever empties it last.
-    worktrees.cleanup(
-        [res.spec],
-        origin=origin,
-        note_keep=lambda path, why: reporter.note(f"kept {path}: {why}"),
-        record_state=sessions_layout.layout_of(dest).state_dir,
-        worktree_root=res.spec.worktree.parent,
-        launch_dir=child_launch.launch_dir(own_state, group),
-        cfg=cfg,
-    )
+    if receipt is not None:
+        worktrees.cleanup(
+            spec,
+            receipt,
+            origin=origin,
+            note_keep=lambda path, why: reporter.note(f"kept {path}: {why}"),
+            record_state=record_state,
+            launch_dir=child_launch.launch_dir(own_state, group),
+            cfg=cfg,
+        )
     scan = session_log.scan_session_log(dest / sessions_layout.LOGS_NAME)
     if scan.stop_reason == "setup_command_failed" and scan.setup_output:
-        reporter.note(f"{res.spec.number_label} [{res.spec.session_id}]: {scan.setup_output}")
+        reporter.note(f"{spec.number_label} [{spec.session_id}]: {scan.setup_output}")
     return result
 
 

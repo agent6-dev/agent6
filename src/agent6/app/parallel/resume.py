@@ -79,12 +79,8 @@ def check_workspace(
     """
     previous = child_launch.read_file(private / f"child-{spec.number}.json")
     if (
-        previous.session_id != spec.session_id
+        previous.mismatch(spec, group=private.name, record_state=record_state)
         or previous.parent != parent
-        or previous.group != private.name
-        or previous.number != spec.number
-        or previous.worktree != spec.worktree
-        or previous.record_state != record_state
         or previous.contract is not None
     ):
         raise child_launch.LaunchError(

@@ -452,75 +452,63 @@ def write_child_config(
 
 
 def cleanup(
-    imported: list[child_records.ChildSpec],
+    spec: child_records.ChildSpec,
+    receipt: child_launch.CloneReceipt,
     *,
     origin: pathlib.Path,
     record_state: pathlib.Path,
-    worktree_root: pathlib.Path,
     launch_dir: pathlib.Path,
     cfg: config_model.Config,
     note_keep: Callable[[pathlib.Path, str], None] = lambda _path, _why: None,
 ) -> None:
-    """Tear down each imported child's clone, launch files, and the state its receipt names.
+    """Tear down an imported child's clone, launch files and the state its receipt names.
 
     Best-effort. The group dir and the group's launch dir go once empty; the directories above
     them stay, since another dispatch may hold them open.
 
     Args:
-        imported: The children whose import succeeded.
+        spec: The child whose import succeeded.
+        receipt: The same grant that supplied the child's memory.
         origin: The repository that must reach every clone tip.
-        record_state: The state dir the children's records live under, which stay.
+        record_state: The state dir holding the child's record, which stays.
         note_keep: Receives the kept clone and reason.
-        worktree_root: The group dir.
         launch_dir: The group's private launch dir.
         cfg: The run's config.
     """
-    for spec in imported:
-        records = child_sessions(record_state, spec.session_id)
-        if any(process.worker_is_alive(record) for record in records):
-            note_keep(spec.worktree, "live descendant; stop it before cleanup")
-            continue
-        session = (
-            records[0]
-            if records
-            else sessions_layout.bucket_dir(record_state, "runs") / spec.session_id
-        )
-        # A reviewer's end records no tree, and its clone holds no work to keep.
-        if spec.mode == "run" and (
-            why := child_trees.preserve(origin, spec.worktree, session, cfg)
+    records = child_sessions(record_state, spec.session_id)
+    if any(process.worker_is_alive(record) for record in records):
+        note_keep(spec.worktree, "live descendant; stop it before cleanup")
+        return
+    session = (
+        records[0]
+        if records
+        else sessions_layout.bucket_dir(record_state, "runs") / spec.session_id
+    )
+    # A reviewer's end records no tree, and its clone holds no work to keep.
+    if spec.mode == "run" and (why := child_trees.preserve(origin, spec.worktree, session, cfg)):
+        note_keep(spec.worktree, why)
+        return
+    try:
+        tips = git_read.commit_tips(spec.worktree)
+        if any(
+            tip
+            and not git_read.commit_is_reachable(origin, tip)
+            and not recorded_merged(origin, spec.worktree, tip)
+            for tip in tips
         ):
-            note_keep(spec.worktree, why)
-            continue
-        try:
-            tips = git_read.commit_tips(spec.worktree)
-            if any(
-                tip
-                and not git_read.commit_is_reachable(origin, tip)
-                and not recorded_merged(origin, spec.worktree, tip)
-                for tip in tips
-            ):
-                note_keep(
-                    spec.worktree,
-                    "commits this repo cannot reach; merge or archive the clone first",
-                )
-                continue
-        except errors.GitError as exc:
-            note_keep(spec.worktree, f"git could not check its commits: {exc}")
-            continue
-        # By name, a clone without its own `.git` resolves to the state of a checkout above it.
-        try:
-            receipt = child_launch.read_file(launch_dir / f"child-{spec.number}.json").clone
-        except child_launch.LaunchError as exc:
-            note_keep(spec.worktree, f"no launch receipt names its state: {exc}")
-            continue
-        if receipt is None:
-            note_keep(spec.worktree, "its launch file names no state")
-            continue
-        shutil.rmtree(receipt.state, ignore_errors=True)
-        shutil.rmtree(paths.jail_cache_home_of(receipt.state.name), ignore_errors=True)
-        shutil.rmtree(spec.worktree, ignore_errors=True)
-        (launch_dir / f"child-{spec.number}-config.toml").unlink(missing_ok=True)
-        (launch_dir / f"child-{spec.number}.json").unlink(missing_ok=True)
-    for level in (launch_dir, worktree_root):
+            note_keep(
+                spec.worktree,
+                "commits this repo cannot reach; merge or archive the clone first",
+            )
+            return
+    except errors.GitError as exc:
+        note_keep(spec.worktree, f"git could not check its commits: {exc}")
+        return
+    shutil.rmtree(receipt.state, ignore_errors=True)
+    shutil.rmtree(paths.jail_cache_home_of(receipt.state.name), ignore_errors=True)
+    shutil.rmtree(spec.worktree, ignore_errors=True)
+    (launch_dir / f"child-{spec.number}-config.toml").unlink(missing_ok=True)
+    (launch_dir / f"child-{spec.number}.json").unlink(missing_ok=True)
+    for level in (launch_dir, spec.worktree.parent):
         with contextlib.suppress(OSError):
             level.rmdir()  # succeeds only when nothing was kept
