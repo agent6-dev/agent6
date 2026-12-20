@@ -172,8 +172,8 @@ class SandboxConfig(pydantic.BaseModel):
         default=-1,
         description=(
             "Per-process data-segment cap (`RLIMIT_DATA`) in MiB for Linux commands and their "
-            "children, including in a container; going over it is an ordinary command error. "
-            "Local macOS commands require `-1` (no cap)"
+            "children, including in a container; going over it is an ordinary command error; "
+            "local macOS commands require `-1` (no cap)"
         ),
     )
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
@@ -765,17 +765,17 @@ class MCPConfig(pydantic.BaseModel):
     acp_stdio_servers: bool = pydantic.Field(
         default=False,
         description=(
-            "Allow the ACP client's stdio programs to start before tool approval. "
-            "Requires `mcp.enabled = true`."
+            "Allow the ACP client's stdio programs to start before tool approval; "
+            "requires `mcp.enabled = true`"
         ),
     )
     acp_http_servers: bool = pydantic.Field(
         default=False,
         description=(
-            "Allow the ACP client to choose HTTP MCP endpoints and headers. "
-            "Discovery contacts the endpoints outside the jail before tool approval. "
-            "Anyone on the network path can read plain HTTP requests. "
-            "Requires `mcp.enabled = true`."
+            "Allow the ACP client to choose HTTP MCP endpoints and headers; "
+            "requires `mcp.enabled = true`; "
+            "discovery contacts the endpoints outside the jail before tool approval; "
+            "anyone on the network path can read plain HTTP requests"
         ),
     )
     servers: dict[str, MCPServerEntry] = pydantic.Field(
