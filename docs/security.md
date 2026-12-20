@@ -1118,7 +1118,9 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
     - the launcher resolves state and worktree bases outside the checkout, host `/tmp` and configured sandbox write paths before opening them
     - under those paths it refuses a link at the base name, as it does for a group
-    - a sibling can rename a group in a [shared container](#container-transport-boundary) or on host `/tmp` under `partial`
+    - a sibling can rename a group in a [shared container](#container-transport-boundary) or under `partial` when the worktree base lies under host `/tmp` or a write grant
+    - a base inside the repository exposes the group to the parent's own commands at every isolation level
+    - both clone backends run on the host and use its procfs on Linux to reach the reserved directory
     - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open
     - cleanup descends from the open checkout or state directory, not from a replacement at its path
     - only the last launch using a shared parent can remove it, and only when empty
