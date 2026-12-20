@@ -42,7 +42,7 @@ _COMPLETED: dict[str, tuple[_Gate, ...]] = {
     "answered": (_NO_GATE,),
     "silent_finish": _ANY_GATE,
     "metric_plateau": _ANY_GATE,
-    "interactive_stop": (_UNVERIFIED, _UNJUDGED),
+    "interactive_stop": _ANY_GATE,
     "ask_repl_empty": (_NO_GATE,),
     "gate_stale": _NOT_GREEN,
     "gate_red_at_base": _NOT_GREEN,

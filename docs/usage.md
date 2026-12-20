@@ -368,7 +368,7 @@ With `harness.verify.command = "auto"`, each run takes the first command it find
 
 `harness.verify.timeout_s` limits each gate call, including a retry.
 A gate stopped at that limit gives no verdict.
-If the last call timed out, a completed run reads `finished · gate timed out` unless `gate stale` or `not committed` takes precedence.
+If the last call timed out, `finish_session` reads `finished · gate timed out` unless `gate stale` or `not committed` takes precedence.
 If a full pytest gate times out during a turn in `run` mode, agent6 looks for test files near the changes and retries on those files if it finds any.
 This applies to the harness and to the model's `run_verify_command`, even with `harness.verify.when = "never"`.
 
