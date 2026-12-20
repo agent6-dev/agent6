@@ -300,7 +300,8 @@ The Findings card's **Receipt** button opens a wide dialog with Testing, Review,
 - `?line=<number>` on a file link opens Source at that line, counted from 1.
   A click on a Files line number opens that link, and a copy button in the file's header then copies it.
   Search hits at a commit link to its resolved SHA.
-- `?anchor=<id>` on a markdown link opens **Rendered** and scrolls to the heading with that id, without changing the saved view
+- `?anchor=<id>` on a markdown link opens **Rendered** and scrolls to the heading with that id, without changing the saved view.
+  If the file is cut, choose **Show the whole file** first.
 - `?view=preview` on an HTML link opens its **Preview**, and `&anchor=<id>` scrolls it to the element with that id, as `#<id>` inside the page does; an id the page lacks opens it at the top.
   **Source** and **Preview** update the hash, so the address names the view shown.
 - revisions and path components are URL-encoded; selecting a commit, a comparison, the working tree or a file updates the hash for copying, Back restores the selection, and a bare `#/git` shows the graph alone
