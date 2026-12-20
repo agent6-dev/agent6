@@ -10,7 +10,7 @@ import pathlib
 import re
 from typing import Any
 
-from agent6 import kinds, terminal
+from agent6 import json_shape, kinds, terminal
 from agent6.sandbox import capture
 from agent6.sessions import objects
 from agent6.tools import results, schema
@@ -97,12 +97,15 @@ def truncate_args(raw: dict[str, Any], *, max_value_chars: int = 200) -> dict[st
     return {k: _clip_value(v, max_value_chars) for k, v in raw.items()}
 
 
-def _clip_value(v: Any, max_value_chars: int) -> Any:
+def _clip_value(v: object, max_value_chars: int) -> object:
     if isinstance(v, str):
         return v if len(v) <= max_value_chars else v[:max_value_chars] + f"… ({len(v)} chars)"
-    if isinstance(v, dict):
-        return {k: _clip_value(x, max_value_chars) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
+    if json_shape.is_object(v):
+        return truncate_args(v, max_value_chars=max_value_chars)
+    if isinstance(v, dict):  # Calls made in Python can nest dicts with non-string keys.
+        entries: dict[object, object] = v
+        return {k: _clip_value(x, max_value_chars) for k, x in entries.items()}
+    if json_shape.is_sequence(v):
         items = [_clip_value(x, max_value_chars) for x in v[:10]]
         return [*items, f"… ({len(v)} items)"] if len(v) > 10 else items
     return v
