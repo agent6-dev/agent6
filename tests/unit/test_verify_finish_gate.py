@@ -829,8 +829,9 @@ def test_a_timeout_with_no_nearby_tests_stands(
     ) as run:
         wf.gate.harness_verify(state, turn)
     run.assert_called_once()
+    assert run.call_args.args[0] == ("pytest",)
     assert state.verify.scoped is False
-    assert not turn.verify_just_failed
+    assert turn.verify_just_failed is False
     assert wf.gate.verification(state.verify) == "unverified"
 
 
