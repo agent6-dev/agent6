@@ -79,7 +79,7 @@ It can be empty or absent when the global config supplies a provider and model.
 | Field | Default | Meaning |
 |---|---|---|
 | `config_version` | `1` | Config schema version; only `1` is accepted. |
-| `preset` | `"none"` | selected preset; `agent6.preset = "none"`: no preset, stop preset lookup; `"no_review"`: panel off; `"review"`: three reviewers able to block the finish; `"deep_review"`: five reviewers able to block the finish; custom preset: `[presets.<name>]`; overrides at the selecting layer; `--preset`: per run; `resume --preset`: from that resume on, recorded for later resumes; empty string refused |
+| `preset` | `"none"` | The preset this layer selects: `none` (no preset, and lookup stops here), a built-in (`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table |
 
 ### Presets
 
@@ -396,8 +396,8 @@ The first segment names a `[providers.*]` entry; everything after the first slas
 
 | Field | Default | Meaning |
 |---|---|---|
-| `model` | `""` | Fully qualified provider/model route (`agent6 model` lists them); the first segment names a `[providers.<name>]` entry, the rest is the model id verbatim; required in `models.default` for a model call, inherited from it in other roles. |
-| `temperature` | `0.0` | sampling temperature, `temperature = 0.0` to `2.0`, sent where the wire accepts one (not with Anthropic thinking or on `chatgpt` or `claude_code`, dropped for the run after a 400 naming it) |
+| `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
+| `temperature` | `0.0` | Sampling temperature, `0.0` to `2.0`; not sent with Anthropic thinking or on `chatgpt` and `claude_code`, and dropped for the run once the endpoint refuses it |
 | `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`

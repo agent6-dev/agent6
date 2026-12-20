@@ -39,10 +39,9 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             harness_config.RoleModel,
             "temperature",
             (
-                "sent where the wire accepts one",
-                "Anthropic thinking",
-                "`chatgpt` or `claude_code`",
-                "after a 400 naming it",
+                "not sent with Anthropic thinking",
+                "`chatgpt` and `claude_code`",
+                "dropped for the run once the endpoint refuses it",
             ),
         ),
         (provider_config.OpenAIProviderEntry, "base_url", ('and for `backend = "responses"`',)),
@@ -91,7 +90,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         (
             model.Agent6Section,
             "preset",
-            ("`resume --preset`: from that resume on, recorded for later resumes",),
+            ("`none` (no preset, and lookup stops here)", "a `[presets.<name>]` table"),
         ),
     ],
     ids=[
@@ -106,7 +105,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
         "worker-consumers",
         "reviewer-consumers",
         "planner-resumes",
-        "resume-preset",
+        "preset-lookup",
     ],
 )
 def test_field_description_matches_its_consumers(

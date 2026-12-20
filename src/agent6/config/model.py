@@ -62,12 +62,8 @@ class Agent6Section(pydantic.BaseModel):
     preset: Annotated[str, pydantic.AfterValidator(preset_name)] = pydantic.Field(
         default="none",
         description=(
-            'selected preset; `agent6.preset = "none"`: no preset, stop preset lookup; '
-            '`"no_review"`: panel off; `"review"`: three reviewers able to block the finish; '
-            '`"deep_review"`: five reviewers able to block the finish; custom preset: '
-            "`[presets.<name>]`; overrides at the selecting layer; `--preset`: per run; "
-            "`resume --preset`: from that resume on, recorded for later resumes; empty string "
-            "refused"
+            "The preset this layer selects: `none` (no preset, and lookup stops here), a built-in "
+            "(`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table"
         ),
     )
 

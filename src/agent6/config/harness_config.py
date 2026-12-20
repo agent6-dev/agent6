@@ -47,9 +47,8 @@ class RoleModel(pydantic.BaseModel):
         default="",
         min_length=1,
         description=(
-            "Fully qualified provider/model route (`agent6 model` lists them); the first "
-            "segment names a `[providers.<name>]` entry, the rest is the model id verbatim; "
-            "required in `models.default` for a model call, inherited from it in other roles."
+            "The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id "
+            "as written; required in `models.default`, inherited by the other roles"
         ),
     )
     temperature: float | None = pydantic.Field(
@@ -57,9 +56,8 @@ class RoleModel(pydantic.BaseModel):
         ge=0.0,
         le=2.0,
         description=(
-            "sampling temperature, `temperature = 0.0` to `2.0`, sent where the wire accepts "
-            "one (not with Anthropic thinking or on `chatgpt` or `claude_code`, dropped for "
-            "the run after a 400 naming it)"
+            "Sampling temperature, `0.0` to `2.0`; not sent with Anthropic thinking or on "
+            "`chatgpt` and `claude_code`, and dropped for the run once the endpoint refuses it"
         ),
     )
     # Per wire: `reasoning.effort` on OpenAI-family models, `output_config.effort` or a thinking

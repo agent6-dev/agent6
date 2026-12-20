@@ -13,7 +13,8 @@ This page is the reference for the command-line surface; the patterns behind the
   Place it before the session or command in `exec`; it overrides recorded isolation for that command only.
   `AGENT6_DISABLE_SANDBOX=1` applies the same opt-out across verbs.
 
-- `--preset <name>`: a strategy preset (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution; `resume --preset` switches ([presets](config.md#presets))
+- `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset).
+  Resumes keep the last `--preset` from `run` or `resume`; without one they reread the preset from config.
 - `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own
   The web and TUI resume composers default to that route and offer the config's routes as choices.
   A resume that changes the route prints both the chosen and recorded routes.
